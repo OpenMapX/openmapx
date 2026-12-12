@@ -6662,6 +6662,8 @@
       "envSecretValue": "(durch Umgebungsvariable gesetzt)",
       "unreadableSecret": "Gespeichert, aber der aktuelle Schlüssel kann den Wert nicht entschlüsseln. Stellen Sie die Schlüsseldatei wieder her, mit der er gespeichert wurde (infra/docker/secrets/secrets-key), oder geben Sie den Wert erneut ein.",
       "invalidStoredValue": "Der gespeicherte Wert ist für diese Einstellung nicht gültig, daher werden die Funktionen, die ihn lesen, verweigert. Angezeigt wird der Standardwert; speichern Sie einen gültigen Wert.",
+      "overpassSuspended": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. OpenMapX konnte die aktuelle Einstellung nicht bestätigen. Prüfe den Schalter und speichere deine Auswahl erneut.",
+      "saveAgain": "Erneut speichern",
       "showSecret": "Anzeigen",
       "hideSecret": "Ausblenden",
       "databaseSource": "Quelle: Datenbank",

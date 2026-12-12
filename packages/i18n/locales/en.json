@@ -6662,6 +6662,8 @@
       "envSecretValue": "(set by environment variable)",
       "unreadableSecret": "Stored, but the current secrets key cannot decrypt it. Restore the key file it was saved with (infra/docker/secrets/secrets-key) or enter the value again.",
       "invalidStoredValue": "The stored value is not valid for this setting, so the features that read it are refused. The default is shown; save a valid value.",
+      "overpassSuspended": "Public Overpass requests are suspended. OpenMapX could not confirm the current setting. Check the switch and save your choice again.",
+      "saveAgain": "Save again",
       "showSecret": "Show",
       "hideSecret": "Hide",
       "databaseSource": "Source: database",

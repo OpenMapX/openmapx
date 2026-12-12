@@ -1,7 +1,7 @@
 import { de, en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, createQueryWrapper, render, screen, waitFor } from "@/test";
+import { cleanup, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 
@@ -113,5 +113,57 @@ it.each([
     expect(field).toBeChecked();
     expect(field).toHaveAccessibleDescription(disclosure);
     expect(screen.getByText(disclosure)).toBeVisible();
+  },
+);
+
+it.each([
+  ["en", "Save again", /Public Overpass requests are suspended/],
+  ["de", "Erneut speichern", /Anfragen an öffentliche Overpass-Dienste sind ausgesetzt/],
+] as const)(
+  "shows suspension and re-saves only the unchanged permission in %s",
+  async (locale, action, warning) => {
+    const key = "osmQuery.allowPublicOverpass";
+    const writes: unknown[] = [];
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      const patch = init?.method === "PATCH";
+      if (patch) writes.push(JSON.parse(String(init.body)));
+      const setting = {
+        group: "map",
+        subgroup: "osmQuery",
+        key,
+        label: "Permission",
+        type: "boolean",
+        value: true,
+        source: "database",
+        secret: false,
+        envOverride: false,
+        ...(writes.length ? {} : { dispatchSuspended: true }),
+      };
+      return Response.json({
+        ...(patch ? { ok: true } : {}),
+        groups: [
+          {
+            id: "map",
+            label: "Map",
+            settings: [
+              setting,
+              { ...setting, key: "another", label: "Another", dispatchSuspended: undefined },
+            ],
+          },
+        ],
+      });
+    });
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
+        <SettingsWorkspace topic="map" />
+      </NextIntlClientProvider>,
+      { wrapper: createQueryWrapper() },
+    );
+    expect((await screen.findAllByRole("switch"))[0]).toBeChecked();
+    expect(screen.getByText(warning)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    await waitFor(() => expect(writes).toEqual([{ [key]: true }]));
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+    expect(screen.queryByRole("button", { name: action })).toBeNull();
   },
 );

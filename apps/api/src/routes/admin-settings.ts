@@ -1,7 +1,11 @@
+import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
 import { appLogger } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
-import { withOsmQuerySettingsWrite } from "../services/osm-query-engine-state";
+import {
+  isPublicOverpassSuspended,
+  withOsmQuerySettingsWrite,
+} from "../services/osm-query-engine-state";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -20,6 +24,23 @@ import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
+// Include the live restriction on both reads and save responses. Reading a
+// previously saved ON value must never clear a pending opt-out.
+async function adminSettingsView() {
+  const groups = await settingsView();
+  const permission = groups
+    .flatMap((group) => group.settings)
+    .find((setting) => setting.key === "osmQuery.allowPublicOverpass");
+  if (
+    permission &&
+    (isPublicOverpassSuspended() ||
+      (permission.value === true && !getOsmQueryEngineState().allowPublicOverpass))
+  ) {
+    permission.dispatchSuspended = true;
+  }
+  return groups;
+}
+
 export async function adminSettingsRoute(app: FastifyInstance) {
   declareRouteAuth(app, "admin");
 
@@ -28,7 +49,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
   });
 
   registerServiceAdminRoute(app, "getAdminSettings", async () => {
-    const groups = await settingsView();
+    const groups = await adminSettingsView();
     return { groups };
   });
 
@@ -94,7 +115,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     invalidateDataUsePolicy();
     await refreshDataUsePolicy();
 
-    const groups = await settingsView();
+    const groups = await adminSettingsView();
     return {
       ok: true,
       groups,

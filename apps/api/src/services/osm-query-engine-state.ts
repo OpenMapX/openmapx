@@ -25,6 +25,10 @@ let refreshVersion = 0;
 let pendingOptOuts = 0;
 let uncertainOptOut: symbol | undefined;
 
+export function isPublicOverpassSuspended(): boolean {
+  return pendingOptOuts > 0 || uncertainOptOut !== undefined;
+}
+
 /**
  * An ordinary SELECT can still see the previous row after a lost COMMIT
  * acknowledgement. Only a later successful upsert of the same key serializes
@@ -100,8 +104,7 @@ export function recomputeOsmQueryEngineState(): void {
       {
         ...settings,
         selectionVerified: registry?.selectionVerified ?? false,
-        allowPublicOverpass:
-          settings.allowPublicOverpass && pendingOptOuts === 0 && !uncertainOptOut,
+        allowPublicOverpass: settings.allowPublicOverpass && !isPublicOverpassSuspended(),
       },
       seed,
     ),

@@ -716,6 +716,12 @@ it("keeps an opt-out suspended when COMMIT finishes after the PATCH error and st
   expect(response.statusCode).toBe(500);
   expect(response.json()).toEqual({ error: "Service administration failed" });
   expect(duringSave).toEqual([false, false]);
+  const permissionRow = (groups: Array<{ settings: Array<{ key: string }> }>) =>
+    groups.flatMap((group) => group.settings).find((row) => row.key === key);
+  const stale = await app.inject("/admin/settings");
+  expect
+    .soft(permissionRow(stale.json().groups))
+    .toMatchObject({ value: true, dispatchSuspended: true });
   expect(allowed()).toBe(false);
   await state.loadOsmQuerySettings();
   registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
@@ -724,7 +730,9 @@ it("keeps an opt-out suspended when COMMIT finishes after the PATCH error and st
   await delayedCommit;
   expect(allowed()).toBe(false);
   selectResolveWith = [{ key, value: true }];
-  expect((await patch(true)).statusCode).toBe(200);
+  const restored = await patch(true);
+  expect(restored.statusCode).toBe(200);
+  expect(permissionRow(restored.json().groups)).not.toHaveProperty("dispatchSuspended");
   expect(allowed()).toBe(true);
   setOsmQueryEngineState(null);
 });

@@ -29,6 +29,8 @@ export const adminSettingSchema = z.strictObject({
    * when a stored value in effect is not one the setting accepts (then `value`
    * is the default). */
   unreadable: z.literal(true).optional(),
+  /** Public Overpass requests are blocked pending confirmation of the setting. */
+  dispatchSuspended: z.literal(true).optional(),
 });
 export const adminSettingsGroupSchema = z.strictObject({
   id: z.string(),

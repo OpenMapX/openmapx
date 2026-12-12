@@ -549,3 +549,23 @@ function BoundSettings({ topic }: { topic: string }) {
     />
   );
 }
+
+it("associates an unreadable boolean warning with the switch showing the default", async () => {
+  mockGroup("General", [
+    {
+      group: "general",
+      key: "invalidBoolean",
+      label: "Flag",
+      type: "boolean",
+      secret: false,
+      value: true,
+      source: "database",
+      envOverride: false,
+      unreadable: true,
+    },
+  ]);
+  render(<SystemSettings />, { wrapper: createQueryWrapper() });
+  expect(await screen.findByRole("switch", { name: "Flag" })).toHaveAccessibleDescription(
+    /stored value is not valid/i,
+  );
+});

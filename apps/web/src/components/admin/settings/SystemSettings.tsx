@@ -191,7 +191,8 @@ function SettingField({
 
   if (setting.type === "boolean") {
     const disclosure = setting.key === "osmQuery.allowPublicOverpass" && setting.description;
-    const descriptionId = disclosure ? `setting-${setting.key}-description` : undefined;
+    const descriptionId =
+      disclosure || isUnreadable ? `setting-${setting.key}-description` : undefined;
     const control = (
       <FormControlLabel
         control={
@@ -206,10 +207,13 @@ function SettingField({
         label={setting.label}
       />
     );
-    return disclosure ? (
+    return descriptionId ? (
       <Stack>
         {control}
-        <FormHelperText id={descriptionId}>{disclosure}</FormHelperText>
+        <Stack id={descriptionId}>
+          {isUnreadable && <FormHelperText error>{unreadableText}</FormHelperText>}
+          {disclosure && <FormHelperText>{disclosure}</FormHelperText>}
+        </Stack>
       </Stack>
     ) : (
       control
@@ -488,13 +492,18 @@ function SettingsGroupPanel({
 
   const save = useMutation({
     retry: false,
-    mutationFn: async () => {
+    mutationFn: async (confirmKey?: string) => {
       const acknowledge = draft.acknowledge;
       const execution = owner;
       const executingApiUrl = apiUrl;
       const body: SettingsUpdate = {};
       for (const s of group.settings) {
-        if (s.envOverride || !dirtyKeys.includes(s.key)) continue;
+        // Confirm only the suspended permission. Leave unrelated drafts alone.
+        if (
+          s.envOverride ||
+          (confirmKey ? s.key !== confirmKey || !s.dispatchSuspended : !dirtyKeys.includes(s.key))
+        )
+          continue;
         // Keep configured credentials unless the operator replaces or explicitly clears them.
         if (s.secret && renderedValues[s.key] === "***") continue;
         // Don't write fields hidden by their showWhen predicate — saving while
@@ -513,6 +522,10 @@ function SettingsGroupPanel({
         ),
       );
       return { body, execution, executingApiUrl };
+    },
+    onError: () => {
+      // A lost acknowledgement can suspend dispatch even if the row still reads ON.
+      void qc.invalidateQueries({ queryKey: ["admin", "settings", apiUrl] });
     },
     onSuccess: ({ body, execution, executingApiUrl }) => {
       void qc.invalidateQueries({ queryKey: ["admin", "settings", executingApiUrl] });
@@ -653,6 +666,25 @@ function SettingsGroupPanel({
                       <EnvOverrideBadge envVar={s.envVar} text={text} />
                     )}
                   </Stack>
+                  {s.dispatchSuspended && (
+                    <Alert severity="warning">
+                      {t("editor.overpassSuspended")}
+                      {!s.envOverride && !dirtyKeys.includes(s.key) && (
+                        <Box>
+                          <Button
+                            size="small"
+                            color="inherit"
+                            variant="outlined"
+                            sx={{ mt: 1 }}
+                            disabled={save.isPending || conflicts.includes(s.key)}
+                            onClick={() => save.mutate(s.key)}
+                          >
+                            {t("editor.saveAgain")}
+                          </Button>
+                        </Box>
+                      )}
+                    </Alert>
+                  )}
                   {s.source === "database" && !s.envOverride && (
                     <Typography
                       variant="caption"
@@ -684,7 +716,7 @@ function SettingsGroupPanel({
             startIcon={
               save.isPending ? <CircularProgress size={14} color="inherit" /> : <SaveIcon />
             }
-            onClick={() => save.mutate()}
+            onClick={() => save.mutate(undefined)}
             disabled={
               save.isPending ||
               dirtyKeys.length === 0 ||
