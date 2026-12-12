@@ -9,6 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { services } from "@openmapx/core/server";
 import {
   GTFSCLEAN_COMMIT,
   MOBILITYDATA_GBFS_CATALOG_COMMIT,
@@ -135,10 +136,11 @@ export function collectToolchainPinViolations(
     );
   }
 
-  // Third-party production services must retain a readable tag and an immutable
-  // multi-architecture manifest digest. First-party OpenMapX images are released
-  // by this repository and intentionally follow the separately gated digest
-  // promotion workflow.
+  // Only release-manifest images get their digest during promotion. Other
+  // OpenMapX repositories (including regol-server) publish independently.
+  const releaseImages = new Set(
+    services.RELEASE_IMAGE_NAMES.map((name) => `ghcr.io/openmapx/${name}`),
+  );
   for (const entry of readdirSync(join(ROOT, "services"), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const rel = `services/${entry.name}/service.json`;
@@ -154,9 +156,9 @@ export function collectToolchainPinViolations(
       }
     }
     const container = manifest.container;
-    if (!container?.image || container.image.startsWith("ghcr.io/openmapx/")) continue;
+    if (!container?.image || releaseImages.has(container.image)) continue;
     if (!OCI_DIGEST.test(container.digest ?? "")) {
-      errors.push(`${rel}: third-party image is missing a valid immutable sha256 digest`);
+      errors.push(`${rel}: service image is missing a valid immutable sha256 digest`);
     }
   }
 
@@ -338,7 +340,7 @@ function main(): void {
   }
   const registryCommit = readRepoFile(REGISTRY_PIN_PATH).match(TRANSPORT_APIS_COMMIT_PATTERN)?.[1];
   console.log(
-    `✓ Supply-chain pins consistent — immutable third-party images, checked release artifacts, hash-locked Python, MOTIS ${MOTIS_VERSION}, gtfsclean ${GTFSCLEAN_COMMIT.slice(0, 10)}, transport-apis ${registryCommit?.slice(0, 10)}.`,
+    `✓ Supply-chain pins consistent — immutable service images, checked release artifacts, hash-locked Python, MOTIS ${MOTIS_VERSION}, gtfsclean ${GTFSCLEAN_COMMIT.slice(0, 10)}, transport-apis ${registryCommit?.slice(0, 10)}.`,
   );
 }
 

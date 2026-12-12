@@ -69,10 +69,7 @@ describe("production supply-chain policy", () => {
           if (!entry.isDirectory()) return false;
           try {
             const manifest = JSON.parse(read(`services/${entry.name}/service.json`));
-            return (
-              manifest.container?.digest &&
-              !manifest.container.image.startsWith("ghcr.io/openmapx/")
-            );
+            return Boolean(manifest.container?.digest);
           } catch {
             return false;
           }
@@ -80,7 +77,9 @@ describe("production supply-chain policy", () => {
         .map((entry) => entry.name)
         .sort(),
     );
-    expect(managedServices.map((entry) => entry.name)).toContain("brouter");
+    expect(managedServices.map((entry) => entry.name)).toEqual(
+      expect.arrayContaining(["brouter", "regol-server"]),
+    );
 
     const globalMatcher = new RegExp(manager?.matchStrings?.[0] ?? "(?!x)x", "g");
     for (const slug of ["tileserver", "pelias"]) {

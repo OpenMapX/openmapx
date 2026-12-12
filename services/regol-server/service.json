@@ -1,0 +1,134 @@
+{
+  "id": "regol-server",
+  "name": "regol",
+  "version": "1.0.0",
+  "description": "Lightweight OSM query engine. Answers OpenMapX’s Overpass queries from one OSM extract. Requires a private data directory owned by UID 65532. Refresh by relinking the extract.",
+  "license": "Apache-2.0",
+  "quality": "built-in",
+  "homepage": "https://github.com/openmapx/regol-server",
+  "subjectData": {
+    "storesPersonalData": false,
+    "strategy": "not_personal",
+    "registrationIds": [],
+    "operatorInstructions": null
+  },
+  "container": {
+    "image": "ghcr.io/openmapx/regol-server",
+    "tag": "0.1.0",
+    "digest": "sha256:f7cc337c882879c59ba978bc23edf97ba2bbbe049572f808d8f715df79b890c0",
+    "expose": [8080],
+    "user": "65532:65532",
+    "environment": {
+      "REGOL_OSM_SOURCE": "/osm/data.osm.pbf",
+      "REGOL_DATA_DIR": "/var/lib/regol",
+      "REGOL_LISTEN": "0.0.0.0:8080"
+    },
+    "memory": "8g",
+    "restart": "unless-stopped",
+    "healthcheck": {
+      "type": "exec",
+      "command": ["/regol-server", "healthcheck"],
+      "interval": "30s",
+      "timeout": "5s",
+      "retries": 3,
+      "startPeriod": "6h"
+    },
+    "logging": {
+      "driver": "json-file",
+      "options": {
+        "max-size": "50m",
+        "max-file": "3"
+      }
+    }
+  },
+  "provides": ["osm-query"],
+  "consumes": [
+    {
+      "type": "osm-pbf",
+      "mountAt": "/osm",
+      "targetFilename": "data.osm.pbf",
+      "readOnly": true,
+      "required": true
+    }
+  ],
+  "bindMounts": [
+    {
+      "source": "@infra:data/regol-server",
+      "target": "/var/lib/regol",
+      "readOnly": false
+    }
+  ],
+  "exposure": {
+    "hostPorts": [
+      {
+        "container": 8080,
+        "host": 8084,
+        "bindAddress": "127.0.0.1"
+      }
+    ]
+  },
+  "ui": {
+    "category": "osm-query"
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "REGOL_MAX_TIMEOUT_SECONDS": {
+        "type": "integer",
+        "title": "Maximum query timeout (seconds)",
+        "minimum": 1,
+        "maximum": 3600,
+        "default": 180
+      },
+      "REGOL_MAX_CONCURRENT_QUERIES": {
+        "type": "integer",
+        "title": "Concurrent query slots",
+        "minimum": 1,
+        "maximum": 256,
+        "description": "Defaults to the available CPU count."
+      },
+      "REGOL_QUEUE_WAIT_SECONDS": {
+        "type": "integer",
+        "title": "Maximum queue wait (seconds)",
+        "minimum": 0,
+        "maximum": 3600,
+        "default": 15
+      },
+      "REGOL_BUILD_MEMORY_MIB": {
+        "type": "integer",
+        "title": "Build spill threshold (MiB)",
+        "minimum": 1,
+        "maximum": 1048576,
+        "description": "Defaults to 60% of the container memory limit, or 2048 MiB if unlimited. Peak memory can be higher."
+      },
+      "REGOL_BUILD_TIMEOUT_SECONDS": {
+        "type": "integer",
+        "title": "Build watchdog timeout (seconds)",
+        "minimum": 1,
+        "maximum": 604800,
+        "default": 21600
+      },
+      "REGOL_SOURCE_POLL_SECONDS": {
+        "type": "integer",
+        "title": "Source polling interval (seconds)",
+        "minimum": 1,
+        "maximum": 604800,
+        "default": 300
+      },
+      "OPENMAPX_MEMORY_MIB": {
+        "type": "integer",
+        "title": "Container memory limit (MiB)",
+        "minimum": 16,
+        "maximum": 1048576,
+        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+      },
+      "OPENMAPX_CPU_LIMIT": {
+        "type": "number",
+        "title": "Container CPU limit",
+        "minimum": 0.125,
+        "maximum": 256,
+        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+      }
+    }
+  }
+}

@@ -36,6 +36,7 @@ export const RELEASE_BUILT_IN_SERVICE_IDS = Object.freeze([
   "photon",
   "postgis",
   "redis",
+  "regol-server",
   "tileserver",
   "traefik",
   "transitous-runner",

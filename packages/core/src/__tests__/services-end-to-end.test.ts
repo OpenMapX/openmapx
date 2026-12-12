@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { assert, describe, expect, it } from "vitest";
 import {
+  buildApiServiceEnv,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
+  expandPresets,
   expandServiceSelection,
   type LoadedService,
   renderCompose,
@@ -127,6 +129,35 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     expect(labels[internalRule[0].replace(/\.rule$/, ".middlewares")]?.split(",")).toContain(
       "internal-deny@file",
     );
+  });
+
+  it("keeps the regol input outside its private writable index directory", async () => {
+    const registry = new ServiceRegistry({ rootDir: repoRoot });
+    await registry.load();
+    expect(expandPresets(["regol-server"])).toEqual(["regol-server"]);
+    const result = renderCompose(registry.enabled(), { domain: "example.com" });
+    const { services } = parseYaml(result.composeYaml) as { services: Record<string, unknown> };
+    expect(
+      result.hardlinkPlan.find((entry) => entry.consumerService === "regol-server"),
+    ).toMatchObject({
+      source: "data/osm",
+      target: "data/.inputs/regol-server/osm-pbf",
+      targetFilename: "data.osm.pbf",
+    });
+    expect(services["regol-server"]).toMatchObject({
+      image: expect.stringMatching(/^ghcr\.io\/openmapx\/regol-server:[^@]+@sha256:[a-f0-9]{64}$/),
+      user: "65532:65532",
+      ports: [`127.0.0.1:\${REGOL_SERVER_HOST_PORT:-8084}:8080`],
+      volumes: expect.arrayContaining([
+        "./data/.inputs/regol-server/osm-pbf:/osm:ro",
+        "./data/regol-server:/var/lib/regol",
+      ]),
+      healthcheck: { test: ["CMD", "/regol-server", "healthcheck"], start_period: "6h" },
+    });
+    expect(buildApiServiceEnv(registry.enabled()).OPENMAPX_OSM_QUERY_ENGINES).toBe(
+      "regol-server:8080,overpass:80",
+    );
+    expect(EXTENSION_REACHABLE_SERVICE_IDS).not.toContain("regol-server");
   });
 
   it("renders OSRM against a prepared osrm-graph product, not raw OSM PBFs", async () => {

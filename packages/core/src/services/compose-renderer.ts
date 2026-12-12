@@ -270,7 +270,10 @@ function resolveProducer(
 
 /** Local hardlink target dir used by both consumer mount paths and the plan. */
 function hardlinkTargetDir(consumerId: string, c: ServiceConsumes): string {
-  const base = `data/${consumerId}/${c.type}`;
+  // The entire regol-server directory is a private writable bind owned by UID
+  // 65532. Keep its input accessible to data-manager and only mounted read-only.
+  const root = consumerId === "regol-server" ? "data/.inputs" : "data";
+  const base = `${root}/${consumerId}/${c.type}`;
   return c.instance ? `${base}/${c.instance}` : base;
 }
 

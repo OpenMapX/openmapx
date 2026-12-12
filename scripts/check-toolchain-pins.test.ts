@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { services } from "@openmapx/core/server";
 import { describe, expect, it } from "vitest";
 import { collectToolchainPinViolations } from "./check-toolchain-pins";
 
@@ -114,6 +115,31 @@ describe("collectToolchainPinViolations", () => {
     expect(violations[0]).toContain("MOTIS_VERSION");
   });
 
+  it("requires a digest for independently released ghcr.io/openmapx images", () => {
+    const rel = "services/regol-server/service.json";
+    const violations = violationsFor(
+      rel,
+      withJsonChange<{ container: { image: string; digest?: string } }>(rel, (json) => {
+        expect(json.container.image).toBe("ghcr.io/openmapx/regol-server");
+        delete json.container.digest;
+      }),
+    );
+    expect(violations).toEqual([
+      `${rel}: service image is missing a valid immutable sha256 digest`,
+    ]);
+  });
+
+  it("exempts exactly the release image names, not similarly named repositories", () => {
+    for (const name of services.RELEASE_IMAGE_NAMES) {
+      const rel = `services/${name}/service.json`;
+      const image = `ghcr.io/openmapx/${name}`;
+      expect(violationsFor(rel, JSON.stringify({ container: { image } }))).toEqual([]);
+      expect(
+        violationsFor(rel, JSON.stringify({ container: { image: `${image}-other` } })),
+      ).toEqual([`${rel}: service image is missing a valid immutable sha256 digest`]);
+    }
+  });
+
   it("rejects a third-party service image without a manifest digest", () => {
     const rel = "services/brouter/service.json";
     const violations = violationsFor(
@@ -124,7 +150,7 @@ describe("collectToolchainPinViolations", () => {
       }),
     );
     expect(violations).toEqual([
-      `${rel}: third-party image is missing a valid immutable sha256 digest`,
+      `${rel}: service image is missing a valid immutable sha256 digest`,
     ]);
   });
 
