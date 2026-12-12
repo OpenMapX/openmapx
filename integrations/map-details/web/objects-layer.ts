@@ -18,10 +18,12 @@ import {
   Color,
   DirectionalLight,
   InstancedMesh,
+  Matrix4,
   type MeshBasicMaterial,
   MeshLambertMaterial,
   Scene,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from "three";
 import { INSTANCE_STRIDE, type ModelKind } from "./derive/forest";
@@ -33,6 +35,7 @@ import {
   contactShadowGeometry,
   contactShadowMaterial,
   type Palette,
+  SIGNAL_HEAD_CENTRE,
 } from "./models";
 import { FURNITURE_MIN_ZOOM, type Selection } from "./selection";
 
@@ -86,7 +89,9 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private palette: Palette = "day";
   private mappedDrawn = false;
   private reportSignals?: (keys: ReadonlySet<string>) => void;
-  private signals = new Set<string>();
+  private readonly signals = new Map<string, { key: string; heads: Vector4[]; visible: boolean }>();
+  private readonly signalMatrix = new Matrix4();
+  private readonly clip = new Vector4();
   private reportedSignals: ReadonlySet<string> | undefined;
 
   constructor(private readonly options: { lighting: ObjectLighting; onUnsupported(): void }) {
@@ -121,6 +126,30 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private clearSignalReport(): void {
     if (this.reportedSignals?.size) this.reportSignals?.(new Set());
     this.reportedSignals = undefined;
+  }
+
+  /** A node may still be on screen after its only kerbside pole leaves the view. */
+  private reportVisibleSignals(): void {
+    if (!this.reportSignals) return;
+    let count = 0;
+    let changed = false;
+    for (const signal of this.signals.values()) {
+      signal.visible = false;
+      for (const head of signal.heads) {
+        const { x, y, z, w } = this.clip.copy(head).applyMatrix4(this.camera.projectionMatrix);
+        if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < w) {
+          signal.visible = true;
+          count++;
+          if (!this.reportedSignals?.has(signal.key)) changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed && count === (this.reportedSignals?.size ?? 0)) return;
+    const visible = new Set<string>();
+    for (const signal of this.signals.values()) if (signal.visible) visible.add(signal.key);
+    this.reportedSignals = visible;
+    this.reportSignals(visible);
   }
 
   /** New instances around `origin` ([lng, lat]); repaints. */
@@ -221,7 +250,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     for (const mesh of this.meshes.values()) mesh.count = 0;
     this.shadows.count = 0;
     this.mappedDrawn = false;
-    this.signals = new Set();
+    this.signals.clear();
     const matrix = new Float32Array(16);
     const tint = new Color();
     let trees = 0;
@@ -293,12 +322,17 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
             const mx = cell.corner.x + (set.signalNodes[2 * i] as number) / cell.size / 2 ** 16;
             const my = cell.corner.y - (set.signalNodes[2 * i + 1] as number) / cell.size / 2 ** 16;
             if (Number.isFinite(mx) && Number.isFinite(my)) {
-              this.signals.add(
-                signalCoordKey([
-                  mx * 360 - 180,
-                  (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI,
-                ]),
+              const key = signalCoordKey([
+                mx * 360 - 180,
+                (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI,
+              ]);
+              const signal = this.signals.get(key) ?? { key, heads: [], visible: false };
+              signal.heads.push(
+                new Vector4(...SIGNAL_HEAD_CENTRE, 1).applyMatrix4(
+                  this.signalMatrix.fromArray(matrix),
+                ),
               );
+              this.signals.set(key, signal);
             }
           }
           if (tree) {
@@ -352,10 +386,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     renderer.resetState();
     if (!this.reportSignals) return;
     if (this.map.getZoom() < FURNITURE_MIN_ZOOM) this.clearSignalReport();
-    else if (this.reportedSignals !== this.signals) {
-      this.reportedSignals = this.signals;
-      this.reportSignals(this.signals);
-    }
+    else this.reportVisibleSignals();
   }
 
   /** Off the map: keep the renderer for this GL context and the instances for a re-add. */
@@ -367,6 +398,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   dispose(): void {
     this.onRemove();
     this.reportSignals = undefined;
+    this.signals.clear();
     this.forest.reset();
     for (const mesh of this.meshes.values()) mesh.dispose();
     this.meshes.clear();

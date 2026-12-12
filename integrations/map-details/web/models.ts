@@ -187,6 +187,9 @@ function lampLantern(): Part[] {
   ];
 }
 
+/** Local centre of the signal housing, shared by drawing and the navigation handoff. */
+export const SIGNAL_HEAD_CENTRE = [0, 0.04, 0.85] as const;
+
 function signal(): Part[] {
   // Lenses face +y: three.js cylinders already run along y.
   const lens = (z: number) => new CylinderGeometry(0.022, 0.022, 0.01, 8).translate(0, 0.08, z);
@@ -195,7 +198,7 @@ function signal(): Part[] {
       geometry: upright(new CylinderGeometry(0.012, 0.014, 0.72, 6, 1, true), 0, 0, 0.36),
       role: "metal",
     },
-    { geometry: box(0.085, 0.07, 0.26, 0, 0.04, 0.85), role: "metal" },
+    { geometry: box(0.085, 0.07, 0.26, ...SIGNAL_HEAD_CENTRE), role: "metal" },
     { geometry: lens(0.92), role: "lens" },
     { geometry: lens(0.85), role: "lens" },
     { geometry: lens(0.78), role: "lens" },

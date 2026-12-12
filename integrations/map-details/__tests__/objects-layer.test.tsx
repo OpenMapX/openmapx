@@ -167,20 +167,46 @@ describe("MapDetailsObjectsLayer", () => {
     expect(map.triggerRepaint).toHaveBeenCalledOnce();
   });
 
+  function frame(rotation = 0, z = 0, depth = 200, shift = 0) {
+    const o = mercatorOrigin(...ORIGIN);
+    const k = 1 / o.metersToUnits;
+    const mainMatrix = new Matrix4()
+      .makeScale(1 / 30, 1 / 110, 1 / depth)
+      .multiply(new Matrix4().makeRotationZ(rotation))
+      .multiply(new Matrix4().makeTranslation(-shift, 0, -z))
+      .multiply(new Matrix4().makeScale(k, -k, k))
+      .multiply(new Matrix4().makeTranslation(-o.x, -o.y, 0));
+    return {
+      defaultProjectionData: { mainMatrix: mainMatrix.elements, projectionTransition: 0 },
+    } as never;
+  }
+
+  it("keeps a visible road node flat when its only kerbside signal head is clipped", () => {
+    const { layer, gl } = setup();
+    const report = vi.fn();
+    layer.setSignalReporter(report);
+    // The node is 2 m inside the right edge, but the only pole is 3.25 m farther east.
+    const pole = selected("signal", [[SIZE / 2 + 31.25, SIZE / 2, 1]]);
+    pole.data[3] = 3.5;
+    pole.signalNodes = new Float32Array([SIZE / 2 + 28, SIZE / 2]);
+    layer.setInstances(selection(pole), ORIGIN);
+    layer.render(gl, frame());
+    expect(report.mock.calls.every(([keys]) => !keys.size)).toBe(true);
+    layer.render(gl, frame(Math.PI / 2));
+    expect(report.mock.calls.at(-1)?.[0].size).toBe(1);
+    const count = report.mock.calls.length;
+    layer.render(gl, frame(Math.PI / 2 + 0.01));
+    layer.setInstances(selection(pole), ORIGIN);
+    layer.render(gl, frame(Math.PI / 2));
+    expect(report).toHaveBeenCalledTimes(count);
+    layer.render(gl, frame());
+    expect(report).toHaveBeenLastCalledWith(new Set());
+    // Clip the actual head above the viewport while the base remains in it.
+    layer.render(gl, frame(Math.PI / 2, 0, 1));
+    expect(report).toHaveBeenLastCalledWith(new Set());
+  });
+
   describe("forest visibility", () => {
-    function frame(rotation = 0, z = 0, depth = 200, shift = 0) {
-      const o = mercatorOrigin(...ORIGIN);
-      const k = 1 / o.metersToUnits;
-      const mainMatrix = new Matrix4()
-        .makeScale(1 / 30, 1 / 110, 1 / depth)
-        .multiply(new Matrix4().makeRotationZ(rotation))
-        .multiply(new Matrix4().makeTranslation(-shift, 0, -z))
-        .multiply(new Matrix4().makeScale(k, -k, k))
-        .multiply(new Matrix4().makeTranslation(-o.x, -o.y, 0));
-      return {
-        defaultProjectionData: { mainMatrix: mainMatrix.elements, projectionTransition: 0 },
-      } as never;
-    }
     function grove(x: number, y: number, n = 160) {
       return Array.from({ length: n }, (): [number, number, number] => [
         SIZE / 2 + x,
