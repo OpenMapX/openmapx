@@ -231,11 +231,7 @@ export function isOverpassRuntimeLimit(remark: string | undefined): boolean {
   return /runtime error/i.test(remark ?? "") && /timed out|out of memory/i.test(remark ?? "");
 }
 
-/**
- * One deadline for a chain through self-hosted engines; each hop also keeps
- * its own 35 s cap. Without engines no chain deadline applies: the public
- * default and kumi each keep their 35 s, as before the engines existed.
- */
+/** All attempts share one deadline, including queries using only public hosts. */
 const OVERPASS_CHAIN_DEADLINE_MS = 45_000;
 
 /** A place a query can go: a self-hosted engine (by service ID) or a public instance (by host). */
@@ -327,7 +323,7 @@ export async function overpassQuery(
   const initial = getOsmQueryEngineState();
   const hops = overpassChain(initial, options.localOnly === true);
   if (hops.length === 0) throw new OverpassUnavailableError();
-  const deadline = initial.engines.length ? Date.now() + OVERPASS_CHAIN_DEADLINE_MS : Infinity;
+  const deadline = Date.now() + OVERPASS_CHAIN_DEADLINE_MS;
   // A busy local engine or redirect rules out the public leg for the whole query.
   let localOnlyNow = false;
   let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;

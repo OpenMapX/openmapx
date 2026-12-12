@@ -63,8 +63,8 @@ another host can still receive queries. Without one, queries are unavailable.
 Harbour facilities always require a local engine. See the
 [environment overrides and permission rules](../install/configuration.md#osm-query-engines).
 
-With local engines, the chain has 45 seconds in total and each attempt has at
-most 35 seconds. Connection failures, HTTP 408, 502, 503 or 504, hop timeouts and
+Each query has 45 seconds in total, even when it uses only public hosts. Each
+attempt has at most 35 seconds. Connection failures, HTTP 408, 502, 503 or 504, hop timeouts and
 rate limiting (429) can advance to the next engine. An unavailable engine can
 be skipped for 60 seconds. A duplicate query or redirect permits only local
 retries. A public `duplicate_query` response therefore stops before the

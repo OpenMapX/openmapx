@@ -851,32 +851,19 @@ describe("the engine chain", () => {
     expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(true);
   });
 
-  it("without engines no chain deadline applies: kumi keeps its full 35 s", async () => {
+  it("rejects a public mirror answer arriving after the 45 s chain deadline", async () => {
     vi.useFakeTimers();
     vi.stubEnv("OVERPASS_URL", "");
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
-    const budgets: Array<[string, number]> = [];
-    const fetchMock = vi.fn((url: string, init: RequestInit) => {
-      const started = Date.now();
-      return new Promise<Response>((_resolve, reject) =>
-        init.signal?.addEventListener(
-          "abort",
-          () => {
-            budgets.push([url, Date.now() - started]);
-            reject(init.signal?.reason);
-          },
-          { once: true },
-        ),
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal(
+      "fetch",
+      (url: string, { signal }: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+          if (url === KUMI) setTimeout(() => resolve(answered()), 15_000);
+        }),
+    );
     const result = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    await vi.advanceTimersByTimeAsync(70_000);
-    await result;
-    expect(budgets).toEqual([
-      [PUBLIC, 35_000],
-      [KUMI, 35_000],
-    ]);
+    await Promise.all([result, vi.advanceTimersByTimeAsync(50_000)]);
   });
 
   it("a reporter that throws does not stop the chain", async () => {
