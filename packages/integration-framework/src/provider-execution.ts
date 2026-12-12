@@ -164,6 +164,7 @@ function stringField(error: unknown, field: "code" | "kind" | "name"): string | 
 
 const CODE_OUTCOMES: Readonly<Record<string, ProviderHealthFailureOutcome>> = {
   quota_exhausted: "quota",
+  source_disallowed: "policy",
   invalid_response: "invalid_payload",
   invalid_payload: "invalid_payload",
   // The adapter rejected the caller's request itself, before any upstream call.
