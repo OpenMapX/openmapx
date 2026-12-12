@@ -35,7 +35,7 @@ const MISSING_TOOL = /^openmapx-probe-missing (\S+)$/;
  * without one do not join, and stops after 30 seconds on slow storage. An
  * image without one of the commands this needs prints only which one.
  */
-const FIND_PG_VERSION = `for tool in ${PROBE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || { echo "openmapx-probe-missing $tool"; exit 0; }; done; timeout 30 find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec sh -c 'for f; do head -n 1 "$f"; echo; done' _ {} +`;
+const FIND_PG_VERSION = `for tool in ${PROBE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || { echo "openmapx-probe-missing $tool"; exit 0; }; done; timeout 30 find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec sh -c 'for f; do if line=$(head -n 1 "$f") && [ -n "$line" ]; then case "$line" in *[![:space:]]*) printf "%s\\n" "$line";; *) echo invalid;; esac; else echo invalid; fi; done' _ {} +`;
 /** Marks the probe containers, so that one a killed caller left behind is removed before the next. */
 const PROBE_LABEL = "openmapx.engine-probe";
 const PG_MAJOR = /^PG_MAJOR=(\d{1,4})$/;
@@ -224,6 +224,34 @@ async function readOptionalPostgresMajor(
 async function volumeExists(volumeName: string, run: DockerRunner): Promise<boolean> {
   const names = await run(["volume", "ls", "--quiet", "--filter", `name=${volumeName}`]);
   return names.split(/\r?\n/).some((name) => name.trim() === volumeName);
+}
+
+/** A retained generation is immutable. Even a matching old cluster can be stale. */
+export async function assertRollbackEngineMajors(
+  infraDir: string,
+  revisionId: string,
+  run: DockerRunner,
+): Promise<void> {
+  const services = readGenerationServiceVolumes(infraDir, revisionId);
+  const pinned = new Set<string>(RELEASE_PINNED_SERVICE_IDS);
+  for (const [serviceId, { image, volumes }] of Object.entries(services)) {
+    if (!image || pinned.has(serviceId) || !volumes.length) continue;
+    const major = await readImagePostgresMajor(image, run);
+    if (major === null) continue;
+    for (const volumeName of volumes) {
+      if (!(await volumeExists(volumeName, run))) continue;
+      const found = await readVolumePostgresMajors({
+        serviceId,
+        volumeName,
+        inspectImage: image,
+        run,
+      });
+      if (found.some((value) => value > major))
+        throw new EngineMajorMismatchError(
+          `Rollback refused for ${serviceId}: PostgreSQL ${major} is older than a cluster in ${volumeName} (found ${found.join(", ")}). Restore a compatible backup or fix forward.`,
+        );
+    }
+  }
 }
 
 /**

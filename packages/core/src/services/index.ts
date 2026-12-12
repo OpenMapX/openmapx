@@ -491,6 +491,7 @@ export {
   type PlatformConfigurationPreview,
 } from "./platform-preview";
 export {
+  assertRollbackEngineMajors,
   type DockerRunner,
   type EngineHold,
   EngineImageUnreadableError,

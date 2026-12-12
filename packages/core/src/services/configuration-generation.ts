@@ -2118,6 +2118,7 @@ export async function makeGenerationCurrent(
     env?: Readonly<Record<string, string | undefined>>;
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
+  let switched: string[] | undefined;
   const result = await withConfigurationGenerationWriter(infraDir, async () => {
     // Switching would start an old generation and overwrite the kit's selection.
     assertNoRestoreInProgress(infraDir);
@@ -2135,12 +2136,14 @@ export async function makeGenerationCurrent(
       await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
     const previousRevisionId = currentConfigurationGeneration(infraDir);
     if (previousRevisionId !== revisionId) {
+      const enabled = Object.keys(readGenerationServiceVolumes(infraDir, revisionId));
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const nonce = randomUUID().replaceAll("-", "");
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       try {
         renameSync(pointerTemporary, pointer);
+        switched = enabled;
       } catch (error) {
         rmSync(pointerTemporary, { force: true });
         throw error;
@@ -2152,6 +2155,18 @@ export async function makeGenerationCurrent(
     if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
+  }).catch((error: unknown) => {
+    if (!switched) throw error;
+    throw new ConfigurationGenerationError(
+      {
+        outcome: "committed",
+        revisionId,
+        enabledServiceIds: switched,
+        followUp: "failed",
+        cleanupFailed: error instanceof ConfigurationGenerationError && error.result.cleanupFailed,
+      },
+      error,
+    );
   });
   if ("conflict" in result) throw new ConfigurationGenerationConflictError(result.conflict ?? null);
   return result;
