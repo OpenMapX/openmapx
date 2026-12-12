@@ -1,15 +1,24 @@
 "use client";
 
 import {
-  PANEL,
+  getStorage,
   type Session,
+  STORAGE_KEYS,
+  sessionOwner,
+  useCategorySearchStore,
+  useDataSourceStore,
+  useDirectionsStore,
+  useMapStore,
   usePlaceStore,
+  useSavedPlacesStore,
   useSearchStore,
   useSession,
   useSidebarStore,
 } from "@openmapx/core";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { paramsWithoutDeepLink } from "@/lib/deepLink";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
+import { useStopSearchStore } from "@/stores/stopSearchStore";
 
 type SettledSessionAuthority = {
   authorityKey: string | null;
@@ -33,29 +42,47 @@ function sessionAuthorityKey(session: Session | null | undefined): string | null
  * replacement without depending on a service-worker cache transition.
  */
 export function SessionAuthorityBoundary({ children }: { children: ReactNode }) {
-  const { data: session, isPending } = useSession();
+  const state = useSession();
+  const { data: session, isPending } = state;
   const closeSettings = useAccountSettingsStore((state) => state.close);
 
   const signedIn = Boolean(session?.user);
   const authorityKey = signedIn ? sessionAuthorityKey(session) : null;
 
-  const [previousAuthority, setPreviousAuthority] = useState(authorityKey);
-  const changing = previousAuthority !== authorityKey;
+  const authority = sessionOwner(state) === undefined ? undefined : authorityKey;
+  const [previousAuthority, setPreviousAuthority] = useState(() =>
+    isPending ? usePlaceStore.getState().selectionRevision : authority,
+  );
+  const changing = !isPending && previousAuthority !== authority;
   useLayoutEffect(() => {
-    if (isPending) return;
-    if (changing) {
-      const selection = usePlaceStore.getState();
-      if (selection.fromSavedLabel) {
-        selection.setSelectedPlace(null);
-        useSearchStore.getState().reset();
-        const sidebar = useSidebarStore.getState();
-        if (sidebar.activeSidebarId === PANEL.PLACE) sidebar.closeSidebar();
-        else if (sidebar.activeDetailId === PANEL.PLACE_CARD) sidebar.closeDetail();
-      }
-      closeSettings();
+    if (!changing) return;
+    setPreviousAuthority(authority);
+    // Initial resolution is not an account switch. Keep incoming links and the
+    // remembered view unless the pending tree already opened a place or route.
+    if (
+      previousAuthority === usePlaceStore.getState().selectionRevision &&
+      !useDirectionsStore.getState().isOpen
+    )
+      return;
+    closeSettings();
+    useSidebarStore.getState().closeAll();
+    usePlaceStore.getState().setSelectedPlace(null);
+    useSearchStore.getState().reset();
+    useCategorySearchStore.getState().clearCategory();
+    useStopSearchStore.getState().close();
+    useDirectionsStore.getState().close();
+    useSavedPlacesStore.getState().clearSelectedList();
+    useDataSourceStore.getState().setActiveSource(null);
+    useMapStore.setState(useMapStore.getInitialState());
+    try {
+      getStorage().remove(STORAGE_KEYS.lastMapView.key);
+    } catch {
+      // Restricted storage must not prevent the session transition.
     }
-    setPreviousAuthority(authorityKey);
-  }, [authorityKey, changing, closeSettings, isPending]);
+    const url = new URL(window.location.href);
+    url.search = paramsWithoutDeepLink(url.search).toString();
+    window.history.replaceState(window.history.state, "", url);
+  }, [authority, changing, closeSettings, previousAuthority]);
 
   // A signed-in response without both exact identifiers is not a safe
   // authority, and a pending refresh must not expose a half-resolved session.

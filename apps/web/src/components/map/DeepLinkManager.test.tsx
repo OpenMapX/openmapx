@@ -14,22 +14,30 @@ import {
   HISTORY_STATE_KEY,
   idsFromPrimaryOrCoords,
   isOverlayActive,
+  type LngLat,
   type OverlayStoreBase,
   PANEL,
+  readLastMapView,
   registerOverlayEntry,
   runOverlayTransaction,
   setOverlayLayerVisible,
   toggleOverlay,
   useCategorySearchStore,
   useDirectionsStore,
+  useMapStore,
   useNavigationStore,
   usePlaceStore,
   useSearchStore,
   useSidebarStore,
+  writeLastMapView,
 } from "@openmapx/core";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
+import { applySearchAction } from "@/components/search/applySearchAction";
+import { resolveLabeledPlaceAction, resolveSearchAction } from "@/components/search/searchAction";
+import { shareCurrentUrl } from "@/lib/deepLink";
+import { openSavedPlace } from "@/lib/openSavedPlace";
 import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { nth } from "@/test";
 
@@ -40,9 +48,9 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-const session = vi.hoisted(() => ({ data: null as unknown }));
+const session = vi.hoisted(() => ({ data: null as unknown, error: null as unknown }));
 vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
-  useSession: () => ({ data: session.data, isPending: false, error: null }),
+  useSession: () => ({ data: session.data, isPending: false, error: session.error }),
 }));
 
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";
@@ -673,43 +681,164 @@ describe("DeepLinkManager integration panels", () => {
   });
 });
 
-it.each([null, "b"])("drops saved label details before switching to %s", async (next) => {
+describe("session map state", () => {
+  const home = {
+    id: "private",
+    label: "Home",
+    name: "Private house",
+    address: null,
+    icon: null,
+    placeId: "style-poi:1",
+    lat: 50,
+    lng: 6,
+  };
   const authority = (id: string) => ({ user: { id }, session: { id } });
-  session.data = authority("a");
   const tree = () => (
     <SessionAuthorityBoundary>
       <DeepLinkManager />
     </SessionAuthorityBoundary>
   );
-  const view = render(tree());
-  act(() => {
-    openLabeledPlace(
-      {
-        id: "private",
-        label: "Home",
-        name: "Private house",
-        address: null,
-        icon: null,
-        placeId: null,
-        lat: 50,
-        lng: 6,
-      },
-      vi.fn(),
-    );
-    useSearchStore.getState().setQuery("Private house");
-    window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
+  const flyTo = (center: LngLat, zoom = 15) => {
+    useMapStore.getState().setViewport({ center, zoom });
+    writeLastMapView({ center, zoom });
+  };
+  afterEach(() => {
+    session.data = null;
+    session.error = null;
+    useDirectionsStore.getState().close();
+    useMapStore.setState(useMapStore.getInitialState());
+    usePlaceStore.getState().setSelectedPlace(null);
+    useSearchStore.getState().reset();
+    vi.unstubAllGlobals();
   });
-  expect.soft(window.location.search).toBe("");
-  session.data = next ? authority(next) : null;
-  view.rerender(tree());
-  expect.soft(usePlaceStore.getState().selectedPlace).toBeNull();
-  expect.soft(useSearchStore.getState().query).toBe("");
-  expect(useSidebarStore.getState().activeDetailId).toBeNull();
-  expect(useSidebarStore.getState().activeSidebarId).toBeNull();
-  window.history.pushState(null, "", "/?panel=saved");
-  window.history.back();
-  await act(settleHistory);
-  expect(window.location.search).not.toContain("private");
-  expect(usePlaceStore.getState().selectedPlace).toBeNull();
-  session.data = null;
+  it.each([
+    "autocomplete",
+    "empty search",
+    "saved list",
+    "offline",
+    "offline 401",
+    "dismissed",
+    "directions",
+    "phone stop",
+    "nearby",
+    "cancel nearby",
+  ])("clears %s before the next session mounts", async (source) => {
+    const previous = getStorage();
+    const memory = new Map<string, string>();
+    configureStorage({
+      getString: (key) => memory.get(key) ?? null,
+      setString: (k, v) => memory.set(k, v),
+      remove: (k) => memory.delete(k),
+    });
+    try {
+      session.data = source.startsWith("offline") ? null : authority("a");
+      session.error = session.data ? null : new TypeError("offline");
+      const view = render(tree());
+      act(() => {
+        const directions = useDirectionsStore.getState();
+        if (source === "autocomplete" || source === "empty search" || source === "phone stop") {
+          const action =
+            source === "autocomplete"
+              ? resolveSearchAction(
+                  {
+                    id: home.id,
+                    placeId: home.placeId,
+                    label: home.label,
+                    type: "labeled_place",
+                    coordinates: [6, 50],
+                  },
+                  {
+                    query: "home",
+                    recordHistory: false,
+                    stopSearch: false,
+                    dataSourceCategoryIds: [],
+                  },
+                )
+              : resolveLabeledPlaceAction(home, source === "phone stop");
+          applySearchAction(action, {
+            input: null,
+            mapRef: { current: null },
+            flyTo,
+            selectWithEnrichment: vi.fn(),
+            stopSearch: {
+              initialQuery: "",
+              placeholder: "",
+              onPick: (stop) => {
+                directions.open();
+                directions.setWaypoint(1, stop.coordinates, stop.label);
+              },
+            },
+            finishStopSearch: vi.fn(),
+            runRecent: vi.fn(),
+          });
+        } else if (source === "saved list") {
+          openSavedPlace(
+            {
+              ...home,
+              listId: "list",
+              note: null,
+              sortOrder: 0,
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+            flyTo,
+          );
+        } else {
+          openLabeledPlace(home, flyTo);
+          const selection = usePlaceStore.getState();
+          const place = selection.selectedPlace;
+          if (!place) throw new Error("Missing selection");
+          if (source === "directions") {
+            directions.setWaypoint(1, place.coordinates, place.name);
+            directions.open();
+            selection.setSelectedPlace(null);
+            useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
+          } else if (source.includes("nearby")) {
+            selection.setSelectedPlace(null);
+            useCategorySearchStore.getState().openExploreBox(place);
+            if (source === "cancel nearby") {
+              useCategorySearchStore.getState().closeExploreBox();
+              selection.setSelectedPlace(place);
+            }
+          } else if (source === "dismissed") {
+            selection.setSelectedPlace(null);
+            useSidebarStore.getState().closeAll();
+          }
+        }
+        if (source !== "dismissed") window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
+      });
+      if (source === "dismissed")
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        });
+      if (source === "phone stop" || source === "directions")
+        expect(window.location.search).toContain("waypoint");
+      else expect(readLastMapView()?.center).toEqual([6, 50]);
+      session.data = source === "autocomplete" || source === "directions" ? authority("b") : null;
+      session.error = source === "offline 401" ? { status: 401 } : null;
+      view.rerender(tree());
+      expect.soft(window.location.search).toBe("");
+      expect.soft(usePlaceStore.getState().selectedPlace).toBeNull();
+      expect.soft(useSearchStore.getState().query).toBe("");
+      expect.soft(useCategorySearchStore.getState().anchor).toBeNull();
+      expect.soft(useDirectionsStore.getState().waypoints.every((w) => !w.coords)).toBe(true);
+      expect
+        .soft(useSidebarStore.getState())
+        .toMatchObject({ activeSidebarId: null, activeDetailId: null });
+      expect.soft(readLastMapView()).toBeNull();
+      expect(useMapStore.getState().center).toEqual(useMapStore.getInitialState().center);
+    } finally {
+      configureStorage(previous);
+    }
+  });
+  it("shares the selected label and camera through the ordinary map URL", async () => {
+    session.data = authority("a");
+    const share = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { share });
+    render(tree());
+    act(() => openLabeledPlace(home, flyTo));
+    await shareCurrentUrl({ title: home.name });
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: window.location.href }));
+    expect(window.location.search).toContain("placeLocation=50%2C6");
+    expect(window.location.search).toContain("map=");
+  });
 });

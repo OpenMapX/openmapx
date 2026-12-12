@@ -116,3 +116,19 @@ describe("SessionAuthorityBoundary", () => {
     expect(screen.queryByTestId("authority-consumer")).toBeNull();
   });
 });
+
+it("keeps an incoming map link when the first session lookup settles", () => {
+  window.history.replaceState(null, "", "/?map=50,6,14&panel=place&place=style-poi:1");
+  const incoming = window.location.href;
+  sessionState.current = { data: null, isPending: true };
+  const tree = () => (
+    <SessionAuthorityBoundary>
+      <AuthorityConsumer />
+    </SessionAuthorityBoundary>
+  );
+  const view = render(tree());
+  sessionState.current = { data: null, isPending: false };
+  view.rerender(tree());
+  expect(window.location.href).toBe(incoming);
+  window.history.replaceState(null, "", "/");
+});

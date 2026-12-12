@@ -697,7 +697,7 @@ function encodeDirections(params: URLSearchParams): void {
 
 function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): void {
   const sidebar = useSidebarStore.getState();
-  const { selectedPlace: place, fromSavedLabel } = usePlaceStore.getState();
+  const place = usePlaceStore.getState().selectedPlace;
   const category = useCategorySearchStore.getState();
   const dataSource = useDataSourceStore.getState();
   const saved = useSavedPlacesStore.getState();
@@ -705,19 +705,14 @@ function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): 
 
   // An integration's panel shows what its code opened it with, which a link
   // cannot carry, so a shared link leaves it out.
-  if (
-    sidebar.activeSidebarId &&
-    !(fromSavedLabel && sidebar.activeSidebarId === PANEL.PLACE) &&
-    !sidebar.activeSidebarId.startsWith(INTEGRATION_PANEL_PREFIX)
-  ) {
+  if (sidebar.activeSidebarId && !sidebar.activeSidebarId.startsWith(INTEGRATION_PANEL_PREFIX)) {
     params.set(P.panel, sidebar.activeSidebarId);
   }
-  if (!fromSavedLabel && sidebar.activeDetailId === PANEL.PLACE_CARD)
-    params.set(P.panel, PANEL.PLACE_CARD);
+  if (sidebar.activeDetailId === PANEL.PLACE_CARD) params.set(P.panel, PANEL.PLACE_CARD);
 
   encodeDirections(params);
 
-  if (place && !fromSavedLabel) encodePlace(params, place);
+  if (place) encodePlace(params, place);
 
   if (category.activeCategory) {
     params.set(P.panel, PANEL.CATEGORY);
@@ -869,9 +864,7 @@ function encodeCurrentUrl(map: maplibregl.Map | null): string {
   const pitch = map?.getPitch() ?? mapState.pitch;
   const layer = useLayerStore.getState();
 
-  // Flying to a label also puts its exact coordinates in the camera.
-  if (!usePlaceStore.getState().fromSavedLabel)
-    params.set(P.camera, formatCameraParam({ center, zoom, bearing, pitch }));
+  params.set(P.camera, formatCameraParam({ center, zoom, bearing, pitch }));
   if (layer.activeLayer !== "default") params.set(P.baseLayer, layer.activeLayer);
   if (layer.globeView) params.set(P.globe, formatLinkBoolean(true));
   if (pitch > BUILDING_TILT_THRESHOLD && !useBuildingsStore.getState().layerVisible) {
