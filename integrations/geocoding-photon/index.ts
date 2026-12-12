@@ -1,8 +1,10 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
-import { photonService, setPhotonUrl } from "./provider.js";
+import { type IntegrationContext, resolvePhotonEndpoints } from "@openmapx/integration-framework";
+import { createPhotonService } from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
-  ctx.onActivate(() => setPhotonUrl(ctx.resolvePlatformEndpoint("photon")?.url));
-
-  ctx.registerGeocodingProvider(photonService);
+  ctx.registerGeocodingProvider(
+    createPhotonService(() =>
+      resolvePhotonEndpoints(ctx.config, (id) => ctx.getRequiredService(id)),
+    ),
+  );
 }

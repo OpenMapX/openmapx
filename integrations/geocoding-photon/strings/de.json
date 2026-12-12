@@ -1,6 +1,6 @@
 {
   "name": "Photon-Geokodierung",
-  "description": "Vorwärts- und Rückwärtsgeokodierung über Photon (Komoot)",
+  "description": "Vorwärts- und Rückwärtsgeokodierung mit Photon oder Tachyon",
   "dataSources": {
     "photon": {
       "purpose": "Vorwärts-Geokodierung, Autovervollständigung und Rückwärts-Geokodierung mit Komotos Photon (OSM-basiert)",
@@ -11,6 +11,11 @@
       "purpose": "Vorwärts-Geokodierung, Autovervollständigung und Rückwärts-Geokodierung mit Komotos Photon (OSM-basiert)",
       "dataSent": "Suchtext oder Koordinaten (Breitengrad, Längengrad), Ergebnislimit, Sprache",
       "dataReceived": "GeoJSON-Features mit OSM-ID/Typ, Name, Straße, Stadt, Bundesland, Land, OSM-Schlüssel/Wert"
+    },
+    "tachyon": {
+      "purpose": "Lokale Suche, Autovervollständigung und Rückwärtsgeokodierung mit Tachyon",
+      "dataSent": "Suchtext oder Koordinaten, optional Kartenmitte und Zoomstufe, Standortgewichtung, Ergebnislimit und Sprache",
+      "dataReceived": "GeoJSON-Objekte mit Namen, Anschriften, Koordinaten und verfügbaren OSM-Kennungen und Tags"
     }
   }
 }

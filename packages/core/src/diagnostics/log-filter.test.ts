@@ -49,9 +49,11 @@ describe("diagnostic log filtering", () => {
         context,
       ).dropped,
     ).toBe(2);
-    expect(
-      filterServiceLogLines("photon", ["search failed: Some Street 1"], context).lines,
-    ).toEqual([]);
+    for (const id of ["photon", "tachyon"]) {
+      expect(filterServiceLogLines(id, ["search failed: Some Street 1"], context).lines).toEqual(
+        [],
+      );
+    }
     expect(
       filterServiceLogLines("pelias-api", ["Query for q=Main+Street took 3ms"], context).lines,
     ).toEqual([]);

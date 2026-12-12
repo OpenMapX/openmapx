@@ -1,6 +1,6 @@
 ---
 title: Self-hosting geocoders
-description: Prepare Photon, Nominatim, or Pelias and configure the geocoding provider chain.
+description: Prepare Photon, Tachyon, Nominatim, or Pelias and configure the geocoding provider chain.
 sidebar_position: 2
 ---
 
@@ -10,8 +10,8 @@ Choose a local engine for name/address search, then configure its companion
 integration in OpenMapX. Complete [Getting started](../install/getting-started.md)
 first; the commands below assume a healthy core stack and data-manager.
 
-Photon, Nominatim, and Pelias overlap. Start with the engine that meets your
-coverage and query needs, rather than importing all three. See
+Start with one engine that meets your coverage and query needs. Photon and
+[Tachyon](#tachyon) can also back each other up within one integration. See
 [Search and autocomplete](../features/search.md) for user behavior.
 
 ## Choosing an engine
@@ -26,7 +26,7 @@ coverage and query needs, rather than importing all three. See
 | Disk (planet)             | dataset-dependent                   | dataset-dependent                 | dataset-dependent                                                        |
 | Reverse geocoding         | Yes                                 | Yes (also powers enrichment)      | Yes                                                                      |
 | Updates                   | Re-downloads the index periodically | Built-in OSM replication          | Re-import                                                                |
-| Public fallback           | Komoot's instance                   | The OSM instance                  | No public hosted default                                                 |
+| Public default            | Komoot's instance                   | The OSM instance                  | No public hosted default                                                 |
 
 Manifest memory limits are ceilings, not measured RAM requirements. Dataset
 size, import workspace, refresh strategy, and source density determine capacity.
@@ -37,9 +37,8 @@ plan and measure the selected dataset before an unattended import.
 
 Configure the provider in the admin panel after preparing the service:
 
-1. Enable the matching provider integration. Each engine has a companion
-   `geocoding-*` integration that adapts its API to the OpenMapX result
-   shape: `geocoding-photon`, `geocoding-nominatim`, `geocoding-pelias`.
+1. Enable `geocoding-photon` for Photon or Tachyon, `geocoding-nominatim` for
+   Nominatim or `geocoding-pelias` for Pelias.
 2. Put the provider in the chain. The `geocoding` integration takes a
    **provider order** (config key `providerOrder`, or
    `INTEGRATION_GEOCODING_PROVIDER_ORDER` as a comma-separated list): the
@@ -48,16 +47,36 @@ Configure the provider in the admin panel after preparing the service:
    engine, for example `geocoding-photon` or
    `geocoding-photon,geocoding-maptiler`.
 
-Each provider integration also has an `endpoint` config value. When you run the
-self-hosted service, you can leave it blank: the orchestrator resolves the
-endpoint from the running service automatically (via the `geocoder` capability).
-Set it explicitly only to point at an instance elsewhere, or to override the
-public default. These adapters resolve the selected local service first, then `endpoint` from
-integration config, then the built-in fallback (Komoot for Photon, the OSM
-instance for Nominatim, or development loopback for Pelias). Within integration
-config, `INTEGRATION_GEOCODING_<NAME>_ENDPOINT` wins over the admin value. It does
-not override a selected local service. To use an external instance, remove the
-matching local service from the selection and recreate `api`.
+The adapters use their matching local services first. With no matching service
+they select one URL in order of precedence, using the integration's `endpoint`
+setting, the operator URL in the API environment, then the public default
+(Komoot for Photon, the OSM instance for Nominatim). Pelias has no public
+default. Within integration config, `INTEGRATION_GEOCODING_<NAME>_ENDPOINT`
+wins over the admin value.
+
+### Choosing between Photon and Tachyon
+
+In **Photon Geocoding → Configuration**, set **Preferred local geocoder**
+(`primaryEngine`). This applies to search, autocomplete and reverse lookups.
+
+| Selected services  | First choice                                                     | On error or no results                             |
+| ------------------ | ---------------------------------------------------------------- | -------------------------------------------------- |
+| Photon and Tachyon | Preferred engine (Photon by default)                             | Other local engine                                 |
+| Photon only        | Photon                                                           | No alternate                                       |
+| Tachyon only       | Tachyon                                                          | Explicit non-Komoot Photon endpoint, if configured |
+| Neither            | One of `endpoint`, `PHOTON_URL`, or public Photon, in that order | No alternate                                       |
+
+With Tachyon alone, check **Photon endpoint URL** and the API's `PHOTON_URL`
+before enabling it. An explicit alternate can receive your searches and
+coordinates. Leave both unset to skip that alternate. The next provider in
+`providerOrder` can still receive the request. The integration checks the first
+engine's `/status`. A healthy alternate can answer while that check fails.
+
+OpenMapX never adds public Photon as an alternate. The table uses the selection
+the API sees. If the operations agent is unavailable at API startup, the API can
+temporarily use an older selection from its container. If that selection has
+neither local service and no URL is configured, searches can reach public Photon
+until the API recovers the applied selection.
 
 Geocoding calls are proxied through the API server. The upstream receives the
 query and server address; review its request-data handling before using it.
@@ -123,9 +142,89 @@ index age; scheduled refresh does not guarantee freshness. For disk sizing, a `P
 for two copies of the index, so size the volume for roughly double the planet
 footprint if you let updates run unattended.
 
-Enable the `geocoding-photon` integration and put `geocoding-photon` in the
-provider order. Leave the integration's endpoint blank and it resolves to your
-running service; with no service, it falls back to Komoot's public instance.
+Enable `geocoding-photon` and add it to the provider order as described above.
+
+## Tachyon
+
+[Tachyon](https://github.com/marselnenaj/tachyon/tree/v0.1.29) (MIT) reads
+memory-mapped country indexes. It uses [OpenStreetMap data](https://www.openstreetmap.org/copyright)
+(ODbL 1.0) from GraphHopper's Photon dumps. Searches stay off the dump server.
+Ranking can differ from Photon. Tachyon uses zoom but ignores the bias scale.
+It accepts English, German, French, Italian and local names. The integration
+uses the base language for regional variants and local names for other languages.
+
+### Prepare a country index
+
+Build at least one shard **before** starting the service. Run the following in
+Bash as the deployment user from the instance directory on the Docker host.
+Pick a current dated JSONL dump with its matching checksum in the
+[Germany directory](https://download1.graphhopper.com/public/europe/germany/)
+and replace the example date. For another country change the directory, file
+name and two-letter code together. Use the same image as the installed service.
+
+```bash
+set -euo pipefail
+image='ghcr.io/marselnenaj/tachyon:0.1.29@sha256:793a4223b1f2f142f994b7e2e0c27fa5222a5650da5e7e27d2aa2d8624f89a2a'
+base=https://download1.graphhopper.com/public/europe/germany
+dump=photon-dump-germany-release-261206.jsonl.zst
+live="$PWD/infra/docker/data/tachyon"
+mkdir -p "$live"
+chmod 755 "$live"
+stage=$(mktemp -d "$PWD/infra/docker/data/tachyon-build.XXXXXXXX")
+curl -fSL "$base/$dump" -o "$stage/$dump"
+curl -fsSL "$base/$dump.md5" -o "$stage/$dump.md5"
+(cd "$stage" && md5sum -c "$dump.md5")
+
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$stage/$dump:/input.jsonl.zst:ro" -v "$stage:/data" \
+  "$image" build --dump /input.jsonl.zst --only de --out /data --threads 4
+test -s "$stage/de.idx"
+chmod 644 "$stage/de.idx"
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$stage:/data:ro" \
+  "$image" info --data /data
+```
+
+Check the build output for unreadable lines and verify the country, data date
+and entry count before installing. The server runs as UID 65534 and needs read
+access. Keep the staging and live directories on the same filesystem.
+
+```bash
+if test -f "$live/de.idx"; then ln "$live/de.idx" "$stage/previous.idx"; fi
+mv -f "$stage/de.idx" "$live/de.idx"
+```
+
+On first install, add `tachyon` in **System → Deployment**, save the selection
+and start it in **System → Services**. Alternatively use the CLI and apply the
+new selection to the API after checking readiness. This can briefly restart the API.
+
+```bash
+openmapx services enable tachyon
+openmapx services start tachyon
+curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 \
+  http://127.0.0.1:8789/health
+openmapx services start api
+```
+
+Look for `ready: true`, the expected shard under `index.shards` and a successful
+query inside its coverage. The upstream image has no shell or Docker health
+probe. Use `openmapx check` or the HTTP endpoint. Enable
+`geocoding-photon` and put it in the provider order.
+
+### Refreshing and sizing
+
+Repeat the build and rename for each update. GraphHopper publishes dated dumps
+weekly. OpenMapX does not schedule downloads or builds. Never truncate or
+overwrite a mapped file in place. Tachyon checks for changes every 30 seconds
+and serves the previous index while opening the replacement. Check `reloads`,
+`reloadFailed`, the data date and a sample result before deleting the stage
+directory. After a failed reload, restore the previous file with
+`mv -f "$stage/previous.idx" "$live/de.idx"` before restarting the container.
+
+For scale, the 6 December 2026 Germany dump (2.37 GB compressed) produced a
+673 MB shard in 8 minutes 51 seconds with four build threads on one Linux host.
+The build container peaked at 4.85 GiB including file cache. The separate
+serving container has a 2 GiB limit. Budget for the dump, staging, active
+shards and memory during reload. Measure your own coverage and workload.
 
 ## Nominatim
 
@@ -270,6 +369,12 @@ curl --fail --silent --show-error 'http://localhost:8088/search?q=Berlin&format=
 ```bash
 # Photon (host port 2322). This is also its container health probe.
 curl --fail --silent --show-error 'http://localhost:2322/api?q=Berlin' | jq '.features[0].properties.name'
+```
+
+```bash
+# Tachyon with the Germany shard, using the default host port
+curl -fsS http://127.0.0.1:8789/health
+curl -fsS 'http://127.0.0.1:8789/api?q=Berlin&limit=1' | jq '.features[0].properties'
 ```
 
 ```bash

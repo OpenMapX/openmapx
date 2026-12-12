@@ -7,7 +7,7 @@ import {
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
 
 export interface PlatformEndpointIntegration {
-  manifest: { endpointConfigKeys?: Record<string, string> };
+  manifest: { id?: string; endpointConfigKeys?: Record<string, string> };
   /** The integration's resolved configuration. */
   config: Record<string, unknown>;
 }
@@ -16,6 +16,60 @@ export interface PlatformEndpointIntegration {
 export type RequiredServiceLookup = (
   serviceId: string,
 ) => { url: string; enabled: boolean } | null | undefined;
+
+// A service selection can change without reactivating integrations. Once the API
+// registry is live even an empty selection supersedes the activation snapshot.
+let appliedPhotonServices: { photon: string | null; tachyon: string | null } | null = null;
+
+export function setPhotonServices(services: typeof appliedPhotonServices): void {
+  appliedPhotonServices = services;
+}
+
+export interface PhotonEndpoint extends ResolvedPlatformEndpoint {
+  rejectRedirects?: boolean;
+  sourceId: "photon" | "komoot" | "tachyon";
+}
+
+/** One decision for requests, the primary health probe and cache identity. */
+export function resolvePhotonEndpoints(
+  config: Record<string, unknown>,
+  requiredService: RequiredServiceLookup,
+  env?: Record<string, string | undefined>,
+): [PhotonEndpoint] | [PhotonEndpoint, PhotonEndpoint] {
+  function local(id: "photon" | "tachyon") {
+    if (appliedPhotonServices) return appliedPhotonServices[id];
+    const service = requiredService(id);
+    return service?.enabled ? service.url : null;
+  }
+
+  const resolved = resolvePlatformEndpoint(
+    "photon",
+    {
+      selfHostedUrl: local("photon"),
+      configuredUrl: config.endpoint,
+    },
+    env,
+  );
+  if (!resolved) throw new Error("Photon has no endpoint");
+  const host = URL.parse(resolved.url)?.hostname.toLowerCase().replace(/\.+$/, "");
+  const komoot = host === "komoot.io" || host?.endsWith(".komoot.io");
+  const photon: PhotonEndpoint = { ...resolved, sourceId: komoot ? "komoot" : "photon" };
+  const url = local("tachyon");
+  if (!url) return [photon];
+
+  const tachyon: PhotonEndpoint = {
+    url,
+    source: "service",
+    sourceId: "tachyon",
+    rejectRedirects: true,
+  };
+  if (resolved.source === "service")
+    return config.primaryEngine === "tachyon" ? [tachyon, photon] : [photon, tachyon];
+  // Only an explicitly configured, non-Komoot host may back up local Tachyon.
+  return komoot || resolved.source === "default"
+    ? [tachyon]
+    : [tachyon, { ...photon, rejectRedirects: true }];
+}
 
 /**
  * The instance of platform endpoint `id` an integration uses: its enabled
@@ -30,6 +84,10 @@ export function resolveIntegrationPlatformEndpoint(
   id: PlatformEndpointId,
   env?: Record<string, string | undefined>,
 ): ResolvedPlatformEndpoint | null {
+  if (id === "photon" && integration.manifest.id === "geocoding-photon") {
+    const [{ url, source }] = resolvePhotonEndpoints(integration.config, requiredService, env);
+    return { url, source };
+  }
   const serviceId = platformEndpointServiceId(id);
   const service =
     !PLATFORM_ENDPOINTS[id].capability && serviceId ? requiredService(serviceId) : null;

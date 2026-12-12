@@ -153,6 +153,7 @@ routing stack" instead of listing every id. Presets work on `services start`,
 | `pelias`       | `pelias`, `pelias-pip`, `pelias-placeholder`, `elasticsearch`         |
 | `nominatim`    | `nominatim`                                                           |
 | `photon`       | `photon`                                                              |
+| `tachyon`      | [`tachyon`](../guides/geocoders.md#tachyon)                           |
 | `regol-server` | [`regol-server`](../guides/osm-data-queries.md#enabling-regol-server) |
 | `overpass`     | `overpass`                                                            |
 | `tiles`        | `tileserver`                                                          |
