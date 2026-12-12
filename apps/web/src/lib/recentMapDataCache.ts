@@ -2,6 +2,7 @@
 
 import { CACHE_STORAGE_NAMES, configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
+import { localStorageAdapter } from "./storage";
 import { canRememberDirections } from "./swCaches";
 
 export const RECENT_MAP_DATA_CACHE_ENABLED_KEY = STORAGE_KEYS.recentMapDataCacheEnabled.key;
@@ -55,7 +56,11 @@ export function subscribeRecentMapDataCacheChanges(
   if (typeof window === "undefined") return () => {};
   const onChange = (event: Event) => listener((event as CustomEvent<CacheChangeReason>).detail);
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea && event.storageArea !== window.localStorage) return;
+    try {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+    } catch {
+      // Re-read through the guarded adapter to disable retention.
+    }
     if (event.key !== null && event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
     cacheGeneration += 1;
     configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
@@ -97,7 +102,7 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
 
 export function isRecentMapDataCacheEnabled(): boolean {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
+  return localStorageAdapter.getString(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
 }
 
 export function syncRecentMapDataCachePreference(): void {
@@ -127,9 +132,9 @@ export async function setRecentMapDataCacheEnabled(enabled: boolean): Promise<vo
   if (typeof window === "undefined") return;
 
   if (enabled) {
-    window.localStorage.setItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY, "true");
+    localStorageAdapter.setString(RECENT_MAP_DATA_CACHE_ENABLED_KEY, "true");
   } else {
-    window.localStorage.removeItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
+    localStorageAdapter.remove(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
   }
 
   // Keep in-memory retention in step with persistence: queries GC'd by the

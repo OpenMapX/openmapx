@@ -396,3 +396,22 @@ it("cancels the prior account acquisition when the identity changes", async () =
     shared.clear();
   }
 });
+
+it("survives a blocked owner hint but reports a refused durable save", async () => {
+  storage.setString = () => {
+    throw new Error("blocked");
+  };
+  const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
+  await expect(
+    result.current.mutateAsync({
+      vehicleId: null,
+      lat: 51,
+      lng: 6,
+      address: null,
+      note: null,
+      expiresAt: null,
+      source: "manual",
+      accuracyMeters: null,
+    }),
+  ).rejects.toThrow("blocked");
+});

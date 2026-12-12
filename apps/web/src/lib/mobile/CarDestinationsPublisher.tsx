@@ -15,6 +15,9 @@ import { useEffect, useRef } from "react";
 import { scopeRecentDestinations, useRecentSearchStore } from "@/stores/recentSearchStore";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 
+// Retain the latest dispatch across session remounts if Web Storage refuses writes.
+let volatileAccount: string | null | undefined;
+
 /** Publishes only coordinate-bearing saved data, never cookies or account credentials. */
 export function CarDestinationsPublisher() {
   const delivered = useRef<{ client: unknown; json: string } | null>(null);
@@ -40,7 +43,7 @@ export function CarDestinationsPublisher() {
     // The session boundary remounts this component, and recent history may
     // already be scoped to the new user before the bridge negotiates.
     const key = STORAGE_KEYS.carDestinationsAccount.key;
-    const previous = getStorage().getString(key);
+    const previous = volatileAccount === undefined ? getStorage().getString(key) : volatileAccount;
     if (account && labels === undefined && (!previous || previous === account)) return;
     const saved = account
       ? (labels ?? [])
@@ -72,8 +75,13 @@ export function CarDestinationsPublisher() {
     if (delivered.current?.client === runtime.client && delivered.current.json === json) return;
     runtime.client.send("destinations.update", payload);
     if (account !== previous) {
-      if (account) getStorage().setString(key, account);
-      else getStorage().remove(key);
+      try {
+        if (account) getStorage().setString(key, account);
+        else getStorage().remove(key);
+        volatileAccount = undefined;
+      } catch {
+        volatileAccount = account;
+      }
     }
     delivered.current = { client: runtime.client, json };
   }, [runtime, account, labels, recent, locale, settings, directions, navigation]);

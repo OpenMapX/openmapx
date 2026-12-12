@@ -40,7 +40,11 @@ export function useGarageIdentity(): string | undefined {
   const owner = sessionOwner(useSession());
   const known = owner === undefined ? undefined : (owner ?? "local");
   useEffect(() => {
-    if (known) writeGarageOwner(known);
+    try {
+      if (known) writeGarageOwner(known);
+    } catch {
+      // Remembering the identity is optional. Actual vehicle and parking writes still fail.
+    }
   }, [known]);
   if (known) return known;
   return readGarageOwner() === "local" ? "local" : undefined;
