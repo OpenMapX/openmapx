@@ -150,6 +150,22 @@ it("explains that another download for the account is still running", async () =
   expect(await screen.findByRole("alert")).toHaveTextContent("privacyData.exportInProgress");
 });
 
+it("directs the person to the operator when an export has a conflicting account link", async () => {
+  getPrivacyDataRequests.mockResolvedValue({ requests: [] });
+  requestPrivacyExport.mockResolvedValue(
+    Response.json(
+      { code: "SUBJECT_LOCATOR_CONFLICT", error: "private account details" },
+      { status: 409 },
+    ),
+  );
+  render(<PrivacyDataSection />);
+  await screen.findByText("privacyData.noRequests");
+  fireEvent.click(screen.getByRole("button", { name: "privacyData.downloadExport" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("privacyData.exportContactOperator");
+  expect(alert).not.toHaveTextContent("private account details");
+});
+
 it("asks the person to try again later when the server cannot start a download", async () => {
   getPrivacyDataRequests.mockResolvedValue({ requests: [] });
   requestPrivacyExport.mockResolvedValue(

@@ -102,6 +102,14 @@ export const privacyAdminOperations = {
       body: z.strictObject({}),
       headers: z.object({ "x-admin-reauth-proof": z.uuid() }),
     },
-    responses: { ...errors, 200: adminBytes("application/zip", privacyExportHeaders) },
+    responses: {
+      ...errors,
+      200: adminBytes("application/zip", privacyExportHeaders),
+      409: adminJson(
+        privacyErrorSchema.describe(
+          "SUBJECT_LOCATOR_CONFLICT means the exact account ID differs from the original account link. Other case or sign-in conflicts also return 409.",
+        ),
+      ),
+    },
   },
 } as const satisfies Record<string, AdminOperation>;

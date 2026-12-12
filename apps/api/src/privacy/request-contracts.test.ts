@@ -156,3 +156,15 @@ describe("time zone intake", () => {
     expect(selfServiceExportSchema.parse({}).timeZone).toBe("UTC");
   });
 });
+
+it("requires an assisted exact account locator to match the link", () => {
+  const valid = (locatorType: string, locator: string) =>
+    createSubjectRequestSchema.safeParse({
+      channel: "post",
+      userId: "A",
+      subject: { locatorType, locator, accountState: "current" },
+    }).success;
+  expect(valid("user_id", "B")).toBe(false);
+  expect(valid("user_id", " A ")).toBe(true);
+  expect(valid("email", "a@example.test")).toBe(true);
+});
