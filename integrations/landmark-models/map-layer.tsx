@@ -311,11 +311,6 @@ export function LandmarkModelsLayer(): null {
       scene.layer.setPlaced(placed);
       publishRef.current(placed.map((model) => model.assetId));
     };
-    // A mesh can finish loading while the camera briefly dips below its
-    // minimum zoom. Returning to the original view needs no new download.
-    const restorePlacement = () => {
-      if (skippedForView) place();
-    };
     const onSourceData = (event: MapSourceDataEvent) => {
       if (event.sourceId === map.getTerrain()?.source) place();
     };
@@ -325,11 +320,14 @@ export function LandmarkModelsLayer(): null {
       place();
     };
 
-    const updateModels = (found: Candidate[]) => {
+    const updateModels = (found?: Candidate[]) => {
       const { zoom, area } = viewOf(map);
-      const next = found.filter(({ asset }) => eligible(asset, area, zoom));
+      // A quality change can coincide with a brief zoom dip. Keep the last
+      // catalogue selection until the next query, including its low meshes.
+      const visible = (found ?? candidates).filter(({ asset }) => eligible(asset, area, zoom));
+      const next = found ? visible : candidates;
       const upgrades = new Set(
-        next.filter((candidate) => wantsDetail(candidate, zoom)).map(({ asset }) => asset.id),
+        visible.filter((candidate) => wantsDetail(candidate, zoom)).map(({ asset }) => asset.id),
       );
       // Catalogue cache hits retain the candidate objects. An unchanged order
       // and level of detail need no new queue entries, even for evicted models.
@@ -340,7 +338,7 @@ export function LandmarkModelsLayer(): null {
             item === candidates[i] && upgrades.has(item.asset.id) === detail.has(item.asset.id),
         )
       ) {
-        restorePlacement();
+        if (!found || skippedForView) place();
         return;
       }
       for (const { asset } of next) {
@@ -365,7 +363,10 @@ export function LandmarkModelsLayer(): null {
       next.forEach((candidate, index) => {
         const { asset } = candidate;
         const changed = candidate !== candidates[index];
-        if (changed || (detail.has(asset.id) && !upgrades.has(asset.id)))
+        if (
+          changed ||
+          (detail.has(asset.id) && !upgrades.has(asset.id) && eligible(asset, area, zoom))
+        )
           scene.models.request(asset.id, "low", asset.models.low, index);
         if (asset.models.detail && upgrades.has(asset.id) && (changed || !detail.has(asset.id)))
           scene.models.request(asset.id, "detail", asset.models.detail, index);
@@ -375,7 +376,12 @@ export function LandmarkModelsLayer(): null {
       place();
     };
 
-    placement.current = { place, updateQuality: () => updateModels(candidates) };
+    // Reconsider deferred detail as well as placement before the catalogue
+    // skips a repeat view. A moving map can remain busy indefinitely.
+    const restorePlacement = () => {
+      if (skippedForView) updateModels();
+    };
+    placement.current = { place, updateQuality: updateModels };
     const stopModels = scene.models.onChange(place);
     const stopCatalogue = watchLandmarks(map, catalogue, updateModels, restorePlacement);
     // Re-ground as terrain tiles arrive; a coarse parent tile is replaced by the exact one.

@@ -435,17 +435,21 @@ describe("LandmarkModelsLayer", () => {
       },
     );
 
-    it.each(["stationary", "moving", "waiting for coverage"])(
+    it.each(["stationary", "moving", "waiting for coverage", "under pressure", "recovering"])(
       "restores a mesh loaded below minimum zoom when the view returns while %s",
       async (view) => {
         follow();
         const id = "landmark-models-open-landmarks:arc";
         sceneMock.loaded.clear();
         fake.state.zoom = 16.9;
-        catalogueMock.candidates = [
-          { asset: wireAsset(id, { minZoom: 16.8 }), receipts: [RECEIPT] },
-        ];
-        render(<LandmarkModelsLayer />);
+        hooks.reduced = view === "recovering";
+        const asset = wireAsset(id, {
+          minZoom: 16.8,
+          detailZoom: 16.8,
+          models: { low: "/low.glb", detail: view === "recovering" ? "/detail.glb" : undefined },
+        });
+        catalogueMock.candidates = [{ asset, receipts: [RECEIPT] }];
+        const layer = render(<LandmarkModelsLayer />);
         await activate();
         expect(sceneMock.request).toHaveBeenCalledOnce();
         fake.state.zoom = 16.1;
@@ -453,15 +457,21 @@ describe("LandmarkModelsLayer", () => {
         act(() => {
           for (const listener of sceneMock.listeners) listener();
         });
+        if (view === "under pressure" || view === "recovering") {
+          hooks.reduced = !hooks.reduced;
+          layer.rerender(<LandmarkModelsLayer />);
+          expect(sceneMock.request).toHaveBeenCalledOnce();
+        }
         expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
         expect(replacements()).toEqual([]);
         // Continuous jumps back above the threshold, without idle or another load.
         fake.state.zoom = 16.9;
         if (view === "waiting for coverage")
           catalogueMock.read.mockImplementationOnce(() => new Promise(() => {}));
+        const moving = view === "moving" || view === "waiting for coverage";
         await act(async () => {
           for (let i = 0; i < 42; i++) {
-            move(view === "stationary" ? 0 : 0.00001);
+            move(moving ? 0.00001 : 0);
             await vi.advanceTimersByTimeAsync(50);
           }
         });
@@ -469,8 +479,15 @@ describe("LandmarkModelsLayer", () => {
           expect.objectContaining({ assetId: id }),
         ]);
         expect(replacements().map((r) => r.id)).toEqual([id]);
-        expect(sceneMock.request).toHaveBeenCalledOnce();
-        expect(catalogueMock.read).toHaveBeenCalledTimes(view === "stationary" ? 1 : 2);
+        expect(sceneMock.request.mock.calls).toEqual(
+          view === "recovering"
+            ? [
+                [id, "low", "/low.glb", 0],
+                [id, "detail", "/detail.glb", 0],
+              ]
+            : [[id, "low", "/low.glb", 0]],
+        );
+        expect(catalogueMock.read).toHaveBeenCalledTimes(moving ? 2 : 1);
       },
     );
 
