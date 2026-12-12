@@ -175,6 +175,7 @@ function restorableInstance(entry: BackupEntry): boolean {
   return (
     entry.scope === "instance" &&
     entry.foreign !== true &&
+    entry.incompatibleKeys !== true &&
     entry.corrupt !== true &&
     entry.checks?.integrity?.ok !== false &&
     entry.restorable === true &&

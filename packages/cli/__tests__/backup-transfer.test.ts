@@ -17,6 +17,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBackupCommands } from "../src/commands/backup";
 import { BackupImportInterruptedError, importBackup } from "../src/commands/backup-transfer";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 /** Every store lock the export takes, and whether the file was written while one was held. */
 const storeLock = vi.hoisted(() => ({ calls: 0, depth: 0 }));
@@ -276,11 +277,19 @@ describe("backup import", () => {
   }
 
   /** The fixture backup with its manifest changed by `change`, as a portable file. */
-  async function portableOf(change: Record<string, unknown>): Promise<string> {
+  async function portableOf(change: Record<string, unknown>, kit?: Buffer): Promise<string> {
     const source = join(cwd, "source");
     rmSync(source, { recursive: true, force: true });
     cpSync(join(FIXTURES, "fixture-backup"), source, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
+    if (kit) {
+      writeFileSync(join(source, coreServices.RECOVERY_KIT_FILE), kit);
+      const entry = manifest.components.find(
+        (item: { kind: string }) => item.kind === "recovery-kit",
+      );
+      entry.sizeBytes = kit.length;
+      entry.sha256 = createHash("sha256").update(kit).digest("hex");
+    }
     writeFileSync(join(source, "manifest.json"), JSON.stringify({ ...manifest, ...change }));
     const out = join(cwd, `${String(change.name ?? NAME)}.omxbackup`);
     writeFileSync(
@@ -374,6 +383,30 @@ describe("backup import", () => {
   function writeSidecarBeside(file: string, sidecar: unknown): void {
     writeFileSync(`${file.replace(/\.age$/, "")}.json`, JSON.stringify(sidecar));
   }
+
+  it("accepts a foreign kit only under its own instance id", async () => {
+    const other = join(cwd, "other");
+    writeRecoveryKitSources(other);
+    const path = join(cwd, "other.tar");
+    const { instanceId } = await coreServices.writeRecoveryKit(other, path);
+    const kit = readFileSync(path);
+    const wrong = await portableOf({ instanceId: coreServices.ensureInstanceId(infraDir) }, kit);
+    await expect(importBackup({ infraDir, file: wrong, now: FIXTURE_NOW })).rejects.toThrow(
+      /different instances/,
+    );
+    const file = await portableOf({ instanceId }, kit);
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
+      name: NAME,
+    });
+  });
+
+  it("refuses a declared instance identity that the kit cannot confirm", async () => {
+    const file = await portableOf({ instanceId: "11111111-1111-4111-8111-111111111111" });
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+      /recovery kit/i,
+    );
+    expect(existsSync(backupDir(NAME))).toBe(false);
+  });
 
   it("checks the frozen encrypted fixture against its sidecar", async () => {
     const file = fixture("fixture-backup.omxbackup.age");

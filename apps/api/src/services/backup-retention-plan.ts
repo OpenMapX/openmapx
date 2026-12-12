@@ -12,7 +12,7 @@ export function retentionCandidate(entry: BackupInventory["backups"][number]): R
     createdAt: entry.createdAt,
     purpose: services.backupPurposeOf(labels),
     extensionId: extension ?? null,
-    foreign: entry.foreign === true,
+    foreign: entry.foreign === true || entry.incompatibleKeys === true,
     corrupt: entry.corrupt === true || entry.checks?.integrity?.ok === false,
   };
 }

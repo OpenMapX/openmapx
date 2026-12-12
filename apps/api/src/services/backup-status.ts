@@ -150,7 +150,7 @@ function summarise(
   now: Date,
 ): BackupSummary {
   const usable = inventory.backups.filter((entry) => entry.corrupt !== true);
-  const local = usable.filter((entry) => !entry.foreign);
+  const local = usable.filter((entry) => !entry.foreign && !entry.incompatibleKeys);
   const newest = newestOf(local);
   const newestInstance = newestOf(local.filter((entry) => entry.scope === "instance"));
   const slot = nextSlot({

@@ -261,6 +261,7 @@ function newestCopyable(
     if (
       entry.scope !== "instance" ||
       entry.foreign === true ||
+      entry.incompatibleKeys === true ||
       entry.corrupt === true ||
       entry.checks?.integrity?.ok === false
     )
@@ -320,7 +321,13 @@ async function enqueueCopy(
 function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
   let oldest: number | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.foreign || entry.corrupt === true) continue;
+    if (
+      entry.scope !== "instance" ||
+      entry.foreign ||
+      entry.incompatibleKeys ||
+      entry.corrupt === true
+    )
+      continue;
     const at = Date.parse(entry.createdAt);
     if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
   }

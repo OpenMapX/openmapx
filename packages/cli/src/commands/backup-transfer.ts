@@ -421,6 +421,15 @@ async function extractIntoStore(
       throw new Error(SIDECAR_MISMATCH_MESSAGE);
     const problem = coreServices.finishedInstanceProblem(manifest);
     if (problem) throw new Error(problem);
+    if (manifest.scope === "instance" && manifest.instanceId) {
+      const kit = await coreServices
+        .readRecoveryKit(join(staging, coreServices.RECOVERY_KIT_FILE))
+        .catch((cause) => {
+          throw new Error("Cannot verify the recovery kit instance id", { cause });
+        });
+      if (kit.instanceId !== manifest.instanceId)
+        throw new Error("The recovery kit and manifest identify different instances");
+    }
     assertValidBackupName(manifest.name);
     const expiresAt = coreServices.backupRetentionExpiry(
       manifest.createdAt,

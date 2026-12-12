@@ -60,6 +60,7 @@ export {
   type BackupRecoveryKitComponent,
   type BackupRelease,
   type BackupVolumeComponent,
+  backupOwnership,
   EXTENSION_STATE_FILE,
   type ForeignBackupComponent,
   finishedInstanceProblem,

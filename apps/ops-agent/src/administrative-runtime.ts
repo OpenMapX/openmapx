@@ -491,6 +491,7 @@ function inventoryEntry(
   rootDir: string,
   backupId: string,
   record: coreServices.BackupCheckRecord,
+  instanceId: string | null,
   keys: coreServices.BackupManifest["keys"] | null,
 ): BackupInventoryEntry | null {
   let parsed: ParsedBackupManifest;
@@ -527,10 +528,7 @@ function inventoryEntry(
     ),
     checks: inventoryChecks(record, manifest),
     restorable: coreServices.fullRestoreRefusal(manifest) === null,
-    foreign:
-      keys === null ||
-      keys.secretsKey !== manifest.keys.secretsKey ||
-      keys.erasureJournalKey !== manifest.keys.erasureJournalKey,
+    ...coreServices.backupOwnership(manifest, instanceId, keys),
     serviceCount: manifest.services.length,
     volumeCount: manifest.components.filter(
       (component) => component.kind === "database" || component.kind === "volume",
@@ -589,7 +587,7 @@ function inspectBackupInventory(
     }
     const entry = unsafe.has(name)
       ? corruptEntry(name, "unsafe_entry")
-      : inventoryEntry(rootDir, name, record, keys);
+      : inventoryEntry(rootDir, name, record, store.instanceId, keys);
     if (!entry) continue;
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);

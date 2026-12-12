@@ -130,6 +130,7 @@ async function copyBackup(
   const { instanceId, retentionDays } = naming;
   const local = inventory.backups.find((entry) => entry.backupId === name);
   if (!local) throw new Error(INTERRUPTED_BY_DELETION);
+  if (local.incompatibleKeys) throw new Error(`Backup ${name} requires another key set`);
   if (local.foreign) throw new Error(`Backup ${name} belongs to another instance`);
   const signal = ctx.signal;
 

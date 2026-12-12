@@ -346,8 +346,10 @@ If release update history is unreadable, local expiry pruning stops to protect
 recovery backups and expired copies can remain until you repair the records
 and rerun pruning.
 Imported backups remain available for manual recovery. The inventory treats
-backups whose key fingerprints differ from this host's as foreign, also
-when the live keys cannot be read. They use disk space and still expire,
+a missing or different instance UUID as foreign. New manifests record the
+host UUID, and import checks it against the recovery kit for instance backups.
+Backups with incompatible or unreadable live keys are also excluded from
+automatic use. These backups use disk space and still expire,
 but do not count toward local replacements, automatic copies, weekly restore
 tests or backup health.
 

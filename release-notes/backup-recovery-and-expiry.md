@@ -5,7 +5,7 @@ impacts: [security, operator-action]
 ## What changes
 
 Recovery stops if a backup directory name disagrees with its manifest.
-Foreign backups remain available for manual recovery and no longer count
+Foreign backups and those with incompatible keys remain available for manual recovery and no longer count
 as local protection or qualify for managed off-host copies. A backup with a
 failed integrity check no longer clears a stale-backup warning. Copy retries
 recognize a shorter local expiry without rewriting the remote pair.

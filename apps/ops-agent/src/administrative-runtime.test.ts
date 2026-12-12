@@ -1023,17 +1023,18 @@ describe("administrative backup runtime", () => {
       mkdirSync(secrets, { recursive: true });
       const path = join(backupsRoot, "b1", "manifest.json");
       const manifest = JSON.parse(readFileSync(path, "utf8"));
+      manifest.instanceId = coreServices.readInstanceId(infraDir);
       manifest.keys.secretsKey = createHash("sha256").update("first").digest("hex");
       manifest.keys.erasureJournalKey = createHash("sha256").update("second").digest("hex");
       chmodSync(path, 0o600);
       writeFileSync(path, JSON.stringify(manifest));
       await expect(list()).resolves.toMatchObject({
-        backups: [{ foreign: true }, { foreign: true }],
+        backups: [{ foreign: false, incompatibleKeys: true }, { foreign: true }],
       });
       writeFileSync(join(secrets, "secrets-key"), "first");
       writeFileSync(join(secrets, "erasure-journal-key"), "second");
       await expect(list()).resolves.toMatchObject({
-        backups: [{ foreign: false }, { foreign: true }],
+        backups: [{ foreign: false, incompatibleKeys: false }, { foreign: true }],
       });
     });
 

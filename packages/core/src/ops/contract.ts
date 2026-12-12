@@ -1303,6 +1303,7 @@ const backupInventoryEntry = z
     /** Whether this release can restore the whole backup. */
     restorable: z.boolean().optional(),
     foreign: z.boolean().optional(),
+    incompatibleKeys: z.boolean().optional(),
     serviceCount: z.number().int().min(0).max(256),
     volumeCount: z.number().int().min(0).max(4_096),
     totalBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
@@ -1323,6 +1324,7 @@ const backupInventoryEntry = z
       entry.extensions === undefined ||
       entry.checks === undefined ||
       entry.restorable === undefined ||
+      entry.foreign === undefined ||
       entry.corruptReason !== undefined
     ) {
       context.addIssue({

@@ -8,6 +8,7 @@ import {
   BACKUP_MANIFEST_MAX_BYTES,
   type BackupComponent,
   type BackupManifest,
+  backupOwnership,
   EXTENSION_STATE_FILE,
   fullRestoreRefusal,
   parseBackupManifest,
@@ -41,6 +42,26 @@ const withComponent = (index: number, change: Record<string, unknown>) => {
 };
 
 describe("backup manifest format 1", () => {
+  it("distinguishes a clone with the same keys from a rebuild or changed keys", () => {
+    const instanceId = "11111111-1111-4111-8111-111111111111";
+    const raw = { ...read("backup-manifest-format-1.json"), instanceId };
+    const manifest = parseBackupManifest(raw, "host");
+    expect(backupOwnership(manifest, instanceId, manifest.keys)).toEqual({
+      foreign: false,
+      incompatibleKeys: false,
+    });
+    expect(
+      backupOwnership(manifest, "22222222-2222-4222-8222-222222222222", manifest.keys),
+    ).toEqual({ foreign: true, incompatibleKeys: false });
+    expect(
+      backupOwnership(manifest, instanceId, { ...manifest.keys, secretsKey: "changed" }),
+    ).toEqual({ foreign: false, incompatibleKeys: true });
+    expect(backupOwnership(manifest, instanceId, null).incompatibleKeys).toBe(true);
+    expect(() => parseBackupManifest({ ...raw, instanceId: "invalid" }, "host")).toThrow(
+      /instance id/,
+    );
+  });
+
   it("refuses incomplete instance backups and duplicate restore targets", () => {
     const manifest = parseBackupManifest(read("backup-manifest-format-1.json"), "fixture");
     for (const kind of ["database", "recovery-kit", "extension-state"]) {

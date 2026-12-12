@@ -3,6 +3,7 @@ import { BACKUP_FORMAT_VERSION } from "./backup-format";
 import { BACKUP_SCOPES, backupLabelsSchema } from "./backup-labels";
 import { backupRetentionExpiry } from "./backup-retention";
 import { CORE_SERVICE_ID } from "./core-service-ids";
+import { INSTANCE_ID_PATTERN } from "./instance-id";
 import { isSafePostgresIdentifier } from "./manifest-schema";
 import { PLATFORM_DATABASE_NAME } from "./provisioned-secrets";
 
@@ -87,6 +88,7 @@ export interface BackupDatabaseMigration {
 }
 
 export interface BackupManifest {
+  instanceId?: string;
   formatVersion: typeof BACKUP_FORMAT_VERSION;
   name: string;
   createdAt: string;
@@ -107,6 +109,20 @@ export interface BackupManifest {
   foreignComponents: ForeignBackupComponent[];
   /** `file` of every component, known and foreign, in manifest order. */
   componentOrder: string[];
+}
+
+export function backupOwnership(
+  manifest: BackupManifest,
+  instanceId: string | null,
+  keys: BackupManifest["keys"] | null,
+) {
+  return {
+    foreign: !instanceId || manifest.instanceId !== instanceId,
+    incompatibleKeys:
+      !keys ||
+      keys.secretsKey !== manifest.keys.secretsKey ||
+      keys.erasureJournalKey !== manifest.keys.erasureJournalKey,
+  };
 }
 
 // Leading char must be alphanumeric: this rejects "." / ".." (which, joined into
@@ -437,6 +453,12 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   if (formatVersion !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Malformed backup format version in ${context}`);
   }
+  const instanceId = field(raw, "instanceId");
+  if (
+    instanceId !== undefined &&
+    (typeof instanceId !== "string" || !INSTANCE_ID_PATTERN.test(instanceId))
+  )
+    throw new Error(`Malformed backup instance id in ${context}`);
   const name = field(raw, "name");
   if (!matches(name, NAME_REGEX, NAME_MAX_LENGTH)) {
     throw new Error(`Malformed backup identity in ${context}`);
@@ -475,6 +497,7 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   }
   return {
     formatVersion: BACKUP_FORMAT_VERSION,
+    ...(instanceId === undefined ? {} : { instanceId }),
     name: name as string,
     createdAt,
     expiresAt,
@@ -577,6 +600,7 @@ function writtenComponent(component: BackupComponent): Record<string, unknown> {
 function writtenManifest(manifest: BackupManifest) {
   return {
     formatVersion: BACKUP_FORMAT_VERSION,
+    instanceId: manifest.instanceId,
     name: manifest.name,
     createdAt: manifest.createdAt,
     expiresAt: manifest.expiresAt,

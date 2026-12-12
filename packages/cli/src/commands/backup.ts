@@ -499,6 +499,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const createdAt = new Date().toISOString();
   const components: BackupComponent[] = [];
   const manifest: BackupManifest = {
+    instanceId: coreServices.ensureInstanceId(infraDir),
     formatVersion: BACKUP_FORMAT_VERSION,
     name,
     createdAt,
@@ -761,6 +762,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       const out = join(backupDir, file);
       log.dim(`  recovery kit → ${file}`);
       const kit = await coreServices.writeRecoveryKit(infraDir, out);
+      if (kit.instanceId !== manifest.instanceId)
+        throw new Error("Instance id changed during backup");
       assertForward();
       components.push({
         kind: "recovery-kit",

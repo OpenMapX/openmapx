@@ -767,6 +767,7 @@ it("puts one recovery kit, last, in an instance backup and records its digest an
   expect(steps.at(-1)).toBe("start:traefik[traefik]");
   const read = await coreServices.readRecoveryKit(file);
   expect(read.instanceId).toBe(coreServices.readInstanceId(infraDir()));
+  expect(result.manifest.instanceId).toBe(read.instanceId);
   expect(readBackupManifest(join(root, "infra/docker/backups/with-kit/manifest.json"))).toEqual(
     result.manifest,
   );
@@ -775,6 +776,7 @@ it("puts one recovery kit, last, in an instance backup and records its digest an
 it("puts no recovery kit in a services backup", async () => {
   dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "no-kit", serviceIds: ["postgis"] });
+  expect(result.manifest.instanceId).toBe(coreServices.readInstanceId(infraDir()));
   expect(result.manifest.components.some((component) => component.kind === "recovery-kit")).toBe(
     false,
   );

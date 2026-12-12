@@ -260,6 +260,7 @@ function writeNewFile(path: string, bytes: Buffer, mode: number): void {
 }
 
 interface RecoveryKitSources {
+  instanceId: string;
   /** The required entries in path order, without the journal. */
   entries: RecoveryKitEntry[];
   optional: RecoveryKitEntry[];
@@ -350,7 +351,7 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
     );
     optional.push({ path: RECOVERY_KIT_CONFIGURATION_PATH, mode: 0o600, bytes });
   }
-  return { entries, optional, erasureKey };
+  return { entries, optional, erasureKey, instanceId };
 }
 
 /**
@@ -413,10 +414,10 @@ export async function writeRecoveryKit(
   infraDir: string,
   outFile: string,
   options: { readAttempts?: number } = {},
-): Promise<{ journal: RecoveryKitJournalSummary }> {
+): Promise<{ journal: RecoveryKitJournalSummary; instanceId: string }> {
   const attempts = options.readAttempts ?? 3;
   // The files may have changed since `checkRecoveryKitSources`, so they are read again.
-  const { entries, optional, erasureKey } = readRecoveryKitSources(infraDir);
+  const { entries, optional, erasureKey, instanceId } = readRecoveryKitSources(infraDir);
 
   // Last, after every dump and archive: an erasure appended before now is in the kit.
   const journalBytes = readJournalWithRetries(join(infraDir, RECOVERY_KIT_PATHS.journal), attempts);
@@ -425,6 +426,7 @@ export async function writeRecoveryKit(
 
   writeNewFile(outFile, await packEntries([...entries, ...optional]), 0o600);
   return {
+    instanceId,
     journal: {
       coverageStartedAt: journal.coverageStartedAt.toISOString(),
       requests: journal.requests.length,
