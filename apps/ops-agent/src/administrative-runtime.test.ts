@@ -1117,6 +1117,7 @@ describe("administrative backup runtime", () => {
           backupId: "b1",
           scope: "instance",
           labels: { "openmapx.purpose": "scheduled" },
+          manifestWithoutExpirySha256: expect.stringMatching(/^[a-f0-9]{64}$/),
           checks: { integrity: { at: "2026-12-02T04:30:00.000Z", ok: true }, restoreTest: null },
           // This dump and volume alone do not form a finished instance.
           restorable: false,

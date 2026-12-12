@@ -162,6 +162,7 @@ interface ParsedBackupManifest {
   manifest: coreServices.BackupManifest;
   /** SHA-256 of the exact manifest bytes that were parsed. */
   manifestDigest: string;
+  manifestWithoutExpirySha256: string;
 }
 
 interface DataAuthorityService {
@@ -261,7 +262,13 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
     throw new Error("Backup authority rejected");
   }
   if (manifest.name !== backupId) throw new Error("Backup authority rejected");
-  return { manifest, manifestDigest: createHash("sha256").update(contents).digest("hex") };
+  return {
+    manifest,
+    manifestDigest: createHash("sha256").update(contents).digest("hex"),
+    manifestWithoutExpirySha256: coreServices.backupManifestWithoutExpirySha256(
+      candidate as Record<string, unknown>,
+    ),
+  };
 }
 
 /**
@@ -508,6 +515,7 @@ function inventoryEntry(
     expiresAt: resultTime(manifest.expiresAt),
     release: manifest.release?.release ?? null,
     manifestDigest: parsed.manifestDigest,
+    manifestWithoutExpirySha256: parsed.manifestWithoutExpirySha256,
     formatVersion: manifest.formatVersion,
     scope: manifest.scope,
     labels: { ...manifest.labels },

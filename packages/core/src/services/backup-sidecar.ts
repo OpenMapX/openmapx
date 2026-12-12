@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import z from "zod/v4";
+import { canonicalJson } from "../ops/canonical-json";
 import { type BackupExportManifest, OPS_MAX_BACKUP_ID_LENGTH } from "../ops/contract";
 import { backupLabelsSchema } from "./backup-labels";
 import {
@@ -34,6 +36,12 @@ export const BACKUP_SIDECAR_VERSION = 1;
 /** Every object name on a target: flat, mapped under the target's configured prefix. */
 export const TARGET_OBJECT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 
+/** Hash the complete parsed JSON, including fields this release does not understand. */
+export function backupManifestWithoutExpirySha256(raw: Record<string, unknown>): string {
+  const { expiresAt: _expiry, ...rest } = raw;
+  return createHash("sha256").update(canonicalJson(rest)).digest("hex");
+}
+
 export interface BackupSidecar {
   format: typeof BACKUP_SIDECAR_FORMAT;
   version: typeof BACKUP_SIDECAR_VERSION;
@@ -46,6 +54,7 @@ export interface BackupSidecar {
   release: { release: string; manifestDigest: string; ociDigest: string | null } | null;
   /** SHA-256 of the manifest bytes the payload starts with. */
   manifestSha256: string;
+  manifestWithoutExpirySha256?: string;
   payload: {
     file: string;
     sizeBytes: number;
@@ -98,6 +107,7 @@ const sidecarSchema = z.object({
     })
     .nullable(),
   manifestSha256: sha256Schema,
+  manifestWithoutExpirySha256: sha256Schema.optional(),
   payload: z.object({
     file: z.string().regex(TARGET_OBJECT_NAME_PATTERN),
     sizeBytes: z.number().int().min(0).safe(),
@@ -228,6 +238,7 @@ export function buildBackupSidecar(input: {
   instance: string;
   manifest: BackupExportManifest;
   manifestSha256: string;
+  manifestWithoutExpirySha256?: string;
   payload: BackupSidecar["payload"];
 }): BackupSidecar {
   const { manifest } = input;
@@ -249,6 +260,9 @@ export function buildBackupSidecar(input: {
             ociDigest: manifest.release.ociDigest,
           },
     manifestSha256: input.manifestSha256,
+    ...(input.manifestWithoutExpirySha256
+      ? { manifestWithoutExpirySha256: input.manifestWithoutExpirySha256 }
+      : {}),
     payload: { ...input.payload, recipients: [...input.payload.recipients] },
   };
   sidecarObjectName(sidecar.instance, sidecar.name);

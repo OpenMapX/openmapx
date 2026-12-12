@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../active-maintenance-conflict";
 import type { BackupInventory } from "../backup-inventory";
 import { BACKUP_TICK_WAIT_JOB_TYPES } from "../backup-schedule";
+import type { CopyManifest } from "../backup-targets/listing";
 import {
   BACKUPS_TICK_TASK,
   type BackupsTickDeps,
@@ -82,7 +83,7 @@ let state: {
   nextId: number;
   targetId: string | null;
   targetNotSetUp: boolean;
-  sidecarObjects: Map<string, string> | null;
+  sidecarObjects: Map<string, CopyManifest> | null;
   targetRuns: Array<{
     targetId: string;
     finishedAt: string;
@@ -104,6 +105,7 @@ function backupEntry(
     expiresAt: "2027-01-30T04:00:00.000Z",
     release: null,
     manifestDigest: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     formatVersion: 1,
     scope: purpose === "pre-update" ? "services" : "instance",
     labels: { "openmapx.purpose": purpose },
@@ -927,6 +929,14 @@ describe("runBackupsTick", () => {
 describe("runBackupsTick, copy step", () => {
   const ME = "11111111-1111-4111-8111-111111111111";
   const TARGET = "backup-target-s3";
+  const copied = (manifestSha256: string): CopyManifest => ({
+    manifestSha256,
+    createdAt: "2026-12-10T04:00:00.000Z",
+    expiresAt: "2027-01-30T04:00:00.000Z",
+    labels: { "openmapx.purpose": "scheduled" },
+    scope: "instance",
+    release: null,
+  });
   const sidecarOf = (name: string) => `${ME}.${name}.omxbackup.json`;
   const failedCopy = (name: string, error: string) => ({
     type: "backup.copy.run",
@@ -1018,18 +1028,33 @@ describe("runBackupsTick, copy step", () => {
     },
   );
 
+  it("does not keep scheduling a copy after local expiry was shortened", async () => {
+    state.sidecarObjects = new Map([
+      [
+        sidecarOf("scheduled-10"),
+        {
+          ...copied("b".repeat(64)),
+          manifestWithoutExpirySha256: "d".repeat(64),
+          expiresAt: "2027-02-01T04:00:00.000Z",
+        },
+      ],
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+  });
+
   it("does not skip a same-name copy with a different manifest", async () => {
-    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "b".repeat(64)]]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("b".repeat(64))]]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 
   it("enqueues nothing once this instance's sidecar of the newest backup exists", async () => {
-    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "a".repeat(64)]]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("a".repeat(64))]]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
     state.sidecarObjects = new Map([
-      [`22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`, "a".repeat(64)],
+      [`22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`, copied("a".repeat(64))],
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
@@ -1066,7 +1091,7 @@ describe("runBackupsTick, copy step", () => {
 
   it("raises the copy failure and the unencrypted warning from stored state", async () => {
     state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
-    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "a".repeat(64)]]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("a".repeat(64))]]);
     state.targetRuns = [
       {
         targetId: TARGET,

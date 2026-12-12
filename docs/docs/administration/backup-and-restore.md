@@ -877,12 +877,13 @@ named after the instance id: `<instance id>.<name>.omxbackup.age` (or
 `.omxbackup`) and, written last, its plaintext sidecar
 `<instance id>.<name>.omxbackup.json`. Only a readable sidecar with a listed payload of the
 recorded size counts toward retention. The listing reports incomplete pairs.
-A retry skips a complete copy only if its manifest digest matches the local
-backup and its expiry agrees. A retry can shorten the sidecar expiry when
-the current export matches the recorded payload SHA-256 and size and all
-other metadata except the manifest digest agrees. Rewriting the embedded
-manifest or encrypting again changes the payload, so this repair cannot
-replace a changed archive. An incomplete pair or a conflicting manifest stops the copy before
+A retry skips the upload and continues pruning when the manifest matches.
+If retention shortened the local expiry, the retry also accepts a match
+on every other manifest field, including creation time, components and
+their digests. New sidecars record a second SHA-256 digest of the parsed
+manifest without `expiresAt` so this check works for encrypted copies.
+Older sidecars require an exact manifest digest match. Neither object is
+rewritten. An incomplete pair or a conflicting manifest stops the copy before
 pruning. Check both versions and secure a good copy before removing the
 damaged pair or choosing a new backup name. The sidecar holds the instance id, the backup's name, times, scope,
 labels, release, size, checksums and the recipients' public keys, so you can
@@ -904,6 +905,11 @@ passed, scheduled copies beyond `backups.keepOffHost` (14 by default) are
 deleted oldest first, and payloads without a sidecar and unfinished uploads of
 this instance older than a day are removed. Copies of manual, pre-update and
 pre-extension-update backups go only when they expire.
+
+Shortening local retention does not change the expiry embedded in an
+existing remote copy. Raising retention again before pruning can therefore
+keep that copy longer, up to its original expiry. The local backup keeps
+its shortened expiry.
 
 **Deleting.** **Delete** on a backup asks where: on this host, on the target,
 or both. A copy that exists only on the target can be deleted on its own, and

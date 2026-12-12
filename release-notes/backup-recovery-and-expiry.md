@@ -8,8 +8,8 @@ Recovery stops if a backup directory name disagrees with its manifest.
 Foreign backups remain available for manual recovery and no longer count
 as local protection or qualify for managed off-host copies. A backup with a
 failed integrity check no longer clears a stale-backup warning. Copy retries
-can shorten sidecar expiry for an identical payload. Versioned S3 targets
-must expire noncurrent versions within one day.
+recognize a shorter local expiry without rewriting the remote pair.
+Versioned S3 targets must expire noncurrent versions within one day.
 
 ## Who is affected
 
@@ -21,5 +21,6 @@ Restore original directory names before recovery. Set NoncurrentDays to 1
 without a version-count restriction before copying to a versioned bucket.
 With 30-day retention, allow 31 days from upload plus one noncurrent day
 for deletion eligibility. Physical removal depends on the provider.
-If shortening retention changes the archive, check both copies and secure
-a recovery copy before removing the conflicting remote pair.
+Before raising retention again, check which remote copies remain. Their
+original expiry still applies if the shorter policy has not yet removed them.
+Older sidecars without the additional digest still require an exact manifest match.

@@ -1260,6 +1260,7 @@ const backupInventoryEntry = z
     release: stableIdSchema.nullable().optional(),
     /** Present when the agent could authenticate the exact manifest bytes. */
     manifestDigest: backupSha256.optional(),
+    manifestWithoutExpirySha256: backupSha256.optional(),
     formatVersion: z.literal(BACKUP_FORMAT_VERSION).optional(),
     scope: z
       .string()

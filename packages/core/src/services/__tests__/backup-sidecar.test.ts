@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,
+  backupManifestWithoutExpirySha256,
   buildBackupSidecar,
   objectInstance,
   parseBackupSidecar,
@@ -56,6 +57,33 @@ describe("backup sidecar", () => {
     });
     expect(parsed.ok && parsed.sidecar.labels["openmapx.targetRelease"]).toBe("v1.1.0");
     expect(sidecar(parsed)).toEqual(fixture());
+  });
+
+  it("compares all parsed manifest fields except the top-level expiry", () => {
+    const raw = JSON.parse(
+      readFileSync(new URL("./fixtures/backup-manifest-format-1.json", import.meta.url), "utf8"),
+    );
+    const digest = backupManifestWithoutExpirySha256(raw);
+    expect(
+      backupManifestWithoutExpirySha256(Object.fromEntries(Object.entries(raw).reverse())),
+    ).toBe(digest);
+    expect(
+      backupManifestWithoutExpirySha256({ ...raw, expiresAt: "2027-01-01T00:00:00.000Z" }),
+    ).toBe(digest);
+    for (const change of [
+      { createdAt: "2026-12-03T00:00:00.000Z" },
+      { components: raw.components.slice(1) },
+      {
+        components: [{ ...raw.components[0], sha256: "0".repeat(64) }, ...raw.components.slice(1)],
+      },
+      { future: { expiresAt: FIXTURE_EXPIRES_AT } },
+    ]) {
+      expect(backupManifestWithoutExpirySha256({ ...raw, ...change })).not.toBe(digest);
+    }
+    expect(
+      sidecar(parseBackupSidecar({ ...fixture(), manifestWithoutExpirySha256: digest }))
+        .manifestWithoutExpirySha256,
+    ).toBe(digest);
   });
 
   it("ignores unknown fields", () => {

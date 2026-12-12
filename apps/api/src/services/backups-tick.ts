@@ -45,7 +45,7 @@ import {
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
-import { readTargetListing } from "./backup-targets/listing";
+import { type CopyManifest, matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
 import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
@@ -123,7 +123,7 @@ export interface BackupsTickDeps {
   /** Whether the enabled target still waits for settings or credentials. */
   activeTargetNotSetUp(): boolean;
   /** Complete pairs by sidecar object name, or null when the listing is unavailable. */
-  targetSidecarObjects(): Promise<ReadonlyMap<string, string> | null>;
+  targetSidecarObjects(): Promise<ReadonlyMap<string, CopyManifest> | null>;
   /** How many copies of `name` failed, not counting those a restart or an update cut short. */
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
@@ -192,7 +192,7 @@ export function backupsTickDeps(): BackupsTickDeps {
       return new Map(
         listing.sidecars.map((sidecar) => [
           services.sidecarObjectName(sidecar.instance, sidecar.name),
-          sidecar.manifestSha256,
+          sidecar,
         ]),
       );
     },
@@ -306,8 +306,8 @@ async function enqueueCopy(
   if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
-  const digest = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
-  if (digest !== undefined && digest === newest.manifestDigest) return;
+  const copy = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
+  if (copy && matchesCopy(newest, copy)) return;
   if ((await deps.failedCopies(newest.backupId)) >= COPY_FAILURE_LIMIT) return;
   try {
     await deps.enqueue("backup.copy.run", { name: newest.backupId }, null);
