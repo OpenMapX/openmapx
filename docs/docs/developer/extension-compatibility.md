@@ -39,8 +39,10 @@ version/date and replacement note; `--strict` turns them into errors.
 The committed reports are `packages/integration-sdk/api-report.json` and
 `packages/web-sdk/api-report.json`. They describe the exported declarations and
 deprecation metadata, and ship in the packages so the author CLI can inspect the
-installed version. A missing report in an installed SDK is an error, not a clean
-lint result. Backend-only projects do not need a web report.
+installed version. If an installed SDK lacks its report, `openmapx-ext lint --strict`
+fails. Ordinary lint and `openmapx-ext build` warn that deprecation checks for
+that SDK were skipped. Uninstalled SDKs are ignored, so backend-only projects
+do not need to install the web SDK.
 
 After changing any SDK export, run `pnpm api-report:generate` and inspect the
 diff. `pnpm check-api-reports`, included in the policy checks, compares reports
