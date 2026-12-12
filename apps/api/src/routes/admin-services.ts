@@ -6,7 +6,7 @@ import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   ActiveMaintenanceConflict,
   LONG_BACKUP_JOB_RUNNING,
@@ -38,37 +38,21 @@ import {
   targetCopies,
 } from "../services/backup-targets/target-view";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
-import {
-  DAWARICH_CREDENTIAL_MANAGED_CODE,
-  DAWARICH_CREDENTIAL_MANAGED_ERROR,
-  isProvisioningOwnedDawarichCredential,
-} from "../services/dawarich/credential-policy.js";
 import { hostControlConfigured, isSelfHostedDeployment } from "../services/deployment-mode";
 import {
   createDirectAdminOpsKey,
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
-import {
-  EXTENSION_SETTING_MANAGED_CODE,
-  managedCapabilityTokenFor,
-  managedSettingFor,
-  managedSettingsFor,
-} from "../services/extension-settings";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
-import {
-  isManagedTransitCredential,
-  isPlatformProvisionedCredential,
-  managedServiceCredential,
-  PLATFORM_CREDENTIAL_MANAGED_CODE,
-  PLATFORM_CREDENTIAL_MANAGED_ERROR,
-  TRANSIT_CREDENTIAL_MANAGED_CODE,
-} from "../services/managed-service-credentials";
+import { managedServiceCredential } from "../services/managed-service-credentials";
 import { refuseWhileUpdateOpen } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
+import { credentialRefusal } from "../services/service-credential-policy";
 import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
 import { listServiceSecrets } from "../services/service-secrets";
@@ -104,31 +88,64 @@ function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
   );
 }
 
-const PROVIDER_TOKEN_MANAGED_ERROR =
-  "The platform delivers this provider token from an extension's settings; it cannot be set or removed here.";
-
 /**
- * The refusal of a service key an extension setting manages, or null. A
- * provider token a platform consumer holds is always refused: it exists only
- * as the projection of an extension setting.
+ * Check ownership before body validation to give the operator the correct
+ * workflow, then check it again at mutation time. Registration and extension
+ * ownership can change between the two. Never cache an authorization decision.
  */
-async function extensionManagedServiceKey(
+async function editableCredential({ id, key }: { id: string; key: string }, reply: FastifyReply) {
+  const service = getServiceRegistry().get(id);
+  if (!service) {
+    reply.code(404).send({ error: "Service not found" });
+    return;
+  }
+  if (!isValidSecretKey(key)) {
+    reply.code(400).send({ error: "Invalid credential key" });
+    return;
+  }
+  const refusal = await credentialRefusal(service, key);
+  if (refusal) {
+    reply.code(409).send(refusal);
+    return;
+  }
+  return service;
+}
+
+async function beforeCredentialValidation(request: FastifyRequest, reply: FastifyReply) {
+  if (!(await editableCredential(request.params as { id: string; key: string }, reply)))
+    return reply;
+}
+
+async function applyCredentialChange(
+  request: FastifyRequest,
   serviceId: string,
   key: string,
-  credential: boolean,
-): Promise<
-  | { code: typeof EXTENSION_SETTING_MANAGED_CODE; extensionId: string; key: string }
-  | { code: typeof PLATFORM_CREDENTIAL_MANAGED_CODE; error: string }
-  | null
-> {
-  const managed =
-    credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX)
-      ? await managedCapabilityTokenFor(serviceId, key)
-      : await managedSettingFor(`service:${serviceId}`, key);
-  if (managed) return { code: EXTENSION_SETTING_MANAGED_CODE, ...managed };
-  if (credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX))
-    return { code: PLATFORM_CREDENTIAL_MANAGED_CODE, error: PROVIDER_TOKEN_MANAGED_ERROR };
-  return null;
+  change: { action: "set"; value: string } | { action: "delete" },
+) {
+  const actorId = getAdminSession(request).user.id;
+  const applied = await applyTrustedConfiguration({
+    kind: "vault.apply",
+    serviceId,
+    actorId,
+    followUp: "service-apply",
+    operationKey: createDirectAdminOpsKey(
+      actorId,
+      parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+    ),
+    overlay: {
+      purpose: "service-secret",
+      coordinatorMode: "ensure-running",
+      changes: [{ kind: "service-secret", serviceId, key, ...change }],
+    },
+  });
+  await writeAuditLog({
+    actorId,
+    targetId: serviceId,
+    action: change.action === "set" ? "service.credential.set" : "service.credential.delete",
+    details: { key },
+    request,
+  });
+  return { ok: true as const, jobId: applied.jobId };
 }
 
 /**
@@ -731,40 +748,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     app,
     "setAdminServiceCredential",
     async (req, reply) => {
-      const svc = getServiceRegistry().get(req.params.id);
-      if (!svc) {
-        reply.status(404);
-        return { error: "Service not found" };
-      }
-      if (!isValidSecretKey(req.params.key)) {
-        reply.status(400);
-        return { error: "Invalid credential key" };
-      }
-      if (isManagedTransitCredential(svc.manifest.id, req.params.key))
-        return reply.code(409).send({
-          code: TRANSIT_CREDENTIAL_MANAGED_CODE,
-          error: "Use the pinned transit feed credential workflow.",
-        });
-      if (isProvisioningOwnedDawarichCredential(svc.manifest.id, req.params.key)) {
-        reply.status(409);
-        return {
-          code: DAWARICH_CREDENTIAL_MANAGED_CODE,
-          error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
-        };
-      }
-      if (isPlatformProvisionedCredential(svc, req.params.key)) {
-        reply.status(409);
-        return {
-          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
-          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
-        };
-      }
-      const managedBySetting = await extensionManagedServiceKey(
-        svc.manifest.id,
-        req.params.key,
-        true,
-      );
-      if (managedBySetting) return reply.code(409).send(managedBySetting);
+      const svc = await editableCredential(req.params, reply);
+      if (!svc) return reply;
       const keyProblem = secretsKeyProblem();
       if (keyProblem) {
         reply.status(400);
@@ -782,65 +767,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(400);
         return { error: "value must be a non-empty string" };
       }
-      const adminSession = getAdminSession(req);
-      const applied = await applyTrustedConfiguration({
-        kind: "vault.apply",
-        serviceId: svc.manifest.id,
-        actorId: adminSession.user.id,
-        followUp: "service-apply",
-        operationKey: createDirectAdminOpsKey(
-          adminSession.user.id,
-          parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-        ),
-        overlay: {
-          purpose: "service-secret",
-          coordinatorMode: "ensure-running",
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: svc.manifest.id,
-              key: req.params.key,
-              action: "set",
-              value,
-            },
-          ],
-        },
-      });
-      await writeAuditLog({
-        actorId: adminSession.user.id,
-        targetId: svc.manifest.id,
-        action: "service.credential.set",
-        details: { key: req.params.key },
-        request: req,
-      });
-      return { ok: true as const, jobId: applied.jobId };
+      return applyCredentialChange(req, svc.manifest.id, req.params.key, { action: "set", value });
     },
-    {
-      beforeValidation: async (req, reply) => {
-        const { id, key } = req.params as { id: string; key: string };
-        const svc = getServiceRegistry().get(id);
-        if (!svc) return reply.code(404).send({ error: "Service not found" });
-        if (!isValidSecretKey(key))
-          return reply.code(400).send({ error: "Invalid credential key" });
-        if (isManagedTransitCredential(svc.manifest.id, key))
-          return reply.code(409).send({
-            code: TRANSIT_CREDENTIAL_MANAGED_CODE,
-            error: "Use the pinned transit feed credential workflow.",
-          });
-        if (isProvisioningOwnedDawarichCredential(svc.manifest.id, key))
-          return reply.code(409).send({
-            code: DAWARICH_CREDENTIAL_MANAGED_CODE,
-            error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
-          });
-        if (isPlatformProvisionedCredential(svc, key))
-          return reply.code(409).send({
-            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
-            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
-          });
-        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
-        if (managedBySetting) return reply.code(409).send(managedBySetting);
-      },
-    },
+    { beforeValidation: beforeCredentialValidation },
   );
 
   // DELETE /admin/services/:id/credentials/:key — remove a secret.
@@ -848,45 +777,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     app,
     "deleteAdminServiceCredential",
     async (req, reply) => {
-      const svc = getServiceRegistry().get(req.params.id);
-      if (!svc) {
-        reply.status(404);
-        return { error: "Service not found" };
-      }
-      if (!isValidSecretKey(req.params.key)) {
-        reply.status(400);
-        return { error: "Invalid credential key" };
-      }
-      if (isManagedTransitCredential(svc.manifest.id, req.params.key))
-        return reply.code(409).send({
-          code: TRANSIT_CREDENTIAL_MANAGED_CODE,
-          error: "Use the pinned transit feed credential workflow.",
-        });
-      if (isProvisioningOwnedDawarichCredential(svc.manifest.id, req.params.key)) {
-        reply.status(409);
-        return {
-          code: DAWARICH_CREDENTIAL_MANAGED_CODE,
-          error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
-        };
-      }
-      if (isPlatformProvisionedCredential(svc, req.params.key)) {
-        reply.status(409);
-        return {
-          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
-          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
-        };
-      }
-      const managedBySetting = await extensionManagedServiceKey(
-        svc.manifest.id,
-        req.params.key,
-        true,
-      );
-      if (managedBySetting) return reply.code(409).send(managedBySetting);
+      const svc = await editableCredential(req.params, reply);
+      if (!svc) return reply;
       // Mirror the PUT handler's declared-field check. A stored key can
       // legitimately outlive its declaration (the service's manifest changed
-      // after the operator set it) and such rows still render into the secret
-      // files, so removal must stay possible for anything actually held in the
-      // vault — but not for a key that is neither declared nor stored.
+      // after the operator set it). Allow removal of retained vault rows
+      // even though strict rendering already omits them.
       const declared = getSecretFields(svc.manifest.configSchema).some(
         (f) => f.key === req.params.key,
       );
@@ -897,64 +793,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           return { error: `"${req.params.key}" is not a declared secret field of this service` };
         }
       }
-      const adminSession = getAdminSession(req);
-      const applied = await applyTrustedConfiguration({
-        kind: "vault.apply",
-        serviceId: svc.manifest.id,
-        actorId: adminSession.user.id,
-        followUp: "service-apply",
-        operationKey: createDirectAdminOpsKey(
-          adminSession.user.id,
-          parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-        ),
-        overlay: {
-          purpose: "service-secret",
-          coordinatorMode: "ensure-running",
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: svc.manifest.id,
-              key: req.params.key,
-              action: "delete",
-            },
-          ],
-        },
-      });
-      await writeAuditLog({
-        actorId: adminSession.user.id,
-        targetId: svc.manifest.id,
-        action: "service.credential.delete",
-        details: { key: req.params.key },
-        request: req,
-      });
-      return { ok: true as const, jobId: applied.jobId };
+      return applyCredentialChange(req, svc.manifest.id, req.params.key, { action: "delete" });
     },
-    {
-      beforeValidation: async (req, reply) => {
-        const { id, key } = req.params as { id: string; key: string };
-        const svc = getServiceRegistry().get(id);
-        if (!svc) return reply.code(404).send({ error: "Service not found" });
-        if (!isValidSecretKey(key))
-          return reply.code(400).send({ error: "Invalid credential key" });
-        if (isManagedTransitCredential(svc.manifest.id, key))
-          return reply.code(409).send({
-            code: TRANSIT_CREDENTIAL_MANAGED_CODE,
-            error: "Use the pinned transit feed credential workflow.",
-          });
-        if (isProvisioningOwnedDawarichCredential(svc.manifest.id, key))
-          return reply.code(409).send({
-            code: DAWARICH_CREDENTIAL_MANAGED_CODE,
-            error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
-          });
-        if (isPlatformProvisionedCredential(svc, key))
-          return reply.code(409).send({
-            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
-            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
-          });
-        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
-        if (managedBySetting) return reply.code(409).send(managedBySetting);
-      },
-    },
+    { beforeValidation: beforeCredentialValidation },
   );
 
   // GET /admin/services/:id/logs — stream logs as plain text

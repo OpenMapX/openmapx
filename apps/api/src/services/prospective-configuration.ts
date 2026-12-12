@@ -4,19 +4,16 @@ import {
   integrationApplyReceiptSchema,
 } from "@openmapx/core/api-contracts";
 import { controlChildOperationKey } from "@openmapx/core/build-artifacts";
-import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { itemAt } from "@openmapx/core/item-at";
 import {
   CONFIGURATION_MAINTENANCE_BUDGET_MS,
   type ConfigurationApplyResult,
-  type ConfigurationHardlinksPreview,
   type ConfigurationSourcesInspection,
   type CoordinatorMode,
   canonicalJson,
   configurationApplyResultSchema,
   configurationHardlinksPreviewSchema,
   configurationMaintenancePrepareSchema,
-  coordinatorModeSchema,
   createControlRootOperationKey,
   type MaintenanceRecord,
   maintenanceRecordSchema,
@@ -24,7 +21,6 @@ import {
   type OpsOperation,
   type OpsResultFor,
   opsOperationFingerprint,
-  opsOperationSchema,
   type PreparedConfigurationRecord,
   parseControlRootOperationKey,
   prepareConfigurationCandidate,
@@ -75,11 +71,18 @@ import {
   administrativeConfigurationState,
   ConfigurationWriteCommitUnknown,
   ConfigurationWriteRolledBack,
-  type ConfigurationWriteTransaction,
   currentAdministrativeConfigurationWriter,
   withAdministrativeConfigurationRead,
   withConfigurationWriteTransaction,
 } from "./administrative-configuration-writer";
+import {
+  type CandidateState,
+  createCandidate,
+  freeze,
+  guaranteed,
+  type ValidatedConfigurationCandidate,
+  validatedConfigurationCandidateState,
+} from "./configuration-candidate";
 import {
   discardConfigurationCandidate,
   findConfigurationCandidate,
@@ -93,14 +96,18 @@ import {
   retainedStagedMigration,
   retainedStagedMigrationSource,
   stagedMigrationHasPlatform,
-  stagedMigrationPatch,
 } from "./configuration-migration/participant";
 import {
-  ConfigurationSourceOwned,
-  IntegrationConfigurationConflict,
-  integrationOwnershipSnapshot,
-  projectFieldOwnership,
-} from "./configuration-ownership-view";
+  componentIdSchema,
+  type Overlay,
+  type PlatformConfigurationPatch,
+  type ProspectiveConfigurationOverlay,
+  parseOverlay,
+} from "./configuration-overlay";
+import { integrationOwnershipSnapshot } from "./configuration-ownership-view";
+import { mergeOverlay } from "./configuration-preview";
+import { assertRowReceiptBudget, savedRowIntents } from "./configuration-row-plan";
+import { persistOverlay } from "./configuration-row-store";
 import type { ConfigurationSavedRow } from "./configuration-saved-rows";
 import {
   assertCoordinatorLifecycleIntent,
@@ -108,7 +115,6 @@ import {
   type CoordinatorLifecycleIntent,
   coordinatorPullStepAddress,
 } from "./coordinator-lifecycle";
-import { ownerExtensionOf } from "./extension-component-ownership";
 import {
   assertIntegrationBindingOverlay,
   assertSavedIntegrationBinding,
@@ -116,6 +122,7 @@ import {
 import { capturedBindingState } from "./integration-binding-state";
 import { integrationConfigRevision } from "./integration-runtime-evidence";
 import type { JobContext } from "./job-runner";
+import { isManagedTransitCredential } from "./managed-service-credentials";
 import {
   ApiOpsError,
   createApiOpsClient,
@@ -129,10 +136,7 @@ import {
   retainedPlatformConfigurationIntent,
   retainedPlatformConfigurationSource,
 } from "./platform-configuration-participant";
-import { encrypt, secretAad } from "./secrets";
-import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./service-registry";
-import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
 import {
   completeTrustedConfigurationApply,
   parseTrustedConfigurationApplyOutcome,
@@ -143,154 +147,12 @@ import { releaseMaintenanceOutcome } from "./update-banners";
 export type BoundedConfigValue =
   TrustedConfigurationPayload["serviceConfigs"][number]["values"][string];
 export type PlatformField<T> = coreServices.PlatformField<T>;
-export type PlatformConfigurationPatch = Omit<coreServices.PlatformConfiguration, "version">;
-const id = z.string().regex(COMPONENT_ID_PATTERN);
-const key = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
-  .refine((key) => !key.includes("..") && !["__proto__", "prototype", "constructor"].includes(key));
-const config = trustedConfigurationPayloadSchema.shape.serviceConfigs.element.shape.values;
-const ordinary = {
-  set: config,
-  unset: z.array(key).max(coreServices.MAX_CONFIGURATION_FIELDS_PER_SERVICE),
-};
-const secretSet = {
-  key,
-  action: z.literal("set"),
-  value: z
-    .string()
-    .max(65536)
-    .refine((value) => value.isWellFormed()),
-};
-const secretDelete = { key, action: z.literal("delete") };
-const overlaySchema = z.strictObject({
-  purpose: z.enum([
-    "render",
-    "selection",
-    "service-config",
-    "service-secret",
-    "integration-config",
-    "integration-secret",
-    "integration-binding",
-    "migration",
-    "platform",
-    "transit-credentials",
-  ]),
-  coordinatorMode: coordinatorModeSchema,
-  changes: z
-    .array(
-      z.union([
-        z.strictObject({ kind: z.literal("service-config"), serviceId: id, ...ordinary }),
-        z.strictObject({ kind: z.literal("integration-config"), integrationId: id, ...ordinary }),
-        z.strictObject({ kind: z.literal("service-secret"), serviceId: id, ...secretSet }),
-        z.strictObject({ kind: z.literal("service-secret"), serviceId: id, ...secretDelete }),
-        z.strictObject({
-          kind: z.literal("integration-secret"),
-          integrationId: id,
-          ...secretSet,
-          expectedRevision: z
-            .string()
-            .regex(/^[a-f0-9]{64}$/)
-            .optional(),
-        }),
-        z.strictObject({
-          kind: z.literal("integration-secret"),
-          integrationId: id,
-          ...secretDelete,
-          expectedRevision: z
-            .string()
-            .regex(/^[a-f0-9]{64}$/)
-            .optional(),
-        }),
-        z.strictObject({
-          kind: z.literal("integration-binding"),
-          integrationId: id,
-          capability: z.string().min(1).max(128),
-          serviceId: id.nullable(),
-          expectedServiceId: id.nullable(),
-          expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
-          nextVersion: z.uuid(),
-          desiredRevision: z.string().regex(/^[a-f0-9]{64}$/),
-        }),
-        z.strictObject({
-          kind: z.literal("selection"),
-          selectedRoots: z.array(id).max(256),
-          defaultSelection: z.literal(true).optional(),
-        }),
-        z.strictObject({
-          kind: z.literal("platform"),
-          patch: coreServices.platformConfigurationSchema.omit({ version: true }),
-        }),
-      ]),
-    )
-    .max(512),
-});
-type Overlay = z.infer<typeof overlaySchema>;
-export type ProspectiveConfigurationOverlay = Omit<Overlay, "changes"> & {
-  changes: (
-    | Exclude<Overlay["changes"][number], { kind: "platform" }>
-    | { kind: "platform"; patch: PlatformConfigurationPatch }
-  )[];
-};
-/**
- * A prepared configuration candidate. The job's `protocol.candidate` is its
- * durable state; the agent holds the full record (payload, overlay, apply
- * operation, private intents) under `sealedOperationKey`.
- */
-export interface ValidatedConfigurationCandidate {
-  readonly candidateId: string;
-  readonly operationKey: string;
-  readonly expectedCurrentRevisionId: string | null;
-  readonly revisionId: string;
-  readonly sourceFingerprint: string;
-  readonly payloadBytes: number;
-  readonly affectedServiceIds: readonly string[];
-  readonly state: CandidateState;
-}
 export type ProspectiveConfigurationReceipt = {
   candidateId: string;
   revisionId: string;
   saved: "unchanged" | "committed" | "conflict" | "unknown";
   application: TrustedConfigurationApplyOutcome;
 };
-type CandidateRows = Pick<
-  AdministrativeConfigurationReadContext,
-  | "services"
-  | "integrations"
-  | "env"
-  | "serviceRows"
-  | "integrationRows"
-  | "serviceSecretRows"
-  | "integrationSecretRows"
-  | "bindingRows"
-  | "bindingRevisionRows"
-  | "integrationBindingSnapshot"
->;
-type CandidateSourceRows = Pick<
-  AdministrativeConfigurationReadContext,
-  "serviceRows" | "integrationRows" | "serviceSecretRows" | "integrationSecretRows"
->;
-export interface CandidateState {
-  writer: AdministrativeConfigurationWriter;
-  overlay: Overlay;
-  payload: TrustedConfigurationPayload;
-  /** The apply operation sealed with the payload. */
-  operation: OpsOperation;
-  record: PreparedConfigurationRecord;
-  source: ConfigurationSourcesInspection | null;
-  preview?: ConfigurationHardlinksPreview;
-  /** The desired rows to save and the rows they replace (with row versions). */
-  rows: CandidateRows | null;
-  sourceRows: CandidateSourceRows | null;
-  integrationReloadSnapshot: NonNullable<
-    AdministrativeConfigurationReadContext["integrationReloadSnapshot"]
-  > | null;
-  phase: CandidatePhase;
-  /** A rerun found the sources changed since the candidate was prepared. */
-  stale?: boolean;
-  /** The maintenance record the agent prepared for this candidate. */
-  prepared?: MaintenanceRecord;
-}
 /** A preparation this close to its deadline is not saved under: its apply could
  * not be admitted any more, and the rows would wait for a maintenance that ends. */
 const MAINTENANCE_APPLY_MARGIN_MS = 60_000;
@@ -299,67 +161,6 @@ const PARTICIPANT_PURPOSES = ["migration", "transit-credentials", "platform"];
 /** A refusal known before any maintenance admission: nothing to settle. */
 class CandidateRefused extends Error {}
 
-export function validatedConfigurationCandidateState(
-  candidate: ValidatedConfigurationCandidate,
-): CandidateState {
-  const state = candidate.state;
-  if (currentAdministrativeConfigurationWriter() !== state.writer)
-    throw Error("Configuration candidate unavailable");
-  administrativeConfigurationState(state.writer);
-  return state;
-}
-/**
- * A value the candidate's own preparation guarantees, such as a maintenance
- * record's step keys or an overlay change's row. A missing one means the
- * retained record does not match its candidate, so the write stops.
- */
-function guaranteed<T>(value: T | null | undefined, what: string): T {
-  if (value === undefined || value === null) throw Error(`Configuration ${what} unavailable`);
-  return value;
-}
-function createCandidate(input: {
-  writer: AdministrativeConfigurationWriter;
-  operationKey: string;
-  record: PreparedConfigurationRecord;
-  payload: TrustedConfigurationPayload;
-  revisionId: string;
-  overlay: Overlay;
-  phase: CandidatePhase;
-  source: ConfigurationSourcesInspection | null;
-  preview?: ConfigurationHardlinksPreview;
-  rows?: CandidateRows | null;
-  sourceRows?: CandidateSourceRows | null;
-  integrationReloadSnapshot?: CandidateState["integrationReloadSnapshot"];
-}): ValidatedConfigurationCandidate {
-  const operation = opsOperationSchema.parse(input.record.operation);
-  freeze(input.record);
-  freeze(input.overlay);
-  freeze(input.payload);
-  freeze(operation);
-  return Object.freeze({
-    candidateId: input.record.candidateId,
-    operationKey: input.operationKey,
-    expectedCurrentRevisionId:
-      "expectedCurrentRevisionId" in operation ? operation.expectedCurrentRevisionId : null,
-    revisionId: input.revisionId,
-    sourceFingerprint: input.record.sourceFingerprint,
-    payloadBytes: Buffer.byteLength(JSON.stringify(input.payload)),
-    affectedServiceIds: Object.freeze([...input.record.affectedServiceIds]),
-    state: {
-      writer: input.writer,
-      overlay: input.overlay,
-      payload: input.payload,
-      operation,
-      record: input.record,
-      source: input.source,
-      preview: input.preview,
-      rows: input.rows ?? null,
-      sourceRows: input.sourceRows ?? null,
-      integrationReloadSnapshot: input.integrationReloadSnapshot ?? null,
-      phase: input.phase,
-    },
-  });
-}
 /** The source a candidate was prepared from, where its record keeps one. */
 function retainedSource(record: PreparedConfigurationRecord) {
   return record.privateCoordinatorSource ?? record.privatePlatformIntent?.sourceSnapshot ?? null;
@@ -427,7 +228,7 @@ async function restoreCandidate(
     record,
     payload,
     revisionId: snapshot.revisionId,
-    overlay: overlaySchema.parse(record.privateOverlay),
+    overlay: parseOverlay(record.privateOverlay),
     phase: retained.phase,
     source: retainedSource(record),
     preview:
@@ -725,7 +526,7 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
           throw Error("Configuration maintenance preparation no longer holds");
       }
       await owner.participant?.commit(candidate, state.writer, tx);
-      const rowVersions = await persistOverlay(tx, state, candidate);
+      const rowVersions = await persistOverlay(tx, candidate);
       saved = await writeAdminJobCandidate(
         tx,
         job.jobId,
@@ -1065,7 +866,7 @@ async function completeRecoveredFollowUp(
       operationId: job.jobId,
       steps: (job.checkpointResult?._migrationSteps ?? []) as MigrationResult["steps"],
       pendingServiceIds: z
-        .array(id)
+        .array(componentIdSchema)
         .max(256)
         .optional()
         .parse(job.checkpointResult?._migrationPendingServiceIds),
@@ -1087,7 +888,7 @@ export async function retainedConfigurationIntegrationIds(
   if (!retained || retained.operationKey !== operationKey) return [];
   const found = await findConfigurationCandidate(retained.candidateId);
   if (!found) return [];
-  return retainedIntegrationIds(found.record, overlaySchema.parse(found.record.privateOverlay));
+  return retainedIntegrationIds(found.record, parseOverlay(found.record.privateOverlay));
 }
 
 /** A staged migration preview prepares a candidate only to drop it again. */
@@ -1095,8 +896,7 @@ export async function discardStagedMigrationPreview(candidate: ValidatedConfigur
   const state = validatedConfigurationCandidateState(candidate),
     owner = administrativeConfigurationState(state.writer);
   if (
-    !owner.participant ||
-    owner.participant.mode !== "preview" ||
+    owner.participant?.mode !== "preview" ||
     !isStagedMigrationParticipant(owner.participant, state.writer)
   )
     throw Error("Original staged preview required");
@@ -1265,11 +1065,6 @@ function retainedIntegrationIds(record: PreparedConfigurationRecord, overlay: Ov
     ),
   ].sort();
 }
-function freeze(value: unknown): void {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
-  for (const child of Object.values(value)) freeze(child);
-  Object.freeze(value);
-}
 async function sourceFingerprint(context: AdministrativeConfigurationReadContext): Promise<string> {
   const integrations = [];
   for (const integration of context.integrations)
@@ -1293,10 +1088,6 @@ async function sourceFingerprint(context: AdministrativeConfigurationReadContext
     serviceSecretRows: context.serviceSecretRows,
     integrationSecretRows: context.integrationSecretRows,
   });
-}
-function fieldDefinition(schema: Record<string, unknown> | undefined, key: string) {
-  const fields = (schema?.properties ?? schema ?? {}) as Record<string, Record<string, unknown>>;
-  return Object.hasOwn(fields, key) ? fields[key] : undefined;
 }
 function validateOverlay(overlay: Overlay, writer: AdministrativeConfigurationWriter): void {
   const state = administrativeConfigurationState(writer);
@@ -1323,243 +1114,22 @@ function validateOverlay(overlay: Overlay, writer: AdministrativeConfigurationWr
     )
   )
     throw Error("Platform configuration participant required");
-  const fields = new Set<string>();
   for (const change of overlay.changes) {
-    if (change.kind === "platform") continue;
-    const target =
-      "serviceId" in change
-        ? change.serviceId
-        : "integrationId" in change
-          ? change.integrationId
-          : "selection";
     if ("integrationId" in change && !writer.integrationIds.includes(change.integrationId))
       throw Error("Configuration integration lock unavailable");
-    const keys =
-      change.kind === "integration-binding"
-        ? [change.capability]
-        : "set" in change
-          ? [...Object.keys(change.set), ...change.unset]
-          : "key" in change
-            ? [change.key]
-            : ["selection"];
-    for (const key of keys) {
-      const identity = `${change.kind.startsWith("integration") ? "integration" : "service"}:${target}:${key}`;
-      if (fields.has(identity)) throw Error("Conflicting configuration overlay");
-      fields.add(identity);
-    }
     if (
       change.kind === "service-secret" &&
-      change.serviceId === "data-manager" &&
-      change.key === "TRANSITOUS_API_KEYS"
+      isManagedTransitCredential(change.serviceId, change.key)
     ) {
       if (
         !["transit-credentials", "migration"].includes(overlay.purpose) ||
         !state.participant?.managedServiceSecretKeys.some(
-          (item) => item.serviceId === "data-manager" && item.key === change.key,
+          (item) => item.serviceId === change.serviceId && item.key === change.key,
         )
       )
         throw Error("Managed credential participant unavailable");
     }
   }
-  const serviceIds = new Set(
-    overlay.changes.flatMap((change) =>
-      change.kind !== "integration-binding" && "serviceId" in change && change.serviceId
-        ? [change.serviceId]
-        : [],
-    ),
-  );
-  const integrationIds = new Set(
-    overlay.changes.flatMap((change) => ("integrationId" in change ? [change.integrationId] : [])),
-  );
-  if (
-    (overlay.purpose === "render" && overlay.changes.length) ||
-    (overlay.purpose === "selection" &&
-      (overlay.changes.length !== 1 || overlay.changes[0]?.kind !== "selection")) ||
-    (["service-config", "service-secret", "transit-credentials"].includes(overlay.purpose) &&
-      (serviceIds.size !== 1 || integrationIds.size > 0)) ||
-    (["integration-config", "integration-secret", "integration-binding"].includes(
-      overlay.purpose,
-    ) &&
-      (integrationIds.size !== 1 || serviceIds.size > 0))
-  )
-    throw Error("Configuration purpose conflicts with overlay");
-  const permitted = {
-    "service-config": "service-config",
-    "service-secret": "service-secret",
-    "integration-config": "integration-config",
-    "integration-secret": "integration-secret",
-    "integration-binding": "integration-binding",
-    "transit-credentials": "service-secret",
-    selection: "selection",
-    platform: "platform",
-  } as const;
-  const kind = permitted[overlay.purpose as keyof typeof permitted];
-  if (overlay.purpose === "platform" && overlay.changes.length !== 1)
-    throw Error("Single fixed platform intent required");
-  if (kind && overlay.changes.some((change) => change.kind !== kind))
-    throw Error("Configuration purpose conflicts with overlay");
-}
-
-async function mergeOverlay(
-  context: AdministrativeConfigurationReadContext,
-  overlay: Overlay,
-  source?: ConfigurationSourcesInspection,
-) {
-  const rows = {
-    services: context.services,
-    integrations: context.integrations,
-    env: context.env,
-    bindingRows: context.bindingRows,
-    bindingRevisionRows: context.bindingRevisionRows,
-    integrationBindingSnapshot: Object.fromEntries(
-      [...new Set((context.bindingRows ?? []).map((row) => row.integrationId))].map((id) => [
-        id,
-        Object.fromEntries(
-          (context.bindingRows ?? [])
-            .filter((row) => row.integrationId === id)
-            .map((row) => [row.capability, row.serviceId]),
-        ),
-      ]),
-    ),
-    serviceRows: structuredClone([...context.serviceRows]),
-    integrationRows: structuredClone([...context.integrationRows]),
-    serviceSecretRows: structuredClone([...context.serviceSecretRows]),
-    integrationSecretRows: structuredClone([...context.integrationSecretRows]),
-    // An overlay never changes extension settings; the preview projects them as they are.
-    ...(context.extensionSettingRows ? { extensionSettingRows: context.extensionSettingRows } : {}),
-  };
-  const now = new Date();
-  for (const change of overlay.changes) {
-    if (change.kind === "integration-binding") {
-      const bindings = rows.integrationBindingSnapshot[change.integrationId] ?? {};
-      if (change.serviceId) bindings[change.capability] = change.serviceId;
-      else delete bindings[change.capability];
-      rows.integrationBindingSnapshot[change.integrationId] = bindings;
-      continue;
-    }
-    if (change.kind === "platform" || change.kind === "selection") continue;
-    const service =
-      "serviceId" in change
-        ? context.services.find((service) => service.manifest.id === change.serviceId)
-        : undefined;
-    const integration =
-      "integrationId" in change
-        ? context.integrations.find((integration) => integration.id === change.integrationId)
-        : undefined;
-    const manifest = service?.manifest ?? integration?.manifest;
-    if (!manifest) throw Error("Unknown configuration target");
-    const resolved = service
-      ? await resolveServiceConfigWithSourcesStrict(
-          {
-            id: service.manifest.id,
-            configSchema: service.manifest.configSchema,
-            containerEnv: service.manifest.container.environment,
-            containerMemory: service.manifest.container.memory,
-            isBuiltIn: service.isBuiltIn,
-          },
-          context,
-        )
-      : await resolveIntegrationConfigWithSourcesStrict(
-          guaranteed(integration, "integration").manifest,
-          guaranteed(integration, "integration").directory,
-          context,
-        );
-    if (
-      change.kind === "integration-secret" &&
-      change.expectedRevision &&
-      (await integrationOwnershipSnapshot(change.integrationId, context)).revision !==
-        change.expectedRevision
-    )
-      throw new IntegrationConfigurationConflict();
-    const changedKeys =
-      "set" in change ? [...Object.keys(change.set), ...change.unset] : [change.key];
-    for (const key of changedKeys) {
-      const definition =
-        integration && key === "enabled"
-          ? { type: "boolean" }
-          : fieldDefinition(manifest.configSchema, key);
-      if (
-        !definition ||
-        definition.readOnly === true ||
-        "key" in change !== (definition["x-openmapx-secret"] === true)
-      )
-        throw Error("Undeclared or immutable configuration field");
-      const host =
-        service &&
-        source?.services
-          .find((item) => item.serviceId === service.manifest.id)
-          ?.fields.find((field) => field.key === key);
-      if (host?.source === "host" || ["env", "config.json"].includes(resolved[key]?.source ?? ""))
-        throw new ConfigurationSourceOwned(
-          projectFieldOwnership({
-            source:
-              host?.source === "host" ? "env" : guaranteed(resolved[key], "field source").source,
-            secret: definition["x-openmapx-secret"] === true,
-            envVar: host?.envVar,
-          }),
-        );
-    }
-    if (change.kind === "service-config") {
-      let row = rows.serviceRows.find((row) => row.serviceId === change.serviceId);
-      if (!row) {
-        row = {
-          serviceId: change.serviceId,
-          config: {},
-          createdAt: now,
-          updatedAt: now,
-          ownerExtensionId: null,
-          schemaVersion: 1,
-        };
-        rows.serviceRows.push(row);
-      }
-      row.config = { ...row.config, ...change.set };
-      for (const key of change.unset) delete row.config[key];
-    } else if (change.kind === "integration-config") {
-      let row = rows.integrationRows.find((row) => row.integrationId === change.integrationId);
-      if (!row) {
-        row = {
-          integrationId: change.integrationId,
-          config: {},
-          createdAt: now,
-          updatedAt: now,
-          ownerExtensionId: null,
-          schemaVersion: 1,
-        };
-        rows.integrationRows.push(row);
-      }
-      row.config = { ...row.config, ...change.set };
-      for (const key of change.unset) delete row.config[key];
-    } else if (change.kind === "service-secret") {
-      rows.serviceSecretRows = rows.serviceSecretRows.filter(
-        (row) => row.serviceId !== change.serviceId || row.key !== change.key,
-      );
-      if (change.action === "set")
-        rows.serviceSecretRows.push({
-          serviceId: change.serviceId,
-          key: change.key,
-          ...encrypt(change.value, secretAad.serviceSecret(change.serviceId, change.key)),
-          createdAt: now,
-          updatedAt: now,
-          updatedByUserId: null,
-          ownerExtensionId: null,
-        });
-    } else {
-      rows.integrationSecretRows = rows.integrationSecretRows.filter(
-        (row) => row.integrationId !== change.integrationId || row.key !== change.key,
-      );
-      if (change.action === "set")
-        rows.integrationSecretRows.push({
-          integrationId: change.integrationId,
-          key: change.key,
-          ...encrypt(change.value, secretAad.integrationSecret(change.integrationId, change.key)),
-          createdAt: now,
-          updatedAt: now,
-          updatedByUserId: null,
-          ownerExtensionId: null,
-        });
-    }
-  }
-  return rows;
 }
 
 export async function prepareProspectiveConfiguration(input: {
@@ -1594,7 +1164,7 @@ export async function prepareProspectiveConfiguration(input: {
     ? await assertCoordinatorLifecycleIntent(input.coordinatorIntent, writer)
     : null;
   input.signal?.throwIfAborted();
-  const overlay = overlaySchema.parse(input.overlay);
+  const overlay = parseOverlay(input.overlay);
   const platformIntent =
     overlay.purpose === "platform" ||
     (overlay.purpose === "migration" &&
@@ -1632,7 +1202,6 @@ export async function prepareProspectiveConfiguration(input: {
         );
   if (source.revisionId !== input.expectedCurrentRevisionId)
     throw Error("Configuration revision conflict");
-  let cleanupOperationKey: string | undefined;
   const result = await withAdministrativeConfigurationRead(
     { signal: input.signal },
     async (context) => {
@@ -1793,7 +1362,6 @@ export async function prepareProspectiveConfiguration(input: {
         const applyOperationKey = maintenanceId
           ? controlChildOperationKey(root.operationKey, "configuration-commit", 0)
           : root.operationKey;
-        cleanupOperationKey = applyOperationKey;
         const prerequisiteAddress = createDurableOpsKey(
           "configuration-maintenance.coordinator",
           `${owner.job.jobId}:${candidateId}`,
@@ -2130,408 +1698,6 @@ export function assertMaintenanceIntentCapacity(
     64
   )
     throw Error("Prospective maintenance intent capacity exceeded");
-}
-
-function savedRowIntents(state: CandidateState) {
-  const { rows, sourceRows } = state;
-  if (state.record.privatePlatformIntent && !state.record.privateIntegrationReload?.stagedMigration)
-    return [
-      {
-        kind: "platform" as const,
-        ownerId: "platform",
-        previousRowVersion: state.record.privatePlatformIntent.expectedDesiredRowVersion,
-        state: "present" as const,
-      },
-    ];
-  if (!rows || !sourceRows) throw Error("Original prospective desired state required");
-  if (state.record.privateCoordinatorLifecycle) {
-    const rowVersion = (row: object) => {
-      const version = (row as { _rowVersion?: unknown })._rowVersion;
-      if (typeof version !== "string" || !/^\d{1,10}$/.test(version))
-        throw Error("Configuration row version unavailable");
-      return version;
-    };
-    // The unchanged full desired snapshot is recorded truthfully, without a
-    // dummy write, resave, new ciphertext or invented xmin.
-    const ordinary = (
-      kind: "service-config" | "integration-config",
-      values: typeof sourceRows.serviceRows | typeof sourceRows.integrationRows,
-    ) =>
-      values.map((row) => ({
-        kind,
-        ownerId: "serviceId" in row ? row.serviceId : row.integrationId,
-        previousRowVersion: rowVersion(row),
-        key: undefined as string | undefined,
-        state: "present" as const,
-      }));
-    const secrets = (
-      kind: "service-secret" | "integration-secret",
-      values: typeof sourceRows.serviceSecretRows | typeof sourceRows.integrationSecretRows,
-    ) =>
-      values.map((row) => ({
-        kind,
-        ownerId: "serviceId" in row ? row.serviceId : row.integrationId,
-        key: row.key,
-        previousRowVersion: rowVersion(row),
-        state: "present" as const,
-      }));
-    const receipts = [
-      ...ordinary("service-config", sourceRows.serviceRows),
-      ...ordinary("integration-config", sourceRows.integrationRows),
-      ...secrets("service-secret", sourceRows.serviceSecretRows),
-      ...secrets("integration-secret", sourceRows.integrationSecretRows),
-    ];
-    if (receipts.length > 512 || receipts.some((row) => !/^\d{1,10}$/.test(row.previousRowVersion)))
-      throw Error("Configuration unchanged row receipt capacity unavailable");
-    return receipts;
-  }
-  const seen = new Set<string>();
-  const ordinaryIntents: Array<{
-    kind:
-      | "platform"
-      | "service-config"
-      | "integration-config"
-      | "service-secret"
-      | "integration-secret";
-    ownerId: string;
-    key?: string;
-    previousRowVersion: string | null;
-    state: "present" | "absent";
-  }> = state.overlay.changes.flatMap((change) => {
-    if (
-      change.kind === "selection" ||
-      change.kind === "platform" ||
-      change.kind === "integration-binding"
-    )
-      return [];
-    const ownerId = "serviceId" in change ? change.serviceId : change.integrationId;
-    const secretKey = "key" in change ? change.key : undefined,
-      identity = `${change.kind}:${ownerId}:${secretKey ?? ""}`;
-    if (seen.has(identity)) return [];
-    seen.add(identity);
-    const source =
-      change.kind === "service-config"
-        ? sourceRows.serviceRows.find((row) => row.serviceId === ownerId)
-        : change.kind === "integration-config"
-          ? sourceRows.integrationRows.find((row) => row.integrationId === ownerId)
-          : change.kind === "service-secret"
-            ? sourceRows.serviceSecretRows.find(
-                (row) => row.serviceId === ownerId && row.key === secretKey,
-              )
-            : sourceRows.integrationSecretRows.find(
-                (row) => row.integrationId === ownerId && row.key === secretKey,
-              );
-    const desired =
-      change.kind === "service-config"
-        ? rows.serviceRows.find((row) => row.serviceId === ownerId)
-        : change.kind === "integration-config"
-          ? rows.integrationRows.find((row) => row.integrationId === ownerId)
-          : change.kind === "service-secret"
-            ? rows.serviceSecretRows.find(
-                (row) => row.serviceId === ownerId && row.key === secretKey,
-              )
-            : rows.integrationSecretRows.find(
-                (row) => row.integrationId === ownerId && row.key === secretKey,
-              );
-    if (!source && !desired) return [];
-    const previousRowVersion = source ? (source as { _rowVersion?: unknown })._rowVersion : null;
-    if (
-      previousRowVersion !== null &&
-      (typeof previousRowVersion !== "string" || !/^\d{1,10}$/.test(previousRowVersion))
-    )
-      throw Error("Configuration row version unavailable");
-    return [
-      {
-        kind: change.kind,
-        ownerId,
-        ...(secretKey ? { key: secretKey } : {}),
-        previousRowVersion: previousRowVersion as string | null,
-        state: desired ? ("present" as const) : ("absent" as const),
-      },
-    ];
-  });
-  if (state.record.privatePlatformIntent)
-    ordinaryIntents.push({
-      kind: "platform",
-      ownerId: "platform",
-      previousRowVersion: state.record.privatePlatformIntent.expectedDesiredRowVersion,
-      state: "present",
-    } as (typeof ordinaryIntents)[number]);
-  return ordinaryIntents;
-}
-function assertRowReceiptBudget(rows: unknown) {
-  if (Buffer.byteLength(canonicalJson(rows)) > 65536)
-    throw Error("Configuration row receipt capacity unavailable");
-}
-async function readSavedRowVersions(
-  tx: ConfigurationWriteTransaction,
-  state: CandidateState,
-): Promise<ConfigurationSavedRow[]> {
-  // Same transaction/physical connection as the writes. No values or secret
-  // hashes enter the checkpoint; versions belong to this actual SQL outcome.
-  // Each row is identified by its natural key: the owner, and for a secret its key.
-  const serviceRows = await tx
-    .select({
-      ownerId: schema.serviceConfig.serviceId,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.serviceConfig);
-  const integrationRows = await tx
-    .select({
-      ownerId: schema.integrationConfig.integrationId,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.integrationConfig);
-  const serviceSecrets = await tx
-    .select({
-      ownerId: schema.serviceSecret.serviceId,
-      key: schema.serviceSecret.key,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.serviceSecret);
-  const integrationSecrets = await tx
-    .select({
-      ownerId: schema.integrationSecret.integrationId,
-      key: schema.integrationSecret.key,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.integrationSecret);
-  const intents = savedRowIntents(state);
-  const platformRows = intents.some((row) => row.kind === "platform")
-    ? await tx
-        .select({
-          ownerId: sql<string>`'platform'`,
-          rowVersion: sql<string>`xmin::text`,
-        })
-        .from(schema.systemSetting)
-        .where(eq(schema.systemSetting.key, PLATFORM_CONFIGURATION_SETTING))
-    : [];
-  const receipts = intents.map((intent) => {
-    const rows =
-      intent.kind === "platform"
-        ? platformRows
-        : intent.kind === "service-config"
-          ? serviceRows
-          : intent.kind === "integration-config"
-            ? integrationRows
-            : intent.kind === "service-secret"
-              ? serviceSecrets
-              : integrationSecrets;
-    const key = "key" in intent ? intent.key : undefined;
-    const matches = rows.filter(
-      (row) => row.ownerId === intent.ownerId && (!key || ("key" in row && row.key === key)),
-    );
-    if (intent.state === "absent") {
-      if (matches.length) throw Error("Configuration deletion receipt conflict");
-      return { ...intent, rowVersion: null };
-    }
-    const [match] = matches;
-    if (matches.length !== 1 || !match || !/^\d{1,10}$/.test(match.rowVersion))
-      throw Error("Configuration saved row receipt conflict");
-    return { ...intent, rowVersion: match.rowVersion };
-  });
-  assertRowReceiptBudget(receipts);
-  return receipts;
-}
-
-async function persistOverlay(
-  tx: ConfigurationWriteTransaction,
-  state: CandidateState,
-  candidate: ValidatedConfigurationCandidate,
-) {
-  if (!state.rows || !state.sourceRows) throw Error("Original prospective desired state required");
-  const version = (row: object | undefined) => {
-    const value = (row as { _rowVersion?: unknown } | undefined)?._rowVersion;
-    if (row && (typeof value !== "string" || !/^\d+$/.test(value)))
-      throw Error("Configuration row version unavailable");
-    return value as string;
-  };
-  const one = (rows: unknown[]) => {
-    if (rows.length !== 1) throw Error("Configuration row ownership conflict");
-  };
-  const touched = new Set<string>();
-  for (const change of state.overlay.changes) {
-    if (change.kind === "service-config") {
-      const row = guaranteed(
-        state.rows.serviceRows.find((row) => row.serviceId === change.serviceId),
-        "service row",
-      );
-      if (touched.has(`s:${row.serviceId}`)) continue;
-      touched.add(`s:${row.serviceId}`);
-      const prior = state.sourceRows.serviceRows.find((item) => item.serviceId === row.serviceId);
-      if (prior)
-        one(
-          await tx
-            .update(schema.serviceConfig)
-            .set({ config: row.config, updatedAt: new Date() })
-            .where(
-              and(
-                eq(schema.serviceConfig.serviceId, prior.serviceId),
-                sql`xmin::text = ${version(prior)}`,
-              ),
-            )
-            .returning({ serviceId: schema.serviceConfig.serviceId }),
-        );
-      else
-        one(
-          await tx
-            .insert(schema.serviceConfig)
-            .values({
-              serviceId: row.serviceId,
-              config: row.config,
-              ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
-            })
-            .onConflictDoNothing()
-            .returning({ serviceId: schema.serviceConfig.serviceId }),
-        );
-    } else if (change.kind === "integration-config") {
-      const row = guaranteed(
-        state.rows.integrationRows.find((row) => row.integrationId === change.integrationId),
-        "integration row",
-      );
-      if (touched.has(`i:${row.integrationId}`)) continue;
-      touched.add(`i:${row.integrationId}`);
-      const prior = state.sourceRows.integrationRows.find(
-        (item) => item.integrationId === row.integrationId,
-      );
-      if (prior)
-        one(
-          await tx
-            .update(schema.integrationConfig)
-            .set({ config: row.config, updatedAt: new Date() })
-            .where(
-              and(
-                eq(schema.integrationConfig.integrationId, prior.integrationId),
-                sql`xmin::text = ${version(prior)}`,
-              ),
-            )
-            .returning({ integrationId: schema.integrationConfig.integrationId }),
-        );
-      else
-        one(
-          await tx
-            .insert(schema.integrationConfig)
-            .values({
-              integrationId: row.integrationId,
-              config: row.config,
-              ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
-            })
-            .onConflictDoNothing()
-            .returning({ integrationId: schema.integrationConfig.integrationId }),
-        );
-    } else if (change.kind === "service-secret") {
-      const owner = administrativeConfigurationState(state.writer);
-      if (
-        owner.participant?.managedServiceSecretKeys.some(
-          (entry) => entry.serviceId === change.serviceId && entry.key === change.key,
-        )
-      ) {
-        const { transitParticipantPatch } = await import("./transit-feed-credential-participant");
-        await persistPreparedFeedCredentialPatch({
-          patch: isStagedMigrationParticipant(owner.participant, state.writer)
-            ? stagedMigrationPatch(state.writer)
-            : transitParticipantPatch(owner.participant, state.writer),
-          candidate,
-          writer: state.writer,
-        });
-        continue;
-      }
-      const prior = state.sourceRows.serviceSecretRows.find(
-        (row) => row.serviceId === change.serviceId && row.key === change.key,
-      );
-      const where =
-        prior &&
-        and(
-          eq(schema.serviceSecret.serviceId, prior.serviceId),
-          eq(schema.serviceSecret.key, prior.key),
-          sql`xmin::text = ${version(prior)}`,
-        );
-      const returned = { key: schema.serviceSecret.key };
-      if (change.action === "delete") {
-        if (prior) one(await tx.delete(schema.serviceSecret).where(where).returning(returned));
-      } else {
-        const row = guaranteed(
-          state.rows.serviceSecretRows.find(
-            (row) => row.serviceId === change.serviceId && row.key === change.key,
-          ),
-          "service secret row",
-        );
-        if (prior)
-          one(
-            await tx
-              .update(schema.serviceSecret)
-              .set({
-                ciphertext: row.ciphertext,
-                iv: row.iv,
-                tag: row.tag,
-                keyVersion: row.keyVersion,
-                updatedAt: new Date(),
-              })
-              .where(where)
-              .returning(returned),
-          );
-        else
-          one(
-            await tx
-              .insert(schema.serviceSecret)
-              .values({
-                ...row,
-                ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
-              })
-              .onConflictDoNothing()
-              .returning(returned),
-          );
-      }
-    } else if (change.kind === "integration-secret") {
-      const prior = state.sourceRows.integrationSecretRows.find(
-        (row) => row.integrationId === change.integrationId && row.key === change.key,
-      );
-      const where =
-        prior &&
-        and(
-          eq(schema.integrationSecret.integrationId, prior.integrationId),
-          eq(schema.integrationSecret.key, prior.key),
-          sql`xmin::text = ${version(prior)}`,
-        );
-      const returned = { key: schema.integrationSecret.key };
-      if (change.action === "delete") {
-        if (prior) one(await tx.delete(schema.integrationSecret).where(where).returning(returned));
-      } else {
-        const row = guaranteed(
-          state.rows.integrationSecretRows.find(
-            (row) => row.integrationId === change.integrationId && row.key === change.key,
-          ),
-          "integration secret row",
-        );
-        if (prior)
-          one(
-            await tx
-              .update(schema.integrationSecret)
-              .set({
-                ciphertext: row.ciphertext,
-                iv: row.iv,
-                tag: row.tag,
-                keyVersion: row.keyVersion,
-                updatedAt: new Date(),
-              })
-              .where(where)
-              .returning(returned),
-          );
-        else
-          one(
-            await tx
-              .insert(schema.integrationSecret)
-              .values({
-                ...row,
-                ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
-              })
-              .onConflictDoNothing()
-              .returning(returned),
-          );
-      }
-    }
-  }
-  return readSavedRowVersions(tx, state);
 }
 
 /** Reads the coordinator's state as the candidate's hardlinks preview reports it. */
@@ -3059,16 +2225,9 @@ export async function completeIntegrationActivation(
   return integrationApplyReceiptSchema.parse(receipt);
 }
 
-/** Fixed managed-key dispatch over THIS producer's nominal candidate, inside its original transaction. */
-export async function persistPreparedFeedCredentialPatch(input: {
-  patch: import("./transit-feed-credential-participant").PreparedFeedCredentialPatch;
-  candidate: ValidatedConfigurationCandidate;
-  writer: AdministrativeConfigurationWriter;
-}): Promise<{ credentialsRevision: string }> {
-  const state = validatedConfigurationCandidateState(input.candidate);
-  if (state.writer !== input.writer) throw Error("Original transit credential candidate required");
-  const { persistPreparedFeedCredentialRow } = await import(
-    "./transit-feed-credential-participant"
-  );
-  return persistPreparedFeedCredentialRow({ ...input, candidateState: state });
-}
+export type { PlatformConfigurationPatch, ProspectiveConfigurationOverlay };
+export {
+  type CandidateState,
+  type ValidatedConfigurationCandidate,
+  validatedConfigurationCandidateState,
+};
