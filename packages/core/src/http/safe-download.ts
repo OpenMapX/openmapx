@@ -590,8 +590,6 @@ export interface SafeFetchJsonOptions {
    * should omit this so pinned requests use this package's Undici fetch.
    */
   fetchImplementation?: FetchImplementation;
-  /** Synchronous destination policy evaluated after DNS on every hop. */
-  allowDispatch?: (url: string) => boolean;
   /** Optional allowlist of response media types, compared without parameters. */
   acceptedContentTypes?: string[];
   /** Optional non-empty substrings accepted in the normalized response media type. */
@@ -621,7 +619,10 @@ export type SafeFetchStatusOptions = Omit<
   | "method"
   | "parseJson"
   | "truncate"
->;
+> & {
+  /** Synchronous destination policy evaluated after DNS on every hop. */
+  allowDispatch?: (url: string) => boolean;
+};
 
 export interface SafeStatusResponse {
   status: number;
@@ -714,6 +715,7 @@ async function consumeSafeFetchResponse<T>(
   url: string,
   opts: SafeFetchJsonOptions,
   consume: (context: SafeFetchResponseContext) => Promise<T>,
+  allowDispatch?: SafeFetchStatusOptions["allowDispatch"],
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -803,7 +805,7 @@ async function consumeSafeFetchResponse<T>(
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
       pinnedFetchImplementation: (input, addresses, init) => {
-        if (opts.allowDispatch && !opts.allowDispatch(input.toString()))
+        if (allowDispatch && !allowDispatch(input.toString()))
           throw new Error("Request blocked by destination policy");
         return fetchImplementation
           ? fetchImplementation(input, init)
@@ -887,11 +889,16 @@ export async function safeFetchStatus(
   url: string,
   opts: SafeFetchStatusOptions = {},
 ): Promise<SafeStatusResponse> {
-  return consumeSafeFetchResponse(url, opts, async ({ response, finalUrl }) => ({
-    status: response.status,
-    headers: response.headers,
-    finalUrl,
-  }));
+  return consumeSafeFetchResponse(
+    url,
+    opts,
+    async ({ response, finalUrl }) => ({
+      status: response.status,
+      headers: response.headers,
+      finalUrl,
+    }),
+    opts.allowDispatch,
+  );
 }
 
 /**
