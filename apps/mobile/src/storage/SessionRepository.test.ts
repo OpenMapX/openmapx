@@ -78,7 +78,7 @@ describe("SessionRepository", () => {
         sessionId: "session-1",
         revision: 1,
       });
-      const result = await repository.compareAndSwap("session-1", 1, activate, NOW);
+      const result = await repository.compareAndSwap("session-1", 1, activate);
 
       expect(result.ok && result.session.revision).toBe(2);
       expect(result.ok && result.effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
@@ -89,24 +89,12 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture());
 
       const [first, second] = await Promise.all([
-        repository.compareAndSwap(
-          "session-1",
-          1,
-          (current) => ({
-            session: nextRevision(current, { status: "active" }),
-            alerts: [{ alertId: "winner", legIndex: 0, triggerAtMs: NOW }],
-          }),
-          NOW,
-        ),
-        repository.compareAndSwap(
-          "session-1",
-          1,
-          (current) => ({
-            session: nextRevision(current, { status: "error" }),
-            alerts: [{ alertId: "loser", legIndex: 0, triggerAtMs: NOW }],
-          }),
-          NOW,
-        ),
+        repository.compareAndSwap("session-1", 1, (current) => ({
+          session: nextRevision(current, { status: "active" }),
+        })),
+        repository.compareAndSwap("session-1", 1, (current) => ({
+          session: nextRevision(current, { status: "error" }),
+        })),
       ]);
 
       const outcomes = [first, second];
@@ -118,16 +106,14 @@ describe("SessionRepository", () => {
       const loaded = await repository.loadActive(NOW);
       expect(loaded?.revision).toBe(2);
 
-      // The loser must leave nothing behind: no half-written alert row.
-      const alerts = await repository.listScheduledAlerts("session-1");
-      expect(alerts.map((alert) => alert.alertId)).toEqual([first.ok ? "winner" : "loser"]);
+      expect(loaded?.status).toBe(first.ok ? "active" : "error");
     });
 
     it("reports a conflict for another session's revision", async () => {
       const { repository, database } = await freshRepository();
       await repository.createPreparing(groundSessionFixture());
 
-      const other = await repository.compareAndSwap("session-9", 1, activate, NOW);
+      const other = await repository.compareAndSwap("session-9", 1, activate);
 
       expect(other).toEqual({ ok: false, code: "revision-conflict" });
     });
@@ -135,7 +121,7 @@ describe("SessionRepository", () => {
     it("reports no active session when authority is empty", async () => {
       const { repository, database } = await freshRepository();
 
-      const result = await repository.compareAndSwap("session-1", 1, activate, NOW);
+      const result = await repository.compareAndSwap("session-1", 1, activate);
 
       expect(result).toEqual({ ok: false, code: "no-active-session" });
     });
@@ -145,12 +131,9 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture());
 
       await expect(
-        repository.compareAndSwap(
-          "session-1",
-          1,
-          (current) => ({ session: { ...current, revision } }),
-          NOW,
-        ),
+        repository.compareAndSwap("session-1", 1, (current) => ({
+          session: { ...current, revision },
+        })),
       ).rejects.toThrow(/exactly one/);
       expect((await repository.loadActive(NOW))?.revision).toBe(1);
     });
@@ -160,12 +143,9 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture());
 
       await expect(
-        repository.compareAndSwap(
-          "session-1",
-          1,
-          (current) => ({ session: nextRevision(current, { sessionId: "hijacked" }) }),
-          NOW,
-        ),
+        repository.compareAndSwap("session-1", 1, (current) => ({
+          session: nextRevision(current, { sessionId: "hijacked" }),
+        })),
       ).rejects.toThrow(/session identity/);
       expect((await repository.loadActive(NOW))?.sessionId).toBe("session-1");
     });
@@ -177,14 +157,9 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture());
 
       await expect(
-        repository.compareAndSwap(
-          "session-1",
-          1,
-          () => {
-            throw new Error("processor exploded");
-          },
-          NOW,
-        ),
+        repository.compareAndSwap("session-1", 1, () => {
+          throw new Error("processor exploded");
+        }),
       ).rejects.toThrow("processor exploded");
 
       const loaded = await repository.loadActive(NOW);
@@ -193,54 +168,42 @@ describe("SessionRepository", () => {
       expect(await repository.listScheduledAlerts("session-1")).toEqual([]);
     });
 
-    it("retains the committed session and alerts for a new repository instance", async () => {
+    it("retains committed progress without inventing receipts when effects never ran", async () => {
       const { database, repository } = await freshRepository();
       await repository.createPreparing(groundSessionFixture());
 
-      const committed = await repository.compareAndSwap(
-        "session-1",
-        1,
-        (current) => ({
-          session: nextRevision(current, { status: "active" }),
-          alerts: [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW + 60_000 }],
-          effects: [{ kind: "start-location", permissionMode: "background" }],
-        }),
-        NOW,
-      );
+      const committed = await repository.compareAndSwap("session-1", 1, (current) => ({
+        session: nextRevision(current, { status: "active" }),
+        effects: [{ kind: "start-location", permissionMode: "background" }],
+      }));
       expect(committed.ok).toBe(true);
 
       // Nothing runs the effects: this models the process dying between commit
       // and side effect. A restart must still see the complete new state.
       const restarted = new SessionRepository(database);
       expect((await restarted.loadActive(NOW))?.status).toBe("active");
-      expect(await restarted.listScheduledAlerts("session-1")).toHaveLength(1);
+      expect(await restarted.listScheduledAlerts("session-1")).toEqual([]);
     });
 
-    it("commits the session and its alerts atomically", async () => {
-      const { repository, database } = await freshRepository();
-      await repository.createPreparing(groundSessionFixture());
+    it("rolls receipt replacement back completely when the second write fails", async () => {
+      const { repository } = await freshRepository();
+      const existing = { alertId: "old", legIndex: 0, triggerAtMs: NOW };
+      await repository.replaceScheduledAlerts("session-1", [existing], NOW);
 
       await expect(
-        repository.compareAndSwap(
+        repository.replaceScheduledAlerts(
           "session-1",
-          1,
-          (current) => ({
-            session: nextRevision(current, { status: "active" }),
-            // The second alert violates the non-negative leg constraint, so the
-            // failure lands after the session row and the first alert have
-            // been written inside this same transaction.
-            alerts: [
-              { alertId: "a1", legIndex: 0, triggerAtMs: NOW },
-              { alertId: "a2", legIndex: -1, triggerAtMs: NOW },
-            ],
-          }),
+          [
+            { alertId: "a1", legIndex: 0, triggerAtMs: NOW },
+            { alertId: "a2", legIndex: -1, triggerAtMs: NOW },
+          ],
           NOW,
         ),
       ).rejects.toThrow();
 
-      const loaded = await repository.loadActive(NOW);
-      expect(loaded?.status).toBe("preparing");
-      expect(await repository.listScheduledAlerts("session-1")).toEqual([]);
+      expect(await repository.listScheduledAlerts("session-1")).toEqual([
+        { ...existing, state: "scheduled" },
+      ]);
     });
   });
 
@@ -374,17 +337,18 @@ describe("SessionRepository", () => {
       ]);
     });
 
-    it("records a fired alert without deleting its identity", async () => {
-      const { database, repository } = await freshRepository();
-      await repository.replaceScheduledAlerts(
-        "session-1",
-        [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
-        NOW,
-      );
+    it("does not overwrite a different session's receipt on an ID conflict", async () => {
+      const { repository } = await freshRepository();
+      const first = { alertId: "a1", legIndex: 0, triggerAtMs: NOW };
+      await repository.replaceScheduledAlerts("session-1", [first], NOW);
 
-      await repository.markAlert("a1", "fired", NOW + 100);
-
-      expect((await repository.listScheduledAlerts("session-1"))[0]?.state).toBe("fired");
+      await expect(
+        repository.replaceScheduledAlerts("session-2", [{ ...first, legIndex: 1 }], NOW),
+      ).rejects.toThrow();
+      expect(await repository.listScheduledAlerts("session-1")).toEqual([
+        { ...first, state: "scheduled" },
+      ]);
+      expect(await repository.listScheduledAlerts("session-2")).toEqual([]);
     });
   });
 
@@ -522,15 +486,10 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture());
       await repository.loadActive(NOW);
 
-      const committed = await repository.compareAndSwap(
-        "session-1",
-        1,
-        (current) => {
-          current.locale = "de";
-          return activate(current);
-        },
-        NOW,
-      );
+      const committed = await repository.compareAndSwap("session-1", 1, (current) => {
+        current.locale = "de";
+        return activate(current);
+      });
       expect(committed.ok).toBe(true);
       expect(parseSpy).toHaveBeenCalledTimes(1);
 

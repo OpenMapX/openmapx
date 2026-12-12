@@ -83,7 +83,6 @@ describe("createTransitPreparingSession", () => {
     expect(session.payload.tickState.phase).toBe("walking");
 
     expect(session.payload.progress).toBeNull();
-    expect(session.payload.scheduledAlerts).toEqual([]);
     expect(session.payload.tickState.spokenCueIds).toEqual([]);
     expect(session.payload.tickState.emittedEventIds).toEqual([]);
 

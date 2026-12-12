@@ -541,7 +541,14 @@ describe("RouteCard Start under native authority", () => {
     return undefined;
   };
 
-  it("prepares and starts natively without writing the browser session", async () => {
+  it("prepares and starts natively without writing the browser session", async ({
+    onTestFinished,
+  }) => {
+    const requestPermission = vi.fn().mockResolvedValue("granted");
+    vi.stubGlobal("DeviceOrientationEvent", { requestPermission });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const onSelect = vi.fn();
     const { sent, start } = renderInShell(compatibleShell, onSelect);
     await negotiated(sent);
@@ -549,6 +556,7 @@ describe("RouteCard Start under native authority", () => {
     fireEvent.click(start());
 
     await waitFor(() => expect(startTypes(sent)).toEqual(["session.prepare", "session.start"]));
+    expect(requestPermission).not.toHaveBeenCalled();
     expect(sent.find((message) => message.type === "session.prepare")?.payload).toMatchObject({
       startPackage: {
         kind: "ground",

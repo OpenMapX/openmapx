@@ -25,13 +25,10 @@ import type {
   StartOptions,
 } from "../../location/LocationDriver";
 import type { RawLocation } from "../../location/sanitiseFixes";
-import {
-  type NotificationScheduler,
-  planReconciliation,
-  type ReconcileResult,
-  type ScheduledNotification,
+import type {
+  NotificationScheduler,
+  ScheduledNotification,
 } from "../../notifications/NotificationScheduler";
-import { isOpenMapXNotificationId } from "../../notifications/notificationIds";
 import type { PermissionUi } from "../../permissions/permissionController";
 import { type Database, prepareDatabase } from "../../storage/database";
 import { SessionRepository } from "../../storage/SessionRepository";
@@ -233,13 +230,7 @@ export class FakeNotifications implements NotificationScheduler {
   canAskAgain = true;
   readonly scheduled = new Map<string, ScheduledNotification>();
 
-  async prepare(): Promise<void> {}
-
-  async scheduleAlight(request: ScheduledNotification): Promise<void> {
-    this.scheduled.set(request.id, request);
-  }
-
-  async scheduleCriticalInterruption(request: ScheduledNotification): Promise<void> {
+  async schedule(request: ScheduledNotification): Promise<void> {
     this.scheduled.set(request.id, request);
   }
 
@@ -247,23 +238,13 @@ export class FakeNotifications implements NotificationScheduler {
     this.scheduled.delete(id);
   }
 
-  async cancelSession(ids: readonly string[]): Promise<void> {
-    for (const id of ids) this.scheduled.delete(id);
-  }
-
-  async pending(): Promise<string[]> {
-    return [...this.scheduled.keys()];
-  }
-
-  async reconcile(records: readonly ScheduledNotification[]): Promise<ReconcileResult> {
-    const plan = planReconciliation(records, await this.pending(), isOpenMapXNotificationId);
-    for (const id of plan.toCancel) this.scheduled.delete(id);
-    for (const record of plan.toSchedule) this.scheduled.set(record.id, record);
-    return {
-      scheduled: plan.toSchedule.length,
-      cancelled: plan.toCancel.length,
-      orphans: plan.orphans.length,
-    };
+  async pending() {
+    return Array.from(this.scheduled.values(), ({ id, triggerAtMs, title, body }) => ({
+      alertId: id,
+      title,
+      body,
+      triggerAtMs,
+    }));
   }
 }
 
@@ -559,9 +540,14 @@ let messageCounter = 0;
 export async function startForegroundHarness(
   options: HarnessOptions = {},
 ): Promise<ForegroundHarness> {
-  const phone = options.phone ?? createFakePhone();
   // A new process: nothing composed before survives except the phone itself.
   resetCoordinatorCache();
+  return openForegroundHarness(options);
+}
+
+/** Opening an already running headless process retains its repository and executor. */
+async function openForegroundHarness(options: HarnessOptions): Promise<ForegroundHarness> {
+  const phone = options.phone ?? createFakePhone();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     writable: true,
@@ -692,6 +678,7 @@ export async function startForegroundHarness(
 /** A process the operating system started for location batches, with no app. */
 export interface HeadlessHarness {
   phone: FakePhone;
+  openApp(): Promise<ForegroundHarness>;
   coordinator: NavigationCoordinator;
   /**
    * Delivers a batch as the background task does: to the visible app's
@@ -727,6 +714,10 @@ export async function startHeadlessHarness(options: HarnessOptions = {}): Promis
   return {
     phone,
     coordinator,
+    openApp() {
+      phone.app.setVisible(true);
+      return openForegroundHarness({ ...options, phone });
+    },
     async deliver(locations) {
       if (!phone.location.running) return false;
       const owner = foregroundCoordinator() ?? coordinator;

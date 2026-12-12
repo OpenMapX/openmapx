@@ -203,17 +203,10 @@ export const DELETE_SESSION_COMMANDS = "DELETE FROM processed_commands WHERE ses
 
 export const INSERT_SCHEDULED_ALERT = `INSERT INTO scheduled_alerts (
   alert_id, session_id, leg_index, trigger_at_ms, state, updated_at_ms
-) VALUES (?, ?, ?, ?, 'scheduled', ?)
-ON CONFLICT(alert_id) DO UPDATE SET
-  leg_index = excluded.leg_index,
-  trigger_at_ms = excluded.trigger_at_ms,
-  state = 'scheduled',
-  updated_at_ms = excluded.updated_at_ms`;
+) VALUES (?, ?, ?, ?, 'scheduled', ?)`;
 
 export const SELECT_SCHEDULED_ALERTS =
   "SELECT * FROM scheduled_alerts WHERE session_id = ? ORDER BY trigger_at_ms ASC, alert_id ASC";
-export const UPDATE_ALERT_STATE =
-  "UPDATE scheduled_alerts SET state = ?, updated_at_ms = ? WHERE alert_id = ?";
 export const DELETE_SESSION_ALERTS = "DELETE FROM scheduled_alerts WHERE session_id = ?";
 
 export const INSERT_DIAGNOSTIC =

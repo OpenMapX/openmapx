@@ -103,7 +103,6 @@ export function createTransitPreparingSession(
         generation: 0,
         attempts: 0,
       },
-      scheduledAlerts: [],
     },
   };
 }

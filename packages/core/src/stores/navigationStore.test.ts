@@ -922,6 +922,16 @@ describe("navigationStore native read model", () => {
     expect(useNavigationStore.getState().applyNativeFullSnapshot(projection())).toBe("duplicate");
   });
 
+  it("refreshes the device receipt without resetting the same transit revision", () => {
+    const trip = projection({ kind: "transit", itinerary, alertAvailability: "scheduled" });
+    useNavigationStore.getState().applyNativeFullSnapshot(trip);
+    const recovered = { ...trip, alertAvailability: "unavailable" as const };
+    expect(useNavigationStore.getState().applyNativeFullSnapshot(recovered)).toBe("applied");
+    expect(useNavigationStore.getState().alertAvailability).toBe("unavailable");
+    expect(useNavigationStore.getState().itinerary).toBe(itinerary);
+    expect(useNavigationStore.getState().applyNativeFullSnapshot(recovered)).toBe("duplicate");
+  });
+
   it("accepts a full snapshot that moves the revision backwards", () => {
     useNavigationStore.getState().applyNativeFullSnapshot(projection());
 

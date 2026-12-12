@@ -82,32 +82,6 @@ describe("NativeNavigationCommands start", () => {
     expect(started).toEqual({ sessionId: "s1", revision: 2 });
   });
 
-  it("runs the permission flow between prepare and start", async () => {
-    const { client, calls } = fakeClient();
-    const order: string[] = [];
-
-    await new NativeNavigationCommands(client, acknowledged()).start({}, async () => {
-      order.push(`permission after ${calls.length} calls`);
-    });
-
-    // Prompting before the shell accepted the package would spend the user's one
-    // prompt on a trip that may never start.
-    expect(order).toEqual(["permission after 1 calls"]);
-    expect(nth(calls, 1).type).toBe("session.start");
-  });
-
-  it("never starts when the permission flow throws", async () => {
-    const { client, calls } = fakeClient();
-
-    await expect(
-      new NativeNavigationCommands(client, acknowledged()).start({}, async () => {
-        throw new Error("denied");
-      }),
-    ).rejects.toBeInstanceOf(CommandError);
-
-    expect(calls.map((call) => call.type)).toEqual(["session.prepare"]);
-  });
-
   it("reconciles a timed-out start without holding the caller on the snapshot", async () => {
     const { client, calls, answers, reply } = fakeClient();
     const snapshot = deferred<unknown>();

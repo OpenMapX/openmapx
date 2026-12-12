@@ -18,7 +18,7 @@ function session(overrides: Partial<TransitMobileSession> = {}): TransitMobileSe
 
 describe("transitFullSnapshot", () => {
   it("carries the identity and itinerary a page needs to render", () => {
-    const snapshot = transitFullSnapshot(session());
+    const snapshot = transitFullSnapshot(session(), "unavailable");
 
     expect(snapshot.version).toBe(NATIVE_SNAPSHOT_VERSION);
     expect(snapshot.type).toBe("full");
@@ -36,7 +36,9 @@ describe("transitFullSnapshot", () => {
 
   describe("the rotating token", () => {
     it("never appears in a full snapshot", () => {
-      expect(JSON.stringify(transitFullSnapshot(session()))).not.toContain(FIXTURE_TOKEN);
+      expect(JSON.stringify(transitFullSnapshot(session(), "unavailable"))).not.toContain(
+        FIXTURE_TOKEN,
+      );
     });
 
     it("never appears in a progress snapshot", () => {
@@ -51,37 +53,33 @@ describe("transitFullSnapshot", () => {
         deep: { refreshToken: FIXTURE_TOKEN },
       };
 
-      expect(JSON.stringify(transitFullSnapshot(nested))).not.toContain(FIXTURE_TOKEN);
+      expect(JSON.stringify(transitFullSnapshot(nested, "unavailable"))).not.toContain(
+        FIXTURE_TOKEN,
+      );
     });
 
     it("is still reported as available, without its value", () => {
       // The page needs to know live data is possible; it has no use for the
       // value and no business holding it.
-      expect(transitFullSnapshot(session()).liveStatus.hasLiveToken).toBe(true);
+      expect(transitFullSnapshot(session(), "unavailable").liveStatus.hasLiveToken).toBe(true);
     });
 
     it("is reported as absent when there is none", () => {
       const noToken = session();
       noToken.payload.refreshToken = null;
 
-      expect(transitFullSnapshot(noToken).liveStatus.hasLiveToken).toBe(false);
+      expect(transitFullSnapshot(noToken, "unavailable").liveStatus.hasLiveToken).toBe(false);
     });
   });
 
-  it("reports whether the get-off backup is actually scheduled", () => {
-    expect(transitFullSnapshot(session()).alightAlertAvailability).toBe("unavailable");
-
-    const scheduled = session();
-    scheduled.payload.scheduledAlerts = [{ id: "a1", legIndex: 1, triggerAtMs: 1 }];
-    expect(transitFullSnapshot(scheduled).alightAlertAvailability).toBe("scheduled");
-  });
-
-  it("reports the backup as disabled when the rider turned it off", () => {
-    const off = session();
-    off.payload.startPackage.settings.alightAlertsEnabled = false;
-
-    expect(transitFullSnapshot(off).alightAlertAvailability).toBe("disabled");
-  });
+  it.each(["disabled", "unavailable", "scheduled"] as const)(
+    "projects %s from the confirmed alert state",
+    (availability) => {
+      expect(transitFullSnapshot(session(), availability).alightAlertAvailability).toBe(
+        availability,
+      );
+    },
+  );
 
   it("reports the live and replan state without their request identifiers", () => {
     const working = session();
@@ -92,7 +90,7 @@ describe("transitFullSnapshot", () => {
       attempts: 0,
     };
 
-    const snapshot = transitFullSnapshot(working);
+    const snapshot = transitFullSnapshot(working, "unavailable");
 
     expect(snapshot.liveStatus.refresh).toBe("in-flight");
     expect(JSON.stringify(snapshot)).not.toContain("r-secret");
@@ -100,7 +98,7 @@ describe("transitFullSnapshot", () => {
 
   it("does not share mutable state with the session it projected", () => {
     const current = session();
-    const snapshot = transitFullSnapshot(current);
+    const snapshot = transitFullSnapshot(current, "unavailable");
 
     (snapshot.itinerary as { legs: unknown[] }).legs.push({});
 
@@ -108,7 +106,7 @@ describe("transitFullSnapshot", () => {
   });
 
   it("carries no engine internals the UI cannot use", () => {
-    const serialised = JSON.stringify(transitFullSnapshot(session()));
+    const serialised = JSON.stringify(transitFullSnapshot(session(), "unavailable"));
 
     for (const internal of ["emittedEventIds", "spokenCueIds", "cueLedger", "scheduleFallback"]) {
       expect(serialised).not.toContain(internal);
@@ -149,7 +147,7 @@ describe("transitProgressSnapshot", () => {
 
 describe("the shared snapshot contract", () => {
   it("produces exactly the shared shapes, with nothing extra, and the page accepts them", () => {
-    const full = transitFullSnapshot(session());
+    const full = transitFullSnapshot(session(), "unavailable");
     const progress = transitProgressSnapshot(session());
 
     expect(transitFullSnapshotSchema.safeParse(full).success).toBe(true);

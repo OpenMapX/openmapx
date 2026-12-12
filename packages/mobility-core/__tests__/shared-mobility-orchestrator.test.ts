@@ -118,6 +118,51 @@ describe("mergeMotisFirstInventory", () => {
 });
 
 describe("orchestrateSharedMobility", () => {
+  it.each(["empty", "rejection", "deadline"] as const)(
+    "reports a supplement %s through the same decision used for provider metrics",
+    async (outcome) => {
+      vi.useFakeTimers();
+      try {
+        const late = Promise.withResolvers<{
+          stations: SharedMobilityStation[];
+          vehicles: SharedMobilityVehicle[];
+        }>();
+        const onDecision = vi.fn();
+        const pending = orchestrateSharedMobility(bbox, {
+          category: "bike",
+          motisFormFactors: ["bicycle"],
+          fetchMotis: async () => snapshot(),
+          onDecision,
+          adapters: [
+            {
+              id: "supplement",
+              fetch: async () => {
+                if (outcome === "rejection") throw new Error("offline");
+                if (outcome === "deadline") return late.promise;
+                return { stations: [], vehicles: [] };
+              },
+            },
+          ],
+        });
+        await vi.advanceTimersByTimeAsync(15_000);
+        const result = await pending;
+        expect(result.stations).toEqual([station()]);
+        expect(result.decision).toEqual({
+          local: "healthy",
+          partial: outcome !== "empty",
+          calledAdapters: ["supplement"],
+        });
+        expect(onDecision).toHaveBeenCalledWith(result.decision);
+        late.resolve({ stations: [station({ id: "late" })], vehicles: [] });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(onDecision).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("queries MOTIS and every adapter even when the local inventory is complete", async () => {
     const fetchMotis = vi.fn().mockResolvedValue(snapshot());
     const direct = vi.fn().mockResolvedValue({ stations: [], vehicles: [] });

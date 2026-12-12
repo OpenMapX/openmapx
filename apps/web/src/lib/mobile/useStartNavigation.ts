@@ -22,12 +22,8 @@ import { degradedLegIndices, prepareTransitStart } from "./transitCapture";
 /**
  * Starting a trip under whichever authority is actually in charge.
  *
- * In a browser this is the store action it has always been. In the shell it is
- * native-first: build a bounded package, ask the shell to prepare it, run the
- * permission flow, start, and only then let the navigation UI appear. The
- * tempting alternative — start the browser store optimistically and roll back if
- * native refuses — puts "you are navigating" in front of the driver before it is
- * true, and rolling that back is worse than never having said it.
+ * Browser starts update the store directly. In the shell, native start handles
+ * permissions and the first authoritative snapshot makes navigation visible.
  */
 
 export type StartFailure =
@@ -66,11 +62,6 @@ export interface StartTransitInput {
 }
 
 export type StartResult = { ok: true } | { ok: false; code: StartFailure };
-
-export interface StartNavigationOptions {
-  /** Runs between prepare and start, where the OS permission prompt belongs. */
-  onPrepared?: () => Promise<void> | void;
-}
 
 /** The start package's bounds for voice-reference evidence. */
 const MAX_PACKAGE_SIGNALS = 2_000;
@@ -112,7 +103,7 @@ export function useStartNavigation() {
   const runtime = useMobileRuntimeContext();
 
   const startGround = useCallback(
-    async (input: StartGroundInput, options: StartNavigationOptions = {}): Promise<StartResult> => {
+    async (input: StartGroundInput): Promise<StartResult> => {
       const store = useNavigationStore.getState();
 
       if (runtime.browserAuthority) {
@@ -170,7 +161,7 @@ export function useStartNavigation() {
         // Nothing is written to the store here: the authoritative snapshot that
         // follows `session.started` is what makes the session visible, so there
         // is no half-started state to undo if any of this fails.
-        await runtime.commands.start(built.startPackage, options.onPrepared);
+        await runtime.commands.start(built.startPackage);
         return { ok: true };
       } catch (error) {
         const code = (error as { code?: StartFailure }).code;
@@ -181,10 +172,7 @@ export function useStartNavigation() {
   );
 
   const startTransit = useCallback(
-    async (
-      input: StartTransitInput,
-      options: StartNavigationOptions = {},
-    ): Promise<StartResult> => {
+    async (input: StartTransitInput): Promise<StartResult> => {
       const store = useNavigationStore.getState();
 
       if (runtime.browserAuthority) {
@@ -221,7 +209,7 @@ export function useStartNavigation() {
       input.onCaptured?.(degradedLegIndices(input.itinerary, prepared.outcomes));
 
       try {
-        await runtime.commands.start(prepared.startPackage, options.onPrepared);
+        await runtime.commands.start(prepared.startPackage);
         return { ok: true };
       } catch (error) {
         const code = (error as { code?: StartFailure }).code;

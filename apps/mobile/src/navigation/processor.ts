@@ -4,7 +4,7 @@ import type {
   NavigationStartPackage,
   WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import type { ScheduledAlertInput, SessionEffect } from "../storage/SessionRepository";
+import type { SessionEffect } from "../storage/SessionRepository";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
 
 /** A walking route for a transit leg, as the page sent it and the bridge validated it. */
@@ -30,7 +30,6 @@ export type WalkRepairRoute = Extract<
 export interface ProcessorMutation {
   session: MobileNavigationSession;
   effects?: SessionEffect[];
-  alerts?: readonly ScheduledAlertInput[];
 }
 
 export type ProcessorPreparation =

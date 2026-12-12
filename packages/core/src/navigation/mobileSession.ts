@@ -191,6 +191,7 @@ const transitPayloadSchema = z
         updateRequired: z.literal(true).optional(),
       })
       .strict(),
+    // Early v2 rows included this redundant field. Validate on read and discard it.
     scheduledAlerts: z
       .array(
         z
@@ -201,9 +202,11 @@ const transitPayloadSchema = z
           })
           .strict(),
       )
-      .max(64),
+      .max(64)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ scheduledAlerts: _legacy, ...payload }) => payload);
 
 const baseSessionShape = {
   schemaVersion: z.literal(MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION),

@@ -7,6 +7,9 @@ import {
   type TransitProgressSnapshot,
   transitProgressFromTick,
 } from "@openmapx/core/navigation";
+import type { SessionRepository } from "../../storage/SessionRepository";
+import { alertHasChanged, computeAlightAlert } from "../transit/AlightAlertPolicy";
+import { alightAlertCopy } from "../transit/alightAlertCopy";
 
 /**
  * What the page is told about a transit session.
@@ -27,14 +30,31 @@ function liveStatus(session: TransitMobileSession) {
   };
 }
 
-function alightAvailability(
+type AlertAvailability = TransitFullSnapshot["alightAlertAvailability"];
+
+/** Both command responses and unsolicited snapshots read the same receipts. */
+export async function alightAvailability(
   session: TransitMobileSession,
-): TransitFullSnapshot["alightAlertAvailability"] {
+  repository: SessionRepository,
+  nowMs: number,
+): Promise<AlertAvailability> {
   if (!session.payload.startPackage.settings.alightAlertsEnabled) return "disabled";
-  return session.payload.scheduledAlerts.length > 0 ? "scheduled" : "unavailable";
+  if (session.status !== "active" || session.payload.tickState.phase !== "riding")
+    return "unavailable";
+  const confirmed = (await repository.listScheduledAlerts(session.sessionId)).filter(
+    (entry) => entry.state === "scheduled" && entry.triggerAtMs > nowMs,
+  );
+  const desired = computeAlightAlert(session, nowMs, alightAlertCopy(session.locale), confirmed);
+  return desired &&
+    confirmed.some((row) => row.legIndex === desired.legIndex && !alertHasChanged(row, desired))
+    ? "scheduled"
+    : "unavailable";
 }
 
-export function transitFullSnapshot(session: TransitMobileSession): TransitFullSnapshot {
+export function transitFullSnapshot(
+  session: TransitMobileSession,
+  availability: AlertAvailability,
+): TransitFullSnapshot {
   const { startPackage, tickState } = session.payload;
   return {
     version: NATIVE_SNAPSHOT_VERSION,
@@ -70,7 +90,7 @@ export function transitFullSnapshot(session: TransitMobileSession): TransitFullS
     connectivity: session.connectivity,
     permissionMode: session.permissionMode,
     liveStatus: liveStatus(session),
-    alightAlertAvailability: alightAvailability(session),
+    alightAlertAvailability: availability,
   };
 }
 
