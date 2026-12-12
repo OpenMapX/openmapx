@@ -159,10 +159,14 @@ function restoreSky(map: maplibregl.Map, override: SkyOverride | null): void {
   // MapLibre 6 returns the stylesheet's sky by reference. A different one
   // belongs to a replacement style and must never receive the old palette.
   if (!override || !map.getStyle() || map.getSky() !== override.applied) return;
-  // setSky merges the supplied keys into the evaluated sky. Clear our
-  // omitted fields first when restoring an authored, partial specification.
-  // getSky() can also return undefined, which restores an absent sky.
+  // Clearing the stylesheet first forces even a partial or empty authored
+  // spec to be reapplied. MapLibre's clear installs a transparent sky, not
+  // the style-spec defaults. Reset every overridden property on Sky itself
+  // before the final merge. Undefined tells PropertyValue to use its own
+  // default and is internal to this reset, never part of the authored spec.
   if (override.original) map.style?.setSky();
+  const defaults = Object.fromEntries(Object.keys(override.applied).map((key) => [key, undefined]));
+  map.style?.sky.setSky(defaults, { validate: false });
   map.setSky(override.original);
 }
 

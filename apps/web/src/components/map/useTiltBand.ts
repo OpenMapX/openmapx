@@ -14,7 +14,11 @@ export function useTiltBand(enabled: boolean): TiltBand {
     let last: TiltBand | undefined;
     const update = () => {
       const pitch = map.getPitch();
-      const next = pitch >= 55 ? "steep" : pitch >= 40 ? "tilted" : "flat";
+      // Each change can relayout vector symbols. Leave a three-degree
+      // margin on the way down so camera jitter cannot churn tile work.
+      const steep = last === "steep" ? 52 : 55;
+      const tilted = last === "tilted" || last === "steep" ? 37 : 40;
+      const next = pitch >= steep ? "steep" : pitch >= tilted ? "tilted" : "flat";
       if (next === last) return;
       last = next;
       setBand(next);

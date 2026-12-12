@@ -8,6 +8,7 @@ import {
   useNavigationStore,
 } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
+import { Style } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addLayerInSlot,
@@ -234,6 +235,56 @@ describe("GlobeProjection sky lifecycle", () => {
     );
     expect(sky).toEqual({ "sky-color": "#113355" });
     expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+  });
+
+  it("restores both the authored sky and its effective defaults after tilted browsing", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const original = { "sky-color": "navy" };
+    const defaults: Record<string, unknown> = {
+      "sky-color": "#88C6FC",
+      "horizon-color": "#ffffff",
+      "fog-color": "#ffffff",
+      "fog-ground-blend": 0.5,
+      "horizon-fog-blend": 0.8,
+      "sky-horizon-blend": 0.8,
+      "atmosphere-blend": 0.8,
+    };
+    const cleared = {
+      "sky-color": "transparent",
+      "horizon-color": "transparent",
+      "fog-color": "transparent",
+      "fog-ground-blend": 1,
+      "atmosphere-blend": 0,
+    };
+    const evaluated: Record<string, unknown> = { ...defaults, ...original };
+    // MapLibre's real Style setter stores the supplied spec but the underlying
+    // Sky merges only present keys into the values used for drawing.
+    const style = {
+      _checkLoaded: () => {},
+      stylesheet: { sky: original },
+      getSky: Style.prototype.getSky,
+      setSky: Style.prototype.setSky,
+      sky: {
+        setSky(values: Record<string, unknown> = cleared) {
+          for (const [key, value] of Object.entries(values))
+            evaluated[key] = value === undefined ? defaults[key] : value;
+          return true;
+        },
+        updateTransitions: () => {},
+      },
+    };
+    Object.assign(fake.map, {
+      style,
+      getSky: style.getSky.bind(style),
+      setSky: style.setSky.bind(style),
+    });
+    fake.state.pitch = 60;
+    render(<GlobeProjection />);
+    expect(evaluated["horizon-color"]).toBe("#101828");
+    fake.state.pitch = 0;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getSky()).toStrictEqual(original);
+    expect(evaluated).toEqual({ ...defaults, ...original });
   });
 
   it("places the Mercator horizon below guidance and labels only while steeply tilted", () => {
@@ -590,6 +641,30 @@ describe("label hierarchy when browsing in 3D", () => {
     expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.85);
     expect(fake.map.getPaintProperty(POI, "icon-opacity")).toBeUndefined();
   });
+
+  it.each([40, 55])(
+    "does not repeatedly relayout vector symbols when pitch oscillates around %i degrees",
+    (threshold) => {
+      fake.state.pitch = threshold - 5;
+      render(<GlobeProjection />);
+      const initial = fake.map.getPaintProperty(POI, "text-opacity");
+      fake.state.pitch = threshold + 0.1;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toEqual(initial);
+      const writes = vi.spyOn(fake.map, "setPaintProperty");
+      for (let i = 0; i < 20; i++) {
+        fake.state.pitch = threshold + (i % 2 ? 0.2 : -0.2);
+        act(() => {
+          fake.emit("pitch");
+          fake.emit("moveend");
+        });
+      }
+      expect(writes).not.toHaveBeenCalled();
+      fake.state.pitch = threshold - 5;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getPaintProperty(POI, "text-opacity")).toEqual(initial);
+    },
+  );
 
   it("takes a new native baseline when a style diff reuses the same layer", () => {
     const { unmount } = render(<GlobeProjection />);
