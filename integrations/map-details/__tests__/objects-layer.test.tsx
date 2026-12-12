@@ -1,4 +1,5 @@
-import { Color, type InstancedMesh } from "three";
+import { mercatorOrigin } from "@openmapx/core";
+import { Color, type InstancedMesh, Matrix4 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INSTANCE_STRIDE, type ModelKind } from "../web/derive/forest";
 import { EARTH_CIRCUMFERENCE_M, tileCentreLat } from "../web/derive/units";
@@ -164,6 +165,103 @@ describe("MapDetailsObjectsLayer", () => {
     expect([zOf(tree, 0), zOf(tree, 1)]).toEqual([33, 84]);
     expect(tree.instanceMatrix.version).toBe(version + 1);
     expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  });
+
+  describe("forest visibility", () => {
+    function frame(rotation = 0, z = 0, depth = 200, shift = 0) {
+      const o = mercatorOrigin(...ORIGIN);
+      const k = 1 / o.metersToUnits;
+      const mainMatrix = new Matrix4()
+        .makeScale(1 / 30, 1 / 110, 1 / depth)
+        .multiply(new Matrix4().makeRotationZ(rotation))
+        .multiply(new Matrix4().makeTranslation(-shift, 0, -z))
+        .multiply(new Matrix4().makeScale(k, -k, k))
+        .multiply(new Matrix4().makeTranslation(-o.x, -o.y, 0));
+      return {
+        defaultProjectionData: { mainMatrix: mainMatrix.elements, projectionTransition: 0 },
+      } as never;
+    }
+    function grove(x: number, y: number, n = 160) {
+      return Array.from({ length: n }, (): [number, number, number] => [
+        SIZE / 2 + x,
+        SIZE / 2 + y,
+        0,
+      ]);
+    }
+
+    it("reuses the same batches and uploads only on visibility changes across a rotation", () => {
+      const { layer, gl } = setup();
+      const trees = selected("broadleaf", [
+        ...grove(90, 5),
+        ...grove(5, 90),
+        [SIZE / 2 + 150, SIZE / 2 + 150, 1],
+      ]);
+      trees.data[6] = -0.1;
+      layer.setInstances(selection(trees, selected("signal", [[10, 10, 1]])), ORIGIN);
+      const batch = mesh(layer, "broadleaf|near");
+      const shadows = layer.shadowMesh();
+      const matrices = batch.instanceMatrix.array;
+      layer.render(gl, frame());
+      expect(batch.count).toBe(161);
+      expect(shadows.count).toBe(161);
+      expect(matrices[12]).toBeCloseTo(5, 2);
+      expect(batch.instanceColor?.array[0]).toBeCloseTo(1.05, 3);
+      const version = batch.instanceMatrix.version;
+      layer.render(gl, frame(0.01));
+      expect(batch.instanceMatrix.version).toBe(version);
+      layer.render(gl, frame(Math.PI / 2));
+      expect(batch.count).toBe(161);
+      expect(shadows.count).toBe(161);
+      expect(matrices[12]).toBeCloseTo(90, 2);
+      expect(shadows.instanceMatrix.array[12]).toBeCloseTo(90, 2);
+      expect(batch.instanceColor?.array[0]).toBeCloseTo(0.9, 3);
+      expect(batch.instanceMatrix.array).toBe(matrices);
+      expect(mesh(layer, "signal|near").count).toBe(1);
+      expect(layer.drewMapped()).toBe(true);
+      expect(layer.instancedMeshes().size).toBe(2);
+      layer.render(gl, frame());
+      expect(matrices[12]).toBeCloseTo(5, 2);
+    });
+
+    it("keeps the projected disc and the actual crown height with a margin and rebuilds on terrain changes", () => {
+      const { layer, gl } = setup();
+      // x=53 is beyond the 30 m edge and 16 m guard, but its 15.6 m disc reaches both.
+      const trees = selected("conifer", [...grove(53, 0), ...grove(145, 0)]);
+      for (let i = 0; i < trees.count; i++) {
+        trees.data[i * INSTANCE_STRIDE + 3] = 30;
+        trees.data[i * INSTANCE_STRIDE + 4] = 12;
+      }
+      const chosen = selection(trees);
+      layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, new Float32Array(81).fill(85)]]));
+      const batch = mesh(layer, "conifer|near");
+      layer.render(gl, frame(0, 130, 3));
+      expect(batch.count).toBe(160);
+      expect(zOf(batch, 0)).toBeCloseTo(85, 1);
+      expect(layer.shadowMesh().count).toBe(160);
+      layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, new Float32Array(81).fill(2)]]));
+      layer.render(gl, frame(0, 130, 3));
+      expect(batch.count).toBe(0);
+      expect(layer.shadowMesh().count).toBe(0);
+      layer.setInstances(selection(selected("conifer", grove(0, 0))), ORIGIN);
+      layer.render(gl, frame());
+      expect(batch.count).toBe(160);
+      expect(zOf(batch, 0)).toBeCloseTo(0, 1);
+    });
+
+    it("bypasses low savings and reconsiders after a pan", () => {
+      const { layer, gl } = setup();
+      layer.setInstances(
+        selection(selected("broadleaf", [...grove(0, 0), ...grove(150, 0, 1)])),
+        ORIGIN,
+      );
+      const batch = mesh(layer, "broadleaf|near");
+      const v = batch.instanceMatrix.version;
+      layer.render(gl, frame());
+      expect(batch.count).toBe(161);
+      expect(batch.instanceMatrix.version).toBe(v);
+      layer.render(gl, frame(0, 0, 200, 150));
+      expect(batch.count).toBe(1);
+    });
   });
 
   it("draws the contact discs before the trees", () => {

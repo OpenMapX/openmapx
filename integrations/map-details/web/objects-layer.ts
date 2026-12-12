@@ -26,6 +26,7 @@ import {
 } from "three";
 import { INSTANCE_STRIDE, type ModelKind } from "./derive/forest";
 import { EARTH_CIRCUMFERENCE_M, tileCentreLat } from "./derive/units";
+import { ForestVisibility } from "./forest-visibility";
 import {
   applyPalette,
   buildModel,
@@ -62,7 +63,7 @@ type Terrain = Float32Array | "pending" | null;
  * Draws forests and street objects as instanced procedural models inside
  * MapLibre's 3D pass, sharing its depth buffer. One instanced mesh per model
  * and level of detail. Instance matrices are written relative to the origin
- * given with the instances; `render` only sets the camera and draws.
+ * given with the instances. Visibility changes compact the same batches.
  */
 export class MapDetailsObjectsLayer implements CustomLayerInterface {
   readonly id = OBJECTS_LAYER_ID;
@@ -80,6 +81,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private readonly geometries = new Map<string, BufferGeometry>();
   private readonly meshes = new Map<string, InstancedMesh>();
   private shadows: InstancedMesh;
+  private readonly forest = new ForestVisibility();
   private origin: MercatorOrigin | null = null;
   private palette: Palette = "day";
   private mappedDrawn = false;
@@ -222,7 +224,17 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     this.signals = new Set();
     const matrix = new Float32Array(16);
     const tint = new Color();
-    const shadowRows: number[][] = [];
+    let trees = 0;
+    for (const set of [...selection.near, ...selection.far]) {
+      if (TREE_KINDS.has(set.kind)) trees += set.count;
+    }
+    this.forest.reset(trees);
+    if (trees > this.shadows.instanceMatrix.count) {
+      this.scene.remove(this.shadows);
+      this.shadows.geometry.dispose();
+      this.shadows.dispose();
+      this.shadows = this.createShadows(trees * 2);
+    }
     const cells = selection.cells.map((cell) => {
       const lat = tileCentreLat(16, cell.y);
       const size = (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / 2 ** 16;
@@ -247,19 +259,20 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
         for (let i = 0; i < set.count; i++) {
           const cell = cells[set.cell[i] as number];
           if (!cell || cell.terrain === "pending") continue;
-          const d = set.data.subarray(i * INSTANCE_STRIDE, (i + 1) * INSTANCE_STRIDE);
-          const [x, y, heading, height, crown, , jitter, mapped] = d as unknown as number[];
+          const row = i * INSTANCE_STRIDE;
+          const x = set.data[row] as number;
+          const y = set.data[row + 1] as number;
+          const heading = set.data[row + 2] as number;
+          const height = set.data[row + 3] as number;
+          const crown = set.data[row + 4] as number;
+          const jitter = set.data[row + 6] as number;
+          const mapped = set.data[row + 7];
           if (satellite && mapped === 0) continue;
           const ground = cell.terrain
-            ? bilinear(
-                cell.terrain,
-                TERRAIN_GRID,
-                (x as number) / cell.size,
-                (y as number) / cell.size,
-              )
+            ? bilinear(cell.terrain, TERRAIN_GRID, x / cell.size, y / cell.size)
             : 0;
-          const px = cell.east + (x as number) * cell.k;
-          const py = cell.north + (y as number) * cell.k;
+          const px = cell.east + x * cell.k;
+          const py = cell.north + y * cell.k;
           const pz = ground * cell.k;
           instanceMatrix(
             matrix,
@@ -267,12 +280,12 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
             px,
             py,
             pz,
-            heading as number,
-            (tree ? (crown as number) : (height as number)) * cell.k,
-            (height as number) * cell.k,
+            heading,
+            (tree ? crown : height) * cell.k,
+            height * cell.k,
           );
           mesh.instanceMatrix.array.set(matrix, n * 16);
-          const shade = 1 + (jitter as number);
+          const shade = 1 + jitter;
           mesh.setColorAt(n, tint.setRGB(shade, shade, shade));
           if (mapped === 1) this.mappedDrawn = true;
           if (set.kind === "signal" && set.signalNodes && this.reportSignals) {
@@ -288,7 +301,12 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
               );
             }
           }
-          if (tree) shadowRows.push([px, py, pz, (crown as number) * SHADOW_PER_CROWN * cell.k]);
+          if (tree) {
+            const shadowIndex = this.shadows.count++;
+            instanceMatrix(matrix, 0, px, py, pz, 0, crown * SHADOW_PER_CROWN * cell.k, 1);
+            this.shadows.instanceMatrix.array.set(matrix, shadowIndex * 16);
+            if (mapped === 0) this.forest.add(mesh, n, this.shadows, shadowIndex);
+          }
           n++;
         }
         mesh.count = n;
@@ -296,17 +314,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     }
-    if (shadowRows.length > this.shadows.instanceMatrix.count) {
-      this.scene.remove(this.shadows);
-      this.shadows.geometry.dispose();
-      this.shadows.dispose();
-      this.shadows = this.createShadows(shadowRows.length * 2);
-    }
-    shadowRows.forEach(([px, py, pz, size], i) => {
-      instanceMatrix(matrix, 0, px as number, py as number, pz as number, 0, size as number, 1);
-      this.shadows.instanceMatrix.array.set(matrix, i * 16);
-    });
-    this.shadows.count = shadowRows.length;
+    this.forest.finish(this.shadows.count);
     this.shadows.instanceMatrix.needsUpdate = true;
   }
 
@@ -328,15 +336,16 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     }
   }
 
-  render(_gl: WebGL2RenderingContext, args: CustomRenderMethodInput): void {
+  render(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     const renderer = this.renderer;
     if (!renderer || !this.origin || !this.map) return;
     const projection = args.defaultProjectionData;
-    if (projection.projectionTransition >= GLOBE_TRANSITION_LIMIT || _gl.isContextLost?.()) {
+    if (projection.projectionTransition >= GLOBE_TRANSITION_LIMIT || gl.isContextLost?.()) {
       this.clearSignalReport();
       return;
     }
     this.camera.projectionMatrix.fromArray(cameraMatrix(projection.mainMatrix, this.origin));
+    this.forest.update(this.camera.projectionMatrix);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     renderer.resetState();
     renderer.render(this.scene, this.camera);
@@ -358,6 +367,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   dispose(): void {
     this.onRemove();
     this.reportSignals = undefined;
+    this.forest.reset();
     for (const mesh of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
     for (const geometry of this.geometries.values()) geometry.dispose();
