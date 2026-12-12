@@ -1189,12 +1189,16 @@ describe("ops-agent trusted configuration runtime", () => {
       revisionId: `cfg1_${"r".repeat(43)}`,
       payloadDigest: "d".repeat(64),
     };
+    const emitLog = vi.fn();
     const result = await dispatchOpsOperation(runtime, operation, {
       execution: testExecution(),
       signal: new AbortController().signal,
-      emitLog: vi.fn(),
+      emitLog,
       claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
     });
+    expect(
+      emitLog.mock.calls.filter(([, line]) => line.includes("Pulling example/alpha:1")),
+    ).toHaveLength(major === 19 ? 0 : 1);
     if (major !== 19) {
       expect(result).toMatchObject({ outcome: "committed" });
       expect(execFile.mock.calls.map(([, args]) => args)).toContainEqual([

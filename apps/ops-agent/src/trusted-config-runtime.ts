@@ -54,8 +54,9 @@ import { renderCoordinatorCandidate } from "./service-pull-runtime";
 export function guardedGenerationServices(
   configuration: coreServices.RenderConfigurationOptions,
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>,
-  signal: AbortSignal,
+  { signal, emitLog }: OpsExecutionContext,
 ) {
+  const run = imagePullRunner({ execFile, signal, timeoutMs: () => 15 * 60_000 });
   return coreServices.holdEngineServices(
     configuration,
     async (args) =>
@@ -68,7 +69,11 @@ export function guardedGenerationServices(
             infraDir: configuration.infraDir,
             signal,
             env: imagePullEnvironment(),
-            run: imagePullRunner({ execFile, signal, timeoutMs: () => 15 * 60_000 }),
+            run: (args, options) => {
+              if (args[1] === "pull")
+                emitLog("stdout", `Pulling ${image} to check its PostgreSQL major`);
+              return run(args, options);
+            },
           },
         );
       } catch (error) {
@@ -333,7 +338,7 @@ async function commitGeneration(
             ...(release ? { release } : {}),
           },
           docker,
-          signal,
+          executionContext,
         );
         const mounts = await options.containerBindMounts?.();
         const committed = await writer.commit({

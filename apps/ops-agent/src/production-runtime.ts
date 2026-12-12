@@ -176,7 +176,7 @@ function installReleaseCapabilityBoundary(
         allowMissingSelected: true,
         release: null,
       };
-      const engines = await guardedGenerationServices(configuration, execFile, context.signal);
+      const engines = await guardedGenerationServices(configuration, execFile, context);
       await writer.commit({
         ...configuration,
         services: engines.services,

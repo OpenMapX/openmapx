@@ -6,6 +6,7 @@ impacts: [breaking, operator-action]
 
 Bare `compose release` can only reselect the applied manifest when pins exist. After clearing, selection and startup require the manifest that was current when the pin was cleared, including after a rollback.
 Host and admin renders pull missing candidate images for engine checks, preserve PostgreSQL image holds when clearing pins and recover compatible retained images after subset renders or re-enabling a database.
+The agent logs each pull during these checks.
 Failed recovery launches leave the update open and preserve recorded restore progress.
 
 ## Who is affected
