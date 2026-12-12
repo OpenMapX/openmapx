@@ -214,6 +214,20 @@ suite("privacy request lifecycle on PostgreSQL", () => {
     expect(service().subjectUserId(request)).toBe(userId);
     expect(request.preservationUserId).toBe(userId);
     expect(await service().listForUser(userId)).toEqual([]);
+    expect((await notifications(request.id)).map((row) => row.recipientUserId)).not.toContain(
+      userId,
+    );
+    const closed = await service().create({
+      userId,
+      kind: "access",
+      channel: "self_service",
+      locale: "en",
+      timeZone: "UTC",
+    });
+    await service().withdraw(closed.id, userId, closed.version, `withdraw-${closed.id}`);
+    const later = new Date(now.getTime() + 1200 * 86_400_000);
+    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
+    expect(await service().getById(closed.id)).toBeDefined();
     const id = randomUUID();
     await fixture.db.insert(shareLink).values({
       id,
@@ -241,11 +255,17 @@ suite("privacy request lifecycle on PostgreSQL", () => {
       .set({ preservationUserId: null })
       .where(eq(dataSubjectRequest.id, request.id));
     expect(await prune()).toHaveLength(1);
-    await fixture.db
-      .update(dataSubjectRequestPreservation)
-      .set({ status: "released", releasedAt: now })
-      .where(eq(dataSubjectRequestPreservation.requestId, request.id));
+    await service().recordDecision({
+      requestId: request.id,
+      version: request.version,
+      decision: "refused",
+      reasonCode: "identity-not-confirmed",
+      actorId: ADMINS[0],
+      idempotencyKey: `refuse-${request.id}`,
+    });
     expect(await prune()).toHaveLength(0);
+    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
+    expect(await service().listForUser(userId)).toEqual([]);
   });
 
   it("keeps a downloaded self-service request in progress until every operator-held source is resolved", async () => {
