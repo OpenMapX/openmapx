@@ -561,33 +561,35 @@ export function contributionCheck({ before, after, changed, body }) {
   const covered = new Set();
   const fragments = changed.filter(fragmentPath);
   const added = fragments.filter((path) => !before.entries.has(path));
+  const renamed = new Set();
   for (const path of fragments) {
-    const contents = after.read(path);
-    if (!contents) {
-      if (disposition.reconciled.has(path)) continue;
-      const original = before.read(path);
-      const rename = added.findIndex((candidate) => after.read(candidate)?.equals(original));
-      if (rename >= 0) {
-        added.splice(rename, 1);
-        continue;
-      }
-      const release = after.json("scripts/product-release.json");
-      const page = release?.notesPath;
-      if (
-        !(
-          productVersionPattern.test(release?.version) ||
-          stableVersionPattern.test(release?.version)
-        ) ||
-        page !== `docs/docs/releases/${release.version}.md` ||
-        !changed.includes(page) ||
-        !after.read(page)?.toString().trim() ||
-        after.read(page).equals(before.read(page) ?? Buffer.alloc(0))
-      )
-        errors.push(
-          `${path}: pending fragment removed without updating its release page, preserving its contents in a rename or declaring Reconcile fragment: with a reason`,
-        );
+    if (after.entries.has(path) || disposition.reconciled.has(path)) continue;
+    const original = before.read(path);
+    const rename = added.find(
+      (candidate) => !renamed.has(candidate) && after.read(candidate)?.equals(original),
+    );
+    if (rename) {
+      renamed.add(rename);
       continue;
     }
+    const release = after.json("scripts/product-release.json");
+    const page = release?.notesPath;
+    if (
+      !(
+        productVersionPattern.test(release?.version) || stableVersionPattern.test(release?.version)
+      ) ||
+      page !== `docs/docs/releases/${release.version}.md` ||
+      !changed.includes(page) ||
+      !after.read(page)?.toString().trim() ||
+      after.read(page).equals(before.read(page) ?? Buffer.alloc(0))
+    )
+      errors.push(
+        `${path}: pending fragment removed without updating its release page, preserving its contents in a rename or declaring Reconcile fragment: with a reason`,
+      );
+  }
+  for (const path of fragments) {
+    const contents = after.read(path);
+    if (!contents || renamed.has(path)) continue;
     const { impacts, body: details } = parseReleaseNoteFragment(contents.toString(), path);
     for (const title of ["What changes", "Who is affected", "Required action"])
       if (!meaningful(section(details, title)))

@@ -692,7 +692,9 @@ describe("important product fragments", () => {
     expect(removed.output).toContain(path);
     expect(removed.status).toBe(1);
     expect(f.run({ "release-notes/new.md": fragment("security") }).status).toBe(1);
-    expect(f.run({ "release-notes/new.md": fragment() }).status).toBe(0);
+    expect(
+      f.run({ "release-notes/new.md": fragment() }, `${noRelease}Product impact: none`).status,
+    ).toBe(0);
     expect(
       f.run(
         { "release-notes/new.md": null },
