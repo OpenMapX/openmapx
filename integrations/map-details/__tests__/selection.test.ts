@@ -151,6 +151,27 @@ describe("instance selection", () => {
     expect(usedCells).toEqual(new Set([CELL.x, CELL.x + 1]));
   });
 
+  it("keeps the same equal-distance winner as the foreground queue turns", () => {
+    const bounds: [number, number, number, number] = [
+      lngOf(35198),
+      latOf(21493),
+      lngOf(35201),
+      latOf(21492),
+    ];
+    const centre = { lng: lngOf(35199), lat: latOf(21492.5) };
+    for (const focus of [35198.1, 35200.1]) {
+      const order = visibleCells(bounds, [lngOf(focus), centre.lat]);
+      const cells = new Map<string, Instances[]>();
+      for (const { x, y } of order)
+        if (y === 21492 && (x === 35198 || x === 35200))
+          cells.set(cellKey(x, y), [instances("signal", [[0, 50]])]);
+      expect([...cells.keys()][0]).toBe(cellKey(Math.floor(focus), 21492));
+      expect(selectInstances(cells, centre, { trees: 0, furniture: 1 }, 17).cells[0]?.x).toBe(
+        35198,
+      );
+    }
+  });
+
   it("bounds sorting even when a nearer cell arrives last, preserving equal-distance order", () => {
     const centre = SIZE / 2;
     const trees = instances(

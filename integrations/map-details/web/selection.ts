@@ -113,8 +113,13 @@ export function selectInstances(
   const trees: Candidate[] = [];
   const furniture: Candidate[] = [];
   let order = 0;
-  for (const [key, sets] of cells) {
+  // Acquisition follows the foreground. Scan the capped cells in their original
+  // coordinate order so a change of bearing cannot reorder distance ties.
+  const ordered = Array.from(cells, ([key, sets]) => {
     const [x, y] = key.split("/").map(Number) as [number, number];
+    return { key, sets, x, y };
+  }).sort((a, b) => a.x - b.x || a.y - b.y);
+  for (const { key, sets, x, y } of ordered) {
     // The cell's south-west corner relative to the camera, in metres (x east, y north).
     const west = (x - camX) * metresPerCell;
     const south = (camY - (y + 1)) * metresPerCell;
