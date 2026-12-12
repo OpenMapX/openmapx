@@ -183,7 +183,9 @@ update` of an earlier release wrote cannot be resumed. See
   the configuration it started from current, restore the database from its
   pre-update backup, then recreate and watch the services. Pulls the missing
   images of that configuration first, and refuses when the backup is missing,
-  expired, or of another release or configuration. Asks first, naming the
+  expired, or of another release or configuration. When resuming from
+  `revert-engines` or `revert-restore`, expiry alone does not block the
+  required restore. Asks first, naming the
   backup's time and any change to `.env` since that configuration, unless
   `--yes`.
 

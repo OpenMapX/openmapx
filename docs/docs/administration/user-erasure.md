@@ -132,7 +132,9 @@ A request for data held in backups is answered manually with the
 
 Keep `RETENTION_BACKUP_DAYS` aligned with the period disclosed in your privacy
 notice (default 30). The operations agent prunes at startup and daily, every
-successful backup also prunes, and restore refuses expired archives. Restore
+successful backup also prunes, and ordinary restore refuses expired archives.
+An interrupted release revert can keep and restore its pre-update backup past
+expiry until the database restore completes. Resume it promptly. Restore
 also verifies the journal/key binding, refuses a backup older than journal
 coverage, and replays every retained erasure request after loading the OpenMapX
 database: it deletes each matching account row as `openmapx_api`, which runs

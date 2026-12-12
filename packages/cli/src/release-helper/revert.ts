@@ -199,7 +199,10 @@ export function revertRefusal(input: {
       };
     }
     const { expiresAt } = manifest;
-    if (Date.parse(expiresAt) <= input.now.getTime())
+    if (
+      Date.parse(expiresAt) <= input.now.getTime() &&
+      coreServices.requiredRevertBackup(infraDir) !== backupId
+    )
       return {
         code: "backup_expired",
         message: `The backup ${backupId} expired at ${expiresAt}`,
@@ -397,6 +400,7 @@ export async function continueRevert(
       await coreServices.withBackupStoreLock(infraDir, () =>
         restoreBackup(infraDir, {
           backupId,
+          ...(fromStep > 1 ? { resumingRevert: true } : {}),
           serviceIds: [POSTGIS],
           stopRunning: true,
           leaveStopped: true,

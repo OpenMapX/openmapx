@@ -508,6 +508,27 @@ function interruptedRevert(phase: string): void {
   leaveProgress(open, nextAttempt(open, "revert"), { phase, services: VERIFIED });
 }
 
+it.each(["revert-engines", "revert-restore"])("resumes %s after backup expiry", async (phase) => {
+  await pointerAtG0();
+  interruptedRevert(phase);
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+});
+
+it("keeps the required backup out of expiry pruning only until restore completes", async () => {
+  expireBackup();
+  const candidates = () =>
+    coreServices
+      .backupPruneInventory(open.infraDir, 30, new Date(T0))
+      .candidates.map((entry) => entry.backupId);
+  expect(candidates()).toContain(BACKUP_ID);
+  interruptedRevert("revert-engines");
+  expect(candidates()).not.toContain(BACKUP_ID);
+  interruptedRevert("revert-restored");
+  expect(candidates()).toContain(BACKUP_ID);
+});
+
 it.each(["revert-restored", "revert-start", "soaking"])(
   "resumes after %s without a backup when the resolve helper could not start",
   async (phase) => {
@@ -586,6 +607,7 @@ it("resolves an interrupted revert from its restore step, restoring once", async
       stopRunning: true,
       leaveStopped: true,
       storeLocked: true,
+      resumingRevert: true,
     },
   ]);
   expect(makeGenerationCurrentCalls()).toBe(0);

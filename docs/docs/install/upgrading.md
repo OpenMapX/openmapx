@@ -645,6 +645,10 @@ restore resumes without restoring the database again. Once the revert has
 advanced past `reverting`, both the host and the admin panel refuse to finish
 the update. Continue the revert in **Admin → System → Updates** or run
 `openmapx update revert` on the host.
+During `revert-engines` and `revert-restore`, expiry pruning keeps the
+pre-update backup. A retry can use it after expiry if it is still readable,
+matches the original release and generation, and the erasure journal still
+covers it. After the restore is recorded, normal expiry pruning resumes.
 
 On the host, these commands need no API:
 

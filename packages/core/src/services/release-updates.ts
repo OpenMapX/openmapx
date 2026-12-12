@@ -474,6 +474,15 @@ export function openReleaseUpdate(
   return open ? { update, ...open } : null;
 }
 
+/** The one backup still needed after finish is fenced and before restore completes. */
+export function requiredRevertBackup(infraDir: string): string | null {
+  const open = openReleaseUpdate(infraDir);
+  const phase = open?.progress?.phase;
+  return open && (phase === "revert-engines" || phase === "revert-restore")
+    ? open.update.backupId
+    : null;
+}
+
 /**
  * The configuration generations the newest readable update may return to or
  * continue from: its `from` generation and any committed one its progress

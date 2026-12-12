@@ -62,6 +62,8 @@ export interface RestoreBackupInput {
   serviceIds?: readonly string[];
   stopRunning: boolean;
   leaveStopped: boolean;
+  /** Only the release helper resuming an interrupted database restore. */
+  resumingRevert?: boolean;
   /** Called once the platform database was swapped in, its replay marker set and not yet replayed. */
   onSwapped?: (database: string) => void;
 }
@@ -164,7 +166,12 @@ export function requiredDependentStops(
 
 export function validateRestoreDataProtection(
   manifest: BackupManifest,
-  opts: { rootDir?: string; retentionDays?: number; now?: Date } = {},
+  opts: {
+    rootDir?: string;
+    retentionDays?: number;
+    now?: Date;
+    requiredRevertBackup?: string | null;
+  } = {},
 ): void {
   const retentionDays = opts.retentionDays ?? configuredBackupRetentionDays(opts.rootDir);
   if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
@@ -174,6 +181,7 @@ export function validateRestoreDataProtection(
   if (!Number.isFinite(createdAt)) throw new Error("Backup has an invalid creation timestamp");
   const now = (opts.now ?? new Date()).getTime();
   if (
+    manifest.name !== opts.requiredRevertBackup &&
     Date.parse(
       coreServices.backupRetentionExpiry(manifest.createdAt, retentionDays, manifest.expiresAt),
     ) < now
@@ -522,7 +530,11 @@ export async function restoreBackup(
   });
   if (pre.versionError) throw new Error(pre.versionError);
   assertSameKeySet(pre.stored, rootDir);
-  validateRestoreDataProtection(pre.manifest, { rootDir });
+  const protection = {
+    rootDir,
+    requiredRevertBackup: input.resumingRevert ? coreServices.requiredRevertBackup(infraDir) : null,
+  };
+  validateRestoreDataProtection(pre.manifest, protection);
   await assertRoomToRestore(infraDir, pre.targets);
   // Resolved only when a volume archive is restored, before anything is stopped.
   const helperImage = pre.targets.some((service) => service.volumes.length > 0)
@@ -664,7 +676,7 @@ export async function restoreBackup(
     // The API is now isolated. Re-read the key-bound journal immediately
     // before restoring the account database so a swapped key/journal cannot
     // pass the earlier no-Docker preflight and then disable replay.
-    validateRestoreDataProtection(pre.manifest, { rootDir });
+    validateRestoreDataProtection(pre.manifest, protection);
 
     for (const svc of pre.targets) {
       log.info(kleur.bold(`◆ ${svc.id}`));

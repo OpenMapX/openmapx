@@ -646,6 +646,7 @@ export {
   releaseUpdateGenerations,
   releaseUpdateOfMaintenance,
   releaseUpdatesDirectory,
+  requiredRevertBackup,
   revertPhaseOf,
   type UpdateSummary,
   writeLauncherOutcome,
