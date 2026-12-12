@@ -74,6 +74,32 @@ describe("standalone Undici fetch runtime", () => {
     }
   });
 
+  it("guards Node fetch redirects without replacing the host framework fetch", async () => {
+    const mock = new MockAgent();
+    mock.disableNetConnect();
+    mock
+      .get("https://example.org")
+      .intercept({ path: "/" })
+      .reply(302, "", {
+        headers: { location: "https://overpass-api.de/probe" },
+      });
+    mock.get("https://overpass-api.de").intercept({ path: "/probe" }).reply(200, "unexpected");
+    setGlobalDispatcher(mock);
+    try {
+      const { installServerDispatchGuard } = await import("./http/server-dispatch");
+      installServerDispatchGuard();
+      await expect(originalFetchGlobals.fetch("https://example.org/")).rejects.toMatchObject({
+        cause: { message: "Public Overpass is disabled" },
+      });
+      expect(mock.pendingInterceptors().map((entry) => entry.origin)).toEqual([
+        "https://overpass-api.de",
+      ]);
+    } finally {
+      setGlobalDispatcher(originalDispatcher);
+      await mock.close();
+    }
+  });
+
   it("guards native redirect hops without changing unrelated destinations", async () => {
     const mock = new MockAgent();
     mock.disableNetConnect();

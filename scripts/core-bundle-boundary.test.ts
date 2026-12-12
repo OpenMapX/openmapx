@@ -80,6 +80,7 @@ const SERVER = [
   "./http/fetchJson",
   "./http/safe-download",
   "./http/safe-fetch-error",
+  "./http/server-dispatch",
   "./http/userAgent",
   "./http/validate-url",
   "./ids/uuidv7",

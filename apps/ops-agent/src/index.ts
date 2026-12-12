@@ -6,6 +6,7 @@ import {
   openLeaseStore,
 } from "@openmapx/core/build-artifacts";
 import { initializeManagedCatalogPins } from "@openmapx/core/catalog-pins";
+import { installServerDispatchGuard } from "@openmapx/core/http/server-dispatch";
 import { readOpsTokenFile } from "@openmapx/core/ops";
 import { repoPaths, services } from "@openmapx/core/server";
 import {
@@ -61,6 +62,7 @@ import {
 import { createTrustedConfigurationAuthorityLoader } from "./trusted-configuration-authority";
 
 async function main(): Promise<void> {
+  installServerDispatchGuard();
   const config = loadOpsAgentConfig();
   // The release's manifests and service files apply, with the operator's
   // overrides; the checkout's no longer do. Reported, never fatal at start.
