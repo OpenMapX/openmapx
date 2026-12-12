@@ -51,7 +51,6 @@ import {
   rollbackServices,
   soakServices,
 } from "./replace";
-import { terminalUpdateState, writeUpdateStatus } from "./status-file";
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const API = coreServices.CORE_SERVICE_ID.api;
@@ -193,15 +192,11 @@ export interface AttemptState {
 type Decision = { outcome: ReleaseOutcome; message: string | null };
 
 function updateStatus(run: AttemptRun, outcome: ReleaseOutcome | null): void {
-  writeUpdateStatus(
+  coreServices.writeUpdateStatus(
     run.infraDir,
-    {
-      state: outcome === null ? "updating" : terminalUpdateState(outcome),
-      fromRelease: run.update.from.releaseId,
-      toRelease: run.update.to.releaseId,
-      outcome,
-    },
-    run.clock,
+    run.update,
+    outcome,
+    new Date(run.clock.now()).toISOString(),
   );
 }
 

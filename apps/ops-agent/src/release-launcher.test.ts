@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   beginControlEffect,
@@ -422,6 +422,10 @@ describe("observing the attempts a finish or revert launched", () => {
     recovery = await recoveryHost();
     await launch("release.revert");
     recovery.helperExits({ outcome: null, phase: "revert-restored" });
+    const web = join(recovery.infraDir, "state/web");
+    mkdirSync(web, { recursive: true });
+    const status = join(web, "update-status.json");
+    writeFileSync(status, JSON.stringify({ state: "updating" }));
     recovery.docker.failRun = true;
     await observe();
     expect(attempts().at(-1)?.mode).toBe("resolve");
@@ -429,6 +433,10 @@ describe("observing the attempts a finish or revert launched", () => {
       attemptId: attempts().at(-1)?.attemptId,
       outcome: "unknown",
       phase: "revert-restored",
+    });
+    expect(JSON.parse(readFileSync(status, "utf8"))).toMatchObject({
+      state: "failed",
+      outcome: "unknown",
     });
   });
 

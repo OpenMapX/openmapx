@@ -20,7 +20,6 @@ import {
   runRevertMode,
   UNREADABLE_ATTEMPTS,
 } from "../src/release-helper/revert";
-import { updateStatusPath } from "../src/release-helper/status-file";
 import { clock, docker, testClock } from "./helpers/release-helper-docker";
 import {
   BACKUP_ID,
@@ -386,7 +385,9 @@ it("runs the six steps in order with the restore leaving clients stopped, under 
   expect(docker.ups).toEqual([["martin"]]);
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G0);
   expect(readProgress()).toMatchObject({ outcome: "reverted", message: null });
-  expect(JSON.parse(readFileSync(updateStatusPath(open.infraDir), "utf8"))).toMatchObject({
+  expect(
+    JSON.parse(readFileSync(coreServices.updateStatusPath(open.infraDir), "utf8")),
+  ).toMatchObject({
     state: "none",
     outcome: "reverted",
   });

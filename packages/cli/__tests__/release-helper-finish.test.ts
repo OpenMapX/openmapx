@@ -4,7 +4,6 @@ import type { ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runFinishMode } from "../src/release-helper/finish";
-import { updateStatusPath } from "../src/release-helper/status-file";
 import { docker, testClock } from "./helpers/release-helper-docker";
 import {
   atCandidateHead,
@@ -98,7 +97,9 @@ it("finishes a partial update when the failure was transient", async () => {
     failedService: null,
     fingerprintBefore: before,
   });
-  expect(JSON.parse(readFileSync(updateStatusPath(open.infraDir), "utf8"))).toMatchObject({
+  expect(
+    JSON.parse(readFileSync(coreServices.updateStatusPath(open.infraDir), "utf8")),
+  ).toMatchObject({
     state: "none",
     outcome: "committed",
   });

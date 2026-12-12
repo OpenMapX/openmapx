@@ -652,8 +652,10 @@ export {
   requiredRevertBackup,
   revertPhaseOf,
   type UpdateSummary,
+  updateStatusPath,
   writeLauncherOutcome,
   writeReleaseRecordAtomically,
+  writeUpdateStatus,
 } from "./release-updates";
 export {
   detectConsumesCycle,
