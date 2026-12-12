@@ -257,7 +257,7 @@ async function releasePlatform(deps: ReleaseRecoveryDeps, signal: AbortSignal): 
  * `busy` while a helper of that update runs, with `conflict` when it is not
  * the open update, and as needing recovery when the update records cannot be
  * read. A launch that wrote its attempt and started no helper ends that
- * attempt `contained`; the observer then releases the root.
+ * attempt `unknown` so the earlier update stays open; the observer then releases the root.
  */
 export async function startReleaseRecovery(
   deps: ReleaseRecoveryDeps,
@@ -316,8 +316,8 @@ export async function startReleaseRecovery(
     services.writeLauncherOutcome(deps.infraDir, {
       updateId: update.updateId,
       attemptId: error.attempt.attemptId,
-      outcome: "contained",
-      message: "The release helper could not be started; nothing was changed",
+      outcome: "unknown",
+      message: "The recovery helper could not start. The update remains open.",
     });
     return { attemptId: error.attempt.attemptId };
   }

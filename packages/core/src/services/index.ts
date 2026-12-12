@@ -621,6 +621,7 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  earlierRevertStep,
   listReleaseAttempts,
   listReleaseUpdates,
   newestReleaseAttempt,
@@ -629,6 +630,7 @@ export {
   openReleaseUpdate,
   pruneReleaseUpdates,
   ReleaseUpdateUnreadableError,
+  type RevertStep,
   readLastReleaseUpdate,
   readReleaseProgress,
   readReleaseRecord,
@@ -640,6 +642,7 @@ export {
   releaseUpdateGenerations,
   releaseUpdateOfMaintenance,
   releaseUpdatesDirectory,
+  revertPhaseOf,
   type UpdateSummary,
   writeLauncherOutcome,
   writeReleaseRecordAtomically,

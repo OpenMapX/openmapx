@@ -508,6 +508,24 @@ function interruptedRevert(phase: string): void {
   leaveProgress(open, nextAttempt(open, "revert"), { phase, services: VERIFIED });
 }
 
+it.each(["revert-restored", "revert-start", "soaking"])(
+  "resumes after %s without a backup when the resolve helper could not start",
+  async (phase) => {
+    await pointerAtG0();
+    interruptedRevert(phase);
+    const attempt = nextAttempt(open, "resolve");
+    coreServices.writeLauncherOutcome(open.infraDir, {
+      updateId: open.update.updateId,
+      attemptId: attempt.attemptId,
+      outcome: "unknown",
+      message: "Resolve could not start",
+    });
+    expireBackup();
+    await expect(revert()).resolves.toBe("reverted");
+    expect(restoreCalls()).toEqual([]);
+  },
+);
+
 it("keeps the step a revert reached when a later one is refused, and never restores twice", async () => {
   await failAfterRestore();
   docker.missing.add(imageOf(open.G0, "martin"));

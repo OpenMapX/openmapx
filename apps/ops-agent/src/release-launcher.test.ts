@@ -418,6 +418,20 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 
+  it("keeps the restore checkpoint when the resolve cannot start", async () => {
+    recovery = await recoveryHost();
+    await launch("release.revert");
+    recovery.helperExits({ outcome: null, phase: "revert-restored" });
+    recovery.docker.failRun = true;
+    await observe();
+    expect(attempts().at(-1)?.mode).toBe("resolve");
+    expect(progress()).toMatchObject({
+      attemptId: attempts().at(-1)?.attemptId,
+      outcome: "unknown",
+      phase: "revert-restored",
+    });
+  });
+
   it("stops an overdue helper and ends its attempt unknown when no resolve fits", async () => {
     warn();
     recovery = await recoveryHost();
@@ -677,7 +691,7 @@ describe("observing the attempts a finish or revert launched", () => {
     const { attemptId, root } = await launch("release.revert");
     expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
     await observe();
-    expect(progress()).toMatchObject({ attemptId, outcome: "contained" });
+    expect(progress()).toMatchObject({ attemptId, outcome: "unknown" });
     expect(attempts()).toHaveLength(2);
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });

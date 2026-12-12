@@ -619,6 +619,11 @@ the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
 
+If the recovery helper cannot start, the update stays open and both
+configuration generations remain protected. Retry recovery after correcting
+the launch failure. A retry of a revert that recorded a completed database
+restore resumes without restoring the database again.
+
 On the host, these commands need no API:
 
 ```bash

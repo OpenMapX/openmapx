@@ -202,16 +202,24 @@ describe("finishing and reverting an open update", () => {
     expect(agentReleaseRootHeld({ list: () => host.leases.listSync() })).toBe(true);
   });
 
-  it("ends an attempt whose helper never started contained and returns its id", async () => {
-    host = await recoveryHost();
-    host.docker.failRun = true;
-    const { attemptId } = await revert();
-    expect(services.readReleaseProgress(host.infraDir, host.updateId())).toMatchObject({
-      attemptId,
-      outcome: "contained",
-      phase: "launcher",
-    });
-  });
+  it.each(["release.finish", "release.revert"] as const)(
+    "keeps both generations protected when %s cannot start",
+    async (kind) => {
+      host = await recoveryHost();
+      host.docker.failRun = true;
+      const { attemptId } = await start(kind);
+      expect(services.openReleaseUpdate(host.infraDir)?.reason).toBe("unknown");
+      expect(services.releaseUpdateGenerations(host.infraDir)).toEqual([
+        fromRevision,
+        helperRevision,
+      ]);
+      expect(services.readReleaseProgress(host.infraDir, host.updateId())).toMatchObject({
+        attemptId,
+        outcome: "unknown",
+        phase: "launcher",
+      });
+    },
+  );
 
   it("counts only finish and revert roots as an agent-launched attempt", async () => {
     host = await recoveryHost();
