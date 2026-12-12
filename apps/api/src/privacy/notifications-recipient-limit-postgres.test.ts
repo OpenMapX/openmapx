@@ -25,6 +25,13 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
 
   beforeAll(async () => {
     fixture = await createMigratedPostgresFixture();
+    // Demotion and suspension must not bypass the last-admin database trigger.
+    await fixture.db.insert(user).values({
+      id: randomUUID(),
+      role: "admin",
+      name: "Remaining administrator",
+      email: "remaining@example.test",
+    });
     vi.doMock("../db", () => ({ db: fixture.db, sql: fixture.sql }));
     vi.doMock("../db/index.js", () => ({ db: fixture.db, sql: fixture.sql }));
     vi.doMock("../redis", () => ({ redis: mocks.store }));
@@ -67,6 +74,38 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
 
     return { request, subject };
   }
+
+  it.each(["demoted", "banned", "expired-ban", "active"] as const)(
+    "checks admin eligibility at delivery after %s",
+    async (change) => {
+      const { queuePrivacyMail } = await import("./notification-outbox");
+      const { dispatchPrivacyNotifications } = await import("./notifications");
+      const { subject, request } = await createRows(change + "@example.test");
+      const at = new Date();
+      const update = (values: Partial<typeof user.$inferInsert>) =>
+        fixture.db.update(user).set(values).where(eq(user.id, subject.id));
+      await update({ role: "admin" });
+      await queuePrivacyMail(fixture.db, {
+        requestId: request.id,
+        at,
+        template: "admin_deadline",
+        recipients: [subject.id],
+        dueAt: request.dueAt,
+      });
+      if (change === "demoted") await update({ role: "user" });
+      if (change === "banned") await update({ banned: true });
+      if (change === "expired-ban") await update({ banned: true, banExpires: at });
+      const send = vi.fn(async () => {});
+      await dispatchPrivacyNotifications({ database: fixture.db, send: send as never });
+      const eligible = change === "active" || change === "expired-ban";
+      expect(send).toHaveBeenCalledTimes(eligible ? 1 : 0);
+      const [row] = await fixture.db
+        .select()
+        .from(dataSubjectRequestNotification)
+        .where(eq(dataSubjectRequestNotification.recipientUserId, subject.id));
+      expect(row?.status).toBe(eligible ? "sent" : "canceled");
+    },
+  );
 
   it("deduplicates each occurrence and rolls back mail with its caller", async () => {
     const { queuePrivacyMail } = await import("./notification-outbox");

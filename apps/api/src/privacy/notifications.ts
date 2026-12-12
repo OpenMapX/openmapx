@@ -1,7 +1,9 @@
 import { resolveLocale } from "@openmapx/i18n";
 import { and, asc, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import { db as defaultDb } from "../db/index.js";
+import { PRIVACY_ADMIN_NOTIFICATION_TEMPLATES } from "../db/privacy-schema.js";
 import { dataSubjectRequestNotification, user } from "../db/schema.js";
+import { activeAdminRecipient } from "../services/admin-recipients.js";
 import { sendMail } from "../utils/email.js";
 import { privacyRequestEmail } from "../utils/emailTemplates.js";
 import { errorNameCode } from "./error-name-code.js";
@@ -133,7 +135,14 @@ export async function dispatchPrivacyNotifications(
       .select({ email: user.email })
       .from(dataSubjectRequestNotification)
       .innerJoin(user, eq(dataSubjectRequestNotification.recipientUserId, user.id))
-      .where(eq(dataSubjectRequestNotification.id, candidate.id))
+      .where(
+        and(
+          eq(dataSubjectRequestNotification.id, candidate.id),
+          PRIVACY_ADMIN_NOTIFICATION_TEMPLATES.some((template) => claimed.template === template)
+            ? activeAdminRecipient(now())
+            : undefined,
+        ),
+      )
       .limit(1);
     if (!claimed.recipientUserId || !recipient?.email || claimed.channel !== "email") {
       await database
