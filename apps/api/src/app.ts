@@ -376,12 +376,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // policy disallows. It reads the last refreshed set on every request, so a
   // policy change reaches it with the same refresh as the response filter.
   setGatedImageSourceResolver(getGatedSourceIdsSync);
-  // Reloading integrations, or a runtime integration replacing its data sources,
-  // changes the source set the gated sets are derived from, so drop the policy's
-  // memoized gated sets and kick a refresh right away — the synchronous getters
-  // behind the response filter serve the last-good sets until a refresh replaces
-  // them. (The admin settings route does the same, awaited, on a policy-toggle
-  // change.)
+  // Apply the current policy synchronously at publication, then reread settings.
   setIntegrationSourcesChangedHook(() => {
     // The image proxy admits a camera host only while a live source declares it.
     setCameraMediaSources(cameraMediaSourcesOf(getAllIntegrations()));

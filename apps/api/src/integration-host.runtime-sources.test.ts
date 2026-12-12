@@ -96,6 +96,7 @@ import {
   shutdownIntegrations,
 } from "./integration-host.js";
 import {
+  getGatedIntegrationIdsSync,
   getGatedSourceIdsSync,
   invalidateDataUsePolicy,
   refreshDataUsePolicy,
@@ -266,15 +267,14 @@ describe("ctx.setDataSources", () => {
       source("nl-ndw-events", { commercialUse: "yes" }),
       source("xx-nc-events", { commercialUse: "no" }),
     ]);
+    expect(getGatedSourceIdsSync().has("xx-nc-events")).toBe(true);
     await vi.waitFor(() => {
       expect(lastIndexedSourceIds()).toEqual(
         expect.arrayContaining(["xx-static-events", "nl-ndw-events", "xx-nc-events"]),
       );
       expect(attribution.index.reload).toHaveBeenCalled();
     });
-    await vi.waitFor(() => {
-      expect(getGatedSourceIdsSync().has("xx-nc-events")).toBe(true);
-    });
+
     expect(getGatedSourceIdsSync().has("nl-ndw-events")).toBe(false);
   });
 
@@ -298,6 +298,17 @@ describe("ctx.setDataSources", () => {
 });
 
 describe("runtime data sources across a reload", () => {
+  it("gates the new generation before attribution reload starts", async () => {
+    probe.__runtimeSources = [source("xx-nc-events", { commercialUse: "no" })];
+    let gated = false;
+    attribution.index.reload.mockImplementationOnce(async () => {
+      gated = getGatedIntegrationIdsSync().has("runtime-probe");
+      return undefined;
+    });
+    await reloadIntegrations();
+    expect(gated).toBe(true);
+  });
+
   it("serves and indexes the list the new generation supplies, never the retired one", async () => {
     probe.__runtimeCtx?.setDataSources([source("nl-ndw-events")]);
     expect(await servedSources("runtime-probe")).toEqual(["nl-ndw-events"]);

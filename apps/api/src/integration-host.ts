@@ -2539,6 +2539,8 @@ async function doReloadIntegrations(
     throw err;
   }
 
+  runIntegrationSourcesChangedHook();
+
   // Request-visible state is now committed. Refresh dependent indexes and
   // invalidate derived caches before retiring the previous generation. The
   // index reads the live registry, so it carries the lists runtime
@@ -2550,10 +2552,6 @@ async function doReloadIntegrations(
   _fastify.log.info(
     `Reloaded integrations: ${integrations.size} total (${enabledCount} enabled), was ${previousCount}`,
   );
-
-  // The data-use policy memoizes gated sets derived from the (now-rebuilt)
-  // registry; drop them so the next request re-derives against the new set.
-  runIntegrationSourcesChangedHook();
 
   for (const integration of previousIntegrations) {
     previousEventBus.emit({ type: "integration.unloaded", integrationId: integration.id });
