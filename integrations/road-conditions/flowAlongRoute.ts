@@ -6,7 +6,7 @@ import {
   routeFingerprint,
 } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
-import { aggregateRoadFlow, collectProviders, flowPolicy } from "./orchestrator.js";
+import { aggregateRoadFlow, collectProviders, roadConditionsPolicy } from "./orchestrator.js";
 
 /** Route chunk length for the corridor queries, and the corridor half-width. */
 const CHUNK_METERS = 20_000;
@@ -136,7 +136,7 @@ export async function flowSpansForRoutes(
   if (!collectProviders(ctx).some((provider) => typeof provider.getFlow === "function")) {
     return { routes: routes.map(({ id }) => ({ id, spans: [] })) };
   }
-  const policy = await flowPolicy(ctx);
+  const policy = await roadConditionsPolicy(ctx);
   const results = await Promise.all(
     routes.map(async (route) => {
       try {

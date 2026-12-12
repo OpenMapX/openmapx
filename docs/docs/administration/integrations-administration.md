@@ -242,6 +242,8 @@ interval and is invalidated by relevant settings changes. Orchestrators use the
 excluded provider/source sets, and the response filter removes tagged excluded
 data. Mixed-source integrations need source-level handling; these controls are
 not a general licence validator or proof that no upstream traffic occurred.
+Road-event server cache entries follow the policy revision, including exclusions
+for child sources named in routing evidence. Browser cache lifetimes are unchanged.
 Sources marked `conditional` still require review of their conditions.
 
 If the database cannot be read when the policy refreshes, the API keeps the last

@@ -34,6 +34,7 @@ function handlerFor(routes: Map<string, Handler>, path: string): Handler {
  * total-aggregation-failure paths.
  */
 function eventsHarness(opts?: {
+  disallowed?: Set<string>;
   providers?: RoadConditionsProvider[];
   withCache?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -55,6 +56,10 @@ function eventsHarness(opts?: {
         return opts?.withCache ? opts.withCache(key, ttl, fn) : fn();
       },
     },
+    getRoadConditionsPolicySnapshot: async () => ({
+      revision: JSON.stringify([...(opts?.disallowed ?? [])]),
+      disallowedSourceIds: [...(opts?.disallowed ?? [])],
+    }),
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => integrations,
     log: { warn() {}, error() {}, info() {}, debug() {} },
@@ -856,4 +861,37 @@ describe("GET /bindings", () => {
       body: detail,
     });
   });
+});
+
+it("removes cached events when a routing evidence child becomes excluded", async () => {
+  const disallowed = new Set<string>();
+  const cache = new Map<string, unknown>();
+  const exclusions: string[][] = [];
+  const h = eventsHarness({
+    disallowed,
+    providers: [
+      eventsProvider("roads", async (_, opts) => {
+        exclusions.push([...(opts?.excludedSourceIds ?? [])]);
+        return [
+          event({
+            id: "incident",
+            routingEvidence: {
+              e: { source_id: "s", child_source_id: "child" } as NonNullable<
+                RoadConditionEvent["routingEvidence"]
+              >[string],
+            },
+          }),
+        ];
+      }),
+    ],
+    async withCache<T>(key: string, _ttl: number, fn: () => Promise<T>) {
+      if (!cache.has(key)) cache.set(key, await fn());
+      return cache.get(key) as T;
+    },
+  });
+  const query = { bbox: "13.39,52.49,13.41,52.51" };
+  expect((await h.get(query)).body).toMatchObject({ features: [{ id: "incident" }] });
+  disallowed.add("child");
+  expect((await h.get(query)).body).toMatchObject({ features: [] });
+  expect(exclusions).toEqual([[], ["child"]]);
 });

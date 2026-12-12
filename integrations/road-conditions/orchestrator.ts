@@ -104,6 +104,7 @@ export async function aggregateRoadConditions(
   ctx: HostIntegrationContext,
   bbox: BBox,
   opts?: RoadConditionsQuery,
+  excluded?: ReadonlySet<string>,
 ): Promise<RoadConditionEvent[]> {
   const acquisitions = collectOrderedProviders<RoadConditionsProvider>(
     ctx,
@@ -111,7 +112,7 @@ export async function aggregateRoadConditions(
   ).filter(({ provider }) => coversBbox(provider.coverage, bbox));
   const providers = acquisitions.map(({ provider }) => provider);
   const disallowed = new Set([
-    ...((await ctx.getDisallowedSourceIds?.()) ?? []),
+    ...(excluded ?? (await ctx.getDisallowedSourceIds?.()) ?? []),
     ...(opts?.excludedSourceIds ?? []),
   ]);
   const providerOptions = disallowed.size ? { ...opts, excludedSourceIds: [...disallowed] } : opts;
@@ -181,8 +182,8 @@ function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery
   );
 }
 
-/** Bind each cache entry and the segments used to build it to the same policy. */
-export async function flowPolicy(ctx: HostIntegrationContext) {
+/** Bind each cache entry and the data used to build it to the same policy. */
+export async function roadConditionsPolicy(ctx: HostIntegrationContext) {
   const snapshot = await ctx.getRoadConditionsPolicySnapshot?.();
   if (snapshot)
     return { revision: snapshot.revision, excluded: new Set(snapshot.disallowedSourceIds) };
