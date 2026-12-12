@@ -676,6 +676,32 @@ describe("dependency-only changes judged by resolved dependency trees", () => {
 
 describe("important product fragments", () => {
   const body = "## Release and upgrade impact\n\nProduct impact: migration\n";
+  it("protects pending fragments until release, rename or explicit reconciliation", () => {
+    const f = fixture();
+    const path = "release-notes/change.md";
+    const page = "docs/docs/releases/0.1.0-alpha.1.md";
+    f.write(path, fragment());
+    f.write(
+      "scripts/product-release.json",
+      JSON.stringify({ version: "0.1.0-alpha.1", notesPath: page }),
+    );
+    f.git("add", ".");
+    f.git("commit", "-m", "test: pending fragment");
+    f.advanceBase();
+    const removed = f.run({ [path]: null }, noRelease);
+    expect(removed.output).toContain(path);
+    expect(removed.status).toBe(1);
+    expect(f.run({ "release-notes/new.md": fragment("security") }).status).toBe(1);
+    expect(f.run({ "release-notes/new.md": fragment() }).status).toBe(0);
+    expect(
+      f.run(
+        { "release-notes/new.md": null },
+        `${noRelease}Reconcile fragment: ${path} duplicate of the instructions in the storage migration note`,
+      ).status,
+    ).toBe(0);
+    expect(f.run({ [page]: fragment() }).status).toBe(0);
+  });
+
   it("does not require a fragment for ordinary product work", () => {
     expect(fixture().run({ "apps/api/src/value.ts": "// product fix" }).status).toBe(0);
   });
