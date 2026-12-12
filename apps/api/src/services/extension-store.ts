@@ -29,6 +29,7 @@ import {
   type CatalogSourceMode,
   type DefaultCatalogSource,
   defaultCatalogSource,
+  LATEST_CATALOG_URL,
   listOperatorSources,
   removeOperatorSource,
   sourcesKey,
@@ -466,11 +467,10 @@ function logCatalogFailure(url: string, err: unknown): void {
  */
 async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
   fetched: FetchedCatalog;
-  url: string;
   read: Exclude<CachedCatalog["defaultSourceRead"], "unavailable">;
 } | null> {
   try {
-    return { fetched: await fetchCatalogFromUrl(source.url), url: source.url, read: source.mode };
+    return { fetched: await fetchCatalogFromUrl(source.url), read: source.mode };
   } catch (err) {
     logCatalogFailure(source.url, err);
   }
@@ -478,7 +478,6 @@ async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
   try {
     return {
       fetched: await fetchCatalogFromUrl(source.fallbackUrl),
-      url: source.fallbackUrl,
       read: "pinned-fallback",
     };
   } catch (err) {
@@ -549,7 +548,11 @@ async function buildCatalog(
   const fromDefault = await fetchDefaultCatalog(defaultSource);
   if (fromDefault)
     add(
-      { url: fromDefault.url, label: DEFAULT_SOURCE_LABEL, isDefault: true },
+      {
+        url: defaultSource.mode === "override" ? defaultSource.url : LATEST_CATALOG_URL,
+        label: DEFAULT_SOURCE_LABEL,
+        isDefault: true,
+      },
       fromDefault.fetched,
     );
   else acquisitionFailed = true;

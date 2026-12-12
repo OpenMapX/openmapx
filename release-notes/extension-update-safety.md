@@ -4,7 +4,7 @@ impacts: [breaking, security, operator-action]
 
 ## What changes
 
-Extension updates must keep every installed service and integration and come from the original publisher. Inline community entries are bound to their catalog URL.
+Extension updates must keep every installed service and integration and come from the original publisher. Inline community entries are bound to their catalog URL. The default catalog keeps one publisher across latest, pinned and fallback reads.
 Adding a recipient for an existing secret requires fresh confirmation.
 Updating a disabled extension loads its compatible integrations unless safe mode is active.
 Purge and rollback can remove extension volumes whose names end in a built-in volume name.

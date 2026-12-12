@@ -453,6 +453,18 @@ describe("extension source and catalog coherence", () => {
   });
 
   describe("default catalogue source", () => {
+    it.each(["latest", "pinned", "pinned-fallback"] as const)(
+      "keeps the default inline publisher on a %s read",
+      async (read) => {
+        resetCatalogSources(read === "pinned" ? "pinned" : "latest");
+        serve({
+          [LATEST_CATALOG_URL]: read === "pinned-fallback" ? status(503) : () => listing([entry]),
+          [PINNED_CATALOG_URL]: () => listing([entry]),
+        });
+        expect(await getExtensionCatalog(true)).toMatchObject([{ catalogUrl: LATEST_CATALOG_URL }]);
+        expect(await getCatalogStatus()).toMatchObject({ read });
+      },
+    );
     const fellBack = { mode: "latest", read: "pinned-fallback" };
     it("falls back to the pinned catalogue when main cannot be read, and says so", async () => {
       serve({
@@ -740,7 +752,7 @@ describe("extension source and catalog coherence", () => {
       ports.fetch.mockResolvedValue(doc({ extensions: [item], editorial: { arbitrary: true } }));
       const listed = {
         ...item,
-        catalogUrl: PINNED_CATALOG_URL,
+        catalogUrl: LATEST_CATALOG_URL,
         trust: "community",
         prereleaseAvailable: false,
       };

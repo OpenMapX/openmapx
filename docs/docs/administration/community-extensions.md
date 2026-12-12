@@ -747,7 +747,8 @@ A storage or refresh error is not evidence that the catalog is empty.
   If a version removes a service or integration, uninstall the
   extension first, then install the new version. Updates must keep the original
   publisher. For an inline community entry, the full catalog URL identifies
-  that publisher. If another source takes over the same ID, restore the original
+  that publisher. The default catalog keeps the same publisher across latest,
+  pinned and fallback reads. An override uses its own URL. If another source takes over the same ID, restore the original
   source before updating. Confirmation cannot override a publisher change.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
