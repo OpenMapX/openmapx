@@ -5353,7 +5353,7 @@
     "jobLeftStopped": "Everything it had changed was undone. These services stay stopped because they are no longer selected: {services}. Select them again to start them.",
     "ratingLabels": {
       "noPorts": "No published host ports",
-      "ports": "Published host ports: {count}",
+      "ports": "Published host ports: {count, number}",
       "hostGrants": "Host-level grants: {grants}",
       "additionalGrants": "Additional grants: {grants}",
       "variables": "Deployment variables: {names}"
@@ -5869,8 +5869,8 @@
       "service-watchdog-restarted": "The watchdog restarted {serviceId}",
       "service-watchdog-exhausted": "The watchdog gave up restarting {serviceId}",
       "storage-low": "Disk space low ({filesystems})",
-      "job-failed": "{type} failed",
-      "job-recovery-required": "A job needs recovery: {type}",
+      "job-failed": "{typeLabel} failed",
+      "job-recovery-required": "A job needs recovery: {typeLabel}",
       "integration-unhealthy": "Integration {integrationId} is unreachable",
       "integration-task-failing": "Task {task} of {integrationId} keeps failing",
       "tls-certificate-expiring": "The TLS certificate expires in {days, plural, one {# day} other {# days}}",
@@ -6474,7 +6474,7 @@
     "presetOptionMissing": "{id} ({roots}) — missing services",
     "presetOption": "{id} ({roots})",
     "searchByNameIdOr": "Name, ID or capability",
-    "backupActionNamed": "{action}: {name}",
+    "backupActionNamed": "{actionLabel}: {name}",
     "enabledState": "Enabled state",
     "allServices": "All services",
     "enabled": "Enabled",

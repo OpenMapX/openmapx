@@ -295,7 +295,7 @@ function BackupActions({
           <IconButton
             size="small"
             aria-label={t("backupActionNamed", {
-              action: t("backupsPage.download.action"),
+              actionLabel: t("backupsPage.download.action"),
               name: backup.name,
             })}
             onClick={() => onDownload(backup)}
@@ -320,7 +320,7 @@ function BackupActions({
           <IconButton
             size="small"
             aria-label={t("backupActionNamed", {
-              action: t("backupsPage.copy.action"),
+              actionLabel: t("backupsPage.copy.action"),
               name: backup.name,
             })}
             onClick={() => onCopy(backup)}
@@ -335,7 +335,7 @@ function BackupActions({
         <IconButton
           size="small"
           aria-label={t("backupActionNamed", {
-            action: t("backupsPage.verify.action"),
+            actionLabel: t("backupsPage.verify.action"),
             name: backup.name,
           })}
           {...(testBlocked ? { "aria-disabled": true, "aria-describedby": testBlockedId } : {})}
@@ -366,7 +366,10 @@ function BackupActions({
           <IconButton
             size="small"
             color="primary"
-            aria-label={t("backupActionNamed", { action: t("restoreBackup"), name: backup.name })}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("restoreBackup"),
+              name: backup.name,
+            })}
             onClick={() => onRestore(backup)}
             disabled={backup.corrupt || expired}
           >
@@ -379,7 +382,10 @@ function BackupActions({
           <IconButton
             size="small"
             color="error"
-            aria-label={t("backupActionNamed", { action: t("deleteBackup"), name: backup.name })}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("deleteBackup"),
+              name: backup.name,
+            })}
             disabled={unsafe}
             onClick={() => onDelete(backup)}
           >

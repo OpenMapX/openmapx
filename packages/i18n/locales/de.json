@@ -5353,7 +5353,7 @@
     "jobLeftStopped": "Alles, was sie geändert hatte, wurde rückgängig gemacht. Diese Dienste bleiben gestoppt, weil sie nicht mehr ausgewählt sind: {services}. Wählen Sie sie erneut aus, um sie zu starten.",
     "ratingLabels": {
       "noPorts": "Keine veröffentlichten Host-Ports",
-      "ports": "Veröffentlichte Host-Ports: {count}",
+      "ports": "Veröffentlichte Host-Ports: {count, number}",
       "hostGrants": "Host-Berechtigungen: {grants}",
       "additionalGrants": "Weitere Berechtigungen: {grants}",
       "variables": "Bereitstellungsvariablen: {names}"
@@ -5869,8 +5869,8 @@
       "service-watchdog-restarted": "Der Watchdog hat {serviceId} neu gestartet",
       "service-watchdog-exhausted": "Der Watchdog hat es aufgegeben, {serviceId} neu zu starten",
       "storage-low": "Wenig Speicherplatz ({filesystems})",
-      "job-failed": "{type} ist fehlgeschlagen",
-      "job-recovery-required": "Ein Auftrag muss wiederhergestellt werden: {type}",
+      "job-failed": "{typeLabel} ist fehlgeschlagen",
+      "job-recovery-required": "Ein Auftrag muss wiederhergestellt werden: {typeLabel}",
       "integration-unhealthy": "Integration {integrationId} ist nicht erreichbar",
       "integration-task-failing": "Aufgabe {task} von {integrationId} schlägt wiederholt fehl",
       "tls-certificate-expiring": "Das TLS-Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab",
@@ -6474,7 +6474,7 @@
     "presetOptionMissing": "{id} ({roots}) — fehlende Dienste",
     "presetOption": "{id} ({roots})",
     "searchByNameIdOr": "Name, ID oder Fähigkeit",
-    "backupActionNamed": "{action}: {name}",
+    "backupActionNamed": "{actionLabel}: {name}",
     "enabledState": "Aktivierungsstatus",
     "allServices": "Alle Dienste",
     "enabled": "Aktiviert",

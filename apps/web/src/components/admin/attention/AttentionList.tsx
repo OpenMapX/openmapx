@@ -17,6 +17,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useStoredTranslation } from "@/lib/admin/useStoredTranslation";
 import { CompactAlert } from "../shared/CompactAlert";
+import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { useAcknowledgeAttention } from "./useAttention";
 
 function actionKey(href: string) {
@@ -45,9 +46,13 @@ function AttentionRow({
 }) {
   const t = useTranslations("adminOverview");
   const translate = useStoredTranslation();
+  const jobTypeLabel = useJobTypeLabel();
+  const params =
+    typeof item.params?.type === "string"
+      ? { ...item.params, typeLabel: jobTypeLabel(item.params.type) }
+      : item.params;
   const title =
-    (item.code && translate(`adminOverview.attentionTitles.${item.code}`, item.params)) ||
-    item.title;
+    (item.code && translate(`adminOverview.attentionTitles.${item.code}`, params)) || item.title;
   const action = item.code && item.action && actionKey(item.action.href);
   const detail =
     item.code === "job-recovery-required"
