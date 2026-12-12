@@ -435,18 +435,26 @@ describe("LandmarkModelsLayer", () => {
       },
     );
 
-    it.each(["stationary", "moving", "waiting for coverage", "under pressure", "recovering"])(
-      "restores a mesh loaded below minimum zoom when the view returns while %s",
-      async (view) => {
+    it.each([
+      { view: "stationary" },
+      { view: "moving", moving: true },
+      { view: "waiting for coverage", moving: true },
+      { view: "under pressure" },
+      { view: "recovering", recovering: true },
+      { view: "recovering with idle", recovering: true, idle: true },
+      { view: "recovering with a visible low mesh", recovering: true, staysVisible: true },
+    ])(
+      "restores the requested mesh after a zoom dip while $view",
+      async ({ view, moving, recovering = false, idle, staysVisible }) => {
         follow();
         const id = "landmark-models-open-landmarks:arc";
         sceneMock.loaded.clear();
         fake.state.zoom = 16.9;
-        hooks.reduced = view === "recovering";
+        hooks.reduced = recovering;
         const asset = wireAsset(id, {
-          minZoom: 16.8,
+          minZoom: staysVisible ? 15 : 16.8,
           detailZoom: 16.8,
-          models: { low: "/low.glb", detail: view === "recovering" ? "/detail.glb" : undefined },
+          models: { low: "/low.glb", detail: recovering ? "/detail.glb" : undefined },
         });
         catalogueMock.candidates = [{ asset, receipts: [RECEIPT] }];
         const layer = render(<LandmarkModelsLayer />);
@@ -457,19 +465,29 @@ describe("LandmarkModelsLayer", () => {
         act(() => {
           for (const listener of sceneMock.listeners) listener();
         });
-        if (view === "under pressure" || view === "recovering") {
+        if (view === "under pressure" || recovering) {
           hooks.reduced = !hooks.reduced;
           layer.rerender(<LandmarkModelsLayer />);
           expect(sceneMock.request).toHaveBeenCalledOnce();
         }
-        expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
-        expect(replacements()).toEqual([]);
-        // Continuous jumps back above the threshold, without idle or another load.
+        if (staysVisible) {
+          expect(replacements().map((r) => r.id)).toEqual([id]);
+        } else {
+          expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
+          expect(replacements()).toEqual([]);
+        }
+        // Return above the threshold without another model load.
         fake.state.zoom = 16.9;
         if (view === "waiting for coverage")
           catalogueMock.read.mockImplementationOnce(() => new Promise(() => {}));
-        const moving = view === "moving" || view === "waiting for coverage";
         await act(async () => {
+          if (idle || staysVisible) {
+            move(0);
+            if (idle) fake.emit("idle");
+            expect(sceneMock.request).toHaveBeenCalledOnce();
+            await vi.advanceTimersByTimeAsync(150);
+            return;
+          }
           for (let i = 0; i < 42; i++) {
             move(moving ? 0.00001 : 0);
             await vi.advanceTimersByTimeAsync(50);
@@ -480,7 +498,7 @@ describe("LandmarkModelsLayer", () => {
         ]);
         expect(replacements().map((r) => r.id)).toEqual([id]);
         expect(sceneMock.request.mock.calls).toEqual(
-          view === "recovering"
+          recovering
             ? [
                 [id, "low", "/low.glb", 0],
                 [id, "detail", "/detail.glb", 0],

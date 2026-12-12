@@ -271,6 +271,7 @@ export function LandmarkModelsLayer(): null {
     let candidates: Candidate[] = [];
     let detail = new Set<string>();
     let skippedForView = false;
+    let pendingDetailZoom = Infinity;
 
     const wantsDetail = ({ asset }: Candidate, zoom: number) =>
       !reducedRef.current &&
@@ -329,6 +330,16 @@ export function LandmarkModelsLayer(): null {
       const upgrades = new Set(
         visible.filter((candidate) => wantsDetail(candidate, zoom)).map(({ asset }) => asset.id),
       );
+      // Idle can restore placement before the scheduled refresh. Only a model
+      // update can reconcile upgrades deferred during a change in quality.
+      pendingDetailZoom = Infinity;
+      if (!found && !reducedRef.current) {
+        for (const { asset } of next) {
+          if (!asset.models.detail || upgrades.has(asset.id)) continue;
+          const threshold = Math.max(asset.minZoom, asset.detailZoom ?? DEFAULT_DETAIL_ZOOM);
+          pendingDetailZoom = Math.min(pendingDetailZoom, threshold);
+        }
+      }
       // Catalogue cache hits retain the candidate objects. An unchanged order
       // and level of detail need no new queue entries, even for evicted models.
       if (
@@ -379,7 +390,7 @@ export function LandmarkModelsLayer(): null {
     // Reconsider deferred detail as well as placement before the catalogue
     // skips a repeat view. A moving map can remain busy indefinitely.
     const restorePlacement = () => {
-      if (skippedForView) updateModels();
+      if (skippedForView || map.getZoom() >= pendingDetailZoom) updateModels();
     };
     placement.current = { place, updateQuality: updateModels };
     const stopModels = scene.models.onChange(place);
