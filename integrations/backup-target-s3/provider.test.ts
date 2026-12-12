@@ -961,8 +961,8 @@ describe("check", () => {
       VERSIONED,
     ],
     [
-      "versioning and old versions kept longer than retention + 1",
-      versionedBucket().and(s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 32 }])),
+      "versioning and old versions kept for two days",
+      versionedBucket().and(s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 2 }])),
       VERSIONED,
     ],
     [
@@ -1077,7 +1077,7 @@ describe("check", () => {
       versionedBucket("Suspended").and(
         s3.lifecycle([
           { prefix: "", days: 31, noncurrentDays: 1, newerNoncurrentVersions: 1 },
-          { prefix: "omx/", noncurrentDays: 31 },
+          { prefix: "omx/", noncurrentDays: 1 },
         ]),
       ),
     );

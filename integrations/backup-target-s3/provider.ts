@@ -990,7 +990,7 @@ export function createS3BackupTarget(
   /**
    * The bucket's expiry: a rule covering the prefix must expire objects
    * within `retentionDays + 1` days, and on a versioned bucket a rule must
-   * also expire noncurrent versions within that bound.
+   * also expire noncurrent versions within one day of supersession.
    */
   async function lifecycleRule(
     retentionDays: number,
@@ -1018,7 +1018,7 @@ export function createS3BackupTarget(
       (rule) =>
         !rule.retainsNoncurrentVersions &&
         rule.noncurrentDays !== undefined &&
-        rule.noncurrentDays <= bound,
+        rule.noncurrentDays <= 1,
     );
     if (versioned && !expiresNoncurrent)
       throw new BackupTargetError("unsafe-bucket", VERSIONED_BUCKET_MESSAGE);

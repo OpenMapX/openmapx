@@ -9,7 +9,7 @@
     }
   },
   "targetPage": {
-    "bucketRules": "Use a bucket without Object Lock. Add a lifecycle rule for the prefix that expires objects one day after the backup retention. If the bucket keeps versions (Backblaze B2 always does), the rule must also expire noncurrent versions within that time, so deleted copies do not linger as old versions.",
+    "bucketRules": "Use a bucket without Object Lock. Add a lifecycle rule for the prefix that expires objects one day after the backup retention. If the bucket keeps versions (Backblaze B2 always does), the rule must also expire noncurrent versions within one day of becoming noncurrent, so deleted copies do not linger as old versions.",
     "check": {
       "lockedBucket": "Locked buckets keep deleted backups; use a bucket without Object Lock",
       "versionedBucket": "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning",

@@ -379,11 +379,14 @@ retention the operations agent applies: `RETENTION_BACKUP_DAYS`, or the value
 adopted under **Edit backup retention policy** when an administrator adopted
 one. When the agent cannot be asked, they state the saved policy.
 
-Copies on the S3 backup target are under the same ceiling: the instance
-deletes each copy when the earlier of its recorded expiry and its creation
-time plus the current retention period has passed, and the bucket's lifecycle
-rule deletes it at most one day after the retention period even while the
-instance is down. While the target is enabled, the privacy page adds that
+The instance deletes a copy on the S3 target at the earlier of its recorded
+expiry and its creation time plus the current retention period. During
+downtime, the bucket lifecycle window is the retention period plus one day
+from upload, plus up to one more day for noncurrent versions (32 days in
+total with the default 30-day retention). A normal deletion on a versioned
+bucket can also leave the old version for that extra day. These intervals
+determine eligibility for deletion, while the provider controls when it
+physically removes the data. While the target is enabled, the privacy page adds that
 copies are stored with the provider, named by the target's provider name or
 endpoint, and whether they are encrypted. You remain responsible for a
 processor agreement with that provider.
@@ -815,9 +818,9 @@ SFTP, WebDAV or a NAS share behind `rclone serve s3` on any host.
 deleted backups and is refused. Add a lifecycle rule for the prefix that
 expires objects one day after the backup retention (31 days with the
 default of 30) and aborts incomplete multipart uploads after one day. The target section
-shows the exact rule. On a versioned bucket, and Backblaze B2 reports every
-bucket as versioned, the same rule must also expire noncurrent versions within
-that time, or deleted copies would linger as old versions. A noncurrent
+shows the current-version settings. On a versioned bucket, including
+Backblaze B2, add an expiration of at most one day after a version becomes
+noncurrent, either in the same rule or in a separate rule covering the prefix. A noncurrent
 expiration with `NewerNoncurrentVersions` keeps a number of old versions.
 Remove that restriction or add a separate covering expiry without it.
 
@@ -836,7 +839,7 @@ With the AWS CLI, for prefix `openmapx/`:
       "Status": "Enabled",
       "Filter": { "Prefix": "openmapx/" },
       "Expiration": { "Days": 31 },
-      "NoncurrentVersionExpiration": { "NoncurrentDays": 31 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 1 },
       "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
     }
   ]
@@ -859,7 +862,7 @@ copies nothing, with one of these messages:
   bucket's lifecycle cannot be read;
 - "Add the expiry rule shown on the target page", when no enabled rule covering
   the prefix expires objects within the retention period plus one day. A rule
-  may be shorter than that; then the bucket deletes copies earlier. Shorten the
+  may be shorter than that; then copies become eligible for deletion earlier. Shorten the
   rule before you lower the backup retention.
 
 Storage that does not implement the lifecycle read passes, and the status

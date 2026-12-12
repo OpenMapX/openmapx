@@ -33,7 +33,7 @@
       "bucket": {
         "type": "string",
         "title": "Bucket",
-        "description": "A bucket without Object Lock, with a lifecycle rule for the prefix below that expires objects one day after the backup retention. On a versioned bucket (Backblaze B2 always is), the rule must also expire noncurrent (old) versions within that time.",
+        "description": "A bucket without Object Lock, with a lifecycle rule for the prefix below that expires objects one day after the backup retention. On a versioned bucket (Backblaze B2 always is), the rule must also expire noncurrent (old) versions within one day of becoming noncurrent.",
         "minLength": 3,
         "maxLength": 63,
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$"
@@ -67,7 +67,7 @@
           "steps": [
             "Create a bucket without Object Lock at your storage provider; a bucket without versioning is simplest.",
             "Add a lifecycle rule that expires objects under the prefix one day after the backup retention.",
-            "If the bucket keeps versions (Backblaze B2 always does), let the same rule also expire noncurrent versions within that time.",
+            "If the bucket keeps versions (Backblaze B2 always does), let the same rule also expire noncurrent versions within one day of becoming noncurrent.",
             "Create an access key limited to that bucket and copy its ID and secret."
           ],
           "notes": "The copies leave this instance. Turn on backup encryption so the provider stores only ciphertext."
