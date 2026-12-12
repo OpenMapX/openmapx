@@ -202,6 +202,12 @@ export function BuildingExtrusionLayer() {
     };
 
     const syncLayer = () => {
+      // styledata also fires for unrelated paint changes. Avoid serializing
+      // the entire basemap unless an owned layer needs installing.
+      if (map.getLayer(CONTACT_LAYER_ID) && map.getLayer(LAYER_ID) && map.getLayer(SKYLINE_ID)) {
+        syncVisibility();
+        return;
+      }
       const buildingSource = findBuildingSourceReference(map);
       if (!buildingSource) return;
 

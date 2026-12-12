@@ -166,6 +166,13 @@ describe("BuildingExtrusionLayer", () => {
     expect(visible()).toBe("visible");
   });
 
+  it("does not serialize the entire style again for unrelated style events", () => {
+    render(<BuildingExtrusionLayer />);
+    const reads = vi.spyOn(fake.map, "getStyle");
+    for (let i = 0; i < 20; i++) fake.emit("styledata");
+    expect(reads).not.toHaveBeenCalled();
+  });
+
   it("draws a contact shadow just below the extrusions", () => {
     render(<BuildingExtrusionLayer />);
     expect(fake.state.layers.get(CONTACT_LAYER_ID)).toMatchObject({

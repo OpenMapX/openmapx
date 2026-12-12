@@ -45,6 +45,9 @@ export function SceneLighting() {
   const map = mapReady ? mapRef.current : null;
   useEffect(() => {
     if (!map || !threeDActive) return;
+    // Keep an explicit full-quality control for the navigation thermal gate.
+    const qa = new URLSearchParams(window.location.search);
+    if (qa.get("navperf") === "1" && qa.get("fixedDetail") === "1") return;
     return monitorSceneQuality(map);
   }, [map, threeDActive]);
 

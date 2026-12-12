@@ -159,6 +159,22 @@ describe("SceneLighting", () => {
     expect(renders()).toBe(0);
   });
 
+  it.each([
+    ["?navperf=1&fixedDetail=1", 0],
+    ["?navperf=1", 1],
+    ["?fixedDetail=1", 1],
+  ])("holds full detail only for an explicit QA control run %s", (query, count) => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState(null, "", query);
+      setThreeD(true);
+      render(<SceneLighting />);
+      expect(fake.state.handlers.get("render")?.size ?? 0).toBe(count);
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("runs no timer in the plain 2D map", () => {
     render(<SceneLighting />);
     expect(intervals()).toBe(0);
