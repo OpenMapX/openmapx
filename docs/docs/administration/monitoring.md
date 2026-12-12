@@ -478,6 +478,9 @@ it to scroll back. Two things worth knowing about retention:
   best-effort basis. Database unavailability can lose persisted entries; logs
   are not a guaranteed audit or delivery channel.
 
+For both log stores, the API accepts `since` from 0 through 8640000000000000
+milliseconds since the Unix epoch. An out-of-range timestamp returns HTTP 400.
+
 The switch above the filters chooses between the two: **Since last restart, all
 levels** reads the ring buffer, and **Stored warnings and errors** reads
 `app_log` for all retained rows, newest first, with the same filters (its search

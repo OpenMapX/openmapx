@@ -184,7 +184,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     { preHandler: [emailTestLimit.preHandler()] },
   );
 
-  registerServiceAdminRoute(app, "listAdminLogs", async (request) => {
+  registerServiceAdminRoute(app, "listAdminLogs", async (request, reply) => {
     const { store, level, source, search, since, limit = "100", offset = "0" } = request.query;
     const filters = {
       level,
@@ -194,6 +194,11 @@ export async function adminSettingsRoute(app: FastifyInstance) {
       limit: Math.min(Number(limit), 500),
       offset: Number(offset),
     };
+    if (filters.since !== undefined && Number.isNaN(new Date(filters.since).getTime())) {
+      return reply
+        .status(400)
+        .send({ error: "The since timestamp is outside the valid date range" });
+    }
     if (store === "stored") return listStoredAppLogs(filters);
     const result = appLogger.getEntries(filters);
     return { ...result, sources: appLogger.getSources() };

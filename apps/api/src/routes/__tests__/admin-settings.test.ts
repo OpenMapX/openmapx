@@ -598,6 +598,20 @@ describe("GET /admin/logs", () => {
     expect(mockGetEntries).not.toHaveBeenCalled();
   });
 
+  it.each(["memory", "stored"])("checks the Date limit before reading %s logs", async (store) => {
+    const url = `/admin/logs?store=${store}&since=`;
+    const invalid = await app.inject(`${url}8640000000000001`);
+    expect(invalid.statusCode).toBe(400);
+    expect(mockGetEntries).not.toHaveBeenCalled();
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
+
+    const valid = await app.inject(`${url}8640000000000000`);
+    expect(valid.statusCode).toBe(200);
+    expect(store === "stored" ? mockListStoredAppLogs : mockGetEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ since: 8640000000000000 }),
+    );
+  });
+
   it("refuses an unknown store", async () => {
     const res = await app.inject({ method: "GET", url: "/admin/logs?store=disk" });
     expect(res.statusCode).toBe(400);
