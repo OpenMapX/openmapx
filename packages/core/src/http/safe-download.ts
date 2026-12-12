@@ -550,7 +550,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   return result;
 }
 
-export interface SafeFetchJsonOptions {
+export interface SafeFetchRequestOptions {
   /** Maximum bytes to buffer before rejecting. Default: 5 MB. */
   maxBytes?: number;
   /** Per-request timeout forwarded to the initial and each redirect fetch. Default: 15s. */
@@ -565,13 +565,6 @@ export interface SafeFetchJsonOptions {
   method?: string;
   /** String request body forwarded to the bounded request transport. */
   body?: string;
-  /**
-   * Return the decoded body without parsing it. Use when an untrusted body must
-   * have its digest verified before it is allowed to reach `JSON.parse`.
-   */
-  parseJson?: boolean;
-  /** Return the first `maxBytes` instead of rejecting. Valid only when `parseJson` is false. */
-  truncate?: boolean;
   /**
    * Hostnames (exact or "*.suffix") permitted to resolve to a private address.
    * Defaults to none. Transit and mobility feed downloads opt in to the
@@ -590,15 +583,25 @@ export interface SafeFetchJsonOptions {
   allowedRedirectHosts?: string[];
   /** Require credential-bearing redirects to retain this exact origin. */
   allowedRedirectOrigin?: string;
+  /** Optional allowlist of response media types, compared without parameters. */
+  acceptedContentTypes?: string[];
+  /** Optional non-empty substrings accepted in the normalized response media type. */
+  acceptedContentTypeSubstrings?: string[];
+}
+
+export interface SafeFetchJsonOptions extends SafeFetchRequestOptions {
+  /**
+   * Return the decoded body without parsing it. Use when an untrusted body must
+   * have its digest verified before it is allowed to reach `JSON.parse`.
+   */
+  parseJson?: boolean;
+  /** Return the first `maxBytes` instead of rejecting. Valid only when `parseJson` is false. */
+  truncate?: boolean;
   /**
    * Dependency-injection hook for a trusted transport. Production callers
    * should omit this so pinned requests use this package's Undici fetch.
    */
   fetchImplementation?: FetchImplementation;
-  /** Optional allowlist of response media types, compared without parameters. */
-  acceptedContentTypes?: string[];
-  /** Optional non-empty substrings accepted in the normalized response media type. */
-  acceptedContentTypeSubstrings?: string[];
 }
 
 export interface SafeJsonResponse<T> {

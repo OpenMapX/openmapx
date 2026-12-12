@@ -2,10 +2,13 @@ import type { ExtensionDisabledReason } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
   type ComponentRequirement,
+  extensionManifestRequirement,
   HOST_PLATFORM_VERSIONS,
   type HostPlatformVersions,
   type Incompatibility,
+  type IntegrationProtocols,
   incompatibleRequirements,
+  integrationRequirement,
 } from "@openmapx/extension-contracts/platform";
 import { getIntegration } from "../integration-host";
 import { processLogger } from "../process-logger";
@@ -25,48 +28,6 @@ import {
 import { jobRunner } from "./job-runner";
 import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
-
-/**
- * Why this release cannot run an installed integration, or null when it can.
- * Passed as it is to the integration loader's compatibility resolver. The web
- * protocol is compared only for an integration that ships web code; one that
- * states no protocol needs one this release cannot satisfy.
- */
-export function integrationIncompatibility(manifest: IntegrationProtocols): Incompatibility | null {
-  return incompatibleRequirements([integrationRequirement(manifest)])[0] ?? null;
-}
-
-interface IntegrationProtocols {
-  id: string;
-  platform?: string;
-  webPlatform?: string;
-  frontend?: { entry?: string };
-}
-
-function integrationRequirement(manifest: IntegrationProtocols): ComponentRequirement {
-  return {
-    kind: "integration",
-    id: manifest.id,
-    platform: manifest.platform ?? "",
-    ...(manifest.frontend?.entry ? { webPlatform: manifest.webPlatform ?? "" } : {}),
-  };
-}
-
-/**
- * What an extension's own `extension.json` requires: its `platform`, and its
- * `webPlatform` only when it declares one. A manifest that states no platform
- * requires one no release provides.
- */
-export function extensionManifestRequirement(id: string, manifest: unknown): ComponentRequirement {
-  const declared =
-    manifest && typeof manifest === "object" ? (manifest as Record<string, unknown>) : {};
-  return {
-    kind: "extension",
-    id,
-    platform: typeof declared.platform === "string" ? declared.platform : "",
-    ...(typeof declared.webPlatform === "string" ? { webPlatform: declared.webPlatform } : {}),
-  };
-}
 
 /**
  * What the extension and each of its components require, from what this

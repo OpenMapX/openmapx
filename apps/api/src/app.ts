@@ -5,6 +5,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
+import { integrationIncompatibility } from "@openmapx/extension-contracts/platform";
 import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { startAccountMailWorker } from "./account/account-mail-outbox";
@@ -125,7 +126,6 @@ import {
 import { pruneDeclaredRetention } from "./services/declared-retention";
 import { compactErasureJournalToBackupRetention } from "./services/erasure-journal-retention";
 import {
-  integrationIncompatibility,
   startExtensionReconciliation,
   stopExtensionReconciliation,
 } from "./services/extension-compatibility";

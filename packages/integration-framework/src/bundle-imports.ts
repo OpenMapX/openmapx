@@ -1,6 +1,9 @@
 import { isBuiltin } from "node:module";
 import { type Node, parse } from "acorn";
 
+import zodPackage from "zod/package.json" with { type: "json" };
+import localeFiles from "./zod-locale-files.json" with { type: "json" };
+
 const SDK_PACKAGE = "@openmapx/integration-sdk";
 
 /** Use the host SDK's exports in the API, or the SDK metadata bundled with the author CLI. */
@@ -14,12 +17,19 @@ export function integrationSdkSpecifiers(
   );
 }
 
-function isAllowedSpecifier(specifier: string, sdkSpecifiers: ReadonlySet<string>): boolean {
-  if (specifier === "zod" || specifier.startsWith("zod/")) return true;
-  if (specifier === SDK_PACKAGE || specifier.startsWith(`${SDK_PACKAGE}/`)) {
-    return sdkSpecifiers.has(specifier);
-  }
-  return isBuiltin(specifier);
+// Zod exports locales through a wildcard. Bundle the filenames so the standalone
+// CLI needs neither the locale implementations nor a runtime Zod installation.
+const zodSpecifiers = new Set(
+  Object.keys(zodPackage.exports)
+    .filter((key) => !key.includes("*"))
+    .map((key) => `zod${key.slice(1)}`),
+);
+if ("./v4/locales/*" in zodPackage.exports) {
+  for (const file of localeFiles) zodSpecifiers.add(`zod/v4/locales/${file}`);
+}
+
+export function isAllowedSpecifier(specifier: string, sdkSpecifiers: ReadonlySet<string>): boolean {
+  return sdkSpecifiers.has(specifier) || zodSpecifiers.has(specifier) || isBuiltin(specifier);
 }
 
 type SyntaxNode = Node & Record<string, unknown>;

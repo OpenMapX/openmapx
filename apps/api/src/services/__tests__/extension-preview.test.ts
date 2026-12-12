@@ -9,8 +9,8 @@ const state = vi.hoisted(() => ({
     enabled: boolean;
     extension?: { id: string; approvedGrants: string[] };
   }>,
+  components: [] as Array<{ kind: string; componentId: string }>,
   installed: null as Record<string, unknown> | null,
-  installedTrust: null as "verified" | "community" | null,
   installedIntegrations: new Map<string, Record<string, unknown>>(),
   archives: new Map<string, Record<string, unknown>>(),
   storedKeys: [] as string[],
@@ -23,6 +23,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../../db", () => ({ db: {} }));
+vi.mock("../extension-state", () => ({
+  installedExtensionRecord: async () =>
+    state.components.length ? { components: state.components, enabled: true } : null,
+}));
 vi.mock("../extension-store", () => ({
   getKillSwitch: async () => ({ removed: new Map(), critical: new Map(), stale: false }),
 }));
@@ -69,7 +73,6 @@ vi.mock("../service-registry", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: async () => state.installed,
-  installedExtensionTrust: async () => state.installedTrust,
   readExtensionSettingRows: async () =>
     state.storedKeys.map((key) => ({
       key,
@@ -157,7 +160,7 @@ afterEach(() => {
   state.services = new Map([["demo", demoService()]]);
   state.registered = [];
   state.installed = null;
-  state.installedTrust = null;
+  state.components = [];
   state.installedIntegrations = new Map();
   state.archives = new Map();
   state.storedKeys = [];
@@ -272,6 +275,17 @@ describe("previewExtensionInstall", () => {
       sha256: "a".repeat(64),
     };
 
+    it.each(["service", "integration"])(
+      "refuses an update dropping an installed %s",
+      async (kind) => {
+        // Ownership survives even when the stored manifest cannot be parsed.
+        state.components = [{ kind, componentId: "old" }];
+        await expect(previewExtensionInstall(options())).rejects.toThrow(
+          /uninstall .*then install/i,
+        );
+      },
+    );
+
     it("needs a review when it adds an integration with code", async () => {
       registered("demo", allGrants);
       state.archives.set("demo-int", { id: "demo-int", backend: { entry: "dist/index.js" } });
@@ -318,12 +332,25 @@ describe("previewExtensionInstall", () => {
       ).toBe(false);
     });
 
-    it("needs a review when the source's trust changes", async () => {
+    it("refuses a change of inline publisher even within a shared directory", async () => {
       registered("demo", allGrants);
-      state.installedTrust = "verified";
-      expect((await previewExtensionInstall(options())).changes).toMatchObject({
-        trustChange: { from: "verified", to: "community" },
-        reviewRequired: true,
+      state.claimRefusal = "Service id demo was installed from catalog a instead of catalog b";
+      await expect(
+        previewExtensionInstall({
+          ...options(),
+          inlineCatalog: true,
+          sourceUrl: "https://example.test/team/releases/b.json",
+        }),
+      ).resolves.toMatchObject({ problems: [state.claimRefusal], confirmation: null });
+    });
+
+    it("refuses a change of publisher when the source's trust changes", async () => {
+      registered("demo", allGrants);
+      state.claimRefusal = "Service id demo was installed from verified";
+      await expect(previewExtensionInstall(options())).resolves.toMatchObject({
+        problems: [state.claimRefusal],
+        changes: { trustChange: null },
+        confirmation: null,
       });
     });
   });

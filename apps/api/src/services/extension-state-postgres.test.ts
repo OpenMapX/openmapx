@@ -54,6 +54,8 @@ dbDescribe("extension state", () => {
     expect(await extensionEnabled("acme")).toBe(false);
     expect(await extensionEnabled("missing")).toBeNull();
     expect(await disabledIntegrationIds()).toEqual(new Set(["acme-places"]));
+    expect(await disabledIntegrationIds("acme")).toEqual(new Set());
+    expect(await disabledIntegrationIds("other")).toEqual(new Set(["acme-places"]));
   });
 
   it("names the extensions of active jobs and not of one parked for recovery", async () => {

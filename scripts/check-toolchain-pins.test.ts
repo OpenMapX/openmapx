@@ -37,6 +37,16 @@ describe("collectToolchainPinViolations", () => {
     );
   });
 
+  it("requires complete digests on each external stage, including non-Node images", () => {
+    const rel = "apps/api/Dockerfile";
+    const unpinned = withChange(rel, (text) => text.replaceAll(/@sha256:[a-f0-9]{64}/g, ""));
+    expect(violationsFor(rel, unpinned)).toHaveLength(2);
+    const extra = `from --platform=linux/amd64 nginx:alpine@sha256:${"a".repeat(64)}`;
+    const valid = `${read(rel)}\n${extra} AS proxy\nFROM proxy\nFROM scratch\n`;
+    expect(violationsFor(rel, valid)).toEqual([]);
+    expect(violationsFor(rel, valid.replace(extra, `${extra}0`))).toHaveLength(1);
+  });
+
   it("rejects a Node base image that differs from .nvmrc", () => {
     const rel = "apps/web/Dockerfile";
     const nodeVersion = read(".nvmrc").trim();
