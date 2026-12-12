@@ -26,6 +26,7 @@ const loadedIntegrations = vi.hoisted(() => new Map<string, Record<string, unkno
 const selection = vi.hoisted(() => ({
   source: "file" as "env" | "file" | "default",
   roots: [] as string[],
+  dependencies: [] as string[],
 }));
 const activeJobList = vi.hoisted(() => [] as Array<{ type: string; status: string }>);
 const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
@@ -62,7 +63,7 @@ vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: async () => ({
     source: selection.source,
     selectedRoots: [...selection.roots],
-    effectiveIds: [...selection.roots],
+    effectiveIds: [...selection.roots, ...selection.dependencies],
   }),
 }));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({}) }));
@@ -102,6 +103,7 @@ function resetState(): void {
   loadedIntegrations.clear();
   selection.source = "file";
   selection.roots = [];
+  selection.dependencies = [];
   activeJobList.splice(0, activeJobList.length);
   feedCritical.splice(0, feedCritical.length);
   feedState.unverified = false;
@@ -640,6 +642,13 @@ describe("reconcileExtensionState", () => {
       { id: "maps", actorId: null, reason: "admin" },
       null,
     );
+  });
+
+  it("retries removal for a disabled service still selected as a dependency", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    selectionRoots(["api"]);
+    selection.dependencies = ["maps-tiles"];
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
   });
 
   it("resumes a disabled extension whose previous integration generation is still live", async () => {

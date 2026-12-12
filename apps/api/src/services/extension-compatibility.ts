@@ -286,10 +286,11 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // Checked again until the operator has edited the variable, so the item
     // clears soon after. An enabled incompatible extension is still disabled
     // once below (committing disabled and removing its container); excluding
-    // `namedRetired` from `roots` stops subsequent runs from re-queuing a
+    // `namedRetired` from `selected` stops subsequent runs from re-queuing a
     // resuming disable every five minutes while renders remain refused.
     if (namedRetired.length > 0) result.retry = true;
-    const roots = new Set(selection.selectedRoots.filter((id) => !namedRetired.includes(id)));
+    const selected = new Set([...selection.selectedRoots, ...selection.effectiveIds]);
+    for (const id of namedRetired) selected.delete(id);
     const leftContainers = new Set(
       community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
     );
@@ -343,7 +344,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       const unfinished = extension.components.some(({ kind, componentId }) =>
         kind === "integration"
           ? getIntegration(componentId)?.loadState === "loaded"
-          : roots.has(componentId) || leftContainers.has(componentId),
+          : selected.has(componentId) || leftContainers.has(componentId),
       );
       if (unfinished) {
         let reason: ExtensionDisabledReason = problem ? "incompatible" : "admin";
