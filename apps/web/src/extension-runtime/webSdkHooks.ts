@@ -238,8 +238,6 @@ export function useSelectedPlace(): SelectedPlace | null {
   return usePlaceStore((s) => s.selectedPlace);
 }
 
-export { retainInteractiveLayers as registerInteractiveLayers } from "@/integration-api/map/interactiveLayers";
-
 export function useNavigationActive(): boolean {
   return useNavigationStore((s) => s.status !== "idle");
 }

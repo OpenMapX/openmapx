@@ -4,10 +4,12 @@ import { useNavigationStore } from "@openmapx/core";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import {
+  INTERACTIVE_LAYER_IDS,
+  retainInteractiveLayers,
+} from "@/integration-api/map/interactiveLayers";
 import { IntegrationSlotContext, type IntegrationSlotValue } from "./slotContext";
 import {
-  registerInteractiveLayers,
   useAssetUrl,
   useInstalledMap,
   useIntegrationFetch,
@@ -111,8 +113,8 @@ describe("web SDK hooks", () => {
     expect(result.current).toEqual({ incidents: [] });
   });
 
-  it("registerInteractiveLayers adds the layers and removes them again", () => {
-    const remove = registerInteractiveLayers(["ext:acme:a", "ext:acme:b"]);
+  it("retainInteractiveLayers adds the layers and removes them again", () => {
+    const remove = retainInteractiveLayers(["ext:acme:a", "ext:acme:b"]);
     expect(INTERACTIVE_LAYER_IDS.has("ext:acme:a")).toBe(true);
     expect(INTERACTIVE_LAYER_IDS.has("ext:acme:b")).toBe(true);
     remove();
@@ -120,8 +122,8 @@ describe("web SDK hooks", () => {
     expect(INTERACTIVE_LAYER_IDS.has("ext:acme:b")).toBe(false);
   });
 
-  it("registerInteractiveLayers leaves layers it did not add in place", () => {
-    const remove = registerInteractiveLayers(["category-results-layer"]);
+  it("retainInteractiveLayers leaves layers it did not add in place", () => {
+    const remove = retainInteractiveLayers(["category-results-layer"]);
     remove();
     expect(INTERACTIVE_LAYER_IDS.has("category-results-layer")).toBe(true);
   });
@@ -154,8 +156,8 @@ it("keeps layers interactive until both SDK owners and the arbiter release them"
     typeof registerMapOverlayInteraction
   >[0];
   const id = "ext:acme:shared";
-  const first = registerInteractiveLayers([id, id]);
-  const second = registerInteractiveLayers([id]);
+  const first = retainInteractiveLayers([id, id]);
+  const second = retainInteractiveLayers([id]);
   const last = registerMapOverlayInteraction(map, {
     id: "owner",
     layerIds: [id],

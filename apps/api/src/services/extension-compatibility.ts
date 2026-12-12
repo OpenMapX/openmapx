@@ -29,11 +29,6 @@ import { jobRunner } from "./job-runner";
 import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
 
-export {
-  extensionManifestRequirement,
-  integrationIncompatibility,
-} from "@openmapx/extension-contracts/platform";
-
 /**
  * What the extension and each of its components require, from what this
  * release holds for them:
