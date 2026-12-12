@@ -66,7 +66,7 @@ export function getSharedMobilityOperationsState(): {
  * provider/type identity, station assignment, or return constraints.
  */
 export function mergeMotisFirstInventory(
-  motis: SharedMobilityInventory,
+  motis: Pick<MotisRentalSnapshot, "stations" | "vehicles" | "unavailableVehicles">,
   supplements: SharedMobilityInventory[],
 ): SharedMobilityInventory {
   // Both the snapshot and the adapter results can be cache-owned. Deduplication
@@ -75,11 +75,10 @@ export function mergeMotisFirstInventory(
   const stations = structuredClone(inventories.flatMap((item) => item.stations));
   const vehicles = structuredClone(inventories.flatMap((item) => item.vehicles));
   const authoritative = new Set(stations.slice(0, motis.stations.length));
-  return { stations: dedupStations(stations, authoritative), vehicles: dedupVehicles(vehicles) };
-}
-
-function inventory(snapshot: MotisRentalSnapshot | null): SharedMobilityInventory {
-  return { stations: snapshot?.stations ?? [], vehicles: snapshot?.vehicles ?? [] };
+  return {
+    stations: dedupStations(stations, authoritative),
+    vehicles: dedupVehicles(vehicles, motis.unavailableVehicles),
+  };
 }
 
 /** Wall-clock bounds so a hung/orphaned upstream fetch can't stall orchestration. */
@@ -141,12 +140,12 @@ export async function orchestrateSharedMobility(
     item.contributors !== undefined || !config.resolveContributors
       ? item
       : withContributors(item, config.resolveContributors(item.sources));
-  const capturedInventory = (items: SharedMobilityInventory): SharedMobilityInventory => ({
-    stations: items.stations.map(capture),
-    vehicles: items.vehicles.map(capture),
+  const capturedInventory = (items: SharedMobilityInventory | null): SharedMobilityInventory => ({
+    stations: (items?.stations ?? []).map(capture),
+    vehicles: (items?.vehicles ?? []).map(capture),
   });
   const resultInventory = mergeMotisFirstInventory(
-    capturedInventory(inventory(snapshot)),
+    { ...capturedInventory(snapshot), unavailableVehicles: snapshot?.unavailableVehicles },
     supplements.map(capturedInventory),
   );
   const decision: SharedMobilitySourceDecision = {

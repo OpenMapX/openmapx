@@ -8,7 +8,10 @@ import {
   mapMotisRentalSnapshot,
 } from "../src/motis-rentals.js";
 import { encodePolyline } from "../src/polyline.js";
-import { mergeMotisFirstInventory } from "../src/shared-mobility-orchestrator.js";
+import {
+  mergeMotisFirstInventory,
+  orchestrateSharedMobility,
+} from "../src/shared-mobility-orchestrator.js";
 
 const outer = [
   [13.36, 52.51],
@@ -295,6 +298,56 @@ describe("complete MOTIS rental mapping", () => {
       ]);
       expect(snapshot.vehicles[0]?.batteryLevel).toBeUndefined();
       expect(snapshot.stations[0]?.pricingSummary).toBeUndefined();
+    },
+  );
+
+  it.each(["isDisabled", "isReserved"] as const)(
+    "prevents a direct feed from reviving a MOTIS vehicle marked %s",
+    async (flag) => {
+      const response = fixture();
+      const [bike] = response.vehicles;
+      if (!bike) throw new Error("Missing bike fixture");
+      bike[flag] = true;
+      const snapshot = mapMotisRentalSnapshot(response, "motis-local", ["bicycle"]);
+      expect(snapshot.vehicles).toEqual([]);
+      const stale = {
+        id: "stale",
+        nativeId: bike.id,
+        systemId: bike.providerId,
+        coordinates: [13.37, 52.526] as [number, number],
+        formFactor: "bicycle" as const,
+        isReserved: false,
+        isDisabled: false,
+        sources: ["gbfs/test"],
+      };
+      const merged = await orchestrateSharedMobility(
+        { west: 13.3, south: 52.4, east: 13.5, north: 52.6 },
+        {
+          category: "bike",
+          motisFormFactors: ["bicycle"],
+          fetchMotis: async () => snapshot,
+          adapters: [
+            {
+              id: "gbfs",
+              fetch: async () => ({
+                stations: [],
+                vehicles: [
+                  stale,
+                  { ...stale, id: "competitor", systemId: "competitor" },
+                  { ...stale, id: "other", nativeId: "other" },
+                  { ...stale, id: "unknown", systemId: undefined },
+                ],
+              }),
+            },
+          ],
+        },
+      );
+      expect(merged.vehicles.map((vehicle) => vehicle.id)).toEqual([
+        "competitor",
+        "other",
+        "unknown",
+      ]);
+      expect(merged.decision.partial).toBe(false);
     },
   );
 

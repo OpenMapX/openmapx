@@ -2,6 +2,7 @@ import { contributionState, retainContributions } from "./contribution-merge.js"
 import { diceSimilarity, haversineMeters } from "./geo.js";
 import { STATION_DEDUP } from "./policy.js";
 import type {
+  MotisRentalSnapshot,
   PricingDetail,
   SharedMobilityStation,
   SharedMobilityVehicle,
@@ -9,15 +10,16 @@ import type {
 } from "./types/shared-mobility.js";
 
 type Rental = SharedMobilityStation | SharedMobilityVehicle;
+type RentalIdentifiers = Pick<Rental, "systemId" | "providerId" | "nativeId">;
 
 // MOTIS wraps providerId with its serving origin. The raw systemId is
 // the common namespace with GBFS. Never infer identity from display IDs.
-function rentalScope(record: Rental): string | undefined {
+function rentalScope(record: RentalIdentifiers): string | undefined {
   const scope = record.systemId || record.providerId;
   return typeof scope === "string" && scope.trim() ? scope : undefined;
 }
 
-function rentalIdentity(record: Rental): string | undefined {
+function rentalIdentity(record: RentalIdentifiers): string | undefined {
   const scope = rentalScope(record);
   return scope && typeof record.nativeId === "string" && record.nativeId.trim()
     ? JSON.stringify([scope, record.nativeId])
@@ -48,13 +50,29 @@ const VEHICLE_METADATA_FIELDS = [
   "vehicleIconUrlDark",
 ] as const;
 
+// MOTIS can supply a booking link on one platform and leave the others empty.
+function fillRentalUris(existing: Rental, incoming: Rental): void {
+  if (!incoming.rentalUris) return;
+  const mergedRentalUris = {
+    web: existing.rentalUris?.web || incoming.rentalUris.web,
+    android: existing.rentalUris?.android || incoming.rentalUris.android,
+    ios: existing.rentalUris?.ios || incoming.rentalUris.ios,
+  };
+  if (mergedRentalUris.web || mergedRentalUris.android || mergedRentalUris.ios) {
+    existing.rentalUris = mergedRentalUris;
+  }
+}
+
 function fillMetadata<T extends Rental>(
   kept: T,
   incoming: T,
   fields: readonly (keyof T & string)[],
 ): void {
   const before = contributionState(kept, fields);
-  for (const field of fields) kept[field] ??= incoming[field];
+  for (const field of fields) {
+    if (field === "rentalUris") fillRentalUris(kept, incoming);
+    else kept[field] ??= incoming[field];
+  }
   if (contributionState(kept, fields) !== before) retainContributions(kept, incoming);
 }
 
@@ -202,14 +220,7 @@ function mergeStation(existing: SharedMobilityStation, incoming: SharedMobilityS
   existing.pricingDetails =
     mergeUnique(existing.pricingDetails, incoming.pricingDetails, pricingDetailKey) ??
     existing.pricingDetails;
-  const mergedRentalUris = {
-    web: existing.rentalUris?.web ?? incoming.rentalUris?.web,
-    android: existing.rentalUris?.android ?? incoming.rentalUris?.android,
-    ios: existing.rentalUris?.ios ?? incoming.rentalUris?.ios,
-  };
-  if (mergedRentalUris.web || mergedRentalUris.android || mergedRentalUris.ios) {
-    existing.rentalUris = mergedRentalUris;
-  }
+  fillRentalUris(existing, incoming);
   if (contributionState(existing, MERGED_STATION_FIELDS) !== before)
     retainContributions(existing, incoming);
   else if (existing.contributors === undefined && incoming.contributors === undefined) {
@@ -274,11 +285,16 @@ export function dedupStations(
 }
 
 /** First-seen operational state wins. Every exact match may fill missing metadata. */
-export function dedupVehicles(vehicles: SharedMobilityVehicle[]): SharedMobilityVehicle[] {
+export function dedupVehicles(
+  vehicles: SharedMobilityVehicle[],
+  unavailable?: MotisRentalSnapshot["unavailableVehicles"],
+): SharedMobilityVehicle[] {
+  const excluded = unavailable && new Set(unavailable.map(rentalIdentity));
   const byIdentity = new Map<string, SharedMobilityVehicle>();
   const result: SharedMobilityVehicle[] = [];
   for (const vehicle of vehicles) {
     const identity = rentalIdentity(vehicle);
+    if (identity && excluded?.has(identity)) continue;
     const match = identity && byIdentity.get(identity);
     if (match) {
       fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
