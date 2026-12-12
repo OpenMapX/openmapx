@@ -859,6 +859,52 @@ export async function settleRemainingAdminJobOperations(
   }
 }
 
+function recoveredServiceBatch(ctx: JobContext, projection: OpsProjection, failure?: ApiOpsError) {
+  const { action, serviceIds } = ctx.payload;
+  if (ctx.jobType !== "service.batch.run" || (action !== "stop" && action !== "restart")) return;
+  if (
+    !Array.isArray(serviceIds) ||
+    !serviceIds.length ||
+    !serviceIds.every((id) => typeof id === "string" && id)
+  )
+    throw new JobObservationPending("invalid_identity");
+  const completedServiceIds: string[] = [],
+    failedServiceIds: string[] = [],
+    remainingServiceIds: string[] = [];
+  for (const id of serviceIds) {
+    const address = createDurableOpsKey(`admin-job.service.${action}`, `${ctx.jobId}:${id}`);
+    const step = projection.steps[address];
+    const entry = step && projection.operations[step.operationKey];
+    if (!entry) {
+      remainingServiceIds.push(id);
+      continue;
+    }
+    const operation = entry.operation;
+    if (
+      !operation ||
+      (operation.kind !== "service.stop" && operation.kind !== "service.restart") ||
+      operation.kind !== `service.${action}` ||
+      operation.serviceId !== id ||
+      !entry.terminal
+    )
+      throw new JobObservationPending("invalid_identity");
+    if (entry.receiptDelivery?.terminalReceipt.state === "succeeded") completedServiceIds.push(id);
+    else failedServiceIds.push(id);
+  }
+  const result = { ...ctx.checkpointResult, action, completedServiceIds, failedServiceIds };
+  if (remainingServiceIds.length)
+    throw new AdminJobFailure(
+      `Batch interrupted before dispatch to ${remainingServiceIds.join(", ")}`,
+      { ...result, remainingServiceIds },
+    );
+  if (failure || failedServiceIds.length)
+    throw new AdminJobFailure(failure?.message ?? "Service operation failed", {
+      ...result,
+      ...failure?.failureResult,
+    });
+  return result;
+}
+
 /** Reconciliation observes retained attempts only. It never invokes the original handler. */
 export async function resumeAdminJobObservation(
   ctx: JobContext,
@@ -866,7 +912,10 @@ export async function resumeAdminJobObservation(
   const projection = readProjection(ctx.protocol, ctx.checkpointResult);
   const entries = Object.values(projection.operations);
   const firstEntry = entries[0];
-  if (!firstEntry) throw new JobObservationPending("recovery_required");
+  if (!firstEntry) {
+    recoveredServiceBatch(ctx, projection);
+    throw new JobObservationPending("recovery_required");
+  }
   let client: ApiOpsClient;
   try {
     client = createApiOpsClient();
@@ -893,6 +942,10 @@ export async function resumeAdminJobObservation(
     }
   }
   const evidence = { ...ctx.checkpointResult };
+  if (settledBefore?.status !== "failed") {
+    const batch = recoveredServiceBatch(ctx, projection, failure);
+    if (batch) return batch;
+  }
   if (
     failure?.errorClass === "expired" &&
     ctx.jobType === "service.restart" &&

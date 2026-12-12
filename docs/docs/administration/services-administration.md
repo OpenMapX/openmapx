@@ -109,7 +109,10 @@ action is queued as a background job — the toast names the job id, and the
 **View Jobs** link opens the activity view where the job's log streams.
 
 Acceptance alone does not establish completion; follow the original job until
-it reaches a terminal state.
+it reaches a terminal state. After an interruption, a bulk stop or restart
+succeeds only when every requested service has a successful receipt. Once
+the outstanding operations finish, an interrupted batch lists any services
+that were never dispatched. Check their state before submitting a new request.
 
 If an acceptance response is lost, repeating the same action first retrieves
 the original job. Once that acceptance is displayed, a later action gets a new

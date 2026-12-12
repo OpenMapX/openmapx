@@ -436,6 +436,43 @@ describe.each(ACTIONS)("single-service $name cancellation", (scenario) => {
     expect(job.outcome.state).toBe("pending");
   });
 
+  it("settles a recovered batch only for the services with matching receipts", async () => {
+    const job = startJob(scenario.run());
+    await until(() => agent.admissions.length === 1);
+    agent.state = "succeeded";
+    await vi.advanceTimersByTimeAsync(2000);
+    await until(() => job.outcome.state === "resolved");
+    const { resumeAdminJobObservation } = await import("../admin-job-ops");
+    const recovered: JobContext = {
+      jobId: JOB_ID,
+      jobType: "service.batch.run",
+      observationOnly: true,
+      payload: { action: scenario.name, serviceIds: ["redis"] },
+      signal: new AbortController().signal,
+      protocol: structuredClone(database.row.protocol),
+      checkpoint: async () => {},
+      log: async () => {},
+      setProgress: async () => {},
+    };
+    await expect(resumeAdminJobObservation(recovered)).resolves.toMatchObject({
+      action: scenario.name,
+      completedServiceIds: ["redis"],
+      failedServiceIds: [],
+    });
+    recovered.payload.serviceIds = ["redis", "osrm"];
+    await expect(resumeAdminJobObservation(recovered)).rejects.toMatchObject({
+      name: "AdminJobFailure",
+      message: expect.stringMatching(/interrupted.*osrm/),
+      result: { completedServiceIds: ["redis"], remainingServiceIds: ["osrm"] },
+    });
+    recovered.protocol = {};
+    await expect(resumeAdminJobObservation(recovered)).rejects.toMatchObject({
+      name: "AdminJobFailure",
+      result: { completedServiceIds: [], remainingServiceIds: ["redis", "osrm"] },
+    });
+    expect(agent.admissions).toHaveLength(1);
+  });
+
   it("reports cancellation only after the exact agent operation is contained", async () => {
     const job = startJob(scenario.run());
     await until(
