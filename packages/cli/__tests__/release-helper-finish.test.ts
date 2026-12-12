@@ -162,6 +162,33 @@ it("ends partial and keeps the committed generation when a service fails after t
   expect(docker.recreatedFrom(open.G0)).toEqual([]);
 });
 
+it("closes a backup-free apply stopped during verification on the original generation", async () => {
+  open.update = { ...open.update, backupId: null };
+  await coreServices.makeGenerationCurrent(open.infraDir, open.G0, {
+    expectedCurrentRevisionId: open.G1,
+  });
+  rmSync(join(open.infraDir, coreServices.CONFIGURATION_GENERATIONS, open.G1), { recursive: true });
+  leaveProgress(open, open.apply, {
+    phase: "verifying",
+    outcome: "unknown",
+    committedRevisionId: null,
+    fingerprintBefore: null,
+  });
+  await expect(finish()).resolves.toBe("contained");
+  expect(coreServices.openReleaseUpdate(open.infraDir)).toBeNull();
+  expect(docker.recreates).toEqual([]);
+});
+
+it("finishes a candidate committed between rendering and recording the revision", async () => {
+  leaveProgress(open, open.apply, {
+    phase: "rendering",
+    outcome: "unknown",
+    committedRevisionId: null,
+  });
+  await expect(finish()).resolves.toBe("committed");
+  expect(readProgress().committedRevisionId).toBe(open.G1);
+});
+
 it("ends unknown without an effect when the update committed no generation", async () => {
   await state({ outcome: "unknown", pointer: "G1", committed: false });
   await expect(finish()).resolves.toBe("unknown");

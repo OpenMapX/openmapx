@@ -280,7 +280,7 @@ export async function endAttempt(
   try {
     await run.progress.observeServices(run.observed);
   } catch (error) {
-    final = "unknown";
+    if (outcome !== "contained" || run.progress.current.phase !== "verifying") final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
   }
   run.progress.record({ outcome: final, message: text });

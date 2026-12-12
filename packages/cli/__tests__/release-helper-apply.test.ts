@@ -515,6 +515,16 @@ it("does nothing more when the migration ends unknown", async () => {
   expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
 });
 
+it("keeps a verification failure contained when Docker cannot list services", async () => {
+  update = { ...update, backupId: null };
+  docker.onCall = () => {
+    throw Error("Docker unavailable");
+  };
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G0);
+  expect(readProgress()).toMatchObject({ outcome: "contained", phase: "verifying" });
+});
+
 it("ends contained when an image is missing, before rendering", async () => {
   docker.missing.add(planImages[0] ?? "");
   await expect(runApply()).resolves.toBe("contained");

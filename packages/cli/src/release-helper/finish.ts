@@ -24,8 +24,9 @@ import {
   endAttempt,
   messageOf,
   pendingServices,
+  unrecordedCommit,
 } from "./apply";
-import { type HelperClock, systemClock } from "./attempt";
+import { commitRevisionId, type HelperClock, systemClock } from "./attempt";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
 import { candidateHead, readDecidingFingerprint } from "./outcome";
 
@@ -40,8 +41,44 @@ export async function continueFinish(
   options: { resumed: boolean },
 ): Promise<ReleaseOutcome> {
   run.restoreOnFailure = false;
-  const committed = earlier?.committedRevisionId ?? null;
+  let committed = earlier?.committedRevisionId ?? null;
   const recorded = earlier?.fingerprintBefore ?? null;
+  if (
+    committed === null &&
+    earlier &&
+    !earlier.failedService &&
+    earlier.services.every((service) => service.phase === "observed")
+  ) {
+    try {
+      const current = coreServices.currentConfigurationGeneration(run.infraDir);
+      const attempts = coreServices.listReleaseAttempts(run.infraDir, run.update.updateId);
+      const apply = attempts[0];
+      if (
+        attempts.length === 2 &&
+        apply?.mode === "apply" &&
+        apply.attemptId === earlier.attemptId &&
+        attempts[1]?.attemptId === run.attemptId
+      ) {
+        if (
+          current === run.update.from.revisionId &&
+          earlier.phase === "verifying" &&
+          recorded === null &&
+          !coreServices
+            .retainedRevisionIds(run.infraDir)
+            .includes(commitRevisionId(run.update.updateId, apply.attemptId))
+        )
+          return endAttempt(run, "contained", earlier.message);
+        if (
+          current &&
+          earlier.phase === "rendering" &&
+          unrecordedCommit(run.infraDir, run.update, current)
+        )
+          committed = current;
+      }
+    } catch (error) {
+      return endAttempt(run, "unknown", messageOf(error));
+    }
+  }
   if (committed === null)
     return endAttempt(
       run,
