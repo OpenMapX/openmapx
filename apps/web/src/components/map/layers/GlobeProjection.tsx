@@ -293,7 +293,8 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
     const map = mapRef.current;
     if (!map || !mapReady || !tilted || reduced) return;
     const unsubscribe = subscribeStyleLoaded(map, () => {
-      if (!map.getLayer(horizon.id)) addLayerInSlot(map, horizon, "area-overlays", 990);
+      // Above the browsing scene, just below the time zone tint.
+      if (!map.getLayer(horizon.id)) addLayerInSlot(map, horizon, "area-overlays", 19);
     });
     return () => {
       unsubscribe();
