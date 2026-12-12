@@ -259,8 +259,10 @@ send. A timeout counts as a failed attempt. A failed
 send is retried after 1, 2, 4 and 8 minutes; delivery is at least once, so a
 receiver can get a repeat. After the last retry the item
 `notification-delivery-failing:<channel>` is raised and sent on the other
-channel only. It ends with the next successful send or test notification on
-that channel, or when that channel or all notifications are turned off.
+channel only. The item ends with the next successful send or test notification
+on that channel, or when that channel or all notifications are turned off.
+If the API cannot raise the item, it logs a warning for that channel and
+continues dispatching notifications.
 
 ### Email
 

@@ -700,10 +700,14 @@ async function settle(
 
 async function raiseDeliveryFailure(channel: NotificationChannel, database: typeof defaultDb) {
   const failingKey = `${DELIVERY_FAILING}:${channel}`;
-  await raiseAttention(
-    operationsItem(failingKey, "warning", OPERATIONS_ITEM_TEXT[DELIVERY_FAILING]({ channel })),
-    database,
-  ).catch((error) => warn(`The ${failingKey} item could not be raised`, error));
+  try {
+    await raiseAttention(
+      operationsItem(failingKey, "warning", OPERATIONS_ITEM_TEXT[DELIVERY_FAILING]({ channel })),
+      database,
+    );
+  } catch (error) {
+    warn(`The ${failingKey} item could not be raised`, error);
+  }
 }
 
 async function cancelRows(

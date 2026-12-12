@@ -14,6 +14,8 @@ vi.mock("../../utils/email", () => ({ mailConfigured, sendMail }));
 vi.mock("../scheduler", () => ({ registerPeriodicTask }));
 vi.mock("../attention", () => ({ raiseAttention: vi.fn(), resolveAttention }));
 
+import { appLogger } from "../app-logger";
+import { raiseAttention } from "../attention";
 import {
   type CancelReason,
   type ClaimedNotification,
@@ -388,6 +390,51 @@ describe("dispatchAttentionNotifications", () => {
       }),
     ).resolves.toEqual({ sent: 0, retried: 0, failed: 0, canceled: 0 });
     expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it("continues dispatch when raising stale delivery failures throws or rejects", async () => {
+    const log = vi.spyOn(appLogger, "add");
+    const limit = vi.fn(async () => []);
+    const database = {
+      update: () => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => [
+              { channel: "email", status: "failed" },
+              { channel: "webhook", status: "failed" },
+            ],
+          }),
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => Object.assign(Promise.resolve([]), { orderBy: () => ({ limit }) }),
+        }),
+      }),
+    };
+    vi.mocked(raiseAttention)
+      .mockImplementationOnce(() => {
+        throw new Error("unavailable");
+      })
+      .mockRejectedValueOnce(new Error("unavailable"));
+    try {
+      const counts = await dispatchAttentionNotifications({
+        database: database as never,
+        readSettings: async () => settings,
+      });
+      expect(counts.failed).toBe(2);
+      expect(limit).toHaveBeenCalledTimes(2);
+      for (const channel of ["email", "webhook"]) {
+        expect(log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            level: "warn",
+            message: expect.stringContaining(`notification-delivery-failing:${channel}`),
+          }),
+        );
+      }
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("delivers the webhook while mail stalls and settles the timed-out claim", async () => {

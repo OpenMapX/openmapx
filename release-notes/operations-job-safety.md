@@ -11,7 +11,8 @@ verification runs release their slots after the database returns and the
 abandoned claim expires.
 
 Each new alert occurrence gets its own five-minute delay. A slow mail server
-no longer blocks webhooks. Unavailable backup inventory keeps a low-space
+no longer blocks webhooks. Dispatch continues if the API cannot raise a
+delivery failure warning. Unavailable backup inventory keeps a low-space
 warning open. Diagnostics downloads stay within 2 MiB and report the
 original and final log counts even after repeated trimming.
 
