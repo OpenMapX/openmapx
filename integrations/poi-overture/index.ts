@@ -254,7 +254,7 @@ const OVERTURE_FETCH_LIMIT = 500;
 
 async function queryOverturePlaces(
   db: DatabaseClient,
-  opts: { bbox: BoundingBox; concepts: string[]; lang?: string; minConfidence: number },
+  opts: { bbox: BoundingBox; concepts: string[]; signal?: AbortSignal; minConfidence: number },
 ): Promise<OvertureRow[]> {
   const { bbox, concepts, minConfidence } = opts;
   const sql = `
@@ -311,7 +311,7 @@ async function queryOverturePlaces(
     minConfidence,
     OVERTURE_PLACES_SCHEMA_VERSION,
   ];
-  return db.execute<OvertureRow[]>(sql, params);
+  return db.execute<OvertureRow[]>(sql, params, { signal: opts.signal });
 }
 
 async function fetchOverturePlaceByGers(
@@ -418,31 +418,24 @@ export const overtureProvider: PoiSearchProvider = {
   categories: [...OVERTURE_COMMERCIAL_CATEGORIES],
   // Overture fills gaps in OSM; it never supplies the authoritative set.
   fusionRole: "augment",
-  async search(
-    category: string,
-    bbox: BoundingBox,
-    _options?: {
-      lang?: string;
-      filters?: Record<string, unknown>;
-      osmTags?: Record<string, string>;
-    },
-  ): Promise<PoiSearchOutcome> {
+  async search(category, bbox, options): Promise<PoiSearchOutcome> {
     const concepts = openMapXCategoryToOvertureConcepts(category);
     if (!concepts.length) return { results: [], truncated: false };
     if (!boundDb) return { results: [], truncated: false };
     const rows = await queryOverturePlaces(boundDb, {
       bbox,
       concepts,
-      lang: _options?.lang,
+      signal: options?.signal,
       // Calibrated to 0.5 (was 0.7): the sweep showed 0.7 excludes most genuine
       // places; matches the offline conflation candidate floor.
       minConfidence: 0.5,
     });
+    options?.signal?.throwIfAborted();
     const truncated = rows.length > OVERTURE_FETCH_LIMIT;
     const kept = truncated ? rows.slice(0, OVERTURE_FETCH_LIMIT) : rows;
     return {
       results: kept.map((row) =>
-        overtureRowToPoiSearchResult(row, category as CategoryId, _options?.lang),
+        overtureRowToPoiSearchResult(row, category as CategoryId, options?.lang),
       ),
       truncated,
     };

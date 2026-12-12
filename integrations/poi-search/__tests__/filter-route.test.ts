@@ -2,10 +2,16 @@ import { OverpassTimeoutError, OverpassUnavailableError } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { overpassProvider } from "../../poi-overpass/index";
 import { setup } from "../index";
 
 type RouteHandler = (
-  req: { query: Record<string, string | undefined>; params: Record<string, string>; body: unknown },
+  req: {
+    signal?: AbortSignal;
+    query: Record<string, string | undefined>;
+    params: Record<string, string>;
+    body: unknown;
+  },
   reply: FakeReply,
 ) => Promise<void> | void;
 
@@ -73,6 +79,44 @@ function getHandler(
 
 describe("POST /filter route", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("passes the caller to the cache and only the shared cancellation signal to Overpass", async () => {
+    const caller = new AbortController();
+    const shared = new AbortController();
+    const ctx = makeRouteCtx();
+    const load = vi.fn(async (_key, _ttl, fn) => fn(shared.signal));
+    ctx.cache.withCache = load as typeof ctx.cache.withCache;
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [overpassProvider]]]) },
+    ];
+    setup(ctx);
+    const transport = vi.fn(async (_url: string, init?: RequestInit) => {
+      caller.abort();
+      expect(init?.signal?.aborted).toBe(false);
+      shared.abort();
+      expect(init?.signal?.aborted).toBe(true);
+      return Response.json({ elements: [], remark: "runtime error: Query timed out" });
+    });
+    vi.stubGlobal("fetch", transport);
+    try {
+      const request = {
+        signal: caller.signal,
+        query: {},
+        params: {},
+        body: { filter: VALID_FILTER, ...VALID_BBOX },
+      };
+      await expect(getHandler(ctx)(request, makeReply())).rejects.toBe(shared.signal.reason);
+      expect(load).toHaveBeenCalledWith(
+        expect.any(String),
+        300,
+        expect.any(Function),
+        caller.signal,
+      );
+      expect(transport).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("re-evaluates a cached PH result at the response boundary", async () => {
     vi.useFakeTimers();

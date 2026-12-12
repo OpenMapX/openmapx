@@ -214,6 +214,7 @@ export async function overpassQuery(
   try {
     return await fetchOverpass(`${endpoint.url}/api/interpreter`, query, options);
   } catch (err) {
+    options.signal?.throwIfAborted();
     // Only fall back to the public mirror when using the default public endpoint.
     // A self-hosted or operator instance is the deployment's choice — no point
     // falling back to a different public server.
