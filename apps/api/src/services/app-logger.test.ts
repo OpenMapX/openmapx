@@ -1,10 +1,8 @@
 import { Writable } from "node:stream";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import pino from "pino";
 import { assert, describe, expect, it, vi } from "vitest";
 import type { db } from "../db";
-import * as safeLogFields from "../utils/safe-log-fields.js";
-import { createSafePinoOptions } from "../utils/safe-log-fields.js";
+import { createProcessLogger } from "../process-logger";
 import { type AppLogEntry, AppLogger, listStoredAppLogs } from "./app-logger.js";
 
 const PRIVATE_URL =
@@ -34,28 +32,6 @@ function unsafeMetadata(): Record<string, unknown> {
   };
 }
 
-type WritableTarget = Pick<Writable, "write">;
-
-function createBoundary(destinations: WritableTarget[]): WritableTarget {
-  const factory = (
-    safeLogFields as unknown as {
-      createSafePinoRecordStream?: (targets: WritableTarget[]) => WritableTarget;
-    }
-  ).createSafePinoRecordStream;
-  return factory
-    ? factory(destinations)
-    : (pino.multistream(destinations.map((stream) => ({ stream }))) as unknown as WritableTarget);
-}
-
-function protectLogger<T>(logger: T): T {
-  const protect = (
-    safeLogFields as unknown as {
-      protectPinoLogger?: <LoggerType>(value: LoggerType) => LoggerType;
-    }
-  ).protectPinoLogger;
-  return protect ? protect(logger) : logger;
-}
-
 describe("AppLogger sanitization boundary", () => {
   it("stores the same final interpolated message that the console receives", () => {
     const consoleChunks: string[] = [];
@@ -66,10 +42,7 @@ describe("AppLogger sanitization boundary", () => {
       },
     });
     const appLogger = new AppLogger({ persist: async () => {} });
-    const logger = pino(
-      createSafePinoOptions("info"),
-      pino.multistream([{ stream: consoleStream }, { stream: appLogger.createPinoStream() }]),
-    );
+    const logger = createProcessLogger("info", consoleStream, appLogger.createPinoStream());
 
     logger.warn({ safe: "kept" }, "%s%s", "Bearer ", "fixture-shared-boundary-token");
 
@@ -92,8 +65,7 @@ describe("AppLogger sanitization boundary", () => {
       },
     });
     const appLogger = new AppLogger({ persist: async () => {} });
-    const destination = createBoundary([consoleStream, appLogger.createPinoStream()]);
-    let logger = protectLogger(pino(createSafePinoOptions("info"), destination as never)).child({
+    let logger = createProcessLogger("info", consoleStream, appLogger.createPinoStream()).child({
       correlationId: "kept-correlation",
       safeChild: PRIVATE_URL,
     });
