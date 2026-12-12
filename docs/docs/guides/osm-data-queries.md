@@ -150,6 +150,10 @@ scheduled downloads run for regol.
   to the current and previous GOLs. Allow extra space for spill files. The
   218 MB Düsseldorf test produced a 387 MB index and peaked at 1.46 GB RSS.
   With a 384 MiB build threshold it took 30.7 seconds and peaked at 603 MB.
+  The 4.9 GB Germany extract produced an 8.2 GB index on a 12-core server. With
+  a 6000 MiB build threshold it took 18 minutes and peaked at 3.7 GB RSS, well
+  under the default 8 GiB container ceiling. Germany therefore needs about 35 GB
+  of disk with two retained indexes, plus spill space.
   Measure your own region before choosing a limit.
 - `REGOL_BUILD_MEMORY_MIB` controls when the builder spills to disk. It defaults
   to 60% of the container memory limit, or 2048 MiB if unlimited. Peak memory
