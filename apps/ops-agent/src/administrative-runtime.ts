@@ -1600,7 +1600,7 @@ export function createAdministrativeRuntime(
         read.release();
       }
     }
-    return runRestoreTest(operation.backupId, context);
+    return runRestoreTest(operation.backupId, operation.manifestWithoutExpirySha256, context);
   };
 
   /**
@@ -1612,10 +1612,10 @@ export function createAdministrativeRuntime(
    */
   async function runRestoreTest(
     backupId: string,
+    selectedDigest: string | undefined,
     context: OpsExecutionContext,
   ): Promise<OpsResultFor<"backup.verify">> {
     const infraDir = infraDirectory(options.rootDir);
-    const { manifest } = parseManifest(options.rootDir, backupId);
     if (restoreTestRunning || options.releaseUpdatePending?.())
       throw new OpsExecutionFailure("busy", {});
     restoreTestRunning = true;
@@ -1628,12 +1628,17 @@ export function createAdministrativeRuntime(
     }
     const read = claimForRead(backupId, "restore-test", context.signal);
     const startedAt = Date.now();
-    const recordedIntegrity = () => {
-      const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
-      return kept?.integrity ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok } : null;
-    };
-    let integrity: { at: string; ok: boolean };
     try {
+      const { manifest, manifestWithoutExpirySha256 } = parseManifest(options.rootDir, backupId);
+      if (manifestWithoutExpirySha256 !== selectedDigest)
+        return { integrity: null, restoreTestCancelled: "replacement" };
+      const recordedIntegrity = () => {
+        const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
+        return kept?.integrity
+          ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok }
+          : null;
+      };
+      let integrity: { at: string; ok: boolean };
       try {
         integrity = await checkIntegrity(backupId, manifest, read.signal);
       } catch (error) {

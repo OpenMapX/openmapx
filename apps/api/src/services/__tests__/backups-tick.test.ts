@@ -1214,7 +1214,11 @@ describe("runBackupsTick, verify step", () => {
     inventory(["s2", "s3"]);
     expect(await tickAt(THURSDAY_W49)).toEqual([]);
     expect(await tickAt(MONDAY_W50)).toEqual([
-      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s3", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 
@@ -1238,7 +1242,11 @@ describe("runBackupsTick, verify step", () => {
       restoreTests: [],
     };
     expect(await tickAt(THURSDAY_W49)).toEqual([
-      ["backup.verify.run", { name: "s2", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s2", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 
@@ -1295,6 +1303,7 @@ describe("runBackupsTick, verify step", () => {
       failedVerify("2026-12-01T05:00:00.000Z", "The operations agent is busy"),
       failedVerify("2026-12-02T05:00:00.000Z", "interrupted by update"),
       failedVerify("2026-12-02T06:00:00.000Z", "interrupted by restart"),
+      failedVerify("2026-12-02T07:00:00.000Z", "interrupted by backup replacement"),
     ]);
     expect(await tickAt(THURSDAY_W49)).toHaveLength(1);
     jobs([
@@ -1305,7 +1314,11 @@ describe("runBackupsTick, verify step", () => {
     expect(raisedKeys()).toContain("backup-verify-failed");
     // A new week starts afresh.
     expect(await tickAt(MONDAY_W50)).toEqual([
-      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s3", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 

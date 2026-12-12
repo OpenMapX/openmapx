@@ -1484,10 +1484,15 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
     let jobId: string;
     try {
-      const excludeFromHealth = level === "restore" && (backup.foreign || backup.incompatibleKeys);
       jobId = await jobRunner.enqueueMaintenance(
         "backup.verify.run",
-        excludeFromHealth ? { ...payload, excludeFromHealth: true } : payload,
+        level === "restore"
+          ? {
+              ...payload,
+              manifestWithoutExpirySha256: backup.manifestWithoutExpirySha256,
+              ...(backup.foreign || backup.incompatibleKeys ? { excludeFromHealth: true } : {}),
+            }
+          : payload,
         adminSession.user.id,
         key,
         payload,

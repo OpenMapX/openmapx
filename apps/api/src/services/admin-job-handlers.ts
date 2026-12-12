@@ -26,7 +26,7 @@ import {
   targetNotSetUp,
 } from "./backup-targets/registry";
 import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
-import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
+import { INTERRUPTED_BY_REPLACEMENT, INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { readReleaseStatus } from "./release-status";
@@ -423,18 +423,30 @@ const VERIFY_CANCELLATION_CAUSE = {
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
-    const payload = ctx.payload as { name?: unknown; level?: unknown };
+    const payload = ctx.payload as {
+      name?: unknown;
+      level?: unknown;
+      manifestWithoutExpirySha256?: unknown;
+    };
     const backupId = nonEmptyString(payload.name);
     if (!backupId) throw new Error("A backup verification requires name");
     assertValidBackupName(backupId);
     const level = payload.level;
     if (level !== "integrity" && level !== "restore")
       throw new Error(`Unsupported backup verification level: ${String(level)}`);
+    const digest = payload.manifestWithoutExpirySha256;
+    if (level === "restore" && typeof digest !== "string")
+      throw new Error("A restore test requires the selected manifest digest");
     let result: OpsResultFor<"backup.verify">;
     try {
       result = await executeAdminJobOperation(
         ctx,
-        { kind: "backup.verify", backupId, level },
+        {
+          kind: "backup.verify",
+          backupId,
+          level,
+          ...(typeof digest === "string" ? { manifestWithoutExpirySha256: digest } : {}),
+        },
         "admin-job.backup.verify",
       );
     } catch (error) {
@@ -457,6 +469,8 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
     };
     // A cancelled run tested nothing, and may not have read the backup at all.
     // An update's prepare cancels it routinely: that is an interruption, not a failure.
+    if (result.restoreTestCancelled === "replacement")
+      throw new AdminJobFailure(INTERRUPTED_BY_REPLACEMENT, outcome);
     if (result.restoreTestCancelled === "update")
       throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, outcome);
     if (result.restoreTestCancelled)

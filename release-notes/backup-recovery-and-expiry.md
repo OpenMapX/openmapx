@@ -24,5 +24,6 @@ With 30-day retention, allow 31 days from upload plus one noncurrent day
 for deletion eligibility. Physical removal depends on the provider.
 Before raising retention again, check which remote copies remain. Their
 original expiry still applies if the shorter policy has not yet removed them.
+Queued restore tests stop without counting a failure if the backup was replaced.
 Manual tests of foreign imports do not count toward the weekly restore test.
 Every version 1 sidecar must include the digest that binds the manifest to the copy metadata.

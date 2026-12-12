@@ -1004,17 +1004,27 @@ describe("administrative backup runtime", () => {
       });
       const list = (page: { cursor?: string; limit?: number } = {}) =>
         dispatchOpsOperation(runtime, { kind: "backup.list", ...page }, context("backup.list"));
+      const digest = (id: string) =>
+        coreServices.backupManifestWithoutExpirySha256(
+          JSON.parse(readFileSync(join(backupsRoot, id, "manifest.json"), "utf8")),
+        );
       const verify = (
         backupId: string,
         level: "integrity" | "restore" = "integrity",
         signal = new AbortController().signal,
+        selected = digest(backupId),
       ) =>
         dispatchOpsOperation(
           runtime,
-          { kind: "backup.verify", backupId, level },
+          {
+            kind: "backup.verify",
+            backupId,
+            level,
+            ...(level === "restore" ? { manifestWithoutExpirySha256: selected } : {}),
+          },
           { ...context("backup.verify"), signal },
         );
-      return { rootDir, infraDir, backupsRoot, list, verify };
+      return { rootDir, infraDir, backupsRoot, list, verify, digest };
     }
 
     it.runIf(process.platform === "linux")("classifies imports after configuration", async () => {
@@ -1435,6 +1445,29 @@ describe("administrative backup runtime", () => {
         held.restore();
       }
     });
+
+    it.each([true, false])(
+      "interrupts a replaced restore test before integrity (damaged %s)",
+      async (damaged) => {
+        const run = vi.fn();
+        const { backupsRoot, infraDir, verify, digest } = await store({ runFixedCli: run });
+        const selected = digest("b2");
+        const path = join(backupsRoot, "b2", "manifest.json");
+        const manifest = JSON.parse(readFileSync(path, "utf8"));
+        chmodSync(path, 0o600);
+        writeFileSync(
+          path,
+          JSON.stringify({ ...manifest, instanceId: "22222222-2222-4222-8222-222222222222" }),
+        );
+        chmodSync(path, 0o400);
+        if (damaged) rmSync(join(backupsRoot, "b2", ARCHIVE));
+        const result = await verify("b2", "restore", undefined, selected);
+        expect(result).toEqual({ integrity: null, restoreTestCancelled: "replacement" });
+        expect(parseOpsResult("backup.verify", result)).toEqual(result);
+        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+      },
+    );
 
     it("runs no restore test of a backup that fails its integrity check", async () => {
       const run = vi.fn();

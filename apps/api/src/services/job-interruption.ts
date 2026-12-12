@@ -19,7 +19,11 @@ export const INTERRUPTED_BY_RESTORE = "interrupted by restore";
 /** A backup copy whose stream was cut because its backup was deleted meanwhile. */
 export const INTERRUPTED_BY_DELETION = "interrupted by deletion";
 
+/** Another backup took the selected name before a restore test started. */
+export const INTERRUPTED_BY_REPLACEMENT = "interrupted by backup replacement";
+
 export const INTERRUPTED_JOB_ERRORS = [
+  INTERRUPTED_BY_REPLACEMENT,
   INTERRUPTED_BY_RESTART_ERROR,
   INTERRUPTED_BY_UPDATE,
   INTERRUPTED_BY_HANDOFF,
@@ -27,7 +31,7 @@ export const INTERRUPTED_JOB_ERRORS = [
   INTERRUPTED_BY_DELETION,
 ] as const;
 
-/** Whether a job's stored error says a restart, an update, a handoff, a restore or a deletion cut it short. */
+/** Whether a job's stored error says it was cut short. */
 export function interruptedJobError(error: string | null | undefined): boolean {
   return (INTERRUPTED_JOB_ERRORS as readonly (string | null | undefined)[]).includes(error);
 }

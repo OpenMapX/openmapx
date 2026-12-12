@@ -1355,6 +1355,9 @@ describe("backup administration", () => {
   describe("verification on demand", () => {
     const backup = (backupId: string, extra: Record<string, unknown> = {}) => ({
       backupId,
+      manifestWithoutExpirySha256: "c".repeat(64),
+      foreign: false,
+      incompatibleKeys: false,
       createdAt: "2026-12-09T04:23:00.000Z",
       scope: "instance",
       serviceCount: 1,
@@ -1387,7 +1390,11 @@ describe("backup administration", () => {
         expect(response.json()).toEqual({ ok: true, jobId: "job-123" });
         expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
           "backup.verify.run",
-          { name: "nightly", level },
+          {
+            name: "nightly",
+            level,
+            ...(level === "restore" ? { manifestWithoutExpirySha256: "c".repeat(64) } : {}),
+          },
           fakeSession.user.id,
           "route-retained-mutation-fixture-0201",
           { name: "nightly", level },
@@ -1407,7 +1414,12 @@ describe("backup administration", () => {
       expect((await app.inject(verifyRequest())).statusCode).toBe(200);
       expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
         "backup.verify.run",
-        { name: "nightly", level: "restore", excludeFromHealth: true },
+        {
+          name: "nightly",
+          level: "restore",
+          manifestWithoutExpirySha256: "c".repeat(64),
+          excludeFromHealth: true,
+        },
         fakeSession.user.id,
         "route-retained-mutation-fixture-0201",
         { name: "nightly", level: "restore" },

@@ -366,8 +366,8 @@ const WEEK_MS = 7 * 86_400_000;
  * skipped; the list outlives the backups it tested, so deleting the tested
  * backup does not test again), while a test runs, while a copy, a
  * verification, a configuration handoff or an update is active, or once two
- * restore-level verifications failed this week (those a restart or an update
- * cut short do not count). An agent that reports no restore tests is left
+ * restore-level verifications failed this week (interrupted jobs
+ * do not count). An agent that reports no restore tests is left
  * alone.
  */
 async function enqueueWeeklyRestoreTest(
@@ -393,7 +393,15 @@ async function enqueueWeeklyRestoreTest(
   const current = await deps.activeJobs();
   if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   try {
-    await deps.enqueue("backup.verify.run", { name: newest.backupId, level: "restore" }, null);
+    await deps.enqueue(
+      "backup.verify.run",
+      {
+        name: newest.backupId,
+        level: "restore",
+        manifestWithoutExpirySha256: newest.manifestWithoutExpirySha256,
+      },
+      null,
+    );
   } catch (error) {
     // Another copy or verification was queued since: one long job at a time.
     if (!(error instanceof ActiveMaintenanceConflict)) throw error;
