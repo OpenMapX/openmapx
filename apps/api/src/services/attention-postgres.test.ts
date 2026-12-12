@@ -1633,6 +1633,19 @@ dbDescribe("stored attention list", () => {
       expect((await rows()).map((row) => row.last_error_code)).toEqual(["item-gone", "item-gone"]);
     });
 
+    it("waits five minutes from the second raise when the first occurrence cleared", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await resolveAttention("storage-low:data", fixture.db);
+      advance(60_000);
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(60_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 2 });
+      advance(240_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+    });
+
     it("batches due items into one mail per recipient and one webhook call", async () => {
       await admins("a@example.net", "b@example.net");
       await insertUsers([

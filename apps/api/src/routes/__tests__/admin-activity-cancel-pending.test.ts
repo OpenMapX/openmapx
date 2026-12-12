@@ -84,7 +84,7 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
                 row.createdAt,
                 row.startedAt,
                 row.finishedAt,
-                true,
+                false,
               ],
             ]
           : [],
@@ -131,7 +131,7 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
     for (const params of [undefined, { status: "active" as const }]) {
       expect.soft(await listAdminActivityJobs(params, { client })).toMatchObject({
         status: 200,
-        data: { total: 1, jobs: [{ id: row.id, status: "cancel_pending" }] },
+        data: { total: 1, jobs: [{ id: row.id, status: "cancel_pending", cancelable: false }] },
       });
     }
     const { protocol: _protocol, createdByUserId: createdBy, ...publicRow } = row;

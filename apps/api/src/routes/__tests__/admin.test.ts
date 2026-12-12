@@ -28,7 +28,7 @@ const mockImmediateCredential = vi.fn(async (intent: { integrationId: string }) 
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
-    cancel: (...args: unknown[]) => mockJobRunnerCancel(...args),
+    requestCancellation: (...args: unknown[]) => mockJobRunnerCancel(...args),
     applyImmediateIntegrationCredential: (intent: { integrationId: string }) =>
       mockImmediateCredential(intent),
   },
