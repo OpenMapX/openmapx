@@ -86,12 +86,14 @@ write the recovery kit or the extension state back. A backup of named services
 
 ### How a backup runs
 
-Database dumps stream while the database stays running. Services whose volumes
-are archived stop **one at a time**: each is stopped, archived and started again
+Before dumping or stopping services, an instance backup checks that only
+`postgis` supplies the `openmapx` database and that all required components
+are planned. Database dumps stream while the database stays running. Services
+whose volumes are archived stop **one at a time**. Each starts again
 before the next one stops, under its own lease. The backup checks container state
 inside the lease. Backup and restore leave exited, created and dead containers
-stopped and treat all other states, including restarting, as active. When another operation holds a
-service, the backup waits up to ten minutes for it. Plan for each service's
+stopped and treat all other states, including restarting, as active.
+When another operation holds a service, the backup waits up to ten minutes for it. Plan for each service's
 interruption. Separate services are captured in sequence; this is not a
 transactionally consistent snapshot of the whole stack.
 

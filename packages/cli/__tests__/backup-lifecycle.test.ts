@@ -657,6 +657,18 @@ it("writes scope services and the labels, and dumps only the named service", asy
   expect(composeCalls().filter((args) => args[0] === "stop")).toEqual([]);
 });
 
+it("rejects a non-platform postgis database before dumping or stopping services", async () => {
+  dumpAndTwoTarServices();
+  service("postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "another" },
+  });
+  await expect(createBackup({ rootDir: root, name: "wrong-db" })).rejects.toThrow(
+    "exactly one postgis platform database dump",
+  );
+  expect(steps).toEqual([]);
+});
+
 it("writes a manifest every reader parses back unchanged, with a volume component for a tar volume", async () => {
   dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "round-trip" });

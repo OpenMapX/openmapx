@@ -525,10 +525,13 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     serializeRecordableBackupManifest(manifest);
     // Every reader refuses a manifest above the bound, so the finished one,
     // with each planned component at the widest size and digest, must fit.
-    coreServices.assertBackupManifestFits({
+    const planned = {
       ...manifest,
       components: plannedComponents(targets, volumeNames, scope, installedExtensions, createdAt),
-    });
+    };
+    coreServices.assertBackupManifestFits(planned);
+    const problem = coreServices.finishedInstanceProblem(planned);
+    if (problem) throw new Error(problem);
   } catch (error) {
     throw new BackupPreflightError((error as Error).message, { cause: error });
   }
