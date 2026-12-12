@@ -8,7 +8,7 @@ enum IntakePolicy {
   static func name(_ raw: String) -> String {
     let leaf = raw.replacingOccurrences(of: "\\", with: "/").components(separatedBy: "/").last ?? ""
     let clean = String(leaf.unicodeScalars.filter {
-      $0.value >= 32 && !(0x7F...0x9F).contains($0.value) &&
+      $0.value >= 32 && $0.value != 0xFEFF && !(0x7F...0x9F).contains($0.value) &&
         !(0x2028...0x202E).contains($0.value) && !(0x2066...0x2069).contains($0.value)
     })
     // Never truncate into an apparent geographic extension (e.g. .gpx.exe).

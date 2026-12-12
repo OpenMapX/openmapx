@@ -47,7 +47,7 @@ class IntakeInbox(directory: File, private val now: () -> Long = { System.curren
         if (length !in 0L..IntakePolicy.FILE_BYTES.toLong()) throw IntakeFailure("invalid-data")
         val size = length.toInt()
         val name = obj.get("name") as? String ?: throw IntakeFailure("invalid-data")
-        if (created !in 0L..9_007_199_254_740_991L || now() - created >= IntakePolicy.TTL_MS || name != IntakePolicy.name(name)) throw IntakeFailure("expired")
+        if (created !in 0L..9_007_199_254_740_991L || now() - created !in 0L until IntakePolicy.TTL_MS || name != IntakePolicy.name(name)) throw IntakeFailure("expired")
         val format = if (kind == "file") obj.getString("format") else null
         val code = if (kind == "error") obj.getString("errorCode") else null
         if (kind == "error") {

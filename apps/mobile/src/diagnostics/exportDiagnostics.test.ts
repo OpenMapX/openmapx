@@ -17,6 +17,7 @@ function row(type: string, fields: Record<string, unknown>): DiagnosticRow {
 describe("native diagnostic summary", () => {
   it("exports counters only, with no row IDs, event sequence, timestamps or raw field values", () => {
     const rows = [
+      row("location.batch", { accepted: 0, rejected: 0, errorCode: "private legacy data" }),
       row("location.batch", { accepted: 356, rejected: 2 }),
       row("location.batch", { accepted: 0, rejected: 0, failed: true }),
       row("typed.error", { scope: "command", type: "settings.open" }),

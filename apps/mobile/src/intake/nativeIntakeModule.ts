@@ -35,6 +35,7 @@ function validLabel(item: IntakeItem): boolean {
       char === "/" ||
       char === "\\" ||
       code < 32 ||
+      code === 0xfeff ||
       (code >= 0x7f && code <= 0x9f) ||
       (code >= 0x2028 && code <= 0x202e) ||
       (code >= 0x2066 && code <= 0x2069) ||
@@ -59,6 +60,7 @@ const listing = z
         !ownedId.safeParse(item.id).success ||
         ids.has(item.id) ||
         !validLabel(item) ||
+        item.createdAtMs > now ||
         now - item.createdAtMs >= INTAKE_TTL_MS
       )
         return false;

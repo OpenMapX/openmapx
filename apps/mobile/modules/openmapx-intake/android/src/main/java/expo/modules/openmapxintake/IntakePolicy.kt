@@ -19,7 +19,7 @@ object IntakePolicy {
   fun name(raw: String): String {
     val leaf = raw.substringAfterLast('/').substringAfterLast('\\')
     val clean = leaf.filter {
-      it.code >= 32 && it.code !in 0x7F..0x9F && it.code !in 0x2028..0x202E && it.code !in 0x2066..0x2069
+      it.code >= 32 && it.code != 0xFEFF && it.code !in 0x7F..0x9F && it.code !in 0x2028..0x202E && it.code !in 0x2066..0x2069
     }
     // Never truncate into an apparent geographic extension (e.g. .gpx.exe).
     return clean.trim().takeIf { it.length <= 128 } ?: ""

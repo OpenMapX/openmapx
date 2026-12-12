@@ -52,7 +52,7 @@ final class IntakeInbox {
         let allowed = Set(["id", "createdAtMs", "kind", "name", "byteLength"] + (entry.kind == "file" ? ["format"] : entry.kind == "error" ? ["errorCode"] : []))
         guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], Set(raw.keys) == allowed,
           entry.id == dir.lastPathComponent, (0...9_007_199_254_740_991).contains(entry.createdAtMs),
-          now() - entry.createdAtMs < IntakePolicy.ttlMs,
+          (0..<IntakePolicy.ttlMs).contains(now() - entry.createdAtMs),
           entry.name == IntakePolicy.name(entry.name) else { throw IntakeFailure.expired }
         if entry.kind == "error" {
           guard entry.name == "OpenMapX", entry.byteLength == 0, IntakeFailure(rawValue: entry.errorCode ?? "") != nil else { throw IntakeFailure.invalidData }

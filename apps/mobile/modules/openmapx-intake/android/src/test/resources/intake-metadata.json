@@ -3,6 +3,23 @@
   "id": "12345678-1234-4234-8234-123456789abc",
   "cases": [
     {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1,
+        "createdAtMs": 1700000000001
+      }
+    },
+    {
+      "valid": false,
+      "item": { "kind": "file", "name": "\uFEFFtour.gpx", "format": "gpx", "byteLength": 1 }
+    },
+    {
+      "valid": false,
+      "item": { "kind": "file", "name": "to\uFEFFur.gpx", "format": "gpx", "byteLength": 1 }
+    },
+    {
       "valid": true,
       "item": {
         "kind": "file",

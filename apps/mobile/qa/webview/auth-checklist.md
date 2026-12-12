@@ -124,7 +124,7 @@ a clean failure; the session helper itself returns `failed` for a mismatched URL
 - [ ] Reopen the preview, tap **Share report** and cancel at the system chooser.
       Repeat with a controlled local recipient. Compare the received text with
       the preview and verify that neither path created an export file.
-- [ ] Inspect the app's SQLite database. Confirm the same.
+- [ ] Inspect the app's SQLite database for auth cookies, tokens, callback codes and verifiers. Confirm none persisted. Navigation records can contain trip IDs and coordinates while active.
 - [ ] Confirm the command-dedupe table contains no `auth.open` entry:
       an auth attempt is memory-only and must not survive a restart.
 

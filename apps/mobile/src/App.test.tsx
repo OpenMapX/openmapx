@@ -1203,6 +1203,46 @@ describe("native diagnostic sharing", () => {
     return view;
   }
 
+  it.each([true, false])(
+    "Back closes a report before reaching the page or system (history %s)",
+    async (canGoBack) => {
+      jest.replaceProperty(Platform, "OS", "android");
+      const handlers = new Set<() => boolean | null | undefined>();
+      jest.spyOn(BackHandler, "addEventListener").mockImplementation((_event, handler) => {
+        const callback = () => handler({} as never);
+        handlers.add(callback);
+        return {
+          remove: () => {
+            handlers.delete(callback);
+          },
+        };
+      });
+      const back = () => [...handlers].reverse().some((handler) => handler());
+      const db = openTestDatabase();
+      try {
+        await migrateSessionSchema(db, 1000);
+        jest.spyOn(storage, "getDatabase").mockResolvedValue(db);
+        const view = await showRecovery();
+        await act(async () => {
+          (mockWebViewProps.onNavigationStateChange as (state: { canGoBack: boolean }) => void)({
+            canGoBack,
+          });
+        });
+        await fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
+        expect(view.getByTestId("diagnostics-preview")).toBeTruthy();
+        await act(async () => {
+          expect(back()).toBe(true);
+        });
+        expect(view.queryByTestId("diagnostics-preview")).toBeNull();
+        expect(mockInjectedScripts).not.toContain("<goBack>");
+        expect(back()).toBe(canGoBack);
+        expect(mockInjectedScripts.includes("<goBack>")).toBe(canGoBack);
+      } finally {
+        await db.closeAsync();
+      }
+    },
+  );
+
   it.each([Share.dismissedAction, Share.sharedAction])(
     "hands only the exact reviewed text to the OS (%s)",
     async (action) => {

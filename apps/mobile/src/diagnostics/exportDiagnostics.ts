@@ -28,6 +28,9 @@ export function buildDiagnosticExport(
     if (!kept) continue;
     switch (type) {
       case "location.batch":
+        // Older failures stored an arbitrary error code rather than a flag.
+        // Leave ambiguous rows out of both counters.
+        if (Object.hasOwn(fields, "errorCode")) break;
         if (typeof kept.accepted !== "number" || typeof kept.rejected !== "number") break;
         locationBatches.received++;
         if (kept.rejected > 0) locationBatches.withRejectedFixes++;

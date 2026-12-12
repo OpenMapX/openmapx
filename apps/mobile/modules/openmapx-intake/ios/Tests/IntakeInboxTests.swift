@@ -116,6 +116,16 @@ extension IntakeInboxTests {
     XCTAssertThrowsError(try store.putFile(file, name: longName)) { error in
       XCTAssertEqual(error as? IntakeFailure, .unsupported)
     }
+    // JSONSerialization on Darwin strips a leading U+FEFF from individual
+    // values. Preserve the source name as seen by the production decoder.
+    struct Labels: Decodable {
+      struct Example: Decodable {
+        struct Item: Decodable { let name: String? }
+        let item: Item
+      }
+      let cases: [Example]
+    }
+    let labels = try JSONDecoder().decode(Labels.self, from: data).cases
     let cases = try XCTUnwrap(fixture["cases"] as? [[String: Any]])
     for (index, example) in cases.enumerated() {
       let storeRoot = root.appendingPathComponent(String(index))
@@ -123,6 +133,7 @@ extension IntakeInboxTests {
       let dir = storeRoot.appendingPathComponent(id)
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
       var item = try XCTUnwrap(example["item"] as? [String: Any])
+      item["name"] = labels[index].item.name
       item["id"] = id
       if item["createdAtMs"] == nil { item["createdAtMs"] = now }
       try JSONSerialization.data(withJSONObject: item).write(to: dir.appendingPathComponent("metadata.json"))

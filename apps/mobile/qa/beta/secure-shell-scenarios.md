@@ -45,7 +45,7 @@ build recorded alongside the result.
 | #    | Scenario                                                            | Platform | Expected                                                                              | Status     |
 | ---- | ------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------- | ---------- |
 | L-1  | Lock the screen during an active background session                 | both     | Updates continue; the OS location indicator is visible                                | unverified |
-| L-2  | Background the app for 30 minutes                                   | both     | Session survives; callback gaps recorded in diagnostics                               | unverified |
+| L-2  | Background the app for 30 minutes                                   | both     | Session survives and location callbacks continue                                      | unverified |
 | L-3  | Foreground-only session, app backgrounded                           | both     | Delivery stops immediately; paused state is shown on return                           | unverified |
 | L-4  | Force-stop, then relaunch                                           | Android  | Resume/End offered; location is not restarted automatically                           | unverified |
 | L-5  | Reboot, then relaunch                                               | both     | Same as L-4                                                                           | unverified |
@@ -69,7 +69,7 @@ build recorded alongside the result.
 | #   | Scenario                                                 | Platform | Expected                                                                                                                                  | Status     |
 | --- | -------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | S-1 | Stop navigation, then inspect the developer storage dump | both     | No active session, no last fix, no route, no token, no alert rows; the terminal acknowledgement holds only ids, status, revision and time | unverified |
-| S-2 | Export diagnostics and read the file                     | both     | No coordinates, geometry, stop names, cue text, tokens or URLs                                                                            | unverified |
+| S-2 | Review diagnostics, then compare the shared text         | both     | No coordinates, geometry, stop names, cue text, tokens or URLs                                                                            | unverified |
 | S-3 | Arrive at the destination                                | both     | Same as S-1                                                                                                                               | unverified |
 
 ## Driver decision

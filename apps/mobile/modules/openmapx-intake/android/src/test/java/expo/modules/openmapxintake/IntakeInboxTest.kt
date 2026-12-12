@@ -34,6 +34,12 @@ class IntakeInboxTest {
     reopened.complete(entry.id); reopened.complete(entry.id)
     assertTrue(reopened.list().isEmpty())
   }
+  @Test fun cleansByteOrderMarksWithoutBlockingOtherFiles() {
+    val store = inbox()
+    store.putFile("\uFEFFtour.gpx", ByteArrayInputStream(byteArrayOf(1)))
+    store.putFile("other.kml", ByteArrayInputStream(byteArrayOf(2)))
+    assertEquals(setOf("tour.gpx", "other.kml"), store.list().map { it.name }.toSet())
+  }
   @Test fun rejectsUnknownExtensionAndOversizedActualStream() {
     val store = inbox()
     failure("unsupported") { store.putFile("private.json", ByteArrayInputStream("{}".toByteArray())) }

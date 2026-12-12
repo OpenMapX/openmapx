@@ -1,7 +1,8 @@
 import { nativeApplicationVersion } from "expo-application";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -202,6 +203,15 @@ function DiagnosticReview({
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<ShellCopyKey>();
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!message || Platform.OS !== "android") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setMessage(undefined);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [message]);
 
   async function review() {
     setBusy(true);
