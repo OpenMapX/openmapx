@@ -38,7 +38,7 @@ Fragments remain pending until incorporated into a version-specific release page
 - Upgrade instructions, including required actions, their timing and any recovery limitations.
 - A categorized list of ordinary features and fixes drawn from merged PRs, with links back to the changes.
 
-Review every pending fragment against the selected release commit. Incorporate only changes included in that release, preserve the instructions and leave fragments for unreleased changes pending. Remove incorporated fragments in the same preparation PR that adds the release page. Package changelogs remain separate and are produced by Changesets.
+Review every pending fragment against the selected release commit. Incorporate only changes included in that release, preserve the instructions and leave fragments for unreleased changes pending. Remove incorporated fragments in the same preparation PR that adds the release page. The gate checks that the version page named in `scripts/product-release.json` is added or edited. It also permits a byte-identical rename. To reconcile a duplicate or obsolete fragment separately, include a line such as `Reconcile fragment: release-notes/old.md The storage migration fragment already contains these instructions.` in the PR's **Release and upgrade impact** section for each removed path. Package changelogs remain separate and are produced by Changesets.
 
 Use `node scripts/prepare-product-release.mjs --version <version> [selected-fragments...]`
 from the repository root to prepare local metadata and notes. Existing release

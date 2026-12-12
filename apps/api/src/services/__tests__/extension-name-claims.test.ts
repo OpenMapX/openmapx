@@ -87,6 +87,20 @@ describe("extension name claims", () => {
     );
   });
 
+  it("distinguishes inline publishers sharing a directory", () => {
+    const source = (file: string) =>
+      extensionNameClaims(
+        {
+          ...openConditionsVerified,
+          sourceTrust: "community",
+          inlineCatalog: true,
+          sourceUrl: `https://example.test/team/releases/${file}.json`,
+        },
+        serviceManifests,
+      ).find((claim) => claim.kind === "integration")?.source;
+    expect(source("a")).not.toBe(source("b"));
+  });
+
   it("claims no role or schema for a service whose manifest it was not given", () => {
     expect(
       extensionNameClaims(openConditionsVerified, new Map()).map((claim) => claim.kind),

@@ -64,6 +64,23 @@ const overtureProvider: PoiSearchProvider = {
   },
 };
 
+it("passes the shared search lifetime through the batch conflation lookup", async () => {
+  const controller = new AbortController();
+  const reason = new Error("last observer left");
+  const execute = vi.fn(
+    async (_query: string, _params?: unknown[], options?: { signal?: AbortSignal }) => {
+      controller.abort(reason);
+      options?.signal?.throwIfAborted();
+      return [];
+    },
+  );
+  const orch = createPoiSearchOrchestrator(
+    makeCtx([overpassProvider, overtureProvider], { execute }),
+  );
+  await expect(orch.search("cafes", BBOX, { signal: controller.signal })).rejects.toBe(reason);
+  expect(execute.mock.calls[0]?.[2]?.signal).toBe(controller.signal);
+});
+
 describe("(A) Overture absent — optionality guarantee", () => {
   it("returns overpass output deep-equal unchanged when only overpass is registered", async () => {
     const orch = createPoiSearchOrchestrator(makeCtx([overpassProvider]));

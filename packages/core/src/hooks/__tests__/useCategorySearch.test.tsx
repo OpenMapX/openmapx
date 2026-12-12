@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, apiClient } from "../../api/client";
+import { ApiClientError, ApiRequestAbortedError, apiClient } from "../../api/client";
 import { API_ENDPOINTS } from "../../api/endpoints";
 import { createQueryWrapper } from "../../test/queryWrapper";
 import type { BoundingBox } from "../../types/geometry";
@@ -35,7 +35,7 @@ describe("useCategorySearch", () => {
         east: "13.5",
         lang: "en",
       },
-      expect.objectContaining({ signal: expect.anything(), timeoutMs: 20_000 }),
+      expect.objectContaining({ signal: expect.anything(), timeoutMs: 75_000 }),
     );
   });
 
@@ -52,7 +52,7 @@ describe("useCategorySearch", () => {
     expect(spy).toHaveBeenCalledWith(
       API_ENDPOINTS.categorySearch,
       expect.not.objectContaining({ lang: expect.anything() }),
-      expect.objectContaining({ signal: expect.anything(), timeoutMs: 20_000 }),
+      expect.objectContaining({ signal: expect.anything(), timeoutMs: 75_000 }),
     );
   });
 
@@ -104,6 +104,7 @@ describe("categorySearchQueryOptions", () => {
     expect(
       options.retry(0, new ApiClientError(422, { error: "x", code: "AREA_TOO_LARGE" }, null)),
     ).toBe(false);
+    expect(options.retry(0, new ApiRequestAbortedError("timeout"))).toBe(false);
     expect(options.retry(1, new Error("boom"))).toBe(true);
     expect(options.retry(2, new Error("boom"))).toBe(false);
   });

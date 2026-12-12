@@ -16,6 +16,7 @@ import {
   useTransitReachability,
   useTransitReachabilityCheck,
 } from "@openmapx/core";
+import { useLocale } from "next-intl";
 import { useEffect, useMemo } from "react";
 
 type ReachablePlace = { id: string; coordinates: readonly [number, number] };
@@ -52,8 +53,8 @@ export function restoreProviderOrder<T extends { id: string }>(
  * exact local MOTIS point checks only; every POI remains visible while the
  * capability/check is pending, unavailable, malformed, or failed.
  */
-export function useExploreReachResults(lang?: string) {
-  const base = useExploreResults(lang);
+export function useExploreReachResults() {
+  const base = useExploreResults(useLocale());
   const isActive = useTravelTimeStore((s) => s.isActive);
   const anchored = useTravelTimeStore((s) => s.anchored);
   const onlyWithinReach = useTravelTimeStore((s) => s.onlyWithinReach);

@@ -6,6 +6,7 @@ import {
   useNavigationStore,
   useRouteFlow,
 } from "@openmapx/core";
+import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useMemo } from "react";
 import {
   EMPTY_FEATURE_COLLECTION,
@@ -58,6 +59,18 @@ const NO_PLANNING: DrawnDirectionsRoutes = {
   navigating: true,
 };
 export function RouteTrafficLayer({ navigationOnly = false }: { navigationOnly?: boolean }) {
+  const registry = useIntegrationRegistry();
+  // The built-in route handler aggregates other integrations. Metadata does
+  // not distinguish events-only providers from flow providers, so allow any
+  // candidate and keep the fallback when metadata could not be loaded.
+  if (registry.getAll().length > 0) {
+    const domain = registry.getByDomain("road-conditions");
+    if (
+      !domain.some((i) => i.id === "road-conditions") ||
+      !domain.some((i) => i.id !== "road-conditions" || !i.isBuiltIn)
+    )
+      return null;
+  }
   return navigationOnly ? <RouteTrafficContent drawn={NO_PLANNING} /> : <PlanningTraffic />;
 }
 function PlanningTraffic() {

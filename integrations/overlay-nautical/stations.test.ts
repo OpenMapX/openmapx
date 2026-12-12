@@ -1,10 +1,11 @@
+import { haversineKm } from "@openmapx/core";
 import { describe, expect, it, vi } from "vitest";
 
 const { fetchJson } = vi.hoisted(() => ({ fetchJson: vi.fn() }));
 
 vi.mock("@openmapx/core", async (importActual) => {
   const actual = await importActual<typeof import("@openmapx/core")>();
-  return { ...actual, fetchJson };
+  return { ...actual, fetchJson, haversineKm: vi.fn(actual.haversineKm) };
 });
 
 import {
@@ -81,6 +82,26 @@ describe("stationsInBbox", () => {
 });
 
 describe("dedupTideStations", () => {
+  it("avoids all-pairs distance checks for a geographically spread catalogue", () => {
+    const spread = Array.from({ length: 1000 }, (_, i) =>
+      station({ id: String(i), lat: i / 10 - 50, lng: i % 180 }),
+    );
+    vi.mocked(haversineKm).mockClear();
+    expect(dedupTideStations(spread)).toEqual(spread);
+    expect(vi.mocked(haversineKm).mock.calls.length).toBeLessThan(spread.length);
+  });
+
+  it("compares across the equator and antimeridian and keeps the original winning record", () => {
+    const first = station({ id: "a", lat: -0.001, lng: 179.999 });
+    const second = station({ id: "b", network: "ioc", lat: 0.001, lng: -179.999 });
+    const polar = station({ id: "c", lat: 89.999, lng: 10 });
+    const nearby = station({ id: "d", lat: 89.999, lng: 170 });
+    const kept = dedupTideStations([second, first, polar, nearby]);
+    expect(kept).toEqual([first, polar]);
+    expect(kept[0]).toBe(first);
+    expect(dedupTideStations([first, second], 0.1)).toEqual([first, second]);
+  });
+
   it("drops the lower-ranked network when two stations overlap within 500m", () => {
     // NOAA (rank 0) and IOC (rank 5) ~100m apart -> keep NOAA only.
     const out = dedupTideStations([

@@ -39,14 +39,14 @@ const TIDE_PROVIDERS: ReadonlyArray<{ endpoint: string; provider: TideProvider }
  * provider is within range — the calling component should self-hide in that case.
  *
  * Networks are probed in priority order on the client; the first non-204
- * response wins. Each provider returns 204 fast when no station is in range,
- * so the inland-user cost is bounded by the slowest 204 (typically <50 ms).
+ * response wins. Stop the sequence when the last consumer leaves.
  */
 export function useTides(lat: number | null, lng: number | null, enabled = true) {
   return useQuery<TidesResponse | null>({
     queryKey: ["tides", lat, lng],
     queryFn: async ({ signal }) => {
       for (const { endpoint, provider } of TIDE_PROVIDERS) {
+        signal.throwIfAborted();
         const result = await apiClient
           .getOptional<TidesPayload>(endpoint, { lat: String(lat), lng: String(lng) }, { signal })
           .catch(() => null);

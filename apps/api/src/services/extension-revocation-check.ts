@@ -185,6 +185,14 @@ export async function enforceRevocations(
   });
 }
 
+async function applyStoredRevocations(): Promise<void> {
+  try {
+    await enforceRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+  } catch (err) {
+    logFailure("The revocation feed could not be applied to installed extensions", err);
+  }
+}
+
 /**
  * One daily run: the feed is read when the check is on (the setting turns off
  * only this scheduled request; the reads that are part of an administrator's
@@ -197,11 +205,7 @@ export async function runRevocationCheck(): Promise<void> {
   } catch (err) {
     logFailure("The revocation feed could not be read", err);
   }
-  try {
-    await enforceRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
-  } catch (err) {
-    logFailure("The revocation feed could not be applied to installed extensions", err);
-  }
+  await applyStoredRevocations();
   try {
     await reconcileExtensionState();
   } catch (err) {
@@ -256,6 +260,8 @@ export function registerExtensionRevocationCheck(
         logFailure("The time of the last revocation read could not be determined", err);
       }
       if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
+        // Browsing can postpone the network request, never enforcement or retries.
+        await applyStoredRevocations();
         return;
       }
       lastRunAtMs = now;

@@ -320,8 +320,9 @@ export function categoriesToFilter(
 export async function searchByFilter(
   filter: OverpassFilter,
   bbox: BoundingBox,
+  signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildFilterQuery(filter, bbox));
+  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal);
 }
 
 /**

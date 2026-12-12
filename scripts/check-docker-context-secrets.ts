@@ -12,7 +12,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDockerIgnoreMatcher, normalizeCandidatePath } from "./dockerignore.ts";
 
@@ -33,11 +33,41 @@ const REQUIRED_DOCKERIGNORE_RULES = [
   "apps/mobile/.gradle/",
   // Host state written beside an operator's checkout: database backups,
   // ops-agent state, maintenance records and the runtime-recovery journal.
+  "infra/docker/data",
+  "infra/docker/control-private/",
+  "infra/docker/overrides",
   "infra/docker/state/",
   "infra/docker/backups/",
   "infra/docker/.maintenance/",
   "infra/docker/.runtime-recovery/",
 ] as const;
+
+const PRIVATE_PATHS = [
+  "infra/docker/overrides/services/traefik/config/dynamic/auth.yml",
+  "infra/docker/state/ops-agent/leases.json",
+  "infra/docker/backups/nightly/archive.tar",
+  "infra/docker/.maintenance/status.json",
+  "infra/docker/.runtime-recovery/journal.json",
+  "infra/docker/secrets/password",
+  "infra/docker/control-private/signing.key",
+  "infra/docker/data/database",
+];
+
+// A wildcard after a shared literal prefix can expose a file that does not
+// exist on the CI runner. Require exceptions to be provably outside these trees.
+function mayReincludePrivatePath(rule: string): boolean {
+  if (!rule.startsWith("!")) return false;
+  const pattern = posix.normalize(rule.slice(1).trim()).replace(/^\//, "");
+  const prefix = pattern.split(/[*?[\\]/, 1)[0] ?? "";
+  return PRIVATE_PATHS.some((path) => {
+    const directory = path.split("/").slice(0, 3).join("/");
+    return (
+      prefix.startsWith(`${directory}/`) ||
+      directory === prefix ||
+      (prefix !== pattern && directory.startsWith(prefix))
+    );
+  });
+}
 
 const RETAINED_SECRET_RULES = [".env*", "**/.env*", "!.env.example", "*.pem", "**/*.pem"] as const;
 const ALL_REQUIRED_RULES = [...REQUIRED_DOCKERIGNORE_RULES, ...RETAINED_SECRET_RULES] as const;
@@ -245,6 +275,11 @@ function validateIgnorePolicy(
   for (const rule of ALL_REQUIRED_RULES) {
     if (!rules.includes(rule)) violations.push(`${label} is missing required rule: ${rule}`);
   }
+  for (const path of PRIVATE_PATHS)
+    if (!excludes(path)) violations.push(`${label} exposes private Docker path: ${path}`);
+  for (const rule of rules)
+    if (mayReincludePrivatePath(rule))
+      violations.push(`${label} may re-include private Docker files: ${rule}`);
   for (const path of ignoredPaths) {
     try {
       if (sensitiveCandidate(path) && !excludes(path)) {

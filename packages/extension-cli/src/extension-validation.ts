@@ -3,7 +3,12 @@ import {
   validateExtensionManifest,
 } from "@openmapx/extension-contracts/extension";
 import type { GrantId } from "@openmapx/extension-contracts/grants";
-import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
+import {
+  type ComponentRequirement,
+  extensionManifestRequirement,
+  HOST_PLATFORM_VERSIONS,
+  incompatibleRequirements,
+} from "@openmapx/extension-contracts/platform";
 import {
   communityServiceManifestSchema,
   deriveGrants,
@@ -16,11 +21,17 @@ interface AuthoringResult {
   errors: string[];
 }
 
-function protocolResult(platform: string, result: AuthoringResult): AuthoringResult {
-  if (satisfiesPlatformVersion(platform)) return result;
+function protocolResult(
+  requirement: ComponentRequirement,
+  result: AuthoringResult,
+): AuthoringResult {
+  const [problem] = incompatibleRequirements([requirement]);
+  if (!problem) return result;
   return {
     valid: false,
-    errors: [`Extension protocol ${platform} is not compatible with ${PLATFORM_VERSION}`],
+    errors: [
+      `Extension ${problem.reason === "webPlatform" ? "web " : ""}protocol ${problem.required} is not compatible with ${HOST_PLATFORM_VERSIONS[problem.reason]}`,
+    ],
   };
 }
 
@@ -28,7 +39,8 @@ function protocolResult(platform: string, result: AuthoringResult): AuthoringRes
 export function validateExtensionAuthoringInput(raw: unknown): AuthoringResult {
   const result = validateExtensionManifest(raw);
   if (!result.valid) return result;
-  return protocolResult(extensionManifestSchema.parse(raw).platform, result);
+  const manifest = extensionManifestSchema.parse(raw);
+  return protocolResult(extensionManifestRequirement(manifest.id, manifest), result);
 }
 
 /**
@@ -41,6 +53,9 @@ export function validateServiceAuthoringInput(
   const result = validateServiceManifest(raw, { firstParty: false });
   if (!result.valid) return { ...result, grants: [] };
   const manifest = communityServiceManifestSchema.parse(raw);
-  const checked = protocolResult(manifest.platform, result);
+  const checked = protocolResult(
+    { kind: "service", id: manifest.id, platform: manifest.platform },
+    result,
+  );
   return { ...checked, grants: checked.valid ? deriveGrants(manifest as ServiceManifest) : [] };
 }

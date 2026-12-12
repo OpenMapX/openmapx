@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { currentlyOpen, currentOpeningHoursInfo } from "./currentOpeningHours";
-import { matchingOpeningHours, presentOpeningHoursInfo } from "./openingHoursClient";
+import {
+  matchingOpeningHours,
+  presentCategoryOpeningHours,
+  presentOpeningHoursInfo,
+} from "./openingHoursClient";
 
 const raw = "Tu-Su,PH 10:00-18:00";
 const point = { lat: 50.775736, lon: 6.0830154 };
@@ -30,6 +34,20 @@ describe("current opening hours", () => {
       countryCode: "de",
     });
     expect(info?.status?.isUnknown).toBe(true);
+  });
+
+  it("keeps unchanged marker inputs through clock ticks but replaces expired hours", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-26T10:00:00Z"));
+    const info = await currentOpeningHoursInfo("24/7", point);
+    const results = [{ openingHours: "24/7", openingHoursInfo: info }, {}];
+    for (const seconds of [15, 30, 45]) {
+      expect(presentCategoryOpeningHours(results, Date.now() + seconds * 1000)).toBe(results);
+    }
+    const expired = presentCategoryOpeningHours(results, Date.now() + 60_000);
+    expect(expired[0]?.openingHoursInfo?.status?.isUnknown).toBe(true);
+    expect(expired[1]).toBe(results[1]);
+    expect(results[0]?.openingHoursInfo?.status?.isOpen).toBe(true);
   });
 
   it("expires a cached verdict while keeping its raw schedule available", async () => {
