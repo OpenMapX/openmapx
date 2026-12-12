@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   getGlobalDispatcher,
@@ -71,6 +72,15 @@ describe("standalone Undici fetch runtime", () => {
     } finally {
       setOsmQueryEngineState(null);
     }
+  });
+
+  it.each([
+    "packages/cli/src/index.ts",
+    "apps/ops-agent/src/index.ts",
+    "apps/web/src/instrumentation.ts",
+  ])("installs the dispatch guard in %s", (entry) => {
+    const source = readFileSync(new URL(`../../../${entry}`, import.meta.url), "utf8");
+    expect(source).toMatch(/^\s*installServerDispatchGuard\(\);/m);
   });
 
   it("guards Node fetch redirects without replacing the host framework fetch", async () => {
