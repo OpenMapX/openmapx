@@ -291,7 +291,7 @@ it("refuses a child reservation that does not carry its operations", async () =>
   expect(effect).not.toHaveBeenCalled();
 });
 
-it.each(["release.clear", "service.image.pull", "backup.prune", "compose.render"] as const)(
+it.each(["service.image.pull", "backup.prune", "compose.render"] as const)(
   "resumes %s through its registered checked handler instead of finalizing one retained leaf",
   async (type) => {
     const handler = vi.fn(async (ctx) => {

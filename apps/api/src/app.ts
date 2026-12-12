@@ -100,7 +100,6 @@ import {
 } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
-import { handleReleaseClearJob } from "./services/admin-release-controls";
 import { readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
@@ -608,7 +607,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
-  jobRunner.register("release.clear", handleReleaseClearJob);
   jobRunner.register("service.image.pull", handleImageStageJob);
   jobRunner.register("backup.prune", handleBackupPruneJob);
   jobRunner.register("compose.render", handleComposeRenderJob);
