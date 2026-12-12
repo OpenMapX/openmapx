@@ -23,6 +23,7 @@ import {
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
+import { readMonitoringPause } from "./monitoring-pause";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
 import {
@@ -30,7 +31,7 @@ import {
   readLastLifecycleJobs,
   type ServiceProbeInput,
 } from "./operations-probes/service-probes";
-import { readMonitoringPause, runOperationsSweep, type SweepHooks } from "./operations-sweep";
+import { runOperationsSweep, type SweepHooks } from "./operations-sweep";
 import {
   createWatchdogHooks,
   databaseWatchdogDeps,
@@ -1190,7 +1191,7 @@ dbDescribe("stored attention list", () => {
       await sweeps(3, unhealthy("photon", "c1"));
       expect(enqueue).toHaveBeenCalledWith(
         "service.restart",
-        { service: "photon", initiator: "watchdog" },
+        { service: "photon", initiator: "watchdog", containerId: "c1" },
         null,
       );
       expect(await item("service-watchdog-restarted:photon")).toMatchObject({
@@ -1587,30 +1588,30 @@ dbDescribe("stored attention list", () => {
       expect(await keys()).toContain("notification-delivery-failing:email");
     });
 
-    it("stops before the next recipient and channel once aborted, and requeues the claim when stale", async () => {
+    it("stops before the next recipient once aborted, and requeues the claim when stale", async () => {
       await admins("a@example.net", "b@example.net");
       const controller = new AbortController();
       sendEmail.mockImplementation(async () => controller.abort());
       await raiseAttention(disk("warning"), fixture.db);
+      await fixture.sql`DELETE FROM attention_notification WHERE channel='webhook'`;
       advance(300_000);
       await dispatchAttentionNotifications({ ...deps(), signal: controller.signal });
       expect(sendEmail).toHaveBeenCalledTimes(1);
       expect(sendWebhook).not.toHaveBeenCalled();
       expect((await rows()).map((row) => [row.channel, row.status])).toEqual([
         ["email", "sending"],
-        ["webhook", "pending"],
       ]);
       sendEmail.mockReset().mockResolvedValue(undefined);
       advance(301_000);
-      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 1 });
       expect(ownRecipients()).toEqual(["a@example.net", "b@example.net"]);
     });
 
     it("passes its signal to the webhook and leaves an aborted call's claim to the stale rule", async () => {
       const controller = new AbortController();
       sendWebhook.mockImplementation(async (_url, _batch, options) => {
-        expect(options?.signal).toBe(controller.signal);
         controller.abort();
+        expect(options?.signal?.aborted).toBe(true);
         throw controller.signal.reason;
       });
       await raiseAttention(disk("warning"), fixture.db);
@@ -1631,6 +1632,19 @@ dbDescribe("stored attention list", () => {
         canceled: 2,
       });
       expect((await rows()).map((row) => row.last_error_code)).toEqual(["item-gone", "item-gone"]);
+    });
+
+    it("waits five minutes from the second raise when the first occurrence cleared", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await resolveAttention("storage-low:data", fixture.db);
+      advance(60_000);
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(60_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 2 });
+      advance(240_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
     });
 
     it("batches due items into one mail per recipient and one webhook call", async () => {
@@ -1741,6 +1755,29 @@ dbDescribe("stored attention list", () => {
         readSettings: async () => ({ ...deliverable, email: false }),
       });
       expect(await keys()).toEqual([]);
+    });
+
+    it("fails an exhausted stale claim without sending a sixth time", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      await fixture.sql`UPDATE attention_notification SET status='sending', attempts=5, updated_at=now()-interval '6 minutes' WHERE channel='webhook'`;
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ failed: 1 });
+      expect(sendWebhook).not.toHaveBeenCalled();
+      expect(await rows({ channel: "webhook", key: "storage-low:data" })).toMatchObject([
+        { status: "failed", attempts: 5 },
+      ]);
+    });
+    it("does not settle a webhook reclaimed during delivery", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      sendWebhook.mockImplementationOnce(async () => {
+        await fixture.sql`UPDATE attention_notification SET attempts=attempts+1 WHERE channel='webhook'`;
+        return { ok: true };
+      });
+      await dispatchAttentionNotifications(deps());
+      expect(await rows({ channel: "webhook" })).toMatchObject([
+        { status: "sending", attempts: 2 },
+      ]);
     });
 
     it("requeues a stale claim due more than a day ago as too old", async () => {

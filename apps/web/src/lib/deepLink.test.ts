@@ -373,6 +373,13 @@ describe("directions waypoint slots", () => {
     expect(parsed?.waypoints).toEqual([aachen, null, berlin]);
   });
 
+  it("keeps dwell time on the original stop after a malformed waypoint", () => {
+    const parsed = parseDeepLinkSearch(
+      "?panel=directions&waypoint=50.78,6.08,Aachen&waypoint=invalid&waypoint=50.94,6.96,Koeln&waypoint=52.52,13.405,Berlin&schedule=1%7C2,w=30",
+    ).directions;
+    expect(parsed?.waypoints).toEqual([aachen, null, koeln, berlin]);
+    expect(parsed?.schedules).toEqual({ 2: { dwellSeconds: 1800 } });
+  });
   it("keeps a schedule on its stop after a blank one", () => {
     const fourSlots = roundTrip([
       slot("o", "origin", aachen),
@@ -403,14 +410,14 @@ describe("directions waypoint slots", () => {
     expect(formatWaypointParams([slot("o", "origin"), slot("d", "destination")])).toEqual([]);
   });
 
-  it("parses a compact list and drops unreadable values", () => {
+  it("parses a compact list and preserves unreadable slots", () => {
     expect(
       parseDeepLinkSearch("?panel=directions&waypoint=50.78,6.08,Aachen").directions?.waypoints,
     ).toEqual([aachen]);
     expect(
       parseDeepLinkSearch("?panel=directions&waypoint=garbage&waypoint=52.52,13.405").directions
         ?.waypoints,
-    ).toEqual([{ coords: [13.405, 52.52], label: "" }]);
+    ).toEqual([null, { coords: [13.405, 52.52], label: "" }]);
   });
 
   it("parses an empty value as a blank slot", () => {

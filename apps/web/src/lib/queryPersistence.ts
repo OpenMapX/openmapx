@@ -4,7 +4,6 @@ import {
   type PersistedQueryClientSaveOptions,
   persistQueryClientSave,
 } from "@tanstack/react-query-persist-client";
-import { isPersonalTimelineMutationKey } from "./personalTimelineCachePolicy";
 import {
   isRecentMapDataCacheEnabled,
   isRecentMapDataQueryKey,
@@ -26,7 +25,11 @@ export function subscribeRecentMapDataPersistence(
       timer = undefined;
       if (!isRecentMapDataCacheEnabled()) return;
       // Storage is best effort; a failed save must not interrupt query updates.
-      void persistQueryClientSave(options).catch(() => {});
+      void persistQueryClientSave({
+        ...options,
+        // A shared map snapshot must never include paused writes or their inputs.
+        dehydrateOptions: { ...options.dehydrateOptions, shouldDehydrateMutation: () => false },
+      }).catch(() => {});
     }, 1000);
   };
   const isCacheChange = (type: string) =>
@@ -34,14 +37,6 @@ export function subscribeRecentMapDataPersistence(
   const unsubscribeQueries = options.queryClient.getQueryCache().subscribe((event) => {
     // Include failed/removed eligible queries so older successful data is erased.
     if (isCacheChange(event.type) && isRecentMapDataQueryKey(event.query.queryKey)) schedule();
-  });
-  const unsubscribeMutations = options.queryClient.getMutationCache().subscribe((event) => {
-    if (
-      isCacheChange(event.type) &&
-      event.mutation &&
-      !isPersonalTimelineMutationKey(event.mutation.options.mutationKey)
-    )
-      schedule();
   });
   const unsubscribePreference = subscribeRecentMapDataCacheChanges((reason) => {
     cancel();
@@ -52,7 +47,6 @@ export function subscribeRecentMapDataPersistence(
   return () => {
     cancel();
     unsubscribeQueries();
-    unsubscribeMutations();
     unsubscribePreference();
   };
 }

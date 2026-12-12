@@ -95,6 +95,30 @@ describe("ambient HTTP budgets", () => {
     expect(proxy).toHaveBeenCalledTimes(1);
     await app.close();
   });
+  it("counts concurrent copies of one published tile as one reader and forgets the result", async () => {
+    const app = Fastify();
+    const gate = Promise.withResolvers<void>();
+    const readTile = vi.fn(async (id: string) => {
+      await gate.promise;
+      return Buffer.from(id);
+    });
+    await app.register(ambientPlacesRoute, { readTile });
+    const other = "22222222-2222-4222-8222-222222222222";
+    const requests = Array.from({ length: 9 }, () => app.inject(path));
+    const replacement = app.inject(path.replace(generation, other));
+    await app.ready();
+    await new Promise((resolve) => setImmediate(resolve));
+    gate.resolve();
+    const copies = await Promise.all(requests);
+    expect(copies.map((r) => r.statusCode)).toEqual(Array(9).fill(200));
+    expect(copies.every((r) => r.body === generation)).toBe(true);
+    expect((await replacement).body).toBe(other);
+    expect(readTile).toHaveBeenCalledTimes(2);
+    await app.inject(path);
+    expect(readTile).toHaveBeenCalledTimes(3);
+    await app.close();
+  });
+
   it("bounds concurrent tile reads and releases permits after failure", async () => {
     const app = Fastify();
     let release!: () => void;
@@ -106,7 +130,9 @@ describe("ambient HTTP budgets", () => {
       throw new Error("offline");
     });
     await app.register(ambientPlacesRoute, { readTile: read });
-    const requests = Array.from({ length: 9 }, () => app.inject(path));
+    const requests = Array.from({ length: 9 }, (_, i) =>
+      app.inject(path.replace("33874", String(33874 + i))),
+    );
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(8));
     release();
     const responses = await Promise.all(requests);

@@ -198,6 +198,15 @@ fastify.post("/mobile-auth/issue", { config: { auth: "session" } }, handler);
 `unspecified` is deliberately distinct from `public`: an unclassified route must
 never be documented as open.
 
+### Expected session user
+
+Clients can send `X-OpenMapX-Expected-User` on routes guarded by `requireAuth`
+or `requireAuthHook`, including saved places, account garage and owner share
+operations. Use the user ID associated with the query key or write. If the
+authenticated session belongs to another user, the API returns HTTP 401
+(`Session changed`) before the handler runs. The header is optional and
+never grants access. Omitting it preserves the usual session check.
+
 ### Authentication and request bodies
 
 Authenticate in an `onRequest` hook. Fastify reads and parses a request body

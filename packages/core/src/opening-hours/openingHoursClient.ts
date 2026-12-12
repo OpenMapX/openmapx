@@ -93,16 +93,15 @@ export function matchingOpeningHours(
 export function presentCategoryOpeningHours<
   T extends { openingHours?: string; openingHoursInfo?: OpeningHoursInfo },
 >(results: T[], now = serverNow()): T[] {
-  return results.map((place) =>
-    place.openingHours
-      ? {
-          ...place,
-          openingHoursInfo: presentOpeningHoursInfo(
-            place.openingHoursInfo,
-            place.openingHours,
-            now,
-          ),
-        }
-      : place,
-  );
+  // Most clock ticks expire nothing. Preserve the list identity so the
+  // downstream sort, reach mask and map source can all keep their results.
+  let updated: T[] | undefined;
+  for (const [index, place] of results.entries()) {
+    if (!place.openingHours) continue;
+    const info = presentOpeningHoursInfo(place.openingHoursInfo, place.openingHours, now);
+    if (info === place.openingHoursInfo) continue;
+    updated ??= results.slice();
+    updated[index] = { ...place, openingHoursInfo: info };
+  }
+  return updated ?? results;
 }

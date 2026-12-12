@@ -191,16 +191,19 @@ describe("normalizeFilter", () => {
 });
 
 describe("searchByFilter", () => {
-  it("calls overpassQuery with the compiled QL and returns mapped results", async () => {
+  it("passes the compiled QL and cancellation signal to Overpass and maps results", async () => {
     const filter = validateOverpassFilter({
       selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }],
     });
     if (!filter.ok) throw new Error("expected ok");
-    const { results, truncated } = await searchByFilter(filter.filter, BBOX);
+    const { signal } = new AbortController();
+    const { results, truncated } = await searchByFilter(filter.filter, BBOX, signal);
     const { overpassQuery } = await import("../overpass");
     expect(overpassQuery).toHaveBeenLastCalledWith(
       expect.stringContaining('node["amenity"="cafe"](48.85,2.33,48.87,2.37);'),
+      { signal },
     );
+    expect(vi.mocked(overpassQuery).mock.lastCall?.[1]?.signal).toBe(signal);
     expect(results).toHaveLength(1);
     expect(results[0]?.name).toBe("Test Cafe");
     expect(truncated).toBe(false);

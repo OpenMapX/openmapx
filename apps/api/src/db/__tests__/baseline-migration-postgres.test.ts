@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -51,7 +52,8 @@ integration("the API migration baseline", () => {
       ]);
       const before =
         await sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id`;
-      expect(before).toHaveLength(2);
+      const journal = JSON.parse(readFileSync(join(MIGRATIONS, "meta/_journal.json"), "utf8"));
+      expect(before).toHaveLength(journal.entries.length);
       await migrateToHead(sql);
       expect(
         await sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id`,

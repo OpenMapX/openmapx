@@ -118,9 +118,13 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `category:${category}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(cacheKey, 300, () =>
-        orchestrator.search(category, bbox, { lang }),
+      const result = await ctx.cache.withCache(
+        cacheKey,
+        300,
+        (signal) => orchestrator.search(category, bbox, { lang, signal }),
+        req.signal,
       );
+      req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
       reply.send(await withCurrentHours(result));
     } catch (err) {
@@ -158,9 +162,13 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `text:${q.trim().toLowerCase()}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(cacheKey, 300, () =>
-        orchestrator.searchText(q, bbox, { lang }),
+      const result = await ctx.cache.withCache(
+        cacheKey,
+        300,
+        (signal) => orchestrator.searchText(q, bbox, { lang, signal }),
+        req.signal,
       );
+      req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
       reply.send(await withCurrentHours(result));
     } catch (err) {
@@ -232,9 +240,13 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `filtered:${category}:${sortedTagKey}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(cacheKey, 300, () =>
-        orchestrator.searchFiltered(category, attributes, bbox, { lang }),
+      const result = await ctx.cache.withCache(
+        cacheKey,
+        300,
+        (signal) => orchestrator.searchFiltered(category, attributes, bbox, { lang, signal }),
+        req.signal,
       );
+      req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
       reply.send(await withCurrentHours(result));
     } catch (err) {
@@ -425,9 +437,13 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `filter:${filterHash}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(cacheKey, 300, () =>
-        orchestrator.searchByFilter(v.filter, bbox, { lang }),
+      const result = await ctx.cache.withCache(
+        cacheKey,
+        300,
+        (signal) => orchestrator.searchByFilter(v.filter, bbox, { lang, signal }),
+        req.signal,
       );
+      req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
       reply.send(await withCurrentHours(result));
     } catch (err) {

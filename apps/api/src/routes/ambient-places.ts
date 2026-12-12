@@ -11,6 +11,7 @@ import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import type { FastifyInstance } from "fastify";
 import { sql } from "../db/index.js";
 import { writeAuditLog } from "../utils/audit-log.js";
+import { BoundedSingleFlight } from "../utils/bounded-single-flight.js";
 import { systemMaintenanceLimit } from "../utils/rate-limit.js";
 import { getAdminSession, requireAdmin } from "../utils/require-admin.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
@@ -66,6 +67,9 @@ export async function ambientPlacesRoute(
   options: AmbientRouteOptions,
 ): Promise<void> {
   declareRouteAuth(app, "public");
+  const readerLimit = 8;
+  const tiles = new BoundedSingleFlight(readerLimit);
+  const readTile = options.readTile ?? ((g, z, x, y) => readAmbientTile(sql, g, z, x, y));
   let pending = 0;
   app.get("/ambient-places/manifest", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -106,19 +110,23 @@ export async function ambientPlacesRoute(
         !validAmbientTile(generation, z, x, y)
       )
         return reply.code(400).send({ error: "Invalid regional tile coordinates" });
-      if (pending >= 8)
-        return reply
-          .code(429)
-          .header("Retry-After", "1")
-          .send({ error: "Ambient tile request budget exceeded" });
-      pending++;
       try {
-        const tile = await (options.readTile ?? ((g, z, x, y) => readAmbientTile(sql, g, z, x, y)))(
-          generation,
-          z,
-          x,
-          y,
-        );
+        // Only a new immutable tile consumes a database permit. The bounded
+        // flight helper runs untracked keys directly when its table is full.
+        const tile = await tiles.run(`${generation}/${z}/${x}/${y}`, async () => {
+          if (pending >= readerLimit) return undefined;
+          pending++;
+          try {
+            return await readTile(generation, z, x, y);
+          } finally {
+            pending--;
+          }
+        });
+        if (tile === undefined)
+          return reply
+            .code(429)
+            .header("Retry-After", "1")
+            .send({ error: "Ambient tile request budget exceeded" });
         if (tile === null) return reply.code(404).send({ error: "Unknown ambient generation" });
         if (tile.length > AMBIENT_LIMITS.tileBytes)
           throw new Error("Tile exceeds publication budget");
@@ -132,8 +140,6 @@ export async function ambientPlacesRoute(
           "Ambient tile unavailable",
         );
         return reply.code(503).send({ error: "Ambient tile temporarily unavailable" });
-      } finally {
-        pending--;
       }
     },
   );

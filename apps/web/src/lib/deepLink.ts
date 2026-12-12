@@ -544,14 +544,8 @@ export function parseDeepLinkSearch(search: string | URLSearchParams): ParsedDee
                 })
               : {}),
             avoid: splitCsv(params.get(P.avoid)),
-            waypoints: params
-              .getAll(P.waypoint)
-              .flatMap((value): (LabeledPointDeepLink | null)[] => {
-                // Empty marks a blank slot; anything else unreadable is dropped.
-                if (value === "") return [null];
-                const point = parseLabeledPoint(value);
-                return point ? [point] : [];
-              }),
+            // Schedules address the original slots, including unreadable ones.
+            waypoints: params.getAll(P.waypoint).map(parseLabeledPoint),
             schedules: parseScheduleParam(params.get(P.schedule)),
           }
         : undefined,

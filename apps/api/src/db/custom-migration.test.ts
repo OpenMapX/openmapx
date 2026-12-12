@@ -60,8 +60,8 @@ function customStatements(): string[] {
 }
 
 describe("API migrations", () => {
-  it("are one generated baseline and one custom migration", () => {
-    expect(journal.entries.map((entry) => entry.tag)).toEqual([
+  it("start with the generated baseline and custom database objects", () => {
+    expect(journal.entries.slice(0, 2).map((entry) => entry.tag)).toEqual([
       "0000_baseline",
       "0001_database_objects",
     ]);

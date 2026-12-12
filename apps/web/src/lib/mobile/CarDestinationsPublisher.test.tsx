@@ -4,6 +4,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   account: "a" as string | null,
+  error: null as unknown,
+  loading: false,
+  scope: vi.fn(() => []),
   places: [{ id: "p", name: "Place", lng: 13, lat: 52 }],
   send: vi.fn(),
   carEnabled: vi.fn(),
@@ -17,10 +20,11 @@ vi.mock("@openmapx/core", async (original) => ({
   useSession: () => ({
     data: state.account ? { user: { id: state.account } } : null,
     isPending: false,
+    error: state.error,
   }),
   useCarSavedPlaces: (enabled: boolean) => {
     state.carEnabled(enabled);
-    return { data: enabled ? state.places : undefined };
+    return { data: enabled && !state.loading ? state.places : undefined };
   },
   useSettingsStore: () => ({
     units: "imperial",
@@ -32,7 +36,7 @@ vi.mock("@openmapx/core", async (original) => ({
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
 vi.mock("@/stores/recentSearchStore", () => ({
   useRecentSearchStore: () => [],
-  scopeRecentDestinations: () => [],
+  scopeRecentDestinations: state.scope,
 }));
 vi.mock("./MobileRuntimeProvider", () => ({
   useMobileRuntimeContext: () => ({ ...state.runtime, client: { send: state.send } }),
@@ -42,6 +46,9 @@ import { CarDestinationsPublisher } from "./CarDestinationsPublisher";
 
 beforeEach(() => {
   state.account = "a";
+  state.loading = false;
+  state.error = null;
+  state.scope.mockClear();
   state.send.mockClear();
   state.carEnabled.mockClear();
   state.runtime = {
@@ -103,5 +110,36 @@ it("publishes saved defaults to the car even while viewing a shared route", ({
   expect(state.send).toHaveBeenLastCalledWith(
     "destinations.update",
     expect.objectContaining({ avoidTolls: false }),
+  );
+});
+
+it("leaves recent and saved places untouched on session failure", () => {
+  state.account = null;
+  state.error = new TypeError("offline");
+  render(<CarDestinationsPublisher />);
+  expect(state.scope).not.toHaveBeenCalled();
+  expect(state.send).not.toHaveBeenCalled();
+});
+it("defers missing saved data across remounts but clears a replaced account immediately", ({
+  onTestFinished,
+}) => {
+  const original = getStorage();
+  const memory = new Map<string, string>();
+  configureStorage({
+    getString: (key) => memory.get(key) ?? null,
+    setString: (key, value) => memory.set(key, value),
+    remove: (key) => memory.delete(key),
+  });
+  onTestFinished(() => configureStorage(original));
+  render(<CarDestinationsPublisher />).unmount();
+  state.send.mockClear();
+  state.loading = true;
+  render(<CarDestinationsPublisher />).unmount();
+  expect(state.send).not.toHaveBeenCalled();
+  state.account = "b";
+  render(<CarDestinationsPublisher />);
+  expect(state.send).toHaveBeenCalledWith(
+    "destinations.update",
+    expect.objectContaining({ account: "b", saved: [] }),
   );
 });

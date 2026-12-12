@@ -110,6 +110,7 @@ function html() {
 }
 beforeEach(() => {
   vi.useFakeTimers();
+  useWeatherStore.setState({ radarUpdatedAt: null });
   fake = createFakeMap();
   loaded = new Set();
   bridge();
@@ -123,6 +124,164 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+it("pauses radar playback and metadata while another layer or tab is visible", () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const radar = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/radar/meta"));
+  useWeatherStore.setState({
+    layerVisible: true,
+    activeSubLayer: "temperature",
+    owmAvailable: true,
+    radarPlaying: true,
+    radarHost: "https://tilecache.rainviewer.com",
+    radarFrameIndex: 0,
+    radarPastFrames: [
+      { time: 1, path: "/1" },
+      { time: 2, path: "/2" },
+    ],
+    radarNowcastFrames: [],
+  });
+  const view = render(<WeatherLayer />, { wrapper });
+  try {
+    act(() => {
+      vi.advanceTimersByTime(300_500);
+    });
+    expect(radar()).toHaveLength(0);
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(0);
+    act(() => useWeatherStore.setState({ owmAvailable: false }));
+    expect(radar()).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(1);
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(radar()[0]?.[1]?.signal?.aborted).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(300_500);
+    });
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(1);
+    expect(radar()).toHaveLength(1);
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(radar()).toHaveLength(2);
+    act(() => useWeatherStore.setState({ layerVisible: false }));
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(1);
+    expect(useWeatherStore.getState().radarLoading).toBe(false);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+    useWeatherStore.setState({ radarPlaying: false });
+  }
+});
+
+it("keeps a quick radar switch warm but drops overdue frames before a slow refresh", async () => {
+  useWeatherStore.setState({
+    layerVisible: true,
+    activeSubLayer: "radar",
+    owmAvailable: true,
+    radarPlaying: true,
+    radarHost: "",
+    radarPastFrames: [],
+    radarNowcastFrames: [],
+    radarFrameIndex: 0,
+  });
+  const radar = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        host: "https://tilecache.rainviewer.com",
+        past: [
+          { time: 1, path: "/1" },
+          { time: 2, path: "/2" },
+        ],
+        nowcast: [],
+      }),
+    )
+    .mockImplementation(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", (url: string) =>
+    url.endsWith("/radar/meta") ? radar() : new Promise(() => {}),
+  );
+  const view = render(<WeatherLayer />, { wrapper });
+  const switchTo = (activeSubLayer: "temperature" | "radar") =>
+    act(() => useWeatherStore.setState({ activeSubLayer }));
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(useWeatherStore.getState().radarPastFrames).toHaveLength(2);
+    switchTo("temperature");
+    switchTo("radar");
+    expect(radar).toHaveBeenCalledTimes(1);
+    expect(fake.map.getLayer("weather-radar-layer-0")).toBeDefined();
+    switchTo("temperature");
+    act(() => {
+      vi.advanceTimersByTime(3_600_000);
+    });
+    switchTo("radar");
+    expect(radar).toHaveBeenCalledTimes(2);
+    expect(useWeatherStore.getState().radarPastFrames).toHaveLength(0);
+    expect(fake.map.getLayer("weather-radar-layer-0")).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(useWeatherStore.getState().radarFrameIndex).toBe(0);
+  } finally {
+    view.unmount();
+    useWeatherStore.setState({ radarPlaying: false });
+  }
+});
+
+it.each(["reopen", "refresh"])(
+  "withdraws radar frames on supplier denial during %s",
+  async (trigger) => {
+    useWeatherStore.setState({
+      layerVisible: true,
+      activeSubLayer: "radar",
+      radarPlaying: false,
+      radarFrameIndex: 0,
+      radarHost: "",
+      radarPastFrames: [],
+      radarNowcastFrames: [],
+      radarUnavailable: false,
+    });
+    const radar = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          host: "https://tilecache.rainviewer.com",
+          past: [{ time: 1, path: "/1" }],
+          nowcast: [],
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 451 }));
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith("/radar/meta") ? radar() : new Promise(() => {}),
+    );
+    const view = render(<WeatherLayer />, { wrapper });
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(fake.map.getLayer("weather-radar-layer-0")).toBeDefined();
+      if (trigger === "reopen") {
+        act(() => useWeatherStore.getState().setLayerVisible(false));
+        await act(async () => useWeatherStore.getState().setLayerVisible(true));
+      } else {
+        await act(async () => vi.advanceTimersByTimeAsync(300_000));
+      }
+      expect(radar).toHaveBeenCalledTimes(2);
+      expect(useWeatherStore.getState().radarUnavailable).toBe(true);
+      expect(fake.map.getLayer("weather-radar-layer-0")).toBeUndefined();
+    } finally {
+      view.unmount();
+    }
+  },
+);
+
 it("weather credits effective radar, excluding unavailable OWM and transparent preload frames", () => {
   useWeatherStore.setState({
     layerVisible: true,

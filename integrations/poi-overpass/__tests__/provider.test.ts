@@ -14,7 +14,7 @@ describe("overpassProvider", () => {
     expect(overpassProvider.fusionRole).toBe("base");
   });
 
-  it("delegates searchByFilter to core searchByFilter", async () => {
+  it("forwards the filter and acquisition signal to core searchByFilter", async () => {
     const mockResults = [{ id: "n1", name: "Café Test", coordinates: { lng: 13.4, lat: 52.5 } }];
     const coreMod = await import("@openmapx/core");
     vi.mocked(coreMod.searchByFilter).mockResolvedValue(mockResults as never);
@@ -25,8 +25,10 @@ describe("overpassProvider", () => {
     };
     const bbox = { west: 13.0, south: 52.0, east: 14.0, north: 53.0 };
 
-    const result = await overpassProvider.searchByFilter?.(filter as never, bbox);
-    expect(coreMod.searchByFilter).toHaveBeenCalledWith(filter, bbox);
+    const { signal } = new AbortController();
+    const result = await overpassProvider.searchByFilter?.(filter as never, bbox, { signal });
+    expect(coreMod.searchByFilter).toHaveBeenCalledWith(filter, bbox, signal);
+    expect(vi.mocked(coreMod.searchByFilter).mock.lastCall?.[2]).toBe(signal);
     expect(result).toBe(mockResults);
   });
 });

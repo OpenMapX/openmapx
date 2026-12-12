@@ -103,20 +103,6 @@ export function brandImageId(qid: string): string {
   return `brand-marker-${qid}`;
 }
 
-/**
- * Loads one brand's logo into the map's image registry, fetching its detail
- * record (for the Commons filename) and the logo bytes together. This calls
- * the brand-detail route directly with `apiClient.get`, outside React Query,
- * so it does not share a cache entry with `useBrandDetail`/`useBrandLogos` —
- * `CategoryFilterBar`'s facet chips request the same QIDs concurrently via
- * `useBrandLogos`. The two calls just land on the same HTTP route, which
- * carries its own `Cache-Control` header, so the duplication costs a cache
- * hit rather than a second catalog lookup.
- *
- * Resolves `false` without registering an image when the brand has no logo or
- * any step fails; callers fall back to the category marker, so a broken or
- * missing logo costs a plain pin rather than a missing one.
- */
 const brandAssetReceipts = new WeakMap<MaplibreMap, Map<string, readonly Attribution[]>>();
 
 /** Receipts certify only the image currently installed in this map; clone before exposing them. */
@@ -125,6 +111,11 @@ export function loadedBrandMarkerContributors(map: MaplibreMap, qid: string): At
   return map.hasImage(id) ? snapshotContributors(brandAssetReceipts.get(map)?.get(id) ?? []) : [];
 }
 
+/**
+ * Use the same versioned HTTP URLs as the brand hooks so browser caches
+ * can reuse the detail and exact-file credit. Drop obsolete loads between
+ * steps. An unavailable or uncredited image leaves the fallback pin intact.
+ */
 export async function loadBrandMarkerImage(
   map: MaplibreMap,
   qid: string,
@@ -137,12 +128,14 @@ export async function loadBrandMarkerImage(
     const detail = await apiClient.get<BrandDetail>(`${API_ENDPOINTS.brandDetail}/${qid}`, {
       catalogue: "2",
     });
-    if (!detail.logoFile) return false;
+    if (!isCurrent() || !detail.logoFile) return false;
 
     const photo = await apiClient.get<PlacePhoto & { logoFile: string }>(
       `${API_ENDPOINTS.brandLogoAttribution}/${qid}/logo-attribution`,
+      { fileMetadata: "3" },
     );
     if (
+      !isCurrent() ||
       photo.logoFile !== detail.logoFile ||
       !isDisplayablePhoto(photo) ||
       !photo.contributors?.length
@@ -153,8 +146,12 @@ export async function loadBrandMarkerImage(
       photo.contributors,
     );
     const response = await fetch(proxyImageUrl(photo.thumbnailUrl ?? photo.url));
-    if (!response.ok) return false;
+    if (!response.ok || !isCurrent()) {
+      await response.body?.cancel();
+      return false;
+    }
     const blob = await response.blob();
+    if (!isCurrent()) return false;
     const dataUri = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -162,6 +159,7 @@ export async function loadBrandMarkerImage(
       reader.readAsDataURL(blob);
     });
 
+    if (!isCurrent()) return false;
     return await new Promise<boolean>((resolve) => {
       const img = new Image(64, 64);
       img.onload = () => {

@@ -141,6 +141,9 @@ describe("GarageSyncBridge", () => {
     await waitFor(() => expect(storage.map.get("openmapx:garage:vehicles")).toBeUndefined());
     expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1");
 
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("user-1");
+    }
     view.rerender(<GarageSyncBridge />);
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   });

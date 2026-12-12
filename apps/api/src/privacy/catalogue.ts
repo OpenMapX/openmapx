@@ -710,7 +710,10 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     source: "openmapx-db",
     strategy: "collector",
     collectorId: "openmapx-privacy-case",
-    locators: [{ type: "user_id", field: "data_subject_request.user_id" }],
+    locators: [
+      { type: "user_id", field: "data_subject_request.user_id" },
+      { type: "user_id", field: "data_subject_request.preservation_user_id" },
+    ],
     purposes: ["legal-accountability"],
     legalBases: ["legal-obligation"],
     origin: { kind: "controller", descriptionCode: "rights-request" },

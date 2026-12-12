@@ -60,11 +60,11 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
           error: "This job is finishing a rollback; retry its recovery instead",
           code: "JOB_RECOVERY_PENDING",
         });
-      const canceled =
+      const accepted =
         request.query.source === "data-manager"
           ? await cancelDataManagerActivityJob(request.params.id)
-          : await jobRunner.cancel(request.params.id);
-      if (!canceled)
+          : await jobRunner.requestCancellation(request.params.id);
+      if (!accepted)
         return reply.status(400).send({ error: "Job cannot be canceled (not running or queued)" });
       await writeAuditLog({
         actorId: adminSession.user.id,

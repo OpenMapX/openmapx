@@ -58,6 +58,7 @@ export const STORAGE_KEYS = {
   searchHistoryEnabled: preference("openmapx:search:history-enabled"),
   recentSearches: local("openmapx:search:recent-searches"),
   recentDestinations: local("openmapx:search:recent-destinations"),
+  carDestinationsAccount: local("openmapx:navigation:car-destinations-account"),
   recentDestinationsAccount: local("openmapx:search:recent-destinations-account"),
 
   voiceEnabled: preference("openmapx:navigation:voice-enabled"),

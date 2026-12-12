@@ -10,6 +10,10 @@ import { createQueryWrapper } from "@/test/query";
 
 const state = vi.hoisted(() => ({ lists: [] as SavedList[] }));
 vi.mock("./panels/saved/ImportPlacesPicker", () => ({ ImportPlacesPicker: () => null }));
+// Signed out: the saved hooks that read the session fetch nothing.
+vi.mock("../../../../packages/core/src/auth/useSession", () => ({
+  useSession: () => ({ data: null, isPending: false, error: null }),
+}));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedLists: () => ({ data: state.lists, isLoading: false }),

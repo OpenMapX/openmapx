@@ -38,7 +38,8 @@ const skipped = (row: JobRow) =>
 
 const inRecovery = (row: JobRow) =>
   row.source === "application"
-    ? row.status === "running" && row.observationReason === "recovery_required"
+    ? (row.status === "running" || row.status === "cancel_pending") &&
+      row.observationReason === "recovery_required"
     : row.status === "interrupted";
 
 /**
@@ -126,7 +127,7 @@ type JobRowRecord = Omit<JobRow, "finishedAt" | "observationReason"> & {
 
 /**
  * The application and data jobs the job probe reads: every job finished in
- * the window, every running application job with an observation and every
+ * the window, every running or cancel-pending application job with an observation and every
  * interrupted data job.
  */
 export async function readJobRows(now: Date, database: typeof db = db): Promise<JobRow[]> {
@@ -138,7 +139,7 @@ export async function readJobRows(now: Date, database: typeof db = db): Promise<
       result -> 'observation' ->> 'reason' AS observation_reason
     FROM admin_job
     WHERE (finished_at >= ${since}::timestamptz AND status IN ('succeeded', 'failed', 'cancelled'))
-      OR (status = 'running' AND result -> 'observation' ->> 'reason' IS NOT NULL)
+      OR (status IN ('running','cancel_pending') AND result -> 'observation' ->> 'reason' IS NOT NULL)
     UNION ALL
     SELECT id::text, 'data-manager', kind, status,
       (extract(epoch FROM finished_at) * 1000)::float8, metadata ->> 'failureReason', NULL, NULL

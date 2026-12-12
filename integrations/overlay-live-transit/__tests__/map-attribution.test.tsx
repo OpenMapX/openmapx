@@ -32,6 +32,12 @@ const vehicle = {
 };
 
 describe("live transit surface ownership", () => {
+  it("reuses stationary targets during animation but still animates a bearing change", () => {
+    const target = { ...vehicle, displayLabel: "43", bearing: 40 };
+    expect(prepareVehicleTransition({ ...vehicle, bearing: 40 }, target)(0.5)).toBe(target);
+    expect(prepareVehicleTransition({ ...vehicle, bearing: 20 }, target)(0.5).bearing).toBe(30);
+  });
+
   it("credits the vehicle, without alerts invisible on its marker", () => {
     const contributors = JSON.parse(toFeature(vehicle).properties._mapAttributions);
     expect(contributors.map((a: { name: string }) => a.name)).toEqual(["Vehicle capture"]);

@@ -1,10 +1,22 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { PERSONAL_TIMELINE_QUERY_KEY } from "@openmapx/core";
+import {
+  MangroveProvider,
+  type MangroveTransport,
+  useSetupKeypair,
+} from "@openmapx/mangrove-react";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import type {
   PersistedClient,
   PersistedQueryClientSaveOptions,
 } from "@tanstack/react-query-persist-client";
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shouldDehydrateOpenMapXMutation } from "./personalTimelineCachePolicy";
 import { subscribeRecentMapDataPersistence } from "./queryPersistence";
 import {
   clearRecentMapDataCache,
@@ -13,6 +25,7 @@ import {
   RECENT_MAP_DATA_CACHE_ENABLED_KEY,
   setRecentMapDataCacheEnabled,
 } from "./recentMapDataCache";
+import { MANGROVE_SIGNER_STORAGE_KEYS } from "./signOutStorage";
 
 vi.mock("./idbStore", () => ({ idbDelete: vi.fn(async () => {}), idbGet: vi.fn() }));
 
@@ -24,6 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   localStorage.clear();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -48,7 +62,6 @@ function fixture() {
         shouldDehydrateQuery(query);
         return query.state.status === "success" && isRecentMapDataQueryKey(query.queryKey);
       },
-      shouldDehydrateMutation: shouldDehydrateOpenMapXMutation,
     },
   } satisfies PersistedQueryClientSaveOptions;
   const subscribe = async () => {
@@ -165,7 +178,7 @@ describe("recent map query persistence", () => {
     expect(f.persistClient).not.toHaveBeenCalled();
   });
 
-  it("excludes timeline secrets and retains/removes other paused mutations", async () => {
+  it("never persists paused private input alongside map data", async () => {
     const f = fixture();
     await f.subscribe();
     const state = {
@@ -181,23 +194,65 @@ describe("recent map query persistence", () => {
     };
     f.queryClient
       .getMutationCache()
-      .build(f.queryClient, { mutationKey: ["personalTimeline", "connect"] }, state);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(f.persistClient).not.toHaveBeenCalled();
-    const safeMutation = f.queryClient
-      .getMutationCache()
       .build(
         f.queryClient,
-        { mutationKey: ["unrelated", "write"] },
-        { ...state, variables: { safe: true } },
+        { mutationKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "connect"] },
+        state,
       );
     await vi.advanceTimersByTimeAsync(1000);
-    expect(f.persistClient).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(f.snapshots[0])).not.toContain("secret");
-    expect(f.snapshots[0]?.clientState.mutations).toHaveLength(1);
-    f.persistClient.mockClear();
-    f.queryClient.getMutationCache().remove(safeMutation);
+    expect(f.persistClient).not.toHaveBeenCalled();
+    f.queryClient
+      .getMutationCache()
+      .build(f.queryClient, {}, { ...state, variables: { address: "Private address" } });
+    for (const mutationKey of [
+      ["extension-write", "https://admin.test"],
+      ["extension-write", "https://admin.test", "settings"],
+      ["unrelated", "write"],
+    ]) {
+      f.queryClient.getMutationCache().build(
+        f.queryClient,
+        { mutationKey },
+        {
+          ...state,
+          variables: { settings: { relayToken: "extension-secret" } },
+        },
+      );
+    }
+    f.queryClient.setQueryData(["place", 1], "public");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(f.snapshots.at(-1)?.clientState.mutations).toEqual([]);
+    expect(f.persistClient).toHaveBeenCalledTimes(1);
+    expect(f.snapshots[0]?.clientState.mutations).toEqual([]);
+  });
+  it("excludes secrets from a real paused local-key setup hook", async () => {
+    const f = fixture();
+    const client = f.queryClient;
+    await f.subscribe();
+    onlineManager.setOnline(false);
+    const transport = {
+      getKeypairEnvelope: async () => ({ state: "uninitialized" }),
+    } as unknown as MangroveTransport;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MangroveProvider, {
+          transport,
+          currentUser: { id: "owner" },
+          signerStorageKeys: MANGROVE_SIGNER_STORAGE_KEYS,
+          children,
+        }),
+      );
+    const hook = renderHook(() => useSetupKeypair(), { wrapper });
+    act(() =>
+      hook.result.current.mutate({
+        mode: "passphrase",
+        passphrase: "sensitive local setup fixture",
+      }),
+    );
+    expect(client.getMutationCache().getAll()[0]?.state.isPaused).toBe(true);
+    client.setQueryData(["place", 1], "public");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.snapshots[0]?.clientState.mutations).toEqual([]);
+    hook.unmount();
   });
 });

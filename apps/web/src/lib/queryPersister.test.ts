@@ -83,3 +83,73 @@ describe("IndexedDB query storage", () => {
     expect(await restore).toBeUndefined();
   });
 });
+
+it("waits for the worker to acknowledge an explicit clear while enabled", async () => {
+  const postMessage = vi.fn();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: { postMessage } },
+    configurable: true,
+  });
+  try {
+    const finished = vi.fn();
+    const clearing = clearRecentMapDataCache().then(finished);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, clear: true }),
+      expect.any(Array),
+    );
+    expect(finished).not.toHaveBeenCalled();
+    postMessage.mock.calls[0]?.[1][0].postMessage({ ok: true });
+    await clearing;
+    expect(finished).toHaveBeenCalledOnce();
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});
+
+it("delivers consent when the first worker becomes ready and ignores superseded consent", async () => {
+  const postMessage = vi.fn();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  let activate!: (value: unknown) => void;
+  const ready = new Promise((resolve) => {
+    activate = resolve;
+  });
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: null, getRegistration: async () => undefined, ready },
+    configurable: true,
+  });
+  try {
+    await setRecentMapDataCacheEnabled(true);
+    await setRecentMapDataCacheEnabled(false);
+    await setRecentMapDataCacheEnabled(true);
+    activate({ active: { postMessage } });
+    await ready;
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});
+
+it("allows enabling and clearing when worker registration is blocked", async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  const getRegistration = vi.fn().mockRejectedValue(new DOMException("blocked", "SecurityError"));
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: null, getRegistration, ready: new Promise(() => {}) },
+    configurable: true,
+  });
+  try {
+    localStorage.removeItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
+    await setRecentMapDataCacheEnabled(true);
+    expect(localStorage.getItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY)).toBe("true");
+    await clearRecentMapDataCache();
+    expect(idbDelete).toHaveBeenCalledOnce();
+    expect(getRegistration).toHaveBeenCalledTimes(2);
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});

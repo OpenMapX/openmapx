@@ -70,12 +70,51 @@ export function useSuggestionRows({
 }: SuggestionRowsInput) {
   const t = useTranslations("search");
   const tSaved = useTranslations("saved");
-  const debouncedQuery = useAdaptiveDebounce(query, 150, 50);
-  const debouncedGeoQuery = useDebounce(query, 400);
+  // A short plus code with a city decodes against the geocoded city.
+  const q = query.trim();
+  const shortPlusCity = detectShortPlusCodeCity(q);
+  const debouncedCity = useDebounce(shortPlusCity?.city ?? "", 400);
+  const {
+    data: cityRefData,
+    isFetching: cityFetching,
+    isPlaceholderData: cityPlaceholder,
+  } = useGeocoding(
+    suggesting && !nearbyMode && debouncedCity === shortPlusCity?.city ? debouncedCity : "",
+    locale,
+  );
+  const cityReady =
+    !shortPlusCity || (debouncedCity === shortPlusCity.city && !cityFetching && !cityPlaceholder);
+
+  // Coordinates and plus codes name one point, shown as a single row.
+  let syntheticResult: AutocompleteResult | null = null;
+  if (q.length >= 2) {
+    let parsed = parseCoordinateInput(q) ?? parseDMSCoordinateInput(q);
+    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]) {
+      const lngLat = decodeShortPlusCode(shortPlusCity.code, cityRefData[0].coordinates);
+      if (lngLat) parsed = { lngLat, label: `${shortPlusCity.code} ${shortPlusCity.city}` };
+    }
+    // A full plus code, or a short one without a city, decodes against the map centre.
+    if (!parsed) parsed = parsePlusCodeInput(q, mapCenter ?? undefined);
+    if (parsed) {
+      syntheticResult = {
+        id: `coordinate:${coordinateId(parsed.lngLat)}`,
+        label: parsed.label,
+        coordinates: parsed.lngLat,
+        type: "address",
+      };
+    }
+  }
+
+  // Nearby rows and local coordinates never use provider suggestions. Leave
+  // city-qualified codes eligible for the ordinary fallback while resolving.
+  const localOnly = nearbyMode || (syntheticResult !== null && !shortPlusCity);
+  const remoteQuery = localOnly ? "" : query;
+  const debouncedQuery = useAdaptiveDebounce(remoteQuery, 150, 50);
+  const debouncedGeoQuery = useDebounce(remoteQuery, 400);
   // The text stays in the box after a place opens and the map flies there;
   // following the moving centre would ask for rows nobody sees.
-  const suggestQuery = suggesting ? debouncedQuery : "";
-  const geocodeLookupQuery = suggesting ? debouncedGeoQuery : "";
+  const suggestQuery = suggesting && !localOnly ? debouncedQuery : "";
+  const geocodeLookupQuery = suggesting && !localOnly && !stopSearch ? debouncedGeoQuery : "";
   const suggestionBias = useMemo(
     () => (mapCenter ? { proximity: mapCenter, zoom: mapZoom } : null),
     [mapCenter, mapZoom],
@@ -87,22 +126,27 @@ export function useSuggestionRows({
     isPlaceholderData: autocompletePlaceholder,
   } = useAutocomplete(suggestQuery, locale, suggestionBias);
   const { data: geocodeData } = useGeocoding(geocodeLookupQuery, locale, mapCenter);
-  const { data: presetData } = usePresetSuggest(suggestQuery, locale);
+  // Stop picking accepts only rows with a position.
+  const catalogEligible = suggesting && !stopSearch && remoteQuery.trim().length >= 2;
+  const catalogQuery = catalogEligible && suggestQuery === query ? suggestQuery : "";
+  const { data: presetData } = usePresetSuggest(catalogQuery, locale);
   // One country lookup per ~1° cell: the value only steers brand ranking, so a
   // coarse cell is plenty and keeps the query cache from churning while panning.
   const centerLng = mapCenter?.[0];
   const centerLat = mapCenter?.[1];
+  // Give a cold country probe the debounce window. Starting both together
+  // would issue an unranked brand request immediately before the ranked one.
   const countryProbe = useMemo<[number, number] | null>(
     () =>
-      suggesting && centerLng !== undefined && centerLat !== undefined
+      catalogEligible && centerLng !== undefined && centerLat !== undefined
         ? [Math.round(centerLng), Math.round(centerLat)]
         : null,
-    [suggesting, centerLng, centerLat],
+    [catalogEligible, centerLng, centerLat],
   );
   const { data: viewportCountry } = useCountryFromCoordinates(countryProbe);
   // Chains only: operators such as police forces or transit authorities are
   // catalogued too, but nobody types their name to find a shop.
-  const { data: brandData } = useBrandSuggest(suggestQuery, viewportCountry ?? undefined, {
+  const { data: brandData } = useBrandSuggest(catalogQuery, viewportCountry ?? undefined, {
     kind: "brand",
   });
   const { data: chipTranslations = {} } = useChipTranslations(locale);
@@ -133,38 +177,6 @@ export function useSuggestionRows({
           : [];
       });
   }, [registry, listedDataSources]);
-
-  // A short plus code with a city decodes against the geocoded city.
-  const q = query.trim();
-  const shortPlusCity = detectShortPlusCodeCity(q);
-  const debouncedCity = useDebounce(shortPlusCity?.city ?? "", 400);
-  const {
-    data: cityRefData,
-    isFetching: cityFetching,
-    isPlaceholderData: cityPlaceholder,
-  } = useGeocoding(debouncedCity, locale);
-  const cityReady =
-    !shortPlusCity || (debouncedCity === shortPlusCity.city && !cityFetching && !cityPlaceholder);
-
-  // Coordinates and plus codes name one point, shown as a single row.
-  let syntheticResult: AutocompleteResult | null = null;
-  if (q.length >= 2) {
-    let parsed = parseCoordinateInput(q) ?? parseDMSCoordinateInput(q);
-    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]) {
-      const lngLat = decodeShortPlusCode(shortPlusCity.code, cityRefData[0].coordinates);
-      if (lngLat) parsed = { lngLat, label: `${shortPlusCity.code} ${shortPlusCity.city}` };
-    }
-    // A full plus code, or a short one without a city, decodes against the map centre.
-    if (!parsed) parsed = parsePlusCodeInput(q, mapCenter ?? undefined);
-    if (parsed) {
-      syntheticResult = {
-        id: `coordinate:${coordinateId(parsed.lngLat)}`,
-        label: parsed.label,
-        coordinates: parsed.lngLat,
-        type: "address",
-      };
-    }
-  }
 
   // Built-in POI categories plus the ones integrations register for search.
   const categorySuggestions = useMemo<AutocompleteResult[]>(
@@ -280,7 +292,7 @@ export function useSuggestionRows({
 
   const settled =
     suggesting &&
-    debouncedQuery === query &&
+    debouncedQuery === remoteQuery &&
     cityReady &&
     !autocompleteFetching &&
     !autocompletePlaceholder &&

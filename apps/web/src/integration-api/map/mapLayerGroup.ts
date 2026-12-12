@@ -187,17 +187,11 @@ export function applyGroup(
   for (const id of applied.layerIds) {
     if (!wantedLayerIds.has(id)) removeLayer(map, id);
   }
-  for (const id of applied.sourceIds) {
-    if (!wantedSourceIds.has(id) && map.getSource(id)) map.removeSource(id);
-  }
-
-  if (!desired) return emptyApplied();
-
   const next = emptyApplied();
 
   // A loader is asynchronous: until its image arrives, `hasImage` stays false
   // and every render would start another load. Run each once per style.
-  for (const [id, load] of Object.entries(desired.images ?? {})) {
+  for (const [id, load] of Object.entries(desired?.images ?? {})) {
     if (!map.hasImage(id) && !applied.requestedImages.has(id)) load(map);
     next.requestedImages.add(id);
   }
@@ -245,6 +239,11 @@ export function applyGroup(
     }
     next.layerSpecs.set(layer.id, state);
     next.layerIds.push(layer.id);
+  }
+
+  // Retained layer IDs may have switched sources during reconciliation.
+  for (const id of applied.sourceIds) {
+    if (!wantedSourceIds.has(id) && map.getSource(id)) map.removeSource(id);
   }
 
   return next;

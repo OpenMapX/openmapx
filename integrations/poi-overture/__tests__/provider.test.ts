@@ -110,6 +110,19 @@ describe("poi-overture provider.search", () => {
     vi.resetModules();
   });
 
+  it("passes the shared signal to the database and discards late results", async () => {
+    const db = makeFakeDb();
+    const ctx = createMockIntegrationContext({ db });
+    const { setup } = await import("../index.js");
+    setup(ctx);
+    const provider = nth(ctx.registered.poiSearch, 0) as PoiSearchProvider;
+    const controller = new AbortController();
+    const result = provider.search("cafes", BBOX, { signal: controller.signal });
+    controller.abort();
+    await expect(result).rejects.toBe(controller.signal.reason);
+    expect(nth(db.execute.mock.calls, 0)[2]).toEqual({ signal: controller.signal });
+  });
+
   it("returns mapped rows with correct id, gersId, and osmTags", async () => {
     const db = makeFakeDb(FIXTURE_ROWS);
     const ctx = createMockIntegrationContext({ db });

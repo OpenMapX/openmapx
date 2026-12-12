@@ -4,8 +4,14 @@ import { currentIntegrationScope } from "./integration-scope";
 import { appLogger } from "./services/app-logger";
 import { createSafePinoOptions } from "./utils/safe-log-fields";
 
+/** Diagnostics that must stay out of the admin stream and app_log. */
+export const stdoutLogger = pino(
+  createSafePinoOptions(envString("LOG_LEVEL", "info")),
+  process.stdout,
+);
+
 /**
- * The API process's one logger. It redacts credentials and URLs like every
+ * The API process's shared logger. It redacts credentials and URLs like every
  * request log, and writes to stdout and to the admin log stream. It exists at
  * import, so code that runs before the app is built (integration discovery,
  * secret loading) logs through it too. A line written while an integration's
