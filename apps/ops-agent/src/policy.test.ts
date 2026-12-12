@@ -81,6 +81,24 @@ describe("operation-specific authority policy", () => {
     ).resolves.toBeNull();
   });
 
+  it("allows removal alone for a deselected community service", async () => {
+    const claimer = createRegistryResourceClaimer({
+      serviceIds: ["worker"],
+      serviceMetadata: [{ serviceId: "worker", isBuiltIn: false, buildable: false }],
+      enabledServiceIds: () => new Set(),
+      integrationIds: [],
+      trustedData: denyAllTrustedOpsData,
+      ownedServices: { inspectOwnedServices: async () => [] },
+    });
+    const signal = new AbortController().signal;
+    await expect(
+      claimer.claim({ kind: "service.remove", serviceId: "worker" }, "a".repeat(64), signal),
+    ).resolves.not.toBeNull();
+    await expect(
+      claimer.claim({ kind: "service.restart", serviceId: "worker" }, "b".repeat(64), signal),
+    ).resolves.toBeNull();
+  });
+
   it("deselected owned service retains stop and logs but cannot start", async () => {
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker", "ops-agent", "api", "traefik"],

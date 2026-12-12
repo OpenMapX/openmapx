@@ -321,6 +321,8 @@ describe("PostGIS entrypoint child ownership", () => {
         "CREATE EVENT TRIGGER openmapx_guard_refuse_code ON ddl_command_start",
       );
       expect(roles).toContain("CREATE EVENT TRIGGER openmapx_guard_check_ddl ON ddl_command_end");
+      expect(roles).toContain("command_tag FROM pg_event_trigger_ddl_commands()");
+      expect(roles).toContain("command.command_tag NOT IN");
       expect(roles).toContain(
         "CREATE EVENT TRIGGER openmapx_guard_refuse_code ON ddl_command_start EXECUTE FUNCTION",
       );
@@ -828,5 +830,19 @@ describe("the extension role helper", () => {
     );
     expect(new Set(listed).size).toBe(listed.length);
     expect([...listed].sort()).toEqual([...roleShaped].sort());
+  });
+});
+
+describe("data-manager DDL guard", () => {
+  it("allows the same commands at the top level and inside CREATE SCHEMA", () => {
+    const script = readFileSync(resolve("services/postgis/scripts/sync-password.sh"), "utf8");
+    const lists = [
+      ...script.matchAll(
+        /'\$\{DATA_MANAGER_ROLE\}' AND (?:tg_tag|command\.command_tag) NOT IN \(([^)]*)\)/g,
+      ),
+    ].map((match) => (match[1] ?? "").replace(/\s+/g, " ").trim());
+    expect(lists).toHaveLength(2);
+    expect(lists[0]).toContain("'CREATE TABLE'");
+    expect(lists[1]).toBe(lists[0]);
   });
 });

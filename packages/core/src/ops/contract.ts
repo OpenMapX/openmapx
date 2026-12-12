@@ -1596,7 +1596,9 @@ export const OPS_RESULT_SCHEMAS = {
   "service.recreate": changed,
   "service.recreateIsolated": changed,
   "service.pull": servicePullResultSchema,
-  "service.remove": changed,
+  "service.remove": changed.extend({
+    retainedVolumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
   "service.update": z.strictObject({
     changed: z.literal(true),
     revisionId: configurationGenerationRevisionSchema,

@@ -352,6 +352,12 @@ describe("service requests", () => {
     ownsSchema: "demo",
   };
 
+  it("names the forbidden blanket capability even alongside a valid request", () => {
+    const container = { ...svc.container, capAdd: ["CHOWN", "ALL"] };
+    const result = validateServiceManifest({ ...svc, container }, community);
+    expect(result.errors.join("\n")).toContain("container.capAdd: cap_add_all_forbidden");
+  });
+
   it("accepts every kind of request", () => {
     expect(
       validateServiceManifest(

@@ -518,12 +518,12 @@ describe("diagnostics report", () => {
   it("counts the log lines the filter drops", () => {
     const report = buildDiagnosticsReport({
       ...input(),
-      serviceLogs: { traefik: ["GET /tiles/1/2/3 200", "started"], dawarich: ["point saved"] },
+      serviceLogs: { traefik: ["GET /tiles/1/2/3 200", "started"], dawarich: ["point", "saved"] },
     });
     expect(report.logs.services.traefik).toEqual(["started"]);
     expect(report.logs.services.dawarich).toEqual([]);
-    expect(report.omitted).toContain("logs.services.traefik: 1 lines dropped by the filter");
-    expect(report.omitted).toContain("logs.services.dawarich: 1 lines dropped by the filter");
+    expect(report.omitted).toContain("logs.services.traefik: 1 line dropped by the filter");
+    expect(report.omitted).toContain("logs.services.dawarich: 2 lines dropped by the filter");
   });
 
   it("keeps the newest lines and entries within the per-section bounds", () => {
@@ -562,7 +562,7 @@ describe("diagnostics report", () => {
       ],
     });
     expect(report.logs.api.map((entry) => entry.message)).toEqual(["failed"]);
-    expect(report.omitted).toContain("logs.api: 1 entries dropped by the filter");
+    expect(report.omitted).toContain("logs.api: 1 entry dropped by the filter");
   });
 
   it("shortens logs first to stay within 2 MiB", () => {

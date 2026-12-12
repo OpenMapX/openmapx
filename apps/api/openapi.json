@@ -137015,6 +137015,11 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "unverified": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "unknown": {
                           "type": "integer",
                           "minimum": 0,

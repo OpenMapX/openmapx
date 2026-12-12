@@ -1,3 +1,4 @@
+import { sendRoutingAdmissionDenied } from "@integrations/routing/provider-admission";
 import type { IsochroneTravelMode } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { getIsochroneProvider } from "../services/isochrone/factory.js";
@@ -79,6 +80,7 @@ export const isochroneRoute: FastifyPluginAsync = async (fastify) => {
         reply.header("Cache-Control", "public, max-age=3600");
         return result;
       } catch (err) {
+        if (sendRoutingAdmissionDenied(reply, err)) return reply;
         req.log.error(err, "isochrone upstream failed");
         reply.header("Cache-Control", "no-cache");
         return reply.status(502).send({ error: "Isochrone service unavailable" });

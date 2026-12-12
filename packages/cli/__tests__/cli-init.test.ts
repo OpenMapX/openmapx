@@ -110,6 +110,8 @@ describe("openmapx init", () => {
       "The group of the Docker socket /var/run/docker.sock cannot be read",
     );
     expect(result.stderr).toContain("DOCKER_GID");
+    expect(result.stderr).toContain("stat -f %g /var/run/docker.sock");
+    expect(result.stderr).toContain("stat -c %g /var/run/docker.sock");
     expect(result.stderr).toContain("--no-env");
     expect(existsSync(join(dir, "infra"))).toBe(false);
     // The layout alone needs no socket.

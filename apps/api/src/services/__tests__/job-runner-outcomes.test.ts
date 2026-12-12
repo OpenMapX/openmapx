@@ -1107,6 +1107,8 @@ it("fails a diagnostics job whose agent status read is lost, instead of parking 
   });
   await run("system.diagnostics.collect", { receipt: identity });
   stop();
+  const filter = new PgDialect().sqlToQuery(store.writes.at(-1)?.where as SQL);
+  expect(filter.params).toEqual([jobId, "running", "cancel_pending", JSON.stringify(execution)]);
   const write = store.writes.at(-1)?.values;
   expect(infoSpy).toHaveBeenCalledWith(
     expect.objectContaining({

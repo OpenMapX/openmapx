@@ -1394,10 +1394,9 @@ const hostLog: Logger = (() => {
 
 /**
  * Runs an integration's shutdown handlers one after another and passes each
- * failure to `onError`. A handler of an installed integration is awaited for
+ * failure to `onError`. Each handler is awaited for
  * at most `SHUTDOWN_HANDLER_DEADLINE_MS` and then left running, so none can
- * hold up start-up or the reload queue. A built-in's handlers are awaited to
- * their end. The process's shutdown uses `shutdownIntegrations` instead.
+ * hold up start-up or the reload queue.
  */
 async function runShutdownHandlers(
   integration: Pick<LoadedIntegration, "id" | "isBuiltIn">,
@@ -1406,7 +1405,7 @@ async function runShutdownHandlers(
 ): Promise<void> {
   for (const handler of handlers) {
     try {
-      await (integration.isBuiltIn ? handler() : withinShutdownDeadline(integration.id, handler));
+      await withinShutdownDeadline(integration.id, handler);
     } catch (error) {
       onError(error);
     }
@@ -2574,7 +2573,7 @@ async function doReloadIntegrations(
  * other installed integrations, and all of them share
  * `PROCESS_SHUTDOWN_BUDGET_MS`: once it is spent, the integrations still
  * running are named in a warning and shutdown goes on without them. A
- * built-in's handlers are awaited to their end.
+ * built-in's handlers run sequentially with the usual per-handler deadline.
  */
 export async function shutdownIntegrations(): Promise<void> {
   // Before the shutdown handlers: no task starts or keeps running beside them.

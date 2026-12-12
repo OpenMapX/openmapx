@@ -31,6 +31,13 @@ describe("computeServiceSecurityRating", () => {
     expect(computeServiceSecurityRating(plain, []).score).toBe(6);
   });
 
+  it("counts a requested Docker default capability as an elevated grant", () => {
+    const manifest = svc({ container: { ...plain.container, capAdd: ["CHOWN"] } });
+    const rating = computeServiceSecurityRating(manifest, describeGrants(manifest));
+    expect(rating.score).toBe(5);
+    expect(rating.factors).toContain("-1 additional grants: capability:CHOWN");
+  });
+
   it("subtracts for elevated and for host-level grants once each", () => {
     const grants = describeGrants(withGpuAndPrivilegedAndTwoCaps);
     const rating = computeServiceSecurityRating(withGpuAndPrivilegedAndTwoCaps, grants);

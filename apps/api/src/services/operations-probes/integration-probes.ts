@@ -1,4 +1,5 @@
 import { ATTENTION_KEY_PATTERN } from "@openmapx/core/api-contracts";
+import { collectOrderedProviders, UNLISTED_BY_DOMAIN } from "@openmapx/integration-framework";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import type { KeyRule, Reading } from "../attention-observations";
@@ -6,6 +7,8 @@ import type { Probe, ProbeOutput } from "../operations-sweep";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./item-text";
 
 const UNHEALTHY = "integration-unhealthy:";
+const LOAD_FAILED = "integration-load-failed:";
+const GEOCODING_EMPTY = "geocoding-empty";
 const TASK_FAILING = "integration-task-failing:";
 const UNHEALTHY_RULE: KeyRule = { raiseAfter: 5, clearAfter: 3 };
 const TASK_RULE: KeyRule = { raiseAfter: 1, clearAfter: 1 };
@@ -13,7 +16,8 @@ const TASK_RULE: KeyRule = { raiseAfter: 1, clearAfter: 1 };
 const FAILED_RUNS = 3;
 
 export interface IntegrationProbeInput {
-  integrations: ReadonlyArray<{ id: string; enabled: boolean }>;
+  integrations: ReadonlyArray<{ id: string; enabled: boolean; loadState?: string }>;
+  geocodingEmpty?: boolean;
   health: (id: string) => { status: string } | undefined;
   /** The statuses of each task's finished runs, newest first, at most three. */
   taskRuns: ReadonlyArray<{ integrationId: string; taskName: string; statuses: string[] }>;
@@ -42,6 +46,30 @@ function integrationIdOf(key: string): string | null {
 export function integrationReadings(input: IntegrationProbeInput): ProbeOutput {
   const enabled = new Set(input.integrations.filter((i) => i.enabled).map((i) => i.id));
   const readings: Reading[] = [];
+  const failures = new Set<string>();
+  for (const { id, loadState } of input.integrations) {
+    const key = LOAD_FAILED + id;
+    if (loadState !== "failed" && loadState !== "incompatible") continue;
+    if (!ATTENTION_KEY_PATTERN.test(key)) continue;
+    failures.add(key);
+    const text = OPERATIONS_ITEM_TEXT["integration-load-failed"]({ integrationId: id });
+    readings.push({
+      key,
+      kind: "bad",
+      rule: TASK_RULE,
+      item: operationsItem(key, "warning", text),
+    });
+  }
+  if (input.geocodingEmpty) {
+    const key = GEOCODING_EMPTY;
+    const text = OPERATIONS_ITEM_TEXT["geocoding-empty"]();
+    readings.push({
+      key,
+      kind: "bad",
+      rule: TASK_RULE,
+      item: operationsItem(key, "warning", text),
+    });
+  }
   for (const id of enabled) {
     const key = `${UNHEALTHY}${id}`;
     if (!ATTENTION_KEY_PATTERN.test(key)) continue;
@@ -85,6 +113,8 @@ export function integrationReadings(input: IntegrationProbeInput): ProbeOutput {
   // A task with no finished runs left, or one its integration no longer
   // declares, has no subject to judge any more.
   const gone = [...input.storedKeys].filter((key) => {
+    if (key.startsWith(LOAD_FAILED)) return !failures.has(key);
+    if (key === GEOCODING_EMPTY) return input.geocodingEmpty === false;
     const id = integrationIdOf(key);
     if (id === null) return false;
     return !enabled.has(id) || (key.startsWith(TASK_FAILING) && !judged.has(key));
@@ -125,31 +155,40 @@ export type IntegrationProbeGather = () => Promise<Omit<IntegrationProbeInput, "
  * that process's health cache.
  */
 async function gatherIntegrationInput(): Promise<Omit<IntegrationProbeInput, "storedKeys">> {
-  const [{ activeIntegrationTasks, getAllIntegrations }, { getCachedHealthStatus }] =
-    await Promise.all([import("../../integration-host"), import("../integration-health")]);
+  const [host, { getCachedHealthStatus }] = await Promise.all([
+    import("../../integration-host"),
+    import("../integration-health"),
+  ]);
+  const { activeIntegrationTasks, getAllIntegrations } = host;
   const integrations = getAllIntegrations().map((integration) => ({
     id: integration.id,
     enabled: integration.enabled,
+    loadState: integration.loadState,
   }));
+  const geocodingEmpty =
+    integrations.some((i) => i.id === "geocoding" && i.enabled) &&
+    collectOrderedProviders(host, "geocoding", { unlisted: UNLISTED_BY_DOMAIN.geocoding })
+      .length === 0;
   const taskRuns = await readIntegrationTaskRuns();
   // Before the scheduler exists nothing is known about declared tasks, so
   // only a task with no runs left is gone.
   const declaredTasks = activeIntegrationTasks();
   return {
     integrations,
+    geocodingEmpty,
     health: getCachedHealthStatus,
     taskRuns,
     ...(declaredTasks ? { declaredTasks } : {}),
   };
 }
 
-/** The probe that raises `integration-unhealthy:<id>` and `integration-task-failing:<id>:<task>`. */
+/** Integration load, provider selection, health and scheduled task failures. */
 export function createIntegrationProbe(
   gather: IntegrationProbeGather = gatherIntegrationInput,
 ): Probe {
   return {
     name: "integrations",
-    prefixes: [UNHEALTHY, TASK_FAILING],
+    prefixes: [UNHEALTHY, TASK_FAILING, LOAD_FAILED, GEOCODING_EMPTY],
     async run(context) {
       const storedKeys = new Set([...context.observations.keys(), ...context.itemKeys]);
       return integrationReadings({ ...(await gather()), storedKeys });

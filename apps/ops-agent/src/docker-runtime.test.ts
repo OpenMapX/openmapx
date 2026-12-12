@@ -181,7 +181,7 @@ describe("removing a service this release cannot run", () => {
       retiredServiceIds: async () => new Set(["old-svc"]),
       execFile: async (_file, args) => {
         calls.push([...args]);
-        return { stdout: "", stderr: "" };
+        return { stdout: args[1] === "inspect" ? "null\n" : "", stderr: "" };
       },
     });
 
@@ -194,7 +194,10 @@ describe("removing a service this release cannot run", () => {
         retiredContext(retired),
       ),
     ).resolves.toEqual({ changed: true });
-    expect(calls).toEqual([["rm", "-f", "c".repeat(64)]]);
+    expect(calls.slice(-2)).toEqual([
+      ["container", "stop", "--time", "10", retired.containerId],
+      ["rm", "-f", retired.containerId],
+    ]);
     expect(calls.flat()).not.toContain("compose");
   });
 
@@ -405,7 +408,7 @@ describe("fixed Docker runtime adapters", () => {
       .filter((args) => args.includes("up"))
       .map((args) => args.slice(args.indexOf("up")));
     expect(starts).toEqual([
-      ["up", "-d", "--no-recreate", "--no-deps", "motis", "postgis", "data-manager", "ops-agent"],
+      ["up", "-d", "--no-recreate", "--no-deps", "postgis", "data-manager", "ops-agent"],
       ["up", "-d", "--no-deps", "motis"],
     ]);
     expect(starts.filter((args) => !args.includes("--no-recreate")).flat()).not.toContain(
@@ -520,7 +523,7 @@ describe("fixed Docker runtime adapters", () => {
       .map((args) => args.slice(args.indexOf("up")));
     expect(starts).toHaveLength(2);
     expect(starts[0]?.slice(0, 4)).toEqual(["up", "-d", "--no-recreate", "--no-deps"]);
-    expect([...(starts[0]?.slice(4) ?? [])].sort()).toEqual(ids);
+    expect(starts[0]?.slice(4)).toEqual(["api", "ops-agent", "postgis", "redis"]);
     expect(starts[1]).toEqual(["up", "-d", "--no-deps", "motis", "web"]);
   });
 
@@ -547,7 +550,7 @@ describe("fixed Docker runtime adapters", () => {
       .filter((args) => args.includes("up"))
       .map((args) => args.slice(args.indexOf("up")));
     expect(starts).toEqual([
-      ["up", "-d", "--no-recreate", "--no-deps", "motis", "postgis", "ops-agent"],
+      ["up", "-d", "--no-recreate", "--no-deps", "postgis", "ops-agent"],
       ["up", "-d", "--no-deps", "motis"],
     ]);
   });

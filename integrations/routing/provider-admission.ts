@@ -12,7 +12,7 @@ const DEFAULT_REQUESTS_PER_DAY = 500_000;
  * A routing engine call the provider budget refused. The engine was not
  * contacted.
  */
-class RoutingAdmissionDeniedError extends Error {
+export class RoutingAdmissionDeniedError extends Error {
   readonly status = 429;
 
   constructor(readonly retryAfterSeconds: number) {
@@ -53,9 +53,17 @@ function positiveInteger(value: unknown, fallback: number): number {
 
 type Admit = () => Promise<void>;
 
+// Each generation gives the host and the orchestrator the same configuration
+// object. The core isochrone route must share even the local fallback meter.
+const admissions = new WeakMap<object, ReturnType<typeof createRoutingProviderAdmission>>();
+
+export function routingAdmissionFor(config: object) {
+  return admissions.get(config);
+}
+
 /**
  * Global admission for routing engines. Every engine call (route, optimize,
- * map match, matrix) first takes one unit from a per-engine budget shared by
+ * map match, matrix, isochrone) first takes one unit from a per-engine budget shared by
  * all clients and API replicas, so the per-client limits cannot be multiplied
  * by rotating addresses into unbounded load on a local engine or spend on a
  * metered one.
@@ -65,7 +73,9 @@ type Admit = () => Promise<void>;
  * counted in this process instead, so routing keeps working and the engine
  * stays metered (each replica then admits up to the full budget).
  */
-export function createRoutingProviderAdmission(ctx: IntegrationContext) {
+export function createRoutingProviderAdmission(
+  ctx: Pick<IntegrationContext, "config" | "upstreamRuntime">,
+) {
   const runtime = ctx.upstreamRuntime;
   const localMeter = createLocalQuotaMeter();
   const perMinute = positiveInteger(
@@ -113,7 +123,13 @@ export function createRoutingProviderAdmission(ctx: IntegrationContext) {
       await admit();
       return provider.getRoute(...args);
     };
-    const { optimizeRoute, getMatch, getMatrix } = provider;
+    const { optimizeRoute, getMatch, getMatrix, getIsochrone } = provider;
+    if (getIsochrone) {
+      wrapped.getIsochrone = async (...args) => {
+        await admit();
+        return getIsochrone.apply(provider, args);
+      };
+    }
     if (optimizeRoute) {
       wrapped.optimizeRoute = async (...args) => {
         await admit();
@@ -135,5 +151,7 @@ export function createRoutingProviderAdmission(ctx: IntegrationContext) {
     return wrapped;
   }
 
-  return { admitted };
+  const admission = { admitted };
+  if (ctx.config) admissions.set(ctx.config, admission);
+  return admission;
 }

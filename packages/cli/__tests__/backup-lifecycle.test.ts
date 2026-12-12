@@ -478,7 +478,26 @@ it("preserves incomplete files while an archive writer remains unresolved", asyn
   expect(existsSync(join(directory, "manifest.json"))).toBe(false);
 });
 
-it("preserves the published manifest when its directory fsync reports failure", async () => {
+it("discards the instance backup when the extension state cannot be synced", async () => {
+  dumpAndTwoTarServices();
+  const directory = join(infraDir(), "backups", "state-failure");
+  const realFsync = filesystem.fsyncSync;
+  vi.spyOn(filesystem, "fsyncSync").mockImplementation((fd) => {
+    if (existsSync(join(directory, coreServices.EXTENSION_STATE_FILE))) {
+      throw Error("Extension state sync failed");
+    }
+    realFsync(fd);
+  });
+  syncBuiltinESMExports();
+  await expect(createBackup({ rootDir: root, name: "state-failure" })).rejects.toThrow(
+    "Extension state sync failed",
+  );
+  expect(existsSync(directory)).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it.each(["services", "instance"])("keeps the %s manifest on fsync failure", async (scope) => {
+  if (scope === "instance") dumpAndTwoTarServices();
   const manifest = join(root, "infra/docker/backups/ambiguous/manifest.json");
   const realFsync = filesystem.fsyncSync;
   let injected = false;
@@ -491,8 +510,15 @@ it("preserves the published manifest when its directory fsync reports failure", 
   });
   syncBuiltinESMExports();
   await expect(
-    createBackup({ rootDir: root, name: "ambiguous", serviceIds: ["postgis"] }),
+    createBackup({
+      rootDir: root,
+      name: "ambiguous",
+      ...(scope === "services" ? { serviceIds: ["postgis"] } : {}),
+    }),
   ).rejects.toThrow("Post-rename");
+  expect(existsSync(join(root, "infra/docker/backups/ambiguous/extension-state.tar.gz"))).toBe(
+    scope === "instance",
+  );
   expect(injected).toBe(true);
   expect(existsSync(manifest)).toBe(true);
 });

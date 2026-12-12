@@ -459,6 +459,11 @@ void artifact; void receipts; void serviceCheck;
     !existsSync(join(artifacts, "unbuilt.tar.gz")),
     "A rejected package must not create an archive",
   );
+  const refused = join(artifacts, "host-import.tar.gz");
+  mkdirSync(join(integration, "dist/backend"), { recursive: true });
+  writeFileSync(join(integration, "dist/backend/index.mjs"), 'import "@openmapx/core";\n');
+  run(process.execPath, [cli, "package", integration, "--out", refused], consumer);
+  rejects(["check-install", refused], /Backend bundle imports:.*@openmapx\/core/);
   console.log(
     "All ledger tarballs, SDK entry points, strict consumers, three scaffold pipelines, deterministic artifacts and rejection paths passed.",
   );

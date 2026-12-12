@@ -2324,6 +2324,25 @@ describe("initIntegrations — loader", () => {
         await work;
       }
 
+      it("bounds a built-in shutdown handler during reload", async () => {
+        writeBuiltIn(
+          "stuck-builtin",
+          [
+            "export function setup(ctx) {",
+            "  ctx.onShutdown(async () => {",
+            "    if (globalThis.__omxInstalledHangs) return;",
+            "    globalThis.__omxInstalledHangs = 1;",
+            "    await new Promise(() => {});",
+            "  });",
+            "}",
+          ].join("\n"),
+        );
+        await initIntegrations(makeApp(), [builtIn()]);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await settlesPastHungShutdownHandler(reloadIntegrations(), 1);
+        await shutdownIntegrations();
+      });
+
       it("does not let a shutdown handler that never settles hold up a reload", async () => {
         writeInstalled(
           "stuck-shutdown",

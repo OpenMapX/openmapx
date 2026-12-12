@@ -135,8 +135,16 @@ function lockfileWideInputs({ environment, project }) {
 }
 const snapshotKey = (name, version) =>
   version.split("(")[0].indexOf("@", 1) > 0 ? version : `${name}@${version}`;
-/** The peer dependency names a workspace package declares in its manifest at this commit. */
-function declaredPeers(state, directory) {
+/** Workspace sources bundled into a public package may be build-only at publication. */
+export function bundledWorkspaceInputs(items, directory, manifest) {
+  if (!items.some((item) => item.directory === directory && item.bundleWorkspaceDependencies))
+    return [];
+  return Object.entries(manifest.devDependencies ?? {})
+    .filter(([, version]) => typeof version === "string" && version.startsWith("workspace:"))
+    .map(([name]) => name);
+}
+
+function linkedDevelopmentInputs(state, directory, items) {
   const path = directory === "." ? "package.json" : `${directory}/package.json`;
   let manifest;
   try {
@@ -149,15 +157,19 @@ function declaredPeers(state, directory) {
     (manifest.peerDependencies !== undefined && !plainObject(manifest.peerDependencies))
   )
     throw new Error(`${path}: missing or invalid manifest`);
-  return new Set(Object.keys(manifest.peerDependencies ?? {}));
+  return new Set([
+    ...Object.keys(manifest.peerDependencies ?? {}),
+    ...bundledWorkspaceInputs(items, directory, manifest),
+  ]);
 }
 /**
  * Resolves every lockfile snapshot a package's build can use: its own importer's
  * dependencies (including build tools); for linked workspace packages, their
- * production dependencies and the devDependencies that provide their declared
- * peers (their runtime imports); and all transitive snapshot dependencies.
+ * production dependencies, bundled workspace inputs and devDependencies
+ * providing declared peers; and all transitive snapshot dependencies.
  */
 export function resolveDependencyTree({ project }, directory, state) {
+  const items = publicPackages(state);
   const { importers, packages = {}, snapshots = {} } = project;
   const tree = { importers: {}, snapshots: {}, packages: {} };
   const pending = [];
@@ -178,12 +190,12 @@ export function resolveDependencyTree({ project }, directory, state) {
     tree.importers[path] = entry;
     for (const [key, value] of Object.entries(importer))
       if (!dependencyFields.includes(key)) entry[key] = value;
-    const peers = linked ? declaredPeers(state, path) : null;
+    const development = linked ? linkedDevelopmentInputs(state, path, items) : null;
     for (const field of dependencyFields) {
       if (importer[field] === undefined) continue;
       if (!plainObject(importer[field])) throw new Error(`${path}: invalid ${field}`);
       const followed = Object.entries(importer[field]).filter(
-        ([name]) => !linked || field !== "devDependencies" || peers.has(name),
+        ([name]) => !linked || field !== "devDependencies" || development.has(name),
       );
       if (!followed.length) continue;
       entry[field] = {};

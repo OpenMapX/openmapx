@@ -413,6 +413,7 @@ export function createAdmission(options: {
           );
         } catch (error) {
           if (error instanceof LeaseRefused) throw new RequestGuardError("authorization", 403);
+          if (error instanceof TargetBusyError) throw new RequestGuardError("busy", 409);
           // A busy store lock or a file system error may come after the store
           // was written; only a lease rule refusal certainly wrote nothing.
           if (error instanceof services.LockBusyError || (error as { code?: unknown }).code)

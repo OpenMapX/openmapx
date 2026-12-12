@@ -1,6 +1,8 @@
 import { isIP } from "node:net";
+import { domainToASCII } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { DIAGNOSTIC_CREDENTIAL_KEY_SOURCE, scrubSecrets } from "../scrub-secrets";
+import { TOP_LEVEL_DOMAINS } from "./top-level-domains";
 
 const QUOTED_CREDENTIAL = new RegExp(
   String.raw`\b((?:authorization|${DIAGNOSTIC_CREDENTIAL_KEY_SOURCE})\s*[:=]\s*)(["']).*$`,
@@ -46,11 +48,29 @@ export function normalizeDiagnosticLine(line: string): string {
   return (
     line
       // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
-      .replace(/[\x80-\x9f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g, " ")
+      .replace(/[\x80-\x9f\u200b\u200e\u200f\u2028\u2029\u2060\ufeff]+/g, "\u0000")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
-      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, " ")
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, "\u0000")
+      // Rejoin a disguised credential key only. Other controls must still separate tokens.
+      .replace(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: detect interrupted keys before spacing controls.
+        /(?<![\w\x00-\x1f\x7f\p{Cf}\p{M}-])[\w\x00-\x1f\x7f\p{Cf}\p{M}-]+(?=["']? *[:=])/gu,
+        (key) => {
+          const joined = key.replace(/[^\w-]/g, "");
+          return joined !== key && isCredentialKey(joined) ? joined : key;
+        },
+      )
       // biome-ignore lint/suspicious/noControlCharactersInRegex: controls must separate tokens before privacy matching.
       .replace(/[\x00-\x1f\x7f]+/g, " ")
+  );
+}
+
+function isCredentialKey(key: string): boolean {
+  const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
+  return (
+    /(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
+      segments,
+    ) || /^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
   );
 }
 
@@ -61,15 +81,7 @@ function scrubCredentials(text: string): string {
   for (const match of text.matchAll(keys)) {
     if (match.index < end) continue;
     const key = /^[\w-]+/.exec(match[0])?.[0] ?? "";
-    const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
-    if (
-      !/(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
-        segments,
-      ) &&
-      !/^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
-    ) {
-      continue;
-    }
+    if (!isCredentialKey(key)) continue;
     const start = match.index + match[0].length;
     let cursor = start;
     const quote = text[start];
@@ -194,14 +206,15 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
     }
     return candidate;
   });
-  // Consume whole tokens before checking a label's suffix; never retry at each colon.
+  // An IPv6 literal is at most 45 characters, even with an IPv4 tail.
   scrubbed = scrubbed.replace(LABELED_IP_CANDIDATE, (candidate) => {
-    const colon = candidate.indexOf(":");
-    if (colon < 1) return candidate;
-    const address = withoutTrailing(candidate.slice(colon + 1), ".");
-    return isIP(address) === 6
-      ? `${candidate.slice(0, colon + 1)}<ip>${candidate.slice(colon + 1 + address.length)}`
-      : candidate;
+    const token = withoutTrailing(candidate, ".");
+    for (let i = Math.max(1, token.length - 46); i < token.length; i++) {
+      if (token[i] === ":" && isIP(token.slice(i + 1)) === 6) {
+        return `${token.slice(0, i + 1)}<ip>${candidate.slice(token.length)}`;
+      }
+    }
+    return candidate;
   });
   scrubbed = scrubbed.replace(IPV4_CANDIDATE, (candidate) =>
     isIP(candidate.split(".").map(Number).join(".")) === 4 ? "<ip>" : candidate,
@@ -217,24 +230,63 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
   });
 }
 
+// These operation and job names end in real top-level domains. Match the
+// whole identifier so a different host in the same namespace is still removed.
+const DOTTED_IDENTIFIERS = new Set([
+  "backup.copy.run",
+  "backup.export.open",
+  "backup.operation.run",
+  "backup.schedule.run",
+  "backup.verify.run",
+  "configuration.candidate.read",
+  "data.link",
+  "data.operation.run",
+  "lease.read",
+  "service.batch.run",
+  "service.build",
+]);
+
+// Reserved and private-use suffixes outside the root zone that still name
+// hosts on an operator's network.
+const PRIVATE_SUFFIXES = new Set([
+  "corp",
+  "example",
+  "home",
+  "internal",
+  "intranet",
+  "lan",
+  "local",
+  "localdomain",
+  "localhost",
+]);
+
 export function removeLinks(text: string): string {
-  return normalizeDiagnosticLine(text)
+  const line = normalizeDiagnosticLine(text)
     .replace(URL, "[link removed]")
-    .replace(/\/\/[^\s]+/g, "[link removed]")
-    .replace(/\S+/g, (candidate) => {
-      for (const match of candidate.matchAll(/[\p{L}\p{N}.-]+/gu)) {
-        const host = withoutTrailing(match[0], ".");
-        const suffix = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
-        if (
-          host.includes(".") &&
-          !["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix) &&
-          /^(?:[a-z]{2}|com|net|org|edu|gov|mil|int|info|biz|name|pro|app|dev|cloud|online|site|tech|store|xyz|example)$/i.test(
-            suffix,
-          )
-        ) {
-          return "[link removed]";
-        }
-      }
-      return candidate;
-    });
+    .replace(/\/\/[^\s"'\\]+/g, "[link removed]");
+  const parts: string[] = [];
+  let end = 0;
+  // `@`, `+`, `_` and `%` keep a mail address's local part in the same token,
+  // so the whole address goes, not only its domain.
+  for (const match of line.matchAll(/\(?[\p{L}\p{N}\p{M}._%+@-]+/gu)) {
+    if (match.index < end) continue;
+    const host = withoutTrailing(match[0].replace(/^\(/, ""), ".");
+    const dot = host.lastIndexOf(".");
+    if (dot <= 0) continue;
+    const suffix = domainToASCII(host.slice(dot + 1)).toLowerCase();
+    const www = /^www\./i.test(host);
+    if (!www && !PRIVATE_SUFFIXES.has(suffix) && !TOP_LEVEL_DOMAINS.has(suffix)) continue;
+    const after = match.index + match[0].length;
+    const tail = /^(?::\d+)?(?:[/?#][^\s"'\\]*)?/.exec(line.slice(after))?.[0] ?? "";
+    if (
+      !tail &&
+      !www &&
+      (DOTTED_IDENTIFIERS.has(host) ||
+        ["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix))
+    )
+      continue;
+    parts.push(line.slice(end, match.index), "[link removed]");
+    end = after + tail.length;
+  }
+  return parts.join("") + line.slice(end);
 }

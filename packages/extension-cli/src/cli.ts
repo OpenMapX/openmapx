@@ -260,6 +260,9 @@ program
           backendEntry: options.backendEntry,
           strict: options.strict,
         });
+        if (!result.backendScanned) {
+          console.log("No backend entry. Only SDK deprecation checks apply.");
+        }
         for (const finding of result.findings) {
           console.log(`${finding.file}:${finding.line}  ${finding.rule}  ${finding.message}`);
         }

@@ -50,6 +50,8 @@ export class OpsAgentBusyError extends Error {
 }
 
 export interface OpsExecutionContext {
+  /** Resolved by the execution gate from the current registry and generation. */
+  readonly serviceRemoval?: { owner: string | null; applied: boolean };
   readonly execution: ExecutionRef;
   readonly artifactLease?: BorrowedArtifactTargetLease;
   readonly ownedTargetLease?: ArtifactTargetLease;
