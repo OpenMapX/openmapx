@@ -290,6 +290,29 @@ for (const scenario of ["normal", "upload-mutated", "forged-completion"] as cons
           contentDigest: inspection.contentDigest,
         }),
       );
+      // After rollback the host cannot run this overlay, but can still remove it.
+      const installed = join(root, "custom_integrations/upload-fixture");
+      const manifestFile = join(installed, "manifest.json");
+      mkdirSync(join(installed, "dist/web"), { recursive: true, mode: 0o755 });
+      writeFileSync(join(installed, "dist/web/index.mjs"), "export default {};", { mode: 0o644 });
+      writeFileSync(
+        manifestFile,
+        JSON.stringify({
+          ...JSON.parse(readFileSync(manifestFile, "utf8")),
+          webPlatform: "1.1",
+          frontend: { entry: "dist/web/index.mjs", mapLayer: true },
+        }),
+      );
+      const rollbackInventory = await dispatchOpsOperation(
+        replacement,
+        inventoryOperation,
+        await makeContext(inventoryOperation),
+      );
+      const overlay = rollbackInventory.entries.find(
+        (entry) => entry.integrationId === "upload-fixture",
+      );
+      expect(overlay).toMatchObject({ valid: true, contentDigest: expect.any(String) });
+      if (!overlay?.contentDigest) throw Error("Missing overlay digest");
       for (const decision of ["restore", "commit"] as const) {
         const transactionId = randomUUID(),
           own: OpsOperation = {
@@ -297,14 +320,14 @@ for (const scenario of ["normal", "upload-mutated", "forged-completion"] as cons
             ownerId: "fixture-admin",
             integrationId: "upload-fixture",
             operationId: transactionId,
-            expectedContentDigest: inspection.contentDigest,
+            expectedContentDigest: overlay.contentDigest,
           };
         const checked = await dispatchOpsOperation(replacement, own, await makeContext(own));
         expect(checked).toMatchObject({ allowed: true, transactionId, version: "1.0.0" });
         const remove: OpsOperation = {
           kind: "integration.remove",
           transactionId,
-          expectedContentDigest: inspection.contentDigest,
+          expectedContentDigest: overlay.contentDigest,
         };
         expect(
           await dispatchOpsOperation(replacement, remove, await makeContext(remove)),
@@ -325,7 +348,7 @@ for (const scenario of ["normal", "upload-mutated", "forged-completion"] as cons
             kind: "integration.settle",
             transactionId,
             decision,
-            expectedContentDigest: inspection.contentDigest,
+            expectedContentDigest: overlay.contentDigest,
           },
           ctx = await makeContext(settling);
         expect(await dispatchOpsOperation(replacement, settling, ctx)).toMatchObject({
