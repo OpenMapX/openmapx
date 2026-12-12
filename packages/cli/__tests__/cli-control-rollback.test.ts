@@ -22,6 +22,7 @@ import { imagePresent, pullGenerationImage } from "../src/lib/host-release-attem
 import { assertDatabaseAllowsRollback, planRollback, type RollbackPlan } from "../src/lib/rollback";
 import { readRollbackDrift } from "../src/lib/rollback-host";
 import { generationImages } from "../src/release-helper/revert";
+import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -278,6 +279,44 @@ describe("openmapx control rollback", () => {
       return "";
     });
     await expect(rollback("--yes")).rejects.toThrow(/postgis.*18.*19/);
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
+    expect(recreated()).toEqual([]);
+  });
+
+  it.each(["update", "schema"])("rechecks the %s under the rollback lease", async (change) => {
+    await render(["alpha"], manifest("release-1", "1", 100));
+    const current = await render(["alpha"], manifest("release-2", "2", 200));
+    newestAppliedMigration(100);
+    vi.mocked(generationImages).mockImplementationOnce(async () => {
+      expect(rollbackLeases()).toHaveLength(1);
+      if (change === "schema") newestAppliedMigration(200);
+      else {
+        const updateId = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
+        services.writeReleaseRecordAtomically(
+          join(services.releaseUpdateDirectory(infraDir, updateId), "update.json"),
+          {
+            version: 1,
+            updateId,
+            apiJobId: null,
+            maintenanceId: null,
+            from: {
+              releaseId: "release-2",
+              manifestDigest: `sha256:${"2".repeat(64)}`,
+              ociDigest: null,
+              revisionId: current,
+              agentImageId: `sha256:${"3".repeat(64)}`,
+            },
+            to: candidateOf(releaseWith({}, "v1.0.3")),
+            backupId: null,
+            createdAt: new Date().toISOString(),
+          },
+        );
+      }
+      return [];
+    });
+    await expect(rollback("--yes")).rejects.toThrow(
+      change === "schema" ? /newer than release release-1/ : /is open.*openmapx update status/,
+    );
     expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
     expect(recreated()).toEqual([]);
   });

@@ -483,13 +483,16 @@ export function registerControlCommands(program: Command): void {
       log.warn(
         "Rolling back returns to that configuration and reverts every configuration change made since: the release selection, the selected services, service configuration and secrets. Services it does not select keep running; stop them with `openmapx services stop <id>`.",
       );
-      assertDatabaseAllowsRollback(
-        plan,
-        await services.readDatabaseFingerprint(infraDir, {
-          run: cliComposeRunner(),
-          retryForMs: 0,
-        }),
-      );
+      const checkDatabase = async () => {
+        assertDatabaseAllowsRollback(
+          plan,
+          await services.readDatabaseFingerprint(infraDir, {
+            run: cliComposeRunner(),
+            retryForMs: 0,
+          }),
+        );
+      };
+      await checkDatabase();
       for (const line of environmentWarning(infraDir, plan.targetRevisionId)) log.warn(line);
       if (!options.yes) {
         log.info("Nothing was changed. Run again with --yes to roll back.");
@@ -508,6 +511,9 @@ export function registerControlCommands(program: Command): void {
               plan.targetRevisionId,
               engineDocker,
             );
+            const open = openUpdateRefusal(infraDir, "control rollback");
+            if (open) throw Error(open);
+            await checkDatabase();
             // Renders nothing: the services run the bytes that configuration ran with.
             let moved: Awaited<ReturnType<typeof services.makeGenerationCurrent>>;
             try {
