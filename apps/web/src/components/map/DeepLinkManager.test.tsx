@@ -673,7 +673,7 @@ describe("DeepLinkManager integration panels", () => {
   });
 });
 
-it.each([null, "b"])("drops saved label details before switching to %s", (next) => {
+it.each([null, "b"])("drops saved label details before switching to %s", async (next) => {
   const authority = (id: string) => ({ user: { id }, session: { id } });
   session.data = authority("a");
   const tree = () => (
@@ -706,5 +706,10 @@ it.each([null, "b"])("drops saved label details before switching to %s", (next) 
   expect.soft(useSearchStore.getState().query).toBe("");
   expect(useSidebarStore.getState().activeDetailId).toBeNull();
   expect(useSidebarStore.getState().activeSidebarId).toBeNull();
+  window.history.pushState(null, "", "/?panel=saved");
+  window.history.back();
+  await act(settleHistory);
+  expect(window.location.search).not.toContain("private");
+  expect(usePlaceStore.getState().selectedPlace).toBeNull();
   session.data = null;
 });

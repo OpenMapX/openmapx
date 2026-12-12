@@ -689,3 +689,39 @@ describe("navigation End against a refusing shell", () => {
     client.close();
   });
 });
+
+it("correlates a negotiated destination acknowledgement with its write", async () => {
+  const h = harness();
+  h.client.attach();
+  const ready = h.client.hello();
+  deliverHello(h, {
+    capabilities: {
+      ...helloReply("id").payload.capabilities,
+      carDestinations: true,
+      carDestinationsAck: true,
+    },
+  });
+  expect((await ready).capabilities.carDestinationsAck).toBe(true);
+  const write = h.client.request("destinations.update", {
+    account: "b",
+    saved: [],
+    recent: [],
+    preserveSaved: true,
+    locale: "de",
+    units: "metric",
+    avoidHighways: false,
+    avoidTolls: false,
+    avoidFerries: false,
+    avoidClosures: false,
+    voiceEnabled: true,
+    keepScreenOn: true,
+    voiceTiming: "normal",
+  });
+  const forMessageId = JSON.parse(nth(h.sent, 1)).messageId;
+  h.deliver({
+    ...helloReply(forMessageId),
+    type: "destinations.updated",
+    payload: { forMessageId },
+  });
+  expect((await write).type).toBe("destinations.updated");
+});

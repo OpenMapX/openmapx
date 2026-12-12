@@ -68,7 +68,7 @@ it.each([true, false])(
     const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiCategorySearch, {
       maxAgeSeconds: 3600,
     });
-    const url = request.url + "?q=private";
+    const url = `${request.url}?q=private`;
     await metadata.updateTimestamp(url);
     expect(await metadata.isURLExpired(url)).toBe(false);
     const stale = route?.handler({ request });

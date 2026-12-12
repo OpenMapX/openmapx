@@ -27,6 +27,12 @@ it("persists minimal scoped places, replaces accounts, clears on logout and inst
   try {
     await receiveCarDestinations("https://one.example", payload);
     expect(await readCarDestinations("https://one.example")).toEqual(payload);
+    const write = jest.spyOn(database, "runAsync").mockRejectedValueOnce(new Error("storage full"));
+    await expect(
+      receiveCarDestinations("https://one.example", { ...payload, account: "b", saved: [] }),
+    ).rejects.toThrow("storage full");
+    write.mockRestore();
+    expect(await readCarDestinations("https://one.example")).toEqual(payload);
     await receiveCarDestinations("https://one.example", { ...payload, saved: [] }, true);
     expect(await readCarDestinations("https://one.example")).toEqual(payload);
     await receiveCarDestinations(
