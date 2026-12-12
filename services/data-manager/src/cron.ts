@@ -34,7 +34,6 @@ import {
   refreshWaysToEdges as refreshWaysToEdgesDefault,
   defaultOutputPath as waysToEdgesMapPath,
 } from "./jobs/traffic/ways-to-edges.js";
-import type { CatalogBumpCandidate } from "./jobs/transitous/catalog-bump.js";
 import type { MotisOperationsPolicy } from "./jobs/transitous/operations-profile.js";
 import type { SingleFlightController } from "./jobs/transitous/single-flight.js";
 import {
@@ -178,8 +177,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   /** Override the predicted-traffic bake cron schedule (e.g. for tests). */
   trafficPredictedCronExpression?: string;
   /**
-   * Test seam: invoked instead of the real `bakePredicted` (which shells out
-   * to `docker exec`/`docker restart` and writes CSVs to disk). Gated on
+   * The bake prepares CSVs and asks the operations agent to apply them. Gated on
    * `roadConditionsFeedUrl` exactly like the live-traffic writer above.
    */
   bakePredicted?: (deps: BakePredictedDeps) => Promise<BakePredictedResult>;
@@ -189,11 +187,6 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * explicitly with `TRANSITOUS_AUTO_BUMP_CRON`.
    */
   autoBumpCronExpression?: string;
-  /** Test seam: resolve the upstream catalog candidate. */
-  resolveBumpCandidate?: (opts: {
-    catalogDir: string;
-    branch: string;
-  }) => Promise<CatalogBumpCandidate>;
 }
 
 /** The scheduled jobs, each `null` when its schedule is disabled. */

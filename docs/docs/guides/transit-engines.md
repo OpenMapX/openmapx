@@ -207,27 +207,20 @@ openmapx transitous show
 openmapx transitous bump
 ```
 
-Bump asks permission to write a proposed Transitous pin into the operations
-agent's state. It does not change the pin in effect or the running graph. Follow
-[Pin upgrades](../administration/motis-operations-profiles.md#pin-upgrades)
-to review the proposal, validate an inactive slot, and separately approve the
-exact proposed ref. Opt-in `TRANSITOUS_AUTO_BUMP_CRON` tests a proposed upstream revision through the
-candidate workflow before activating it. A rejection retains the previous pin.
-Set `TRANSITOUS_ALERT_GH_TOKEN` and `TRANSITOUS_ALERT_GH_REPO` if failures should
-open deduplicated issues; otherwise monitor logs and dataset age. A retained
-healthy dataset can still become stale.
+Bump asks the installed data-manager to propose a pair of immutable revisions
+for Transitous (including Transitland Atlas) and MobilityData GBFS.
+Opt-in `TRANSITOUS_AUTO_BUMP_CRON` also creates proposals only.
+Follow [Pin upgrades](../administration/motis-operations-profiles.md#pin-upgrades)
+to review the diff, validate an inactive slot and approve activation of the
+exact pair. Monitor logs and dataset age while a proposal awaits review.
+A retained healthy dataset can still become stale.
 
 ### Catalog pins
 
-A release ships three catalog pins in `infra/docker/`:
+The data-manager selects the managed pair atomically under
+`infra/docker/catalog-pins/`. A release ships three catalog pins in `infra/docker/`:
 
-- `transitous.lock.json`: the Transitous catalog the release was tested with.
-  `transitous bump` and the auto-bump propose newer ones as described above;
-  the agent keeps a proposal and an approved pin in its own state,
-  `infra/docker/state/ops-agent/transitous/`, never in this file. An approved
-  pin holds until a release ships a different one: that release's pin then
-  takes over, the agent logs the approval it retired, and the auto-bump
-  proposes again through its canary;
+- `transitous.lock.json` records the release's Transitous catalog and its Atlas submodule.
 - `gbfs-catalog.lock.json`: the MobilityData GBFS registry revision and its
   SHA-256, paired with `MOBILITYDATA_GBFS_CATALOG_COMMIT` in
   `@openmapx/transitous-core`;
