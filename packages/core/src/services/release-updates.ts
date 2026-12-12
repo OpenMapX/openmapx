@@ -364,6 +364,16 @@ export function earlierRevertStep(
   return revertStepAfter(revertPhaseOf(infraDir, updateId, progress)) ?? 1;
 }
 
+/** Once a revert advanced beyond its initial phase, only revert may resume it. */
+export function releaseRevertRequired(
+  infraDir: string,
+  updateId: string,
+  progress: ReleaseProgress | null,
+): boolean {
+  const phase = revertPhaseOf(infraDir, updateId, progress);
+  return phase !== null && phase !== "reverting";
+}
+
 /** Only an apply known to have changed nothing is contained. Recovery stays open. */
 export function writeLauncherOutcome(
   infraDir: string,

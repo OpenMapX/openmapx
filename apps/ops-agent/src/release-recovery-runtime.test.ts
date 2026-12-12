@@ -64,6 +64,19 @@ describe("finishing and reverting an open update", () => {
     expect(services.listReleaseAttempts(host.infraDir, host.updateId())).toHaveLength(1);
   });
 
+  it.each(["revert-engines", "revert-restore", "revert-restored", "soaking"])(
+    "refuses finish before any effect after a revert reached %s",
+    async (phase) => {
+      host = await recoveryHost();
+      host.writeAttempt({ mode: "revert" });
+      if (phase === "soaking") host.writeAttempt({ mode: "resolve" });
+      host.helperExits({ outcome: "unknown", phase });
+      await expect(finish()).rejects.toMatchObject({ errorClass: "conflict" });
+      expect(effects).toEqual([]);
+      expect(services.readReleaseProgress(host.infraDir, host.updateId())?.phase).toBe(phase);
+    },
+  );
+
   it("refuses while a helper of the update runs", async () => {
     host = await recoveryHost();
     // The host CLI's attempt, whose helper still runs.

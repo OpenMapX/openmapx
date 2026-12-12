@@ -275,12 +275,17 @@ export async function startReleaseRecovery(
   let running: string[];
   let open: ReturnType<typeof services.openReleaseUpdate>;
   let helperRunning: boolean;
+  let revertRequired: boolean;
   try {
     running = await deps.runningHelperAttempts(signal);
     helperRunning = services.releaseHelperRunning(deps.infraDir, operation.updateId, running);
     open = services.openReleaseUpdate(deps.infraDir, {
       helperRunning: (updateId) => services.releaseHelperRunning(deps.infraDir, updateId, running),
     });
+    revertRequired =
+      operation.kind === "release.finish" &&
+      open?.update.updateId === operation.updateId &&
+      services.releaseRevertRequired(deps.infraDir, operation.updateId, open.progress);
   } catch {
     signal.throwIfAborted();
     throw new OpsExecutionFailure("recovery_required", {});
@@ -288,7 +293,7 @@ export async function startReleaseRecovery(
   if (helperRunning) throw new OpsExecutionFailure("busy", {});
   // The admin's route refuses an update that is not open with a readable
   // reason; this is the agent's own fence.
-  if (!open || open.update.updateId !== operation.updateId)
+  if (!open || open.update.updateId !== operation.updateId || revertRequired)
     throw new OpsExecutionFailure("conflict", {});
   const { update } = open;
   const mode = operation.kind === "release.finish" ? "finish" : "revert";

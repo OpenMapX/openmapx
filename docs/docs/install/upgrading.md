@@ -629,7 +629,9 @@ must run `openmapx update status` on the host." once it has stopped.
 If the recovery helper cannot start, the update stays open and both
 configuration generations remain protected. Retry recovery after correcting
 the launch failure. A retry of a revert that recorded a completed database
-restore resumes without restoring the database again.
+restore resumes without restoring the database again. Once the revert has
+advanced past `reverting`, both the host and the admin panel refuse to finish
+the update. Continue with `openmapx update revert`.
 
 On the host, these commands need no API:
 

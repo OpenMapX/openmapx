@@ -1723,6 +1723,8 @@ export const OPS_RESULT_SCHEMAS = {
     progress: releaseProgressStatusSchema.nullable(),
     /** Whether this update is the open one: finishing or reverting it is the only way on. */
     open: z.boolean(),
+    /** The revert advanced too far for finish to be safe. */
+    revertRequired: z.boolean().optional(),
     /**
      * Whether the committed generation's data links were applied after the
      * update's maintenance settled; null until then, absent when that

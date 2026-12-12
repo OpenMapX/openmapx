@@ -639,6 +639,7 @@ export {
   releaseHelperContainerRunning,
   releaseHelperRunning,
   releasePlanDirectory,
+  releaseRevertRequired,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
   releaseUpdateOfMaintenance,
