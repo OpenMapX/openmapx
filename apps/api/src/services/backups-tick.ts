@@ -122,11 +122,8 @@ export interface BackupsTickDeps {
   activeTargetId(): string | null;
   /** Whether the enabled target still waits for settings or credentials. */
   activeTargetNotSetUp(): boolean;
-  /**
-   * The names of this instance's sidecar objects on the enabled target, from
-   * the cached listing, readable or not; null when the target cannot be listed.
-   */
-  targetSidecarObjects(): Promise<ReadonlySet<string> | null>;
+  /** Complete pairs by sidecar object name, or null when the listing is unavailable. */
+  targetSidecarObjects(): Promise<ReadonlyMap<string, string> | null>;
   /** How many copies of `name` failed, not counting those a restart or an update cut short. */
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
@@ -192,12 +189,12 @@ export function backupsTickDeps(): BackupsTickDeps {
       // A target that cannot be listed is reported by its retention run, not here.
       const listing = await readTargetListing().catch(() => null);
       if (listing === null) return null;
-      return new Set([
-        ...listing.sidecars.map((sidecar) =>
+      return new Map(
+        listing.sidecars.map((sidecar) => [
           services.sidecarObjectName(sidecar.instance, sidecar.name),
-        ),
-        ...listing.unreadable.map((entry) => entry.object),
-      ]);
+          sidecar.manifestSha256,
+        ]),
+      );
     },
     failedCopies: readFailedCopyCount,
     recentCopyRuns: readRecentCopyRuns,
@@ -298,7 +295,7 @@ function isLongBackupJob(job: TickJob): boolean {
 }
 
 /**
- * The copy step: the newest instance backup without this instance's sidecar
+ * The copy step: the newest instance backup without a matching copy
  * on the target is copied, unless a copy or restore test, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
  * restart, an update, a handoff, a restore or a deletion cut short do not
@@ -317,7 +314,8 @@ async function enqueueCopy(
   if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
-  if (sidecars.has(services.sidecarObjectName(instanceId, newest.backupId))) return;
+  const digest = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
+  if (digest !== undefined && digest === newest.manifestDigest) return;
   if ((await deps.failedCopies(newest.backupId)) >= COPY_FAILURE_LIMIT) return;
   try {
     await deps.enqueue("backup.copy.run", { name: newest.backupId }, null);

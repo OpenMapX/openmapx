@@ -33,6 +33,16 @@ export interface TargetListing {
   listedAt: string;
 }
 
+/** Only a payload of the recorded size completes a listed copy. */
+export function payloadProblem(
+  sidecar: services.BackupSidecar,
+  sizes: ReadonlyMap<string, number>,
+): string | null {
+  const size = sizes.get(sidecar.payload.file);
+  if (size === undefined) return "Backup payload is missing";
+  return size === sidecar.payload.sizeBytes ? null : "Backup payload size differs from the sidecar";
+}
+
 /** The objects whose names end like a sidecar; whose they are is the parser's decision. */
 export function sidecarObjects(objects: readonly BackupTargetObject[]): BackupTargetObject[] {
   return objects.filter((object) => object.name.endsWith(SIDECAR_SUFFIX));
@@ -61,7 +71,7 @@ function unparsed(objectName: string, reason: string): services.SidecarParse {
 }
 
 /** One sidecar object read and parsed; null when it was deleted since it was listed. */
-async function readSidecar(
+export async function readSidecar(
   provider: BackupTargetProvider,
   object: BackupTargetObject,
   signal: AbortSignal,
@@ -195,11 +205,15 @@ async function listTarget(
   const signal = AbortSignal.timeout(LISTING_TIMEOUT_MS);
   const { objects } = await target.provider.list(`${instanceId}.`, signal);
   const read = await readTargetSidecars(target.provider, objects, signal);
+  const sizes = new Map(objects.map((o) => [o.name, o.size]));
   const sidecars: services.BackupSidecar[] = [];
   const unreadable: TargetListing["unreadable"] = [];
   for (const { object, parse } of read) {
     if (parse.ok) {
-      if (parse.sidecar.instance === instanceId) sidecars.push(parse.sidecar);
+      if (parse.sidecar.instance !== instanceId) continue;
+      const reason = payloadProblem(parse.sidecar, sizes);
+      if (reason) unreadable.push({ object, reason });
+      else sidecars.push(parse.sidecar);
     } else if (parse.instance === instanceId) {
       unreadable.push({ object, reason: parse.reason });
     }

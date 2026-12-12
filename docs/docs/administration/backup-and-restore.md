@@ -843,8 +843,12 @@ while it runs.
 Several instances may share a bucket and a prefix. Each copy is two objects
 named after the instance id: `<instance id>.<name>.omxbackup.age` (or
 `.omxbackup`) and, written last, its plaintext sidecar
-`<instance id>.<name>.omxbackup.json`. A copy exists exactly when its sidecar
-does. The sidecar holds the instance id, the backup's name, times, scope,
+`<instance id>.<name>.omxbackup.json`. Only a readable sidecar with a listed payload of the
+recorded size counts toward retention. The listing reports incomplete pairs.
+A retry skips a complete copy only if its manifest digest matches the local
+backup. An incomplete pair or a conflicting manifest stops the copy before
+pruning. Check both versions and secure a good copy before removing the
+damaged pair or choosing a new backup name. The sidecar holds the instance id, the backup's name, times, scope,
 labels, release, size, checksums and the recipients' public keys, so you can
 choose a backup without the key; it holds no personal data. An instance lists,
 expires and cleans up only objects with its own instance id.
