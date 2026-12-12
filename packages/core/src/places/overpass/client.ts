@@ -317,7 +317,12 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
         skippedEngines = [];
       }
     }
-    return hops.length ? hops : local.slice(0, 1);
+    const first = local[0];
+    if (!hops.length && first) {
+      // All locals are cooling. Only the engine we retry was not skipped.
+      hops.push({ ...first, skippedEngines: skippedEngines.slice(1) });
+    }
+    return hops;
   }
   if (localOnly) return [];
   const endpoint = resolvePlatformEndpoint("overpass");

@@ -794,11 +794,14 @@ describe("the engine chain", () => {
       true,
     );
 
+    const reporter = vi.fn();
+    setOverpassFallbackReporter(reporter);
     fetchMock.mockClear();
     const second = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
     await vi.advanceTimersByTimeAsync(35_000);
     await second;
     expect(urlsOf(fetchMock)).toEqual([OVERPASS]);
+    expect(reporter.mock.calls).toEqual([["regol-server", "overpass", "cooldown"]]);
   });
 
   it("a busy local engine moves on only to another local engine, never to the public leg", async () => {
