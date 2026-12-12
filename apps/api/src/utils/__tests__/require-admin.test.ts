@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Stub the better-auth getSession import so the test doesn't need a live auth
 // stack. Returns null by default; individual tests override per-call as needed.
 const mockGetSession = vi.fn();
+const mockAssurance = vi.fn();
+vi.mock("../../privacy/session-assurance", () => ({ getSessionAuthAssurance: mockAssurance }));
 vi.mock("../../auth", () => ({
   auth: { api: { getSession: mockGetSession } },
 }));
@@ -27,6 +29,32 @@ function makeApp() {
 }
 
 describe("requireAdmin admits only an administrator session", () => {
+  it.each([
+    [null, true, 403, "admin1"],
+    ["passkey", true, 403, "other"],
+    ["federated", true, 403, "admin1"],
+    ["federated", false, 200, "admin1"],
+    ["passkey", true, 200, "admin1"],
+    ["password_totp", true, 200, "admin1"],
+  ] as const)(
+    "checks %s sign-in with second factor enabled=%s expecting %i for assurance owner %s",
+    async (method, twoFactorEnabled, status, userId) => {
+      mockGetSession.mockResolvedValue({
+        user: { id: "admin1", role: "admin", twoFactorEnabled },
+        session: { id: "s1", userId: "admin1" },
+      });
+      mockAssurance.mockResolvedValue(method ? { method, userId } : null);
+      const app = makeApp();
+      const res = await app.inject("/protected");
+      await app.close();
+      expect(res.statusCode).toBe(status);
+      if (status === 403) {
+        expect(res.json().message).toMatch(/password and second factor/i);
+        expect(await tryAdminSession({ headers: {} } as never)).toMatchObject({ error: 403 });
+      }
+    },
+  );
+
   it("refuses a loopback peer without a session", async () => {
     mockGetSession.mockResolvedValue(null);
     const app = makeApp();
@@ -98,6 +126,6 @@ describe("tryAdminSession (non-throwing)", () => {
       session: { id: "s1" },
     });
     const s = await tryAdminSession({ headers: {}, socket: {} } as never);
-    expect(s?.user.id).toBe("admin1");
+    expect(s).toMatchObject({ user: { id: "admin1" } });
   });
 });

@@ -44,6 +44,7 @@ const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
+  activeProvider: async () => "smtp",
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
@@ -457,8 +458,10 @@ describe("POST /admin/settings/test-email", () => {
     expect(mockSendViaSmtp).toHaveBeenCalledOnce();
   });
 
-  it("names the missing provider input before sending", async () => {
-    mockLoadEmailConfig.mockResolvedValueOnce({ ...smtp, smtp: { host: "" } });
+  it.each([undefined, "   "])("rejects a missing SMTP host (%s) before sending", async (host) => {
+    vi.stubEnv("SMTP_HOST", host);
+    const email = await vi.importActual<typeof import("../../utils/email")>("../../utils/email.js");
+    mockLoadEmailConfig.mockImplementationOnce(email.loadEmailConfig);
     const res = await app.inject({ method: "POST", url: "/admin/settings/test-email" });
 
     expect(res.statusCode).toBe(400);

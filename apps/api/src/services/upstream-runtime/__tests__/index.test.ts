@@ -1,6 +1,6 @@
 import { assert, describe, expect, it, vi } from "vitest";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "../index";
-import { CONSUME_QUOTA_SCRIPT, RELEASE_LEASE_SCRIPT } from "../scripts";
+import { COMPARE_AND_DELETE_SCRIPT, CONSUME_QUOTA_SCRIPT } from "../scripts";
 
 class FakeRedis implements UpstreamRedisClient {
   readonly values = new Map<string, string>();
@@ -15,11 +15,11 @@ class FakeRedis implements UpstreamRedisClient {
     return "OK";
   }
 
-  async del(key: string): Promise<number> {
-    return this.values.delete(key) ? 1 : 0;
-  }
-
-  async eval(): Promise<unknown> {
+  async eval(script: string, count: number, ...args: string[]): Promise<unknown> {
+    const [key, observed] = args;
+    if (script === COMPARE_AND_DELETE_SCRIPT && count === 1 && key) {
+      return this.values.get(key) === observed && this.values.delete(key) ? 1 : 0;
+    }
     throw new Error("Cache fixture must not execute lease or quota behavior");
   }
 }
@@ -60,11 +60,31 @@ describe("RedisUpstreamRuntime", () => {
     expect(await runtime.read("provider:cell")).toEqual({ state: "miss" });
   });
 
+  it.each(["expired", "{", "{}"])(
+    "preserves a concurrent refresh after reading %s",
+    async (observed) => {
+      const redis = new FakeRedis();
+      const runtime = createRedisUpstreamRuntime(redis, {
+        namespace: "test",
+        integrationId: "air-quality",
+        now: () => 100,
+      });
+      const ttl = { softMs: 1, hardMs: 2, staleIfErrorMs: 3 };
+      await runtime.write("cell", "old", ttl);
+      const key = [...redis.values.keys()][0];
+      assert(key);
+      if (observed !== "expired") redis.values.set(key, observed);
+      const read = runtime.read("cell", 104);
+      await runtime.write("cell", "new", ttl);
+      expect((await read).state).toBe("miss");
+      expect(await runtime.read("cell")).toMatchObject({ state: "fresh", value: "new" });
+    },
+  );
+
   it("sends refresh lease acquisition and exact owner-token release to Redis", async () => {
     const redis = {
       get: vi.fn(),
       set: vi.fn().mockResolvedValue("OK"),
-      del: vi.fn(),
       eval: vi.fn(),
     };
     const runtime = createRedisUpstreamRuntime(redis, {
@@ -81,8 +101,8 @@ describe("RedisUpstreamRuntime", () => {
     redis.eval.mockResolvedValue(1);
     await runtime.releaseLease("refresh", lease?.token ?? "");
     expect(redis.eval.mock.calls).toEqual([
-      [RELEASE_LEASE_SCRIPT, 1, key, "not-owner"],
-      [RELEASE_LEASE_SCRIPT, 1, key, lease?.token],
+      [COMPARE_AND_DELETE_SCRIPT, 1, key, "not-owner"],
+      [COMPARE_AND_DELETE_SCRIPT, 1, key, lease?.token],
     ]);
   });
 
@@ -91,7 +111,6 @@ describe("RedisUpstreamRuntime", () => {
     const redis = {
       get: vi.fn(),
       set: vi.fn(),
-      del: vi.fn(),
       eval: vi
         .fn()
         .mockResolvedValueOnce(

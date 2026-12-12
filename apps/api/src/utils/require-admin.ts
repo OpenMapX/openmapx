@@ -1,6 +1,7 @@
 import { httpError } from "@openmapx/integration-framework";
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyRequest } from "fastify";
+import { adminSignInRefusal } from "../account/admin-session-policy";
 import { auth } from "../auth";
 
 export type AdminSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
@@ -21,7 +22,8 @@ export function getAdminSession(request: FastifyRequest): AdminSession {
   return s;
 }
 
-type AdminResolution = { session: AdminSession } | { error: 401 | 403 };
+type SignInRefusal = { error: 403; message: string };
+type AdminResolution = { session: AdminSession } | { error: 401 | 403 } | SignInRefusal;
 
 /**
  * Resolve an admin session without touching the reply: the Better Auth
@@ -34,6 +36,8 @@ async function resolveAdmin(request: FastifyRequest, roles: string[]): Promise<A
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!session) return { error: 401 };
   if (!session.user.role || !roles.includes(session.user.role)) return { error: 403 };
+  const message = await adminSignInRefusal(session);
+  if (message) return { error: 403, message };
   return { session: session as AdminSession };
 }
 
@@ -53,7 +57,7 @@ export async function requireAdmin(
   if ("error" in r) {
     throw r.error === 401
       ? httpError(401, "Authentication required")
-      : httpError(403, "Admin access required");
+      : httpError(403, "message" in r ? r.message : "Admin access required");
   }
   return r.session;
 }
@@ -61,12 +65,13 @@ export async function requireAdmin(
 /**
  * Non-throwing admin check for callers that must branch on the result rather
  * than abort the request (e.g. the data-manager proxy, which reports a denial
- * to its own caller). Returns the session or null; never sends or throws.
+ * to its own caller). Preserves a sign-in refusal for the caller; never sends or throws.
  */
 export async function tryAdminSession(
   request: FastifyRequest,
   roles: string[] = ["admin"],
-): Promise<AdminSession | null> {
+): Promise<AdminSession | SignInRefusal | null> {
   const r = await resolveAdmin(request, roles);
+  if ("message" in r) return r;
   return "error" in r ? null : r.session;
 }

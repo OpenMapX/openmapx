@@ -181,6 +181,15 @@ function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery
   );
 }
 
+/** Bind each cache entry and the segments used to build it to the same policy. */
+export async function flowPolicy(ctx: HostIntegrationContext) {
+  const snapshot = await ctx.getRoadConditionsPolicySnapshot?.();
+  if (snapshot)
+    return { revision: snapshot.revision, excluded: new Set(snapshot.disallowedSourceIds) };
+  const excluded = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
+  return { revision: JSON.stringify([...excluded].sort()), excluded };
+}
+
 /**
  * Fans the flow query out to every enabled provider that implements the
  * optional `getFlow` capability, tolerating individual failures
@@ -193,7 +202,8 @@ function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery
 export async function aggregateRoadFlow(
   ctx: HostIntegrationContext,
   bbox: BBox,
-  opts?: RoadFlowQuery,
+  opts: RoadFlowQuery | undefined,
+  disallowed: ReadonlySet<string>,
 ): Promise<RoadFlowSegmentWithProvider[]> {
   const providers = collectProviders(ctx).filter(
     (p): p is FlowCapableProvider =>
@@ -212,8 +222,13 @@ export async function aggregateRoadFlow(
   }
   rejectWhenEveryProviderFailed(settled, "road flow");
 
-  const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
   return disallowed.size > 0
-    ? merged.filter((s) => !s.source || !disallowed.has(s.source))
+    ? merged.filter(
+        (s) =>
+          (!s.source || !disallowed.has(s.source)) &&
+          !Object.values(s.fieldContributors ?? {}).some((credits) =>
+            credits.some(({ sourceId }) => disallowed.has(sourceId)),
+          ),
+      )
     : merged;
 }

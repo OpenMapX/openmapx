@@ -673,7 +673,7 @@ const BODY_CAPABLE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 //   - no matched route           → small dedicated bucket (scanners, typos)
 //   - integration dispatcher     → body admission only; the dispatcher charges
 //                                  the matched integration route's own tier
-//   - `/api/auth/*`              → strict (credential stuffing, email spam)
+//   - `/api/auth/*`              → strict except GET session and OIDC metadata reads
 //   - exactly `GET /api/status`  → 60/minute (dependency snapshot refresh)
 //   - tile / map asset routes    → generous (bursty, cacheable, CDN-friendly)
 //   - expensive public routes    → tight (Valhalla, Overpass, place and image fan-out,
@@ -706,7 +706,17 @@ export function makeRateLimitTierHook(limits: RateLimitTiers) {
     }
 
     if (routeUnder(route, "/api/auth")) {
-      await limits.auth(request, reply);
+      // Better Auth shares one wildcard route, so distinguish its reads by the actual path.
+      const path = request.url.replace(/\?.*$/s, "");
+      if (
+        request.method === "GET" &&
+        (path === "/api/auth/get-session" ||
+          path.startsWith("/api/auth/.well-known/") ||
+          path === "/api/auth/jwks" ||
+          path === "/api/auth/oauth2/userinfo")
+      )
+        await limits.public(request, reply);
+      else await limits.auth(request, reply);
       return;
     }
     if (request.method === "GET" && route === "/api/status") {

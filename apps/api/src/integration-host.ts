@@ -640,11 +640,14 @@ function refreshAttributionFromRegistry(): Promise<void> {
   return attributionRefresh;
 }
 
-/** The live integration other than `id` that declares `sourceId`, if any. */
-function otherDeclarer(id: string, sourceId: string): string | undefined {
-  for (const other of integrations.values()) {
+function otherDeclarer(
+  id: string,
+  sourceId: string,
+  owners: Iterable<{ manifest: IntegrationManifest }>,
+): string | undefined {
+  for (const { manifest: other } of owners) {
     if (other.id === id) continue;
-    if (other.manifest.dataSources?.some((ds) => ds.sourceId === sourceId)) return other.id;
+    if (other.dataSources?.some((ds) => ds.sourceId === sourceId)) return other.id;
   }
   return undefined;
 }
@@ -661,6 +664,7 @@ function setRuntimeDataSources(
   integration: LoadedIntegration,
   log: Logger,
   list: IntegrationDataSource[],
+  incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>,
 ): IntegrationDataSource[] {
   const { manifest } = integration;
   if (manifest.runtimeDataSources !== true) {
@@ -687,7 +691,9 @@ function setRuntimeDataSources(
       log.warn(`Dropping runtime data source ${label}: duplicate sourceId`);
       continue;
     }
-    const declarer = otherDeclarer(integration.id, result.dataSource.sourceId);
+    const owners =
+      incoming && integrations.get(integration.id) !== integration ? incoming : integrations;
+    const declarer = otherDeclarer(integration.id, result.dataSource.sourceId, owners.values());
     if (declarer !== undefined) {
       log.warn(
         `Dropping runtime data source ${label} of ${integration.id}: integration ${declarer} already declares it`,
@@ -940,6 +946,7 @@ function buildIntegrationContext(args: {
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, readonly string[]>;
+  incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>;
   activationScope: ActivationTransactionScope;
 }): HostIntegrationContext {
   const {
@@ -1061,7 +1068,7 @@ function buildIntegrationContext(args: {
     ),
     setDataSources: live(
       "setDataSources",
-      (list) => setRuntimeDataSources(integration, log, list),
+      (list) => setRuntimeDataSources(integration, log, list, args.incoming),
       () => [],
     ),
     emit: live(
@@ -2385,7 +2392,13 @@ async function doReloadIntegrations(
       gates,
     );
 
-    for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
+    // Reserve static sources before any setup. Runtime declarations update these same manifests.
+    const incoming = new Map<
+      string,
+      Omit<DiscoveredManifest, "manifest"> & { manifest: IntegrationManifest }
+    >();
+    for (const item of sorted) {
+      const { manifest: raw, directory, isBuiltIn } = item;
       const validation = validateManifest(raw, { firstParty: isBuiltIn });
       if (!validation.valid) {
         const replacesActiveIntegration = previousIntegrations.some(
@@ -2406,11 +2419,15 @@ async function doReloadIntegrations(
       const manifest = raw as IntegrationManifest;
       const id = manifest.id;
 
-      if (next.has(id)) {
+      if (incoming.has(id)) {
         _fastify.log.warn(`Skipping duplicate integration: ${id}`);
         continue;
       }
 
+      incoming.set(id, { ...item, manifest });
+    }
+
+    for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
       const config = await configOf(manifest, directory);
       const log = createLogger(id, _fastify);
       const cache = createCacheClient(id);
@@ -2480,6 +2497,7 @@ async function doReloadIntegrations(
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),
           ),
+        incoming,
         providerOrders: stagedProviderOrders,
         activationScope,
       });
@@ -2545,6 +2563,8 @@ async function doReloadIntegrations(
     throw err;
   }
 
+  runIntegrationSourcesChangedHook();
+
   // Request-visible state is now committed. Refresh dependent indexes and
   // invalidate derived caches before retiring the previous generation. The
   // index reads the live registry, so it carries the lists runtime
@@ -2556,10 +2576,6 @@ async function doReloadIntegrations(
   _fastify.log.info(
     `Reloaded integrations: ${integrations.size} total (${enabledCount} enabled), was ${previousCount}`,
   );
-
-  // The data-use policy memoizes gated sets derived from the (now-rebuilt)
-  // registry; drop them so the next request re-derives against the new set.
-  runIntegrationSourcesChangedHook();
 
   for (const integration of previousIntegrations) {
     previousEventBus.emit({ type: "integration.unloaded", integrationId: integration.id });

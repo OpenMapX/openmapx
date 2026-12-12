@@ -113,8 +113,7 @@ export async function mailConfigured(): Promise<boolean> {
  * SecretSettingUnreadableError when a needed value cannot be decrypted.
  * Re-evaluated on every send so admin edits apply without a server restart.
  */
-async function loadEmailConfig(): Promise<EmailConfig> {
-  const provider = await activeProvider();
+async function loadEmailConfig(provider: Provider): Promise<EmailConfig> {
   const values = await resolveSettingValues([
     "email.fromAddress",
     "emaillabs.smtpAccount",
@@ -129,7 +128,7 @@ async function loadEmailConfig(): Promise<EmailConfig> {
     provider,
     from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
     smtp: {
-      host: text("smtp.host") || "localhost",
+      host: text("smtp.host").trim(),
       port: values["smtp.port"] as number,
       security: values["smtp.security"] as SmtpSecurity,
       user: text("smtp.user"),
@@ -176,8 +175,10 @@ async function sendViaEmailLabs(opts: MailOptions, config: EmailConfig): Promise
   });
 
   if (!res.ok) {
-    if (res.status >= 400 && res.status < 500) throw new MailDeliveryRefusedError();
-    throw new Error("Mail delivery outcome is unknown");
+    if (res.status >= 400 && res.status < 500) throw new MailDeliveryRefusedError(res.status);
+    throw Object.assign(new Error("Mail delivery outcome is unknown"), {
+      responseCode: res.status,
+    });
   }
 }
 
@@ -196,7 +197,7 @@ async function sendViaLettermint(opts: MailOptions, config: EmailConfig): Promis
 
 async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void> {
   const transporter = createTransport({
-    host: config.smtp.host,
+    host: config.smtp.host || "localhost",
     port: config.smtp.port,
     ...smtpTransportSecurity(config.smtp.security),
     connectionTimeout: 30000,
@@ -208,7 +209,7 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
   try {
     await transporter.sendMail({ from: config.from, ...opts });
   } catch (error) {
-    const detail = error as { command?: unknown; responseCode?: unknown };
+    const detail = error as { command?: unknown; responseCode?: unknown; code?: unknown };
     if (
       typeof detail.responseCode === "number" &&
       detail.responseCode >= 400 &&
@@ -216,13 +217,20 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
       typeof detail.command === "string" &&
       /^(DATA|MAIL FROM|RCPT TO|AUTH(?: .*)?)$/.test(detail.command)
     )
-      throw new MailDeliveryRefusedError();
+      throw new MailDeliveryRefusedError(
+        detail.responseCode,
+        typeof detail.code === "string" ? detail.code : undefined,
+      );
     throw error;
   }
 }
 
 export async function sendMail(opts: MailOptions): Promise<void> {
-  const config = await loadEmailConfig();
+  await deliverMail(opts, await activeProvider());
+}
+
+async function deliverMail(opts: MailOptions, provider: Provider): Promise<void> {
+  const config = await loadEmailConfig(provider);
   const { disclosure, ...message } = opts;
   switch (config.provider) {
     case "emaillabs":
@@ -256,15 +264,42 @@ export async function sendMail(opts: MailOptions): Promise<void> {
 }
 
 /**
- * Sends authentication mail that an anonymous request can trigger: sign-up
+ * Queue authentication mail that an anonymous request can trigger: sign-up
  * verification, verification resend, password reset and email-code mail.
  * Beyond the recipient's hourly allowance the message is dropped silently, so
  * the response never reveals the limit or whether the address has an account.
  * Administrator-initiated and privacy mail use `sendMail` and are not counted.
  */
 export async function sendAuthMail(opts: MailOptions): Promise<void> {
-  if (!(await recipientLimit.admit(opts.to))) return;
-  await sendMail(opts);
+  // Anonymous OTPs can lack a user and action receipt, both required by the
+  // durable admin outbox. Defer admission and delivery beyond the request.
+  setImmediate(() => void deliverAuthMail(opts));
+}
+
+async function deliverAuthMail(opts: MailOptions): Promise<void> {
+  let provider: Provider | undefined;
+  try {
+    if (!(await recipientLimit.admit(opts.to))) return;
+    provider = await activeProvider();
+    await deliverMail(opts, provider);
+  } catch (error) {
+    const detail = error as { responseCode?: unknown; code?: unknown } | null;
+    const name = error instanceof Error ? error.name : "";
+    appLogger.add({
+      level: "warn",
+      source: "mail",
+      message: "Authentication mail delivery failed",
+      time: Date.now(),
+      metadata: {
+        provider: provider ?? "unknown",
+        errorClass: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : "UnknownError",
+        ...(typeof detail?.responseCode === "number" ? { responseCode: detail.responseCode } : {}),
+        ...(typeof detail?.code === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(detail.code)
+          ? { code: detail.code }
+          : {}),
+      },
+    });
+  }
 }
 
 const TRANSFER_SAFEGUARDS = ["eea", "adequacy", "dpf", "scc", "none"] as const;

@@ -3,7 +3,12 @@ import { type HostIntegrationContext, scalarQueries } from "@openmapx/integratio
 import { eventsToFeatureCollection } from "./eventsToGeojson.js";
 import { flowSpansForRoutes, parseRouteFlowBody } from "./flowAlongRoute.js";
 import { flowToFeatureCollection } from "./flowToGeojson.js";
-import { aggregateRoadConditions, aggregateRoadFlow, collectProviders } from "./orchestrator.js";
+import {
+  aggregateRoadConditions,
+  aggregateRoadFlow,
+  collectProviders,
+  flowPolicy,
+} from "./orchestrator.js";
 import { isSeverityLabel, SEVERITY_RANK } from "./severity.js";
 import type { RoadConditionEvent } from "./types.js";
 
@@ -185,11 +190,11 @@ export function setup(ctx: HostIntegrationContext): void {
       return;
     }
 
-    const key = `conditions:query:flow:${bboxKey(bbox)}`;
-
     try {
+      const policy = await flowPolicy(ctx);
+      const key = `conditions:query:flow:${policy.revision}:${bboxKey(bbox)}`;
       const fc = await ctx.cache.withCache(key, 60, async () => {
-        const segments = await aggregateRoadFlow(ctx, bbox);
+        const segments = await aggregateRoadFlow(ctx, bbox, undefined, policy.excluded);
         return flowToFeatureCollection(segments);
       });
       reply.header("Cache-Control", "public, max-age=60");

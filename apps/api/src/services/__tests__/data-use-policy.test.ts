@@ -4,12 +4,13 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 // time; stub both so these stay offline. `getAllIntegrations` and the
 // system_setting rows are made controllable so the gating resolvers can be
 // driven directly.
+type SettingRows = Array<{ key: string; value: unknown }>;
 type FakeSource = { sourceId: string; commercialUse?: string };
 type FakeIntegration = { id: string; manifest: { dataSources?: FakeSource[] } };
 
 const { getAllIntegrationsMock, dbRowsMock } = vi.hoisted(() => ({
   getAllIntegrationsMock: vi.fn<() => FakeIntegration[]>(() => []),
-  dbRowsMock: vi.fn<() => Array<{ key: string; value: unknown }>>(() => []),
+  dbRowsMock: vi.fn<() => SettingRows | Promise<SettingRows>>(() => []),
 }));
 
 vi.mock("../../db", () => ({
@@ -62,6 +63,21 @@ describe("getDataUsePolicy", () => {
     vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
     expect((await getDataUsePolicy()).allowGreyArea).toBe(true);
+  });
+
+  it.each(["success", "failure"])("ignores a late %s after a settings write", async (result) => {
+    await refreshDataUsePolicy();
+    const old = Promise.withResolvers<SettingRows>();
+    dbRowsMock.mockReturnValueOnce(old.promise);
+    const earlier = refreshDataUsePolicy();
+    dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
+    invalidateDataUsePolicy();
+    await refreshDataUsePolicy();
+    expect((await getDataUsePolicy()).allowGreyArea).toBe(false);
+    if (result === "success") old.resolve([]);
+    else old.reject(new Error("offline"));
+    await earlier;
+    expect((await getDataUsePolicy()).allowGreyArea).toBe(false);
   });
 
   it("caches the resolved policy until invalidated", async () => {
