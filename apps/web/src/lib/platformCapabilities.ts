@@ -1,4 +1,4 @@
-export type Capability = "geolocation" | "wakeLock" | "deviceOrientation" | "speech" | "vibrate";
+export type Capability = "geolocation" | "wakeLock" | "speech" | "vibrate";
 
 /** Feature-detect a browser capability; safe to call during SSR (returns false). */
 export function hasCapability(cap: Capability): boolean {
@@ -8,8 +8,6 @@ export function hasCapability(cap: Capability): boolean {
       return "geolocation" in navigator;
     case "wakeLock":
       return "wakeLock" in navigator;
-    case "deviceOrientation":
-      return "DeviceOrientationEvent" in window;
     case "speech":
       return "speechSynthesis" in window;
     case "vibrate":

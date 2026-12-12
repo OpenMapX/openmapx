@@ -246,9 +246,10 @@ notification grant through the same port.
   of the composition. It inspects the session on every visibility change, but
   it ends a session only through the coordinator, between its own steps on
   the shared executor. It ends a session past its lifetime and a preparation
-  the page never started. A preparation is left alone for five minutes, because
-  between prepare and start the page may show a system prompt of its own (the
-  heading permission), which takes the app's focus. It never ends an arrival.
+  the page never started. A preparation has a five-minute grace period so a
+  visibility change between prepare and start cannot interrupt the handshake.
+  Native start owns the permission flow. Ground navigation uses course over
+  ground and does not request device orientation. Recovery never ends an arrival.
 - **Keep-awake.** The composition holds the screen only while the app is
   visible, the location stream runs for an active session, and that session's
   keep-screen-on setting is on. It is the only holder of the wake lock. It
