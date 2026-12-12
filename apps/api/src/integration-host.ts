@@ -2287,10 +2287,8 @@ export async function reloadIntegrations(
 ): Promise<ReloadResult> {
   if (context || activatingExtensionId) {
     if (context) assertAdministrativeConfigurationRead(context);
-    // A candidate extension must also have a pass of its own. Only this
-    // generation sees its owner enabled before the update commits.
-    // Each committed candidate receives its own exact pass. Coalescing it with
-    // another caller's snapshot could publish a different desired generation.
+    // Give each candidate its own pass so coalescing cannot replace its
+    // configuration snapshot or its temporarily enabled extension owner.
     while (activeReload) await activeReload.catch(() => undefined);
     activeReload = doReloadIntegrations(context, activatingExtensionId).finally(() => {
       activeReload = null;

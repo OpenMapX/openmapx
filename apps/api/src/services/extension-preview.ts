@@ -44,6 +44,7 @@ import {
   installedExtensionManifest,
   readExtensionSettingRows,
 } from "./extension-settings";
+import { installedExtensionRecord } from "./extension-state";
 import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
@@ -213,6 +214,7 @@ export async function assertNotRevoked(
  * revocation decision is made before the first mutation.
  */
 export interface ExtensionInstallPreflight {
+  readonly disabledBefore: boolean;
   readonly manifest: ExtensionManifest;
   readonly components: readonly coreServices.ExtensionComponentRef[];
 }
@@ -264,9 +266,9 @@ export async function preflightExtensionInstall(
     }
     refs.set(component.repo, component.ref);
   }
-  const installed = await installedExtensionManifest(manifest.id);
+  const installed = await installedExtensionRecord(manifest.id);
   if (installed) {
-    for (const { kind, id } of coreServices.extensionComponentSummary(installed)) {
+    for (const { kind, componentId: id } of installed.components) {
       if (!seen.has(`${kind}:${id}`)) {
         throw new ExtensionPreflightError(
           `This update removes ${kind} "${id}". Uninstall "${manifest.id}" first, then install the new version.`,
@@ -275,7 +277,7 @@ export async function preflightExtensionInstall(
     }
   }
   await assertComponentOwnership(manifest.id, components);
-  return { manifest, components };
+  return { manifest, components, disabledBefore: installed?.enabled === false };
 }
 
 /**

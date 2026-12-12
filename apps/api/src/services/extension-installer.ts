@@ -583,15 +583,16 @@ async function installExtensionNow(
 
   // Everything that can be decided without touching the deployment is decided
   // here, before the first mutation.
-  const { installedBefore, installedSettingKeys } = await extensionStep(
+  const { installedBefore, disabledBefore, installedSettingKeys } = await extensionStep(
     workflow,
     "preflight",
     opts,
     async () => {
-      await preflightExtensionInstall(opts);
+      const { disabledBefore } = await preflightExtensionInstall(opts);
       const state = await readReviewState(manifest);
       return {
         installedBefore: state.installed,
+        disabledBefore,
         installedSettingKeys: (state.installedManifest?.config ?? []).map((entry) => entry.key),
       };
     },
@@ -1227,6 +1228,10 @@ async function installExtensionNow(
       },
     );
     bookkeepingCommitted = true;
+    // A concurrent reload may have seen the disabled parent after validation.
+    if (installedBefore && disabledBefore && integrationComponents.length > 0) {
+      await reloadIntegrations();
+    }
 
     // Once the bookkeeping transaction commits, the install is authoritative.
     // Job-reporting failures must not roll back external state while leaving

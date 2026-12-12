@@ -129,6 +129,8 @@ vi.mock("../extension-revocation-check", () => ({
   enforceRevocations: enforceRevocationsMock,
 }));
 vi.mock("../extension-state", () => ({
+  installedExtensionRecord: async () =>
+    installedState.manifest ? { enabled: false, components: [] } : null,
   extensionPendingErasures: vi.fn(async (id: string) => pendingErasures.get(id) ?? 0),
 }));
 vi.mock("../extension-health-wait", () => ({
@@ -2518,6 +2520,8 @@ describe("installExtension", () => {
       ...dbMock.db.insert.mock.invocationCallOrder,
       ...dbMock.db.delete.mock.invocationCallOrder,
     );
+    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
+    expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(lastBookkeepingWrite);
     expect(vi.mocked(resolveAttention).mock.invocationCallOrder[0]).toBeGreaterThan(
       lastBookkeepingWrite,
     );

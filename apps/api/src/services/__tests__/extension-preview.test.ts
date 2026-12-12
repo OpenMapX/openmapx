@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     enabled: boolean;
     extension?: { id: string; approvedGrants: string[] };
   }>,
+  components: [] as Array<{ kind: string; componentId: string }>,
   installed: null as Record<string, unknown> | null,
   installedIntegrations: new Map<string, Record<string, unknown>>(),
   archives: new Map<string, Record<string, unknown>>(),
@@ -22,6 +23,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../../db", () => ({ db: {} }));
+vi.mock("../extension-state", () => ({
+  installedExtensionRecord: async () =>
+    state.components.length ? { components: state.components, enabled: true } : null,
+}));
 vi.mock("../extension-store", () => ({
   getKillSwitch: async () => ({ removed: new Map(), critical: new Map(), stale: false }),
 }));
@@ -155,6 +160,7 @@ afterEach(() => {
   state.services = new Map([["demo", demoService()]]);
   state.registered = [];
   state.installed = null;
+  state.components = [];
   state.installedIntegrations = new Map();
   state.archives = new Map();
   state.storedKeys = [];
@@ -272,10 +278,8 @@ describe("previewExtensionInstall", () => {
     it.each(["service", "integration"])(
       "refuses an update dropping an installed %s",
       async (kind) => {
-        state.installed =
-          kind === "service"
-            ? manifest({ services: [{ repo: REPO, service: "old" }] })
-            : manifest({ integrations: [integration] });
+        // Ownership survives even when the stored manifest cannot be parsed.
+        state.components = [{ kind, componentId: "old" }];
         await expect(previewExtensionInstall(options())).rejects.toThrow(
           /uninstall .*then install/i,
         );
