@@ -353,7 +353,7 @@ export async function runLint(options: {
       line: 1,
       rule: "deprecated-api",
       message: warning,
-      severity: "warning",
+      severity: options.strict ? "error" : "warning",
     });
   }
   for (const use of uses) {

@@ -347,10 +347,10 @@ export class ApiClient {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const abortFromCaller = () => controller.abort();
-    if (options.signal) {
-      if (options.signal.aborted) throw new ApiRequestAbortedError("aborted");
-      options.signal.addEventListener("abort", abortFromCaller, { once: true });
-    }
+    const signals = [init.signal, options.signal];
+    if (signals.some((signal) => signal?.aborted)) throw new ApiRequestAbortedError("aborted");
+    for (const signal of signals)
+      signal?.addEventListener("abort", abortFromCaller, { once: true });
     if (options.timeoutMs !== undefined) {
       timer = setTimeout(() => {
         timedOut = true;
@@ -395,7 +395,7 @@ export class ApiClient {
       throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
-      options.signal?.removeEventListener("abort", abortFromCaller);
+      for (const signal of signals) signal?.removeEventListener("abort", abortFromCaller);
     }
   }
 

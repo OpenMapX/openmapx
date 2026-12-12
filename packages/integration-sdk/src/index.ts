@@ -1,9 +1,11 @@
+import { PLATFORM_VERSION as protocolVersion } from "@openmapx/extension-contracts/platform";
+
 export type { LocalizedText } from "@openmapx/core/types/roadConditions";
 export type {
   IntegrationDataSource,
   IntegrationManifest,
 } from "@openmapx/extension-contracts/integration";
-export { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
+export const PLATFORM_VERSION: string = protocolVersion;
 export type {
   CustomHealthCheckFn,
   DatabaseClient,

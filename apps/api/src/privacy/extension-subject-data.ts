@@ -1,9 +1,5 @@
 import { extensionSchemaName, isComponentId } from "@openmapx/core/component-id";
-import {
-  describeThrown,
-  type LoadedIntegration,
-  loggableThrown,
-} from "@openmapx/integration-framework";
+import { type LoadedIntegration, loggableThrown } from "@openmapx/integration-framework";
 import { db } from "../db";
 import { runInIntegrationScope } from "../integration-scope";
 import { processLogger, stdoutLogger } from "../process-logger";
@@ -823,18 +819,24 @@ export async function collectExtensionParts(input: {
         }
       : {}),
   });
+  type ExportFailure =
+    | "previous_call_pending"
+    | "handler_failed"
+    | "timed_out"
+    | "serialization_failed"
+    | "size_limit";
   const leftOut = (
     integrationId: string,
     name: string,
     code: ExtensionWarningCode,
-    detail: { error?: string; message?: string } = {},
+    detail: { causeCode?: ExportFailure; message?: string } = {},
   ) => {
     log.warn(
       {
         requestId,
         integrationId,
         warningCode: code,
-        ...(detail.error === undefined ? {} : { error: detail.error }),
+        ...(detail.causeCode === undefined ? {} : { causeCode: detail.causeCode }),
       },
       detail.message ??
         `The export of case ${requestId} leaves out the data of integration ${integrationId} (${code})`,
@@ -862,16 +864,16 @@ export async function collectExtensionParts(input: {
         ? leftOut(id, name, "extension-not-loaded")
         : null;
     }
-    const failed = (code: ExtensionWarningCode, error: string, what: string) =>
+    const failed = (code: ExtensionWarningCode, causeCode: ExportFailure, what: string) =>
       leftOut(id, name, code, {
-        error,
+        causeCode,
         message: `The subject-data export of integration ${id} ${what}; case ${requestId} leaves its data out`,
       });
     // A call that is still running would only pile up behind the hung one.
     if (hungExports.has(integration))
       return failed(
         "extension-handler-failed",
-        "an earlier export call has not settled",
+        "previous_call_pending",
         "is still running from an earlier export",
       );
     const call = await callHandler<unknown>(
@@ -885,20 +887,25 @@ export async function collectExtensionParts(input: {
         subjectId: userId,
       },
     );
-    if (!call.ok) return failed("extension-handler-failed", describeThrown(call.error), "failed");
+    if (!call.ok)
+      return failed(
+        "extension-handler-failed",
+        call.timedOut ? "timed_out" : "handler_failed",
+        "failed",
+      );
     let json: string | null;
     try {
       // `toJSON` and getters are the integration's code too.
       json = runInIntegrationScope(registered.scope, () => serialiseExport(call.value));
-    } catch (error) {
-      return failed("extension-handler-failed", describeThrown(error), "cannot be written as JSON");
+    } catch {
+      return failed(
+        "extension-handler-failed",
+        "serialization_failed",
+        "cannot be written as JSON",
+      );
     }
     if (json === null)
-      return failed(
-        "extension-export-too-large",
-        `larger than ${MAX_EXTENSION_EXPORT_BYTES} bytes as JSON`,
-        "is too large to include",
-      );
+      return failed("extension-export-too-large", "size_limit", "is too large to include");
     return part(id, name, { source: Buffer.from(json, "utf8") });
   });
   const parts = (await Promise.all(asked)).filter((candidate) => candidate !== null);

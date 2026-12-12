@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { DAWARICH_EXPECTED_SCHEMA_FINGERPRINT } from "@openmapx/core/privacy";
 import { describe, expect, it } from "vitest";
+import { createDbMock } from "../../test/db.js";
+import { collectManagedDawarich } from "../collectors/dawarich.js";
 import {
   type DawarichSourcePartError,
   parseDawarichTar,
@@ -278,3 +280,30 @@ describe("Dawarich source-part parser", () => {
     expect(pulledBody).toBe(false);
   });
 });
+
+it.each([true, false])(
+  "binds invitations to the verified account address (verified=%s)",
+  async (emailVerified) => {
+    const database = createDbMock();
+    database.queueSelect([
+      { mode: "managed", upstreamUserId: "1", emailVerified, email: "A@example.test" },
+    ]);
+    let sent: { requestId: string; verifiedEmailDigest?: string | undefined } | undefined;
+    await collectManagedDawarich({
+      userId: "1",
+      cutoffAt: new Date(),
+      database: database.db as never,
+      fetchExport: async ({ request }) => {
+        sent = request;
+        throw new Error("offline");
+      },
+    });
+    expect(sent).toBeDefined();
+    expect(sent?.verifiedEmailDigest).toBe(
+      emailVerified
+        ? createHash("sha256").update(`${sent?.requestId}:a@example.test`).digest("hex")
+        : undefined,
+    );
+    expect(JSON.stringify(sent)).not.toContain("@");
+  },
+);
