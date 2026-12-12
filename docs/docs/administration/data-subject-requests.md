@@ -211,6 +211,9 @@ Frozen shares include list names, icons and saved place details, or route
 waypoints, preferences and schedules. The export excludes link tokens,
 place identifiers and contributor metadata. A live link has no frozen content.
 Dawarich family location requests appear only for the requester and target.
+If a value exceeds a collector limit, such as 65,536 characters in a string
+or 10,000 elements in an array, collection fails with `limit_exceeded`
+instead of returning shortened data.
 
 A staff member's own export lists what they did on other people's privacy
 cases (registering a case, verifying an identity, decisions, extensions, task

@@ -195,6 +195,12 @@ module OpenMapxSubjectExport
     fail_code("schema_mismatch")
   end
 
+  def bounded_string(value, limit)
+    text = value.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "�")
+    fail_code("limit_exceeded") if text.length > limit
+    text
+  end
+
   def normalize_value(value, depth = 0, key = nil)
     fail_code("limit_exceeded") if depth > MAX_NESTING
     return "[redacted]" if key && key.to_s.match?(SECRET_KEY)
@@ -206,13 +212,14 @@ module OpenMapxSubjectExport
     when Date
       value.iso8601
     when String, Symbol
-      value.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "�")[0, 64 * 1024]
+      bounded_string(value, 64 * 1024)
     when Array
-      value.first(10_000).map { |item| normalize_value(item, depth + 1) }
+      fail_code("limit_exceeded") if value.length > 10_000
+      value.map { |item| normalize_value(item, depth + 1) }
     when Hash
       fail_code("limit_exceeded") if value.length > 256
       value.each_with_object({}) do |(child_key, child_value), output|
-        normalized_key = child_key.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "�")[0, 128]
+        normalized_key = bounded_string(child_key, 128)
         output[normalized_key] = normalize_value(child_value, depth + 1, normalized_key)
       end
     else
@@ -221,7 +228,7 @@ module OpenMapxSubjectExport
       elsif value.respond_to?(:coordinates)
         normalize_value(value.coordinates, depth + 1)
       else
-        value.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "�")[0, 16 * 1024]
+        bounded_string(value, 16 * 1024)
       end
     end
   end
@@ -808,7 +815,7 @@ module OpenMapxSubjectExport
           end
     raw = {} unless raw.is_a?(Hash)
     normalized_raw = raw.each_with_object({}) do |(raw_key, raw_value), output|
-      key = raw_key.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "�")[0, 128]
+      key = bounded_string(raw_key, 128)
       output[key] = raw_value
     end
     values = {}
@@ -823,7 +830,7 @@ module OpenMapxSubjectExport
     end
     {
       "values" => values,
-      "redactedKeys" => redacted.first(256),
+      "redactedKeys" => redacted,
       "redactionCodes" => ["dawarich-settings-secrets-redacted"]
     }
   rescue CollectorError
@@ -982,4 +989,4 @@ module OpenMapxSubjectExport
   end
 end
 
-OpenMapxSubjectExport.run
+OpenMapxSubjectExport.run if $PROGRAM_NAME == __FILE__

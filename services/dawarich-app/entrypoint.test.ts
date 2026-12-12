@@ -82,3 +82,36 @@ describe("Dawarich app secret-file entrypoint", () => {
     expect(source).not.toContain("echo");
   });
 });
+
+describe.skipIf(spawnSync("ruby", ["--version"]).status !== 0)(
+  "Dawarich subject export limits",
+  () => {
+    it.each([
+      ['"é" * 65536', '"é" * 65537'],
+      ["Array.new(10000, 1)", "Array.new(10001, 1)"],
+      ['{"x" * 128 => 1}', '{"x" * 129 => 1}'],
+    ])("preserves %s and refuses larger values", (boundary, oversized) => {
+      const script = join(__dirname, "scripts", "openmapx-subject-export.rb");
+      const result = spawnSync(
+        "ruby",
+        [
+          "-r",
+          script,
+          "-e",
+          `
+      value = ${boundary}
+      abort "changed at boundary" unless OpenMapxSubjectExport.normalize_value(value) == value
+      begin
+        OpenMapxSubjectExport.normalize_value(${oversized})
+        abort "oversized value accepted"
+      rescue OpenMapxSubjectExport::CollectorError => error
+        abort "unexpected code" unless error.code == "limit_exceeded"
+      end
+    `,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+    });
+  },
+);
