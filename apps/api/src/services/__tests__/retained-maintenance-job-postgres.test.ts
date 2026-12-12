@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { createApiClient } from "@openmapx/core";
 import {
-  clearAdminReleaseSelection,
   createAdminArtifactTransfer,
   downloadAdminArtifactTransferContent,
   exportAdminArtifactTransfer,
@@ -88,7 +87,6 @@ import { MaintenanceRequestConflict, retainMaintenanceJob } from "../retained-ma
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 dbDescribe("retained finite maintenance requests", () => {
   let root: string, actor: string;
-  const acceptedIds: string[] = [];
   beforeAll(async () => {
     state.fixture = await createMigratedPostgresFixture();
     root = await mkdtemp(join(tmpdir(), "openmapx-maintenance-key-"));
@@ -779,7 +777,6 @@ dbDescribe("retained finite maintenance requests", () => {
       );
     expect(new Set(ids).size).toBe(1);
     const id = itemAt(ids, 0);
-    acceptedIds.push(id);
     await state.fixture.db
       .update(adminJob)
       .set({ status: "succeeded", result: { completed: true }, finishedAt: new Date() })
@@ -807,96 +804,16 @@ dbDescribe("retained finite maintenance requests", () => {
       name: "Other synthetic administrator",
       role: "admin",
     });
-    for (const result of results) if (result.status === "fulfilled") acceptedIds.push(result.value);
     const otherId = await retainMaintenanceJob("service.image.pull", body, other, key);
-    acceptedIds.push(otherId);
-    expect(
-      results.some((result) => result.status === "fulfilled" && result.value === otherId),
-    ).toBe(false);
-  });
-  it("refuses repeated admin pin clears without retaining a job or contacting the agent", async () => {
+    const acceptedIds = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    expect(acceptedIds).not.toContain(otherId);
     await state.fixture.db
       .update(adminJob)
       .set({ status: "failed" })
-      .where(inArray(adminJob.id, acceptedIds));
-    const host = await ownedServiceHost();
-    state.services = host.loaded;
-    const installation = openControlInstallation({
-      infraDir: host.infraDir,
-      role: "ops-agent",
-      serviceIds: host.loaded.map((s) => s.manifest.id),
-    });
-    const journal = await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json"));
-    const agent = buildOpsAgentServer({
-      tokens: {
-        api: host.token,
-        "data-manager": Buffer.alloc(32, 23).toString("base64url"),
-      },
-      runtime: host.runtime,
-      resourceClaimer: host.claimer,
-      journal,
-      controlInstallation: installation,
-    });
-    const manifest = services.parseReleaseManifest(
-      JSON.stringify({
-        schemaVersion: 1,
-        release: "checked-pin",
-        images: Object.fromEntries(
-          services.RELEASE_IMAGE_NAMES.map((name) => [
-            name,
-            `ghcr.io/openmapx/${name}@sha256:${"a".repeat(64)}`,
-          ]),
-        ),
-        ...releaseProvenance(),
-      }),
-    );
-    await services.commitConfigurationGeneration({
-      infraDir: host.infraDir,
-      services: host.loaded,
-      input: (({ release: _none, ...input }) => input)(
-        services.readGenerationConfiguration(host.infraDir, host.initial.revisionId),
-      ),
-      release: manifest,
-    });
-    const tokenFile = join(host.root, "clear-api-token");
-    writeFileSync(tokenFile, host.token, { mode: 0o600 });
-    const agentUrl = await agent.listen({ host: "127.0.0.1", port: 0 });
-    vi.stubEnv("OPS_AGENT_URL", agentUrl);
-    vi.stubEnv("OPS_AGENT_TOKEN_FILE", tokenFile);
-    const { adminReleaseControlsRoute } = await import("../../routes/admin-release-controls");
-    const api = await createAdminTestApp(adminReleaseControlsRoute, { prefix: "/api" });
-    const url = await api.listen({ host: "127.0.0.1", port: 0 }),
-      options = { client: createApiClient({ baseUrl: url }) };
-    const pointer = services.currentConfigurationGeneration(host.infraDir),
-      key = { "idempotency-key": "actual-clear-request-003" };
-    assert.exists(pointer, "no configuration generation is applied");
-    try {
-      const jobs = () =>
-        state.fixture.db.select({ id: adminJob.id }).from(adminJob).orderBy(adminJob.id);
-      const before = await jobs();
-      for (let request = 0; request < 2; request++) {
-        const refused = await clearAdminReleaseSelection(
-          { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" },
-          key,
-          options,
-        );
-        expect(refused.status).toBe(409);
-        expect(refused.data).toMatchObject({
-          error: expect.stringContaining("pnpm openmapx compose release --clear"),
-        });
-      }
-      expect(await jobs()).toEqual(before);
-      expect(journal.records()).toHaveLength(0);
-      expect(services.currentConfigurationGeneration(host.infraDir)).toBe(pointer);
-      expect(services.readAppliedRelease(host.infraDir)?.manifest).toEqual(manifest);
-    } finally {
-      await api.close();
-      await agent.close();
-      closeControlInstallation(installation);
-      state.services = [];
-      rmSync(host.cleanupRoot, { recursive: true, force: true });
-    }
-  }, 60000);
+      .where(inArray(adminJob.id, [...acceptedIds, otherId]));
+  });
   it.each([
     [false, false],
     [true, false],

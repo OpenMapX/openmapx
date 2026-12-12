@@ -19,7 +19,7 @@ import { spawnWithBufferedLogs } from "../spawn";
  * Every acquisition path that reaches untrusted bytes must be bounded by a
  * deadline, must kill only its own isolated worker, and must leave no temporary
  * tree behind. The parser half of this gate is `scripts/check-image-size-dos.mjs`,
- * which probes every installed vulnerable entry under isolated child-process
+ * which probes the docs image parser under isolated child-process
  * deadlines and runs in `check:policy`.
  */
 

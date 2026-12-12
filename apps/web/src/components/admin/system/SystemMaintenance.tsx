@@ -29,7 +29,6 @@ import {
   ApiContractError,
   applyAdminSystemUpdate,
   checkAdminSystemUpdates,
-  clearAdminReleaseSelection,
   convergeAdminSystem,
   finishAdminSystemUpdate,
   type getAdminSystemStatus,
@@ -50,12 +49,7 @@ import Dialog from "@/components/ui/Dialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
 import { useAdminObservedJobs, useOptionalAdminJobRegistration } from "@/lib/admin/adminJobEffects";
-import {
-  AdminDisplayError,
-  AdminRequestError,
-  adminErrorText,
-} from "@/lib/admin/adminRequestError";
-import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
+import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
 import {
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
@@ -77,8 +71,6 @@ import {
 import { systemStatusQueryOptions } from "./UpdatesReleaseChannel";
 
 const CONFIRMATION = ADMIN_SYSTEM_UPDATE_CONFIRMATION;
-/** Typed in English on purpose: a fixed phrase, like a command, in every language. */
-const CLEAR_PIN_CONFIRMATION = "CLEAR RELEASE PIN";
 const HOST_UPDATE_COMMANDS = [
   "openmapx compose release --check",
   "openmapx update apply --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
@@ -265,8 +257,7 @@ export function SystemMaintenance({
   const register = useOptionalAdminJobRegistration();
   const showToast = useAdminToast();
   /** ICU select keys cannot hold slashes, so `updates/check` is selected as `updates_check`. */
-  const jobLabel = (path: SubmissionPath | "release/clear") =>
-    t("jobLabel", { path: path.replace("/", "_") });
+  const jobLabel = (path: SubmissionPath) => t("jobLabel", { path: path.replace("/", "_") });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [revertDialogOpen, setRevertDialogOpen] = useState(false);
   const [finishDialogOpen, setFinishDialogOpen] = useState(false);
@@ -274,12 +265,6 @@ export function SystemMaintenance({
     releaseId: string;
     expectedDigest: string;
   } | null>(null);
-  const [pinToClear, setPinToClear] = useState<{
-    releaseId: string;
-    key: string;
-    origin: string;
-  } | null>(null);
-  const [clearConfirmation, setClearConfirmation] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [createBackup, setCreateBackup] = useState(true);
   const local = useMaintenanceState();
@@ -459,41 +444,8 @@ export function SystemMaintenance({
     },
   });
 
-  const clearPin = useMutation({
-    onMutate: () => setPending((count) => count + 1),
-    onSettled: () => setPending((count) => Math.max(0, count - 1)),
-    mutationFn: async (fixed: NonNullable<typeof pinToClear>) => {
-      if (fixed.origin !== apiUrl) throw new AdminDisplayError(t("originChanged"));
-      const result = await serviceOrThrow(
-        clearAdminReleaseSelection(
-          { expectedReleaseId: fixed.releaseId, confirmation: CLEAR_PIN_CONFIRMATION },
-          { "idempotency-key": fixed.key },
-          { client },
-        ),
-      );
-      register?.({
-        client,
-        apiUrl,
-        jobId: result.jobId,
-        label: jobLabel("release/clear"),
-        kind: "maintenance:release/clear",
-        returnTo: "/admin/system/updates",
-        onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "system", apiUrl] }),
-      });
-      const job = { id: result.jobId, label: jobLabel("release/clear"), path: "release/clear" };
-      setTrackedJob(job);
-      return job;
-    },
-    onSuccess: (job) => {
-      setTrackedJob(job);
-      setPinToClear(null);
-      setClearConfirmation("");
-      showToast(t("jobQueued", { label: job.label }));
-    },
-    onError: (error) => showToast(adminErrorText(error, t("clearPinFailed")), "error"),
-  });
   const status = statusQuery.data;
-  const active = Boolean(trackedJob || pending || queueJob.isPending || clearPin.isPending);
+  const active = Boolean(trackedJob || pending || queueJob.isPending);
   const waiting = (path: SubmissionPath) => Boolean(rejections[path]?.until);
   const rejectionAlert = (rejection: SubmissionRejection) => (
     <Alert key={rejection.path} severity="warning" sx={{ minWidth: 0 }}>
@@ -771,50 +723,28 @@ export function SystemMaintenance({
             )}
             {status?.engineHolds && <EngineHolds holds={status.engineHolds} />}
             <Box
-              sx={{
-                display: "flex",
-                gap: 1,
-                alignItems: "baseline",
-                flexWrap: "wrap",
-                borderTop: 1,
-                borderColor: "divider",
-                pt: 1,
-              }}
+              component="details"
+              sx={{ minWidth: 0, borderTop: 1, borderColor: "divider", pt: 1 }}
             >
-              <Box component="details" sx={{ flex: "1 1 16rem", minWidth: 0 }}>
-                <Typography
-                  component="summary"
-                  variant="body2"
-                  sx={{ cursor: "pointer", fontWeight: 600, py: 1 }}
-                >
-                  {t("releaseDetails")}
-                </Typography>
-                {status?.release?.availableDigest && (
-                  <Typography
-                    component="code"
-                    variant="caption"
-                    sx={{ display: "block", mb: 1, overflowWrap: "anywhere" }}
-                  >
-                    {t("manifest", { digest: status.release.availableDigest })}
-                  </Typography>
-                )}
-                <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "76ch" }}>
-                  {t("releaseSelectionHelp")}
-                </Typography>
-              </Box>
-              <Button
-                sx={{ alignSelf: "start" }}
-                disabled={active || !status?.release?.currentReleaseId}
-                onClick={() => {
-                  const releaseId = status?.release?.currentReleaseId;
-                  if (releaseId) {
-                    setPinToClear({ releaseId, key: crypto.randomUUID(), origin: apiUrl });
-                    setClearConfirmation("");
-                  }
-                }}
+              <Typography
+                component="summary"
+                variant="body2"
+                sx={{ cursor: "pointer", fontWeight: 600, py: 1 }}
               >
-                {t("clearPin")}
-              </Button>
+                {t("releaseDetails")}
+              </Typography>
+              {status?.release?.availableDigest && (
+                <Typography
+                  component="code"
+                  variant="caption"
+                  sx={{ display: "block", mb: 1, overflowWrap: "anywhere" }}
+                >
+                  {t("manifest", { digest: status.release.availableDigest })}
+                </Typography>
+              )}
+              <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "76ch" }}>
+                {t("releaseSelectionHelp")}
+              </Typography>
             </Box>
           </Paper>
 
@@ -969,45 +899,6 @@ export function SystemMaintenance({
         </AdminTableSurface>
       )}
 
-      <Dialog
-        open={pinToClear !== null}
-        onClose={clearPin.isPending ? undefined : () => setPinToClear(null)}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>{t("clearPinTitle")}</DialogTitle>
-        <DialogContent>
-          <Stack sx={{ gap: 2, pt: 1, overflowWrap: "anywhere" }}>
-            <Typography>{t("clearPinBody", { release: pinToClear?.releaseId ?? "" })}</Typography>
-            <Typography>{t("clearPinPending")}</Typography>
-            <TextField
-              label={t("clearConfirmation")}
-              value={clearConfirmation}
-              onChange={(event) => setClearConfirmation(event.target.value)}
-              helperText={t("typePhrase", { phrase: CLEAR_PIN_CONFIRMATION })}
-              autoComplete="off"
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={clearPin.isPending} onClick={() => setPinToClear(null)}>
-            {tCommon("cancel")}
-          </Button>
-          <Button
-            color="error"
-            disabled={
-              clearPin.isPending ||
-              clearConfirmation !== CLEAR_PIN_CONFIRMATION ||
-              pinToClear?.origin !== apiUrl
-            }
-            onClick={() => {
-              if (pinToClear) clearPin.mutate(pinToClear);
-            }}
-          >
-            {t("clearPinConfirm")}
-          </Button>
-        </DialogActions>
-      </Dialog>
       <Dialog
         open={dialogOpen}
         onClose={active ? undefined : () => setDialogOpen(false)}

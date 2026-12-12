@@ -270,7 +270,15 @@ function BackupActions({
   const t = useTranslations("adminServices");
   const expired = isExpired(backup);
   const unsafe = backup.corruptReason === "unsafe_entry";
-  const copied = locationsOf(backup).includes("target");
+  function copyBlockedReason() {
+    if (!copyTarget) return t("backupsPage.copy.noTarget");
+    if (backup.corrupt) return t("backupsPage.copy.corrupt");
+    if (backup.foreign) return t("backupsPage.copy.foreign");
+    if (backup.incompatibleKeys) return t("backupsPage.copy.incompatibleKeys");
+    if (locationsOf(backup).includes("target")) return t("backupsPage.copy.copied");
+    return null;
+  }
+  const copyBlocked = copyBlockedReason();
   const instance = backup.scope === "instance";
   const testBlocked = backup.corrupt
     ? t("backupsPage.verify.corrupt")
@@ -305,17 +313,7 @@ function BackupActions({
           </IconButton>
         </span>
       </Tooltip>
-      <Tooltip
-        title={
-          !copyTarget
-            ? t("backupsPage.copy.noTarget")
-            : backup.corrupt
-              ? t("backupsPage.copy.corrupt")
-              : copied
-                ? t("backupsPage.copy.copied")
-                : t("backupsPage.copy.action")
-        }
-      >
+      <Tooltip title={copyBlocked ?? t("backupsPage.copy.action")}>
         <span>
           <IconButton
             size="small"
@@ -324,7 +322,7 @@ function BackupActions({
               name: backup.name,
             })}
             onClick={() => onCopy(backup)}
-            disabled={!copyTarget || backup.corrupt || copied}
+            disabled={copyBlocked !== null}
           >
             <CloudUploadIcon fontSize="small" />
           </IconButton>
