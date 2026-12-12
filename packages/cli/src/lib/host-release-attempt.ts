@@ -828,9 +828,8 @@ export async function describeOpenUpdate(
       ? "The operations agent container exists."
       : "No operations agent container exists; update finish and update revert start it from the current configuration.",
   );
-  lines.push(
-    "Finish the update: openmapx update finish",
-    `Return to ${update.from.releaseId}: openmapx update revert`,
-  );
+  lines.push("Finish the update: openmapx update finish");
+  if (update.backupId !== null)
+    lines.push(`Return to ${update.from.releaseId}: openmapx update revert`);
   return lines;
 }

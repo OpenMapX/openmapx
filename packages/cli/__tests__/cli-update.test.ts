@@ -149,6 +149,13 @@ async function output(args: string[], expectedCode = 0): Promise<string> {
 const docker = { runningHelperAttempts: async () => [], agentContainerExists: async () => true };
 
 describe("openmapx update status", () => {
+  it("only offers finish without a pre-update backup", async () => {
+    write("update.json", { ...open(), backupId: null });
+    const status = (await describeOpenUpdate(infraDir, docker)).join("\n");
+    expect(status).toContain("openmapx update finish");
+    expect(status).not.toContain("openmapx update revert");
+  });
+
   it("names a held backup lease and the command to resolve it", async () => {
     open();
     await heldLease({ ownerKind: "backup.create", key: "opk1_abcdefghijklmnop" });
