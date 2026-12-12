@@ -120,14 +120,18 @@ extension's data (from its `ext_<id>` schema, or by repairing the extension (a
 disabled extension is enabled again with **Enable** under
 **Admin → Extensions → Installed**) and letting the person download again),
 then resolve the task. The
-API log has one line per extension left out, with the case id and the
-reason.
+API log has one line per extension left out, with the case ID, integration ID
+and warning code. For export failures the API logs a fixed cause code and
+omits the extension's exception text.
 The **Download browser data** action is a separate local JSON supplement: it
 contains only an allowlisted preference snapshot and offline-map metadata, not
 cookies, sessions, credentials, caches or raw map archives.
 
 Account deletion keeps the privacy case records, which are needed to account
 for the response, and marks every request of the deleted account as such.
+This includes cases that reference the account only for preservation. Deletion
+increments the case version, updates the timestamp and clears the account
+references. Reload a case before acting on an older version.
 Nothing else about the case survives: there is no stored archive or evidence
 file to delete. A restore replays the same change for an account deleted after
 the snapshot.
