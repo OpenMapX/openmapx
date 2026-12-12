@@ -18,6 +18,7 @@ import {
   useNavigationSceneStore,
   useSceneSlot,
 } from "@/integration-api/map/navigationScene";
+import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import {
   buildingExtrusionColor,
@@ -28,6 +29,8 @@ import {
   EXTRUSION_HEIGHT,
   findBuildingRoofColor,
   findBuildingSourceReference,
+  SKYLINE_FILTER,
+  STREET_HEIGHT,
 } from "./building-style";
 import manifest from "./manifest.json";
 import {
@@ -42,7 +45,9 @@ import {
 import { BUILDING_TILT_THRESHOLD as TILT_THRESHOLD, useBuildingsStore } from "./store";
 
 const LAYER_ID = "openmapx-3d-buildings";
-const MIN_ZOOM = manifest.frontend.overlay.minZoom;
+const SKYLINE_ID = "openmapx-3d-skyline";
+const SKYLINE_ZOOM = manifest.frontend.overlay.minZoom;
+const STREET_ZOOM = 16.5;
 const AUTO_PITCH = 45;
 
 function prefersReducedMotion(): boolean {
@@ -59,39 +64,40 @@ function moveToPitch(map: maplibregl.Map, pitch: number, duration: number): void
 
 type BuildingSourceReference = NonNullable<ReturnType<typeof findBuildingSourceReference>>;
 
-/** The one place the extrusion layer enters the stack, whichever source feeds it. */
-function addExtrusionLayer(
-  map: maplibregl.Map,
-  basemap: BuildingSourceReference,
-  source: string,
-  sourceLayer: string,
-): void {
-  const minZoom = MIN_ZOOM;
-  const layer = {
-    id: LAYER_ID,
-    type: "fill-extrusion",
-    source,
-    "source-layer": sourceLayer,
-    minzoom: minZoom,
-    filter: ["!=", ["get", "hide_3d"], true],
-    layout: { visibility: extrusionVisibility(map) },
-    paint: {
-      "fill-extrusion-color": buildingExtrusionColor(
-        findBuildingRoofColor(map, basemap) ?? EXTRUSION_COLOR,
-      ),
-      "fill-extrusion-height": EXTRUSION_HEIGHT,
-      "fill-extrusion-base": EXTRUSION_BASE,
-      "fill-extrusion-opacity": extrusionOpacity(minZoom),
-      "fill-extrusion-vertical-gradient": true,
-    },
-  } as maplibregl.FillExtrusionLayerSpecification;
-  addLayerInSlot(map, layer, currentSceneSlot(), EXTRUSION_ORDER);
-}
-
 const EXTRUSION_ORDER = 5;
 const CONTACT_ORDER = 4.5;
-function extrusionOpacity(minZoom: number): maplibregl.ExpressionSpecification {
-  return ["interpolate", ["linear"], ["zoom"], minZoom, 0, minZoom + 0.5, 1];
+
+/** Only one of the two zoom ranges can draw. Both follow the same building mask. */
+function addExtrusions(
+  map: maplibregl.Map,
+  basemap: BuildingSourceReference,
+  showSkyline: boolean,
+): void {
+  if (map.getLayer(LAYER_ID) && map.getLayer(SKYLINE_ID)) return;
+  const source = map.getSource(MASKED_SOURCE_ID) ? MASKED_SOURCE_ID : basemap.source;
+  const color = buildingExtrusionColor(findBuildingRoofColor(map, basemap) ?? EXTRUSION_COLOR);
+  for (const id of [LAYER_ID, SKYLINE_ID]) {
+    if (map.getLayer(id)) continue;
+    const skyline = id === SKYLINE_ID;
+    const layer: maplibregl.FillExtrusionLayerSpecification = {
+      id,
+      type: "fill-extrusion",
+      source,
+      "source-layer": basemap.sourceLayer,
+      minzoom: skyline ? SKYLINE_ZOOM : STREET_ZOOM,
+      ...(skyline && { maxzoom: STREET_ZOOM }),
+      filter: skyline ? SKYLINE_FILTER : ["!=", ["get", "hide_3d"], true],
+      layout: { visibility: skyline && !showSkyline ? "none" : extrusionVisibility(map) },
+      paint: {
+        "fill-extrusion-color": color,
+        "fill-extrusion-height": skyline ? EXTRUSION_HEIGHT : STREET_HEIGHT,
+        "fill-extrusion-base": EXTRUSION_BASE,
+        "fill-extrusion-opacity": 1,
+        "fill-extrusion-vertical-gradient": true,
+      },
+    };
+    addLayerInSlot(map, layer, skyline ? "area-overlays" : currentSceneSlot(), EXTRUSION_ORDER);
+  }
 }
 
 /** Above the route during 3D navigation, with the other area overlays otherwise. */
@@ -106,10 +112,10 @@ function addContactLayer(map: maplibregl.Map, basemap: BuildingSourceReference):
     type: "line",
     source: basemap.source,
     "source-layer": basemap.sourceLayer,
-    minzoom: MIN_ZOOM,
+    minzoom: STREET_ZOOM,
     filter: ["!=", ["get", "hide_3d"], true],
     layout: { visibility: extrusionVisibility(map) },
-    paint: contactShadowPaint(findBuildingRoofColor(map, basemap), MIN_ZOOM),
+    paint: contactShadowPaint(findBuildingRoofColor(map, basemap), STREET_ZOOM),
   };
   addLayerInSlot(map, layer, currentSceneSlot(), CONTACT_ORDER);
 }
@@ -137,6 +143,9 @@ export function BuildingExtrusionLayer() {
   const wasTiltedRef = useRef(false);
   const currentMap = mapRef.current;
   const slot = useSceneSlot();
+  const navigating = useNavigationStore((s) => s.status !== "idle");
+  const reduced = useReducedSceneDetail();
+  const showSkyline = slot === "area-overlays" && !navigating && !reduced;
 
   // 3D navigation lifts the buildings above the route, so they cover it where
   // they stand in front of it; layers added later read the slot themselves.
@@ -183,8 +192,9 @@ export function BuildingExtrusionLayer() {
     // An active selection needs a tilted camera to show geometry. The
     // selection itself remains authoritative when a user turns 3D off.
     const syncVisibility = () => {
-      const visibility = extrusionVisibility(map);
-      for (const id of [LAYER_ID, CONTACT_LAYER_ID]) {
+      const active = extrusionVisibility(map);
+      for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID]) {
+        const visibility = id === SKYLINE_ID && !showSkyline ? "none" : active;
         if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== visibility) {
           map.setLayoutProperty(id, "visibility", visibility);
         }
@@ -196,9 +206,7 @@ export function BuildingExtrusionLayer() {
       if (!buildingSource) return;
 
       if (!map.getLayer(CONTACT_LAYER_ID)) addContactLayer(map, buildingSource);
-      if (!map.getLayer(LAYER_ID)) {
-        addExtrusionLayer(map, buildingSource, buildingSource.source, buildingSource.sourceLayer);
-      }
+      addExtrusions(map, buildingSource, showSkyline);
       syncVisibility();
     };
 
@@ -212,7 +220,7 @@ export function BuildingExtrusionLayer() {
       map.off("pitch", syncVisibility);
       map.off("pitchend", syncVisibility);
     };
-  }, [layerVisible, mapReady, styleVersion, mapRef]);
+  }, [layerVisible, mapReady, styleVersion, mapRef, showSkyline]);
 
   // Buildings that drawn models replace (published to the core store) are cut
   // out of a masked copy of the basemap's building tiles. The masked source is
@@ -245,8 +253,10 @@ export function BuildingExtrusionLayer() {
         replacements: allReplacements(store.getState()),
       }));
       addMaskedSource(map, maskedFrom);
+      const visible = map.getLayoutProperty(SKYLINE_ID, "visibility") === "visible";
+      if (map.getLayer(SKYLINE_ID)) map.removeLayer(SKYLINE_ID);
       map.removeLayer(LAYER_ID);
-      addExtrusionLayer(map, basemap, MASKED_SOURCE_ID, maskedFrom.sourceLayer);
+      addExtrusions(map, basemap, visible);
     };
 
     const reloadMaskedTiles = () => {
@@ -301,8 +311,11 @@ export function BuildingExtrusionLayer() {
     if (!map || !mapReady) return;
 
     // While navigating, the navigation camera owns the pitch.
-    const navigating = useNavigationStore.getState().status !== "idle";
-    if (layerVisible && !prevVisibleRef.current && !navigating) {
+    if (
+      layerVisible &&
+      !prevVisibleRef.current &&
+      useNavigationStore.getState().status === "idle"
+    ) {
       if (map.getPitch() <= TILT_THRESHOLD) {
         moveToPitch(map, AUTO_PITCH, 800);
       }

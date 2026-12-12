@@ -85,6 +85,29 @@ export const EXTRUSION_BASE: maplibregl.ExpressionSpecification = [
   0,
 ];
 
+const TALL: maplibregl.ExpressionSpecification = [">=", EXTRUSION_HEIGHT, 45];
+export const SKYLINE_FILTER: maplibregl.ExpressionSpecification = [
+  "all",
+  ["!=", ["get", "hide_3d"], true],
+  TALL,
+];
+
+/**
+ * An opaque roof needs a single pass. Keep the existing towers continuous
+ * and raise shorter walls from their own base instead of fading the city.
+ * GL JS binds feature-dependent attributes at integer tile zooms. With
+ * base 32 the walls reach ~15% at the z16.5 handoff and 100% at z17.
+ */
+export const STREET_HEIGHT: maplibregl.ExpressionSpecification = [
+  "interpolate",
+  ["exponential", 32],
+  ["zoom"],
+  16,
+  ["case", TALL, EXTRUSION_HEIGHT, EXTRUSION_BASE],
+  17,
+  EXTRUSION_HEIGHT,
+];
+
 const RGBA_CHANNELS = [0, 1, 2] as const;
 
 /**

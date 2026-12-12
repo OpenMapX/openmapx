@@ -44,7 +44,8 @@ export function SceneLighting() {
 
   const map = mapReady ? mapRef.current : null;
   useEffect(() => {
-    if (map && threeDActive) return monitorSceneQuality(map);
+    if (!map || !threeDActive) return;
+    return monitorSceneQuality(map);
   }, [map, threeDActive]);
 
   const center = useMapCenter();

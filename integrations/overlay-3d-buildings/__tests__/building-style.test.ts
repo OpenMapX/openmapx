@@ -9,6 +9,8 @@ import {
   EXTRUSION_HEIGHT,
   findBuildingRoofColor,
   findBuildingSourceReference,
+  SKYLINE_FILTER,
+  STREET_HEIGHT,
 } from "../building-style";
 
 const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));
@@ -50,6 +52,7 @@ function evaluateColor(
 function evaluateNumber(
   expression: maplibregl.ExpressionSpecification,
   properties: Record<string, unknown>,
+  zoom = 17,
 ): number {
   const parsed = createExpression(expression, {
     type: "number",
@@ -59,7 +62,7 @@ function evaluateNumber(
   if (parsed.result !== "success") throw new Error(JSON.stringify(parsed.value));
   return (
     parsed.value as { evaluate: (globals: { zoom: number }, feature: unknown) => number }
-  ).evaluate({ zoom: 17 }, { type: "Polygon", properties });
+  ).evaluate({ zoom }, { type: "Polygon", properties });
 }
 
 function mapWithStyle(style: maplibregl.StyleSpecification): maplibregl.Map {
@@ -306,5 +309,28 @@ describe("3D building contact shadow", () => {
     expect(paint?.["line-width"]).toEqual(ramp);
     expect(paint?.["line-blur"]).toEqual(ramp);
     expect(paint?.["line-color"]).toBe("#000000");
+  });
+});
+
+describe("street and skyline handoff", () => {
+  it.each([
+    [{ render_height: 45 }, true],
+    [{ height: "64" }, true],
+    [{ "building:levels": 15 }, true],
+    [{ render_height: 44, height: 75 }, false],
+    [{ render_height: 166, hide_3d: true }, false],
+    [{ levels: "unknown" }, false],
+    [{}, false],
+  ] as const)("selects only visible tall structures %o", (properties, visible) => {
+    expect(evaluateNumber(["case", SKYLINE_FILTER, 1, 0], properties)).toBe(Number(visible));
+  });
+
+  it("keeps towers at full height and raises smaller buildings from their own base", () => {
+    const part = { render_min_height: 8, render_height: 32 };
+    expect(evaluateNumber(STREET_HEIGHT, { height: 80 }, 16.5)).toBe(80);
+    expect(evaluateNumber(STREET_HEIGHT, part, 16.5)).toBeGreaterThan(8);
+    expect(evaluateNumber(STREET_HEIGHT, part, 16.612)).toBeLessThan(16);
+    expect(evaluateNumber(STREET_HEIGHT, part, 17)).toBe(32);
+    expect(evaluateNumber(STREET_HEIGHT, part, 20)).toBe(32);
   });
 });
