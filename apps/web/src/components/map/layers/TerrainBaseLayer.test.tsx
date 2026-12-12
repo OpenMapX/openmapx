@@ -154,7 +154,7 @@ describe("tilted terrain relief", () => {
     expect(sample).toHaveBeenCalledTimes(9);
     expect(sample).toHaveBeenCalledWith(expect.anything(), true);
     expect(sky?.["horizon-color"]).not.toBe(initial["horizon-color"]);
-    expect(shade()).toBeGreaterThan(0.35);
+    expect(shade()).toBe(0.55);
     expect(fake.map.getPaintProperty(SHADE, "hillshade-illumination-altitude")).not.toEqual(
       altitude,
     );

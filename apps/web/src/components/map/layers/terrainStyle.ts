@@ -197,7 +197,7 @@ function contourOpacity(mountainous: boolean): ExpressionSpecification {
  * northern lights without turning a flat surface into a highlight. */
 export function syncTerrainContrast(map: TerrainStyleMap, mountainous: boolean): void {
   for (const [id, key, value] of [
-    [HILLSHADE, "hillshade-exaggeration", mountainous ? 0.47 : SHADE_STRENGTH],
+    [HILLSHADE, "hillshade-exaggeration", mountainous ? 0.55 : SHADE_STRENGTH],
     [
       HILLSHADE,
       "hillshade-illumination-altitude",
