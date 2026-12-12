@@ -21,10 +21,10 @@
  *
  * The repository's gate runs this file directly under
  * `node --experimental-strip-types`, which maps no `.js` specifier to `.ts` and
- * accepts only erasable syntax. It therefore imports nothing but `node:*` and
- * `typescript`, and no sibling module.
+ * accepts only erasable syntax. Use explicit `.ts` imports throughout this path.
  */
 import ts from "typescript";
+import { isShadowedAt, scopeOfDeclaration } from "../lexical-scope.ts";
 
 export type ProviderHttpRule = "raw-fetch" | "credentialed-fetch-json" | "null-island";
 
@@ -156,48 +156,7 @@ function isGlobalFetchReference(
   }
   if (ts.isBindingElement(parent) && parent.propertyName === node) return false;
   if (ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent)) return false;
-  for (let scope: ts.Node | undefined = parent; scope; scope = scope.parent) {
-    if (shadowingScopes.has(scope)) return false;
-  }
-  return true;
-}
-
-function isBlockScope(node: ts.Node): boolean {
-  return (
-    ts.isSourceFile(node) ||
-    ts.isBlock(node) ||
-    ts.isModuleBlock(node) ||
-    ts.isCaseBlock(node) ||
-    ts.isCatchClause(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isFunctionLike(node)
-  );
-}
-
-/** The node whose subtree a declaration named `fetch` shadows the global in. */
-function scopeOfDeclaration(declaration: ts.Node): ts.Node | undefined {
-  let node: ts.Node = declaration;
-  // A parameter, or a binding element inside one, shadows within its function.
-  while (
-    ts.isBindingElement(node) ||
-    ts.isObjectBindingPattern(node) ||
-    ts.isArrayBindingPattern(node)
-  ) {
-    node = node.parent;
-  }
-  if (ts.isParameter(node)) return node.parent;
-  const functionScoped =
-    ts.isVariableDeclaration(node) &&
-    ts.isVariableDeclarationList(node.parent) &&
-    (node.parent.flags & ts.NodeFlags.BlockScoped) === 0;
-  for (let scope: ts.Node | undefined = node.parent; scope; scope = scope.parent) {
-    if (functionScoped ? ts.isFunctionLike(scope) || ts.isSourceFile(scope) : isBlockScope(scope)) {
-      return scope;
-    }
-  }
-  return undefined;
+  return !isShadowedAt(node, shadowingScopes);
 }
 
 /** Scopes in which the module declares its own binding named `fetch`. */
