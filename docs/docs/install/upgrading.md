@@ -88,7 +88,7 @@ openmapx backup create --name pre-upgrade
 ```
 
 Heavy region-derived index volumes (Nominatim, Pelias/Elasticsearch, Valhalla,
-MOTIS, Photon, TileServer, Overpass) are excluded from ordinary volume backups.
+MOTIS, Photon, TileServer, Overpass, regol-server) are excluded from ordinary volume backups.
 Rebuilding them can take substantial time; keep an independent artifact strategy
 if recovery time requires it. Backups also include declared managed Dawarich state when selected; its
 location history and attachments require special care. Do not assume every

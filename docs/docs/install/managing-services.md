@@ -74,8 +74,10 @@ openmapx services capabilities --unrecognised      # flag non-standard capabilit
 The set of services that participate in your deployment is the **selection**.
 The default roots are `traefik`, `well-known`, `api`, `web`, `postgis`,
 `redis`, and `data-manager`. Dependencies add `ops-agent` and `transitous-runner`.
-Routing, geocoding, transit, OSM queries, and tiles are opt-in. Custom selections
-replace the defaults; the core is not unconditionally added to every selection.
+Self-hosted routing, geocoding, transit, OSM query and tile services are
+opt-in. [Public Overpass access](./configuration.md#osm-query-engines)
+defaults to on. Custom selections replace the defaults. Include the core
+services your installation needs.
 
 ```bash
 openmapx services enable valhalla photon          # add services to the selection
@@ -141,19 +143,20 @@ A **preset** is a named bundle of root services, so you can say "start the
 routing stack" instead of listing every id. Presets work on `services start`,
 `stop`, `restart`, `update`, and on `compose render` / `compose up`:
 
-| Preset      | Services                                                      |
-| ----------- | ------------------------------------------------------------- |
-| `app`       | `api`, `web`, `well-known`                                    |
-| `proxy`     | `traefik`                                                     |
-| `dev`       | `postgis`, `redis`                                            |
-| `routing`   | `osrm`, `valhalla`                                            |
-| `transit`   | `motis`, `motis-feed-proxy`, `otp`                            |
-| `pelias`    | `pelias`, `pelias-pip`, `pelias-placeholder`, `elasticsearch` |
-| `nominatim` | `nominatim`                                                   |
-| `photon`    | `photon`                                                      |
-| `overpass`  | `overpass`                                                    |
-| `tiles`     | `tileserver`                                                  |
-| `martin`    | `martin`                                                      |
+| Preset         | Services                                                              |
+| -------------- | --------------------------------------------------------------------- |
+| `app`          | `api`, `web`, `well-known`                                            |
+| `proxy`        | `traefik`                                                             |
+| `dev`          | `postgis`, `redis`                                                    |
+| `routing`      | `osrm`, `valhalla`                                                    |
+| `transit`      | `motis`, `motis-feed-proxy`, `otp`                                    |
+| `pelias`       | `pelias`, `pelias-pip`, `pelias-placeholder`, `elasticsearch`         |
+| `nominatim`    | `nominatim`                                                           |
+| `photon`       | `photon`                                                              |
+| `regol-server` | [`regol-server`](../guides/osm-data-queries.md#enabling-regol-server) |
+| `overpass`     | `overpass`                                                            |
+| `tiles`        | `tileserver`                                                          |
+| `martin`       | `martin`                                                              |
 
 Services outside a preset, including `data-manager`,
 `ops-agent`, `local-ai`, `dawarich-app`, `dawarich-postgis`, `dawarich-redis`,

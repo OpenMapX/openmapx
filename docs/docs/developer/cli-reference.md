@@ -118,7 +118,7 @@ in full under [Managing services](../install/managing-services.md).
 `services enable` / `disable` refuse to edit the selection file when
 `OPENMAPX_ENABLED_SERVICES` is set, so the source of truth stays unambiguous.
 `--preset` expands a named bundle (`app`, `proxy`, `dev`, `routing`, `transit`,
-`pelias`, `nominatim`, `photon`, `overpass`, `tiles`, `martin`); presets compose
+`pelias`, `nominatim`, `photon`, `overpass`, `regol-server`, `tiles`, `martin`); presets compose
 and mix freely with explicit ids — see the
 [preset table](../install/managing-services.md#presets).
 

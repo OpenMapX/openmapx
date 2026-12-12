@@ -490,7 +490,7 @@ environment values take precedence over admin values. Direct helpers using
 | `VALHALLA_URL`                      | Valhalla endpoint for elevation and road-snap (bus). The default targets Stadia Maps' hosted Valhalla, which requires `VALHALLA_API_KEY`; a self-hosted Valhalla needs no key. The routing **provider** (directions, isochrones) resolves separately via the co-deployed `valhalla` service, `INTEGRATION_ROUTING_VALHALLA_ENDPOINT`, then this variable; its key is `INTEGRATION_ROUTING_VALHALLA_API_KEY`. | Optional. `https://api.stadiamaps.com`               |
 | `VALHALLA_API_KEY`                  | API key for the hosted Valhalla above (account at [stadiamaps.com](https://stadiamaps.com/)). Leave blank for a self-hosted Valhalla.                                                                                                                                                                                                                                                                        | Optional. Default unset                              |
 | `MOTIS_URL`                         | Self-hosted MOTIS endpoint for transit, live vehicles, stop search, and rentals. Set automatically when the `motis` service is selected; over the internal network MOTIS listens on `8080` (`8081` is only the host-loopback mapping). Leave unset without a self-hosted MOTIS: transit then runs on the public Transitous API directly.                                                                     | Optional. Commented `http://openmapx-motis:8080`     |
-| `OVERPASS_URL`                      | Overpass API base URL (no path) for the core Overpass client (POI fallbacks, navigation alerts, navigation lane lookups). Installed extensions that query Overpass configure it in their own settings. Multi-user deployments should use the self-hosted `overpass`.                                                                                                                                         | Optional. Commented `http://openmapx-overpass:80`    |
+| `OVERPASS_URL`                      | Overpass base URL when no local `osm-query` engine is enabled. An explicit URL has no implicit mirror. Both public hosts require [public access](#osm-query-engines).                                                                                                                                                                                                                                        | API container default `https://overpass-api.de`      |
 | `NOMINATIM_URL`                     | Nominatim endpoint for station reverse-geocoding (bike / scooter / car sharing).                                                                                                                                                                                                                                                                                                                             | Optional. Commented `http://openmapx-nominatim:8080` |
 | `TRANSITOUS_URL`                    | Transitous endpoint for rental POIs used by shared-mobility integrations.                                                                                                                                                                                                                                                                                                                                    | Optional. `https://api.transitous.org`               |
 
@@ -932,10 +932,18 @@ their ownership and cannot be overwritten through this generation action.
 
 ### OSM query engines
 
-`OSM_QUERY_PRIMARY_ENGINE` selects the primary enabled engine: `auto` (default,
-regol-server before Overpass), `overpass` or `regol-server`. Choosing a disabled
-engine behaves like `auto`. The setting is also available as
-`osmQuery.primaryEngine` in the map settings.
+See [Self-hosting OSM queries](../guides/osm-data-queries.md) for engine
+setup, migration and diagnosis. Configure regol in the service catalog or
+use `SERVICE_REGOL_SERVER_<KEY>` in `infra/docker/.env`, for example
+`SERVICE_REGOL_SERVER_REGOL_SOURCE_POLL_SECONDS=600`. Recreate the service to
+apply changes. The default query timeout cap is 180 seconds, the queue wait
+is 15 seconds and the slot count follows available CPUs. The image listens
+on port 8080. `REGOL_SERVER_HOST_PORT` changes the loopback port from 8084.
+
+`OSM_QUERY_PRIMARY_ENGINE` selects `auto` (default), `overpass` or `regol-server`.
+Auto tries regol-server, then Overpass, then community providers by ID.
+Choosing a disabled engine behaves like `auto`. The setting is also available
+as `osmQuery.primaryEngine` in the map settings.
 
 `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` controls **Allow public Overpass API**
 (`osmQuery.allowPublicOverpass`) under **Settings → Map → OSM queries**.
@@ -953,6 +961,15 @@ setting.
   `OVERPASS_URL`. Your own Overpass instance at another host is still allowed
   when no engine is enabled. Without either, OSM queries are unavailable.
   Harbour facilities always require a local engine.
+
+Permission starts closed in each process. Only the API can enable it once
+settings are known, from a successful read or both environment overrides.
+Other OpenMapX server processes always refuse both hosts. Integration HTTP
+redirects to or from either host are refused even with permission on.
+The guard covers these hostnames on HTTP(S), health and SMTP paths, including
+operator overrides on other ports. It does not cover aliases, direct IPs,
+database or cache connections, or external subprocesses. For wider egress
+restrictions, apply network controls as well.
 
 If a save or import that disables public access loses its acknowledgement,
 OpenMapX keeps public access suspended. If the switch is editable, confirm

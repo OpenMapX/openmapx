@@ -487,9 +487,32 @@ capabilities` lists which names are well-known or namespaced.
 
 ### Providing a capability to the platform
 
-Some capabilities are consumed by a platform service, which calls the
-provider itself. Today that is one: data-manager consumes
-`road-conditions-feed`, the live speeds, closures and predicted profiles it
+The API consumes `osm-query` and data-manager consumes `road-conditions-feed`.
+Both use the first exposed port of each eligible provider.
+
+#### OSM query engines
+
+Declare `"provides": ["osm-query"]` and use `"ui": { "category": "osm-query" }`
+for the catalog. An enabled engine must be built in or have the approved
+`reachable-by-platform` grant, expose a port and avoid host networking.
+The platform calls `http://openmapx-<service-id>:<first-exposed-port>`.
+The capability does not grant extensions access to an engine.
+
+Implement the Overpass protocol without redirects. Accept form-encoded
+`data` containing Overpass QL at `POST /api/interpreter`. Return Overpass JSON
+with an `elements` array and the requested tags, centres, members and geometry.
+Support the queries in `scripts/osm-query-corpus.json`. Serve Overpass status
+text at `GET /api/status` and return 503 while unavailable. An empty successful
+result or a runtime `remark` ends the query. Only regol-server identifies its
+400 responses with `X-OSM-Query-Engine: regol-server` for the one permitted
+retry on local Overpass.
+
+The platform orders all eligible providers using `osmQuery.primaryEngine`.
+No integration binding is needed. See [engine order and public requests](../guides/osm-data-queries.md#engine-order-and-public-requests).
+
+#### Road conditions feeds
+
+Data-manager consumes `road-conditions-feed`, the live speeds, closures and predicted profiles it
 folds into the routing graph's traffic. A community service provides it when:
 
 - `provides` lists `road-conditions-feed`, as a name or as

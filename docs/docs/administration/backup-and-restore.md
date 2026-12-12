@@ -224,7 +224,7 @@ never touches:
 
 - Nominatim's geocoding database
 - Elasticsearch (the Pelias backend)
-- the Valhalla, MOTIS, Photon, TileServer, and Overpass data directories
+- the Valhalla, MOTIS, Photon, TileServer, Overpass and regol-server data directories
 
 Rebuild those indexes from retained source data using
 [Preparing data](../install/preparing-data.md). Preserve operator-only sources,
