@@ -144,12 +144,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           value: { syntheticSecret: "unused" },
         }),
         jobId = randomUUID();
+      const now = Date.now();
       for (const id of [active.previewId, unused.previewId])
         await state.fixture.db
           .update(configurationMigrationPreview)
           .set({
-            createdAt: new Date(Date.now() - 1200000),
-            expiresAt: new Date(Date.now() - 600000),
+            createdAt: new Date(now - 1200000),
+            expiresAt: new Date(now - 600000),
           })
           .where(eq(configurationMigrationPreview.id, id));
       await state.fixture.db.insert(adminJob).values({

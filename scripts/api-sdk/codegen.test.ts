@@ -17,6 +17,14 @@ const requireFromCore = createRequire(new URL("../../packages/core/package.json"
 const { build }: typeof import("esbuild") = requireFromCore("esbuild");
 const ts: typeof import("typescript") = requireFromCore("typescript");
 
+// Only the unmodified OpenAPI document is shared. Each fixture still generates
+// its own families, and the determinism check makes a second independent build.
+let pinned: ReturnType<typeof generateArtifacts> | undefined;
+function pinnedArtifacts() {
+  pinned ??= generateArtifacts();
+  return pinned;
+}
+
 it("binds native JSON attachment downloads, and no other binary JSON, to the byte transport", () => {
   const binaryJson = {
     200: { content: { "application/json": { schema: { type: "string", format: "binary" } } } },
@@ -567,9 +575,10 @@ describe("SDK artifact gate", () => {
     );
   });
 
-  it("generates deterministic adopted families while preserving runtime metadata", async () => {
-    const first = await generateArtifacts();
-    expect(await generateArtifacts()).toEqual(first);
+  // Each full generation includes a bounded 90s Biome batch. Allow the same
+  // headroom for paired builds as for integration and service clients.
+  it("generates adopted families while preserving runtime metadata", async () => {
+    const first = await pinnedArtifacts();
     const sdk = first.find(
       (file: { filename: string }) => file.filename === "runtime-metadata.generated.ts",
     )?.content;
@@ -673,10 +682,16 @@ describe("SDK artifact gate", () => {
     const content = first.map((file: { content: string }) => file.content).join("\n");
     expect(content).toContain("zod.lazy");
     expect(content).not.toContain("zod.unknown()");
-  }, 90_000);
+  }, 180_000);
+
+  it("reproduces the pinned SDK byte for byte in fresh scratch", async () => {
+    const first = await pinnedArtifacts();
+    expect(await generateArtifacts()).toEqual(first);
+  }, 180_000);
 });
 
 describe("activity generation", () => {
+  // Both full generations run a real Biome batch with its own 90s limit.
   it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -849,7 +864,7 @@ describe("activity generation", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  }, 90_000);
+  }, 180_000);
 });
 
 describe("integration administration generation", () => {
@@ -1039,10 +1054,9 @@ describe("service administration custom-client generation", () => {
       "../../packages/core/src/api/contracts/service-admin"
     );
     const { routeJsonSchema } = await import("../../packages/core/src/api/schema");
-    const previousInput = JSON.parse(
+    const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
-    const input = structuredClone(previousInput);
     const definitions = input.components.schemas;
     const schemaIds = new Map<Parameters<typeof routeJsonSchema>[0], string>();
     function schema(value: Parameters<typeof routeJsonSchema>[0], identity: string) {
@@ -1164,7 +1178,7 @@ describe("service administration custom-client generation", () => {
         ),
       ).toBe(true);
       expect(generatedConsumerDiagnostics(files)).toEqual([]);
-      const previous = await generateArtifacts({ document: previousInput });
+      const previous = await pinnedArtifacts();
       for (const file of previous.filter(
         (file: { filename: string }) =>
           file.filename !== "admin/operation-bindings.generated.ts" &&

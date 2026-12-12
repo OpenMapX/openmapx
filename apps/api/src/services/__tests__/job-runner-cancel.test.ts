@@ -140,11 +140,14 @@ describe("admin job cancellation", () => {
     expect(database.updates.at(-1)).toMatchObject({ status: "cancel_pending" });
   });
 
-  it.each(["canceled", "pending"] as const)(
-    "reports success when cancelling a running diagnostics job (agent outcome=%s)",
-    async (agentOutcome) => {
+  it.each([
+    { agentOutcome: "canceled", first: "handler" },
+    { agentOutcome: "pending", first: "handler" },
+    { agentOutcome: "canceled", first: "agent" },
+  ])(
+    "cancels a running diagnostics job with $first first (agent outcome=$agentOutcome)",
+    async ({ agentOutcome, first }) => {
       jobRunner.stopPumping();
-      cancelOperations.mockResolvedValue(agentOutcome);
       const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
       const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
       database.row = {
@@ -179,25 +182,35 @@ describe("admin job cancellation", () => {
         },
       };
       const started = Promise.withResolvers<void>();
+      const releaseHandler = Promise.withResolvers<void>();
       jobRunner.register("system.diagnostics.collect", async (ctx) => {
         started.resolve();
-        await new Promise<void>((_, reject) => {
-          ctx.signal.addEventListener(
-            "abort",
-            () => reject(new DOMException("Aborted", "AbortError")),
-            { once: true },
-          );
+        await new Promise<void>((resolve) => {
+          ctx.signal.addEventListener("abort", () => resolve(), { once: true });
         });
-        return {};
+        if (first === "agent") await releaseHandler.promise;
+        throw new DOMException("Aborted", "AbortError");
       });
       const running = (
         jobRunner as unknown as { launchJob(job: unknown): Promise<void> }
       ).launchJob(database.row);
       await started.promise;
 
-      await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
-      await running;
+      cancelOperations.mockImplementationOnce(async () => {
+        if (first === "handler") await running;
+        return agentOutcome;
+      });
+      try {
+        await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
+      } finally {
+        releaseHandler.resolve();
+        await running;
+      }
 
+      if (first === "agent") {
+        expect(database.row).toMatchObject({ status: "cancelled", error: null });
+        return;
+      }
       expect(database.row.status).toBe("failed");
       expect(database.row.error).toBe("interrupted by restart");
       const failedUpdate = database.updates.find((update) => update.status === "failed");
