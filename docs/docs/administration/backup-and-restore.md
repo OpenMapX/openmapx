@@ -873,7 +873,11 @@ named after the instance id: `<instance id>.<name>.omxbackup.age` (or
 `<instance id>.<name>.omxbackup.json`. Only a readable sidecar with a listed payload of the
 recorded size counts toward retention. The listing reports incomplete pairs.
 A retry skips a complete copy only if its manifest digest matches the local
-backup. An incomplete pair or a conflicting manifest stops the copy before
+backup and its expiry agrees. A retry can shorten the sidecar expiry when
+the current export matches the recorded payload SHA-256 and size and all
+other metadata except the manifest digest agrees. Rewriting the embedded
+manifest or encrypting again changes the payload, so this repair cannot
+replace a changed archive. An incomplete pair or a conflicting manifest stops the copy before
 pruning. Check both versions and secure a good copy before removing the
 damaged pair or choosing a new backup name. The sidecar holds the instance id, the backup's name, times, scope,
 labels, release, size, checksums and the recipients' public keys, so you can

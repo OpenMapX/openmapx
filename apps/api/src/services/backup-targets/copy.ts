@@ -19,6 +19,7 @@
  * and counts.
  */
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
@@ -151,11 +152,15 @@ async function copyBackup(
       throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
     const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
     if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
-    if (local.manifestDigest !== parsed.sidecar.manifestSha256)
-      throw new Error(
-        `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
-      );
-    await ctx.log(`${name} is on ${target.id} already`);
+    const previous = parsed.sidecar;
+    if (local.expiresAt && Date.parse(local.expiresAt) < Date.parse(previous.expiresAt)) {
+      await upload(ctx, target, instanceId, name, local.manifestDigest, previous);
+    } else if (
+      local.manifestDigest !== previous.manifestSha256 ||
+      (local.expiresAt && local.expiresAt !== previous.expiresAt)
+    ) {
+      throw differentManifest(name, target.id);
+    } else await ctx.log(`${name} is on ${target.id} already`);
   }
 
   const plan = await applyTargetRetention(
@@ -168,12 +173,19 @@ async function copyBackup(
   return { name, targetId: target.id, uploaded, deleted };
 }
 
+function differentManifest(name: string, target: string) {
+  return new Error(
+    `The copy of ${name} on ${target} has a different manifest. Check both backups before removing either copy.`,
+  );
+}
+
 async function upload(
   ctx: JobContext,
   target: NonNullable<ReturnType<typeof activeBackupTarget>>,
   instanceId: string,
   name: string,
   manifestDigest: string | undefined,
+  previous?: services.BackupSidecar,
 ): Promise<void> {
   const { provider } = target;
   const signal = ctx.signal;
@@ -191,7 +203,7 @@ async function upload(
     const expected = opened.contentLength;
     const file = services.payloadObjectName(instanceId, name, opened.encrypted);
     payloadName = file;
-    await ctx.log(`Copying ${name} (${expected} bytes) to ${target.id}`);
+    if (!previous) await ctx.log(`Copying ${name} (${expected} bytes) to ${target.id}`);
     // A short or long stream errors here before the provider can complete
     // the object, so a cut stream never stores a short payload.
     const counted = new TransformStream<Uint8Array, Uint8Array>({
@@ -205,22 +217,19 @@ async function upload(
         if (received !== expected) throw new IncompleteCopy(name, received, expected);
       },
     });
-    const stored = await opened.read(
-      (body) =>
-        provider.put(
-          file,
-          watchedSource(body, () => {
-            sourceFailed = true;
-          }).pipeThrough(counted),
-          expected,
-          signal,
-        ),
-      signal,
-    );
+    const stored = await opened.read(async (body) => {
+      const stream = watchedSource(body, () => {
+        sourceFailed = true;
+      }).pipeThrough(counted);
+      if (!previous) return provider.put(file, stream, expected, signal);
+      // Hash the current export without overwriting the existing payload.
+      await stream.pipeTo(new WritableStream(), { signal });
+      return { size: received };
+    }, signal);
     if (received !== expected || stored.size !== expected)
       throw new IncompleteCopy(name, received === expected ? stored.size : received, expected);
   } catch (error) {
-    if (payloadName !== undefined)
+    if (!previous && payloadName !== undefined)
       await provider
         .delete(payloadName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
         .catch(() => {});
@@ -258,13 +267,26 @@ async function upload(
       recipients: opened.recipients,
     },
   });
+  if (
+    previous &&
+    !(
+      Date.parse(sidecar.expiresAt) < Date.parse(previous.expiresAt) &&
+      isDeepStrictEqual(sidecar, {
+        ...previous,
+        expiresAt: sidecar.expiresAt,
+        manifestSha256: sidecar.manifestSha256,
+      })
+    )
+  )
+    throw differentManifest(name, target.id);
   const bytes = new TextEncoder().encode(`${JSON.stringify(sidecar, null, 2)}\n`);
   const sidecarName = services.sidecarObjectName(instanceId, name);
   const stored = await provider.put(sidecarName, bytesStream(bytes), bytes.byteLength, signal);
   if (stored.size !== bytes.byteLength) {
-    await provider
-      .delete(sidecarName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
-      .catch(() => {});
+    if (!previous)
+      await provider
+        .delete(sidecarName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
+        .catch(() => {});
     throw new Error(`The sidecar of ${name} was stored with ${stored.size} bytes`);
   }
   await ctx.log(`Copied ${name} to ${target.id}`);

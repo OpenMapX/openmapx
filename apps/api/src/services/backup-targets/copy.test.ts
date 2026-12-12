@@ -61,6 +61,7 @@ vi.mock("../backup-status", () => ({
     backups: state.local.map((backupId) => ({
       backupId,
       manifestDigest: sha256(manifestBytes),
+      expiresAt: fixtureManifest.expiresAt,
       foreign: backupId === "foreign",
     })),
     ...state.inventory,
@@ -414,6 +415,40 @@ describe("handleBackupCopyJob", () => {
     ];
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/changed/);
     expect(target().objects.size).toBe(0);
+  });
+
+  it("shortens only the sidecar expiry for the same payload and keeps it after a policy increase", async () => {
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    const current = sidecarWritten("b1");
+    const file = services.sidecarObjectName(ID, "b1");
+    const object = target().objects.get(file);
+    if (!object) throw new Error("Missing test sidecar");
+    const old = {
+      ...current,
+      expiresAt: "2027-01-30T04:23:00.000Z",
+      manifestSha256: "b".repeat(64),
+    };
+    for (const conflict of [
+      { ...old, labels: { "openmapx.purpose": "manual" } },
+      { ...old, payload: { ...old.payload, sha256: "c".repeat(64) } },
+      { ...old, expiresAt: "2026-12-29T04:23:00.000Z" },
+    ]) {
+      object.bytes = new TextEncoder().encode(JSON.stringify(conflict));
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/different manifest/);
+      expect(sidecarWritten("b1")).toEqual(conflict);
+    }
+    object.bytes = new TextEncoder().encode(JSON.stringify(old));
+    const before = target().calls().length;
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    state.inventory.retentionDays = 60;
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    expect(sidecarWritten("b1")).toEqual(current);
+    expect(
+      target()
+        .calls()
+        .slice(before)
+        .filter((call) => /^(put|delete) /.test(call)),
+    ).toEqual([`put ${file}`]);
   });
 
   it("refuses a name collision and an incomplete pair without pruning", async () => {
