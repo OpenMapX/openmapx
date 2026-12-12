@@ -9,6 +9,7 @@ import {
 import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
 import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
+import z from "zod/v4";
 import { db } from "../db";
 import {
   type InstalledExtensionRow,
@@ -235,15 +236,18 @@ function hasSupportedSchemaVersion(document: Record<string, unknown>): boolean {
   return document.schemaVersion === CATALOG_SCHEMA_VERSION;
 }
 
-function isCatalogEntryList(value: unknown): value is ExtensionCatalogEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        isCatalogRecord(entry) && typeof entry.id === "string" && typeof entry.name === "string",
-    )
-  );
-}
+// Keep forward-compatible metadata, but never pass malformed search fields
+// to the store, including when reading an older snapshot.
+const catalogEntries = z.array(
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    summary: z.string().optional().catch(undefined),
+    author: z.string().optional().catch(undefined),
+    tags: z.array(z.string()).optional().catch(undefined),
+    categories: z.array(z.string()).optional().catch(undefined),
+  }),
+);
 
 const MAX_CHANGELOG_LENGTH = 2048;
 
@@ -341,15 +345,16 @@ async function fetchCatalogFromUrl(url: string): Promise<FetchedCatalog> {
   if (
     !isCatalogRecord(data) ||
     !hasSupportedSchemaVersion(data) ||
-    (Object.hasOwn(data, "extensions") && !isCatalogEntryList(data.extensions)) ||
     (Object.hasOwn(data, "removed") && !isCatalogControlList(data.removed, false)) ||
     (Object.hasOwn(data, "critical") && !isCatalogControlList(data.critical, true))
   ) {
     throw new ExtensionStoreError("catalog_acquisition_failed");
   }
-  const obj = data as { extensions?: ExtensionCatalogEntry[] } & CatalogControl;
+  const parsed = catalogEntries.safeParse(Object.hasOwn(data, "extensions") ? data.extensions : []);
+  if (!parsed.success) throw new ExtensionStoreError("catalog_acquisition_failed");
+  const obj = data as CatalogControl;
   return {
-    entries: (obj.extensions ?? []).map(normalizeCatalogEntry),
+    entries: parsed.data.map(normalizeCatalogEntry),
     control: { removed: obj.removed, critical: obj.critical },
   };
 }
@@ -681,12 +686,10 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
   if (!isCatalogRecord(parsed) || parsed.sourcesKey !== key) return null;
   try {
     const cached = parsed as unknown as CachedCatalog;
+    const entries = catalogEntries.safeParse(cached.entries);
     if (
       !DEFAULT_SOURCE_READS.has(cached.defaultSourceRead) ||
-      !Array.isArray(cached.entries) ||
-      !cached.entries.every(
-        (entry) => entry && typeof entry.id === "string" && typeof entry.name === "string",
-      ) ||
+      !entries.success ||
       !Array.isArray(cached.killSwitch.removed) ||
       !cached.killSwitch.removed.every(
         (item) =>
@@ -708,7 +711,7 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
     ) {
       throw new Error();
     }
-    return cached;
+    return { ...cached, entries: entries.data };
   } catch {
     throw new ExtensionStoreError("invalid_catalog_snapshot");
   }

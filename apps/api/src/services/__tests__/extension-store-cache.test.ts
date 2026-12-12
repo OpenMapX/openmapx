@@ -160,6 +160,35 @@ describe("extension source and catalog coherence", () => {
     }
   });
 
+  it.each(["source", "cache"])(
+    "drops malformed search metadata from the %s without losing healthy entries",
+    async (from) => {
+      const bad = { ...entry, summary: 7, author: {}, tags: ["ok", false], categories: "wrong" };
+      const good = {
+        id: "maps",
+        name: "Maps",
+        summary: "Tiles",
+        author: "Team",
+        tags: ["roads"],
+        categories: ["maps"],
+      };
+      if (from === "source") {
+        operatorSources.push({ url: extraUrl, label: "Extra" });
+        serve({ [LATEST_CATALOG_URL]: () => listing([bad]), [extraUrl]: () => listing([good]) });
+      } else {
+        ports.values.set(catalogKey, await snapshot({ entries: [bad, good] }));
+      }
+      const entries = await getExtensionCatalog();
+      expect(entries.map((item) => item.id)).toEqual(["extra", "maps"]);
+      const first = entries[0];
+      expect(first?.summary).toBeUndefined();
+      expect(first?.author).toBeUndefined();
+      expect(first?.tags).toBeUndefined();
+      expect(first?.categories).toBeUndefined();
+      expect(entries[1]).toMatchObject(good);
+    },
+  );
+
   it("keeps the winning inline catalog URL across cache hits and source loss", async () => {
     const first = "https://extra.example.test/team/releases/a.json";
     const second = "https://extra.example.test/team/releases/b.json";

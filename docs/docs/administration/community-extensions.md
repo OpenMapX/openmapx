@@ -684,6 +684,10 @@ Extension, service and integration ids are lowercase slugs of at most 48
 characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
 semantic version.
 
+For search, `summary` and `author` are strings and `tags` and `categories` are
+arrays of strings. The store ignores each malformed optional field and keeps
+the rest of the entry.
+
 An entry may also carry:
 
 - `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
