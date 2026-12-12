@@ -551,6 +551,16 @@ describe("assembled production service authority", () => {
       );
     });
 
+    it.each(["2.39.0", undefined])("omits drift for Compose writer %s", async (version) => {
+      const { host, inspect, setConfigHash } = await driftHost(answer);
+      Object.assign(host.row.Labels, { "com.docker.compose.version": version });
+      setConfigHash("d".repeat(64));
+      const result = await inspect();
+      const service = result.services.find((s) => s.serviceId === "motis");
+      expect(service?.state).toBe("running");
+      expect(service).not.toHaveProperty("drift");
+    });
+
     it("reports a definition drift when the container's config hash differs", async () => {
       const { inspect, setConfigHash } = await driftHost(answer);
       setConfigHash("d".repeat(64));

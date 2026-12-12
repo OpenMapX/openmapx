@@ -14,7 +14,7 @@ export interface OwnedServiceSnapshot {
   startedAt?: string;
   /** How often Docker restarted the container under its restart policy. */
   restartCount?: number;
-  /** The container's `com.docker.compose.config-hash` label; null without a readable one. */
+  /** The container's config hash, null when unreadable or from another Compose version. */
   configHash: string | null;
   provenance: {
     project: string;
@@ -48,7 +48,6 @@ export function ownedServiceRevisionId(snapshot: OwnedServiceSnapshot): string |
 const FAILED = "Owned service inventory unavailable";
 const ID = /^[a-f0-9]{64}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
-const CONFIG_HASH = /^[a-f0-9]{64}$/;
 // `.Id` exists only in the container's raw JSON, so Docker runs this template
 // there, where a missing key fails the whole inspect. `State.Health` is absent
 // for a container without a health check: `index` reads it without failing.
@@ -153,6 +152,7 @@ export function createOwnedServiceResolver(options: {
         return realpathSync(path);
       };
       const found: OwnedServiceSnapshot[] = [];
+      const readLabelHash = services.composeLabelHashReader(run);
       const candidates = new Set<string>();
       const images = new Map<string, string>();
       const configurations = new Map<string, Record<string, { image?: string }>>();
@@ -293,7 +293,6 @@ export function createOwnedServiceResolver(options: {
         const health = HEALTH.find((value) => value === row.Health);
         const started = startedAt(row.StartedAt);
         const restarts = restartCount(row.RestartCount);
-        const configHash = labels["com.docker.compose.config-hash"];
         found.push({
           serviceId,
           containerId: row.Id as string,
@@ -306,8 +305,7 @@ export function createOwnedServiceResolver(options: {
           ...(health ? { health } : {}),
           ...(started ? { startedAt: started } : {}),
           ...(restarts !== undefined ? { restartCount: restarts } : {}),
-          configHash:
-            typeof configHash === "string" && CONFIG_HASH.test(configHash) ? configHash : null,
+          configHash: await readLabelHash(labels),
           provenance: {
             project: services.STACK_PROJECT,
             composeWorkingDirectory: workingDirectory,

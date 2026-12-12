@@ -702,6 +702,7 @@ export {
   type ConvergeNoteReason,
   type ConvergeTargets,
   composeConfigHashReader,
+  composeLabelHashReader,
   convergeNoteText,
   convergeTargets,
   type DockerComposeRun,
