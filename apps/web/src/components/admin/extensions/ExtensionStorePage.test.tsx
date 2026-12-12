@@ -1481,6 +1481,7 @@ describe("extension state, data choices and notices", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("checkbox"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByRole("checkbox", { hidden: true })).toBeChecked();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(await rowButton("Maps", "Enable"));
     expect(within(await screen.findByRole("dialog")).getByRole("checkbox")).not.toBeChecked();
