@@ -25,6 +25,8 @@ export async function createConfigurationPostgresFixture(
       "installed_extension_component",
       // Read with the configuration rows: extension settings project into them.
       "extension_setting",
+      // Every configuration snapshot reads the saved OSM query settings.
+      "system_setting",
       "integration_application_receipt",
       "integration_binding_revision",
       "service_config",
@@ -33,12 +35,7 @@ export async function createConfigurationPostgresFixture(
       "integration_secret",
       "transit_credential_preview",
       ...(options.withConfigurationMigration
-        ? [
-            "configuration_migration_preview",
-            "system_setting",
-            "system_secret",
-            "platform_configuration_preview",
-          ]
+        ? ["configuration_migration_preview", "system_secret", "platform_configuration_preview"]
         : []),
       ...(options.withAccountAdministration
         ? [

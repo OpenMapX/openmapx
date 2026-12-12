@@ -115,9 +115,8 @@ const ALLOWED_DOMAINS = new Set([
   "gstatic.com",
   "googleapis.com",
   "plus.codes",
-  // Shared OSM geo infrastructure used as a server-side utility across many
-  // integrations (reverse-geocode / POI / fallback) and disclosed in full by the
-  // geocoding-nominatim / poi-overpass integrations. ODbL, server-side, bbox only.
+  // Shared OSM utilities. Public Overpass callers and their disclosures
+  // are inventoried separately in overpass-disclosure.test.ts.
   "openstreetmap.org",
   "nominatim.org",
   "overpass-api.de",
@@ -214,7 +213,10 @@ function listSourceFiles(dir: string): string[] {
     for (const entry of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name === "dist" || entry.name === "strings")
+        if (
+          entry.name.startsWith(".") ||
+          ["node_modules", "dist", "strings", "__tests__"].includes(entry.name)
+        )
           continue;
         walk(p);
       } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec)\.(ts|tsx)$/.test(entry.name)) {
@@ -395,7 +397,25 @@ export function proxyAllows(host: string, allow: Set<string>): boolean {
 const MEDIA_HOST_RE =
   /(?:thumbnailUrl|imageUrl|photoUrl|image|src)?\s*[:=]?\s*["'`]https?:\/\/([a-z0-9.-]+)\/[^"'`]*\.(?:jpe?g|png|webp|gif|svg|avif)/gi;
 
+// The shared client owns the public switch. Catch hardcoded destinations
+// before the shared-host allowlist can hide a second query path.
+function checkOverpassHosts(): void {
+  for (const root of ["apps", "packages", "services", "integrations"]) {
+    for (const file of listSourceFiles(join(REPO_ROOT, root))) {
+      const path = relative(REPO_ROOT, file);
+      if (path.startsWith("packages/core/src/places/overpass/")) continue;
+      let source = readFileSync(file, "utf8");
+      if (path === "apps/api/src/services/setting-defs.ts")
+        source = source.replace(/description:\s*"[^"]*"/g, "");
+      if (/overpass-api\.de|overpass\.kumi\.systems/i.test(source)) {
+        throw new Error(`${path}: use the shared Overpass client for public queries`);
+      }
+    }
+  }
+}
+
 function main(): void {
+  checkOverpassHosts();
   // `--audit` lists, per integration, contacted hosts whose registrable domain is
   // already declared but whose exact host isn't the url/apiHost ("sibling" hosts).
   // These are covered by the eTLD+1 match, so adding apiHosts for them is optional

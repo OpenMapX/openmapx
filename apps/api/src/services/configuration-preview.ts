@@ -1,4 +1,5 @@
 import type { ConfigurationSourcesInspection } from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
 import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
 import type { AdministrativeConfigurationReadContext } from "./administrative-configuration-writer";
 import { guaranteed } from "./configuration-candidate";
@@ -26,6 +27,7 @@ export async function mergeOverlay(
     services: context.services,
     integrations: context.integrations,
     env: context.env,
+    ...coreServices.savedOsmQuerySettings(context),
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
     integrationBindingSnapshot: Object.fromEntries(

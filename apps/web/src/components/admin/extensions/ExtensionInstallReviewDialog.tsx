@@ -157,6 +157,7 @@ function grantText(t: Translate, grant: Pick<Grant, "id" | "kind" | "subject">):
     case "logging":
       return t("grantLogging");
     case "platform-service":
+      if (subject === "overpass") return t("grantOsmQueryEngine");
       return t("grantPlatformService", { subject });
     case "reachable-by-platform":
       return t("grantReachableByPlatform");

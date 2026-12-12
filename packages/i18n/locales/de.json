@@ -5332,6 +5332,7 @@
     "grantPrivileged": "Privilegiert laufen, mit voller Kontrolle über den Host",
     "grantLogging": "Seine Logs an ein selbst gewähltes Ziel senden",
     "grantPlatformService": "Sich mit dem Plattformdienst {subject} verbinden",
+    "grantOsmQueryEngine": "Aktivierte lokale OSM-Dienste (regol-server oder Overpass) und, falls erlaubt, öffentliche Overpass-Server nutzen",
     "grantReachableByPlatform": "Von OpenMapX aufgerufen werden und die internen Endpunkte der API und von data-manager aufrufen",
     "grantPeerServices": "Sich mit den anderen Diensten dieser Erweiterung verbinden",
     "grantDatabaseRole": "Eine Datenbankanmeldung namens {subject} in der Plattformdatenbank erhalten",
@@ -5372,6 +5373,7 @@
     },
     "reviewWarnings": {
       "disabledService": "Dienst {service} benötigt Zugriff auf {target}. Dieser Dienst ist auf dieser Instanz deaktiviert.",
+      "noOsmQueryEngine": "Dienst {service} benötigt OSM-Abfragen. Weder regol-server noch Overpass ist aktiviert.",
       "hostPath": "Dienst {service} bindet das Hostverzeichnis {path} ein ({mode, select, ro {schreibgeschützt} other {beschreibbar}}). Legen Sie es vor der Installation an.",
       "otherProvider": "Dienst {service} bietet {capability} an. Erweiterung {extension} bietet diese Funktion bereits über {provider} an. Die Plattform liest nur einen Anbieter aus."
     },
@@ -5735,6 +5737,8 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
+    "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
     "bindingSavedIntegrationIsDisabled": "Zuordnung gespeichert. Die Integration ist deaktiviert; die Aktivierung steht aus.",
@@ -6830,6 +6834,10 @@
       "envSecretValue": "(durch Umgebungsvariable gesetzt)",
       "unreadableSecret": "Gespeichert, aber der aktuelle Schlüssel kann den Wert nicht entschlüsseln. Stellen Sie die Schlüsseldatei wieder her, mit der er gespeichert wurde (infra/docker/secrets/secrets-key), oder geben Sie den Wert erneut ein.",
       "invalidStoredValue": "Der gespeicherte Wert ist für diese Einstellung nicht gültig, daher werden die Funktionen, die ihn lesen, verweigert. Angezeigt wird der Standardwert; speichern Sie einen gültigen Wert.",
+      "overpassSuspendedLocked": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. Eine Umgebungsvariable steuert diese Einstellung. Bitte die Server-Administration, OSM_QUERY_ALLOW_PUBLIC_OVERPASS und die API-Protokolle zu prüfen.",
+      "overpassSuspendedReadFailed": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. OpenMapX konnte die OSM-Abfrageeinstellungen nicht lesen. Prüfe die API-Protokolle und korrigiere die Einstellungen, bevor du die API neu lädst.",
+      "overpassSuspended": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. OpenMapX konnte die aktuelle Einstellung nicht bestätigen. Prüfe den Schalter und speichere deine Auswahl erneut.",
+      "saveAgain": "Erneut speichern",
       "showSecret": "Anzeigen",
       "hideSecret": "Ausblenden",
       "databaseSource": "Auf dieser Instanz gespeichert",
@@ -6863,6 +6871,10 @@
       "smtp": {
         "label": "SMTP (Priorität 3, Fallback)",
         "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist."
+      },
+      "osmQuery": {
+        "label": "OSM-Abfragen",
+        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen. Wende nach einer Änderung die Konfiguration der OpenConditions-Ingest-Dienste erneut an, damit die Änderung dort wirksam wird."
       }
     },
     "transfer": {
@@ -7085,6 +7097,16 @@
           "description": "MapTiler-Cloud-API-Schlüssel für den eingebauten Kachel- und Stil-Proxy von MapTiler."
         }
       },
+      "osmQuery": {
+        "primaryEngine": {
+          "label": "Primäre OSM-Abfrage-Engine",
+          "description": "Ordnet nur aktivierte Engines. Auto bevorzugt regol-server, dann Overpass. Eine deaktivierte Engine zu wählen wirkt wie Auto."
+        },
+        "allowPublicOverpass": {
+          "label": "Öffentliche Overpass-API erlauben",
+          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
+        }
+      },
       "dataUse": {
         "allowNonCommercial": {
           "label": "Nur nichtkommerziell nutzbare Quellen erlauben",
@@ -7258,7 +7280,7 @@
     "configurationSaved": "Konfiguration gespeichert.",
     "configurationSavedApplyWhenReady": "Konfiguration gespeichert. Wenden Sie die gespeicherte Konfiguration an, wenn Sie bereit sind.",
     "configurationSavedRuntimePending": "Konfiguration gespeichert. Die Anwendung zur Laufzeit steht noch aus.",
-    "hostEnvVarsAlwaysWin": "Umgebungsvariablen des Hosts haben immer Vorrang. Überschreiben Sie jedes Feld unten, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
+    "hostEnvVarsAlwaysWin": "Überschreiben Sie bearbeitbare Felder, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
     "currentlySourcedFrom": "Aktuelle Quelle: {sourceLabel}",
     "configSource": "{source, select, default {Standard} database {Datenbank} extension {Erweiterung} vault {Tresor} config_json {config.json} env {Umgebung} missing {fehlt} other {{source}}}",
     "hostFile": "Host-Datei",
@@ -7267,6 +7289,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Wird über eine Einstellung der Erweiterung gesetzt, nicht in diesem Formular: Der Wert wird beim Installieren oder Aktualisieren der Erweiterung festgelegt.",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen und wende die Dienstkonfiguration erneut an.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",

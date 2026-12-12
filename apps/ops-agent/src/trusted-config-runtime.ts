@@ -662,10 +662,10 @@ export function installTrustedConfigurationRuntime(
       missingSettings: failure?.missingSettings ?? null,
     };
   };
-  runtime["configuration.inspect"] = (_operation, context) =>
+  runtime["configuration.inspect"] = (operation, context) =>
     coreServices.withConfigurationGenerationWriter(
       options.infraDir,
-      async () => coreServices.inspectAppliedConfiguration(options.infraDir),
+      async () => coreServices.inspectAppliedConfiguration(options.infraDir, operation),
       context.signal,
     );
   runtime["stack.render"] = (operation, context) =>

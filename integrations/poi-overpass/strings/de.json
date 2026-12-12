@@ -3,13 +3,13 @@
   "description": "Kategoriebasierte Suche nach Points of Interest über die Overpass API",
   "dataSources": {
     "overpass": {
-      "purpose": "Kategoriebasierte POI-Suche (46 Kategorien, z.B. Restaurants, Apotheken, Geldautomaten) mit OpenStreetMap-Daten",
-      "dataSent": "Begrenzungsrahmen-Koordinaten, POI-Kategorie (OSM-Tag-Filter)",
+      "purpose": "Kategoriebasierte POI-Suche (46 Kategorien, z.B. Restaurants, Apotheken, Geldautomaten) mit OpenStreetMap-Daten. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Elemente mit Name, Koordinaten, Tags (Adresse, Telefon, Website, Öffnungszeiten, Kategorie)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich); wird nur verwendet, wenn der primäre Overpass-Endpunkt ratenbegrenzt oder nicht verfügbar ist",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter); serverseitig nur dann gesendet, wenn der primäre Endpunkt nicht verfügbar ist",
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für die POI-Suche. Bei einer Störung oder einem Anfragelimit von overpass-api.de kann OpenMapX auf Kumi Systems ausweichen. Der Betreiber kann diesen Dienst auch direkt konfigurieren. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Elemente mit Name, Koordinaten, Tags (Adresse, Telefon, Website, Öffnungszeiten, Kategorie)"
     }
   }

@@ -379,6 +379,19 @@ export function stagedMigrationHasPlatform(writer: AdministrativeConfigurationWr
   return stateFor(writer).platform === true;
 }
 
+/** The generation is rendered before the migration saves its system settings. */
+export function stagedMigrationOsmSettings(writer: AdministrativeConfigurationWriter) {
+  const { stage } = stateFor(writer);
+  if (stage.kind !== "migration") return {};
+  const { settings } = stage.value as MigrationPlan;
+  const primary = settings["osmQuery.primaryEngine"];
+  const allowPublic = settings["osmQuery.allowPublicOverpass"];
+  return {
+    ...(primary === undefined ? {} : { osmQueryPrimaryEngine: primary }),
+    ...(allowPublic === undefined ? {} : { osmQueryAllowPublicOverpass: allowPublic }),
+  };
+}
+
 export function retainedStagedMigrationSource(writer: AdministrativeConfigurationWriter) {
   return (stateFor(writer).stage.value as MigrationPlan | CredentialPlan).sourceSnapshot;
 }

@@ -20,6 +20,7 @@ export const PRESETS: Record<string, readonly string[]> = {
   nominatim: ["nominatim"],
   photon: ["photon"],
   overpass: ["overpass"],
+  "regol-server": ["regol-server"],
   tiles: ["tileserver"],
   martin: ["martin"],
   dev: [CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.redis],

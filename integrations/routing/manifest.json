@@ -16,6 +16,10 @@
     {
       "service": "data-manager",
       "optional": true
+    },
+    {
+      "capability": "osm-query",
+      "optional": true
     }
   ],
   "configSchema": {

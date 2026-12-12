@@ -1,6 +1,7 @@
 import { isAbsolute, join } from "node:path";
 import { ADMIN_COMPOSE_REVISION_HEADER } from "@openmapx/core/api-contracts";
 import { repoPaths, services } from "@openmapx/core/server";
+import { envString } from "@openmapx/core/server-env";
 import type { FastifyInstance } from "fastify";
 import { readDesiredSelection } from "../services/desired-selection";
 import {
@@ -63,6 +64,8 @@ export async function registerAdminComposeRoutes(
       // The API cannot read `.env`; the subnet it was rendered with is the
       // network's current one.
       extensionsSubnet: services.readExtensionsSubnet(process.env),
+      osmQueryAllowPublicOverpassOverride: envString("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", ""),
+      osmQueryPrimaryEngineOverride: envString("OSM_QUERY_PRIMARY_ENGINE", ""),
       services: registry.list(),
       integrationSchemas: integrationSchemas(),
       input: {

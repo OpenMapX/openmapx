@@ -1,5 +1,6 @@
 import { OverpassRateLimitError } from "@openmapx/core";
 import type { FastifyPluginAsync } from "fastify";
+import { getIntegration } from "../integration-host";
 import { fetchWinterSportsFeatures } from "../services/winter-sports/overpass";
 import { round, TTL, withCacheStatus } from "../utils/cache.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
@@ -8,6 +9,8 @@ const MAX_BBOX_SPAN = 0.5;
 
 export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
+  const ownerEnabled = () => getIntegration("overlay-winter-sports")?.enabled;
+  const ownerDisabled = new Error("Integration disabled during cache lookup");
 
   fastify.get<{
     Querystring: { south: string; west: string; north: string; east: string };
@@ -25,6 +28,11 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
       },
     },
     handler: async (req, reply) => {
+      // overlay-winter-sports owns this feature and discloses its Overpass
+      // sources; without it the route is absent, as its own routes are.
+      if (!ownerEnabled()) {
+        return reply.status(404).send({ error: "Not found" });
+      }
       const south = Number(req.query.south);
       const west = Number(req.query.west);
       const north = Number(req.query.north);
@@ -47,14 +55,16 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
       const cacheKey = `cache:winter-sports:features-v2:${rs},${rw},${rn},${re}`;
 
       try {
-        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () =>
-          fetchWinterSportsFeatures(rs, rw, rn, re),
-        );
+        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
+          if (!ownerEnabled()) throw ownerDisabled;
+          return fetchWinterSportsFeatures(rs, rw, rn, re);
+        });
 
         reply.header("Cache-Control", "public, max-age=3600");
         reply.header("X-Cache", status);
         return data;
       } catch (error) {
+        if (error === ownerDisabled) return reply.status(404).send({ error: "Not found" });
         if (error instanceof OverpassRateLimitError) {
           return reply.status(429).send({ error: "Overpass rate limit exceeded" });
         }

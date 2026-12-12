@@ -142,7 +142,7 @@ const MOCK_INTEGRATION = {
     quality: "built-in",
 
     dependencies: [],
-    requires: [{ capability: "routing" }],
+    requires: [{ capability: "routing" }, { capability: "osm-query", optional: true }],
 
     configSchema: {
       type: "object",
@@ -324,7 +324,7 @@ beforeEach(() => {
   getRegistry.mockReset().mockReturnValue({
     get: (id: string) =>
       id === "fixture-service"
-        ? { enabled: true, manifest: { id, provides: ["routing"] } }
+        ? { enabled: true, manifest: { id, provides: ["routing", "osm-query"] } }
         : undefined,
   });
   mockImmediateCredential.mockReset().mockResolvedValue({
@@ -670,6 +670,42 @@ describe("actual integration producers through generated SDK", () => {
       }
     },
   );
+  it("refuses a platform-ordered binding before submitting a job", async () => {
+    const { app } = await wire();
+    try {
+      const result = await app.inject({
+        method: "POST",
+        url: "/api/admin/integrations/fixture/bindings/osm-query",
+        headers: bindingHeaders(),
+        payload: { serviceId: "fixture-service", ...expectedBinding },
+      });
+      expect(result.statusCode).toBe(400);
+      expect(result.json()).toMatchObject({ code: "BINDING_PLATFORM_ORDERED" });
+      expect(mockImmediateBinding).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+  it("submits a guarded DELETE for an obsolete platform-ordered binding", async () => {
+    const { app } = await wire();
+    try {
+      const payload = { ...expectedBinding, expectedServiceId: "overpass" };
+      const result = await app.inject({
+        method: "DELETE",
+        url: "/api/admin/integrations/fixture/bindings/osm-query",
+        headers: bindingHeaders(),
+        payload,
+      });
+      expect(result.statusCode).toBe(200);
+      expect(mockImmediateBinding).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: { ...payload, integrationId: "fixture", capability: "osm-query", serviceId: null },
+        }),
+      );
+    } finally {
+      await app.close();
+    }
+  });
   it("authenticates bindings before their body, rejects failed writes and never leaks backend errors", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const { app, client } = await wire();

@@ -3,6 +3,7 @@ import {
   adminIntegrationBindingSetSchema,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { db } from "../db";
@@ -77,6 +78,8 @@ export async function registerCapabilityBindingRoutes(app: FastifyInstance): Pro
         },
         actorId: string,
       ) => {
+        if (req.body.serviceId !== undefined && isPlatformOrderedCapability(req.params.capability))
+          throw new IntegrationBindingConflict("BINDING_PLATFORM_ORDERED");
         const integration = getIntegration(req.params.integrationId);
         if (
           !integration?.manifest.requires?.some(
@@ -115,6 +118,15 @@ export async function registerCapabilityBindingRoutes(app: FastifyInstance): Pro
           code: (status: number) => { send: (body: { error: string; code?: string }) => unknown };
         },
       ) => {
+        if (
+          error instanceof IntegrationBindingConflict &&
+          error.code === "BINDING_PLATFORM_ORDERED"
+        )
+          return reply.code(400).send({
+            error:
+              "The platform orders providers for this capability. Per-integration bindings are unavailable.",
+            code: error.code,
+          });
         if (error instanceof IntegrationBindingConflict)
           return reply
             .code(

@@ -2,6 +2,7 @@
 import type { ConfigurationOwnership } from "@openmapx/core/api-contracts";
 import type { ConfigurationSourcesInspection } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import type {
   ConfigurationMigrationDocument,
   MigrationPrerequisite,
@@ -67,11 +68,13 @@ export async function configurationMigrationInventory() {
       settings: {},
       integrations: [],
       serviceConfigs: await collectPortableServiceConfiguration(read, source),
-      bindings: (read.bindingRows ?? []).map(({ integrationId, capability, serviceId }) => ({
-        integrationId,
-        capability,
-        serviceId,
-      })),
+      bindings: (read.bindingRows ?? [])
+        .filter(({ capability }) => !isPlatformOrderedCapability(capability))
+        .map(({ integrationId, capability, serviceId }) => ({
+          integrationId,
+          capability,
+          serviceId,
+        })),
       installations: installations.entries,
       prerequisites: [],
     };

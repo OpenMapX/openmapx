@@ -385,16 +385,32 @@ through one function, in this order:
 3. the operator's environment variable;
 4. the public default.
 
-| Id           | Service     | Operator URL     | Public default                                       |
-| ------------ | ----------- | ---------------- | ---------------------------------------------------- |
-| `overpass`   | `overpass`  | `OVERPASS_URL`   | `https://overpass-api.de`                            |
-| `nominatim`  | `nominatim` | `NOMINATIM_URL`  | `https://nominatim.openstreetmap.org`                |
-| `photon`     | `photon`    | `PHOTON_URL`     | `https://photon.komoot.io`                           |
-| `pelias`     | `pelias`    | `PELIAS_URL`     | none                                                 |
-| `osrm`       | `osrm`      | `OSRM_URL`       | `https://router.project-osrm.org`                    |
-| `valhalla`   | `valhalla`  | `VALHALLA_URL`   | `https://api.stadiamaps.com` (needs an API key)      |
-| `motis`      | `motis`     | `MOTIS_URL`      | none: without one, MOTIS integrations use Transitous |
-| `transitous` | none        | `TRANSITOUS_URL` | `https://api.transitous.org`                         |
+Extension **containers** use a separate [service grant](./service-manifest.md#grants-and-networks)
+that lists enabled built-in interpreters followed by the public pair when allowed.
+
+For `overpass`, the platform orders eligible enabled [`osm-query` providers](./service-manifest.md#osm-query-engines)
+by `osmQuery.primaryEngine` and ignores per-integration bindings. The endpoint
+names the first engine outside cooldown, or the first engine if all are cooling
+down. The shared client tries subsequent engines on eligible failures.
+Use the shared Overpass client for OSM queries. It tries overpass-api.de and
+then overpass.kumi.systems after eligible local failures when **Allow public
+Overpass API** is on (the default). With the switch off, the client and
+Overpass health checks skip both hosts even in operator URLs. Neither follows
+redirects. Features that can use public Overpass must disclose both sources.
+Update the caller inventory in `scripts/overpass-disclosure.test.ts` when
+adding a caller or a shared query helper.
+See [OSM query engines](../install/configuration.md#osm-query-engines).
+
+| Id           | Service                          | Operator URL     | Public default                                       |
+| ------------ | -------------------------------- | ---------------- | ---------------------------------------------------- |
+| `overpass`   | First enabled `osm-query` engine | `OVERPASS_URL`   | `https://overpass-api.de`                            |
+| `nominatim`  | `nominatim`                      | `NOMINATIM_URL`  | `https://nominatim.openstreetmap.org`                |
+| `photon`     | `photon`                         | `PHOTON_URL`     | `https://photon.komoot.io`                           |
+| `pelias`     | `pelias`                         | `PELIAS_URL`     | none                                                 |
+| `osrm`       | `osrm`                           | `OSRM_URL`       | `https://router.project-osrm.org`                    |
+| `valhalla`   | `valhalla`                       | `VALHALLA_URL`   | `https://api.stadiamaps.com` (needs an API key)      |
+| `motis`      | `motis`                          | `MOTIS_URL`      | none: without one, MOTIS integrations use Transitous |
+| `transitous` | none                             | `TRANSITOUS_URL` | `https://api.transitous.org`                         |
 
 `endpointConfigKeys` maps an endpoint id to the `configSchema` property that
 overrides it for this integration, for example
@@ -2233,10 +2249,14 @@ integration through `ctx.getRequiredService(key)`. The resolution rules:
 
 - **`{ service: "<id>" }`** is satisfied when that specific service is installed
   and enabled. The lookup key is the service id.
-- **`{ capability: "<cap>" }`** with exactly one installed provider auto-selects
-  it. With multiple providers it is _ambiguous_ and stays unresolved until an
-  administrator picks a binding; the host logs a warning meanwhile. The lookup
-  key is the capability name.
+- **`{ capability: "osm-query", optional: true }`** allows several engines.
+  The dependency match identifies the first eligible provider in auto order.
+  Use the platform endpoint for the live primary and the shared Overpass
+  client for fallback.
+- **Other `{ capability: "<cap>" }` entries** automatically select a sole
+  provider. Multiple providers leave the requirement unresolved until an
+  administrator picks a binding. The host logs a warning meanwhile. The
+  lookup key is the capability name.
 - **`{ optional: true }`** that goes unresolved falls through silently. The
   integration chooses whether to use a declared public fallback, omit that
   capability or report unavailability. A fallback must retain source-policy and
@@ -2255,7 +2275,7 @@ export function setup(ctx: IntegrationContext) {
 
 A resolved entry returns `{ serviceId, url, enabled }`, where `url` is the
 service's address on the private Docker network. Whether a `capability`
-requirement with several candidates resolves at all depends on the
+requirement with several candidates resolves (except for `osm-query`) depends on the
 administrator's **binding**: the stored `(integration, capability) → service`
 mapping chosen in the admin panel. The host loads all bindings once at startup
 and re-reads them on reload. The full binding workflow is documented on the

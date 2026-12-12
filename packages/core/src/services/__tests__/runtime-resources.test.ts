@@ -11,7 +11,7 @@ import type { LoadedService, ServiceManifest } from "../types";
 
 const servicesDir = resolve(import.meta.dirname, "../../../../../services");
 const expectedIds =
-  "api brouter data-manager dawarich-app dawarich-postgis dawarich-redis dawarich-sidekiq elasticsearch local-ai martin motis motis-feed-proxy motis-staging nominatim ops-agent osrm otp overpass pelias pelias-pip pelias-placeholder photon postgis redis tileserver traefik transitous-runner valhalla web well-known"
+  "api brouter data-manager dawarich-app dawarich-postgis dawarich-redis dawarich-sidekiq elasticsearch local-ai martin motis motis-feed-proxy motis-staging nominatim ops-agent osrm otp overpass pelias pelias-pip pelias-placeholder photon postgis redis regol-server tileserver traefik transitous-runner valhalla web well-known"
     .split(" ")
     .sort();
 function manifest(id: string): ServiceManifest {

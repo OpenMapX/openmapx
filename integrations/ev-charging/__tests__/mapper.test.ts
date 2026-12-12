@@ -1241,13 +1241,15 @@ describe("ev-charging strings", () => {
     }
   });
 
-  it("have the same keys in en and de, and no per-source entries", () => {
+  it("have matching en and de keys and only the two Overpass disclosures", () => {
     const flatten = (node: unknown, prefix = ""): string[] =>
       node !== null && typeof node === "object"
         ? Object.entries(node).flatMap(([k, v]) => flatten(v, prefix ? `${prefix}.${k}` : k))
         : [prefix];
     expect(flatten(de).sort()).toEqual(flatten(en).sort());
-    expect(en).not.toHaveProperty("dataSources");
+    for (const catalog of [en, de]) {
+      expect(Object.keys(catalog.dataSources).sort()).toEqual(["overpass", "overpass-kumi"]);
+    }
   });
 });
 

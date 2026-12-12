@@ -129,6 +129,7 @@ Current defaults in each service's `service.json`:
 | Service or bundle | Container memory ceiling | Capacity considerations                                                                      |
 | ----------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
 | Nominatim         | 64 GiB                   | Initial OSM import, database, flat-node storage, and replication                             |
+| regol-server      | 8 GiB                    | One PBF, two retained GOLs, at least 2.5 × PBF free for the next build plus spill space      |
 | Overpass          | 32 GiB                   | Converted OSM input, database, and update working space                                      |
 | Valhalla          | 16 GiB                   | Routing tiles, elevation, administrative and time-zone data                                  |
 | MOTIS             | 16 GiB **per slot**      | Active and candidate imports, rollback generations, feed-proxy cache                         |
@@ -140,6 +141,10 @@ Current defaults in each service's `service.json`:
 | BRouter           | 2 GiB                    | Selected `.rd5` segments plus a replacement generation                                       |
 | TileServer GL     | 2 GiB runtime            | Separate Planetiler build, MBTiles (base map and street detail), glyphs, and temporary files |
 | Managed Dawarich  | 8.5 GiB total            | App 4 GiB, worker 2 GiB, database 2 GiB, queue 512 MiB                                       |
+
+[regol-server](../guides/osm-data-queries.md#enabling-regol-server) requires
+Linux amd64, a trusted network and local storage. OpenMapX creates its private
+index directory as the deployment user. Peak memory usage can exceed the build spill threshold.
 
 Pelias API, Placeholder, PIP, and Martin do not all have fixed manifest memory
 limits. Include them in the host budget. See the individual

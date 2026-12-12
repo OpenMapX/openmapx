@@ -232,6 +232,7 @@ export {
   readRecoveryRelease,
   renderConfiguration,
   retainedRevisionIds,
+  savedOsmQuerySettings,
   withConfigurationGenerationWriter,
 } from "./configuration-generation";
 export {
@@ -482,6 +483,13 @@ export {
   serviceManifestSchema,
   validateServiceManifest,
 } from "./manifest-schema";
+export {
+  extensionOsmQueryEngines,
+  extensionOsmQueryGrant,
+  isOsmQueryEngineCandidate,
+  osmQueryEngineStateFor,
+  resolveOsmQuerySettings,
+} from "./osm-query-engines";
 export {
   type PlatformConfiguration,
   type PlatformField,
