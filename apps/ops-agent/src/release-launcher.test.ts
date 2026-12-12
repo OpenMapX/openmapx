@@ -418,6 +418,23 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 
+  it("repairs stale public status before settling terminal progress on restart", async () => {
+    recovery = await recoveryHost();
+    const { root } = await launch("release.revert");
+    recovery.helperExits({ outcome: "unknown", phase: "revert-restored" });
+    const web = join(recovery.infraDir, "state/web");
+    mkdirSync(web, { recursive: true });
+    const status = join(web, "update-status.json");
+    writeFileSync(status, JSON.stringify({ state: "updating" }));
+    await observe();
+    expect(JSON.parse(readFileSync(status, "utf8"))).toMatchObject({
+      state: "failed",
+      outcome: "unknown",
+      updatedAt: progress()?.updatedAt,
+    });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
   it("keeps the restore checkpoint when the resolve cannot start", async () => {
     recovery = await recoveryHost();
     await launch("release.revert");

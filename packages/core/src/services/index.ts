@@ -627,6 +627,7 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  assertCurrentReleaseAttempt,
   earlierRevertStep,
   listReleaseAttempts,
   listReleaseUpdates,

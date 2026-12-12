@@ -414,9 +414,16 @@ export async function observeReleaseAttempt(
     // An unreadable progress file names no outcome; the resolve attempt keeps it.
     progress = null;
   }
-  return progress?.attemptId === attempt.attemptId && progress.outcome !== null
-    ? { state: "exited", progress }
-    : { state: "exited-without-outcome" };
+  if (progress?.attemptId !== attempt.attemptId || progress.outcome === null)
+    return { state: "exited-without-outcome" };
+  // The writer may have exited between progress.json and the public status file.
+  const { update } = services.assertCurrentReleaseAttempt(
+    deps.infraDir,
+    updateId,
+    attempt.attemptId,
+  );
+  services.writeUpdateStatus(deps.infraDir, update, progress.outcome, progress.updatedAt);
+  return { state: "exited", progress };
 }
 
 /**

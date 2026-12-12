@@ -385,9 +385,19 @@ export function preCommitPhase(progress: Readonly<ReleaseProgress> | null): stri
     : null;
 }
 
+export function assertCurrentReleaseAttempt(infraDir: string, updateId: string, attemptId: string) {
+  const { updates, unreadable } = scanReleaseUpdates(infraDir);
+  if (unreadable.length) throw new ReleaseUpdateUnreadableError(unreadable);
+  const update = updates[0];
+  const attempt = newestReleaseAttempt(infraDir, updateId);
+  if (update?.updateId !== updateId || attempt?.attemptId !== attemptId)
+    throw Error("Only the newest release attempt can publish its outcome");
+  return { update, attempt };
+}
+
 /**
  * Write progress.json for an attempt that left no outcome. Keep a recorded
- * revert phase for an unknown outcome and use launcher otherwise. Only an
+ * revert phase for an unknown outcome and preserve any precommit checkpoint. Only an
  * apply known to have changed nothing is contained.
  */
 export function writeLauncherOutcome(
@@ -400,12 +410,7 @@ export function writeLauncherOutcome(
   },
 ): void {
   const { updateId, attemptId } = input;
-  const { updates, unreadable } = scanReleaseUpdates(infraDir);
-  if (unreadable.length) throw new ReleaseUpdateUnreadableError(unreadable);
-  const update = updates[0];
-  const attempt = newestReleaseAttempt(infraDir, updateId);
-  if (update?.updateId !== updateId || attempt?.attemptId !== attemptId)
-    throw Error("Only the newest release attempt can publish its outcome");
+  const { update, attempt } = assertCurrentReleaseAttempt(infraDir, updateId, attemptId);
   let previous: ReleaseProgress | null = null;
   try {
     previous = readReleaseProgress(infraDir, updateId);
