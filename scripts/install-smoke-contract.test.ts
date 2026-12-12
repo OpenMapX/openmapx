@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -43,6 +44,19 @@ describe("install smoke workflow", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(workflow.on).not.toHaveProperty("pull_request_target");
+  });
+
+  it("ties the acceptance lock to the host catalogue snapshot", () => {
+    const lock = JSON.parse(
+      readFileSync(join(root, "scripts/ci/extension-acceptance.json"), "utf8"),
+    );
+    const source = readFileSync(
+      join(root, "apps/api/src/services/extension-catalog-sources.ts"),
+      "utf8",
+    );
+    expect(lock.catalogCommit).toMatch(/^[a-f0-9]{40}$/);
+    expect(source).toContain(`PINNED_CATALOG_COMMIT = "${lock.catalogCommit}"`);
+    expect(lock.extensions.openconditions.acceptanceSha256).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it("holds read-only permissions and pinned actions", () => {
@@ -577,6 +591,8 @@ configure_environment
     ext: string;
     settings?: string;
     curlFail?: boolean;
+    digest?: string;
+    manifestDigest?: string;
     missingRetainedAfterKeepData?: boolean;
     leakedRoleAfterRemoval?: boolean;
     leakedDatabaseAfterRemoval?: boolean;
@@ -613,6 +629,7 @@ const { values } = parseArgs({
   strict: true,
 });
 if (values.settings) {
+  appendFileSync(${JSON.stringify(join(dir, "settings-ran"))}, "yes");
   process.stdout.write("programSetting=alpha,beta\\n");
   process.exit(0);
 }
@@ -640,6 +657,21 @@ appendFileSync(${JSON.stringify(phasesLog)}, values.phase + "\\n");
 `,
     );
 
+    const digest =
+      options.digest ?? createHash("sha256").update(readFileSync(acceptanceSource)).digest("hex");
+    mkdirSync(join(dir, "scripts/ci"), { recursive: true });
+    writeFileSync(
+      join(dir, "scripts/ci/extension-acceptance.json"),
+      JSON.stringify({
+        extensions: {
+          "demo-ext": {
+            manifest: "https://releases.example.org/v1.0.0/extension.json",
+            manifestSha256: "a".repeat(64),
+            acceptanceSha256: digest,
+          },
+        },
+      }),
+    );
     const curlLog = join(dir, "curl.log");
     writeFileSync(
       join(bin, "curl"),
@@ -735,7 +767,7 @@ admin_api() {
   state="$(cat ${JSON.stringify(stateFile)})"
   case "$path" in
     /api/admin/extensions/catalog/demo-ext)
-      echo '{"id":"demo-ext","manifest":"https://releases.example.org/v1.0.0/extension.json"}'
+      echo '{"id":"demo-ext","manifest":"https://releases.example.org/v1.0.0/extension.json","manifestSha256":"${options.manifestDigest ?? "a".repeat(64)}"}'
       ;;
     /api/admin/extensions/installed)
       if [[ "$state" == "installed" ]]; then
@@ -790,11 +822,13 @@ case_store_extension
     const result = sourced(body, {
       PATH: `${bin}:${process.env.PATH}`,
       INSTALL_SMOKE_STORE_EXTENSION: options.ext,
+      INSTALL_SMOKE_ACCEPTANCE_SHA256: options.ext.startsWith("https://") ? digest : "",
       INSTALL_SMOKE_STORE_EXTENSION_SETTINGS: options.settings ?? "",
     });
     const readIf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
     return {
       result,
+      settingsRan: existsSync(join(dir, "settings-ran")),
       phases: readIf(phasesLog).trim().split("\n").filter(Boolean),
       curl: readIf(curlLog),
       docker: readIf(dockerLog),
@@ -925,6 +959,19 @@ exit 0
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(destination, "utf8")).toBe("services:\n  api: {}\n");
     expect(statSync(destination).mode & 0o777).toBe(0o600);
+  });
+
+  it.each([
+    { ext: "demo-ext", digest: "0".repeat(64) },
+    { ext: "demo-ext", manifestDigest: "b".repeat(64) },
+    { ext: "https://example.org/extension.json", digest: "" },
+  ])("blocks untrusted acceptance settings for $ext", (options) => {
+    const run = setupStoreExtensionHarness(options);
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("acceptance");
+    expect(run.cli).toBe("");
+    expect(run.settingsRan).toBe(false);
+    expect(run.phases).toEqual([]);
   });
 
   it("fails when the acceptance program cannot be downloaded", () => {
@@ -1211,6 +1258,42 @@ exit 0
     existsSync(join(dir, "docker-calls.log"))
       ? readFileSync(join(dir, "docker-calls.log"), "utf8").trim().split("\n")
       : [];
+
+  it.each([
+    ["update-smoke", "update_main"],
+    ["restore-rehearsal", "rehearsal_main"],
+  ])("refuses retained volumes before arming %s cleanup", (driver, entry) => {
+    const dir = tree();
+    const bin = stubs(dir, { volumes: "retained" });
+    for (const name of ["update-smoke", "restore-rehearsal"]) {
+      const file = `scripts/ci/${name}.sh`;
+      copyFileSync(join(root, file), join(dir, file));
+    }
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      source "scripts/ci/$1.sh"
+      sudo() { :; }
+      age() { :; }
+      age-keygen() { :; }
+      mktemp() { exit 9; }
+      rehearsal_extension=demo
+      extension_role=demo
+      extension_schema=demo
+      "$2"
+    `,
+        "bash",
+        driver,
+        entry,
+      ],
+      { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
+    );
+    expect(result.stderr).toContain("already has volumes");
+    expect(result.status).toBe(1);
+    expect(dockerCalls(dir).some((call) => call.startsWith("rm "))).toBe(false);
+  });
 
   it.each(["backup", "error"])("refuses unsafe ignored inventory (%s) before cleanup", (kind) => {
     const dir = tree();

@@ -11,7 +11,7 @@
 #
 # The script is destructive: it removes the compose project named "openmapx" and
 # every ignored file under infra/docker when it finishes. It refuses to run
-# where infra/docker/.env or that project already exists. Run it on a Linux host
+# where ignored files or project resources already exist. Run it on a Linux host
 # with Docker Engine; building the web image needs about 8 GiB of memory.
 #
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name
@@ -21,7 +21,8 @@
 # manifest across install, keep-data reinstall and full removal, and verify
 # baseline restoration; empty or unset skips that case. When set, the stack
 # also enables Martin with a generated MARTIN_DB_PASSWORD before the first
-# render.
+# render. Direct URLs require INSTALL_SMOKE_ACCEPTANCE_SHA256, the trusted
+# lowercase SHA-256 of openmapx-acceptance.mjs.
 # INSTALL_SMOKE_STORE_EXTENSION_SETTINGS holds space-separated key=value
 # settings passed ahead of the acceptance program's --settings output
 # (dispatcher keys override matching keys printed by --settings).
@@ -583,39 +584,43 @@ assert_snapshot_matches() {
   fi
 }
 
-# Resolves an extension selector (HTTPS manifest URL or catalogue id) to the
-# extension's manifest HTTPS URL.
-resolve_store_extension_manifest_url() {
-  local ext="$1" body
-  if [[ "$ext" == https://* ]]; then
-    printf '%s\n' "$ext"
-    return 0
-  fi
+# Only the host lock or an explicit digest for a direct URL can authorize
+# execution. The catalogue and the downloaded release cannot supply that trust.
+download_acceptance_program() {
+  local ext="$1" program="$2" body="" target expected url actual
   if [[ "$ext" == *://* ]]; then
-    fail "store extension manifest URL must use https://"
+    [[ "$ext" == https://* ]] || fail "store extension manifest URL must use https://"
+  else
+    body="$(admin_api GET "/api/admin/extensions/catalog/$ext")" ||
+      fail "could not read catalogue entry for $ext"
   fi
-  body="$(admin_api GET "/api/admin/extensions/catalog/$ext")" ||
-    fail "could not read catalogue entry for $ext"
-  BODY="$body" node -e '
-    const entry = JSON.parse(process.env.BODY);
-    if (typeof entry.manifest !== "string" || !entry.manifest.startsWith("https://")) {
-      console.error("catalogue entry has no HTTPS manifest URL");
-      process.exit(1);
+  target="$(BODY="$body" node -e '
+    const [selector, lockPath] = process.argv.slice(1);
+    let manifest = selector;
+    let digest = process.env.INSTALL_SMOKE_ACCEPTANCE_SHA256;
+    if (!selector.startsWith("https://")) {
+      const entry = JSON.parse(process.env.BODY);
+      const pin = require(lockPath).extensions[selector];
+      if (!pin || entry.id !== selector || entry.manifest !== pin.manifest ||
+          !/^[a-f0-9]{64}$/.test(pin.manifestSha256) || entry.manifestSha256 !== pin.manifestSha256)
+        process.exit(1);
+      manifest = pin.manifest;
+      digest = pin.acceptanceSha256;
     }
-    console.log(entry.manifest);
-  ' || fail "catalogue entry for $ext has no HTTPS manifest URL"
-}
-
-# Derives the sibling openmapx-acceptance.mjs asset URL from a manifest URL.
-acceptance_url_for_manifest() {
-  node -e '
-    const target = new URL("openmapx-acceptance.mjs", process.argv[1]);
-    if (target.protocol !== "https:") {
-      console.error("acceptance program URL must use https:");
-      process.exit(1);
-    }
-    console.log(target.toString());
-  ' "$1" || fail "could not derive acceptance program URL from $1"
+    const url = new URL("openmapx-acceptance.mjs", manifest);
+    if (url.protocol !== "https:" || !/^[a-f0-9]{64}$/.test(digest)) process.exit(1);
+    console.log(digest, url.href);
+  ' -- "$ext" "$root/scripts/ci/extension-acceptance.json")" ||
+    fail "no trusted acceptance digest for this manifest (direct URLs require INSTALL_SMOKE_ACCEPTANCE_SHA256)"
+  read -r expected url <<<"$target"
+  mkdir -p "$work/acceptance"
+  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+    --max-filesize 5000000 --max-time 120 --output "$program" "$url" ||
+    fail "could not download acceptance program"
+  [[ -s "$program" ]] || fail "downloaded acceptance program is empty"
+  (( $(wc -c <"$program") <= 5000000 )) || fail "downloaded acceptance program exceeds 5000000 bytes"
+  actual="$(openssl dgst -sha256 -r <"$program")" || fail "could not hash acceptance program"
+  [[ "${actual%% *}" == "$expected" ]] || fail "acceptance program SHA-256 mismatch"
 }
 
 # Copies the active generation's compose file (mode 0600, owned by the
@@ -970,19 +975,8 @@ case_store_extension() {
   [[ -s "$cookie_file" ]] || create_admin_session
 
   step "Download the extension acceptance program"
-  local manifest_url acceptance_url acceptance_dir acceptance_script acceptance_bytes
-  manifest_url="$(resolve_store_extension_manifest_url "$ext")"
-  acceptance_url="$(acceptance_url_for_manifest "$manifest_url")"
-  acceptance_dir="$work/acceptance"
-  mkdir -p "$acceptance_dir"
-  acceptance_script="$acceptance_dir/openmapx-acceptance.mjs"
-  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-    --max-filesize 5000000 --max-time 120 \
-    --output "$acceptance_script" "$acceptance_url" ||
-    fail "could not download acceptance program from $acceptance_url"
-  [[ -s "$acceptance_script" ]] || fail "downloaded acceptance program is empty"
-  acceptance_bytes="$(wc -c <"$acceptance_script" | tr -d '[:space:]')"
-  ((acceptance_bytes <= 5000000)) || fail "downloaded acceptance program exceeds 5000000 bytes"
+  local acceptance_script="$work/acceptance/openmapx-acceptance.mjs"
+  download_acceptance_program "$ext" "$acceptance_script"
 
   step "Collect store extension settings"
   local settings_pairs=() input_pairs=() program_settings line

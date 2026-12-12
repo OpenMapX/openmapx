@@ -511,15 +511,10 @@ assert_adopted_configuration() {
 # as its own database role.
 rehearsal_install_extension() {
   step "Collect the settings of $rehearsal_extension"
-  local manifest_url acceptance_url program output line key value index=0 seen=" "
+  local program output line key value index=0 seen=" "
   local pairs=("instanceId=rehearsal.example.org") args=()
-  manifest_url="$(resolve_store_extension_manifest_url "$rehearsal_extension")"
-  acceptance_url="$(acceptance_url_for_manifest "$manifest_url")"
   program="$work/acceptance/openmapx-acceptance.mjs"
-  mkdir -p "$work/acceptance"
-  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-    --max-filesize 5000000 --max-time 120 --output "$program" "$acceptance_url" ||
-    fail "could not download the acceptance program of $rehearsal_extension"
+  download_acceptance_program "$rehearsal_extension" "$program"
   output="$(node "$program" --settings)" || fail "the acceptance program printed no settings"
   while IFS= read -r line; do
     line="${line%$'\r'}"

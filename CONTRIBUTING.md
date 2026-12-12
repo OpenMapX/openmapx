@@ -108,8 +108,9 @@ checks refuse existing project containers or volumes, ignored files under
 main, nightly and on pull requests that touch the CLI, service rendering,
 `services/`, `infra/docker`, the operations agent or a Dockerfile. The nightly
 run also installs a store extension and runs the acceptance program its
-release ships; a manual dispatch can name another extension and its settings
-with the `store_extension` and `store_extension_settings` inputs. The restore
+release ships. Catalogue entries must match `scripts/ci/extension-acceptance.json`.
+For a manual dispatch, supply `store_extension` and `store_extension_settings`.
+A direct manifest URL also requires the trusted `acceptance_sha256` input. The restore
 rehearsal (`restore-rehearsal.yml`, nightly and on manual dispatch, never on
 pull requests) backs such an installation up to a local S3 server, destroys it
 with its images and rebuilds it with `openmapx backup restore-instance`.

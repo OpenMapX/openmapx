@@ -760,7 +760,13 @@ commit. New versions need new review and hashes.
 
 To let OpenMapX's nightly install smoke exercise your extension, publish an
 acceptance program as the asset `openmapx-acceptance.mjs` beside
-`extension.json`. The smoke runs it with Node twice: with `--settings`, it
+`extension.json`. The install and restore checks match the catalogue entry's
+manifest URL and SHA-256 against `scripts/ci/extension-acceptance.json` in the
+OpenMapX repository and verify the program's SHA-256 before running it. Update
+that lock when changing the pinned catalogue snapshot. For a direct manifest
+URL in the install check, supply the independently verified lowercase program
+digest as `INSTALL_SMOKE_ACCEPTANCE_SHA256` or the workflow's `acceptance_sha256`
+input. The smoke runs the program with Node in two modes: with `--settings`, it
 prints one `key=value` line per extension setting the run needs (lines the
 dispatcher passes take precedence); with `--api <base URL> --admin-cookie-file
 <file> --compose-file <file> --phase install|reinstall|removed`, it checks the
