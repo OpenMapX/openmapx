@@ -8,7 +8,7 @@ OpenMapX tries enabled OSM engines in the order set by `osmQuery.primaryEngine`.
 
 ## Who is affected
 
-The `platform-service:overpass` grant overrides saved and environment URLs on both OpenConditions ingest services. It supplies enabled built-in engines and, when allowed, public fallback. Public requests can include map areas, search terms, import bounds or sensor coordinates. Without any permitted destination, ingest queries fail locally. OpenConditions 0.9.0 uses only the first URL.
+The `platform-service:overpass` grant overrides saved and environment URLs on both OpenConditions ingest services. It supplies enabled built-in engines and, when allowed, public fallback. Public requests can include map areas, search terms, import bounds or sensor coordinates. Without any permitted destination, ingest queries fail locally. OpenConditions 0.10.0 uses the full list in order.
 
 The built-in service reserves the ID `regol-server`. Extensions using that ID must rename it.
 
@@ -16,6 +16,6 @@ The built-in service reserves the ID `regol-server`. Extensions using that ID mu
 
 To keep the API’s Overpass client from querying either public host, turn off **Allow public Overpass API** under **Settings → Map → OSM queries** or set `OSM_QUERY_ALLOW_PUBLIC_OVERPASS=false`. Apply changes to existing regol-server containers and both enabled ingest workers. Reapply ingest after changing engines or public access. Until then workers keep their previous destinations.
 
-For OpenConditions 0.9.0, allow the first local hostname (`openmapx-regol-server` or `openmapx-overpass`) in each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` and verify a feed. Remove the allowance after upgrading to a grant-aware image.
+After upgrading OpenConditions from 0.9.0 to 0.10.0, remove any `openmapx-regol-server` or `openmapx-overpass` entry added to `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` solely for the old workaround. The grant covers the local interpreter endpoints. Apply changes to each enabled worker and verify a feed inside the extract.
 
 The API applies the migration on startup. Only development databases built from a different, unreleased baseline need to be recreated.

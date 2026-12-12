@@ -208,11 +208,11 @@ and check that the API reported no fallback.
 
 The `platform-service:overpass` grant connects each ingest worker to every enabled built-in engine. OpenMapX sets `OVERPASS_URLS` to their base URLs in the configured order, then appends `https://overpass-api.de` and `https://overpass.kumi.systems` if **Allow public Overpass API** is on. The grant overrides service settings. It excludes community engines and the API's custom URL.
 
-OpenConditions tries the next URL on connection errors, timeouts, HTTP 429 or 5xx. Public requests can include grid cells, import bounds or sensor coordinates. With no local engine and public access off, the only URL is `http://127.0.0.1:1`, which prevents older images from using their public default.
+OpenConditions 0.10.0 and later try the next URL on connection errors, timeouts, HTTP 429 or 5xx. Public requests can include grid cells, import bounds or sensor coordinates. With no local engine and public access off, the only URL is `http://127.0.0.1:1`, which prevents older images from using their public default.
 
 After changing the engine selection, order or public switch, use **Apply changes** on `openconditions-ingest` and, if enabled, `openconditions-ingest-heavy` to pick up the change. A restart keeps the previous list and networks. The CLI uses the last applied settings with overrides from `infra/docker/.env`.
 
-On upgrade, apply changes to existing regol-server containers so they join their engine network. OpenConditions 0.9.0 reads only the first entry via `OVERPASS_URL`. For a local first entry, add its hostname (`openmapx-regol-server` or `openmapx-overpass`) to each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS`. This trusts the host for all feeds. Remove the entry when the image supports the grant. Verify a feed such as `osm-parking` inside the extract.
+On upgrade, apply changes to existing regol-server containers so they join their engine network. OpenConditions 0.9.0 reads only the first URL. After updating to 0.10.0, remove any `openmapx-regol-server` or `openmapx-overpass` entry you added to `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` solely for that workaround. The grant now covers the local interpreter endpoints directly. Leaving the hostname in the list trusts it for all feeds. Apply changes to each enabled worker and verify a feed such as `osm-parking` inside the extract.
 
 ## Enabling Overpass
 

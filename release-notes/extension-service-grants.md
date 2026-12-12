@@ -179,10 +179,13 @@ installed extension already provides warns about it.
 
 ### OpenConditions
 
-Install OpenConditions `0.9.0` from the extension store. This is the first
-version that requests the required grants. Follow the
+Install OpenConditions `0.10.0` from the extension store. Follow the
 [OpenConditions installation instructions](../docs/docs/administration/community-extensions.md#installing-openconditions)
 for a fresh setup and the settings to keep or remove.
+
+When updating from `0.9.0`, keep the database, instance ID and secrets.
+Approve the new `openconditions_federation` database role and let the updated
+ingest service apply the migrations before enabling federation.
 
 ### Other changes
 
@@ -272,7 +275,7 @@ service API; developers with a local database.
 
 - Operators: review each install and update in the new review and supply its
   fingerprint and required settings; replace `--host-port-confirmation` with
-  `--confirmation`. For OpenConditions, install `0.9.0` from the store as
+  `--confirmation`. For OpenConditions, install or update to `0.10.0` from the store as
   described above. Change
   `OPENMAPX_EXTENSIONS_SUBNET` only when `10.231.0.0/24` collides with a
   network the host uses; the next configuration apply recreates the network
