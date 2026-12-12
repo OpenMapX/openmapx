@@ -16,6 +16,7 @@ import {
   useSceneLight,
   useSceneLightStore,
 } from "@/integration-api/map/sceneLight";
+import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { mapTerrainProbe } from "@/integration-api/map/terrainProbe";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
@@ -155,7 +156,16 @@ export function useMapDetailsObjects({
   const cells = useRef(new LRU<string, Instances[]>(CELL_CACHE_SIZE));
   const budget = useMemo(() => TIER_BUDGETS[deviceTier()], []);
 
-  // Load three.js on first activation; release it after a while inactive.
+  // Reuse loaded cells and in-flight requests across changes in detail.
+  const reduced = useReducedSceneDetail() && !!forest;
+  const reducedRef = useRef(reduced);
+  const reselect = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    reducedRef.current = reduced;
+    reselect.current?.();
+  }, [reduced]);
+
+  // Load three.js on the first eligible view and release it after a while inactive.
   useEffect(() => {
     if (objectsActive) {
       if (scene) return;
@@ -261,7 +271,12 @@ export function useMapDetailsObjects({
             navigation ? instances.filter((set) => NAVIGATION_KINDS.has(set.kind)) : instances,
           );
         }
-      const selection = selectInstances(chosen, centre, budget, zoom);
+      const selection = selectInstances(
+        chosen,
+        centre,
+        { ...budget, reduced: reducedRef.current },
+        zoom,
+      );
       // The selection bounds the grid cache. Pass one coherent batch to the renderer.
       const previous = grids;
       grids = new Map();
@@ -340,6 +355,7 @@ export function useMapDetailsObjects({
       select();
     };
 
+    reselect.current = select;
     rebuild();
     map.on("moveend", onMoveEnd);
     map.on("move", onMove);
@@ -347,6 +363,7 @@ export function useMapDetailsObjects({
     map.on("terrain", onTerrain);
     map.on("style.load", onTerrain);
     return () => {
+      reselect.current = null;
       controller.abort();
       clearTimeout(debounce);
       clearTimeout(selectTimer);

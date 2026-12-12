@@ -16,6 +16,10 @@ import type { ObjectsQuery } from "../web/worker-client";
 let fake: FakeMap;
 let mapRef: { current: FakeMap["map"] };
 const env = vi.hoisted(() => ({ streetDetailTilesUrl: "/tiles/data/street_detail.json" }));
+const detail = vi.hoisted(() => ({ reduced: false }));
+vi.mock("@/integration-api/map/sceneQuality", () => ({
+  useReducedSceneDetail: () => detail.reduced,
+}));
 const hooks = vi.hoisted(() => ({
   calls: [] as Array<{
     key: string;
@@ -134,6 +138,7 @@ function instances(mapped: number): Instances[] {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  detail.reduced = false;
   env.streetDetailTilesUrl = "/tiles/data/street_detail.json";
   hooks.calls = [];
   worker.queries = [];
@@ -353,6 +358,28 @@ describe("objects wiring", () => {
     await advance(300);
     const selection = lastSelection();
     expect((selection?.near.length ?? 0) + (selection?.far.length ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("responds to sustained pressure and recovery without cancelling the foreground queue", async () => {
+    const { rerender } = render(<MapDetailsLayer />);
+    await activate();
+    const [planted] = instances(0);
+    if (!planted) throw Error("missing tree");
+    planted.data[5] = 3;
+    worker.queries[0]?.resolve([planted, ...instances(1)]);
+    await flush();
+    await advance(300);
+    const kinds = () =>
+      [...(lastSelection()?.near ?? []), ...(lastSelection()?.far ?? [])].map((s) => s.kind).sort();
+    expect(kinds()).toEqual(["broadleaf", "lamp_arm"]);
+    const queryCount = worker.queries.length;
+    detail.reduced = true;
+    rerender(<MapDetailsLayer />);
+    expect(kinds()).toEqual(["lamp_arm"]);
+    detail.reduced = false;
+    rerender(<MapDetailsLayer />);
+    expect(kinds()).toEqual(["broadleaf", "lamp_arm"]);
+    expect(worker.queries).toHaveLength(queryCount);
   });
 
   it("batches only selected terrain, retries pending cells, and drops grids after a pan", async () => {

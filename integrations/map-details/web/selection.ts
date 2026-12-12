@@ -47,7 +47,7 @@ export function visibleCells(
   const cells: Array<{ x: number; y: number }> = [];
   for (let x = wx0; x <= Math.min(x1, wx0 + span); x++)
     for (let y = wy0; y <= Math.min(y1, wy0 + span); y++) cells.push({ x, y });
-  if (cells.length <= MAX_CELLS) return cells;
+  if (!focus && cells.length <= MAX_CELLS) return cells;
   return cells
     .map((cell) => ({ cell, d: Math.hypot(cell.x + 0.5 - fx, cell.y + 0.5 - fy) }))
     .sort((a, b) => a.d - b.d)
@@ -66,6 +66,32 @@ export interface Selection {
   cells: Array<{ key: string; x: number; y: number }>;
 }
 
+interface Candidate {
+  distanceSq: number;
+  order: number;
+  set: Instances;
+  index: number;
+  cell: number;
+}
+
+const nearestFirst = (a: Candidate, b: Candidate) =>
+  a.distanceSq - b.distanceSq || a.order - b.order;
+
+/** Max heap. Ties evict the last arrival first, like a stable sort followed by a cut. */
+function siftDown(heap: Candidate[], parent: number): void {
+  const item = heap[parent] as Candidate;
+  while (2 * parent + 1 < heap.length) {
+    let child = 2 * parent + 1;
+    const right = heap[child + 1];
+    if (right && nearestFirst(right, heap[child] as Candidate) > 0) child++;
+    const worse = heap[child] as Candidate;
+    if (nearestFirst(worse, item) <= 0) break;
+    heap[parent] = worse;
+    parent = child;
+  }
+  heap[parent] = item;
+}
+
 /**
  * The instances nearest the camera, up to the tree and furniture budgets
  * (furniture only from zoom 17), split into near and far levels of detail at
@@ -74,7 +100,7 @@ export interface Selection {
 export function selectInstances(
   cells: Map<string, Instances[]>,
   camera: { lng: number; lat: number },
-  budget: { trees: number; furniture: number },
+  budget: { trees: number; furniture: number; reduced?: boolean },
   zoom: number,
   nearM = 350,
 ): Selection {
@@ -84,13 +110,9 @@ export function selectInstances(
   const camY = latToY(camera.lat);
   const withFurniture = zoom >= FURNITURE_MIN_ZOOM;
   const usedCells: Selection["cells"] = [];
-  const candidates: Array<{
-    d: number;
-    set: Instances;
-    index: number;
-    cell: number;
-    tree: boolean;
-  }> = [];
+  const trees: Candidate[] = [];
+  const furniture: Candidate[] = [];
+  let order = 0;
   for (const [key, sets] of cells) {
     const [x, y] = key.split("/").map(Number) as [number, number];
     // The cell's south-west corner relative to the camera, in metres (x east, y north).
@@ -101,25 +123,49 @@ export function selectInstances(
     for (const set of sets) {
       const tree = TREE_KINDS.has(set.kind);
       if (!tree && !withFurniture) continue;
+      const limit = tree ? budget.trees : budget.furniture;
+      if (limit <= 0) continue;
+      const heap = tree ? trees : furniture;
       for (let i = 0; i < set.count; i++) {
         const dx = west + (set.data[i * INSTANCE_STRIDE] as number);
         const dy = south + (set.data[i * INSTANCE_STRIDE + 1] as number);
-        candidates.push({ d: Math.hypot(dx, dy), set, index: i, cell: cellIndex, tree });
+        const distanceSq = dx * dx + dy * dy;
+        if (heap.length < limit) {
+          heap.push({ distanceSq, order: order++, set, index: i, cell: cellIndex });
+          // Small scenes need no heap. Build it once the cap is reached.
+          if (heap.length === limit) {
+            for (let parent = (limit >> 1) - 1; parent >= 0; parent--) siftDown(heap, parent);
+          }
+        } else {
+          const worst = heap[0] as Candidate;
+          if (distanceSq >= worst.distanceSq) continue;
+          worst.distanceSq = distanceSq;
+          worst.order = order++;
+          worst.set = set;
+          worst.index = i;
+          worst.cell = cellIndex;
+          siftDown(heap, 0);
+        }
         used = true;
       }
     }
     if (used) usedCells.push({ key, x, y });
   }
-  candidates.sort((a, b) => a.d - b.d);
-
-  const groups = new Map<string, Array<(typeof candidates)[number]>>();
-  let trees = 0;
-  let furniture = 0;
+  const candidates = trees.concat(furniture).sort(nearestFirst);
+  const groups = new Map<string, Candidate[]>();
   for (const candidate of candidates) {
-    if (candidate.tree ? trees >= budget.trees : furniture >= budget.furniture) continue;
-    if (candidate.tree) trees++;
-    else furniture++;
-    const group = `${candidate.d < nearM ? "near" : "far"}|${candidate.set.kind}`;
+    // The planted variant is a world-anchored uniform integer 0..3. Thin after
+    // selection to avoid refilling the same budget with more distant trees.
+    const { set, index } = candidate;
+    const row = index * INSTANCE_STRIDE;
+    if (
+      budget.reduced &&
+      TREE_KINDS.has(set.kind) &&
+      set.data[row + 7] === 0 &&
+      (set.data[row + 5] as number) >= 2
+    )
+      continue;
+    const group = `${candidate.distanceSq < nearM * nearM ? "near" : "far"}|${set.kind}`;
     const list = groups.get(group) ?? [];
     list.push(candidate);
     groups.set(group, list);
