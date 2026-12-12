@@ -39,6 +39,12 @@ and second factor; a passkey or provider sign-in is not enough for these
 changes. After an email change, the previous address receives a short notice
 that the address was changed.
 
+If you administer an instance and have two-factor authentication enabled,
+signing in through OpenStreetMap or Mapillary gives you ordinary account
+access only. For administration, sign in with your password and second factor
+or use a passkey. Actions that require a fresh password and second factor
+still require both.
+
 Account authentication and review-key protection are separate. Resetting your
 OpenMapX password does not recover a forgotten Mangrove signing-key passphrase.
 See [Reviews](./reviews.md) for key export and recovery limits.

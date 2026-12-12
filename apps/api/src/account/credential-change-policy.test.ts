@@ -1,6 +1,7 @@
 import { de, en } from "@openmapx/i18n";
 import { APIError } from "better-auth/api";
 import { describe, expect, it, vi } from "vitest";
+import * as assurance from "../privacy/session-assurance";
 import {
   type CredentialChangeDeps,
   type CredentialChangeSession,
@@ -55,6 +56,24 @@ const PASSWORD_PROTECTED_PATHS = [
 ];
 
 describe("enforceCredentialChangePolicy", () => {
+  it("refuses direct admin endpoints after federated sign-in with a second factor configured", async () => {
+    const read = vi.spyOn(assurance, "getSessionAuthAssurance").mockResolvedValue({
+      sessionId: "session-1",
+      userId: "user-1",
+      method: "federated",
+      authenticatedAt: new Date(),
+    });
+    try {
+      const current = signedIn({ twoFactorEnabled: true });
+      const fake = deps({ session: { ...current, user: { ...current.user, role: "admin" } } });
+      await expect(
+        refusal(enforceCredentialChangePolicy({ path: "/admin/list-users", body: {} }, fake)),
+      ).resolves.toEqual({ status: 403, code: "TWO_FACTOR_REQUIRED" });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it.each([...FRESH_SIGN_IN_PATHS])("refuses %s from a stale session", async (path) => {
     const fake = deps({ fresh: false });
     await expect(refusal(enforceCredentialChangePolicy({ path, body: {} }, fake))).resolves.toEqual(
