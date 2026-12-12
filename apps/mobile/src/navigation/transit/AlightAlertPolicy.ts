@@ -1,5 +1,8 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
-import type { ScheduledNotification } from "../../notifications/NotificationScheduler";
+import type {
+  PendingNotification,
+  ScheduledNotification,
+} from "../../notifications/NotificationScheduler";
 import { notificationIdFor } from "../../notifications/notificationIds";
 import { boundedName } from "./transitCue";
 
@@ -96,6 +99,7 @@ export function computeAlightAlert(
   session: TransitMobileSession,
   nowMs: number,
   copy: AlightAlertCopy,
+  pending: readonly PendingNotification[] = [],
 ): AlightAlert | null {
   if (!session.payload.startPackage.settings.alightAlertsEnabled) return null;
   if (session.status !== "active" && session.status !== "preparing") return null;
@@ -115,14 +119,11 @@ export function computeAlightAlert(
 
   const trigger = triggerFor(session, leg, legIndex);
   if (!trigger) return null;
-  // A trigger that has effectively passed would fire immediately and mean
-  // nothing; the spoken cue already covers that moment.
-  if (trigger.atMs - nowMs < MIN_LEAD_MS) return null;
-  if (trigger.atMs >= session.expiresAtMs) return null;
+  if (trigger.atMs <= nowMs || trigger.atMs >= session.expiresAtMs) return null;
 
   const platform = boundedName(leg.to?.platformCode, 64);
 
-  return {
+  const alert: AlightAlert = {
     // Stable across a live update, so a new expected time replaces the alert
     // rather than adding a second one.
     id: notificationIdFor(
@@ -137,6 +138,14 @@ export function computeAlightAlert(
     title: copy.title(stop),
     body: copy.body(stop, trigger.basis, platform ?? undefined),
   };
+  // The scheduling floor applies to *new* requests. A tick in the last
+  // seconds before departure must not disarm the alert about to fire.
+  if (
+    trigger.atMs - nowMs < MIN_LEAD_MS &&
+    !pending.some((entry) => !alertHasChanged(entry, alert))
+  )
+    return null;
+  return alert;
 }
 
 /**
@@ -146,12 +155,12 @@ export function computeAlightAlert(
  * once a second, which some platforms rate-limit and all of them treat as churn.
  */
 export function alertHasChanged(
-  current: { alertId: string; triggerAtMs: number } | undefined,
+  current: PendingNotification | undefined,
   next: AlightAlert | null,
 ): boolean {
   if (!current && !next) return false;
   if (!current || !next) return true;
-  if (current.alertId !== next.id) return true;
+  if (current.alertId !== next.id || current.triggerAtMs === undefined) return true;
   // A shift smaller than the scheduling floor is not worth a round trip.
   return Math.abs(current.triggerAtMs - next.triggerAtMs) >= MIN_LEAD_MS;
 }

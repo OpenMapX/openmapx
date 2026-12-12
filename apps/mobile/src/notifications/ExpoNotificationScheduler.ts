@@ -1,12 +1,10 @@
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import {
-  type NotificationScheduler,
-  planReconciliation,
-  type ReconcileResult,
-  type ScheduledNotification,
+import type {
+  NotificationScheduler,
+  PendingNotification,
+  ScheduledNotification,
 } from "./NotificationScheduler";
-import { isOpenMapXNotificationId } from "./notificationIds";
 
 /**
  * `expo-notifications`, restricted to local scheduling.
@@ -20,7 +18,7 @@ export const ANDROID_NAVIGATION_CHANNEL = "openmapx-navigation-alerts";
 export class ExpoNotificationScheduler implements NotificationScheduler {
   private prepared = false;
 
-  async prepare(): Promise<void> {
+  private async prepare(): Promise<void> {
     if (this.prepared || Platform.OS !== "android") {
       this.prepared = true;
       return;
@@ -37,7 +35,7 @@ export class ExpoNotificationScheduler implements NotificationScheduler {
     this.prepared = true;
   }
 
-  private async schedule(request: ScheduledNotification, interruption: boolean): Promise<void> {
+  async schedule(request: ScheduledNotification): Promise<void> {
     await this.prepare();
     await Notifications.scheduleNotificationAsync({
       identifier: request.id,
@@ -45,52 +43,31 @@ export class ExpoNotificationScheduler implements NotificationScheduler {
         title: request.title,
         body: request.body,
         sound: true,
-        ...(Platform.OS === "android" ? { channelId: ANDROID_NAVIGATION_CHANNEL } : {}),
-        ...(interruption && Platform.OS === "ios"
-          ? { interruptionLevel: "timeSensitive" as const }
-          : {}),
+        // Expo returns a relative interval on iOS, not the original absolute
+        // trigger. Keep just that timestamp on the local request so recovery
+        // can verify a replacement even if we died before acknowledging it.
+        data: { triggerAtMs: request.triggerAtMs },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: new Date(request.triggerAtMs),
+        ...(Platform.OS === "android" ? { channelId: ANDROID_NAVIGATION_CHANNEL } : {}),
       },
     });
   }
 
-  scheduleAlight(request: ScheduledNotification): Promise<void> {
-    return this.schedule(request, false);
-  }
-
-  scheduleCriticalInterruption(request: ScheduledNotification): Promise<void> {
-    // Time-sensitive, not "critical": a genuine critical alert needs an Apple
-    // entitlement this app has no grounds to request.
-    return this.schedule(request, true);
+  async pending(): Promise<PendingNotification[]> {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    return scheduled.map(({ identifier, content }) => {
+      const time = content.data?.triggerAtMs;
+      return {
+        alertId: identifier,
+        ...(typeof time === "number" && Number.isSafeInteger(time) ? { triggerAtMs: time } : {}),
+      };
+    });
   }
 
   async cancel(id: string): Promise<void> {
     await Notifications.cancelScheduledNotificationAsync(id);
-  }
-
-  async cancelSession(ids: readonly string[]): Promise<void> {
-    for (const id of ids) await this.cancel(id);
-  }
-
-  async pending(): Promise<string[]> {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    return scheduled.map((entry) => entry.identifier);
-  }
-
-  async reconcile(records: readonly ScheduledNotification[]): Promise<ReconcileResult> {
-    const { toSchedule, toCancel, orphans } = planReconciliation(
-      records,
-      await this.pending(),
-      isOpenMapXNotificationId,
-    );
-
-    for (const id of toCancel) await this.cancel(id);
-    for (const record of toSchedule) {
-      await this.schedule(record, record.category === "critical");
-    }
-    return { scheduled: toSchedule.length, cancelled: toCancel.length, orphans: orphans.length };
   }
 }

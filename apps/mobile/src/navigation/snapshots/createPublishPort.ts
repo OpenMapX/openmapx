@@ -1,10 +1,14 @@
-import type { NativeToWebPayload } from "@openmapx/core/navigation";
+import type { NativeToWebPayload, TransitFullSnapshot } from "@openmapx/core/navigation";
 import { publishCarState } from "../../car/publishCarState";
 import type { SessionRepository } from "../../storage/SessionRepository";
 import type { PublishPort } from "../effects";
 import { groundFullSnapshot, groundProgressSnapshot } from "./groundSnapshot";
 import { SnapshotPublisher } from "./SnapshotPublisher";
-import { transitFullSnapshot, transitProgressSnapshot } from "./transitSnapshot";
+import {
+  alightAvailability,
+  transitFullSnapshot,
+  transitProgressSnapshot,
+} from "./transitSnapshot";
 
 /**
  * The publish side of the effect runner.
@@ -34,6 +38,7 @@ export function createPublishPort(deps: PublishPortDeps): PublishPortHandle {
     now: deps.now,
   });
 
+  let lastAvailability: TransitFullSnapshot["alightAlertAvailability"] | undefined;
   const port: PublishPort = {
     snapshot: async (immediate) => {
       // Independent of bridge availability, including a terminal/no-row state.
@@ -48,15 +53,22 @@ export function createPublishPort(deps: PublishPortDeps): PublishPortHandle {
 
       // A full snapshot for anything that changed what the page is rendering
       // against; a delta for ordinary movement along something it already has.
-      const snapshot =
-        session.kind === "ground"
-          ? immediate
-            ? groundFullSnapshot(session)
-            : groundProgressSnapshot(session)
-          : immediate
-            ? transitFullSnapshot(session)
-            : transitProgressSnapshot(session);
-      publisher.offer(snapshot, { immediate });
+      if (session.kind === "ground") {
+        publisher.offer(immediate ? groundFullSnapshot(session) : groundProgressSnapshot(session), {
+          immediate,
+        });
+        return;
+      }
+
+      // Progress deltas do not carry alert availability. Send a full snapshot
+      // on loss or recovery even if this was an otherwise ordinary fix.
+      const availability = await alightAvailability(session, deps.repository, deps.now());
+      const full = immediate || lastAvailability !== availability;
+      const snapshot = full
+        ? transitFullSnapshot(session, availability)
+        : transitProgressSnapshot(session);
+      if (publisher.offer(snapshot, { immediate: full }) === "sent")
+        lastAvailability = availability;
     },
   };
 

@@ -27,7 +27,7 @@ import { SerialExecutor } from "./serialExecutor";
 import { profileForSession } from "./sessionProfile";
 import { applySettingsPatch } from "./sessionSettings";
 import { groundFullSnapshot } from "./snapshots/groundSnapshot";
-import { transitFullSnapshot } from "./snapshots/transitSnapshot";
+import { alightAvailability, transitFullSnapshot } from "./snapshots/transitSnapshot";
 import { allowsNavigationStart, type NavigationStartContext } from "./startContext";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
 
@@ -490,7 +490,6 @@ export class NavigationCoordinator {
           ...referenceRequestEffects(session),
         ],
       }),
-      now,
     );
     if (!committed.ok) return errorResponse(committed.code);
 
@@ -627,7 +626,7 @@ export class NavigationCoordinator {
     await this.deps.effects.run(committed.effects);
     return {
       type: "snapshot.update",
-      payload: { snapshot: this.snapshotOf(committed.session) },
+      payload: { snapshot: await this.snapshotOf(committed.session) },
       sessionId: committed.session.sessionId,
       revision: committed.session.revision,
     };
@@ -652,7 +651,6 @@ export class NavigationCoordinator {
         current.sessionId,
         current.revision,
         (session) => applySettingsPatch(session, command.payload, now),
-        now,
       );
       // A writer outside this queue may have committed between the read and the
       // swap; the patch is then applied once more on top of that revision.
@@ -663,7 +661,7 @@ export class NavigationCoordinator {
 
     return {
       type: "snapshot.update",
-      payload: { snapshot: this.snapshotOf(committed.session) },
+      payload: { snapshot: await this.snapshotOf(committed.session) },
       sessionId: committed.session.sessionId,
       revision: committed.session.revision,
     };
@@ -676,7 +674,7 @@ export class NavigationCoordinator {
     if (!current) return { type: "snapshot.update", payload: { snapshot: {} } };
     return {
       type: "snapshot.update",
-      payload: { snapshot: this.snapshotOf(current) },
+      payload: { snapshot: await this.snapshotOf(current) },
       sessionId: current.sessionId,
       revision: current.revision,
     };
@@ -691,8 +689,13 @@ export class NavigationCoordinator {
    * server shaped, so the reply still carried it. Anything leaving native goes
    * through the builders, which strip by key at every depth.
    */
-  private snapshotOf(session: MobileNavigationSession): NativeSnapshot {
-    return session.kind === "ground" ? groundFullSnapshot(session) : transitFullSnapshot(session);
+  private async snapshotOf(session: MobileNavigationSession): Promise<NativeSnapshot> {
+    return session.kind === "ground"
+      ? groundFullSnapshot(session)
+      : transitFullSnapshot(
+          session,
+          await alightAvailability(session, this.deps.repository, this.deps.clock()),
+        );
   }
 
   // Ending a session.
@@ -1195,9 +1198,7 @@ export class NavigationCoordinator {
       () => ({
         session: mutation.session,
         effects: mutation.effects ?? [],
-        ...(mutation.alerts ? { alerts: mutation.alerts } : {}),
       }),
-      now,
     );
     if (committed.ok) this.scheduleLocationRelease(committed.session, now);
     return committed;

@@ -116,14 +116,21 @@ a reroute, and the background task waits for that request
 (`settleRemoteWork`) before it reports the batch handled. When the visible
 app's composition registers, the headless one is disposed. A transit commit
 in that process reconciles the scheduled get-off alerts there, reading the
-notification grant through the same port.
+notification grant through the same port. The active leg determines the
+desired alert. A live time change of at least five seconds replaces the
+pending request under its stable identifier. Expo stores the absolute
+trigger time with that request, so recovery can reconcile even after a crash
+between scheduling and recording the receipt in SQLite. Snapshots report
+the acknowledged schedule. A denied grant or ended session clears the alert.
 
 - **Start.** `session.start` runs the `PermissionController`. Its screens are
   native (`PermissionPrompts.tsx`) because the page may be suspended during the
   OS prompts. On Android 11 and later the background step is the system's
   background-location request, which opens the app's own location page with
-  "Allow all the time". The first start also asks once for notification
-  permission, for transit alight alerts.
+  "Allow all the time". After location consent the start flow asks for
+  notification permission if the OS permits another prompt. It covers transit
+  alight alerts and, on Android 13 and later, the tracking notification.
+  Navigation can proceed without alerts.
 - **Location.** expo-location delivers batches to the task registered in
   `defineNavigationTask.ts`. expo-task-manager schedules a persisted job, so the
   app holds `RECEIVE_BOOT_COMPLETED`; without it the first location update

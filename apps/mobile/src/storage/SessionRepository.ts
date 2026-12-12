@@ -26,7 +26,6 @@ import {
   SESSION_TABLES,
   TRIM_PROCESSED_COMMANDS,
   TRIM_QUARANTINE,
-  UPDATE_ALERT_STATE,
   UPSERT_ACTIVE,
   UPSERT_TERMINAL_ACK,
 } from "./sql";
@@ -64,7 +63,7 @@ export type SessionEffect =
   | { kind: "request-references"; requestId: string }
   | { kind: "request-transit-refresh"; requestId: string };
 
-export interface ScheduledAlertInput {
+interface ScheduledAlertInput {
   alertId: string;
   legIndex: number;
   triggerAtMs: number;
@@ -73,8 +72,6 @@ export interface ScheduledAlertInput {
 export interface RepositoryMutation {
   session: MobileNavigationSession;
   effects?: SessionEffect[];
-  /** Replaces the session's scheduled alert rows wholesale when present. */
-  alerts?: readonly ScheduledAlertInput[];
 }
 
 export type CommitFailure =
@@ -218,7 +215,6 @@ export class SessionRepository {
     sessionId: string,
     expectedRevision: number,
     mutate: (current: MobileNavigationSession) => RepositoryMutation,
-    nowMs: number,
   ): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "no-active-session" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
@@ -247,7 +243,6 @@ export class SessionRepository {
       }
 
       await writeActive(tx, mutation.session);
-      if (mutation.alerts) await replaceAlertsIn(tx, sessionId, mutation.alerts, nowMs);
       result = { ok: true, session: mutation.session, effects: mutation.effects ?? [] };
     });
     return result;
@@ -349,9 +344,18 @@ export class SessionRepository {
     alerts: readonly ScheduledAlertInput[],
     nowMs: number,
   ): Promise<void> {
-    await this.database.withExclusiveTransactionAsync((tx) =>
-      replaceAlertsIn(tx, sessionId, alerts, nowMs),
-    );
+    await this.database.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
+      for (const alert of alerts) {
+        await tx.runAsync(INSERT_SCHEDULED_ALERT, [
+          alert.alertId,
+          sessionId,
+          alert.legIndex,
+          alert.triggerAtMs,
+          nowMs,
+        ]);
+      }
+    });
   }
 
   async listScheduledAlerts(sessionId: string) {
@@ -367,14 +371,6 @@ export class SessionRepository {
       triggerAtMs: row.trigger_at_ms,
       state: row.state,
     }));
-  }
-
-  async markAlert(
-    alertId: string,
-    state: "scheduled" | "fired" | "cancelled",
-    nowMs: number,
-  ): Promise<void> {
-    await this.database.runAsync(UPDATE_ALERT_STATE, [state, nowMs, alertId]);
   }
 
   /* --------------------------------------------------------- diagnostics --- */
@@ -513,24 +509,6 @@ async function deleteSessionRows(tx: Database, sessionId: string): Promise<void>
   await tx.runAsync(DELETE_ACTIVE);
   await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
   await tx.runAsync(DELETE_SESSION_COMMANDS, [sessionId]);
-}
-
-async function replaceAlertsIn(
-  tx: Database,
-  sessionId: string,
-  alerts: readonly ScheduledAlertInput[],
-  nowMs: number,
-): Promise<void> {
-  await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
-  for (const alert of alerts) {
-    await tx.runAsync(INSERT_SCHEDULED_ALERT, [
-      alert.alertId,
-      sessionId,
-      alert.legIndex,
-      alert.triggerAtMs,
-      nowMs,
-    ]);
-  }
 }
 
 async function readDiagnosticUsage(tx: Database): Promise<{ rows: number; bytes: number }> {

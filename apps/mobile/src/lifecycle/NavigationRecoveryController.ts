@@ -6,10 +6,9 @@ import { profileForSession } from "../navigation/sessionProfile";
 import type { AppVisibility } from "./useAppLifecycle";
 
 /**
- * How long a prepared trip that has not been started is left alone. Between
- * prepare and start the page may show a system prompt of its own (the heading
- * permission), and that prompt takes the app's focus, which reaches recovery
- * as a visibility change. A preparation older than this was abandoned: its
+ * A system prompt may take focus while a prepared trip is starting. Allow
+ * that visibility change without interrupting the permission flow.
+ * A preparation older than this was abandoned: its
  * page reloaded or died before it could ask for the start.
  */
 export const PREPARING_GRACE_MS = 5 * 60_000;
@@ -56,6 +55,7 @@ export interface NavigationRecoveryDeps {
   driver: RecoveryDriver;
   stopAudio(): Promise<void>;
   clearAlerts(): Promise<void>;
+  restoreAlerts?(sessionId: string): Promise<void>;
   clearSurface?(): Promise<void>;
   reconcileSurface?(): Promise<void>;
   isAppActive(): boolean;
@@ -106,7 +106,7 @@ export class NavigationRecoveryController {
       }
 
       await this.deps.driver.start(profileForSession(inspected.session, this.deps.now()));
-      await this.deps.reconcileSurface?.().catch(() => undefined);
+      await this.restoreGuidance(inspected.session);
       return "session-started";
     });
   }
@@ -155,9 +155,16 @@ export class NavigationRecoveryController {
       await this.deps.clearSurface?.().catch(() => undefined);
       return "resume-required";
     }
-    if (running) await this.deps.reconcileSurface?.().catch(() => undefined);
+    if (running) await this.restoreGuidance(session);
     else await this.deps.clearSurface?.().catch(() => undefined);
     return running ? "session-started" : "resume-required";
+  }
+
+  private async restoreGuidance(session: MobileNavigationSession): Promise<void> {
+    if (session.kind === "transit") {
+      await this.deps.restoreAlerts?.(session.sessionId).catch(() => undefined);
+    }
+    await this.deps.reconcileSurface?.().catch(() => undefined);
   }
 
   private async cleanupDeviceWork(): Promise<void> {

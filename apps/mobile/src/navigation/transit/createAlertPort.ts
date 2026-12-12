@@ -1,90 +1,86 @@
-import type { MobileNavigationSession } from "@openmapx/core/navigation";
 import type { NotificationScheduler } from "../../notifications/NotificationScheduler";
+import { isOpenMapXNotificationId } from "../../notifications/notificationIds";
 import type { SessionRepository } from "../../storage/SessionRepository";
 import type { AlertPort } from "../effects";
-import { type AlightAlertCopy, alertHasChanged, computeAlightAlert } from "./AlightAlertPolicy";
-
-/**
- * Keeping the operating system's scheduled alerts in step with the session.
- *
- * Reconciliation is a three-way comparison — what the session says should be
- * scheduled, what the repository recorded, and what the operating system
- * actually still holds — because those three drift apart for different reasons.
- * The session changes as the rider travels. The repository survives a crash. The
- * operating system forgets on reinstall and keeps things across a force-stop.
- *
- * Rescheduling only when something meaningfully changed matters more than it
- * looks: a cancel-and-re-add on every tick is churn that platforms rate-limit,
- * and it opens a window where no alert is scheduled at all.
- */
+import { alertHasChanged, computeAlightAlert } from "./AlightAlertPolicy";
+import { alightAlertCopy } from "./alightAlertCopy";
 
 export interface AlertPortDeps {
   repository: SessionRepository;
   scheduler: NotificationScheduler;
-  copy: AlightAlertCopy;
   now: () => number;
-  /** False when the rider declined the notification permission. */
   isAvailable: () => boolean;
 }
 
-export function createAlertPort(deps: AlertPortDeps): AlertPort {
-  return {
-    reconcile: async (sessionId) => {
-      const session = await deps.repository.loadActive(deps.now());
-      if (!session || session.sessionId !== sessionId) return;
-      if (session.kind !== "transit") return;
-      if (!deps.isAvailable()) return;
+/**
+ * The session determines what we want, Expo tells us what it holds, and the
+ * alert table records only acknowledged requests for snapshot projection.
+ * All three are reconciled on the coordinator's serial executor.
+ */
+export function createAlertPort(deps: AlertPortDeps): AlertPort & { clear(): Promise<void> } {
+  const { repository, scheduler, now } = deps;
 
-      const desired = computeAlightAlert(session, deps.now(), deps.copy);
-      const recorded = await deps.repository.listScheduledAlerts(sessionId);
-      const current = recorded.find((entry) => entry.state === "scheduled");
+  const reconcile = async (sessionId?: string, clear = false) => {
+    const session = await repository.loadActive(now());
+    // Termination deletes the session and its rows before cancellation runs.
+    // A delayed cancellation must never clear a successor's alerts.
+    if (session && sessionId !== undefined && session.sessionId !== sessionId) return;
+    if (!clear && session?.kind !== "transit") return;
 
-      if (!alertHasChanged(current, desired)) {
-        // Even when nothing changed, the operating system may have lost the
-        // request across a reinstall, so the scheduler still reconciles.
-        await deps.scheduler.reconcile(desired ? [desired] : []);
+    const recorded = session ? await repository.listScheduledAlerts(session.sessionId) : [];
+    const forget = async () => {
+      if (session && recorded.length)
+        await repository.replaceScheduledAlerts(session.sessionId, [], now());
+    };
+    try {
+      const pending = (await scheduler.pending()).filter(
+        ({ alertId }) => isOpenMapXNotificationId(alertId) && alertId.startsWith("omx-alight-"),
+      );
+      const desired =
+        !clear && session?.kind === "transit" && deps.isAvailable()
+          ? computeAlightAlert(session, now(), alightAlertCopy(session.locale), pending)
+          : null;
+
+      for (const { alertId } of pending) {
+        if (alertId !== desired?.id) await scheduler.cancel(alertId);
+      }
+      if (!desired || !session) {
+        await forget();
         return;
       }
 
-      await deps.repository.replaceScheduledAlerts(
-        sessionId,
-        desired
-          ? [{ alertId: desired.id, legIndex: desired.legIndex, triggerAtMs: desired.triggerAtMs }]
-          : [],
-        deps.now(),
+      const held = pending.find(({ alertId }) => alertId === desired.id);
+      const replace = alertHasChanged(held, desired);
+      if (replace) await scheduler.schedule(desired);
+      // Small shifts accumulate against the actual trigger, not the latest estimate.
+      const triggerAtMs = replace
+        ? desired.triggerAtMs
+        : (held?.triggerAtMs ?? desired.triggerAtMs);
+      const previous = recorded[0];
+      if (
+        recorded.length === 1 &&
+        previous?.state === "scheduled" &&
+        previous.alertId === desired.id &&
+        previous.triggerAtMs === triggerAtMs &&
+        previous.legIndex === desired.legIndex
+      )
+        return;
+      await repository.replaceScheduledAlerts(
+        session.sessionId,
+        [{ alertId: desired.id, legIndex: desired.legIndex, triggerAtMs }],
+        now(),
       );
-      await deps.scheduler.reconcile(desired ? [desired] : []);
-    },
-
-    cancelSession: async (sessionId) => {
-      const recorded = await deps.repository.listScheduledAlerts(sessionId);
-      // Cancelled at the operating system first, then forgotten. The other order
-      // would leave an alert nothing knows how to cancel if this crashed between
-      // the two.
-      await deps.scheduler.cancelSession(recorded.map((entry) => entry.alertId));
-      await deps.repository.replaceScheduledAlerts(sessionId, [], deps.now());
-    },
+    } catch (error) {
+      // If the platform cannot confirm the request, never advertise it as armed.
+      // Retrying reads the pending requests again, even if a write was interrupted.
+      await forget();
+      throw error;
+    }
   };
-}
 
-/**
- * Removes alerts belonging to sessions that no longer exist.
- *
- * Runs at start-up. A force-stop can leave the operating system holding a
- * request for a trip that ended, and without this it would fire hours later
- * telling the rider to get off a train they are not on.
- */
-export async function cancelOrphanedAlerts(deps: {
-  repository: SessionRepository;
-  scheduler: NotificationScheduler;
-  now: () => number;
-}): Promise<number> {
-  const active: MobileNavigationSession | null = await deps.repository.loadActive(deps.now());
-  const known = active ? await deps.repository.listScheduledAlerts(active.sessionId) : [];
-  const keep = new Set(known.map((entry) => entry.alertId));
-
-  const pending = await deps.scheduler.pending();
-  const orphans = pending.filter((id) => !keep.has(id));
-  if (orphans.length > 0) await deps.scheduler.cancelSession(orphans);
-  return orphans.length;
+  return {
+    reconcile: (sessionId) => reconcile(sessionId),
+    cancelSession: (sessionId) => reconcile(sessionId, true),
+    clear: () => reconcile(undefined, true),
+  };
 }

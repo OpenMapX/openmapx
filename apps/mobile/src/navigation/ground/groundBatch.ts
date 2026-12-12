@@ -12,7 +12,7 @@ import {
   VOICE_TIMING_MULTIPLIER,
   withheldReroute,
 } from "@openmapx/core/navigation";
-import type { ScheduledAlertInput, SessionEffect } from "../../storage/SessionRepository";
+import type { SessionEffect } from "../../storage/SessionRepository";
 import type { ProcessorMutation } from "../processor";
 import {
   arrivalCueId,
@@ -275,8 +275,6 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   // One snapshot for the batch, not one per historical fix.
   effects.push({ kind: "publish-snapshot", immediate: arrived || offRouteEpisodeStart !== null });
 
-  const alerts: ScheduledAlertInput[] | undefined = undefined;
-
   return {
     session: {
       ...session,
@@ -300,7 +298,6 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
       },
     },
     effects,
-    ...(alerts ? { alerts } : {}),
     arrived,
     needsReroute,
   };

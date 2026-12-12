@@ -114,7 +114,6 @@ export function transitSessionFixture(
       confidence: "gps",
       refreshToken: FIXTURE_TOKEN,
       refresh: { status: "ready", generation: 0, attempts: 0 },
-      scheduledAlerts: [],
     },
     ...overrides,
   } as TransitMobileSession;

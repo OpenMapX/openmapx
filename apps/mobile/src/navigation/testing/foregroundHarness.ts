@@ -25,13 +25,10 @@ import type {
   StartOptions,
 } from "../../location/LocationDriver";
 import type { RawLocation } from "../../location/sanitiseFixes";
-import {
-  type NotificationScheduler,
-  planReconciliation,
-  type ReconcileResult,
-  type ScheduledNotification,
+import type {
+  NotificationScheduler,
+  ScheduledNotification,
 } from "../../notifications/NotificationScheduler";
-import { isOpenMapXNotificationId } from "../../notifications/notificationIds";
 import type { PermissionUi } from "../../permissions/permissionController";
 import { type Database, prepareDatabase } from "../../storage/database";
 import { SessionRepository } from "../../storage/SessionRepository";
@@ -233,13 +230,7 @@ export class FakeNotifications implements NotificationScheduler {
   canAskAgain = true;
   readonly scheduled = new Map<string, ScheduledNotification>();
 
-  async prepare(): Promise<void> {}
-
-  async scheduleAlight(request: ScheduledNotification): Promise<void> {
-    this.scheduled.set(request.id, request);
-  }
-
-  async scheduleCriticalInterruption(request: ScheduledNotification): Promise<void> {
+  async schedule(request: ScheduledNotification): Promise<void> {
     this.scheduled.set(request.id, request);
   }
 
@@ -247,23 +238,11 @@ export class FakeNotifications implements NotificationScheduler {
     this.scheduled.delete(id);
   }
 
-  async cancelSession(ids: readonly string[]): Promise<void> {
-    for (const id of ids) this.scheduled.delete(id);
-  }
-
-  async pending(): Promise<string[]> {
-    return [...this.scheduled.keys()];
-  }
-
-  async reconcile(records: readonly ScheduledNotification[]): Promise<ReconcileResult> {
-    const plan = planReconciliation(records, await this.pending(), isOpenMapXNotificationId);
-    for (const id of plan.toCancel) this.scheduled.delete(id);
-    for (const record of plan.toSchedule) this.scheduled.set(record.id, record);
-    return {
-      scheduled: plan.toSchedule.length,
-      cancelled: plan.toCancel.length,
-      orphans: plan.orphans.length,
-    };
+  async pending() {
+    return Array.from(this.scheduled.values(), ({ id, triggerAtMs }) => ({
+      alertId: id,
+      triggerAtMs,
+    }));
   }
 }
 

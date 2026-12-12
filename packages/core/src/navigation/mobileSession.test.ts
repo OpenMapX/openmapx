@@ -108,6 +108,13 @@ function transitSession(overrides: Record<string, unknown> = {}): Record<string,
 }
 
 describe("round trip", () => {
+  it("reads a version 2 journey without carrying stale inline scheduling state forward", () => {
+    const restored = parseMobileSession(transitSession());
+    if (!restored.ok) throw new Error("existing session did not parse");
+    expect(restored.session.payload).not.toHaveProperty("scheduledAlerts");
+    expect(parseMobileSession(restored.session)).toEqual(restored);
+  });
+
   it("keeps speed evidence through a persisted ground-session round trip", () => {
     const source = groundSession();
     const payload = source.payload as { tickState: NavTickState };

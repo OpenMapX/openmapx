@@ -40,7 +40,6 @@ import type { BridgePort, NavigationCoordinator, SessionEnded } from "./Navigati
 import { createPublishPort } from "./snapshots/createPublishPort";
 import type { NavigationStartContext } from "./startContext";
 import { clearNavigationSurface, reconcileNavigationSurface } from "./surfaces/createSurfacePort";
-import { alightAlertCopy } from "./transit/alightAlertCopy";
 import { createAlertPort } from "./transit/createAlertPort";
 import { TransitRefreshService } from "./transit/TransitRefreshService";
 
@@ -232,7 +231,7 @@ export async function createForegroundNavigation(
     }
     return notificationsGranted;
   };
-  void refreshNotificationGrant();
+  await refreshNotificationGrant();
 
   // The coordinator is created below, after the ports that need to reach it.
   let coordinatorRef: NavigationCoordinator | null = null;
@@ -400,31 +399,8 @@ export async function createForegroundNavigation(
         stop: () => audio.stop(),
       },
       alerts: {
-        reconcile: async (sessionId) => {
-          if (!repositoryRef) return;
-          await scheduler.prepare();
-          await createAlertPort({
-            repository: repositoryRef,
-            scheduler,
-            copy: alightAlertCopy(
-              (await repositoryRef.loadActive(now()))?.locale ?? options.locale,
-            ),
-            now,
-            isAvailable: () => notificationsGranted,
-          }).reconcile(sessionId);
-        },
-        cancelSession: async (sessionId) => {
-          if (!repositoryRef) return;
-          await createAlertPort({
-            repository: repositoryRef,
-            scheduler,
-            copy: alightAlertCopy(
-              (await repositoryRef.loadActive(now()))?.locale ?? options.locale,
-            ),
-            now,
-            isAvailable: () => notificationsGranted,
-          }).cancelSession(sessionId);
-        },
+        reconcile: (sessionId) => alerts.reconcile(sessionId),
+        cancelSession: (sessionId) => alerts.cancelSession(sessionId),
       },
       publish: {
         snapshot: async (immediate) => {
@@ -455,6 +431,12 @@ export async function createForegroundNavigation(
   });
   repositoryRef = repository;
   diagnosticsRef = new DiagnosticRepository(repository);
+  const alerts = createAlertPort({
+    repository,
+    scheduler,
+    now,
+    isAvailable: () => notificationsGranted,
+  });
   const publish = createPublishPort({
     repository,
     reconcileSurface: () => reconcileNavigationSurface(repository),
@@ -492,10 +474,10 @@ export async function createForegroundNavigation(
     stopAudio: () => audio.stop(),
     clearSurface: clearNavigationSurface,
     reconcileSurface: () => reconcileNavigationSurface(repository, options.isAppActive()),
-    // Reconciliation with an empty desired set cancels only identifiers owned
-    // by OpenMapX, including alerts whose rows were removed with their session.
-    clearAlerts: async () => {
-      await scheduler.reconcile([]);
+    clearAlerts: alerts.clear,
+    restoreAlerts: async (sessionId) => {
+      await refreshNotificationGrant();
+      await alerts.reconcile(sessionId);
     },
     isAppActive: options.isAppActive,
     now,
