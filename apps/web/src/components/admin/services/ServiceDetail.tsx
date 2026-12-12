@@ -556,9 +556,23 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
 
   if (isError || !data) {
     return (
-      <CompactAlert severity="error" variant="outlined">
-        {t("failedToLoadServiceDetails")}
-      </CompactAlert>
+      <Stack sx={{ gap: 2 }}>
+        <AdminPageHeader
+          title={id}
+          backHref="/admin/system/services"
+          backLabel={t("backToServices")}
+        />
+        <CompactAlert
+          severity="error"
+          action={
+            <Button size="small" color="inherit" onClick={() => void refetch()}>
+              {tCommon("retry")}
+            </Button>
+          }
+        >
+          {t("failedToLoadServiceDetails")}
+        </CompactAlert>
+      </Stack>
     );
   }
 
@@ -598,6 +612,8 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
     >
       <AdminPageHeader
         title={manifest.name}
+        backHref="/admin/system/services"
+        backLabel={t("backToServices")}
         subtitle={t("idVVersion", { id: manifest.id, version: manifest.version })}
         badges={
           <>
@@ -637,6 +653,11 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
             >
               {t("moreActions")}
             </Button>
+            {(CONTROL_PLANE_SERVICE_IDS as readonly string[]).includes(manifest.id) && (
+              <Button component={Link} href="/admin/system/updates" size="small" sx={{ px: 0.75 }}>
+                {t("updates")}
+              </Button>
+            )}
             {lastActionJobId && <AdminJobLink id={lastActionJobId} source="application" />}
           </>
         }
@@ -692,11 +713,6 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
             {tCommon("retry")}
           </Button>
         </CompactAlert>
-      )}
-      {(CONTROL_PLANE_SERVICE_IDS as readonly string[]).includes(manifest.id) && (
-        <Button component={Link} href="/admin/system/updates" size="small">
-          {t("updates")}
-        </Button>
       )}
       {manifest.id === "dawarich-app" && <ManagedDawarichSetup />}
       <Divider />

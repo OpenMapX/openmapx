@@ -3,6 +3,7 @@
 import { type ChangeEvent, useMemo, useState } from "react";
 
 export interface ClientPagination<T> {
+  setPage: (page: number) => void;
   page: number;
   rowsPerPage: number;
   /** The rows for the current page — render these instead of the full array. */
@@ -38,6 +39,7 @@ export function useClientPagination<T>(rows: T[], initialRowsPerPage = 25): Clie
 
   return {
     page: safePage,
+    setPage,
     rowsPerPage,
     paged,
     paginationProps: {

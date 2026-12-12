@@ -1,22 +1,12 @@
 "use client";
 
-import SearchIcon from "@mui/icons-material/Search";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
-import FormControl from "@mui/material/FormControl";
-import InputAdornment from "@mui/material/InputAdornment";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
@@ -39,11 +29,17 @@ import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useNow } from "@/lib/useNow";
 import { useActivityClient } from "../activity/activityQueries";
-import { StatusBadge } from "../integrations/StatusBadge";
+import {
+  AdminCatalogIdentity,
+  AdminCatalogRow,
+  AdminCatalogTable,
+} from "../shared/AdminCatalogTable";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
+import { useCatalogFilters } from "../shared/CatalogFilterState";
+import { CatalogFilters } from "../shared/CatalogFilters";
 import { CompactAlert } from "../shared/CompactAlert";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ServiceStatusChip } from "../shared/ServiceStatusChip";
@@ -83,13 +79,7 @@ function ProvidesCell({ provides }: { provides: string[] }) {
       }}
     >
       {provides.slice(0, 3).map((p) => (
-        <Chip
-          key={p}
-          label={p}
-          size="small"
-          variant="outlined"
-          sx={{ fontSize: "0.65rem", fontFamily: "monospace" }}
-        />
+        <Chip key={p} label={p} size="small" variant="outlined" sx={{ fontSize: "0.75rem" }} />
       ))}
       {provides.length > 3 && (
         <Tooltip title={provides.slice(3).join(", ")}>
@@ -97,7 +87,7 @@ function ProvidesCell({ provides }: { provides: string[] }) {
             label={t("moreCount", { count: provides.length - 3 })}
             size="small"
             variant="outlined"
-            sx={{ fontSize: "0.65rem" }}
+            sx={{ fontSize: "0.75rem" }}
           />
         </Tooltip>
       )}
@@ -108,39 +98,17 @@ function ProvidesCell({ provides }: { provides: string[] }) {
 const SKELETON_KEYS = ["a", "b", "c", "d", "e", "f"] as const;
 
 function SkeletonRows() {
-  return (
-    <>
-      {SKELETON_KEYS.map((k) => (
-        <TableRow key={k}>
-          <TableCell>
-            <Skeleton width={24} height={18} />
-          </TableCell>
-          <TableCell>
-            <Stack
-              sx={{
-                gap: 0.5,
-              }}
-            >
-              <Skeleton width={120} height={18} />
-              <Skeleton width={80} height={14} />
-            </Stack>
-          </TableCell>
-          <TableCell>
-            <Skeleton width={60} height={18} />
-          </TableCell>
-          <TableCell>
-            <Skeleton width={80} height={24} />
-          </TableCell>
-          <TableCell>
-            <Skeleton width={100} height={24} />
-          </TableCell>
-          <TableCell>
-            <Skeleton width={80} height={24} />
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
-  );
+  return SKELETON_KEYS.map((key) => (
+    <AdminCatalogRow
+      key={key}
+      leading={<Skeleton width={24} height={18} />}
+      name={<Skeleton width="75%" height={36} />}
+      status={<Skeleton width="70%" height={24} />}
+      details={<Skeleton width="80%" height={24} />}
+      meta={<Skeleton width={60} height={18} />}
+      trailing={<Skeleton width={60} height={18} />}
+    />
+  ));
 }
 
 function filterServices(
@@ -152,7 +120,7 @@ function filterServices(
 ): AdminServiceSummary[] {
   const q = search.trim().toLowerCase();
   return services.filter((s) => {
-    if (quality !== "all" && s.quality !== quality) return false;
+    if (quality !== "all" && s.isBuiltIn !== (quality === "built-in")) return false;
     if (enabled !== "all" && s.enabled !== (enabled === "enabled")) return false;
     if (capability && !s.provides.includes(capability)) return false;
     if (!q) return true;
@@ -190,11 +158,9 @@ function ServiceCatalogView() {
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
 
-  const [search, setSearch] = useState("");
-  const [quality, setQuality] = useState<QualityFilter>("all");
+  const { filters, updateFilters, resetFilters } = useCatalogFilters();
+  const { search, origin: quality, enabled: enabledFilter, capability } = filters;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [enabledFilter, setEnabledFilter] = useState<"all" | "enabled" | "disabled">("all");
-  const [capability, setCapability] = useState("");
   const [preset, setPreset] = useState("");
   const [buildAllTargets, setBuildAllTargets] = useState<string[] | null>(null);
   const [stageIntent, setStageIntent] = useState<{
@@ -214,7 +180,11 @@ function ServiceCatalogView() {
     () => filterServices(services, search, quality, enabledFilter, capability),
     [services, search, quality, enabledFilter, capability],
   );
-  const { paged, paginationProps } = useClientPagination(filtered);
+  const { paged, paginationProps, setPage } = useClientPagination(filtered);
+  const changeFilters = (changes: Partial<typeof filters>) => {
+    updateFilters(changes);
+    setPage(0);
+  };
 
   const allVisibleSelected = paged.length > 0 && paged.every((svc) => selectedIds.has(svc.id));
 
@@ -413,55 +383,47 @@ function ServiceCatalogView() {
       )}
       <AdminTableSurface
         toolbar={
-          <Stack
-            direction="row"
-            sx={{
-              gap: 1,
-              flexWrap: "wrap",
+          <CatalogFilters
+            label={t("searchServices")}
+            placeholder={t("searchByNameIdOr")}
+            value={search}
+            onChange={(search) => changeFilters({ search })}
+            filtered={!!search || quality !== "all" || enabledFilter !== "all" || !!capability}
+            onClear={() => {
+              resetFilters();
+              setPage(0);
             }}
+            selection={
+              <TextField
+                select
+                label={t("presetActionsOnly")}
+                value={preset}
+                onChange={(event) => selectPreset(event.target.value)}
+                size="small"
+                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              >
+                <MenuItem value="">{t("customSelection")}</MenuItem>
+                {(presets.data?.presets ?? []).map((item) => (
+                  <MenuItem
+                    key={item.id}
+                    value={item.id}
+                    sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+                  >
+                    {t(item.missingIds.length ? "presetOptionMissing" : "presetOption", {
+                      id: item.id,
+                      roots: item.rootIds.join(", "),
+                    })}
+                  </MenuItem>
+                ))}
+              </TextField>
+            }
           >
-            <TextField
-              select
-              label={t("presetActionsOnly")}
-              value={preset}
-              onChange={(event) => selectPreset(event.target.value)}
-              size="small"
-              sx={{ minWidth: 240 }}
-            >
-              <MenuItem value="">{t("customSelection")}</MenuItem>
-              {(presets.data?.presets ?? []).map((item) => (
-                <MenuItem key={item.id} value={item.id}>
-                  {t(item.missingIds.length ? "presetOptionMissing" : "presetOption", {
-                    id: item.id,
-                    roots: item.rootIds.join(", "),
-                  })}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              size="small"
-              placeholder={t("searchByNameIdOr")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              slotProps={{
-                htmlInput: { "aria-label": t("searchServices") },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-              sx={{ minWidth: 280 }}
-            />
             <TextField
               select
               size="small"
               label={t("enabledState")}
               value={enabledFilter}
-              onChange={(e) => setEnabledFilter(e.target.value as typeof enabledFilter)}
-              sx={{ minWidth: 160 }}
+              onChange={(e) => changeFilters({ enabled: e.target.value as typeof enabledFilter })}
             >
               <MenuItem value="all">{t("allServices")}</MenuItem>
               <MenuItem value="enabled">{t("enabled")}</MenuItem>
@@ -471,9 +433,9 @@ function ServiceCatalogView() {
               select
               size="small"
               label={t("exactCapability")}
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               value={capability}
-              onChange={(e) => setCapability(e.target.value)}
-              sx={{ minWidth: 200 }}
+              onChange={(e) => changeFilters({ capability: e.target.value })}
             >
               <MenuItem value="">{t("allCapabilities")}</MenuItem>
               {[
@@ -489,18 +451,17 @@ function ServiceCatalogView() {
                   </MenuItem>
                 ))}
             </TextField>
-            <FormControl size="small" sx={{ minWidth: 160 }}>
-              <Select
-                value={quality}
-                onChange={(e) => setQuality(e.target.value as QualityFilter)}
-                displayEmpty
-              >
-                <MenuItem value="all">{t("allQualityTiers")}</MenuItem>
-                <MenuItem value="built-in">{t("builtIn")}</MenuItem>
-                <MenuItem value="community">{t("community")}</MenuItem>
-              </Select>
-            </FormControl>
-          </Stack>
+            <TextField
+              select
+              label={t("origin")}
+              value={quality}
+              onChange={(event) => changeFilters({ origin: event.target.value as QualityFilter })}
+            >
+              <MenuItem value="all">{t("allOrigins")}</MenuItem>
+              <MenuItem value="built-in">{t("builtIn")}</MenuItem>
+              <MenuItem value="community">{t("community")}</MenuItem>
+            </TextField>
+          </CatalogFilters>
         }
         pagination={<AdminTablePagination {...paginationProps} />}
       >
@@ -522,114 +483,79 @@ function ServiceCatalogView() {
             {t("failedToLoadServicesThe")}
           </CompactAlert>
         )}
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell padding="checkbox">
+        <AdminCatalogTable
+          label={t("services")}
+          columns={{
+            leading: (
+              <Checkbox
+                size="small"
+                slotProps={{ input: { "aria-label": t("selectVisibleServices") } }}
+                checked={allVisibleSelected}
+                indeterminate={selectedIds.size > 0 && !allVisibleSelected}
+                onChange={toggleSelectVisible}
+              />
+            ),
+            name: t("service"),
+            status: t("status"),
+            details: t("provides"),
+            meta: t("origin"),
+            trailing: t("enabledState"),
+          }}
+        >
+          {isLoading ? (
+            <SkeletonRows />
+          ) : filtered.length === 0 ? (
+            <TableEmptyState
+              colSpan={6}
+              message={
+                services.length === 0
+                  ? t("noServicesRegisteredYet")
+                  : t("noServicesMatchTheCurrent")
+              }
+            />
+          ) : (
+            paged.map((svc) => (
+              <AdminCatalogRow
+                key={svc.id}
+                selected={selectedIds.has(svc.id)}
+                leading={
                   <Checkbox
                     size="small"
-                    slotProps={{ input: { "aria-label": t("selectVisibleServices") } }}
-                    checked={allVisibleSelected}
-                    indeterminate={selectedIds.size > 0 && !allVisibleSelected}
-                    onChange={toggleSelectVisible}
+                    slotProps={{ input: { "aria-label": t("selectId", { id: svc.id }) } }}
+                    checked={selectedIds.has(svc.id)}
+                    onChange={() => toggleSelected(svc.id)}
                   />
-                </TableCell>
-                <TableCell>{t("service")}</TableCell>
-                <TableCell>{t("version")}</TableCell>
-                <TableCell>{t("quality")}</TableCell>
-                <TableCell>{t("provides")}</TableCell>
-                <TableCell>{t("status")}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {isLoading ? (
-                <SkeletonRows />
-              ) : filtered.length === 0 ? (
-                <TableEmptyState
-                  colSpan={6}
-                  message={
-                    services.length === 0
-                      ? t("noServicesRegisteredYet")
-                      : t("noServicesMatchTheCurrent")
-                  }
-                />
-              ) : (
-                paged.map((svc) => (
-                  <TableRow key={svc.id} hover>
-                    <TableCell padding="checkbox">
-                      <Checkbox
-                        size="small"
-                        slotProps={{ input: { "aria-label": t("selectId", { id: svc.id }) } }}
-                        checked={selectedIds.has(svc.id)}
-                        onChange={() => toggleSelected(svc.id)}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Stack
-                        sx={{
-                          gap: 0.25,
-                        }}
-                      >
-                        <Typography
-                          component={Link}
-                          href={`/admin/system/services/${encodeURIComponent(svc.id)}`}
-                          variant="body2"
-                          sx={{
-                            fontWeight: 600,
-                            textDecoration: "none",
-                            color: "primary.main",
-                          }}
-                        >
-                          {svc.name}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            color: "text.secondary",
-                            fontFamily: "monospace",
-                          }}
-                        >
-                          {svc.id}
-                        </Typography>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          fontFamily: "monospace",
-                        }}
-                      >
-                        {svc.version}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge quality={svc.quality} />
-                    </TableCell>
-                    <TableCell>
-                      <ProvidesCell provides={svc.provides} />
-                    </TableCell>
-                    <TableCell>
-                      <Stack
-                        direction="row"
-                        sx={{ gap: 0.5, flexWrap: "wrap", alignItems: "center" }}
-                      >
-                        <ServiceStatusChip status={svc.status} />
-                        <ServiceDriftChip drift={svc.drift} />
-                        <ServiceHealthLabel health={svc.health} />
-                      </Stack>
-                      <ServiceRestartCount count={svc.restartCount} />
-                      <Typography variant="caption" sx={{ display: "block" }}>
-                        {svc.enabled ? t("enabled") : t("disabled")}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                }
+                name={
+                  <AdminCatalogIdentity id={svc.id} version={svc.version}>
+                    <Link href={`/admin/system/services/${encodeURIComponent(svc.id)}`}>
+                      {svc.name}
+                    </Link>
+                  </AdminCatalogIdentity>
+                }
+                status={
+                  <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
+                    <ServiceStatusChip status={svc.status} />
+                    <ServiceHealthLabel health={svc.health} />
+                    <ServiceDriftChip drift={svc.drift} />
+                    <ServiceRestartCount count={svc.restartCount} />
+                  </Stack>
+                }
+                details={<ProvidesCell provides={svc.provides} />}
+                trailing={
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    {svc.enabled ? t("enabled") : t("disabled")}
+                  </Typography>
+                }
+                meta={
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    {svc.isBuiltIn ? t("builtIn") : t("community")}
+                  </Typography>
+                }
+              />
+            ))
+          )}
+        </AdminCatalogTable>
       </AdminTableSurface>
       {!isLoading && !isError && filtered.length > 0 && (
         <Typography

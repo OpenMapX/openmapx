@@ -4,7 +4,8 @@ import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
-import { act, cleanup, createTestQueryClient, render, screen, within } from "@/test";
+import { act, cleanup, createTestQueryClient, fireEvent, render, screen, within } from "@/test";
+import { CatalogFilterProvider } from "../shared/CatalogFilterState";
 import { ServiceCatalog } from "./ServiceCatalog";
 
 vi.mock(
@@ -93,6 +94,51 @@ afterEach(() => {
 });
 
 describe("ServiceCatalog runtime facts", () => {
+  it("restores filters but never bulk targets after visiting a service", async () => {
+    serve([service("routing"), service("transit", { isBuiltIn: false })]);
+    const client = createTestQueryClient();
+    caches.push(client);
+    const view = (show: boolean, scope = "services") => (
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider locale="en" messages={en}>
+          <AdminJobEffectsProvider>
+            <CatalogFilterProvider key={scope}>
+              {show ? <ServiceCatalog /> : <div>Detail</div>}
+            </CatalogFilterProvider>
+          </AdminJobEffectsProvider>
+        </NextIntlClientProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(true));
+    expect(await screen.findByText("Community")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search services" }), {
+      target: { value: "routing" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select routing" }));
+    rerender(view(false));
+    rerender(view(true));
+    expect(await screen.findByRole("checkbox", { name: "Select routing" })).not.toBeChecked();
+    expect(screen.queryByRole("link", { name: "Service transit" })).toBeNull();
+    rerender(view(true, "new-session"));
+    expect(await screen.findByRole("link", { name: "Service transit" })).toBeVisible();
+  });
+
+  it("keeps the selection while clearing an empty filtered view", async () => {
+    serve([service("routing"), service("transit")]);
+    mount();
+    await screen.findByRole("link", { name: "Service routing" });
+    expect(screen.getByRole("table", { name: "Services" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Origin" })).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select routing" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search services" }), {
+      target: { value: "nonexistent" },
+    });
+    expect(screen.getByText("No services match the current filters.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("checkbox", { name: "Select routing" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select transit" })).not.toBeChecked();
+  });
+
   it("shows a drift chip unless the container is current, and a restart count above zero", async () => {
     serve([
       service("image", { drift: "image", restartCount: 3 }),

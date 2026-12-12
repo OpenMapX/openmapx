@@ -94,9 +94,15 @@ it("keeps list filters while opening and closing a selected job", async () => {
       : Response.json(job({ status: "succeeded", cancelable: false })),
   );
   mount(<JobList />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open job job-1" }));
+  const trigger = await screen.findByRole("button", { name: "Open job job-1" });
+  fireEvent.click(trigger);
+  expect(screen.getByRole("region", { name: "Selected job" })).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(trigger);
+  expect(screen.getByRole("region", { name: "Selected job" })).toHaveFocus();
   expect(history.read()).toContain("jobSource=application");
   fireEvent.click(screen.getByRole("button", { name: "Close job details" }));
+  expect(trigger).toHaveFocus();
   expect(history.read()).toBe("/admin/activity?tab=jobs&source=application&type=service.restart");
 });
 

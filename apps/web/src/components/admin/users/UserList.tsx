@@ -254,12 +254,14 @@ export function UserList() {
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
 
   const account = useAccountAdmin();
+  const tCommon = useTranslations("common");
   const currentUserId = account.actorId;
 
   const {
     data,
     isLoading,
     error: readError,
+    refetch,
   } = useQuery({
     queryKey: account.keys.list({ search, filter, page, rowsPerPage, sortField, sortDir }),
     enabled: Boolean(account.actorId),
@@ -341,7 +343,10 @@ export function UserList() {
         }
       />
       {readError && (
-        <Alert severity="error">
+        <Alert
+          severity="error"
+          action={<Button onClick={() => void refetch()}>{tCommon("retry")}</Button>}
+        >
           {data ? t("couldNotLoadAccountsShowingLast") : t("couldNotLoadAccounts")}
         </Alert>
       )}
@@ -443,12 +448,16 @@ export function UserList() {
                         <TableCell>
                           <Typography
                             variant="body2"
-                            component="div"
+                            component={Link}
+                            href={`/admin/users/${encodeURIComponent(user.id)}`}
                             sx={{
-                              fontWeight: 500,
+                              color: "primary.main",
+                              fontWeight: 650,
+                              overflowWrap: "anywhere",
+                              "&:hover": { textDecoration: "underline" },
                             }}
                           >
-                            {user.name}
+                            {user.name || user.email}
                             {isSelf && (
                               <Chip
                                 label={t("you")}
