@@ -3,14 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelStore } from "../web/models";
 import { makeGlb } from "./glb-fixture";
 
-type Pending = { url: string; resolve: (response: Response) => void; reject: (e: unknown) => void };
+type Pending = {
+  url: string;
+  signal?: AbortSignal | null;
+  resolve: (response: Response) => void;
+  reject: (e: unknown) => void;
+};
 
 function controlledFetch() {
   const pending: Pending[] = [];
   const fetchImpl = vi.fn(
-    (url: string) =>
+    (url: string, init?: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        pending.push({ url, resolve, reject });
+        pending.push({ url, resolve, reject, signal: init?.signal });
       }),
   );
   return { fetchImpl, pending };
@@ -51,6 +56,53 @@ describe("ModelStore", () => {
     pending[0]?.resolve(glbResponse());
     await settle();
     expect(fetchImpl).toHaveBeenCalledTimes(5);
+    store.dispose();
+  });
+
+  it("drops queued and active detail independently of low meshes and ignores a late error after recovery", async () => {
+    const { fetchImpl, pending } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never, maxInFlight: 2 });
+    store.request("a", "low", "/low.glb", 0);
+    store.request("a", "detail", "/detail.glb", 0);
+    store.request("b", "detail", "/b.glb", 1);
+    store.cancelExcept(new Set(["a", "b"]), new Set());
+    expect(pending[0]?.signal?.aborted).toBe(false);
+    expect(pending[1]?.signal?.aborted).toBe(true);
+    store.request("a", "detail", "/detail.glb", 0);
+    expect(pending.map(({ url }) => url)).toEqual(["/low.glb", "/detail.glb", "/detail.glb"]);
+    pending[1]?.resolve(new Response(null, { status: 404 }));
+    await settle();
+    expect(store.failure("/detail.glb")).toBe("none");
+    pending[2]?.resolve(glbResponse());
+    await settle();
+    expect(store.get("a", "detail")).toBeDefined();
+    store.dispose();
+  });
+
+  it("does not resurrect a deferred detail retry after the camera or quality changes", async () => {
+    const { fetchImpl, pending } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never });
+    store.request("a", "detail", "/detail.glb", 0);
+    pending[0]?.resolve(new Response(null, { status: 503, headers: { "retry-after": "5" } }));
+    await settle();
+    store.cancelExcept(new Set(["a"]), new Set());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(1);
+    store.request("a", "detail", "/detail.glb", 0);
+    expect(pending).toHaveLength(2);
+    store.dispose();
+  });
+
+  it("replaces a queued stale model retry when a new release changes the asset path", async () => {
+    const { fetchImpl, pending } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never });
+    store.request("a", "detail", "/v1.glb", 0);
+    pending[0]?.resolve(new Response(null, { status: 503, headers: { "retry-after": "5" } }));
+    await settle();
+    store.request("a", "detail", "/v2.glb", 0);
+    expect(pending[1]?.url).toBe("/v2.glb");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pending).toHaveLength(2);
     store.dispose();
   });
 

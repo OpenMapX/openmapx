@@ -36,6 +36,10 @@ const hooks = vi.hoisted(() => ({
     | { resolveCustomContributors?: () => readonly { sourceId: string }[] }
     | undefined,
   attributionVisible: false,
+  reduced: false,
+}));
+vi.mock("@/integration-api/map/sceneQuality", () => ({
+  useReducedSceneDetail: () => hooks.reduced,
 }));
 vi.mock("@/integration-api/overlay/useRenderedMapAttributions", () => ({
   useRenderedMapAttributions: (
@@ -52,6 +56,9 @@ vi.mock("@/integration-api/overlay/useRenderedMapAttributions", () => ({
 const sceneMock = vi.hoisted(() => {
   const state = {
     created: 0,
+    request: vi.fn(),
+    best: vi.fn(),
+    cancelExcept: vi.fn(),
     options: undefined as
       | {
           lighting: { direction: number[]; color: string };
@@ -94,12 +101,12 @@ vi.mock("../web/scene", () => ({
     return {
       layer: sceneMock.layer,
       models: {
-        request: vi.fn(),
-        best: (id: string) => sceneMock.loaded.get(id),
+        request: sceneMock.request,
+        best: sceneMock.best,
         get: (id: string, lod: string) =>
           lod === "low" && sceneMock.lowMissing.has(id) ? undefined : sceneMock.loaded.get(id),
         touch: vi.fn(),
-        cancelExcept: vi.fn(),
+        cancelExcept: sceneMock.cancelExcept,
         failure: () => "none",
         onChange: (listener: () => void) => {
           sceneMock.listeners.add(listener);
@@ -112,15 +119,16 @@ vi.mock("../web/scene", () => ({
   },
 }));
 
-const catalogueMock = vi.hoisted(() => ({ candidates: [] as Candidate[] }));
+const catalogueMock = vi.hoisted(() => ({
+  candidates: [] as Candidate[],
+  read: vi.fn<(area: number[], zoom: number, signal: AbortSignal) => Promise<Candidate[]>>(),
+}));
 vi.mock("../web/loader", () => ({
   LandmarkCatalogue: class {
     async ensureCoverage() {
       return { revision: "r", occupied: [] };
     }
-    async candidates() {
-      return catalogueMock.candidates;
-    }
+    candidates = catalogueMock.read;
   },
 }));
 
@@ -205,10 +213,16 @@ beforeEach(() => {
   fake = createFakeMap({
     zoom: 16,
     pitch: 45,
+    center: { lng: 2.295, lat: 48.86 },
     bounds: { west: 2.28, south: 48.85, east: 2.31, north: 48.87 },
   });
   mapRef = { current: fake.map };
+  hooks.reduced = false;
   sceneMock.created = 0;
+  sceneMock.request.mockClear();
+  sceneMock.best.mockReset().mockImplementation((id: string) => sceneMock.loaded.get(id));
+  sceneMock.cancelExcept.mockClear();
+  catalogueMock.read.mockReset().mockImplementation(async () => catalogueMock.candidates);
   sceneMock.drawn = [];
   sceneMock.pick = null;
   sceneMock.loaded = new Map([["landmark-models-open-landmarks:arc", loadedModel()]]);
@@ -227,6 +241,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => useNavigationSceneStore.getState().setActive(false));
   vi.useRealTimers();
 });
 
@@ -270,6 +285,142 @@ describe("LandmarkModelsLayer", () => {
     act(() => {
       useNavigationSceneStore.getState().setActive(false);
       useNavigationStore.setState({ status: "idle" });
+    });
+  });
+
+  describe("catalogue progress", () => {
+    function move(delta: number) {
+      fake.state.center.lng += delta;
+      fake.state.bounds.west += delta;
+      fake.state.bounds.east += delta;
+      fake.emit("moveend");
+    }
+    function follow() {
+      useNavigationStore.setState({ status: "navigating" });
+      useNavigationSceneStore.getState().setActive(true);
+    }
+
+    it("refreshes changing coverage throughout 600 uninterrupted follow jumps without repeating model work", async () => {
+      follow();
+      render(<LandmarkModelsLayer />);
+      await activate();
+      expect(catalogueMock.read).toHaveBeenCalledTimes(1);
+      let midpoint = 0;
+      await act(async () => {
+        for (let i = 0; i < 600; i++) {
+          move(0.00001);
+          await vi.advanceTimersByTimeAsync(50);
+          if (i === 299) midpoint = catalogueMock.read.mock.calls.length;
+        }
+      });
+      const calls = catalogueMock.read.mock.calls;
+      expect(calls.length).toBeGreaterThan(3);
+      expect(midpoint).toBeGreaterThan(1);
+      expect(calls.length).toBeLessThan(32);
+      expect(calls.at(-1)?.[0][0]).toBeGreaterThan(2.277);
+      expect(sceneMock.request).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      const settled = calls.length;
+      await act(async () => {
+        for (let i = 0; i < 100; i++) {
+          move(0);
+          await vi.advanceTimersByTimeAsync(50);
+        }
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(calls).toHaveLength(settled);
+    });
+
+    it("retains the trailing gesture refresh and ignores a late result for a superseded area", async () => {
+      render(<LandmarkModelsLayer />);
+      await activate();
+      let finish: (found: Candidate[]) => void = () => {};
+      catalogueMock.read.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      act(() => {
+        move(0.25);
+        vi.advanceTimersByTime(100);
+        move(0.25);
+        vi.advanceTimersByTime(100);
+      });
+      expect(catalogueMock.read).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTimeAsync(50));
+      expect(catalogueMock.read).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        move(-0.5);
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(catalogueMock.read.mock.calls[1]?.[2].aborted).toBe(true);
+      await act(async () => finish([]));
+      expect(replacements()).toHaveLength(1);
+    });
+
+    it("keeps a slow overlapping query alive, then catches up to the latest area", async () => {
+      follow();
+      let finish: (found: Candidate[]) => void = () => {};
+      catalogueMock.read.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      render(<LandmarkModelsLayer />);
+      await activate();
+      await act(async () => {
+        for (let i = 0; i < 120; i++) {
+          move(0.00001);
+          await vi.advanceTimersByTimeAsync(50);
+        }
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(catalogueMock.read).toHaveBeenCalledTimes(1);
+      expect(catalogueMock.read.mock.calls[0]?.[2].aborted).toBe(false);
+      await act(async () => finish(catalogueMock.candidates));
+      expect(catalogueMock.read).toHaveBeenCalledTimes(2);
+      expect(replacements()).toHaveLength(1);
+    });
+
+    it("never republishes a mask or requests a model from a detached generation", async () => {
+      let finish: (found: Candidate[]) => void = () => {};
+      catalogueMock.read.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const view = render(<LandmarkModelsLayer />);
+      await activate();
+      view.unmount();
+      await act(async () => finish(catalogueMock.candidates));
+      expect(sceneMock.request).not.toHaveBeenCalled();
+      expect(replacements()).toEqual([]);
+    });
+
+    it("holds detail under pressure, upgrades on recovery and keeps the same low mesh and footprint", async () => {
+      const id = "landmark-models-open-landmarks:arc";
+      const asset = wireAsset(id, { models: { low: "/low.glb", detail: "/detail.glb" } });
+      catalogueMock.candidates = [{ asset, receipts: [RECEIPT] }];
+      fake.state.zoom = 17;
+      hooks.reduced = true;
+      const view = render(<LandmarkModelsLayer />);
+      await activate();
+      expect(sceneMock.request.mock.calls).toEqual([[id, "low", "/low.glb", 0]]);
+      expect(sceneMock.best).toHaveBeenLastCalledWith(id, "low");
+      const replacement = replacements()[0];
+      hooks.reduced = false;
+      view.rerender(<LandmarkModelsLayer />);
+      expect(sceneMock.request).toHaveBeenLastCalledWith(id, "detail", "/detail.glb", 0);
+      expect(sceneMock.best).toHaveBeenLastCalledWith(id, "detail");
+      hooks.reduced = true;
+      view.rerender(<LandmarkModelsLayer />);
+      expect(sceneMock.best).toHaveBeenLastCalledWith(id, "low");
+      expect(sceneMock.cancelExcept).toHaveBeenLastCalledWith(new Set([id]), new Set());
+      expect(catalogueMock.read).toHaveBeenCalledTimes(1);
+      expect(replacements()[0]).toBe(replacement);
     });
   });
 
@@ -318,9 +469,14 @@ describe("LandmarkModelsLayer", () => {
   it("re-adds the custom layer after a style swap", async () => {
     render(<LandmarkModelsLayer />);
     await activate();
+    (sceneMock.layer.setPlaced as ReturnType<typeof vi.fn>).mockClear();
     fake.state.layers.delete(LAYER_ID);
     act(() => fake.emit("styledata"));
     expect(fake.state.layers.get(LAYER_ID)).toBe(sceneMock.layer);
+    expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([
+      expect.objectContaining({ assetId: "landmark-models-open-landmarks:arc" }),
+    ]);
+    expect(catalogueMock.read).toHaveBeenCalledTimes(1);
   });
 
   describe("scene slot", () => {

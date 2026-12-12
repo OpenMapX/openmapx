@@ -12,6 +12,8 @@ export interface Candidate {
 
 const ROUTE = "/api/integrations/landmark-models";
 const COVERAGE_MAX_AGE_MS = 5 * 60_000;
+// Hold two maximum-size areas instead of the full journey.
+const MAX_CACHED_CELLS = 128;
 
 const intersects = (a: Readonly<Box>, b: Readonly<Box>) =>
   a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
@@ -62,20 +64,38 @@ export class LandmarkCatalogue {
     return this.pendingCoverage;
   }
 
+  private remember(cell: string, candidates: Candidate[]): void {
+    this.cells.delete(cell);
+    this.cells.set(cell, candidates);
+    if (this.cells.size > MAX_CACHED_CELLS)
+      this.cells.delete(this.cells.keys().next().value as string);
+  }
+
   /** Assets inside an area that show at this zoom, nearest to its centre first. */
   async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<Candidate[]> {
     const coverage = await this.ensureCoverage();
-    const occupied = new Set(coverage.occupied);
+    signal.throwIfAborted();
+    const needed = cellsInArea(area, new Set(coverage.occupied));
+    const answer = new Map<string, Candidate[]>();
     let stale = false;
     const fetched = new Map<string, { revision: string; candidates: Candidate[] }>();
-    for (const cell of cellsInArea(area, occupied)) {
-      if (this.cells.has(cell)) continue;
+    for (const cell of needed) {
+      const cached = this.cells.get(cell);
+      if (cached) {
+        this.remember(cell, cached);
+        answer.set(cell, cached);
+      }
+    }
+    for (const cell of needed) {
+      if (answer.has(cell)) continue;
       const response = await this.fetchImpl(
         `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(coverage.revision)}`,
         { signal },
       );
+      signal.throwIfAborted();
       if (!response.ok) continue;
       const body = (await response.json()) as CellResponse;
+      signal.throwIfAborted();
       const receipts = body.receipts.map((receipt) => readCapturedContributors([receipt])?.[0]);
       const candidates = body.assets.map((asset) => ({
         asset,
@@ -84,24 +104,23 @@ export class LandmarkCatalogue {
           return receipt ? [receipt] : [];
         }),
       }));
+      answer.set(cell, candidates);
       fetched.set(cell, { revision: body.revision, candidates });
-      if (body.revision === coverage.revision) this.cells.set(cell, candidates);
+      if (body.revision === coverage.revision) this.remember(cell, candidates);
       else stale = true;
     }
-    // This call answers from what it has, whatever revision a cell came from.
-    const answer = new Map(this.cells);
-    for (const [cell, { candidates }] of fetched) answer.set(cell, candidates);
     if (stale) {
       const current = await this.loadCoverage(true);
+      signal.throwIfAborted();
       // Fresh answers of the new revision are kept; the rest are used once.
       for (const [cell, answer] of fetched)
-        if (answer.revision === current.revision) this.cells.set(cell, answer.candidates);
+        if (answer.revision === current.revision) this.remember(cell, answer.candidates);
     }
 
     const [west, south, east, north] = area;
     const center = [(west + east) / 2, (south + north) / 2] as const;
     const byId = new Map<string, Candidate>();
-    for (const cell of cellsInArea(area, occupied)) {
+    for (const cell of needed) {
       for (const candidate of answer.get(cell) ?? []) {
         if (candidate.asset.minZoom > zoom) continue;
         if (!intersects(candidate.asset.bounds, area)) continue;

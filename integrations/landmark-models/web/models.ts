@@ -230,7 +230,7 @@ export class ModelStore {
   private readonly failures = new Map<string, Failure>();
   /** The latest request priority (lower is nearer) of each wanted asset. */
   private readonly priorities = new Map<string, number>();
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly listeners = new Set<() => void>();
   private clock = 0;
   private disposed = false;
@@ -253,9 +253,9 @@ export class ModelStore {
       return;
     }
     const failure = this.failures.get(path);
-    if (failure) return;
+    if (failure?.state === "skipped") return;
     const queued = this.queue.get(key);
-    if (queued) queued.priority = priority;
+    if (queued?.path === path) queued.priority = priority;
     else if (!this.inFlight.has(key)) this.queue.set(key, { assetId, lod, path, priority });
     this.pump();
   }
@@ -278,13 +278,15 @@ export class ModelStore {
   }
 
   /** Drop queued and in-flight loads of assets no longer wanted. */
-  cancelExcept(wanted: ReadonlySet<string>): void {
+  cancelExcept(wanted: ReadonlySet<string>, detail: ReadonlySet<string> = wanted): void {
+    const keep = (id: string, lod: string) => wanted.has(id) && (lod === "low" || detail.has(id));
     for (const assetId of this.priorities.keys())
       if (!wanted.has(assetId)) this.priorities.delete(assetId);
     for (const [key, request] of this.queue)
-      if (!wanted.has(request.assetId)) this.queue.delete(key);
+      if (!keep(request.assetId, request.lod)) this.queue.delete(key);
     for (const [key, controller] of this.inFlight) {
-      if (!wanted.has(key.slice(0, key.lastIndexOf("|")))) {
+      const split = key.lastIndexOf("|");
+      if (!keep(key.slice(0, split), key.slice(split + 1))) {
         controller.abort();
         this.inFlight.delete(key);
       }
@@ -304,7 +306,8 @@ export class ModelStore {
   dispose(): void {
     this.disposed = true;
     for (const controller of this.inFlight.values()) controller.abort();
-    for (const timer of this.timers) clearTimeout(timer);
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
     for (const model of this.resident.values()) model.dispose();
     this.inFlight.clear();
     this.queue.clear();
@@ -319,20 +322,14 @@ export class ModelStore {
   private pump(): void {
     while (!this.disposed && this.inFlight.size < this.options.maxInFlight && this.queue.size > 0) {
       let next: [string, Request] | undefined;
-      for (const entry of this.queue)
+      for (const entry of this.queue) {
+        if (this.timers.has(entry[1].path)) continue;
         if (!next || entry[1].priority < next[1].priority) next = entry;
+      }
       if (!next) return;
       this.queue.delete(next[0]);
       void this.load(next[0], next[1]);
     }
-  }
-
-  private later(ms: number, run: () => void): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      run();
-    }, ms);
-    this.timers.add(timer);
   }
 
   private retry(request: Request, kind: "busy" | "error", delayMs: number): void {
@@ -346,13 +343,17 @@ export class ModelStore {
       return;
     }
     this.failures.set(request.path, { state: "retrying", attempts, kind });
-    this.later(delayMs, () => {
-      if (this.disposed) return;
-      const current = this.failures.get(request.path);
-      if (current?.state !== "retrying") return;
-      this.queue.set(keyOf(request.assetId, request.lod), request);
+    // Keep retries in the cancellable queue. A deadline only lifts the
+    // path's cooldown and never recreates work for a departed view.
+    const key = keyOf(request.assetId, request.lod);
+    this.queue.set(key, request);
+    clearTimeout(this.timers.get(request.path));
+    const timer = setTimeout(() => {
+      this.timers.delete(request.path);
+      if (this.queue.get(key)?.path !== request.path) this.failures.delete(request.path);
       this.pump();
-    });
+    }, delayMs);
+    this.timers.set(request.path, timer);
   }
 
   private async load(key: string, request: Request): Promise<void> {
@@ -362,6 +363,7 @@ export class ModelStore {
       const response = await this.options.fetch(`${this.options.apiUrl}${request.path}`, {
         signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (response.status === 404) {
         this.failures.set(request.path, { state: "skipped" });
         this.notify();
@@ -374,6 +376,7 @@ export class ModelStore {
       }
       if (!response.ok) throw new Error(`Landmark model answered ${response.status}`);
       const glb = await response.arrayBuffer();
+      if (controller.signal.aborted) return;
       try {
         assertSelfContained(glb);
       } catch {

@@ -52,6 +52,37 @@ function fakeFetch(routes: Map<string, () => unknown>) {
 const PARIS: [number, number, number, number] = [2.28, 48.85, 2.31, 48.87];
 
 describe("LandmarkCatalogue", () => {
+  it("stops a detached query after shared coverage resolves, before asking for cells", async () => {
+    const fetchImpl = fakeFetch(new Map([[COVERAGE_URL, () => coverage("rev1")]]));
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    const controller = new AbortController();
+    const pending = catalogue.candidates(PARIS, 16, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains recent coverage but releases old cells during a long journey", async () => {
+    const cells = Array.from({ length: 140 }, (_, i) => `${2074 + i}/1409`);
+    const routes = new Map<string, () => unknown>([[COVERAGE_URL, () => coverage("rev", cells)]]);
+    for (const id of cells)
+      routes.set(`${API}/api/integrations/landmark-models/cells/${id}`, () => cell("rev", []));
+    const fetchImpl = fakeFetch(routes);
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    const { signal } = new AbortController();
+    const visit = async (x: number) => {
+      const lng = ((x + 0.5) / 4096) * 360 - 180;
+      await catalogue.candidates([lng, 48.86, lng, 48.86], 16, signal);
+    };
+    for (let i = 0; i < cells.length; i++) await visit(2074 + i);
+    fetchImpl.mockClear();
+    await visit(2074 + cells.length - 1);
+    await visit(2074);
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      `${API}/api/integrations/landmark-models/cells/2074/1409?r=rev`,
+    ]);
+  });
+
   it("requests only occupied cells and passes r", async () => {
     const routes = new Map<string, () => unknown>([
       [COVERAGE_URL, () => coverage("rev1")],
