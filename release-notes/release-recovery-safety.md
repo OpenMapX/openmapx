@@ -4,7 +4,7 @@ impacts: [breaking, operator-action]
 
 ## What changes
 
-Bare `compose release` can only reselect the applied manifest when pins exist.
+Bare `compose release` can only reselect the applied manifest when pins exist. After clearing, selection and startup require the newest retained pin while available.
 Host and admin renders preserve PostgreSQL image holds when clearing pins and recover compatible retained images after subset renders or re-enabling a database.
 Failed recovery launches leave the update open and preserve recorded restore progress.
 
@@ -16,4 +16,4 @@ Operators changing releases, re-enabling a database or recovering an interrupted
 
 Use `openmapx update apply` or `openmapx control rollback` to change releases.
 If a retained cluster requires another major and no compatible image can be held, back up and migrate the cluster before enabling it.
-After a revert advances beyond `reverting`, continue with `openmapx update revert`.
+After a revert advances beyond `reverting`, continue the revert in Admin → System → Updates or run `openmapx update revert`.

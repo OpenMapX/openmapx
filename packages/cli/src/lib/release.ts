@@ -163,6 +163,20 @@ export function touchesReleasePinnedServices(serviceIds: readonly string[]): boo
   return serviceIds.some((id) => (RELEASE_PINNED_SERVICE_IDS as readonly string[]).includes(id));
 }
 
+/** Clearing a pin does not turn an installed database into a clean bootstrap. */
+function assertRecoverySelection(infraDir: string, manifest: ReleaseManifest): void {
+  if (!coreServices.currentConfigurationGeneration(infraDir)) return;
+  for (const id of coreServices.retainedRevisionIds(infraDir)) {
+    const retained = coreServices.readGenerationRelease(infraDir, id);
+    if (!retained) continue;
+    if (retained.manifestDigest !== coreServices.releaseManifestDigest(manifest))
+      throw Error(
+        `Restore the retained release ${retained.manifest.release} first. Use openmapx update apply or openmapx control rollback to change releases.`,
+      );
+    return;
+  }
+}
+
 /**
  * The release a start renders: the applied generation's pins, else, at
  * bootstrap, the release the configured selection resolves to now. Null under
@@ -183,6 +197,7 @@ export async function releaseForStart(
   } catch (error) {
     throw new Error(unpinnedReleaseWarning((error as Error).message));
   }
+  assertRecoverySelection(infraDir, candidate.manifest);
   await assertCoordinatorSelection(candidate.manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
     ociDigest: candidate.ociDigest,
@@ -239,6 +254,7 @@ export async function selectRelease(
     throw Error(
       "The applied configuration pins a different release manifest. Use openmapx update apply or openmapx control rollback.",
     );
+  if (!applied) assertRecoverySelection(infraDir, manifest);
   await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, manifest, {
     ociDigest,

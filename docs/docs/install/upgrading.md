@@ -313,7 +313,10 @@ you can reselect only the same canonical manifest digest. This applies even
 when Data Manager is absent or two releases share its image. To change
 releases, use `openmapx update apply` or `openmapx control rollback`.
 
-Without applied pins, a clean installation can select its first release.
+After clearing pins, bare selection and automatic startup require the newest
+retained pinned manifest while one remains. Select that exact release again
+before changing releases. With no retained pins, a clean installation can
+select its first release.
 For recovery with an existing Data Manager, select the exact release it ran.
 The container's recorded image reference and actual image identity must both
 match the selected Data Manager image. An ambiguous or unavailable Docker
@@ -640,7 +643,8 @@ configuration generations remain protected. Retry recovery after correcting
 the launch failure. A retry of a revert that recorded a completed database
 restore resumes without restoring the database again. Once the revert has
 advanced past `reverting`, both the host and the admin panel refuse to finish
-the update. Continue with `openmapx update revert`.
+the update. Continue the revert in **Admin → System → Updates** or run
+`openmapx update revert` on the host.
 
 On the host, these commands need no API:
 

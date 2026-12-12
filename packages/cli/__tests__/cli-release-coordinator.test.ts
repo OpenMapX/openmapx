@@ -229,6 +229,30 @@ describe("the release a start renders", () => {
     expect(docker).not.toHaveBeenCalled();
   });
 
+  it("requires the last retained manifest after clearing pins and removing Data Manager", async () => {
+    const { infraDir, before } = await fixture();
+    await services.commitConfigurationGeneration({
+      infraDir,
+      services: [],
+      release: null,
+      input: {
+        ...services.readAppliedConfiguration(infraDir),
+        domain: "maps.example.test",
+        selectedRoots: [],
+      },
+    });
+    const changed = manifest("different", "e");
+    const docker = dockerFixture(changed, { ids: [] });
+    await expect(selectRelease({ infraDir, resolve: async () => changed, docker })).rejects.toThrow(
+      /update apply.*rollback/,
+    );
+    await expect(releaseForStart({ infraDir, docker })).rejects.toThrow(/update apply.*rollback/);
+    expect(services.cachedReleases(infraDir, "ghcr.io/openmapx")).toEqual([]);
+    await expect(selectRelease({ infraDir, resolve: async () => before, docker })).resolves.toEqual(
+      before,
+    );
+  });
+
   it("resolves and caches a release at bootstrap", async () => {
     const f = await fixture(false);
     const next = manifest("after");

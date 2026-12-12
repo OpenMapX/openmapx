@@ -226,6 +226,7 @@ export {
   readGenerationServiceVolumes,
   readPreviousReleaseGeneration,
   renderConfiguration,
+  retainedRevisionIds,
   withConfigurationGenerationWriter,
 } from "./configuration-generation";
 export {
