@@ -165,3 +165,12 @@ describe("bundle protocol preflight", () => {
     }
   }
 });
+
+it("rejects an extension requiring a newer web protocol before bundling", async () => {
+  const input = join(dir, "source.json");
+  writeFileSync(input, JSON.stringify({ ...doc, webPlatform: "1.1" }));
+  expect((await validateAuthoringInput(input, "extension")).errors.join()).toMatch(
+    /web.*protocol/i,
+  );
+  expect(() => runBundle({ input, out: join(dir, "extension.json") })).toThrow(/web.*protocol/i);
+});
