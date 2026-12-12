@@ -7,7 +7,9 @@ import { useCategorySearchStore } from "../../stores/categorySearchStore";
 import { useMapStore } from "../../stores/mapStore";
 import { useNlpSearchStore } from "../../stores/nlpSearchStore";
 import { useOpeningHoursStore } from "../../stores/openingHoursStore";
-import { createQueryWrapper } from "../../test/queryWrapper";
+import { createQueryWrapper, createTestQueryClient } from "../../test/queryWrapper";
+import { createPlace } from "../../types/placeIds";
+import { useCategorySearch } from "../useCategorySearch";
 import { useExploreResults } from "../useExploreResults";
 
 const bbox = { west: 13.3, south: 52.4, east: 13.5, north: 52.6 };
@@ -210,6 +212,198 @@ describe("useExploreResults retry", () => {
     expect(useCategorySearchStore.getState().activeCategory).toBe("nlp:filter");
   }, 10_000);
 
+  // A slow primary or a 35s primary timeout plus 33s on the mirror.
+  it.each([23_000, 68_000])(
+    "allows a %dms response once but cancels abandoned work",
+    async (delay) => {
+      vi.useFakeTimers();
+      const client = createTestQueryClient();
+      const signals: AbortSignal[] = [];
+      vi.stubGlobal("fetch", (_url: string, { signal }: { signal: AbortSignal }) => {
+        signals.push(signal);
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(Response.json(success)), delay);
+          signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          });
+        });
+      });
+      try {
+        const search = useCategorySearchStore.getState();
+        search.setExploreText("cafes");
+        search.setSearchBbox(bbox);
+        const { result, unmount } = renderHook(() => useExploreResults(), {
+          wrapper: createQueryWrapper(client),
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(delay + 1000));
+        expect(signals).toHaveLength(1);
+        expect(result.current.rawResults).toEqual([]);
+        act(() => search.setSearchBbox({ ...bbox, east: 13.6 }));
+        expect(signals).toHaveLength(2);
+        unmount();
+        expect(signals.map((s) => s.aborted)).toEqual([false, true]);
+      } finally {
+        client.clear();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("continues background recovery for a fixed navigation corridor with no manual retry", async () => {
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    try {
+      const get = vi
+        .spyOn(apiClient, "get")
+        .mockRejectedValueOnce(areaError)
+        .mockResolvedValue(success);
+      const { result, unmount } = renderHook(() => useCategorySearch("restaurants", bbox, "de"), {
+        wrapper: createQueryWrapper(client),
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(61_000));
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(result.current.data).toEqual(success);
+      unmount();
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes a fixed nearby text search when the user cannot shrink the box", async () => {
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    try {
+      const search = useCategorySearchStore.getState();
+      search.setAnchor(
+        createPlace({
+          primaryScheme: "osm",
+          ids: { osm: "node/123" },
+          name: "Anchor",
+          address: "",
+          coordinates: [13.4, 52.5],
+        }),
+      );
+      search.setSearchBbox(bbox);
+      search.setExploreText("cafes");
+      const get = vi
+        .spyOn(apiClient, "get")
+        .mockRejectedValueOnce(areaError)
+        .mockResolvedValue(success);
+      const { result, unmount } = renderHook(() => useExploreResults(), {
+        wrapper: createQueryWrapper(client),
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(61_000));
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(result.current.rawResults).toEqual([]);
+      unmount();
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shares the area's timeout budget across slow 503 retries", async () => {
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", (_url: string, { signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(Response.json({ code: "OVERPASS_UNAVAILABLE" }, { status: 503 })),
+          35_000,
+        );
+        signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        });
+      });
+    });
+    try {
+      const search = useCategorySearchStore.getState();
+      search.setActiveCategory("restaurants");
+      search.setSearchBbox(bbox);
+      const { result, unmount } = renderHook(() => useExploreResults(), {
+        wrapper: createQueryWrapper(client),
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(76_000));
+      expect(signals.map((s) => s.aborted)).toEqual([false, false, true]);
+      expect(result.current.error).toMatchObject({ code: "timeout" });
+      unmount();
+    } finally {
+      client.clear();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps refreshing a previously successful area after one rejected refresh", async () => {
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    try {
+      const search = useCategorySearchStore.getState();
+      search.setExploreText("cafes");
+      search.setSearchBbox(bbox);
+      const get = vi
+        .spyOn(apiClient, "get")
+        .mockResolvedValueOnce(success)
+        .mockRejectedValueOnce(areaError)
+        .mockResolvedValue(success);
+      const { result, unmount } = renderHook(() => useExploreResults(), {
+        wrapper: createQueryWrapper(client),
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(61_000));
+      expect(result.current.error).toBe(areaError);
+      expect(get).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(61_000));
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(result.current.error).toBeNull();
+      unmount();
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["category", "filter", "text"])(
+    "stops %s retries and interval polling after an initial AREA_TOO_LARGE",
+    async (mode) => {
+      vi.useFakeTimers();
+      const client = createTestQueryClient();
+      client.setDefaultOptions({ queries: { retry: 1 } });
+      try {
+        const search = useCategorySearchStore.getState();
+        if (mode === "text") search.setExploreText("cafes");
+        else if (mode === "filter") search.setAdHocFilter(filter, "Cafes");
+        else search.setActiveCategory("restaurants");
+        search.setSearchBbox(bbox);
+        const request = vi
+          .spyOn(apiClient, mode === "filter" ? "post" : "get")
+          .mockRejectedValue(areaError);
+        const { result, unmount } = renderHook(() => useExploreResults(), {
+          wrapper: createQueryWrapper(client),
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(125_000));
+        expect(result.current.error).toBe(areaError);
+        expect(request).toHaveBeenCalledTimes(1);
+        request.mockResolvedValue(success);
+        await act(async () => {
+          await result.current.refetch();
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(61_000));
+        expect(result.current.filtered).toEqual([]);
+        expect(request).toHaveBeenCalledTimes(3);
+        unmount();
+      } finally {
+        client.clear();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("does not automatically retry an oversized category area", async () => {
     useCategorySearchStore.getState().setActiveCategory("restaurants");
     useCategorySearchStore.getState().setSearchBbox(bbox);
@@ -238,19 +432,20 @@ describe("useExploreResults retry", () => {
     const get = vi
       .spyOn(apiClient, "get")
       .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue(success);
     const post = vi.spyOn(apiClient, "post");
 
     const { result } = renderHook(() => useExploreResults(), { wrapper: createQueryWrapper() });
-    await waitFor(() => expect(result.current.isError).toBe(true));
+    await waitFor(() => expect(result.current.isError).toBe(true), { timeout: 5000 });
     await act(async () => {
       await result.current.refetch();
     });
 
     await waitFor(() => expect(result.current.filtered).toEqual([]));
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(3);
     expect(get).toHaveBeenNthCalledWith(
-      2,
+      3,
       API_ENDPOINTS.textSearch,
       expect.objectContaining({ q: "coffee shops", west: "13.3", east: "13.5" }),
       expect.anything(),

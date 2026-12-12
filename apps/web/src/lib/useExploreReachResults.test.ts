@@ -1,5 +1,13 @@
 import type { TransitReachabilityCheckResult } from "@openmapx/core";
-import { describe, expect, it } from "vitest";
+import { apiClient, useCategorySearchStore, useExploreResults } from "@openmapx/core";
+import { describe, expect, it, vi } from "vitest";
+import { createQueryWrapper, renderHook, waitFor } from "@/test";
+import { useExploreReachResults } from "./useExploreReachResults";
+
+vi.mock("next-intl", async () =>
+  (await import("@/test/intl")).mockNextIntl({ useLocale: () => "de" }),
+);
+
 import { applyExactTransitReachability, restoreProviderOrder } from "./useExploreReachResults";
 
 const places = [
@@ -77,4 +85,24 @@ describe("provider order after reach filtering", () => {
       provider[2],
     ]);
   });
+});
+
+it("shares the localized text search between the reach mask and localized Explore observers", async () => {
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ results: [], partial: false });
+  const search = useCategorySearchStore.getState();
+  search.setExploreText("museum");
+  search.setSearchBbox({ south: 50, north: 51, west: 7, east: 8 });
+  try {
+    const { result, unmount } = renderHook(
+      () => [useExploreReachResults(), useExploreResults("de")],
+      { wrapper: createQueryWrapper() },
+    );
+    await waitFor(() => expect(result.current.map((r) => r.filtered)).toEqual([[], []]));
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0]?.[1]).toMatchObject({ lang: "de" });
+    unmount();
+  } finally {
+    get.mockRestore();
+    search.clearCategory();
+  }
 });

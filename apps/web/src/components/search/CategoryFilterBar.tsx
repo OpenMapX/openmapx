@@ -30,7 +30,7 @@ import {
   useNlpSearchStore,
   useOpeningHoursStore,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
 import { BRAND } from "@/integration-api/runtime/theme";
@@ -267,7 +267,7 @@ export function CategoryFilterBar() {
   const setAdHocFilter = useCategorySearchStore((s) => s.setAdHocFilter);
   const isAdHocMode = activeCategory === AD_HOC_CATEGORY_ID;
 
-  const { rawResults, dominantCategory } = useExploreResults();
+  const { rawResults, dominantCategory } = useExploreResults(useLocale());
   // In text mode there is no active category chip — reuse the facets of the
   // category that the results predominantly belong to (e.g. "McDonald's" →
   // restaurants), so a text search shows the same filters as that category.

@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { apiClient } from "../api/client";
 import { API_ENDPOINTS } from "../api/endpoints";
-import { apiQueryRequestOptions, MAP_QUERY_POLICY } from "../api/queryPolicy";
+import { MAP_QUERY_POLICY } from "../api/queryPolicy";
 import { detectDominantCategory } from "../places/categoryFacets";
 import { useCategorySearchStore } from "../stores/categorySearchStore";
 import type { CategorySearchResponse } from "../types/category";
+import { poiRefreshInterval, textSearchPolicy } from "./useCategorySearch";
 import { useExploreFilters } from "./useExploreFilters";
 
 /**
@@ -17,6 +18,7 @@ import { useExploreFilters } from "./useExploreFilters";
 export function useTextSearchResults(lang?: string) {
   const mode = useCategorySearchStore((s) => s.mode);
   const textQuery = useCategorySearchStore((s) => s.textQuery);
+  const anchored = useCategorySearchStore((s) => s.anchor !== null);
   const searchBbox = useCategorySearchStore((s) => s.searchBbox);
 
   const enabled = mode === "text" && textQuery.trim().length >= 2 && searchBbox !== null;
@@ -36,12 +38,14 @@ export function useTextSearchResults(lang?: string) {
           east: String(bbox.east),
           ...(lang && { lang }),
         },
-        apiQueryRequestOptions(signal, MAP_QUERY_POLICY),
+        textSearchPolicy.request(signal),
       );
     },
     enabled,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    retry: textSearchPolicy.retry,
+    // A nearby search stays fixed to its anchor even when the map moves.
+    refetchInterval: anchored ? 60_000 : poiRefreshInterval,
     gcTime: MAP_QUERY_POLICY.gcTime,
   });
 
