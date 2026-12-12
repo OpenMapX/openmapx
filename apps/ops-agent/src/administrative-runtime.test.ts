@@ -1364,6 +1364,27 @@ describe("administrative backup runtime", () => {
       expect(parseOpsResult("backup.list", after)).toEqual(after);
     });
 
+    it("finishes an excluded manual test without publishing it as local history", async () => {
+      const { infraDir, verify, list } = await store({
+        runFixedCli: async () => {
+          await coreServices.updateBackupChecks(infraDir, (record) => {
+            record.lastExcludedRestoreTest = {
+              backup: "b2",
+              at: new Date().toISOString(),
+              ok: true,
+              durationMs: 9,
+              skipped: null,
+              message: null,
+            };
+          });
+        },
+      });
+      await expect(verify("b2", "restore")).resolves.toMatchObject({
+        restoreTest: { ok: true, durationMs: 9 },
+      });
+      expect((await list()).restoreTests).toEqual([]);
+    });
+
     it("fails a restore test the CLI did not record", async () => {
       const run = vi.fn(async () => {
         throw new OpsExecutionFailure("runtime", {});

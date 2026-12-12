@@ -746,7 +746,7 @@ The instance is not touched.
 It takes about as long as a restore, and is skipped when the Docker filesystem would be left short of free space by three times the dump.
 With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest eligible local instance backup.
 A queued manual or weekly test checks the selected manifest before it starts. If another backup has taken the same name, the job is interrupted and does not count toward the weekly failure limit. Shortening the expiry alone does not interrupt the test.
-Manual tests of foreign backups or backups with incompatible keys retain their individual results but do not count toward local backup health or the weekly test, even after deletion or name reuse.
+Manual tests of foreign backups or backups with incompatible keys retain their individual results but do not count toward local backup health or the weekly test, even after deletion or name reuse. They never displace a result from the history of the last 16 local tests.
 **System → Backups** shows the last restore test with its result and, for a failed test, its cause, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
 One copy or restore test runs at a time, and none starts while an update is active.
 A restore test started on the host holds the restore-test lock, and the page then says so and starts none.

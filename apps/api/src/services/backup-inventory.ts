@@ -50,8 +50,6 @@ export async function readBackupInventoryPages(
     }
     if (result.nextCursor === null) {
       const { nextCursor: _end, ...store } = result;
-      if (store.restoreTests)
-        store.restoreTests = store.restoreTests.filter((test) => !test.excludeFromHealth);
       return {
         ...store,
         backups: backups.sort(

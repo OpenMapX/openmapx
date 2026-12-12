@@ -1663,9 +1663,10 @@ export function createAdministrativeRuntime(
       const reason = read.cancelled();
       if (reason !== null && !context.signal.aborted)
         return { integrity, restoreTestCancelled: reason };
-      const recorded = coreServices
-        .readBackupChecks(infraDir)
-        .restoreTests.find((test) => test.backup === backupId && Date.parse(test.at) >= startedAt);
+      const { restoreTests, lastExcludedRestoreTest } = coreServices.readBackupChecks(infraDir);
+      const recorded = [lastExcludedRestoreTest, ...restoreTests].find(
+        (test) => test?.backup === backupId && Date.parse(test.at) >= startedAt,
+      );
       if (recorded)
         return {
           integrity,

@@ -56,12 +56,12 @@ describe("reading the backup inventory page by page", () => {
     expect(inventory).not.toHaveProperty("nextCursor");
   });
 
-  it("keeps local test history after name reuse and ignores a deleted foreign import", async () => {
+  it("keeps local test history after name reuse by a foreign import", async () => {
     const imported = { ...entry("reused", "2026-12-01T00:00:00.000Z"), foreign: true };
     pages(
       page([imported], "reused"),
       page([], null, {
-        restoreTests: [{ backup: "removed", excludeFromHealth: true }, { backup: "reused" }],
+        restoreTests: [{ backup: "reused" }],
       }),
     );
     const inventory = await readBackupInventoryPages("admin.backup.list", "id");

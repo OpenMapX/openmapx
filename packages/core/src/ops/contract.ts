@@ -1222,9 +1222,8 @@ const backupRestoreTestCheck = z.strictObject({
   durationMs: z.number().int().min(0).safe(),
   skipped: receivedBackupRestoreTestSkipSchema,
 });
-/** One recorded restore test, of whichever backup it tested. */
+/** One recorded local restore test. */
 const backupRestoreTestResult = z.strictObject({
-  excludeFromHealth: z.boolean().optional(),
   at: backupTimestampSchema,
   backup: backupIdSchema,
   ok: z.boolean(),
