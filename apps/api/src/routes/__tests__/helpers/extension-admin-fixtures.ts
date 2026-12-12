@@ -100,9 +100,10 @@ export const extensionRatingFixture: AdminExtensionSecurityRating = {
   hostPorts: 1,
   secretCount: 1,
   deploymentVariables: ["SYNTHETIC_LABEL"],
-  factors: [
-    "-1 publishes 1 host port(s)",
-    "-2 reads 1 deployment environment variable(s): SYNTHETIC_LABEL",
+  factors: ["Published host ports: 1 (-1)", "Deployment variables: SYNTHETIC_LABEL (-2)"],
+  factorDetails: [
+    { delta: -1, code: "ports", params: { count: "1" } },
+    { delta: -2, code: "variables", params: { names: "SYNTHETIC_LABEL" } },
   ],
 };
 export const extensionInstalledFixture = {
