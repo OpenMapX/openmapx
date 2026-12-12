@@ -35,9 +35,15 @@ const ALLOWED: Record<string, string[]> = {
   "components/menu/MenuRow.tsx": ["href"],
   "components/admin/shared/AdminPageHeader.tsx": ["backHref"],
   "components/admin/shared/CompactAlertList.tsx": ["item.href"],
-  "components/admin/overview/AdminOverview.tsx": [
+  // Summary links come from the deployment-filtered registry and fixed internal paths.
+  "components/admin/overview/InstanceSummary.tsx": [
+    'health?.href ?? "/status"',
     "href",
-    "adminJobHref({ id: job.id, source: job.source })",
+    "serviceLink.href",
+  ],
+  "components/admin/overview/RecentActivity.tsx": [
+    "href",
+    'adminJobHref({ id: job.id, source: job.source, returnTo: "/admin" })',
   ],
   // Registry entries and validated job-return values are internal administration destinations.
   "components/admin/data/DataWorkspace.tsx": ["entry.href"],

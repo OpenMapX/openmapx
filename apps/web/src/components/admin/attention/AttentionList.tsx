@@ -84,10 +84,8 @@ function AttentionRow({
       tabIndex={-1}
       sx={{
         listStyle: "none",
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: 1.5,
-        p: 1.5,
+        "& + li": { borderTop: "1px solid", borderColor: "divider" },
+        py: 1.25,
         minWidth: 0,
       }}
     >
@@ -96,56 +94,73 @@ function AttentionRow({
           color={severity}
           fontSize="small"
           titleAccess={t("attentionSeverity", { severity: item.severity })}
-          sx={{ mt: 0.5, flexShrink: 0 }}
+          sx={{ flexShrink: 0 }}
         />
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          {item.detail ? (
-            <Button
-              color="inherit"
-              onClick={() => setExpanded(!expanded)}
-              aria-expanded={expanded}
-              aria-controls={detailId}
-              endIcon={
-                <ExpandMoreIcon sx={{ transform: expanded ? "rotate(180deg)" : undefined }} />
-              }
-              sx={{
-                p: 0,
-                textAlign: "left",
-                justifyContent: "flex-start",
-                minWidth: 0,
-                overflowWrap: "anywhere",
-              }}
-            >
-              {title}
-            </Button>
-          ) : (
-            <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-              {title}
-            </Typography>
-          )}
-          <Typography
-            variant="caption"
-            component="div"
-            sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
-          >
-            {t("attentionSource", { source })}
-            {" · "}
-            <Box component="time" dateTime={item.raisedAt} title={format.timestamp(item.raisedAt)}>
-              {t("attentionRaised", { time: format.relative(item.raisedAt) })}
-            </Box>
-          </Typography>
-          {item.detail && (
-            <Collapse in={expanded} unmountOnExit>
-              <Typography
-                id={detailId}
-                variant="body2"
-                sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+        <Stack
+          direction="row"
+          sx={{ flex: 1, minWidth: 0, gap: 0.75, flexWrap: "wrap", alignItems: "center" }}
+        >
+          <Box sx={{ flex: "1 1 22rem", minWidth: 0 }}>
+            {item.detail ? (
+              <Button
+                color="inherit"
+                onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
+                aria-controls={expanded ? detailId : undefined}
+                endIcon={
+                  <ExpandMoreIcon sx={{ transform: expanded ? "rotate(180deg)" : undefined }} />
+                }
+                sx={{
+                  p: 0,
+                  minHeight: 24,
+                  "@media (pointer: coarse)": { minHeight: 44 },
+                  maxWidth: "100%",
+                  fontWeight: 600,
+                  lineHeight: 1.5,
+                  textAlign: "left",
+                  justifyContent: "flex-start",
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
+                }}
               >
-                {detail}
+                {title}
+              </Button>
+            ) : (
+              <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                {title}
               </Typography>
-            </Collapse>
-          )}
-          <Stack direction="row" sx={{ gap: 1, mt: 1, flexWrap: "wrap", alignItems: "center" }}>
+            )}
+            <Typography
+              variant="caption"
+              component="div"
+              sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+            >
+              {t("attentionSource", { source })}
+              {" · "}
+              <Box
+                component="time"
+                dateTime={item.raisedAt}
+                title={format.timestamp(item.raisedAt)}
+              >
+                {t("attentionRaised", { time: format.relative(item.raisedAt) })}
+              </Box>
+            </Typography>
+            {item.detail && (
+              <Collapse in={expanded} unmountOnExit>
+                <Typography
+                  id={detailId}
+                  variant="body2"
+                  sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                >
+                  {detail}
+                </Typography>
+              </Collapse>
+            )}
+          </Box>
+          <Stack
+            direction="row"
+            sx={{ gap: 0.5, minWidth: 0, flexWrap: "wrap", alignItems: "center" }}
+          >
             {item.action && href && (
               <Button
                 component={Link}
@@ -165,6 +180,7 @@ function AttentionRow({
             ) : (
               <Button
                 size="small"
+                color="inherit"
                 aria-label={t("attentionAcknowledgeItem", { title })}
                 onClick={() => {
                   onAcknowledge?.(item.key);
@@ -179,11 +195,11 @@ function AttentionRow({
             )}
           </Stack>
           {acknowledge.isError && (
-            <CompactAlert severity="error" sx={{ mt: 1 }}>
+            <CompactAlert severity="error" sx={{ width: "100%" }}>
               {t("attentionAcknowledgeFailed")}
             </CompactAlert>
           )}
-        </Box>
+        </Stack>
       </Stack>
     </Box>
   );
@@ -227,7 +243,7 @@ export function AttentionList({
   }, [waitingKeys]);
 
   const rows = (entries: readonly AttentionItem[]) => (
-    <Stack component="ul" sx={{ gap: 1, m: 0, p: 0, minWidth: 0 }}>
+    <Stack component="ul" sx={{ m: 0, p: 0, minWidth: 0 }}>
       {entries.map((item) => (
         <AttentionRow
           key={item.key}
@@ -247,21 +263,23 @@ export function AttentionList({
     </Stack>
   );
   return (
-    <Stack ref={listRef} tabIndex={-1} sx={{ gap: 1, minWidth: 0 }}>
+    <Stack ref={listRef} tabIndex={-1} sx={{ minWidth: 0 }}>
       {waiting.length === 0 && acknowledged.length === 0 && (
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        <Typography variant="body2" sx={{ color: "text.secondary", py: 1.5 }}>
           {t("attentionEmpty")}
         </Typography>
       )}
-      {rows(waiting)}
+      {waiting.length > 0 && rows(waiting)}
       {acknowledged.length > 0 && (
         <>
           <Button
             onClick={() => setShowAcknowledged(!showAcknowledged)}
             aria-expanded={showAcknowledged}
-            aria-controls={acknowledgedId}
-            endIcon={<ExpandMoreIcon />}
-            sx={{ alignSelf: "flex-start" }}
+            aria-controls={showAcknowledged ? acknowledgedId : undefined}
+            endIcon={
+              <ExpandMoreIcon sx={{ transform: showAcknowledged ? "rotate(180deg)" : undefined }} />
+            }
+            sx={{ alignSelf: "flex-start", my: 0.5 }}
           >
             {t("attentionAcknowledged", { count: acknowledged.length })}
           </Button>

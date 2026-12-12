@@ -666,7 +666,9 @@ describe("integration administration browser behavior", () => {
       }
     });
     mount(<AdminOverview />);
-    await userEvent.click(await screen.findByRole("button", { name: "Health checks" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Health checks for integrations" }),
+    );
     expect(await screen.findByText("Health checks complete")).toBeInTheDocument();
     await waitFor(() =>
       expect(
