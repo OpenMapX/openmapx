@@ -1016,7 +1016,7 @@ export function createS3BackupTarget(
     if (!expiresCurrent) throw new BackupTargetError("unsafe-bucket", MISSING_EXPIRY_RULE_MESSAGE);
     const expiresNoncurrent = rules.some(
       (rule) =>
-        rule.newerNoncurrentVersions === undefined &&
+        !rule.retainsNoncurrentVersions &&
         rule.noncurrentDays !== undefined &&
         rule.noncurrentDays <= bound,
     );

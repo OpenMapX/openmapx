@@ -15,6 +15,7 @@ import {
   isPrivateEndpointHost,
   readS3TargetSettings,
 } from "./provider.js";
+import { readLifecycleRules } from "./s3-xml.js";
 import { EMPTY_PAYLOAD_SHA256, multipartPartSize } from "./sigv4.js";
 
 const ID = "0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1";
@@ -924,6 +925,13 @@ describe("get and delete", () => {
       reason: "not-found",
     });
   });
+});
+
+it("treats even an empty noncurrent count as a retention restriction", () => {
+  const rules = readLifecycleRules(
+    "<LifecycleConfiguration><Rule><NoncurrentVersionExpiration><NewerNoncurrentVersions/></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>",
+  );
+  expect(rules[0]?.retainsNoncurrentVersions).toBe(true);
 });
 
 describe("check", () => {

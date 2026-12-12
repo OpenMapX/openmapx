@@ -178,8 +178,8 @@ export interface LifecycleRule {
   expirationDays: number | undefined;
   /** `NoncurrentVersionExpiration.NoncurrentDays`: how long an old version is kept. */
   noncurrentDays: number | undefined;
-  /** Undefined only when the rule has no count restriction. */
-  newerNoncurrentVersions: number | null | undefined;
+  /** A count restriction can keep noncurrent versions indefinitely. */
+  retainsNoncurrentVersions: boolean;
 }
 
 function days(value: unknown): number | undefined {
@@ -206,9 +206,7 @@ export function readLifecycleRules(xml: string): LifecycleRule[] {
       narrowed,
       expirationDays: days(expiration.Days),
       noncurrentDays: days(noncurrent.NoncurrentDays),
-      newerNoncurrentVersions: Object.hasOwn(noncurrent, "NewerNoncurrentVersions")
-        ? (days(noncurrent.NewerNoncurrentVersions) ?? null)
-        : undefined,
+      retainsNoncurrentVersions: Object.hasOwn(noncurrent, "NewerNoncurrentVersions"),
     };
   });
 }
