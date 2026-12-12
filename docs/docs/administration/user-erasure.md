@@ -122,7 +122,9 @@ disabled extension is enabled again with **Enable** under
 then resolve the task. The
 API log has one line per extension left out, with the case ID, integration ID
 and warning code. For export failures the API logs a fixed cause code and
-omits the extension's exception text.
+omits the extension's exception text. The cause `timed_out` means the
+handler missed its deadline. A later attempt logs `previous_call_pending`
+if the same handler is still running.
 The **Download browser data** action is a separate local JSON supplement: it
 contains only an allowlisted preference snapshot and offline-map metadata, not
 cookies, sessions, credentials, caches or raw map archives.

@@ -207,9 +207,15 @@ the preservation reference.
 
 If you also link an account, an exact account ID must match that link.
 You can still supply an email address alongside an account link. For older
-linked cases with an encrypted account ID, the migration stores a digest of
-the case ID and linked account ID. A mismatch blocks downloads as an unreadable
-locator even after the linked account is deleted.
+cases with an encrypted account ID and a link still present at upgrade time,
+the migration stores a digest of the case ID and linked account ID. If the
+IDs conflict, downloads return HTTP 409 (`SUBJECT_LOCATOR_CONFLICT`), even
+if the account is later deleted. Verify the subject independently and
+respond manually.
+
+If the linked account was deleted before the upgrade, OpenMapX cannot check
+for a conflict. Manually verify the subject and exact account ID before
+downloading an export for such an assisted case.
 
 Short-lived categories, such as sign-in verifications, sessions and rate-limit
 controls, may expire under their own retention between the request and the
