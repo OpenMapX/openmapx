@@ -955,5 +955,7 @@ setting.
   Harbour facilities always require a local engine.
 
 If a save or import that disables public access loses its acknowledgement,
-OpenMapX keeps public access suspended. Save the switch again successfully
-or restart the API to reload the setting.
+OpenMapX keeps public access suspended. If the switch is editable, confirm
+your choice with **Save again**. If the environment controls it, check
+`OSM_QUERY_ALLOW_PUBLIC_OVERPASS` and restart the API. If the API could
+not read the settings, check its logs and correct the problem before restarting it.

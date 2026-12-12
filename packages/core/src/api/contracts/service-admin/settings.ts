@@ -31,6 +31,8 @@ export const adminSettingSchema = z.strictObject({
   unreadable: z.literal(true).optional(),
   /** Public Overpass requests are blocked pending confirmation of the setting. */
   dispatchSuspended: z.literal(true).optional(),
+  /** The API could not reload the live OSM query settings. */
+  dispatchReadFailed: z.literal(true).optional(),
 });
 export const adminSettingsGroupSchema = z.strictObject({
   id: z.string(),

@@ -163961,6 +163961,12 @@
                                   "enum": [
                                     true
                                   ]
+                                },
+                                "dispatchReadFailed": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
                                 }
                               },
                               "required": [
@@ -164813,6 +164819,12 @@
                                   ]
                                 },
                                 "dispatchSuspended": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                },
+                                "dispatchReadFailed": {
                                   "type": "boolean",
                                   "enum": [
                                     true

@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { appLogger } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
 import {
+  didOsmQuerySettingsReadFail,
   isPublicOverpassSuspended,
   withOsmQuerySettingsWrite,
 } from "../services/osm-query-engine-state";
@@ -37,6 +38,7 @@ async function adminSettingsView() {
       (permission.value === true && !getOsmQueryEngineState().allowPublicOverpass))
   ) {
     permission.dispatchSuspended = true;
+    if (didOsmQuerySettingsReadFail()) permission.dispatchReadFailed = true;
   }
   return groups;
 }

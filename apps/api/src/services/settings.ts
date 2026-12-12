@@ -33,6 +33,7 @@ interface ResolvedSetting {
    * or a stored value in effect that the setting does not accept. */
   unreadable?: true;
   dispatchSuspended?: true;
+  dispatchReadFailed?: true;
 }
 
 interface SettingsGroup {

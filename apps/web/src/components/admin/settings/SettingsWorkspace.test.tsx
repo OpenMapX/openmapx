@@ -167,3 +167,39 @@ it.each([
     expect(screen.queryByRole("button", { name: action })).toBeNull();
   },
 );
+
+it.each([
+  ["en", true, /environment variable.*administrator/i],
+  ["de", true, /Umgebungsvariable.*Administration/],
+  ["en", false, /could not read.*settings.*logs/i],
+  ["de", false, /Einstellungen nicht lesen.*Protokolle/i],
+] as const)(
+  "explains suspension without a save prompt in %s (locked %s)",
+  async (locale, locked, message) => {
+    const setting = {
+      group: "map",
+      subgroup: "osmQuery",
+      key: "osmQuery.allowPublicOverpass",
+      label: "Permission",
+      type: "boolean",
+      value: true,
+      source: locked ? "env" : "database",
+      secret: false,
+      envOverride: locked,
+      dispatchSuspended: true,
+      ...(locked ? { envVar: "OSM_QUERY_ALLOW_PUBLIC_OVERPASS" } : { dispatchReadFailed: true }),
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ groups: [{ id: "map", label: "Map", settings: [setting] }] }),
+    );
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
+        <SettingsWorkspace topic="map" />
+      </NextIntlClientProvider>,
+      { wrapper: createQueryWrapper() },
+    );
+    expect(await screen.findByRole("switch")).toBeChecked();
+    expect(screen.getByText(message)).toBeVisible();
+    expect(screen.queryByText(/save.*again|speichere.*erneut|erneut speichern/i)).toBeNull();
+  },
+);

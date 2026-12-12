@@ -760,3 +760,29 @@ it("a failed reload after saving an opt-out revokes the live and cached public f
   expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   setOsmQueryEngineState(null);
 });
+
+it("reports a failed live settings read separately from a pending opt-out", async () => {
+  const state = await import("../../services/osm-query-engine-state");
+  const key = "osmQuery.allowPublicOverpass";
+  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];
+  await expect(state.loadOsmQuerySettings()).rejects.toThrow();
+  selectResolveWith = [{ key, value: true }];
+  const permission = async () => {
+    const response = await app.inject("/admin/settings");
+    expect(response.statusCode).toBe(200);
+    return response
+      .json()
+      .groups.flatMap((group: { settings: unknown[] }) => group.settings)
+      .find((row: { key: string }) => row.key === key);
+  };
+  try {
+    expect(await permission()).toMatchObject({
+      value: true,
+      dispatchSuspended: true,
+      dispatchReadFailed: true,
+    });
+  } finally {
+    await state.loadOsmQuerySettings();
+  }
+  expect(await permission()).not.toHaveProperty("dispatchReadFailed");
+});

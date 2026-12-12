@@ -22,6 +22,12 @@ export function setOsmQueryRegistryReader(reader: NonNullable<typeof readRegistr
 let settings = { primaryEngine: "auto", allowPublicOverpass: false };
 
 let refreshVersion = 0;
+let readFailed = false;
+
+export function didOsmQuerySettingsReadFail(): boolean {
+  return readFailed;
+}
+
 let pendingOptOuts = 0;
 let uncertainOptOut: symbol | undefined;
 
@@ -85,8 +91,12 @@ export async function loadOsmQuerySettings(): Promise<void> {
   const values = await resolveSettingValues([
     "osmQuery.primaryEngine",
     "osmQuery.allowPublicOverpass",
-  ]);
+  ]).catch((error: unknown) => {
+    if (version === refreshVersion) readFailed = true;
+    throw error;
+  });
   if (version !== refreshVersion) return;
+  readFailed = false;
   settings = {
     primaryEngine: values["osmQuery.primaryEngine"] as string,
     allowPublicOverpass: values["osmQuery.allowPublicOverpass"] === true,

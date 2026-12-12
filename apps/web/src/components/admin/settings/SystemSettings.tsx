@@ -668,21 +668,28 @@ function SettingsGroupPanel({
                   </Stack>
                   {s.dispatchSuspended && (
                     <Alert severity="warning">
-                      {t("editor.overpassSuspended")}
-                      {!s.envOverride && !dirtyKeys.includes(s.key) && (
-                        <Box>
-                          <Button
-                            size="small"
-                            color="inherit"
-                            variant="outlined"
-                            sx={{ mt: 1 }}
-                            disabled={save.isPending || conflicts.includes(s.key)}
-                            onClick={() => save.mutate(s.key)}
-                          >
-                            {t("editor.saveAgain")}
-                          </Button>
-                        </Box>
-                      )}
+                      {s.envOverride
+                        ? t("editor.overpassSuspendedLocked")
+                        : s.dispatchReadFailed || s.unreadable
+                          ? t("editor.overpassSuspendedReadFailed")
+                          : t("editor.overpassSuspended")}
+                      {!s.envOverride &&
+                        !s.dispatchReadFailed &&
+                        !s.unreadable &&
+                        !dirtyKeys.includes(s.key) && (
+                          <Box>
+                            <Button
+                              size="small"
+                              color="inherit"
+                              variant="outlined"
+                              sx={{ mt: 1 }}
+                              disabled={save.isPending || conflicts.includes(s.key)}
+                              onClick={() => save.mutate(s.key)}
+                            >
+                              {t("editor.saveAgain")}
+                            </Button>
+                          </Box>
+                        )}
                     </Alert>
                   )}
                   {s.source === "database" && !s.envOverride && (

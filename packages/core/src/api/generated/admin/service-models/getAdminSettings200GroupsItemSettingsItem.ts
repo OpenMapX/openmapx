@@ -22,4 +22,5 @@ export type GetAdminSettings200GroupsItemSettingsItem = {
   showWhen?: GetAdminSettings200GroupsItemSettingsItemShowWhen;
   unreadable?: true;
   dispatchSuspended?: true;
+  dispatchReadFailed?: true;
 };
