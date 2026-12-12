@@ -3,7 +3,6 @@ import { services } from "@openmapx/core/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { serviceSecret } from "../db/schema";
-import { processLogger } from "../process-logger";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
@@ -14,13 +13,13 @@ import {
   managedCapabilityTokens,
   managedComponentValues,
 } from "./extension-settings";
-import { decrypt, encrypt, isSecretsConfigured, secretAad } from "./secrets";
+import { decrypt, encrypt, secretAad } from "./secrets";
 
 // Vault storage for self-hosted *service* secrets (the container track). Mirrors
 // the integration-secret functions in `./secrets`, reusing the same AES-256-GCM
 // crypto primitives (no duplication) but keyed on `service_secret.service_id`.
 // The render step decrypts these into mounted secret files; they are never
-// placed in the container environment. See `resolveServiceVaultSecrets`.
+// placed in the container environment. See `resolveServiceVaultSecretsStrict`.
 
 export async function setServiceSecret(
   serviceId: string,
@@ -38,31 +37,7 @@ export async function setServiceSecret(
     });
 }
 
-export async function getServiceSecret(serviceId: string, key: string): Promise<string | null> {
-  try {
-    const [row] = await db
-      .select()
-      .from(serviceSecret)
-      .where(and(eq(serviceSecret.serviceId, serviceId), eq(serviceSecret.key, key)))
-      .limit(1);
-    if (!row) return null;
-    return decrypt(row, secretAad.serviceSecret(serviceId, key));
-  } catch (err) {
-    processLogger.warn(
-      { component: "service-secrets", err, serviceId, secretKey: key },
-      "Failed to retrieve a secret",
-    );
-    return null;
-  }
-}
-
-/**
- * Strict vault read for security-sensitive reconciliation paths.
- *
- * Unlike the best-effort renderer helper above, an unavailable database or an
- * undecryptable row must not be mistaken for an absent secret: doing so could
- * rotate a live credential or generate a conflicting database password.
- */
+/** Only an absent row means no secret. A failed read must never trigger rotation. */
 export async function getServiceSecretStrict(
   serviceId: string,
   key: string,
@@ -95,38 +70,7 @@ export async function listServiceSecrets(
     .where(eq(serviceSecret.serviceId, serviceId));
 }
 
-/** Resolve all decrypted vault secrets for a service in a single DB query. */
-export async function resolveServiceVaultSecrets(
-  serviceId: string,
-): Promise<Record<string, string>> {
-  if (!isSecretsConfigured()) return {};
-  try {
-    const rows = await db
-      .select()
-      .from(serviceSecret)
-      .where(eq(serviceSecret.serviceId, serviceId));
-    const result: Record<string, string> = {};
-    for (const row of rows) {
-      try {
-        result[row.key] = decrypt(row, secretAad.serviceSecret(serviceId, row.key));
-      } catch (err) {
-        processLogger.warn(
-          { component: "service-secrets", err, serviceId, secretKey: row.key },
-          "Failed to decrypt a secret",
-        );
-      }
-    }
-    return result;
-  } catch (err) {
-    processLogger.warn(
-      { component: "service-secrets", err, serviceId },
-      "Failed to query vault secrets",
-    );
-    return {};
-  }
-}
-
-/** Fail-closed variant used to publish an authoritative ops-agent snapshot. */
+/** Read the authoritative vault snapshot for the operations agent, failing closed. */
 export async function resolveServiceVaultSecretsStrict(
   serviceId: string,
   context?: AdministrativeConfigurationReadContext,
@@ -182,18 +126,4 @@ export async function resolveServiceVaultSecretsStrict(
   } catch {
     throw new Error("Configuration acquisition unavailable");
   }
-}
-
-/** All service secrets across every service — used to render the secret files. */
-export async function listAllServiceSecrets(): Promise<
-  Array<{ serviceId: string; key: string; updatedAt: Date; updatedBy: string | null }>
-> {
-  return db
-    .select({
-      serviceId: serviceSecret.serviceId,
-      key: serviceSecret.key,
-      updatedAt: serviceSecret.updatedAt,
-      updatedBy: serviceSecret.updatedByUserId,
-    })
-    .from(serviceSecret);
 }

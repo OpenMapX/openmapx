@@ -32,15 +32,6 @@ export async function cacheSet(key: string, value: unknown, ttlSeconds: number):
   }
 }
 
-export async function cacheDel(key: string): Promise<void> {
-  if (!redis) return;
-  try {
-    await redis.del(key);
-  } catch {
-    // Silent
-  }
-}
-
 // Cache-or-fetch with status + optional stale-on-error
 
 const inflight = new Map<string, Promise<unknown>>();
