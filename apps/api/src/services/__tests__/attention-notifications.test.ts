@@ -11,7 +11,7 @@ const { resolveSetting, mailConfigured, sendMail, registerPeriodicTask, resolveA
   }));
 vi.mock("../settings", () => ({ resolveSetting }));
 vi.mock("../../utils/email", () => ({ mailConfigured, sendMail }));
-vi.mock("../scheduler", () => ({ registerPeriodicTask }));
+vi.mock("../scheduler", () => ({ registerPeriodicTask, periodicTaskDeadlineMs: vi.fn() }));
 vi.mock("../attention", () => ({ raiseAttention: vi.fn(), resolveAttention }));
 
 import { appLogger } from "../app-logger";
@@ -38,6 +38,7 @@ import {
   readNotificationSettings,
   registerAttentionNotifications,
 } from "../attention-notifications";
+import { periodicTaskDeadlineMs } from "../scheduler";
 
 afterEach(() => vi.resetAllMocks());
 
@@ -437,58 +438,64 @@ describe("dispatchAttentionNotifications", () => {
     }
   });
 
-  it("delivers the webhook while mail stalls and settles the timed-out claim", async () => {
-    vi.useFakeTimers();
-    try {
-      const deliveries = [claimed(), claimed({ id: "web", channel: "webhook" })];
-      const writes: Record<string, unknown>[] = [];
-      const database = {
-        select: (fields: Record<string, unknown>) => ({
-          from: () => ({
-            where: () =>
-              Object.assign(Promise.resolve(fields.title ? [storedItem()] : []), {
-                orderBy: () => ({ limit: async () => [{ id: "due" }] }),
-              }),
+  it.each([300_000, 180_000])(
+    "delivers the webhook while mail stalls and settles a minute before the %i ms deadline",
+    async (deadlineMs) => {
+      vi.useFakeTimers();
+      vi.mocked(periodicTaskDeadlineMs).mockReturnValue(deadlineMs);
+      try {
+        const deliveries = [claimed(), claimed({ id: "web", channel: "webhook" })];
+        const writes: Record<string, unknown>[] = [];
+        const database = {
+          select: (fields: Record<string, unknown>) => ({
+            from: () => ({
+              where: () =>
+                Object.assign(Promise.resolve(fields.title ? [storedItem()] : []), {
+                  orderBy: () => ({ limit: async () => [{ id: "due" }] }),
+                }),
+            }),
           }),
-        }),
-        update: () => ({
-          set: (values: Record<string, unknown>) => ({
-            where: () =>
-              Object.assign(Promise.resolve([]), {
-                returning: async () => {
-                  if (typeof values.status !== "string") return [];
-                  if (values.status === "sending") return [deliveries.shift()];
-                  writes.push(values);
-                  return [{ id: "settled" }];
-                },
-              }),
+          update: () => ({
+            set: (values: Record<string, unknown>) => ({
+              where: () =>
+                Object.assign(Promise.resolve([]), {
+                  returning: async () => {
+                    if (typeof values.status !== "string") return [];
+                    if (values.status === "sending") return [deliveries.shift()];
+                    writes.push(values);
+                    return [{ id: "settled" }];
+                  },
+                }),
+            }),
           }),
-        }),
-      };
-      const sendWebhook = vi.fn(async () => ({ ok: true as const }));
-      const sendEmail = vi.fn(() => new Promise<void>(() => {}));
-      const run = dispatchAttentionNotifications({
-        database: database as never,
-        readSettings: async () => settings,
-        now: () => NOW,
-        recipients: async () => [
-          { userId: "a", email: "a@example.net" },
-          { userId: "b", email: "b@example.net" },
-        ],
-        sendWebhook,
-        sendEmail,
-      });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(sendEmail).toHaveBeenCalledOnce();
-      expect(sendWebhook).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(299_998);
-      expect(writes).toContainEqual(expect.objectContaining({ status: "retryable" }));
-      expect(await run).toMatchObject({ sent: 1, retried: 1 });
-      expect(sendEmail).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        };
+        const sendWebhook = vi.fn(async () => ({ ok: true as const }));
+        const sendEmail = vi.fn(() => new Promise<void>(() => {}));
+        const run = dispatchAttentionNotifications({
+          database: database as never,
+          readSettings: async () => settings,
+          now: () => NOW,
+          recipients: async () => [
+            { userId: "a", email: "a@example.net" },
+            { userId: "b", email: "b@example.net" },
+          ],
+          sendWebhook,
+          sendEmail,
+        });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sendEmail).toHaveBeenCalledOnce();
+        expect(sendWebhook).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(deadlineMs - 60_002);
+        expect(writes).not.toContainEqual(expect.objectContaining({ status: "retryable" }));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(writes).toContainEqual(expect.objectContaining({ status: "retryable" }));
+        expect(await run).toMatchObject({ sent: 1, retried: 1 });
+        expect(sendEmail).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("does nothing once its signal is aborted", async () => {
     const database = new Proxy(

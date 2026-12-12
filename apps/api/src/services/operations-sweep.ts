@@ -1,8 +1,4 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import { readMonitoringPause } from "./monitoring-pause";
-
-export { monitoringPauseOf, readMonitoringPause } from "./monitoring-pause";
-
 import { processLogger } from "../process-logger";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
@@ -13,6 +9,7 @@ import {
   stepObservation,
 } from "./attention-observations";
 import { isSelfHostedDeployment } from "./deployment-mode";
+import { readMonitoringPause } from "./monitoring-pause";
 import { createCertificateProbe } from "./operations-probes/certificate-probes";
 import { createIntegrationProbe } from "./operations-probes/integration-probes";
 import { createJobProbe } from "./operations-probes/job-probes";

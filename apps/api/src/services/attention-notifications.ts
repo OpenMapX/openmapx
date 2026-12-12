@@ -16,7 +16,7 @@ import { raiseAttention, resolveAttention } from "./attention";
 import type { NotificationChannel } from "./attention-notification-queue";
 import { sendWebhook as httpWebhookSender, type WebhookSender } from "./attention-webhook";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./operations-probes/item-text";
-import { registerPeriodicTask } from "./scheduler";
+import { periodicTaskDeadlineMs, registerPeriodicTask } from "./scheduler";
 
 export {
   channelsFor,
@@ -390,7 +390,8 @@ async function dispatchChannel(
   const claimed = await claimDue(channel, context);
   if (claimed.length === 0) return;
   let pending: readonly ClaimedNotification[] = claimed;
-  // Leave one minute of the scheduler's five-minute deadline for settlement.
+  // Reserve the last minute of the scheduler deadline for settlement.
+  const deliveryBudgetMs = periodicTaskDeadlineMs(NOTIFICATIONS_INTERVAL_MS) - 60_000;
   const deadline = new AbortController();
   const signal = context.signal
     ? AbortSignal.any([context.signal, deadline.signal])
@@ -406,7 +407,7 @@ async function dispatchChannel(
         timer = setTimeout(() => {
           resolve({ ok: false, code: "DELIVERY_TIMEOUT" });
           deadline.abort();
-        }, 240_000);
+        }, deliveryBudgetMs);
         timer.unref?.();
       }),
     ]);

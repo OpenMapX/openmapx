@@ -23,6 +23,7 @@ import {
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
+import { readMonitoringPause } from "./monitoring-pause";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
 import {
@@ -30,7 +31,7 @@ import {
   readLastLifecycleJobs,
   type ServiceProbeInput,
 } from "./operations-probes/service-probes";
-import { readMonitoringPause, runOperationsSweep, type SweepHooks } from "./operations-sweep";
+import { runOperationsSweep, type SweepHooks } from "./operations-sweep";
 import {
   createWatchdogHooks,
   databaseWatchdogDeps,
