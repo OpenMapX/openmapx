@@ -12,6 +12,7 @@ export function retentionCandidate(entry: BackupInventory["backups"][number]): R
     createdAt: entry.createdAt,
     purpose: services.backupPurposeOf(labels),
     extensionId: extension ?? null,
+    foreign: entry.foreign === true,
     corrupt: entry.corrupt === true || entry.checks?.integrity?.ok === false,
   };
 }
@@ -21,6 +22,7 @@ export interface RetentionCandidate {
   createdAt: string;
   purpose: services.BackupPurpose;
   extensionId: string | null;
+  foreign?: boolean;
   corrupt: boolean;
 }
 
@@ -62,7 +64,8 @@ export function planLocalCountRetention(input: {
     Number.isInteger(input.keepLocal) && input.keepLocal >= 1 ? input.keepLocal : null;
   const groups = new Map<string, { keep: number; members: RetentionCandidate[] }>();
   for (const candidate of input.backups) {
-    if (candidate.corrupt || candidate.name === input.openUpdateBackupId) continue;
+    if (candidate.foreign || candidate.corrupt || candidate.name === input.openUpdateBackupId)
+      continue;
     if (Number.isNaN(Date.parse(candidate.createdAt))) continue;
     if (candidate.purpose === "scheduled" && keepScheduled === null) continue;
     const key = groupKey(candidate);

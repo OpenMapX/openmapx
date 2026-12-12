@@ -1301,6 +1301,7 @@ const backupInventoryEntry = z
       .optional(),
     /** Whether this release can restore the whole backup. */
     restorable: z.boolean().optional(),
+    foreign: z.boolean().optional(),
     serviceCount: z.number().int().min(0).max(256),
     volumeCount: z.number().int().min(0).max(4_096),
     totalBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),

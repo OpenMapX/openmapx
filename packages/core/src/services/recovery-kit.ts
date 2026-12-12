@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -157,6 +158,18 @@ export function readKeyFile(path: string, label: string): { bytes: Buffer; mode:
     }
     throw error;
   }
+}
+
+export function readBackupKeyFingerprints(infraDir: string) {
+  const secrets = join(infraDir, "secrets");
+  const fingerprint = (file: string) => {
+    const { bytes } = readKeyFile(join(secrets, file), `The key file secrets/${file}`);
+    return createHash("sha256").update(bytes).digest("hex");
+  };
+  return {
+    secretsKey: fingerprint("secrets-key"),
+    erasureJournalKey: fingerprint("erasure-journal-key"),
+  };
 }
 
 function readOptionalFile(path: string, label: string, maxBytes: number) {

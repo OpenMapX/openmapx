@@ -345,6 +345,12 @@ that revert can restore it after expiry, with erasure coverage still required.
 If release update history is unreadable, local expiry pruning stops to protect
 recovery backups and expired copies can remain until you repair the records
 and rerun pruning.
+Imported backups remain available for manual recovery. The inventory treats
+backups whose key fingerprints differ from this host's as foreign, also
+when the live keys cannot be read. They use disk space and still expire,
+but do not count toward local replacements, automatic copies, weekly restore
+tests or backup health.
+
 New snapshots also carry a portable `expiresAt` ceiling. Increasing retention
 applies to new snapshots; it cannot make an old snapshot restorable again.
 Before a UI-managed policy change, legacy manifests acquire their existing expiry
@@ -876,7 +882,7 @@ expires and cleans up only objects with its own instance id.
 
 **What is copied.** After the scheduled backup, the API copies the newest
 instance backup that has no copy on the target, as a `backup.copy.run` job.
-**Copy off-host now** copies any backup that is not corrupt, and **Also copy
+**Copy off-host now** copies any non-corrupt backup of this instance, and **Also copy
 off-host** on **Create Backup** copies the new one; while a copy or restore
 test runs, the schedule copies the newest instance backup later instead. One
 copy or restore test runs at a time, the scheduled copy waits while an update

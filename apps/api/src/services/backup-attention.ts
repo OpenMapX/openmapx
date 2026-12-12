@@ -174,6 +174,7 @@ function runFailed(run: BackupAttentionInput["scheduledRuns"][number]): boolean 
 function restorableInstance(entry: BackupEntry): boolean {
   return (
     entry.scope === "instance" &&
+    entry.foreign !== true &&
     entry.corrupt !== true &&
     entry.restorable === true &&
     !Number.isNaN(Date.parse(entry.createdAt))

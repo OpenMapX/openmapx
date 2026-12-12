@@ -959,6 +959,20 @@ describe("runBackupsTick, copy step", () => {
     ]);
   });
 
+  it("does not replace or copy local backups with foreign imports", async () => {
+    settings({ keepLocal: 1 });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("local", "scheduled", 9),
+        backupEntry("import", "scheduled", 10, { foreign: true }),
+      ]),
+      instanceId: ME,
+    };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.copy.run")).toEqual([["backup.copy.run", { name: "local" }, null]]);
+  });
+
   it("excludes failed integrity checks from count retention and copying", async () => {
     settings({ keepLocal: 1 });
     state.inventory = {
@@ -1188,6 +1202,7 @@ describe("runBackupsTick, verify step", () => {
         backupEntry("s2", "scheduled", 2),
         backupEntry("pre-update-3", "pre-update", 3),
         backupEntry("broken-4", "scheduled", 4, { corrupt: true }),
+        backupEntry("foreign-5", "scheduled", 5, { foreign: true }),
       ]),
       restoreTests: [],
     };

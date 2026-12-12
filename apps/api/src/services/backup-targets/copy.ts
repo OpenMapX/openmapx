@@ -126,6 +126,9 @@ async function copyBackup(
   const naming = targetNaming(inventory);
   if ("refused" in naming) throw new Error(naming.refused);
   const { instanceId, retentionDays } = naming;
+  const local = inventory.backups.find((entry) => entry.backupId === name);
+  if (!local) throw new Error(INTERRUPTED_BY_DELETION);
+  if (local.foreign) throw new Error(`Backup ${name} belongs to another instance`);
   const signal = ctx.signal;
 
   let lifecycleRule: "present" | "unchecked";
@@ -141,15 +144,14 @@ async function copyBackup(
   const sidecarName = services.sidecarObjectName(instanceId, name);
   const object = objects.find((o) => o.name === sidecarName);
   const uploaded = !object;
-  if (!object) await upload(ctx, target, instanceId, name);
+  if (!object) await upload(ctx, target, instanceId, name, local.manifestDigest);
   else {
     const parsed = await readSidecar(provider, object, signal);
     if (!parsed?.ok)
       throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
     const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
     if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
-    const local = inventory.backups.find((entry) => entry.backupId === name);
-    if (local?.manifestDigest !== parsed.sidecar.manifestSha256)
+    if (local.manifestDigest !== parsed.sidecar.manifestSha256)
       throw new Error(
         `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
       );
@@ -171,6 +173,7 @@ async function upload(
   target: NonNullable<ReturnType<typeof activeBackupTarget>>,
   instanceId: string,
   name: string,
+  manifestDigest: string | undefined,
 ): Promise<void> {
   const { provider } = target;
   const signal = ctx.signal;
@@ -183,6 +186,8 @@ async function upload(
     opened = await openBackupStream(name, signal);
     if (opened.manifest.name !== name)
       throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
+    if (opened.manifestSha256 !== manifestDigest)
+      throw new Error(`Backup ${name} changed before copying`);
     const expected = opened.contentLength;
     const file = services.payloadObjectName(instanceId, name, opened.encrypted);
     payloadName = file;

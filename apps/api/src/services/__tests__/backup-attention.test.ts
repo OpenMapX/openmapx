@@ -721,6 +721,7 @@ describe("evaluateBackupAttention", () => {
       raised(
         evaluate({
           backups: [
+            { ...instance({ ageHours: 1 }), foreign: true },
             corrupt({ ageHours: 1 }),
             services({ ageHours: 1 }),
             instance({ ageHours: 49 }),

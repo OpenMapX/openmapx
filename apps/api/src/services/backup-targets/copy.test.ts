@@ -58,7 +58,11 @@ vi.mock("./registry", async (importActual) => ({
 }));
 vi.mock("../backup-status", () => ({
   readBackupInventory: async () => ({
-    backups: state.local.map((backupId) => ({ backupId, manifestDigest: sha256(manifestBytes) })),
+    backups: state.local.map((backupId) => ({
+      backupId,
+      manifestDigest: sha256(manifestBytes),
+      foreign: backupId === "foreign",
+    })),
     ...state.inventory,
   }),
   readBackupSettings: async () => ({ keepOffHost: 14 }),
@@ -389,6 +393,27 @@ describe("handleBackupCopyJob", () => {
     expect(listing?.lifecycleRule).toBe("unchecked");
     expect(listing?.refusal).toBe("Add the expiry rule shown on the target page");
     expect(checkCount()).toBe(checks);
+  });
+
+  it("refuses a queued copy after a foreign import replaces its source", async () => {
+    state.local = ["foreign"];
+    await expect(handleBackupCopyJob(ctx({ name: "foreign" }))).rejects.toThrow(/another instance/);
+    expect(state.opened).toBe(0);
+  });
+
+  it("checks the opened manifest against the classified inventory before upload", async () => {
+    state.inventory.backups = [
+      {
+        backupId: "b1",
+        manifestDigest: "a".repeat(64),
+        createdAt: fixtureManifest.createdAt,
+        serviceCount: 1,
+        volumeCount: 1,
+        totalBytes: 10,
+      },
+    ];
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/changed/);
+    expect(target().objects.size).toBe(0);
   });
 
   it("refuses a name collision and an incomplete pair without pruning", async () => {

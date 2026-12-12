@@ -50,6 +50,11 @@ export async function readBackupInventoryPages(
     }
     if (result.nextCursor === null) {
       const { nextCursor: _end, ...store } = result;
+      const foreign = new Set(
+        backups.filter((entry) => entry.foreign).map((entry) => entry.backupId),
+      );
+      if (store.restoreTests)
+        store.restoreTests = store.restoreTests.filter((test) => !foreign.has(test.backup));
       return {
         ...store,
         backups: backups.sort(

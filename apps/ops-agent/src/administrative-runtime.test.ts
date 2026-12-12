@@ -1017,6 +1017,26 @@ describe("administrative backup runtime", () => {
       return { rootDir, infraDir, backupsRoot, list, verify };
     }
 
+    it.runIf(process.platform === "linux")("classifies imports after configuration", async () => {
+      const { list, infraDir, backupsRoot } = await store();
+      const secrets = join(infraDir, "secrets");
+      mkdirSync(secrets, { recursive: true });
+      const path = join(backupsRoot, "b1", "manifest.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      manifest.keys.secretsKey = createHash("sha256").update("first").digest("hex");
+      manifest.keys.erasureJournalKey = createHash("sha256").update("second").digest("hex");
+      chmodSync(path, 0o600);
+      writeFileSync(path, JSON.stringify(manifest));
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ foreign: true }, { foreign: true }],
+      });
+      writeFileSync(join(secrets, "secrets-key"), "first");
+      writeFileSync(join(secrets, "erasure-journal-key"), "second");
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ foreign: false }, { foreign: true }],
+      });
+    });
+
     it.runIf(process.platform === "linux")("lists without reading file contents", async () => {
       const { list } = await store();
       vi.mocked(hashDescriptorAnchoredFileAsync).mockClear();

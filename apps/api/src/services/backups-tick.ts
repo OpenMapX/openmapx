@@ -260,6 +260,7 @@ function newestCopyable(
   for (const entry of backups) {
     if (
       entry.scope !== "instance" ||
+      entry.foreign === true ||
       entry.corrupt === true ||
       entry.checks?.integrity?.ok === false
     )
@@ -319,7 +320,7 @@ async function enqueueCopy(
 function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
   let oldest: number | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    if (entry.scope !== "instance" || entry.foreign || entry.corrupt === true) continue;
     const at = Date.parse(entry.createdAt);
     if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
   }
@@ -498,7 +499,12 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   let verifyRuns: VerifyRun[] | null = null;
   let monitoredSince: string | null = null;
   try {
-    verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
+    const foreign = new Set(
+      inventory.backups.filter((entry) => entry.foreign).map((entry) => entry.backupId),
+    );
+    verifyRuns = (await deps.restoreVerifyRunsSince(isoWeekStart(now))).filter(
+      (run) => !run.name || !foreign.has(run.name),
+    );
     monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
     if (settings.verifyWeekly === true && !signal.aborted)
       await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);

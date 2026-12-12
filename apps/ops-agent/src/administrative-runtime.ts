@@ -484,6 +484,7 @@ function inventoryEntry(
   rootDir: string,
   backupId: string,
   record: coreServices.BackupCheckRecord,
+  keys: coreServices.BackupManifest["keys"] | null,
 ): BackupInventoryEntry | null {
   let parsed: ParsedBackupManifest;
   let children: DescriptorDirectoryEntry[];
@@ -518,6 +519,10 @@ function inventoryEntry(
     ),
     checks: inventoryChecks(record, manifest),
     restorable: coreServices.fullRestoreRefusal(manifest) === null,
+    foreign:
+      keys === null ||
+      keys.secretsKey !== manifest.keys.secretsKey ||
+      keys.erasureJournalKey !== manifest.keys.erasureJournalKey,
     serviceCount: manifest.services.length,
     volumeCount: manifest.components.filter(
       (component) => component.kind === "database" || component.kind === "volume",
@@ -560,6 +565,12 @@ function inspectBackupInventory(
   const { cursor } = page;
   const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
   const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
+  let keys: coreServices.BackupManifest["keys"] | null = null;
+  try {
+    keys = coreServices.readBackupKeyFingerprints(infraDir);
+  } catch {
+    // Without live keys, keep the store visible but exclude it from automatic use.
+  }
   const backups: BackupInventoryEntry[] = [];
   let more = false;
   let entryBytes = 0;
@@ -570,7 +581,7 @@ function inspectBackupInventory(
     }
     const entry = unsafe.has(name)
       ? corruptEntry(name, "unsafe_entry")
-      : inventoryEntry(rootDir, name, record);
+      : inventoryEntry(rootDir, name, record, keys);
     if (!entry) continue;
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);

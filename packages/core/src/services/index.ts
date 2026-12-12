@@ -530,6 +530,7 @@ export {
   type RecoveryKitConfiguration,
   type RecoveryKitEntry,
   type RecoveryKitJournalSummary,
+  readBackupKeyFingerprints,
   readKeyFile,
   readRecoveryKit,
   writeRecoveryKit,

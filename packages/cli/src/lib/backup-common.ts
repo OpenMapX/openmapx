@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
@@ -108,15 +108,7 @@ export function readBackupManifest(filePath: string): BackupManifest {
  * The keys themselves never reach the manifest or a log.
  */
 export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
-  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
-  return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
-  };
+  return coreServices.readBackupKeyFingerprints(repoPaths(rootDir).infraDir);
 }
 
 /**
