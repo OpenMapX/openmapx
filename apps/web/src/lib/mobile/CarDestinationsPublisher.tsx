@@ -1,5 +1,8 @@
 "use client";
 import {
+  getStorage,
+  STORAGE_KEYS,
+  sessionOwner,
   useCarSavedPlaces,
   useDirectionsStore,
   useNavigationStore,
@@ -16,7 +19,7 @@ import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 export function CarDestinationsPublisher() {
   const delivered = useRef<{ client: unknown; json: string } | null>(null);
   const runtime = useMobileRuntimeContext();
-  const { data: session, isPending } = useSession();
+  const account = sessionOwner(useSession());
   const { data: labels } = useCarSavedPlaces(
     runtime.state === "native-compatible" && !!runtime.handshake?.capabilities.carDestinations,
   );
@@ -26,15 +29,19 @@ export function CarDestinationsPublisher() {
   const directions = useDirectionsStore((s) => s.linkedRouteDefaults ?? s);
   const navigation = useNavigationStore();
   useEffect(() => {
-    if (isPending) return;
-    const account = session?.user?.id ?? null;
+    if (account === undefined) return;
     const scopedRecent = scopeRecentDestinations(account);
     if (
-      isPending ||
+      !runtime.client ||
       runtime.state !== "native-compatible" ||
       !runtime.handshake?.capabilities.carDestinations
     )
       return;
+    // The session boundary remounts this component, and recent history may
+    // already be scoped to the new user before the bridge negotiates.
+    const key = STORAGE_KEYS.carDestinationsAccount.key;
+    const previous = getStorage().getString(key);
+    if (account && labels === undefined && (!previous || previous === account)) return;
     const saved = account
       ? (labels ?? [])
           .flatMap((place) => {
@@ -63,8 +70,12 @@ export function CarDestinationsPublisher() {
     });
     const json = JSON.stringify(payload);
     if (delivered.current?.client === runtime.client && delivered.current.json === json) return;
-    runtime.client?.send("destinations.update", payload);
+    runtime.client.send("destinations.update", payload);
+    if (account !== previous) {
+      if (account) getStorage().setString(key, account);
+      else getStorage().remove(key);
+    }
     delivered.current = { client: runtime.client, json };
-  }, [runtime, session, isPending, labels, recent, locale, settings, directions, navigation]);
+  }, [runtime, account, labels, recent, locale, settings, directions, navigation]);
   return null;
 }
