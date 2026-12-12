@@ -631,8 +631,11 @@ export function registerComposeCommands(program: Command): void {
           log.dim("Running containers keep their images until they are next recreated.");
           return;
         }
+        const expectedCurrentRevisionId = coreServices.currentConfigurationGeneration(
+          repoPaths().infraDir,
+        );
         const manifest = await selectRelease({ report: log.info });
-        const r = await renderComposeForRepo({ release: manifest });
+        const r = await renderComposeForRepo({ release: manifest, expectedCurrentRevisionId });
         log.ok(`Pinned release ${manifest.release} → ${r.revisionId}`);
         log.dim(
           "Start it with `openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",

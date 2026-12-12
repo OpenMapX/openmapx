@@ -203,7 +203,8 @@ export function unpinnedReleaseWarning(reason: string): string {
 /** What the applied generation pins, read locally without the registry. */
 export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
   const applied = coreServices.readAppliedRelease(infraDir);
-  const disabled = appliedReleaseChannel(infraDir).kind === "disabled";
+  const selection = coreServices.readAppliedReleaseSelection(infraDir);
+  const disabled = selection.kind === "local";
   if (!applied)
     return [
       disabled
@@ -211,7 +212,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
         : "The applied configuration pins no release. Run `openmapx compose release`.",
     ];
   return [
-    `Configured selection: ${process.env.OPENMAPX_RELEASE ?? "stable"}; the pins stay until a release is selected or cleared.`,
+    `Configured selection: ${disabled ? "local" : selection.selector}; the pins stay until a release is selected or cleared.`,
     ...(disabled ? ["Release resolution disabled; the applied pins still apply."] : []),
     `Pinned release: ${applied.manifest.release} (manifest ${applied.manifestDigest})`,
     ...coreServices.RELEASE_IMAGE_NAMES.map((name) => `${name}: ${applied.manifest.images[name]}`),
@@ -219,7 +220,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
   ];
 }
 
-/** Resolves a release and reports how its pins differ from the applied ones; nothing is written. */
+/** Validates and caches a bootstrap or recovery selection without changing applied pins. */
 export async function selectRelease(
   opts: {
     resolve?: () => Promise<ReleaseManifest>;
@@ -234,6 +235,10 @@ export async function selectRelease(
   const { manifest, ociDigest } = opts.resolve
     ? { manifest: await opts.resolve(), ociDigest: null }
     : await resolveConfiguredCandidate(opts.docker ?? defaultDocker, infraDir);
+  if (applied && coreServices.releaseManifestDigest(manifest) !== applied.manifestDigest)
+    throw Error(
+      "The applied configuration pins a different release manifest. Use openmapx update apply or openmapx control rollback.",
+    );
   await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, manifest, {
     ociDigest,

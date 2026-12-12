@@ -128,7 +128,7 @@ afterEach(() => {
 
 describe("coordinator-safe release selection", () => {
   it("refuses a candidate that changes the running Data Manager and caches nothing", async () => {
-    const f = await fixture();
+    const f = await fixture(false);
     const next = manifest("after", "0");
     await expect(
       selectRelease({
@@ -137,7 +137,7 @@ describe("coordinator-safe release selection", () => {
         docker: dockerFixture(next),
       }),
     ).rejects.toThrow(/coordinator|Data Manager/i);
-    expect(services.readAppliedRelease(f.infraDir)?.manifest.release).toBe("before");
+    expect(services.readAppliedRelease(f.infraDir)).toBeNull();
     expect(services.cachedReleases(f.infraDir, "ghcr.io/openmapx")).toEqual([]);
   });
 
@@ -149,7 +149,7 @@ describe("coordinator-safe release selection", () => {
     { cachedImageId: digest("0") },
   ])("refuses an ambiguous or unreadable coordinator (%j)", async (observation) => {
     const f = await fixture();
-    const next = manifest("after");
+    const next = f.before;
     await expect(
       selectRelease({
         infraDir: f.infraDir,
@@ -160,10 +160,44 @@ describe("coordinator-safe release selection", () => {
   });
 
   it.each([{ ids: [] }, { ids: [containerId] }])(
-    "permits bootstrap or the exact running pin and reports the change (%j)",
+    "refuses changed pins even when Data Manager is absent or reused (%j)",
     async ({ ids }) => {
       const f = await fixture();
+      const different = {
+        ...f.before,
+        images: { ...f.before.images, api: `ghcr.io/openmapx/api@${digest("e")}` },
+      };
+      await expect(
+        selectRelease({
+          infraDir: f.infraDir,
+          resolve: async () => different,
+          docker: dockerFixture(different, { ids }),
+        }),
+      ).rejects.toThrow(/update apply.*rollback/);
+      expect(services.cachedReleases(f.infraDir, "ghcr.io/openmapx")).toEqual([]);
+    },
+  );
+
+  it.each([{ ids: [] }, { ids: [containerId] }])(
+    "permits clean bootstrap and recovery without applied pins (%j)",
+    async ({ ids }) => {
+      const f = await fixture(false);
       const next = manifest("after");
+      await expect(
+        selectRelease({
+          infraDir: f.infraDir,
+          resolve: async () => next,
+          docker: dockerFixture(next, { ids }),
+        }),
+      ).resolves.toEqual(next);
+    },
+  );
+
+  it.each([{ ids: [] }, { ids: [containerId] }])(
+    "permits reselection of the same canonical manifest (%j)",
+    async ({ ids }) => {
+      const f = await fixture();
+      const next = f.before;
       const lines: string[] = [];
       await expect(
         selectRelease({
@@ -172,11 +206,11 @@ describe("coordinator-safe release selection", () => {
           docker: dockerFixture(next, { ids }),
           report: (line) => lines.push(line),
         }),
-      ).resolves.toMatchObject({ release: "after" });
+      ).resolves.toMatchObject({ release: "before" });
       expect(lines).toContain("Previous release: before");
       expect(lines).toContain(`data-manager: reused (${digest("c")} → ${digest("c")})`);
       expect(services.cachedReleases(f.infraDir, "ghcr.io/openmapx")[0]?.manifest.release).toBe(
-        "after",
+        "before",
       );
       // Selection renders nothing by itself; the command commits the generation.
       expect(services.readAppliedRelease(f.infraDir)?.manifest.release).toBe("before");

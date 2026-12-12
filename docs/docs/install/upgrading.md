@@ -307,12 +307,17 @@ remove it.
 
 ### Bootstrap and recovery selection
 
-Bare `openmapx compose release` is for a clean installation without an
-existing Data Manager, or restoring the exact immutable pin its container already
-uses. It renders a new configuration generation that pins the resolved release.
-It refuses a different Data Manager pin and ambiguous or unavailable Docker
-observations; the container's recorded image reference and actual image identity
-must both match. It never recreates containers.
+Bare `openmapx compose release` renders a configuration generation without
+recreating containers. When the applied configuration already pins a release,
+you can reselect only the same canonical manifest digest. This applies even
+when Data Manager is absent or two releases share its image. To change
+releases, use `openmapx update apply` or `openmapx control rollback`.
+
+Without applied pins, a clean installation can select its first release.
+For recovery with an existing Data Manager, select the exact release it ran.
+The container's recorded image reference and actual image identity must both
+match the selected Data Manager image. An ambiguous or unavailable Docker
+observation stops selection.
 
 Do not select a new pin and then run `services update data-manager`. Host service
 lifecycle commands keep the applied pins; a Data Manager update needs
@@ -600,7 +605,9 @@ curl --fail --silent --show-error https://maps.example.com/api/status
 
 Replace `maps.example.com` with the actual domain. The CLI loads `.env` only into
 its own process, so `${DOMAIN}` is not automatically available in your shell.
-`compose release --status` reports the applied configuration's pins, while `services status` reports
+When pins exist, `compose release --status` shows them alongside the selection
+used by `--check`, including a selector saved in the applied platform settings.
+`services status` reports
 container/health state; neither alone proves matching running digests. Inspect
 the running image identity when verifying an exact release.
 
