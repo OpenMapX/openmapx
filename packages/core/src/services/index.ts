@@ -225,6 +225,7 @@ export {
   readGenerationRelease,
   readGenerationServiceVolumes,
   readPreviousReleaseGeneration,
+  readRecoveryRelease,
   renderConfiguration,
   retainedRevisionIds,
   withConfigurationGenerationWriter,

@@ -165,16 +165,11 @@ export function touchesReleasePinnedServices(serviceIds: readonly string[]): boo
 
 /** Clearing a pin does not turn an installed database into a clean bootstrap. */
 function assertRecoverySelection(infraDir: string, manifest: ReleaseManifest): void {
-  if (!coreServices.currentConfigurationGeneration(infraDir)) return;
-  for (const id of coreServices.retainedRevisionIds(infraDir)) {
-    const retained = coreServices.readGenerationRelease(infraDir, id);
-    if (!retained) continue;
-    if (retained.manifestDigest !== coreServices.releaseManifestDigest(manifest))
-      throw Error(
-        `Restore the retained release ${retained.manifest.release} first. Use openmapx update apply or openmapx control rollback to change releases.`,
-      );
-    return;
-  }
+  const required = coreServices.readRecoveryRelease(infraDir);
+  if (required && required.manifestDigest !== coreServices.releaseManifestDigest(manifest))
+    throw Error(
+      `Restore the retained release ${required.release} first (manifest ${required.manifestDigest}). Use openmapx update apply or openmapx control rollback to change releases.`,
+    );
 }
 
 /**

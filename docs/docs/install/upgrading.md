@@ -313,10 +313,12 @@ you can reselect only the same canonical manifest digest. This applies even
 when Data Manager is absent or two releases share its image. To change
 releases, use `openmapx update apply` or `openmapx control rollback`.
 
-After clearing pins, bare selection and automatic startup require the newest
-retained pinned manifest while one remains. Select that exact release again
-before changing releases. With no retained pins, a clean installation can
-select its first release.
+After clearing pins, bare selection and automatic startup require the exact
+manifest that was current when you cleared them. After a revert, failed update
+restore or control rollback, reselect the restored release even if a newer
+generation remains on disk. Further renders preserve this requirement.
+Older configurations without this record fall back to the newest retained pin.
+A clean installation can select its first release.
 For recovery with an existing Data Manager, select the exact release it ran.
 The container's recorded image reference and actual image identity must both
 match the selected Data Manager image. An ambiguous or unavailable Docker

@@ -253,6 +253,35 @@ describe("the release a start renders", () => {
     );
   });
 
+  it("requires the restored release after clearing pins and rendering again", async () => {
+    const { infraDir, before } = await fixture();
+    const restored = services.currentConfigurationGeneration(infraDir) as string;
+    const abandoned = manifest("abandoned", "e");
+    const commit = (release: ReleaseManifest | null) =>
+      services.commitConfigurationGeneration({
+        infraDir,
+        services: [],
+        release,
+        input: {
+          ...services.readAppliedConfiguration(infraDir),
+          domain: "maps.example.test",
+          selectedRoots: [],
+        },
+      });
+    await commit(abandoned);
+    await services.makeGenerationCurrent(infraDir, restored);
+    await commit(null);
+    await commit(null);
+    const docker = dockerFixture(abandoned, { ids: [] });
+    await expect(releaseForStart({ infraDir, docker })).rejects.toThrow(/release before first/);
+    await expect(
+      selectRelease({ infraDir, docker, resolve: async () => abandoned }),
+    ).rejects.toThrow(/release before first/);
+    await expect(selectRelease({ infraDir, docker, resolve: async () => before })).resolves.toEqual(
+      before,
+    );
+  });
+
   it("resolves and caches a release at bootstrap", async () => {
     const f = await fixture(false);
     const next = manifest("after");

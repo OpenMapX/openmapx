@@ -89,6 +89,7 @@ import { readCachedReleaseOciDigest } from "./release-cache";
 import {
   canonicalReleaseManifest,
   parseReleaseManifest,
+  RELEASE_ID_PATTERN,
   type ReleaseManifest,
   releaseManifestDigest,
   releaseServiceImages,
@@ -1025,6 +1026,7 @@ export function readAppliedConfiguration(
 
 /** The non-secret configuration a generation was rendered from, as it stores it. */
 interface ResolvedConfiguration {
+  recoveryRelease?: z.infer<typeof recoveryReleaseSchema>;
   domain: string;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
   integrationConfigs: ConfigurationInput["integrationConfigs"];
@@ -1242,6 +1244,31 @@ export async function inspectLocalImageIds(
 export function readAppliedRelease(infraDir: string): GenerationRelease | null {
   const active = currentConfigurationGeneration(infraDir);
   return active ? readGenerationRelease(infraDir, active) : null;
+}
+
+const recoveryReleaseSchema = z.object({
+  release: z.string().regex(RELEASE_ID_PATTERN),
+  manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+/** A rollback moves the pointer without changing the generation write order. */
+export function readRecoveryRelease(infraDir: string) {
+  const active = currentConfigurationGeneration(infraDir);
+  if (!active) return null;
+  const pinned = readGenerationRelease(infraDir, active);
+  if (pinned) return { release: pinned.manifest.release, manifestDigest: pinned.manifestDigest };
+  const directory = dirname(configurationGenerationComposeFile(infraDir, active));
+  const { recoveryRelease } = parseResolvedConfiguration(
+    readOwnGenerationFile(join(directory, RESOLVED_CONFIG_FILE), [0o400n, 0o600n]),
+  );
+  if (recoveryRelease !== undefined) return recoveryReleaseSchema.parse(recoveryRelease);
+  // Older pinless generations did not record the release they cleared.
+  for (const id of retainedRevisionIds(infraDir)) {
+    const retained = readGenerationRelease(infraDir, id);
+    if (retained)
+      return { release: retained.manifest.release, manifestDigest: retained.manifestDigest };
+  }
+  return null;
 }
 
 /** The `ops-agent` CLI image recorded for a retained generation, or `"local"`. */
@@ -2182,6 +2209,7 @@ async function commitOwnedConfigurationFiles(
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { serviceFiles, overrides, release: pinned } = prepared;
+  const recoveryRelease = pinned ? null : readRecoveryRelease(infraDir);
   let { resolved, context, rendered } = prepared;
   const {
     secrets,
@@ -2240,6 +2268,7 @@ async function commitOwnedConfigurationFiles(
       join(temporary, RESOLVED_CONFIG_FILE),
       `${JSON.stringify({
         version: RESOLVED_CONFIG_VERSION,
+        ...(recoveryRelease ? { recoveryRelease } : {}),
         domain: input.domain,
         serviceConfigs: input.serviceConfigs,
         integrationConfigs: input.integrationConfigs,
