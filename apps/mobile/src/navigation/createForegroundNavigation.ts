@@ -123,13 +123,14 @@ export interface ForegroundDevice {
 const KEEP_AWAKE_TAG = "openmapx-navigation";
 
 function productionDevice(): ForegroundDevice {
+  const clock = () => Date.now();
   return {
     driver: createLocationDriver(),
     readLocationPermission: readLocationPermissionSnapshot,
     audio: getNavigationAudio(),
     speechAvailable: isNavigationAudioAvailable,
     notifications: {
-      scheduler: new ExpoNotificationScheduler(),
+      scheduler: new ExpoNotificationScheduler(clock),
       permission: async () => {
         const current = await Notifications.getPermissionsAsync();
         return { granted: current.granted, canAskAgain: current.canAskAgain };
@@ -144,7 +145,7 @@ function productionDevice(): ForegroundDevice {
       activate: () => activateKeepAwakeAsync(KEEP_AWAKE_TAG),
       deactivate: () => deactivateKeepAwake(KEEP_AWAKE_TAG),
     },
-    clock: () => Date.now(),
+    clock,
     schedule: (callback, delayMs) => {
       const timer = setTimeout(callback, delayMs);
       return () => clearTimeout(timer);
@@ -399,7 +400,13 @@ export async function createForegroundNavigation(
         stop: () => audio.stop(),
       },
       alerts: {
-        reconcile: (sessionId) => alerts.reconcile(sessionId),
+        reconcile: async (sessionId) => {
+          // A refresh may finish after recovery paused guidance. It can update
+          // journey data but only resuming tracking may arm a new request.
+          if (disposed) return;
+          if (heldByRecovery) await alerts.verify(sessionId);
+          else await alerts.reconcile(sessionId);
+        },
         cancelSession: (sessionId) => alerts.cancelSession(sessionId),
       },
       publish: {
@@ -450,7 +457,9 @@ export async function createForegroundNavigation(
     repository,
     reroute: rerouteService,
     transitRefresh: new TransitRefreshService({ apiOrigin: options.apiOrigin, now }),
-    applyTransitRefresh: (outcome) => coordinator.applyTransitRefresh(outcome),
+    applyTransitRefresh: async (outcome) => {
+      if (!disposed) await coordinator.applyTransitRefresh(outcome);
+    },
     applyReroute: (outcome) => coordinatorRef?.applyReroute(outcome) ?? Promise.resolve(),
     references: referenceService,
     applyReferences: (outcome) => coordinatorRef?.applyReferences(outcome) ?? Promise.resolve(),
@@ -474,10 +483,16 @@ export async function createForegroundNavigation(
     stopAudio: () => audio.stop(),
     clearSurface: clearNavigationSurface,
     reconcileSurface: () => reconcileNavigationSurface(repository, options.isAppActive()),
-    clearAlerts: alerts.clear,
-    restoreAlerts: async (sessionId) => {
+    clearAlerts: () => {
+      // Set the hold on the executor, before a queued refresh can run.
+      heldByRecovery = true;
+      return alerts.clear();
+    },
+    recoverAlerts: async (sessionId, running) => {
+      heldByRecovery = !running;
       await refreshNotificationGrant();
-      await alerts.reconcile(sessionId);
+      if (running) await alerts.reconcile(sessionId);
+      else await alerts.verify(sessionId);
     },
     isAppActive: options.isAppActive,
     now,

@@ -190,7 +190,11 @@ export class NavigationCoordinator {
     return this.queue.run(async () => {
       const now = this.deps.clock();
       const current = await this.deps.repository.loadActive(now);
-      if (!current || current.sessionId !== expectedSessionId) return false;
+      if (!current) {
+        await this.recoverTerminalAck(expectedSessionId);
+        return false;
+      }
+      if (current.sessionId !== expectedSessionId) return false;
       return (await this.endSession(current, "stopped", now, "native")) !== null;
     });
   }
@@ -215,12 +219,7 @@ export class NavigationCoordinator {
       }
       if (session.status === "active") return "active";
       if (session.status === "arrived") {
-        // The window governs location only. The arrival stays for the page,
-        // which ends it when the user is done; otherwise its lifetime ends it.
-        const releaseAt = locationReleaseAtMs(session);
-        if (releaseAt !== null && releaseAt > now) this.scheduleLocationRelease(session, now);
-        else
-          await this.deps.effects.run([{ kind: "stop-location" }, { kind: "reconcile-surface" }]);
+        await this.recoverArrival(session, now);
         return "kept";
       }
       await this.endSession(session, "stopped", now, "native");
@@ -303,6 +302,11 @@ export class NavigationCoordinator {
       const cached = await repository.lookupCommand(command.messageId, now);
       if (cached) {
         const response = cached as CommandResponse;
+        if (response.type === "session.stopped" && response.sessionId) {
+          // A cached acknowledgement survives a failed post-commit cancellation.
+          // Retry only cleanup, never the command or its other effects.
+          await this.recoverTerminalAck(response.sessionId).catch(() => undefined);
+        }
         this.reply(response, command.messageId);
         return response;
       }
@@ -700,6 +704,14 @@ export class NavigationCoordinator {
 
   // Ending a session.
 
+  private async recoverTerminalAck(sessionId: string) {
+    const ack = await this.deps.repository.readTerminalAck(sessionId);
+    // The alert port checks that no successor owns the platform requests.
+    if (ack?.kind === "transit")
+      await this.deps.effects.run([{ kind: "cancel-session-alerts", sessionId }]);
+    return ack;
+  }
+
   private async terminate(
     command: { sessionId?: string; messageId: string },
     finalStatus: "stopped" | "arrived",
@@ -714,7 +726,7 @@ export class NavigationCoordinator {
       // page treats `no-session` as already stopped.
       const sessionId = command.sessionId;
       if (!sessionId) return errorResponse("no-session");
-      const ack = await repository.readTerminalAck(sessionId);
+      const ack = await this.recoverTerminalAck(sessionId);
       return {
         type: "session.stopped",
         payload: {
@@ -764,7 +776,12 @@ export class NavigationCoordinator {
     if (!ack) return null;
     this.cancelLocationRelease?.();
     this.cancelLocationRelease = null;
-    await this.deps.effects.run(effects);
+    const { failed } = await this.deps.effects.run(effects);
+    if (failed && ack.kind === "transit") {
+      // The driver may already be stopped. Give cleanup one bounded retry now
+      // rather than depending on another location batch or a page replay.
+      await this.deps.effects.run([{ kind: "cancel-session-alerts", sessionId: ack.sessionId }]);
+    }
     const ended: SessionEnded = {
       sessionId: ack.sessionId,
       finalStatus: ack.finalStatus,
@@ -861,16 +878,7 @@ export class NavigationCoordinator {
       return;
     }
     if (session.status !== "active") {
-      // A batch closes the release window wherever a timer cannot: a
-      // backgrounded Android app, whose profiles have no distance filter so a
-      // user standing still still gets one, or a process that did not survive.
-      const releaseAt = locationReleaseAtMs(session);
-      if (releaseAt !== null && releaseAt <= now) {
-        await this.deps.effects.run([{ kind: "stop-location" }, { kind: "reconcile-surface" }]);
-        return;
-      }
-      this.scheduleLocationRelease(session, now);
-      await this.deps.effects.run([{ kind: "reconcile-surface" }]);
+      await this.recoverArrival(session, now);
       return;
     }
 
@@ -1133,7 +1141,18 @@ export class NavigationCoordinator {
     });
   }
 
-  // Releasing location after a transit arrival.
+  // Releasing device work after arrival.
+
+  /** Retry alert cancellation immediately. Only location has an undo window. */
+  private async recoverArrival(session: MobileNavigationSession, now: number): Promise<void> {
+    const releaseAt = locationReleaseAtMs(session);
+    const effects: SessionEffect[] = [{ kind: "reconcile-surface" }];
+    if (session.kind === "transit")
+      effects.push({ kind: "cancel-session-alerts", sessionId: session.sessionId });
+    if (releaseAt !== null && releaseAt <= now) effects.push({ kind: "stop-location" });
+    else this.scheduleLocationRelease(session, now);
+    await this.deps.effects.run(effects);
+  }
 
   /**
    * Arranges for the location stream to stop when an arrived session's release
@@ -1172,13 +1191,7 @@ export class NavigationCoordinator {
         const now = this.deps.clock();
         const session = await this.deps.repository.loadActive(now);
         if (session?.sessionId !== sessionId) return;
-        const releaseAt = locationReleaseAtMs(session);
-        if (releaseAt === null) return;
-        if (releaseAt > now) {
-          this.scheduleLocationRelease(session, now);
-          return;
-        }
-        await this.deps.effects.run([{ kind: "stop-location" }, { kind: "reconcile-surface" }]);
+        if (session.status === "arrived") await this.recoverArrival(session, now);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope: "location-release" });
       }

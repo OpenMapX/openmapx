@@ -121,7 +121,10 @@ desired alert. A live time change of at least five seconds replaces the
 pending request under its stable identifier. Expo stores the absolute
 trigger time with that request, so recovery can reconcile even after a crash
 between scheduling and recording the receipt in SQLite. Snapshots report
-the acknowledged schedule. A denied grant or ended session clears the alert.
+the acknowledged schedule. An existing request may stay pending for up
+to 30 seconds after its trigger to allow for inexact delivery. Suspended
+guidance verifies pending requests without arming new ones. A denied grant
+or ended session clears the alert.
 
 - **Start.** `session.start` runs the `PermissionController`. Its screens are
   native (`PermissionPrompts.tsx`) because the page may be suspended during the

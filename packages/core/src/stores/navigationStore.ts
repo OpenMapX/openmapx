@@ -977,6 +977,17 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       current.nativeRevision === projection.revision &&
       current.nativeRouteFingerprint === projection.fingerprint
     ) {
+      // OS receipts change independently of the durable navigation revision.
+      // A fresh full snapshot can correct just this field after recovery.
+      if (
+        current.kind === "transit" &&
+        projection.kind === "transit" &&
+        projection.alertAvailability !== undefined &&
+        projection.alertAvailability !== current.alertAvailability
+      ) {
+        set({ alertAvailability: projection.alertAvailability });
+        return "applied";
+      }
       return "duplicate";
     }
     // A full snapshot replaces whatever browser read model a stale session

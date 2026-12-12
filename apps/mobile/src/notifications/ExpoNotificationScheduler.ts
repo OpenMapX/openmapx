@@ -18,6 +18,8 @@ export const ANDROID_NAVIGATION_CHANNEL = "openmapx-navigation-alerts";
 export class ExpoNotificationScheduler implements NotificationScheduler {
   private prepared = false;
 
+  constructor(private readonly now: () => number) {}
+
   private async prepare(): Promise<void> {
     if (this.prepared || Platform.OS !== "android") {
       this.prepared = true;
@@ -37,6 +39,7 @@ export class ExpoNotificationScheduler implements NotificationScheduler {
 
   async schedule(request: ScheduledNotification): Promise<void> {
     await this.prepare();
+    if (request.triggerAtMs <= this.now()) throw new Error("notification trigger expired");
     await Notifications.scheduleNotificationAsync({
       identifier: request.id,
       content: {
@@ -62,6 +65,8 @@ export class ExpoNotificationScheduler implements NotificationScheduler {
       const time = content.data?.triggerAtMs;
       return {
         alertId: identifier,
+        title: content.title ?? "",
+        body: content.body ?? "",
         ...(typeof time === "number" && Number.isSafeInteger(time) ? { triggerAtMs: time } : {}),
       };
     });

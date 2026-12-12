@@ -7,10 +7,16 @@ export interface ScheduledNotification {
   body: string;
 }
 
-export interface PendingNotification {
+export interface AlertTrigger {
   alertId: string;
   /** Absent on old requests whose original absolute time cannot be recovered. */
   triggerAtMs?: number;
+}
+
+/** Read from the platform for comparison only. Never copy text into SQLite. */
+export interface PendingNotification extends AlertTrigger {
+  title: string;
+  body: string;
 }
 
 export interface NotificationScheduler {

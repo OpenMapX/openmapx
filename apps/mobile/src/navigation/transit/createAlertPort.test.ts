@@ -102,7 +102,7 @@ async function harness() {
   const create = () =>
     createAlertPort({
       repository,
-      scheduler: new ExpoNotificationScheduler(),
+      scheduler: new ExpoNotificationScheduler(now),
       now,
       isAvailable: () => grant.available,
     });
@@ -197,6 +197,91 @@ describe("alighting alerts through the Expo scheduler", () => {
     await context.reconcile();
     expect(schedule).toHaveBeenCalledTimes(1);
     expect(await context.rows()).toEqual([]);
+  });
+
+  it("waits for the held trigger even after an earlier estimate and allows inexact delivery", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const before = nth(await context.rows(), 0);
+    await context.shift(before.triggerAtMs - 4_000);
+    for (const offset of [-3_000, 0, 10_000]) {
+      context.clock.value = before.triggerAtMs + offset;
+      await context.reconcile();
+      expect(context.held.has(before.alertId)).toBe(true);
+    }
+    context.clock.value = before.triggerAtMs + 60_000;
+    await context.reconcile();
+    expect(context.held.has(before.alertId)).toBe(false);
+    expect(schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates platform text without drifting a retained trigger or replacing it during delivery", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    const platform = (code: string) =>
+      context.update((session) => {
+        const { legs } = session.payload.startPackage.itinerary as {
+          legs: Array<{ to: { platformCode: string } }>;
+        };
+        nth(legs, 1).to.platformCode = code;
+      });
+    await platform("4");
+    await context.reconcile();
+    expect(context.held.get(first.alertId)?.content.body).toContain("Platform 4.");
+    await context.shift(first.triggerAtMs + 3_000);
+    await platform("7");
+    await context.reconcile();
+    await context.reconcile();
+    expect(context.held.get(first.alertId)?.content.body).toContain("Platform 7.");
+    expect(context.held.get(first.alertId)?.trigger).toMatchObject({
+      date: new Date(first.triggerAtMs),
+    });
+    expect(await context.rows()).toEqual([first]);
+    context.clock.value = first.triggerAtMs + 1_000;
+    await platform("8");
+    await context.reconcile();
+    expect(context.held.has(first.alertId)).toBe(true);
+    expect(schedule).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses to submit an expired trigger at the native boundary", async () => {
+    const scheduler = new ExpoNotificationScheduler(() => NOW);
+    await expect(
+      scheduler.schedule({
+        id: notificationIdFor("trip", "alight", "ride"),
+        title: "Stop",
+        body: "Soon",
+        category: "alight",
+        triggerAtMs: NOW,
+      }),
+    ).rejects.toThrow();
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("protects a successor that starts while pending requests are being read", async () => {
+    const context = await harness();
+    const id = notificationIdFor("next", "alight", "ride");
+    pending.mockImplementationOnce(async () => {
+      await context.repository.createPreparing({ ...riding(), sessionId: "next" });
+      return [
+        {
+          identifier: id,
+          content: {
+            title: "Stop",
+            subtitle: null,
+            body: "Soon",
+            categoryIdentifier: null,
+            sound: null,
+          },
+          trigger: null,
+        },
+      ];
+    });
+    await context.port.cancelSession("session-t1");
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it("cleans up owned requests after termination even though the transaction already deleted their rows", async () => {
@@ -386,3 +471,167 @@ it("starts transit guidance without a notification grant and reports no backup",
     await shell.shutdown();
   }
 });
+
+async function shellWithAlert(mode: TransitMobileSession["permissionMode"] = "background") {
+  const phone = createFakePhone();
+  phone.clock.advance(NOW - phone.clock.now());
+  const shell = await startForegroundHarness({ phone });
+  const repository = new SessionRepository(phone.storage.file);
+  const session = { ...riding(), permissionMode: mode };
+  await repository.createPreparing(session);
+  phone.location.running = true;
+  await shell.navigation.recovery.reconcile("active");
+  expect(phone.notifications.scheduled.size).toBe(1);
+  return { shell, phone, session, repository };
+}
+
+it("clears a persisted arrival's alarm after a crash, retries on a batch and preserves undo", async () => {
+  const { shell: initial, phone, repository, session } = await shellWithAlert();
+  await repository.compareAndSwap(session.sessionId, session.revision, () => ({
+    session: {
+      ...session,
+      status: "arrived",
+      revision: session.revision + 1,
+      payload: {
+        ...session.payload,
+        tickState: {
+          ...session.payload.tickState,
+          phase: "arrived",
+          lastAction: {
+            type: "alight",
+            legIndex: 1,
+            atMs: NOW,
+            previous: {
+              currentLegIndex: 1,
+              phase: "riding",
+              currentWalkStepIndex: 0,
+              stopCursor: 1,
+              alongMeters: 0,
+            },
+          },
+        },
+      },
+    },
+  }));
+  const shell = await initial.relaunch();
+  try {
+    const cancelOnce = jest
+      .spyOn(phone.notifications, "cancel")
+      .mockRejectedValueOnce(new Error("busy"));
+    await shell.navigation.recovery.reconcile("active");
+    expect(cancelOnce).toHaveBeenCalled();
+    await shell.navigation.coordinator.handleLocationBatch({ locations: [] });
+    expect(phone.notifications.scheduled.size).toBe(0);
+    expect(phone.location.running).toBe(true);
+    expect((await shell.session())?.status).toBe("arrived");
+    await shell.command(
+      "transit.action",
+      {
+        type: "undo",
+        legIndex: 1,
+        expectedPhase: "arrived",
+        actionId: "undo-1",
+        itineraryFingerprint: session.payload.startPackage.itineraryFingerprint,
+      },
+      { sessionId: session.sessionId },
+    );
+    expect((await shell.session())?.status).toBe("active");
+    expect(phone.notifications.scheduled.size).toBe(1);
+  } finally {
+    await shell.shutdown();
+  }
+});
+
+it.each(["stop-1", "stop-2"])(
+  "retries failed alert cancellation on a repeated stop (%s), preserving successors",
+  async (messageId) => {
+    const { shell, phone, session, repository } = await shellWithAlert();
+    try {
+      const cancel = jest.spyOn(phone.notifications, "cancel").mockRejectedValue(new Error("busy"));
+      const stop = (id: string) =>
+        shell.command("session.stop", {}, { sessionId: session.sessionId, messageId: id });
+      expect((await stop("stop-1"))?.type).toBe("session.stopped");
+      expect(phone.notifications.scheduled.size).toBe(1);
+      expect(cancel).toHaveBeenCalledTimes(2);
+      cancel.mockRestore();
+      await stop(messageId);
+      expect(phone.notifications.scheduled.size).toBe(0);
+      expect(shell.sessionEnds).toHaveLength(1);
+      await repository.createPreparing({ ...riding(), sessionId: "successor" });
+      phone.location.running = true;
+      await shell.navigation.recovery.reconcile("active");
+      expect(phone.notifications.scheduled.size).toBe(1);
+      await stop("stop-1");
+      expect(phone.notifications.scheduled.size).toBe(1);
+      expect(phone.location.running).toBe(true);
+    } finally {
+      await shell.shutdown();
+    }
+  },
+);
+
+it.each(["foreground-only", "background"] as const)(
+  "checks pending alerts during %s suspension without restarting guidance",
+  async (mode) => {
+    const { shell, phone } = await shellWithAlert(mode);
+    try {
+      const reconcile = () =>
+        shell.navigation.recovery.reconcile(mode === "foreground-only" ? "background" : "active");
+      if (mode === "background") phone.location.running = false;
+      await reconcile();
+      expect(phone.notifications.scheduled.size).toBe(1);
+      expect(phone.location.running).toBe(false);
+      const request = nth([...phone.notifications.scheduled.values()], 0);
+      phone.notifications.scheduled.clear();
+      await reconcile();
+      expect(await shell.command("snapshot.request")).toMatchObject({
+        payload: { snapshot: { alightAlertAvailability: "unavailable" } },
+      });
+      expect(phone.notifications.scheduled.size).toBe(0);
+      phone.notifications.scheduled.set(request.id, request);
+      phone.notifications.granted = false;
+      await reconcile();
+      expect(phone.notifications.scheduled.size).toBe(0);
+      expect(phone.location.running).toBe(false);
+    } finally {
+      await shell.shutdown();
+    }
+  },
+);
+
+it.each(["permission-lost", "resume-required"] as const)(
+  "a late refresh cannot rearm a trip held for %s until the rider resumes",
+  async (reason) => {
+    const { shell, phone, session, repository } = await shellWithAlert();
+    try {
+      await repository.compareAndSwap(session.sessionId, session.revision, () => ({
+        session: {
+          ...session,
+          revision: session.revision + 1,
+          payload: {
+            ...session.payload,
+            refresh: { status: "in-flight", generation: 1, requestId: "late", attempts: 1 },
+          },
+        },
+      }));
+      if (reason === "permission-lost") phone.location.permission = "denied";
+      else phone.location.running = false;
+      phone.notifications.scheduled.clear();
+      expect(await shell.navigation.recovery.reconcile("active")).toBe(reason);
+      await shell.navigation.coordinator.applyTransitRefresh({
+        ok: false,
+        sessionId: session.sessionId,
+        requestId: "late",
+        generation: 1,
+        failure: "unreachable",
+      });
+      expect((await repository.loadActive(NOW))?.revision).toBe(session.revision + 2);
+      expect(phone.notifications.scheduled.size).toBe(0);
+      phone.location.permission = "background";
+      expect(await shell.navigation.recovery.resume()).toBe("session-started");
+      expect(phone.notifications.scheduled.size).toBe(1);
+    } finally {
+      await shell.shutdown();
+    }
+  },
+);

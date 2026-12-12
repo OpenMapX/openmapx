@@ -239,8 +239,10 @@ export class FakeNotifications implements NotificationScheduler {
   }
 
   async pending() {
-    return Array.from(this.scheduled.values(), ({ id, triggerAtMs }) => ({
+    return Array.from(this.scheduled.values(), ({ id, triggerAtMs, title, body }) => ({
       alertId: id,
+      title,
+      body,
       triggerAtMs,
     }));
   }

@@ -55,7 +55,7 @@ export interface NavigationRecoveryDeps {
   driver: RecoveryDriver;
   stopAudio(): Promise<void>;
   clearAlerts(): Promise<void>;
-  restoreAlerts?(sessionId: string): Promise<void>;
+  recoverAlerts?(sessionId: string, running: boolean): Promise<void>;
   clearSurface?(): Promise<void>;
   reconcileSurface?(): Promise<void>;
   isAppActive(): boolean;
@@ -106,7 +106,7 @@ export class NavigationRecoveryController {
       }
 
       await this.deps.driver.start(profileForSession(inspected.session, this.deps.now()));
-      await this.restoreGuidance(inspected.session);
+      await this.recoverGuidance(inspected.session, true);
       return "session-started";
     });
   }
@@ -150,21 +150,19 @@ export class NavigationRecoveryController {
     }
 
     const running = await this.deps.driver.running();
-    if (session.permissionMode === "foreground-only" && visibility !== "active") {
-      if (running) await this.deps.driver.stop();
-      await this.deps.clearSurface?.().catch(() => undefined);
-      return "resume-required";
-    }
-    if (running) await this.restoreGuidance(session);
-    else await this.deps.clearSurface?.().catch(() => undefined);
-    return running ? "session-started" : "resume-required";
+    const suspended = session.permissionMode === "foreground-only" && visibility !== "active";
+    if (suspended && running) await this.deps.driver.stop();
+    const guiding = running && !suspended;
+    await this.recoverGuidance(session, guiding);
+    return guiding ? "session-started" : "resume-required";
   }
 
-  private async restoreGuidance(session: MobileNavigationSession): Promise<void> {
+  private async recoverGuidance(session: MobileNavigationSession, running: boolean): Promise<void> {
     if (session.kind === "transit") {
-      await this.deps.restoreAlerts?.(session.sessionId).catch(() => undefined);
+      await this.deps.recoverAlerts?.(session.sessionId, running).catch(() => undefined);
     }
-    await this.deps.reconcileSurface?.().catch(() => undefined);
+    if (running) await this.deps.reconcileSurface?.().catch(() => undefined);
+    else await this.deps.clearSurface?.().catch(() => undefined);
   }
 
   private async cleanupDeviceWork(): Promise<void> {
