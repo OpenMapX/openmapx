@@ -50,6 +50,7 @@ import {
   getCatalogStatus,
   getExtensionCatalog,
   getKillSwitch,
+  isExtensionCompatible,
   listExtensionSources,
   removeExtensionSource,
 } from "../extension-store";
@@ -163,7 +164,16 @@ describe("extension source and catalog coherence", () => {
   it.each(["source", "cache"])(
     "drops malformed search metadata from the %s without losing healthy entries",
     async (from) => {
-      const bad = { ...entry, summary: 7, author: {}, tags: ["ok", false], categories: "wrong" };
+      const bad = {
+        ...entry,
+        version: null,
+        minPlatform: ["1.0"],
+        minWebPlatform: null,
+        summary: 7,
+        author: {},
+        tags: ["ok", false],
+        categories: "wrong",
+      };
       const good = {
         id: "maps",
         name: "Maps",
@@ -181,6 +191,10 @@ describe("extension source and catalog coherence", () => {
       const entries = await getExtensionCatalog();
       expect(entries.map((item) => item.id)).toEqual(["extra", "maps"]);
       const first = entries[0];
+      assert.isDefined(first);
+      expect(first.version).toBeUndefined();
+      expect(isExtensionCompatible({ ...first, minWebPlatform: undefined })).toBe(false);
+      expect(isExtensionCompatible({ ...first, minPlatform: undefined })).toBe(false);
       expect(first?.summary).toBeUndefined();
       expect(first?.author).toBeUndefined();
       expect(first?.tags).toBeUndefined();

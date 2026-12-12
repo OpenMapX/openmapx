@@ -4,7 +4,7 @@ impacts: [security, migration]
 
 ## What changes
 
-The API retries unfinished extension disables every five minutes, even when browsing the catalog postpones the next feed request. Updates that restore a retained secret declaration require confirmation. Updates keep the validated integrations active through the database commit. Enabling rolls back if an integration is missing or fails to load. A database migration extends name claims to bind kept data to the extension publisher and trust level.
+The API retries unfinished extension disables every five minutes, even when browsing the catalog postpones the next feed request. Updates that restore a retained secret declaration require confirmation. Updates keep the validated integrations active through the database commit. Enabling rolls back if an integration is missing or fails to load. A database migration extends name claims to bind kept data to the extension publisher and trust level. Malformed catalog versions no longer prevent listing installed extensions.
 
 ## Who is affected
 

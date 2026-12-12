@@ -743,7 +743,7 @@ A storage or refresh error is not evidence that the catalog is empty.
   **Update** is offered when the catalog's version is higher than the installed
   one by semantic-version order. An entry that is pinned anew at the same
   version offers no update, and a version that is not a semantic version on
-  either side leaves the comparison unknown. Updating a disabled extension
+  either side leaves the comparison unknown. Malformed catalog protocol requirements count as incompatible, and a missing version does not hide installed extensions. Updating a disabled extension
   enables it. The job loads its integrations before committing, unless safe
   mode is active. Other reloads wait for that commit. If loading fails, the previous version stays disabled.
   If a version removes a service or integration, uninstall the
