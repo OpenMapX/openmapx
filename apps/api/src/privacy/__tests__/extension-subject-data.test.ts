@@ -289,6 +289,8 @@ describe("pending erasures", () => {
 
     expect(attention.raise).toHaveBeenCalledWith({
       key: "subject-erasure-pending:a",
+      code: "subject-erasure-pending",
+      params: { name: "Demo A" },
       severity: "warning",
       source: "privacy",
       title: "Erasure pending in Demo A",

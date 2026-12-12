@@ -574,6 +574,8 @@ export async function syncSafeModeAttention(): Promise<void> {
       key: SAFE_MODE_ATTENTION_KEY,
       severity: "warning",
       source: "safe-mode",
+      code: SAFE_MODE_ATTENTION_KEY,
+      params: { mode: automatic ? "automatic" : "operator" },
       title: automatic ? "Safe mode after repeated crashes" : "Safe mode is on",
       detail: attentionDetail(state),
       action: { label: "Leave safe mode", href: "/admin/integrations" },

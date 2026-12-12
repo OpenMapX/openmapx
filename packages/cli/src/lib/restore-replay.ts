@@ -41,7 +41,13 @@ export const PLATFORM_DATABASE = "openmapx";
 const BACKUPS_ACTION = { label: "Open Backups", href: "/admin/system/backups" } as const;
 
 /** Reads the replay marker: its backup and its `restored_at` as ISO time to the microsecond. */
-export const RESTORE_REPLAY_MARKER_QUERY = `SELECT json_build_object('backup', backup, 'restoredAt', to_char(restored_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))::text FROM restore_replay_pending`;
+// Replay precedes migrations. Inspect the restored row type without requiring
+// a row to exist or referencing either optional column in the legacy query.
+export const RESTORE_REPLAY_MARKER_QUERY = `SELECT json_build_object(
+  'backup', backup,
+  'restoredAt', to_char(restored_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+  'translated', to_jsonb(json_populate_record(NULL::attention_item, '{}')) ?& ARRAY['code', 'params']
+)::text FROM restore_replay_pending`;
 
 /** Lists the restored accounts' ids, one JSON object per line. */
 export const RESTORED_USERS_QUERY = `SELECT json_build_object('id', id)::text FROM "user"`;
@@ -115,6 +121,8 @@ export function backupRestoredInput(input: {
       : "";
   return attentionInputSchema.parse({
     key: "backup-restored",
+    code: "backup-restored",
+    params: { backup: shorten(oneLine(input.backup), ATTENTION_TITLE_MAX_LENGTH) },
     severity: "info",
     source: "backups",
     clearance: "acknowledge",
@@ -288,7 +296,7 @@ async function readReplayMarker(
   ctx: ComposeContext,
   serviceId: string,
   database: string,
-): Promise<{ backup: string; restoredAtIso: string }> {
+): Promise<{ backup: string; restoredAtIso: string; translated: boolean }> {
   const marker = await findReplayMarker(ctx, serviceId, database);
   if (!marker) throw new Error(NO_REPLAY_PENDING);
   return marker;
@@ -378,7 +386,7 @@ async function findReplayMarker(
   ctx: ComposeContext,
   serviceId: string,
   database: string,
-): Promise<{ backup: string; restoredAtIso: string } | null> {
+): Promise<{ backup: string; restoredAtIso: string; translated: boolean } | null> {
   const result = await runPsql(ctx, serviceId, API_DATABASE_ROLE, database, {
     command: RESTORE_REPLAY_MARKER_QUERY,
   });
@@ -386,7 +394,7 @@ async function findReplayMarker(
     throw new Error(`Unable to read the restore's replay marker: ${result.stderr}`);
   const rows = jsonLines(result.stdout, "The replay marker query returned invalid data");
   if (rows.length === 0) return null;
-  const [row] = rows as Array<{ backup?: unknown; restoredAt?: unknown }>;
+  const [row] = rows as Array<{ backup?: unknown; restoredAt?: unknown; translated?: unknown }>;
   if (rows.length !== 1 || !row) throw new Error("The replay marker query returned invalid data");
   if (
     typeof row.backup !== "string" ||
@@ -394,7 +402,7 @@ async function findReplayMarker(
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(row.restoredAt)
   )
     throw new Error("The replay marker query returned invalid data");
-  return { backup: row.backup, restoredAtIso: row.restoredAt };
+  return { backup: row.backup, restoredAtIso: row.restoredAt, translated: row.translated === true };
 }
 
 async function listRestoredUsers(
@@ -468,6 +476,7 @@ export async function replayAndClose(
       createdAt: input.createdAt,
       extensionDrift: input.extensionDrift,
     }),
+    marker.translated,
   );
   const closed = await runPsql(ctx, input.serviceId, API_DATABASE_ROLE, input.database, {
     input: finalRestoreTransactionScript({

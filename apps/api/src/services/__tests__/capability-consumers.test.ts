@@ -122,6 +122,8 @@ describe("applying platform consumers whose endpoints changed", () => {
     expect(state.raised).toEqual([
       {
         key: "capability-consumer-apply:data-manager",
+        code: "capability-consumer-apply",
+        params: { label: "OpenConditions" },
         severity: "warning",
         source: "extensions",
         title: "Data Manager has not picked up OpenConditions yet",

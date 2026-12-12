@@ -97,6 +97,8 @@ export async function applyChangedCapabilityConsumers(
         key: attentionKey(consumer),
         severity: "warning",
         source: "extensions",
+        code: "capability-consumer-apply",
+        params: { label },
         title: `Data Manager has not picked up ${label} yet`,
         detail: "Apply Data Manager under System, Services.",
         action: { label: "Open Services", href: "/admin/system/services" },

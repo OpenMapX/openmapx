@@ -123,6 +123,8 @@ export async function throwIfExtensionBlocksDeletion(error: unknown): Promise<vo
       // The daily run resolves it once the key no longer refuses; an
       // administrator may dismiss it before.
       clearance: "acknowledge",
+      code: "account-deletion-blocked",
+      params: { name },
       title: `${name} blocks account deletion`,
       detail: `${name}'s table ${schema}.${table} holds the foreign key ${refusal.constraint}, which refused an account deletion; the account was left unchanged. Deleting accounts works again once this key is changed to ON DELETE CASCADE or dropped, by an update of the extension that owns the table or of the extension whose migration added the key. Removing the extension alone keeps its schema and this key. This item resolves itself at the next daily check once the key no longer refuses deletions; then ask the person to delete the account again.`,
     });

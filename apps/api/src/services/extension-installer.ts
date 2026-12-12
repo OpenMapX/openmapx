@@ -1467,11 +1467,14 @@ async function reportUnfinishedRollback(
   await ctx
     .log(`Rollback did not finish. Left behind: ${leftBehind.join("; ")}. ${next}`, "stderr")
     .catch(() => {});
+  const operation = ledger.installedBefore ? "update" : "install";
   await raiseAttention({
     key: rollbackAttentionKey(ctx.jobId),
     severity: "critical",
     source: "extensions",
-    title: `The failed ${ledger.installedBefore ? "update" : "install"} of extension "${ledger.extensionId}" is not undone yet`,
+    code: "extension-rollback",
+    params: { operation, extensionId: ledger.extensionId },
+    title: `The failed ${operation} of extension "${ledger.extensionId}" is not undone yet`,
     detail: `${failureSentence(ledger, failure)}. Left behind: ${leftBehind.join("; ")}. ${next}`,
     action: {
       label: "Open the job",

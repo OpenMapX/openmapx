@@ -20,7 +20,11 @@ import { CompactAlert } from "../shared/CompactAlert";
 import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { useAcknowledgeAttention } from "./useAttention";
 
-function actionKey(href: string) {
+function actionKey(href: string, code: string) {
+  if (code === "safe-mode" && href === "/admin/integrations") return "safeMode";
+  if (href === "/admin/system/backups") return "backups";
+  if (href === "/admin/system/updates") return "updates";
+  if (href === "/admin/extensions") return "extensions";
   if (href.startsWith("/admin/system/services/")) return "service";
   if (href === "/admin/system/services") return "services";
   if (href === "/admin/system/health") return "health";
@@ -46,6 +50,7 @@ function AttentionRow({
 }) {
   const t = useTranslations("adminOverview");
   const translate = useStoredTranslation();
+  const source = item.source === "safe-mode" ? "safeMode" : item.source;
   const jobTypeLabel = useJobTypeLabel();
   const params =
     typeof item.params?.type === "string"
@@ -53,7 +58,7 @@ function AttentionRow({
       : item.params;
   const title =
     (item.code && translate(`adminOverview.attentionTitles.${item.code}`, params)) || item.title;
-  const action = item.code && item.action && actionKey(item.action.href);
+  const action = item.code && item.action && actionKey(item.action.href, item.code);
   const detail =
     item.code === "job-recovery-required"
       ? t("recoveryDetail")
@@ -123,7 +128,7 @@ function AttentionRow({
             component="div"
             sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
           >
-            {t("attentionSource", { source: item.source })}
+            {t("attentionSource", { source })}
             {" · "}
             <Box component="time" dateTime={item.raisedAt} title={format.timestamp(item.raisedAt)}>
               {t("attentionRaised", { time: format.relative(item.raisedAt) })}

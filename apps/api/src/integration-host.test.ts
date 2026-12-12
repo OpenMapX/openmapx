@@ -1225,6 +1225,8 @@ describe("initIntegrations — loader", () => {
       expect(g.__omxInstalledSetup).toBe(true);
       expect(raiseAttention).toHaveBeenCalledWith({
         key: "integration-schema-ahead:demo",
+        code: "integration-schema-ahead",
+        params: { name: "Demo Ledger" },
         severity: "warning",
         source: "extensions",
         title: "Demo Ledger runs against a newer database schema",
