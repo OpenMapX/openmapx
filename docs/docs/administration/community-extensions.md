@@ -848,7 +848,8 @@ uninstalls anything and never deletes data:
 | `removed`                                        | A warning item **… was withdrawn from the catalogue**. The extension keeps running; it can no longer be updated from the catalog.                                                                              |
 
 The instance reads the feed once a day, at a time that varies between
-instances, and applies what it last read at every start. Two settings under
+instances, and applies what it last read at every start and every five minutes.
+Browsing can refresh the stored copy without delaying enforcement. Two settings under
 **Admin → Settings** control this:
 
 - **Disable an installed extension on a critical advisory**

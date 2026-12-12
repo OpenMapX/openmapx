@@ -5,6 +5,7 @@ impacts: [breaking, security, operator-action]
 ## What changes
 
 Extension updates must keep every installed service and integration.
+Stored advisories are applied every five minutes even when scheduled downloads are off.
 
 ## Who is affected
 
