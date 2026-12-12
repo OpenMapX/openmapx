@@ -186,6 +186,37 @@ describe("tilted terrain relief", () => {
     expect(shade()).toBe(0.35);
   });
 
+  it("rechecks a cached jump after the drawn tiles change without a source event", () => {
+    const sample = elevations();
+    let coverage = {};
+    Object.assign(fake.map.terrain ?? {}, { getCoverageIndex: () => coverage });
+    render(<MapAtmosphere />);
+    const frame = () =>
+      act(() => {
+        fake.emit("render");
+        fake.emit("idle");
+      });
+
+    sample.mockClear().mockReturnValue(undefined);
+    act(() => fake.emit("moveend"));
+    expect(sample).toHaveBeenCalledOnce();
+    expect(shade()).toBe(0.35);
+
+    coverage = {};
+    sample.mockClear().mockImplementation(({ lng }) => (lng > 6 ? 500 : 0));
+    frame();
+    expect(shade()).toBe(0.55);
+    expect(sample).toHaveBeenCalledTimes(9);
+    frame();
+    expect(sample).toHaveBeenCalledTimes(9);
+
+    // The next move ends over an unchanged tile set. Sample that pose only once.
+    sample.mockClear();
+    act(() => fake.emit("moveend"));
+    frame();
+    expect(sample).toHaveBeenCalledTimes(9);
+  });
+
   it("retries after elevation arrives and drops mountain styling and work on tilt exit, navigation or a base change", () => {
     const sample = elevations();
     sample.mockReturnValue(undefined);

@@ -47,8 +47,10 @@ export function MapAtmosphere() {
     }
     let dirty = true;
     let previous = false;
+    let moveCoverage: object | null | undefined;
     const reset = () => {
       dirty = true;
+      moveCoverage = undefined;
       if (previous) setMountainous(false);
       previous = false;
     };
@@ -62,6 +64,18 @@ export function MapAtmosphere() {
     const move = () => {
       dirty = true;
       settle();
+      if (dirty) return;
+      // A jump can finish before MapLibre updates the drawn terrain. Cached
+      // tiles need no source event, so compare coverage once after rendering.
+      moveCoverage = map.terrain?.getCoverageIndex?.();
+      dirty = moveCoverage === undefined;
+    };
+    const idle = () => {
+      if (moveCoverage !== undefined) {
+        dirty ||= moveCoverage !== map.terrain?.getCoverageIndex?.();
+        moveCoverage = undefined;
+      }
+      settle();
     };
     const pitch = () => {
       if (map.getPitch() < 40) reset();
@@ -74,13 +88,13 @@ export function MapAtmosphere() {
     map.on("pitch", pitch);
     map.on("sourcedata", data);
     map.on("styledataloading", reset);
-    map.on("idle", settle);
+    map.on("idle", idle);
     return () => {
       map.off("moveend", move);
       map.off("pitch", pitch);
       map.off("sourcedata", data);
       map.off("styledataloading", reset);
-      map.off("idle", settle);
+      map.off("idle", idle);
     };
   }, [enabled, mapRef]);
 
