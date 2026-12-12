@@ -63,10 +63,14 @@ export async function idbGet<T = unknown>(key: string): Promise<T | undefined> {
   }
 }
 
-export async function idbSet(key: string, value: unknown): Promise<void> {
+export async function idbSet(key: string, value: unknown, current?: () => boolean): Promise<void> {
   if (!idbSupported()) return;
   try {
-    await withStore("readwrite", (s) => s.put(value as never, key));
+    await withStore("readwrite", (s) => {
+      // Check after opening the transaction so a delayed writer cannot replace a newer snapshot.
+      if (current && !current()) throw new Error("Stale write");
+      return s.put(value as never, key);
+    });
   } catch {
     // best-effort — quota errors etc. must never break the caller
   }

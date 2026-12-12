@@ -107,6 +107,7 @@ export const STORAGE_KEYS = {
   roadConditions: preference("openmapx:road-conditions:choices"),
 
   recentMapDataCacheEnabled: preference("openmapx:cache:recent-map-data-enabled"),
+  recentMapDataGeneration: local("openmapx:cache:recent-map-data-generation"),
   queryCache: record("openmapx:cache:queries", "keyValue", true),
 
   savedPlacesMirror: record("openmapx:saved:places-mirror", "keyValue", false),

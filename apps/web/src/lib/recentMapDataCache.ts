@@ -36,6 +36,12 @@ const SERVICE_WORKER_MESSAGE_TYPE = "SET_RECENT_MAP_DATA_CACHE_ENABLED";
 const CACHE_CHANGE_EVENT = "openmapx:recent-map-data-cache-change";
 type CacheChangeReason = "preference" | "clear";
 let cacheGeneration = 0;
+const generationKey = STORAGE_KEYS.recentMapDataGeneration.key;
+
+export function currentQueryCacheBuster(): string {
+  const generation = localStorageAdapter.getString(generationKey);
+  return generation ? `${QUERY_CACHE_BUSTER}:${generation}` : QUERY_CACHE_BUSTER;
+}
 
 export function getRecentMapDataCacheGeneration(): number {
   return cacheGeneration;
@@ -61,7 +67,13 @@ export function subscribeRecentMapDataCacheChanges(
     } catch {
       // Re-read through the guarded adapter to disable retention.
     }
-    if (event.key !== null && event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
+    if (event.key === generationKey || event.key === null) {
+      cacheGeneration += 1;
+      configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
+      listener("clear");
+      return;
+    }
+    if (event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
     cacheGeneration += 1;
     configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
     listener("preference");
@@ -130,6 +142,14 @@ export function isRecentMapDataQueryKey(queryKey: readonly unknown[]): boolean {
 }
 
 export async function clearRecentMapDataCache(): Promise<void> {
+  try {
+    localStorageAdapter.setString(generationKey, crypto.randomUUID());
+  } finally {
+    await clearStoredMapData();
+  }
+}
+
+async function clearStoredMapData(): Promise<void> {
   // Invalidate pending snapshots and reads before asynchronous storage deletion.
   notifyCacheChange("clear");
   await Promise.all([
@@ -165,7 +185,7 @@ export async function enforceRecentMapDataCachePreference(): Promise<void> {
   configureOfflineQueryRetention(enabled);
   // Startup enforcement is best effort when browser storage is restricted.
   if (enabled) syncRecentMapDataCachePreference();
-  else await clearRecentMapDataCache().catch(() => {});
+  else await clearStoredMapData().catch(() => {});
 }
 
 export async function getStoredQueryCacheBytes(): Promise<number> {

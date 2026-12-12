@@ -1,4 +1,4 @@
-import { PERSONAL_TIMELINE_QUERY_KEY } from "@openmapx/core";
+import { PERSONAL_TIMELINE_QUERY_KEY, STORAGE_KEYS } from "@openmapx/core";
 import {
   MangroveProvider,
   type MangroveTransport,
@@ -255,4 +255,31 @@ describe("recent map query persistence", () => {
     expect(f.snapshots[0]?.clientState.mutations).toEqual([]);
     hook.unmount();
   });
+});
+
+it.each([true, false])(
+  "discards another tab's cleared snapshot even before storage delivery (%s)",
+  async (deliver) => {
+    const f = fixture();
+    await f.subscribe();
+    f.queryClient.setQueryData(["place", "old"], "private");
+    const key = STORAGE_KEYS.recentMapDataGeneration.key;
+    localStorage.setItem(key, "new");
+    if (deliver) window.dispatchEvent(new StorageEvent("storage", { key }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.persistClient).not.toHaveBeenCalled();
+    expect(f.queryClient.getQueryData(["place", "old"])).toBeUndefined();
+    f.queryClient.setQueryData(["weather", 1], "new");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.snapshots[0]?.clientState.queries.map((q) => q.state.data)).toEqual(["new"]);
+  },
+);
+
+it("persists new queries after a local clear", async () => {
+  const f = fixture();
+  await f.subscribe();
+  await clearRecentMapDataCache();
+  f.queryClient.setQueryData(["weather", 1], "new");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(f.snapshots[0]?.clientState.queries.map((q) => q.state.data)).toEqual(["new"]);
 });
