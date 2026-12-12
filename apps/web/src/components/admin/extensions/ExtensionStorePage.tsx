@@ -514,8 +514,17 @@ function jobView(
 
 /** The rollback a job reports; anything but a completed one is not called undone. */
 function rollbackView(value: unknown): ExtensionInstallJobView["rollback"] {
-  const rollback = value as { outcome?: unknown; leftBehind?: unknown } | null | undefined;
-  if (rollback?.outcome === "completed") return { outcome: "completed" };
+  const rollback = value as
+    | { outcome?: unknown; leftBehind?: unknown; leftStopped?: unknown }
+    | null
+    | undefined;
+  if (rollback?.outcome === "completed")
+    return {
+      outcome: "completed",
+      leftStopped: Array.isArray(rollback.leftStopped)
+        ? rollback.leftStopped.filter((item): item is string => typeof item === "string")
+        : [],
+    };
   if (rollback?.outcome !== "incomplete") return null;
   return {
     outcome: "incomplete",

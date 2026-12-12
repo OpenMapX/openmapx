@@ -754,20 +754,22 @@ it("does not let JobOwnershipLost escape executeJob when settle loses ownership"
 });
 
 it("records busy observation holder detail and logs once per distinct holder across polls", async () => {
-  const holderA = opsBusyHolderMessage({
+  const leaseA = {
     target: "data-manager",
     executor: "data-manager",
     operationKey: `opk1_${"a".repeat(24)}`,
     ownerKind: "notable-places-build",
     state: "held",
-  });
-  const holderB = opsBusyHolderMessage({
+  };
+  const holderA = opsBusyHolderMessage(leaseA);
+  const leaseB = {
     target: "data-manager",
     executor: "data-manager",
     operationKey: `opk1_${"b".repeat(24)}`,
     ownerKind: "tiles-import",
     state: "held",
-  });
+  };
+  const holderB = opsBusyHolderMessage(leaseB);
   let currentHolder = holderA;
   jobRunner.register("extension.enable", async () => {
     throw new OpsObservationPending(
@@ -790,7 +792,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     unknown
   >;
   expect(firstResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderA },
+    observation: { state: "unknown", reason: "busy", detail: holderA, heldBy: leaseA },
   });
   expect(store.logInserts).toHaveLength(1);
   expect(JSON.stringify(store.logInserts[0]?.params)).toContain(holderA);
@@ -808,7 +810,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     unknown
   >;
   expect(secondResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderA },
+    observation: { state: "unknown", reason: "busy", detail: holderA, heldBy: leaseA },
   });
   expect(store.logInserts).toHaveLength(1);
 
@@ -819,7 +821,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
   );
   expect(thirdResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderB },
+    observation: { state: "unknown", reason: "busy", detail: holderB, heldBy: leaseB },
   });
   expect(store.logInserts).toHaveLength(2);
   expect(JSON.stringify(store.logInserts[1]?.params)).toContain(holderB);

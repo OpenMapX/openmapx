@@ -54,6 +54,7 @@ import {
   receivedBackupRestoreTestReasonSchema,
   receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
+import { parseBusyHolder } from "./busy-holder";
 import {
   configurationGenerationRevisionSchema,
   configurationHardlinksApplyOperationSchema,
@@ -1747,6 +1748,12 @@ export const OPS_RESULT_SCHEMAS = {
      * update is open and that record can be read.
      */
     revertEnvironmentChanged: z.boolean().optional(),
+    revertVariableNames: z
+      .strictObject({
+        added: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+        removed: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+      })
+      .optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
@@ -2540,11 +2547,9 @@ export function opsBusyHolderMessage(holder: {
 }): string {
   return `Target ${holder.target} is busy: held by ${holder.executor} operation ${holder.operationKey} (${holder.ownerKind}, ${holder.state}). See \`openmapx control status\`.`;
 }
-const BUSY_HOLDER_MESSAGE =
-  /^Target [a-z0-9][a-z0-9-]{0,63} is busy: held by [a-z-]{1,32} operation opk1_[A-Za-z0-9_-]{16,64} \([A-Za-z0-9_.:-]{1,128}, [a-z_]{1,32}\)\. See `openmapx control status`\.$/;
 /** Whether `message` is a holder message a busy error may carry instead of the fixed text. */
 export function isOpsBusyHolderMessage(message: unknown): message is string {
-  return typeof message === "string" && BUSY_HOLDER_MESSAGE.test(message);
+  return parseBusyHolder(message) !== undefined;
 }
 
 export function redactedOpsError(

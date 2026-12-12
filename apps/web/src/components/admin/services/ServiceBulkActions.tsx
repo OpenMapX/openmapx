@@ -143,7 +143,7 @@ export function ServiceBulkActions({
                 onChange={(event) => setNoDeps(event.target.checked)}
               />
             }
-            label={ta("updateWithoutDependencyRecreation")}
+            label={ta("updateWithoutStartingDependencies")}
           />
         )}
         {skippedByTransitSync.length > 0 && (

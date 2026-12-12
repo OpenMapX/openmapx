@@ -2,14 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   adminIntegrationReloadResultSchema,
   integrationApplyReceiptSchema,
+  parseBusyHolder,
 } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
-import {
-  canonicalJson,
-  hardlinkApplySummarySchema,
-  isOpsBusyHolderMessage,
-} from "@openmapx/core/ops";
+import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
 import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
@@ -1545,8 +1542,8 @@ class AdminJobRunner {
         }
         return;
       }
-      const validatedDetail =
-        reason === "busy" && isOpsBusyHolderMessage(detail) ? detail : undefined;
+      const heldBy = reason === "busy" ? parseBusyHolder(detail) : undefined;
+      const validatedDetail = heldBy ? detail : undefined;
       const loggedHolders = Array.isArray(ctx.checkpointResult?._busyLoggedHolders)
         ? (ctx.checkpointResult._busyLoggedHolders as unknown[]).filter(
             (entry): entry is string => typeof entry === "string",
@@ -1574,7 +1571,7 @@ class AdminJobRunner {
           observation: {
             state: "unknown",
             reason,
-            ...(validatedDetail ? { detail: validatedDetail } : {}),
+            ...(validatedDetail ? { detail: validatedDetail, heldBy } : {}),
             nextCheckAt: new Date(
               Date.now() + Math.min(60_000, 5_000 * 2 ** (attempts - 1)),
             ).toISOString(),

@@ -534,6 +534,38 @@ describe("Activity generated SDK consumers", () => {
   });
 });
 
+it("names the holder while waiting for a busy lease", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      job({
+        status: "running",
+        result: {
+          observation: {
+            state: "unknown",
+            reason: "busy",
+            heldBy: {
+              target: "api",
+              executor: "data-manager",
+              operationKey: "opk1_abcdefghijklmnop",
+              ownerKind: "job:demo",
+              state: "running",
+            },
+            nextCheckAt: timestamp,
+          },
+        },
+        logs: [],
+      }),
+    ),
+  );
+  mount(<JobDetail jobId="job-1" source="application" />);
+  expect(
+    await screen.findByText(
+      "Waiting for api, held by data-manager operation opk1_abcdefghijklmnop.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Outcome unknown/)).toBeNull();
+});
+
 it("shows unknown observation and independent retained diagnostics while cancellation is pending", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json(

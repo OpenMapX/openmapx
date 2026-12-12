@@ -723,6 +723,8 @@ describe("integration administration browser behavior", () => {
     });
     mount(<AdminOverview />);
     expect(await screen.findByText("Service photon is unhealthy")).toBeInTheDocument();
+    const card = screen.getByRole("link", { name: /System health/i });
+    expect(card.querySelector('[data-testid="ErrorOutlinedIcon"]')).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "transit-sync failed" }));
     expect(screen.getByText("boom")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open service" })).toHaveAttribute(

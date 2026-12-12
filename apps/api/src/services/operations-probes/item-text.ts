@@ -6,10 +6,12 @@ import {
 
 /**
  * The stored text of an operations item. The title is the only text a
- * notification carries, so it names the problem on its own; titles are shown
- * verbatim, written in English and never carry personal data.
+ * notification carries, so it names the problem on its own; fallback titles are
+ * written in English and never carry personal data.
  */
 export interface OperationsItemText {
+  code: string;
+  params: Record<string, string | number>;
   title: string;
   detail?: string;
   action: AttentionAction;
@@ -57,23 +59,33 @@ const openNotificationSettings: AttentionAction = {
 /** Titles, details and actions of every item the operations sweep, watchdog and dispatcher raise. */
 export const OPERATIONS_ITEM_TEXT = {
   "ops-agent-unreachable": ({ errorClass }: { errorClass: string }): OperationsItemText => ({
+    code: "ops-agent-unreachable",
+    params: { errorClass },
     title: "The operations agent does not answer or refuses the API",
     detail: `Last error: ${errorClass}`,
     action: { label: "Open Services", href: SERVICES_HREF },
   }),
   "service-unhealthy": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
+    code: "service-unhealthy",
+    params: { serviceId },
     title: `Service ${serviceId} is unhealthy`,
     action: openService(serviceId),
   }),
   "service-stopped": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
+    code: "service-stopped",
+    params: { serviceId },
     title: `Service ${serviceId} is stopped`,
     action: openService(serviceId),
   }),
   "service-unverified": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
+    code: "service-unverified",
+    params: { serviceId },
     title: `OpenMapX cannot verify the container of ${serviceId}`,
     action: openService(serviceId),
   }),
   "service-crash-loop": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
+    code: "service-crash-loop",
+    params: { serviceId },
     title: `Service ${serviceId} keeps restarting`,
     action: openService(serviceId),
   }),
@@ -84,10 +96,14 @@ export const OPERATIONS_ITEM_TEXT = {
     serviceId: string;
     jobId: string;
   }): OperationsItemText => ({
+    code: "service-watchdog-restarted",
+    params: { serviceId },
     title: `The watchdog restarted ${serviceId}`,
     action: openJob(jobId, "application"),
   }),
   "service-watchdog-exhausted": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
+    code: "service-watchdog-exhausted",
+    params: { serviceId },
     title: `The watchdog gave up restarting ${serviceId}`,
     action: openService(serviceId),
   }),
@@ -98,6 +114,8 @@ export const OPERATIONS_ITEM_TEXT = {
     filesystem: string;
     sharedWith?: readonly string[];
   }): OperationsItemText => ({
+    code: "storage-low",
+    params: { filesystems: [filesystem, ...sharedWith].join(", ") },
     title: `Disk space low (${[filesystem, ...sharedWith].join(", ")})`,
     action: openHealth,
   }),
@@ -112,6 +130,8 @@ export const OPERATIONS_ITEM_TEXT = {
     source: "application" | "data-manager";
     error?: string | null;
   }): OperationsItemText => ({
+    code: "job-failed",
+    params: { type },
     title: `${type} failed`,
     ...(error ? { detail: error.slice(0, ATTENTION_DETAIL_MAX_LENGTH) } : {}),
     action: openJob(jobId, source),
@@ -125,6 +145,8 @@ export const OPERATIONS_ITEM_TEXT = {
     jobId: string;
     source: "application" | "data-manager";
   }): OperationsItemText => ({
+    code: "job-recovery-required",
+    params: { type },
     title: `A job needs recovery: ${type}`,
     detail:
       "Its outcome is unknown. On the host, run `openmapx control status` to see the open " +
@@ -135,6 +157,8 @@ export const OPERATIONS_ITEM_TEXT = {
   "integration-load-failed": ({ integrationId }: { integrationId: string }): OperationsItemText => {
     const id = safeHrefValue(integrationId);
     return {
+      code: "integration-load-failed",
+      params: { integrationId },
       title: `Integration ${integrationId} failed to load`,
       action: {
         label: "Open integration",
@@ -143,12 +167,16 @@ export const OPERATIONS_ITEM_TEXT = {
     };
   },
   "geocoding-empty": (): OperationsItemText => ({
+    code: "geocoding-empty",
+    params: {},
     title: "No selected geocoding provider is available",
     action: { label: "Open geocoding", href: "/admin/integrations/geocoding" },
   }),
   "integration-unhealthy": ({ integrationId }: { integrationId: string }): OperationsItemText => {
     const id = safeHrefValue(integrationId);
     return {
+      code: "integration-unhealthy",
+      params: { integrationId },
       title: `Integration ${integrationId} is unreachable`,
       action: {
         label: "Open integration",
@@ -165,10 +193,14 @@ export const OPERATIONS_ITEM_TEXT = {
     integrationId: string;
     task: string;
   }): OperationsItemText => ({
+    code: "integration-task-failing",
+    params: { integrationId, task },
     title: `Task ${task} of ${integrationId} keeps failing`,
     action: { label: "Open runs", href: `${JOBS_HREF}&source=integration-task` },
   }),
   "tls-certificate-expiring": ({ days }: { days: number }): OperationsItemText => ({
+    code: days < 0 ? "tls-certificate-expired" : "tls-certificate-expiring",
+    params: { days },
     title:
       days < 0
         ? "The TLS certificate has expired"
@@ -176,14 +208,20 @@ export const OPERATIONS_ITEM_TEXT = {
     action: openDeployment,
   }),
   "tls-certificate-untrusted": (): OperationsItemText => ({
+    code: "tls-certificate-untrusted",
+    params: {},
     title: "The TLS certificate is not trusted",
     action: openDeployment,
   }),
   "notifications-unconfigured": (): OperationsItemText => ({
+    code: "notifications-unconfigured",
+    params: {},
     title: "No notification channel is configured",
     action: openNotificationSettings,
   }),
   "notification-delivery-failing": ({ channel }: { channel: string }): OperationsItemText => ({
+    code: "notification-delivery-failing",
+    params: { channel },
     title: `Notifications by ${channel} are failing`,
     action: openNotificationSettings,
   }),
@@ -200,9 +238,7 @@ export function operationsItem(
     key,
     severity,
     source: "operations",
-    title: text.title,
-    ...(text.detail ? { detail: text.detail } : {}),
-    action: text.action,
+    ...text,
     ...extra,
   };
 }

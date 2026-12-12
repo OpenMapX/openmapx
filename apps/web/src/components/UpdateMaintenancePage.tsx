@@ -66,8 +66,9 @@ export function UpdateMaintenanceGate({
       checking = true;
       stop();
       try {
-        if (await apiAnswers(apiUrl)) {
-          if (cancelled) return;
+        const reachable = await apiAnswers(apiUrl);
+        if (cancelled) return;
+        if (reachable) {
           if (shown) {
             apiBack.current();
             return;
@@ -91,7 +92,13 @@ export function UpdateMaintenanceGate({
       if (document.visibilityState === "hidden") stop();
       else void check();
     };
-    const onApiTrouble = () => void check();
+    let lastTroubleCheck = -Infinity;
+    const onApiTrouble = () => {
+      const now = performance.now();
+      if (now - lastTroubleCheck < 1000) return;
+      lastTroubleCheck = now;
+      void check();
+    };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener(API_TROUBLE_EVENT, onApiTrouble);
     void check();

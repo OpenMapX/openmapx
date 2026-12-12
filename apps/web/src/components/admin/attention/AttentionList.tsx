@@ -15,8 +15,23 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { useStoredTranslation } from "@/lib/admin/useStoredTranslation";
 import { CompactAlert } from "../shared/CompactAlert";
+import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { useAcknowledgeAttention } from "./useAttention";
+
+function actionKey(href: string) {
+  if (href.startsWith("/admin/system/services/")) return "service";
+  if (href === "/admin/system/services") return "services";
+  if (href === "/admin/system/health") return "health";
+  if (href === "/admin/system/deployment") return "deployment";
+  if (href === "/admin/settings/notifications") return "settings";
+  if (href === "/admin/activity?tab=jobs&source=integration-task") return "runs";
+  if (href.startsWith("/admin/activity?tab=jobs")) return "job";
+  if (href === "/admin/integrations" || href.startsWith("/admin/integrations/"))
+    return "integration";
+  return null;
+}
 
 function AttentionRow({
   item,
@@ -30,6 +45,21 @@ function AttentionRow({
   onAcknowledgeFailed?: (key: string) => void;
 }) {
   const t = useTranslations("adminOverview");
+  const translate = useStoredTranslation();
+  const jobTypeLabel = useJobTypeLabel();
+  const params =
+    typeof item.params?.type === "string"
+      ? { ...item.params, typeLabel: jobTypeLabel(item.params.type) }
+      : item.params;
+  const title =
+    (item.code && translate(`adminOverview.attentionTitles.${item.code}`, params)) || item.title;
+  const action = item.code && item.action && actionKey(item.action.href);
+  const detail =
+    item.code === "job-recovery-required"
+      ? t("recoveryDetail")
+      : item.code === "ops-agent-unreachable" && item.params?.errorClass
+        ? t("lastAgentError", { errorClass: item.params.errorClass })
+        : item.detail;
   const format = useAdminFormat();
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
@@ -81,11 +111,11 @@ function AttentionRow({
                 overflowWrap: "anywhere",
               }}
             >
-              {item.title}
+              {title}
             </Button>
           ) : (
             <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-              {item.title}
+              {title}
             </Typography>
           )}
           <Typography
@@ -106,7 +136,7 @@ function AttentionRow({
                 variant="body2"
                 sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
               >
-                {item.detail}
+                {detail}
               </Typography>
             </Collapse>
           )}
@@ -120,7 +150,7 @@ function AttentionRow({
                 onClick={onNavigate}
                 sx={{ overflowWrap: "anywhere", maxWidth: "100%" }}
               >
-                {item.action.label}
+                {action ? t(`attentionActions.${action}`) : item.action.label}
               </Button>
             )}
             {item.acknowledgedAt ? (
@@ -130,7 +160,7 @@ function AttentionRow({
             ) : (
               <Button
                 size="small"
-                aria-label={t("attentionAcknowledgeItem", { title: item.title })}
+                aria-label={t("attentionAcknowledgeItem", { title })}
                 onClick={() => {
                   onAcknowledge?.(item.key);
                   acknowledge.mutate(item.key, {

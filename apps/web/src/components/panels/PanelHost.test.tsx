@@ -33,11 +33,22 @@ afterEach(() => {
 });
 
 describe("PanelHost desktop place shells", () => {
+  it("keeps the rail mounted and refocuses it when switching panels", () => {
+    useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
+    render(<PanelHost />);
+    const rail = screen.getByRole("region");
+    rail.blur();
+    act(() => useSidebarStore.getState().openSidebar(PANEL.PLACE));
+    expect(screen.getByRole("region")).toBe(rail);
+    expect(rail).toHaveFocus();
+  });
+
   it("renders one full-width docked rail for a standalone place", async () => {
     useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
     const { container } = render(<PanelHost />);
 
     expect(await screen.findByText("Docked place content")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /place/i })).toBeVisible();
     expect(screen.queryByText("Floating place content")).not.toBeInTheDocument();
     expect(container.querySelectorAll(".MuiPaper-root")).toHaveLength(1);
     expect(getMapObstructionInsets().left).toBe(400);

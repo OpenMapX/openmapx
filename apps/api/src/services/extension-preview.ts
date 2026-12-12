@@ -733,23 +733,49 @@ async function reviewProblems(
 function reviewWarnings(
   services: ReadonlyMap<string, { manifest: ServiceManifest }>,
   state: ReviewState,
-): string[] {
+  capabilities: ExtensionInstallPreview["providedCapabilities"],
+) {
   const enabled = new Set(
     state.registered.filter((service) => service.enabled).map((service) => service.manifest.id),
   );
   const warnings: string[] = [];
+  const warningDetails: NonNullable<ExtensionInstallPreview["warningDetails"]> = [];
+  function warn(code: string, params: Record<string, string>, message: string) {
+    warningDetails.push({ code, params });
+    warnings.push(message);
+  }
   for (const [id, { manifest }] of services) {
     for (const platformService of manifest.requests?.platformServices ?? [])
       if (!enabled.has(platformService))
-        warnings.push(
+        warn(
+          "disabledService",
+          { service: id, target: platformService },
           `Service "${id}" asks to reach "${platformService}", which is not enabled on this instance`,
         );
     for (const path of manifest.requests?.hostPaths ?? [])
-      warnings.push(
+      warn(
+        "hostPath",
+        { service: id, path: path.source, mode: path.readOnly ? "ro" : "rw" },
         `Service "${id}" mounts the host directory ${path.source} (${path.readOnly ? "read-only" : "writable"}), which must exist on the host before the install`,
       );
   }
-  return warnings;
+  for (const { capability, serviceIds, otherProviders } of capabilities) {
+    for (const serviceId of serviceIds) {
+      for (const other of otherProviders) {
+        warn(
+          "otherProvider",
+          {
+            service: serviceId,
+            capability,
+            extension: other.extensionId,
+            provider: other.serviceId,
+          },
+          `Service "${serviceId}" provides "${capability}", which extension "${other.extensionId}" already provides with service "${other.serviceId}"; the platform reads one provider of a capability`,
+        );
+      }
+    }
+  }
+  return { warnings, warningDetails };
 }
 
 /**
@@ -856,17 +882,7 @@ export async function reviewExtensionInstall(
     providedCapabilities: capabilities,
     settings,
     changes: state.installed ? reviewChanges(opts, inspected, integrations, settings, state) : null,
-    warnings: [
-      ...reviewWarnings(inspected, state),
-      ...capabilities.flatMap(({ capability, serviceIds, otherProviders }) =>
-        serviceIds.flatMap((serviceId) =>
-          otherProviders.map(
-            (other) =>
-              `Service "${serviceId}" provides "${capability}", which extension "${other.extensionId}" already provides with service "${other.serviceId}"; the platform reads one provider of a capability`,
-          ),
-        ),
-      ),
-    ],
+    ...reviewWarnings(inspected, state, capabilities),
     problems,
     confirmation: problems.length > 0 ? null : fingerprint,
   };

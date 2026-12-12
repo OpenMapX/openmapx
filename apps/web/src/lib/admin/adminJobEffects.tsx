@@ -1,7 +1,7 @@
 "use client";
 
 import type { ApiClient } from "@openmapx/core";
-import type { AdminActivityJobDetail } from "@openmapx/core/api-contracts";
+import { type AdminActivityJobDetail, jobLeaseHolder } from "@openmapx/core/api-contracts";
 import { type QueryFunctionContext, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -14,6 +14,7 @@ import {
 import {
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
+  jobObservation,
   useActivityClient,
 } from "@/components/admin/activity/activityQueries";
 import { useAdminDraftAuthority } from "./AdminDraftProvider";
@@ -37,6 +38,7 @@ export interface ObservedAdminJob {
   kind?: string;
   status: string;
   unresolved: boolean;
+  busyTarget?: string;
   settled: boolean;
 }
 const Registration = createContext<RegisterAdminJob | null>(null);
@@ -48,6 +50,7 @@ type Entry = AcceptedAdminJob & {
   called: Set<AcceptedAdminJob["onSettled"]>;
   status: string;
   unresolved: boolean;
+  busyTarget?: string;
   settled: boolean;
 };
 /** Navigation disposes views, never accepted work. Retain executing clients and owner fences.
@@ -123,18 +126,34 @@ export function AdminJobEffectsProvider({
   });
   useEffect(() => {
     if (!owner.active) return;
-    const changes = new Map<string, Pick<Entry, "status" | "unresolved" | "settled">>();
+    const changes = new Map<
+      string,
+      Pick<Entry, "status" | "unresolved" | "settled" | "busyTarget">
+    >();
     let settledNow = false;
     for (const [index, job] of jobs.entries()) {
       const observation = observations[index],
         data = observation?.data;
       if (!data && observation?.isError && !job.unresolved)
-        changes.set(job.jobId, { status: job.status, unresolved: true, settled: false });
+        changes.set(job.jobId, {
+          status: job.status,
+          unresolved: true,
+          settled: false,
+          busyTarget: undefined,
+        });
       if (!observation || data?.id !== job.jobId || data.source !== "application") continue;
-      const unresolved = observation.isError || hasUnresolvedJobObservation(data.result);
+      const pending = jobObservation(data.result);
+      const unresolved = observation.isError || !!pending;
+      const busyTarget =
+        pending?.reason === "busy" ? (jobLeaseHolder(pending)?.target ?? "") : undefined;
       const settled = terminal.has(data.status) && !unresolved;
-      if (job.status !== data.status || job.unresolved !== unresolved || job.settled !== settled)
-        changes.set(job.jobId, { status: data.status, unresolved, settled });
+      if (
+        job.busyTarget !== busyTarget ||
+        job.status !== data.status ||
+        job.unresolved !== unresolved ||
+        job.settled !== settled
+      )
+        changes.set(job.jobId, { status: data.status, unresolved, settled, busyTarget });
       if (settled) settledNow = true;
     }
     for (const job of current) {
@@ -170,6 +189,7 @@ export function AdminJobEffectsProvider({
     kind: job.kind,
     status: job.status,
     unresolved: job.unresolved,
+    busyTarget: job.busyTarget,
     settled: job.settled,
   }));
   return (

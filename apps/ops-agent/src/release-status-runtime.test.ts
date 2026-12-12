@@ -267,8 +267,14 @@ describe("release.status", () => {
       open: true,
       environmentChanged: false,
       revertEnvironmentChanged: true,
+      revertVariableNames: { added: ["NEW_VAR"], removed: [] },
     });
     expect(parseOpsResult("release.status", open)).toEqual(open);
+    // Name lists must never crowd out the status itself on the agent transport.
+    appendFileSync(join(infraDir, ".env"), `LONG_${"A".repeat(32_768)}=1\n`);
+    const oversized = await status();
+    expect(oversized).toMatchObject({ revertEnvironmentChanged: true });
+    expect(oversized).not.toHaveProperty("revertVariableNames");
     // Not open: nothing to revert, so nothing to compare.
     writeFileSync(
       file(u1, "progress.json"),

@@ -79,6 +79,15 @@ export const adminExtensionSecurityRatingSchema = z.strictObject({
   secretCount: adminCountSchema,
   deploymentVariables: z.array(z.string()),
   factors: z.array(z.string()),
+  factorDetails: z
+    .array(
+      z.strictObject({
+        delta: z.number(),
+        code: z.string(),
+        params: z.record(z.string(), z.string()),
+      }),
+    )
+    .optional(),
 });
 
 export type AdminExtensionSource = z.infer<typeof adminExtensionSourceSchema>;

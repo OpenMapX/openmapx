@@ -43,8 +43,12 @@ describe("computeServiceSecurityRating", () => {
     const rating = computeServiceSecurityRating(withGpuAndPrivilegedAndTwoCaps, grants);
     expect(rating.score).toBe(3);
     expect(rating.grants).toEqual(grants.map((grant) => grant.id));
-    expect(rating.factors).toContain("-2 host-level grants: capability:NET_ADMIN, privileged");
-    expect(rating.factors).toContain("-1 additional grants: capability:CHOWN, gpu");
+    expect(rating.factors).toContain("Host-level grants: capability:NET_ADMIN, privileged (-2)");
+    expect(rating.factorDetails).toContainEqual({
+      delta: -1,
+      code: "additionalGrants",
+      params: { grants: "capability:CHOWN, gpu" },
+    });
   });
 
   it("gives no credit for ownsSchema", () => {
@@ -68,7 +72,7 @@ describe("computeServiceSecurityRating", () => {
     expect(r.score).toBe(6);
     expect(r.grants).toEqual([]);
     expect(r.hostPorts).toBe(0);
-    expect(r.factors).toEqual(["+1 no host ports published (inter-container only)"]);
+    expect(r.factors).toEqual(["No published host ports (+1)"]);
   });
 
   it("penalizes published host ports", () => {
@@ -79,6 +83,7 @@ describe("computeServiceSecurityRating", () => {
     // base 5 - 1 hostport = 4
     expect(r.score).toBe(4);
     expect(r.hostPorts).toBe(1);
+    expect(r.factors).toEqual(["Published host ports: 1 (-1)"]);
   });
 
   it("counts secret config fields", () => {
@@ -122,7 +127,7 @@ describe("computeServiceSecurityRating", () => {
       "REGION",
     ]);
     expect(r.factors).toContain(
-      "-2 reads 5 deployment environment variable(s): DESCRIPTION, IMAGE_TAG, MEMORY, POSTGRES_PASSWORD, REGION",
+      "Deployment variables: DESCRIPTION, IMAGE_TAG, MEMORY, POSTGRES_PASSWORD, REGION (-2)",
     );
   });
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: these are literal Docker Compose references under test

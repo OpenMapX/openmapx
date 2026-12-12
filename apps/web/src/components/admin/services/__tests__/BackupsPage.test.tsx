@@ -276,12 +276,12 @@ describe("BackupsPage", () => {
         "This is not a backup directory (for example a link or a file). Remove it on the host.",
       ),
     ).toBeVisible();
-    const remove = within(row).getByRole("button", { name: "Delete backup" });
+    const remove = within(row).getByRole("button", { name: /^Delete backup: / });
     expect(remove).toBeDisabled();
     await user.hover(remove.parentElement as HTMLElement);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/Remove it on the host/);
     const valid = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
-    expect(within(valid).getByRole("button", { name: "Delete backup" })).toBeEnabled();
+    expect(within(valid).getByRole("button", { name: /^Delete backup: / })).toBeEnabled();
   });
 
   it.each([
@@ -314,7 +314,10 @@ describe("BackupsPage", () => {
     serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const cell = within(row).getByRole("button", { name: "Restore backup" }).closest("td");
+    const cell = within(row)
+      .getByRole("button", { name: "Restore backup: backup-scheduled" })
+      .closest("td");
+    expect(getComputedStyle(screen.getByRole("table")).tableLayout).toBe("fixed");
     expect(cell).not.toBeNull();
     expect(getComputedStyle(cell as HTMLElement).position).toBe("sticky");
   });
@@ -339,10 +342,10 @@ describe("BackupsPage", () => {
       expect(screen.queryByRole("table")).toBeNull();
       expect(within(card).getByText("Scheduled")).toBeVisible();
       expect(within(card).getByText(/^Verified /)).toBeVisible();
-      expect(within(card).getByRole("button", { name: "Delete backup" })).toBeEnabled();
+      expect(within(card).getByRole("button", { name: /^Delete backup: / })).toBeEnabled();
       const broken = screen.getByText("backup-link").closest("li") as HTMLElement;
-      expect(within(broken).getByRole("button", { name: "Delete backup" })).toBeDisabled();
-      await user.click(within(card).getByRole("button", { name: "Restore backup" }));
+      expect(within(broken).getByRole("button", { name: /^Delete backup: / })).toBeDisabled();
+      await user.click(within(card).getByRole("button", { name: /^Restore backup: / }));
       expect(await screen.findByRole("dialog")).toBeVisible();
     } finally {
       window.matchMedia = matchMedia;
@@ -380,7 +383,7 @@ describe("BackupsPage", () => {
     serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Restore backup" }));
+    await user.click(within(row).getByRole("button", { name: /^Restore backup: / }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("checkbox", { name: /postgis/ })).toBeChecked();
   });
@@ -395,7 +398,7 @@ describe("BackupsPage", () => {
     });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByText(error)).toBeVisible();
@@ -408,7 +411,7 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: [] });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const button = within(row).getByRole("button", { name: "Download backup" });
+    const button = within(row).getByRole("button", { name: /^Download backup: / });
     await vi.waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     const dialog = await screen.findByRole("dialog");
@@ -426,7 +429,7 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: [RECIPIENT] });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const button = within(row).getByRole("button", { name: "Download backup" });
+    const button = within(row).getByRole("button", { name: /^Download backup: / });
     await vi.waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     await vi.waitFor(() =>
@@ -443,7 +446,7 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: null });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const button = within(row).getByRole("button", { name: "Download backup" });
+    const button = within(row).getByRole("button", { name: /^Download backup: / });
     await vi.waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     const dialog = await screen.findByRole("dialog");
@@ -455,15 +458,15 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: "pending" });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
-    expect(within(row).getByRole("button", { name: "Restore backup" })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: /^Restore backup: / })).toBeEnabled();
   });
 
   it("offers no download of a corrupt entry", async () => {
     serve([missingFile]);
     mount();
     const row = (await screen.findByText("backup-broken")).closest("tr") as HTMLElement;
-    expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled();
   });
 });
 
@@ -475,7 +478,7 @@ describe("BackupsPage restore tests", () => {
     scope: "services",
   };
   const testButton = (row: HTMLElement) =>
-    within(row).getByRole("button", { name: "Test restore now" });
+    within(row).getByRole("button", { name: /^Test restore now: / });
   const offered = (button: HTMLElement) => expect(button).not.toHaveAttribute("aria-disabled");
   const blocked = (button: HTMLElement, reason: string) => {
     expect(button).toHaveAttribute("aria-disabled", "true");
@@ -547,7 +550,7 @@ describe("BackupsPage restore tests", () => {
       "Test restore now",
       "Restore backup",
       "Delete backup",
-    ].map((label) => labels.indexOf(label));
+    ].map((label) => labels.indexOf(`${label}: backup-scheduled`));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((left, right) => left - right)).toEqual(order);
   });
@@ -637,7 +640,7 @@ describe("BackupsPage off-host copies", () => {
     mount();
     const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
     expect(within(row).getByText("This host")).toBeVisible();
-    expect(within(row).getByRole("button", { name: "Copy off-host now" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
     expect(
       within(section()).getByText(/No off-host target is set up, so backups exist only/),
     ).toBeVisible();
@@ -654,11 +657,11 @@ describe("BackupsPage off-host copies", () => {
     const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
     const both = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
     expect(within(both).getByText("Off-host")).toBeVisible();
-    expect(within(both).getByRole("button", { name: "Copy off-host now" })).toBeDisabled();
+    expect(within(both).getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
     await vi.waitFor(() =>
-      expect(within(row).getByRole("button", { name: "Copy off-host now" })).toBeEnabled(),
+      expect(within(row).getByRole("button", { name: /^Copy off-host now: / })).toBeEnabled(),
     );
-    await user.click(within(row).getByRole("button", { name: "Copy off-host now" }));
+    await user.click(within(row).getByRole("button", { name: /^Copy off-host now: / }));
     await vi.waitFor(() =>
       expect(mutations).toContainEqual({
         method: "POST",
@@ -692,7 +695,7 @@ describe("BackupsPage off-host copies", () => {
     serve([copied], withTarget());
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
     const dialog = await screen.findByRole("dialog");
     const local = within(dialog).getByRole("checkbox", { name: "On this host" });
     const offHost = within(dialog).getByRole("checkbox", {
@@ -720,7 +723,7 @@ describe("BackupsPage off-host copies", () => {
     serve([localOnly], withTarget());
     mount();
     const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));

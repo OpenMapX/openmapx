@@ -9,6 +9,7 @@ import type { PreviewAdminExtensionInstall200ProvidedCapabilitiesItem } from "./
 import type { PreviewAdminExtensionInstall200ServicesItem } from "./previewAdminExtensionInstall200ServicesItem";
 import type { PreviewAdminExtensionInstall200SettingsItem } from "./previewAdminExtensionInstall200SettingsItem";
 import type { PreviewAdminExtensionInstall200SourceTrust } from "./previewAdminExtensionInstall200SourceTrust";
+import type { PreviewAdminExtensionInstall200WarningDetailsItem } from "./previewAdminExtensionInstall200WarningDetailsItem";
 
 export type PreviewAdminExtensionInstall200 = {
   extension: PreviewAdminExtensionInstall200Extension;
@@ -26,6 +27,7 @@ export type PreviewAdminExtensionInstall200 = {
   settings: PreviewAdminExtensionInstall200SettingsItem[];
   changes: PreviewAdminExtensionInstall200Changes;
   warnings: string[];
+  warningDetails?: PreviewAdminExtensionInstall200WarningDetailsItem[];
   problems: string[];
   confirmation: string | null;
 };

@@ -281,7 +281,7 @@ function BackupActions({
         : null;
   const testBlockedId = useId();
   return (
-    <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+    <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap", justifyContent: "flex-end" }}>
       <Tooltip
         title={
           backup.corrupt
@@ -294,7 +294,10 @@ function BackupActions({
         <span>
           <IconButton
             size="small"
-            aria-label={t("backupsPage.download.action")}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("backupsPage.download.action"),
+              name: backup.name,
+            })}
             onClick={() => onDownload(backup)}
             disabled={backup.corrupt || !downloadReady || downloadUnsupported}
           >
@@ -316,7 +319,10 @@ function BackupActions({
         <span>
           <IconButton
             size="small"
-            aria-label={t("backupsPage.copy.action")}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("backupsPage.copy.action"),
+              name: backup.name,
+            })}
             onClick={() => onCopy(backup)}
             disabled={!copyTarget || backup.corrupt || copied}
           >
@@ -328,7 +334,10 @@ function BackupActions({
       <Tooltip title={testBlocked ?? t("backupsPage.verify.action")}>
         <IconButton
           size="small"
-          aria-label={t("backupsPage.verify.action")}
+          aria-label={t("backupActionNamed", {
+            actionLabel: t("backupsPage.verify.action"),
+            name: backup.name,
+          })}
           {...(testBlocked ? { "aria-disabled": true, "aria-describedby": testBlockedId } : {})}
           disableRipple={testBlocked !== null}
           onClick={() => {
@@ -357,7 +366,10 @@ function BackupActions({
           <IconButton
             size="small"
             color="primary"
-            aria-label={t("restoreBackup")}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("restoreBackup"),
+              name: backup.name,
+            })}
             onClick={() => onRestore(backup)}
             disabled={backup.corrupt || expired}
           >
@@ -370,7 +382,10 @@ function BackupActions({
           <IconButton
             size="small"
             color="error"
-            aria-label={t("deleteBackup")}
+            aria-label={t("backupActionNamed", {
+              actionLabel: t("deleteBackup"),
+              name: backup.name,
+            })}
             disabled={unsafe}
             onClick={() => onDelete(backup)}
           >
@@ -652,7 +667,7 @@ function BackupsView() {
   );
   const { paged, paginationProps } = useClientPagination(filtered);
   const importLeftovers = data?.importLeftovers ?? [];
-  const wide = useMediaQuery(useTheme().breakpoints.up("sm"), { defaultMatches: true });
+  const wide = useMediaQuery(useTheme().breakpoints.up("md"), { defaultMatches: true });
   const emptyMessage =
     sortedBackups.length === 0 ? t("noBackupsFoundYet") : t("noBackupsMatchYourSearch");
   const openRestore = (backup: AdminServiceBackup) => {
@@ -864,7 +879,28 @@ function BackupsView() {
         >
           {wide ? (
             <TableContainer>
-              <Table size="small">
+              <Table
+                size="small"
+                sx={{
+                  tableLayout: "fixed",
+                  "& th, & td": { px: 0.75, overflowWrap: "break-word" },
+                  // Only the long generated names may break inside a word.
+                  "& td:first-of-type": { overflowWrap: "anywhere" },
+                  "& .MuiChip-root": { height: "auto", maxWidth: "100%" },
+                  "& .MuiChip-label": { whiteSpace: "normal" },
+                }}
+              >
+                <colgroup>
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "8%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "10%" }} />
+                </colgroup>
                 <TableHead>
                   <TableRow>
                     <TableCell>{t("name")}</TableCell>
@@ -886,7 +922,7 @@ function BackupsView() {
                   ) : (
                     paged.map((backup) => (
                       <TableRow key={backup.name}>
-                        <TableCell sx={{ minWidth: 150 }}>
+                        <TableCell>
                           <BackupName backup={backup} />
                         </TableCell>
                         <TableCell>
@@ -904,10 +940,12 @@ function BackupsView() {
                             </TableCell>
                           </>
                         )}
-                        <TableCell>
+                        <TableCell sx={{ whiteSpace: "nowrap" }}>
                           {backup.corrupt ? "—" : format.bytes(backup.totalBytes)}
                         </TableCell>
-                        <TableCell>{backup.corrupt ? "—" : (backup.release ?? "—")}</TableCell>
+                        <TableCell sx={{ whiteSpace: "nowrap" }}>
+                          {backup.corrupt ? "—" : (backup.release ?? "—")}
+                        </TableCell>
                         <TableCell>
                           {backup.corrupt ? (
                             "—"

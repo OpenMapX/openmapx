@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { job } from "@/components/admin/activity/__tests__/fixtures";
+import { job, timestamp } from "@/components/admin/activity/__tests__/fixtures";
 import { AdminJobTray } from "@/components/admin/activity/AdminJobTray";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { useInstallExtension } from "@/hooks/useExtensions";
@@ -215,6 +215,22 @@ it("bounds the visible tray without dropping any of nine unresolved observers", 
       : Response.json(
           job({
             id: decodeURIComponent(new URL(raw).pathname.split("/").at(-1) ?? ""),
+            result: raw.includes("job-8?")
+              ? {
+                  observation: {
+                    state: "unknown",
+                    reason: "busy",
+                    heldBy: {
+                      target: "api",
+                      executor: "data-manager",
+                      operationKey: "opk1_abcdefghijklmnop",
+                      ownerKind: "job:demo",
+                      state: "running",
+                    },
+                    nextCheckAt: timestamp,
+                  },
+                }
+              : null,
             status: "running",
           }),
         ),
@@ -266,6 +282,7 @@ it("bounds the visible tray without dropping any of nine unresolved observers", 
     "/admin/activity?tab=jobs",
   );
   expect(await screen.findByText("Outcome unknown")).toBeInTheDocument();
+  expect(await screen.findByText("Waiting for api to become available.")).toBeInTheDocument();
 });
 it("does not observe broad application jobs when the administration role disables registration", async () => {
   const fetcher = vi.fn();

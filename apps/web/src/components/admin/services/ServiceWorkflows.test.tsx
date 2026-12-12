@@ -335,7 +335,7 @@ describe("service workflows through actual generated transport", () => {
     expect(screen.getByText(/nothing is written unencrypted/)).toBeInTheDocument();
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
     await waitFor(() =>
-      expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled(),
+      expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled(),
     );
   });
   it.each([403, 500, 200])(
@@ -658,7 +658,7 @@ describe("backup dialog and input ownership", () => {
       const open = () =>
         fireEvent.click(
           within(row).getByRole("button", {
-            name: kind === "restore" ? "Restore backup" : "Delete backup",
+            name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
           }),
         );
       open();
@@ -909,7 +909,7 @@ describe("wire intent, validation, polling and policy", () => {
     );
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Restore backup" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Restore backup: / }));
     for (const serviceId of untick)
       fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(serviceId) }));
     fireEvent.click(screen.getByLabelText("Stop currently running target services before restore"));
@@ -936,7 +936,7 @@ describe("wire intent, validation, polling and policy", () => {
     });
     mount(<BackupsPage />);
     const row = (await screen.findByText("unsafe/name %?")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Delete backup" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Invalid backup name", "error"));
     expect(calls.find((r) => r.init.method === "DELETE")?.url.pathname).toBe(
@@ -968,7 +968,7 @@ describe("wire intent, validation, polling and policy", () => {
       const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
       fireEvent.click(
         within(row).getByRole("button", {
-          name: kind === "restore" ? "Restore backup" : "Delete backup",
+          name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
         }),
       );
       fireEvent.click(
@@ -1064,7 +1064,7 @@ describe("pending form inputs and malformed operation acceptance", () => {
     );
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Restore backup" }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Restore backup: / }));
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(calls.some((r) => r.url.pathname.endsWith("/restore"))).toBe(true));
     fireEvent.click(screen.getByRole("checkbox", { name: /valhalla/ }));
@@ -1285,7 +1285,7 @@ it.each(["restore", "delete"])(
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
     fireEvent.click(
       within(row).getByRole("button", {
-        name: kind === "restore" ? "Restore backup" : "Delete backup",
+        name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
       }),
     );
     fireEvent.click(

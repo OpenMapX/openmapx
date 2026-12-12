@@ -136,6 +136,8 @@ CREATE TABLE "attention_item" (
 	"severity" text NOT NULL,
 	"source" text NOT NULL,
 	"title" text NOT NULL,
+	"code" text,
+	"params" jsonb,
 	"detail" text,
 	"action" jsonb,
 	"raised_at" timestamp with time zone DEFAULT now() NOT NULL,

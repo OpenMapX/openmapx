@@ -20,11 +20,21 @@ export const attentionActionSchema = z.strictObject({
     .regex(/^\/admin(?:\/(?!\.\.?(?:[/?]|$))[A-Za-z0-9._~-]+)*(?:\?[A-Za-z0-9._~=&-]*)?$/),
 });
 export type AttentionAction = z.infer<typeof attentionActionSchema>;
+const translationFields = {
+  code: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/)
+    .optional(),
+  params: z
+    .record(z.string(), z.union([z.string().max(ATTENTION_TITLE_MAX_LENGTH), z.number()]))
+    .optional(),
+};
 export const attentionInputSchema = z.strictObject({
   key: z.string().regex(ATTENTION_KEY_PATTERN),
   severity: z.enum(ATTENTION_SEVERITIES),
   source: z.string().regex(/^[a-z][a-z0-9.-]{0,63}$/),
   title: z.string().min(1).max(ATTENTION_TITLE_MAX_LENGTH),
+  ...translationFields,
   detail: z.string().min(1).max(ATTENTION_DETAIL_MAX_LENGTH).optional(),
   action: attentionActionSchema.optional(),
   clearance: z.enum(ATTENTION_CLEARANCES).optional(),
@@ -36,6 +46,7 @@ export const attentionItemSchema = z.strictObject({
   severity: z.enum(ATTENTION_SEVERITIES),
   source: z.string(),
   title: z.string(),
+  ...translationFields,
   detail: z.string().nullable(),
   action: attentionActionSchema.nullable(),
   clearance: z.enum(ATTENTION_CLEARANCES),

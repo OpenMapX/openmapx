@@ -7,6 +7,7 @@ import type { GetAdminSystemStatus200HeldRootsItem } from "./getAdminSystemStatu
 import type { GetAdminSystemStatus200ImagesItem } from "./getAdminSystemStatus200ImagesItem";
 import type { GetAdminSystemStatus200LastCheck } from "./getAdminSystemStatus200LastCheck";
 import type { GetAdminSystemStatus200Release } from "./getAdminSystemStatus200Release";
+import type { GetAdminSystemStatus200RevertVariableNames } from "./getAdminSystemStatus200RevertVariableNames";
 import type { GetAdminSystemStatus200Update } from "./getAdminSystemStatus200Update";
 
 export type GetAdminSystemStatus200 = {
@@ -22,6 +23,7 @@ export type GetAdminSystemStatus200 = {
   environmentChanged?: boolean;
   /** @nullable */
   revertEnvironmentChanged?: boolean | null;
+  revertVariableNames?: GetAdminSystemStatus200RevertVariableNames;
   lastCheck?: GetAdminSystemStatus200LastCheck;
   lastCheckUnreadable?: true;
   nextCheckAt?: string | null;

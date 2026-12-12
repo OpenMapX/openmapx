@@ -776,6 +776,7 @@ export * from "./getAdminSystemStatus200ReleaseAvailableIncompatibleExtensionsIt
 export * from "./getAdminSystemStatus200ReleaseRefusal";
 export * from "./getAdminSystemStatus200ReleaseRefusalCode";
 export * from "./getAdminSystemStatus200ReleaseRelation";
+export * from "./getAdminSystemStatus200RevertVariableNames";
 export * from "./getAdminSystemStatus200Update";
 export * from "./getAdminSystemStatus200UpdateBackup";
 export * from "./getAdminSystemStatus200UpdateOutcome";

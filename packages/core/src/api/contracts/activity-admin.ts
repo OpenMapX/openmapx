@@ -5,6 +5,7 @@ import {
   JOB_STATUSES,
   TERMINAL_JOB_STATUSES,
 } from "../../jobs/vocabulary";
+import { busyHolderSchema, parseBusyHolder } from "../../ops/busy-holder";
 import { opsFailureResultSchema, processDiagnosticsSchema } from "../../ops/job-evidence";
 
 export { ADMIN_JOB_TYPES } from "../../jobs/vocabulary";
@@ -21,8 +22,14 @@ export const adminJobObservationSchema = z.strictObject({
     "busy",
   ]),
   detail: z.string().min(1).max(512).optional(),
+  heldBy: busyHolderSchema.optional(),
   nextCheckAt: z.iso.datetime(),
 });
+export function jobLeaseHolder(observation: z.infer<typeof adminJobObservationSchema>) {
+  return observation.heldBy ?? parseBusyHolder(observation.detail);
+}
+
+export { parseBusyHolder };
 export const adminJobEvidenceSchema = opsFailureResultSchema.safeExtend({
   observation: adminJobObservationSchema.optional(),
   diagnostics: processDiagnosticsSchema.optional(),

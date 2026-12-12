@@ -455,7 +455,19 @@ export function AdminOverview() {
       {/* Summary cards */}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, md: 4, lg: "grow" }}>
-          <StatCard title={t("systemHealth")} icon={<CheckCircleOutlineIcon />} href="/status">
+          <StatCard
+            title={t("systemHealth")}
+            icon={
+              data.systemHealth.status === "down" ? (
+                <ErrorOutlineIcon color="error" />
+              ) : data.systemHealth.status === "degraded" || (data.services?.unhealthy ?? 0) > 0 ? (
+                <WarningAmberIcon color="warning" />
+              ) : (
+                <CheckCircleOutlineIcon color="success" />
+              )
+            }
+            href="/status"
+          >
             <Typography
               variant="h5"
               sx={{

@@ -353,10 +353,17 @@ describe("the Updates page", () => {
   it("warns in the return dialog that .env differs from the configuration it returns to", async () => {
     const user = userEvent.setup();
     // The current configuration recorded today's .env; the earlier one did not.
-    status({ update: openPartial, environmentChanged: false, revertEnvironmentChanged: true });
+    status({
+      update: openPartial,
+      environmentChanged: false,
+      revertEnvironmentChanged: true,
+      revertVariableNames: { added: ["NEW_VAR"], removed: ["OLD_VAR"] },
+    });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
     await user.click(screen.getByRole("button", { name: "Return to 1.0.0" }));
+    expect(screen.getByText("Added: NEW_VAR")).toBeVisible();
+    expect(screen.getByText("Removed: OLD_VAR")).toBeVisible();
     expect(
       screen.getByText(
         ".env has changed since this configuration was applied. The services will start with today's .env.",

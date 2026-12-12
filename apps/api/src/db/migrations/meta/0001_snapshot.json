@@ -1,6 +1,6 @@
 {
-  "id": "94e0e30c-0910-4d82-adb4-8c988f049ab8",
-  "prevId": "4b67d874-11ec-4488-9870-734c209bf0c2",
+  "id": "f1dd9c82-a141-4123-a6ff-73053a58c47d",
+  "prevId": "a7c7e398-a1af-437a-9219-342e4f5a31cf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1365,6 +1365,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "detail": {
           "name": "detail",

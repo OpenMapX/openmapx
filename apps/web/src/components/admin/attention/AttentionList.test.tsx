@@ -42,6 +42,38 @@ function mount(items: AttentionItem[]) {
   return client;
 }
 
+it("uses the stored title for incomplete parameters and localizes known actions and details", async () => {
+  mount([
+    item({ code: "service-unhealthy", params: {}, action: null }),
+    item({
+      key: "agent",
+      code: "ops-agent-unreachable",
+      params: { errorClass: "network" },
+      detail: "Stored detail",
+      action: { label: "Stored label", href: "/admin/system/services" },
+    }),
+  ]);
+  expect(screen.getByRole("button", { name: "API is unhealthy" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open Services" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^The operations agent/ }));
+  expect(await screen.findByText("Last error: network")).toBeVisible();
+});
+
+it("keeps the operation key placeholder literal in recovery instructions", async () => {
+  mount([item({ code: "job-recovery-required", params: { type: "install" } })]);
+  await userEvent.click(screen.getByRole("button", { name: /^A job needs recovery/ }));
+  expect(await screen.findByText(/resolve --op <key> --as committed/)).toBeVisible();
+});
+
+it("translates coded titles and falls back for future codes", () => {
+  mount([
+    item({ code: "service-unhealthy", params: { serviceId: "api" } }),
+    item({ key: "future", code: "future", title: "Future title" }),
+  ]);
+  expect(screen.getByText("Service api is unhealthy")).toBeVisible();
+  expect(screen.getByText("Future title")).toBeVisible();
+});
+
 it("shows stored text, source, severity, relative age and an expandable detail", async () => {
   mount([item()]);
   expect(screen.getByText("API is unhealthy")).toBeInTheDocument();

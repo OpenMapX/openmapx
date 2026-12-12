@@ -378,6 +378,7 @@ export function OpenUpdatePanel({
   update,
   heldRoots,
   revertEnvironmentChanged,
+  revertVariableNames,
   disabled,
   onFinish,
   finishDialogOpen,
@@ -394,6 +395,7 @@ export function OpenUpdatePanel({
   heldRoots: number;
   /** Whether `.env` differs from what the configuration the return restores recorded; null when unknown. */
   revertEnvironmentChanged: boolean | null;
+  revertVariableNames?: AdminSystemStatus["revertVariableNames"];
   disabled: boolean;
   onFinish: () => void;
   /** Each confirmation dialog stays open until its action is accepted or cancelled. */
@@ -500,6 +502,16 @@ export function OpenUpdatePanel({
               <Alert severity="warning">
                 <AlertTitle>{t("revertEnvironmentTitle")}</AlertTitle>
                 {t("revertEnvironment")}
+                {!!revertVariableNames?.added.length && (
+                  <Typography variant="body2">
+                    {t("variablesAdded", { names: revertVariableNames.added.join(", ") })}
+                  </Typography>
+                )}
+                {!!revertVariableNames?.removed.length && (
+                  <Typography variant="body2">
+                    {t("variablesRemoved", { names: revertVariableNames.removed.join(", ") })}
+                  </Typography>
+                )}
               </Alert>
             )}
             {revertEnvironmentChanged === null && (

@@ -142,6 +142,7 @@ type StatusUpdateFields = Pick<
   | "engineHolds"
   | "environmentChanged"
   | "revertEnvironmentChanged"
+  | "revertVariableNames"
 >;
 
 /** The backup a fresh read of the backup list last did not find, and when. */
@@ -222,6 +223,9 @@ async function updateState(): Promise<StatusUpdateFields> {
     ...(status.engineHolds?.length ? { engineHolds: status.engineHolds } : {}),
     environmentChanged: status.environmentChanged ?? false,
     revertEnvironmentChanged: status.open ? (status.revertEnvironmentChanged ?? null) : null,
+    ...(status.open && status.revertEnvironmentChanged && status.revertVariableNames
+      ? { revertVariableNames: status.revertVariableNames }
+      : {}),
   };
 }
 

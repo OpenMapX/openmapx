@@ -27,6 +27,7 @@ import type {
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useStoredTranslation } from "@/lib/admin/useStoredTranslation";
 import { JobRecoveryRetry, type PendingRecovery } from "../activity/JobRecoveryRetry";
 import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
 import type { ExtensionRefusal } from "./extensionRefusal";
@@ -42,11 +43,36 @@ function ratingColor(score: number): "success" | "warning" | "error" {
   return "error";
 }
 
+type StoredTranslator = ReturnType<typeof useStoredTranslation>;
+
+function ratingLabels(rating: AdminExtensionSecurityRating, translate: StoredTranslator) {
+  return rating.factors.map((fallback, index) => {
+    const factor = rating.factorDetails?.[index];
+    if (!factor) return fallback;
+    const label = translate(`adminExtensions.ratingLabels.${factor.code}`, factor.params);
+    if (!label) return fallback;
+    const delta = factor.delta > 0 ? `+${factor.delta}` : `−${Math.abs(factor.delta)}`;
+    return `${label} (${delta})`;
+  });
+}
+
+function warningLabels(preview: Preview, translate: StoredTranslator) {
+  return preview.warnings.map((fallback, index) => {
+    const warning = preview.warningDetails?.[index];
+    if (!warning) return fallback;
+    return translate(`adminExtensions.reviewWarnings.${warning.code}`, warning.params) || fallback;
+  });
+}
+
 /** The rating; its factors also open from the keyboard and by a long press. */
 export function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating }) {
+  const translate = useStoredTranslation();
   const t = useTranslations("adminExtensions");
   return (
-    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")} describeChild>
+    <Tooltip
+      title={ratingLabels(rating, translate).join(" · ") || t("noSpecialPrivileges")}
+      describeChild
+    >
       <Chip
         size="small"
         icon={<SecurityIcon />}
@@ -349,6 +375,7 @@ function ServiceCard({
   roles: ReadonlyMap<string, Preview["databaseRoles"][number]>;
 }) {
   const t = useTranslations("adminExtensions");
+  const translate = useStoredTranslation();
   // Host-level grants first; the platform's order within each risk.
   const grants = [
     ...service.grants.filter((grant) => grant.risk === "host"),
@@ -386,7 +413,7 @@ function ServiceCard({
           aria-label={t("ratingFactors")}
           sx={{ my: 0.25, pl: 2.5, color: "text.secondary" }}
         >
-          {service.securityRating.factors.map((factor) => (
+          {ratingLabels(service.securityRating, translate).map((factor) => (
             <Typography component="li" variant="caption" key={factor}>
               {factor}
             </Typography>
@@ -437,7 +464,7 @@ export interface ExtensionInstallJobView {
    * say). Null when the job reports no rollback.
    */
   rollback?:
-    | { outcome: "completed" }
+    | { outcome: "completed"; leftStopped?: readonly string[] }
     | { outcome: "incomplete"; leftBehind: readonly string[] }
     | null;
 }
@@ -568,7 +595,9 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
   if (rollback.outcome === "completed")
     return (
       <Typography variant="body2" sx={{ mt: 0.5 }}>
-        {t("jobRolledBack")}
+        {rollback.leftStopped?.length
+          ? t("jobLeftStopped", { services: rollback.leftStopped.join(", ") })
+          : t("jobRolledBack")}
       </Typography>
     );
   if (rollback.leftBehind.length === 0)
@@ -682,6 +711,7 @@ function ReviewContent({
   extensionNames?: ReadonlyMap<string, string>;
 }) {
   const t = useTranslations("adminExtensions");
+  const translate = useStoredTranslation();
   const tCommon = useTranslations("common");
   const [values, setValues] = useState<Record<string, string>>({});
   const [trusted, setTrusted] = useState(false);
@@ -838,7 +868,7 @@ function ReviewContent({
             // the reader's words, the notes as its detail.
             <Alert severity="info">
               <AlertTitle>{t("reviewWarningsTitle", { action })}</AlertTitle>
-              {plainList(preview.warnings)}
+              {plainList(warningLabels(preview, translate))}
             </Alert>
           )}
           {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}

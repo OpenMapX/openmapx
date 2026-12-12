@@ -2,6 +2,7 @@
 
 import { PANEL, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useRef } from "react";
 import { HideDuringNavigation } from "@/components/navigation/HideDuringNavigation";
 import { IntegrationPanelHost } from "@/extension-runtime/IntegrationPanelHost";
@@ -14,6 +15,7 @@ import { DETAIL_PANELS, SIDEBAR_PANELS } from "./panel-map";
 import { SidebarShell } from "./SidebarShell";
 
 export function PanelHost() {
+  const t = useTranslations("common");
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
   const registry = useIntegrationRegistry();
@@ -76,6 +78,7 @@ export function PanelHost() {
           // on mobile, where only the top one is reachable — so tell the lower
           // one to step aside while a detail panel is open.
           <SidebarShell
+            ariaLabel={t(`sidebarTitles.${activeSidebarId}`)}
             searchBarClearance={sidebarEntry.searchBarClearance}
             detents={sidebarEntry.detents}
             obscured={Boolean(DetailContent)}

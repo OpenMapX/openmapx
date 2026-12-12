@@ -276,6 +276,11 @@ export function AdvisoryAcknowledgementDialog({
   if (state) last.current = state;
   const shown = state ?? last.current;
   const [acknowledgedKey, setAcknowledgedKey] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(state !== null);
+  if (wasOpen !== (state !== null)) {
+    setWasOpen(state !== null);
+    if (state) setAcknowledgedKey(null);
+  }
   const needsAck = shown?.mode === "acknowledge";
   const acknowledged = needsAck && acknowledgedKey === shown.advisory.key;
   return (

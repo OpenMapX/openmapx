@@ -465,8 +465,7 @@ export async function runWatchdog(
             key: restartedKey,
             severity: "info",
             source: "operations",
-            title: text.title,
-            action: text.action,
+            ...text,
             clearance: "acknowledge",
             occurrenceRef: jobId,
           });
@@ -481,8 +480,7 @@ export async function runWatchdog(
             key: exhaustedKey,
             severity: "critical",
             source: "operations",
-            title: text.title,
-            action: text.action,
+            ...text,
             clearance: "condition",
           });
           itemKeys.add(exhaustedKey);

@@ -1181,7 +1181,7 @@ it("sends update dependency options and build options only on their correspondin
   await screen.findByRole("link", { name: "OSRM" });
   fireEvent.click(screen.getByRole("checkbox", { name: "Select osrm" }));
   await chooseAction("Update selected");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Update without dependency recreation" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Update without starting dependencies" }));
   fireEvent.click(screen.getByRole("button", { name: "Update selected" }));
   await waitFor(() =>
     expect(

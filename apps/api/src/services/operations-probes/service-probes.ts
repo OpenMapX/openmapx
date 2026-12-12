@@ -113,9 +113,7 @@ function item(key: string, severity: AttentionInput["severity"], text: Operation
     key,
     severity,
     source: "operations",
-    title: text.title,
-    ...(text.detail ? { detail: text.detail } : {}),
-    action: text.action,
+    ...text,
   } satisfies AttentionInput;
 }
 
