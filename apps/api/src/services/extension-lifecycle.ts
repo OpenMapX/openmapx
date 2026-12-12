@@ -162,7 +162,7 @@ async function disableExtensionNow(
           ...community.services.map((service) => service.manifest.id),
           ...community.incompatible.map((service) => service.serviceId),
         ],
-        selectedRoots: [...selection.selectedRoots],
+        editableRoots: selection.source === "env" ? [] : selection.selectedRoots,
       };
     });
     // The agent verifies ownership and treats an absent container as a no-op.
@@ -182,8 +182,8 @@ async function disableExtensionNow(
       }
       if (removed.exitCode !== 0) throw new Error(`Failed to remove the container of ${svc}`);
     }
-    const remaining = inventory.selectedRoots.filter((root) => !serviceIds.includes(root));
-    if (remaining.length !== inventory.selectedRoots.length) {
+    const remaining = inventory.editableRoots.filter((root) => !serviceIds.includes(root));
+    if (remaining.length !== inventory.editableRoots.length) {
       await extensionStep(workflow, "disable.selection", remaining, () =>
         applySelectionRoots(
           ctx,

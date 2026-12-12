@@ -848,7 +848,7 @@ disabled stays disabled after the rollback until an administrator enables it.
 **`OPENMAPX_ENABLED_SERVICES`.** If that variable in `infra/docker/.env` names
 a service the new release cannot run, every configuration change is refused, an
 extension's disable included, and the attention item
-**OPENMAPX_ENABLED_SERVICES names services this release cannot run** says which
+**OPENMAPX_ENABLED_SERVICES names disabled or incompatible services** says which
 ids. Remove them from the variable in `infra/docker/.env` (or remove the
 variable, so the selection saved on the Services page applies), then run
 `openmapx compose up` on the host. That recreates the operations agent with

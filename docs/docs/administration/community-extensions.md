@@ -773,9 +773,23 @@ A storage or refresh error is not evidence that the catalog is empty.
 left out of every load and its service containers are removed. Its data,
 settings, repositories and the access you approved at install stay. The API
 records the disabled state before it asks the operations agent for anything.
-If a reload fails, the previous integrations can still serve requests. A security advisory then reports the pending disable. Integration teardown can retry even if service inventory or selection is unavailable. At startup
-and every five minutes the API checks for live integrations, selected services
-and owned containers (including those left after a failed enable) and retries unfinished disables. A queued retry skips an extension you have since enabled or removed. If another selected service still requires a disabled service, the admin overview names the dependency. Remove the dependent service from the selection to prevent it from restarting the disabled service.
+If a reload fails, the previous integrations can still serve requests. A
+security advisory then reports the pending disable. At startup and every five
+minutes, the API retries a disable if an integration is still loaded, a service
+container remains, or the agent can remove a directly selected service from
+the selection. A queued retry skips extensions you have enabled or removed.
+Integration teardown can retry even if service inventory or selection is
+unavailable. The agent checks ownership before removal and treats an absent
+container as already removed, so a failed container status check does not
+block cleanup of known services.
+
+The admin overview names selected services that still require a disabled
+service. Remove those dependent services from the selection to prevent them
+from restarting it. The warning stays while the dependency exists, even during
+a disable job. If you use `OPENMAPX_ENABLED_SERVICES`, the agent cannot change
+it. Remove disabled services and their dependent roots from the variable in
+`infra/docker/.env`, then run `openmapx compose up` on the host to recreate
+the agent with the edited selection.
 
 **Enable** starts it again as a job: it selects and starts the extension's
 required services, waits until they are healthy and loads its integrations.

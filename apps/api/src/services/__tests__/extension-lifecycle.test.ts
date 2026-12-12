@@ -31,8 +31,8 @@ const communityServices = vi.hoisted(() => ({
   incompatible: [] as Array<Record<string, unknown>>,
 }));
 const selection = vi.hoisted(() => ({
+  source: "file",
   selectedRoots: [] as string[],
-  effectiveIds: [] as string[],
 }));
 
 // Off by default: each step runs at once. A test of a resumed job turns it on,
@@ -316,8 +316,8 @@ beforeEach(() => {
   ];
   communityServices.incompatible = [];
   inspect.mockResolvedValue({ ok: false });
+  selection.source = "file";
   selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
-  selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
   journal.on = false;
   journal.steps.clear();
   feedDocument.removed = [];
@@ -451,6 +451,14 @@ describe("disableExtension", () => {
     ]);
   });
 
+  it("removes containers without writing environment roots", async () => {
+    selection.source = "env";
+    await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
+    expect(dockerComposeAction).toHaveBeenCalledTimes(2);
+    expect(state.appliedRoots).toEqual([]);
+    expect(renderAndPersistCompose).toHaveBeenCalledTimes(1);
+  });
+
   it("removes a retired service without inspection and renders although the roots do not name it", async () => {
     communityServices.incompatible = [
       {
@@ -488,7 +496,6 @@ describe("disableExtension", () => {
       },
     ].map((entry) => ({ requiredPlatform: "9.0", reason: "platform", ...entry }));
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web"];
 
     await disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" });
     expect(vi.mocked(dockerComposeAction).mock.calls.map(([svc]) => svc)).toEqual(["maps-tiles"]);
@@ -506,7 +513,6 @@ describe("disableExtension", () => {
   it("requests idempotent removal even for absent deselected services", async () => {
     state.enabled.set("maps", false);
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web"];
     await expect(
       disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
     ).resolves.toMatchObject({ id: "maps" });
@@ -520,7 +526,6 @@ describe("disableExtension", () => {
   it("changes nothing more when it runs a second time", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web", "postgis"];
     vi.clearAllMocks();
     await expect(
       disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" }),
@@ -678,7 +683,6 @@ describe("enableExtension", () => {
     state.enabled.set("maps", false);
     state.enabled.set("wx", false);
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web", "postgis"];
   });
 
   it("refuses to enable an extension this release cannot run", async () => {
