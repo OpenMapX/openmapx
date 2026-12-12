@@ -345,7 +345,10 @@ export function revertPhaseOf(
   const attempts = listReleaseAttempts(infraDir, updateId);
   const owner = attempts.findIndex((attempt) => attempt.attemptId === progress.attemptId);
   if (owner < 0) throw Error("The soaking attempt is missing");
-  const source = attempts.slice(0, owner + 1).findLast((attempt) => attempt.mode !== "resolve");
+  const source = attempts
+    .slice(0, owner + 1)
+    .reverse()
+    .find((attempt) => attempt.mode !== "resolve");
   if (!source) throw Error("The soaking attempt has no original attempt");
   return source.mode === "revert" ? progress.phase : null;
 }
