@@ -106,6 +106,39 @@ it("uses the document origin for profile, preflight and sync when no API origin 
     `${window.location.origin}/api/data-manager/transit/sync`,
   ]);
 });
+it.each([
+  [202, {}],
+  [
+    409,
+    {
+      error: "Another data job is running. Try again when it finishes.",
+      code: "IN_FLIGHT",
+      existingJobId: "active-job",
+    },
+  ],
+] as const)(
+  "does not announce an accepted job for an invalid or conflicting sync (%d)",
+  async (status, body) => {
+    const submit = vi.fn(() => Response.json(body, { status }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/profile")) return Response.json({ policy });
+      if (String(input).endsWith("/preflight"))
+        return Response.json(
+          preview(JSON.parse(String((init as RequestInit | undefined)?.body)).countries, true),
+        );
+      return submit();
+    });
+    const queued = view();
+    await screen.findByLabelText("DE");
+    fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+    const queue = await screen.findByRole("button", { name: "Queue sync" });
+    await waitFor(() => expect(queue).not.toBeDisabled());
+    fireEvent.click(queue);
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    await waitFor(() => expect(queue).not.toBeDisabled());
+    expect(queued).not.toHaveBeenCalled();
+  },
+);
 it("shows server blockers and never queues a blocked preview", async () => {
   const submissions: unknown[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

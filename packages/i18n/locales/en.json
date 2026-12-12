@@ -6139,7 +6139,6 @@
     "loadingSnapshot": "loading snapshot",
     "following": "following",
     "lineCount": "{count, plural, one {# line} other {# lines}}",
-    "closeServiceLogs": "Close service logs",
     "tailLines": "Tail lines",
     "logMode": "Log mode",
     "follow": "Follow",

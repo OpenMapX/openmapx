@@ -6139,7 +6139,6 @@
     "loadingSnapshot": "Momentaufnahme wird geladen",
     "following": "folgt",
     "lineCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
-    "closeServiceLogs": "Dienstprotokolle schließen",
     "tailLines": "Letzte Zeilen",
     "logMode": "Protokollmodus",
     "follow": "Mitlesen",
