@@ -272,6 +272,10 @@ export async function selectRelease(
 export async function assertReleaseClearable(
   opts: { docker?: ReleaseDockerRunner; infraDir?: string } = {},
 ): Promise<string | null> {
+  if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined)
+    throw Error(
+      "The launcher requires a pinned release. To use local images, run pnpm openmapx compose release --clear from a source checkout.",
+    );
   const applied = coreServices.readAppliedRelease(opts.infraDir ?? repoPaths().infraDir);
   if (!applied) return null;
   const current = await inspectCoordinator(opts.docker ?? defaultDocker);

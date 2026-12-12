@@ -316,6 +316,17 @@ describe("the release a start renders", () => {
 });
 
 describe("clearing the pins", () => {
+  it("refuses to clear launcher pins even without Data Manager", async () => {
+    const f = await fixture();
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    await expect(
+      assertReleaseClearable({
+        infraDir: f.infraDir,
+        docker: dockerFixture(f.before, { ids: [] }),
+      }),
+    ).rejects.toThrow("pnpm openmapx compose release --clear");
+  });
+
   it("refuses while the running Data Manager uses the pinned image", async () => {
     const f = await fixture();
     await expect(

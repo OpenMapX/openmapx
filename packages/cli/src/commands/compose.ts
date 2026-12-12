@@ -266,6 +266,29 @@ export async function renderComposeWithWriter(
   const paths = repoPaths(opts.rootDir);
   assertCliExecutionAvailable();
   assertRenderOutsideRestore(paths.infraDir, opts);
+  const release =
+    opts.release === undefined
+      ? (coreServices.readAppliedRelease(paths.infraDir)?.manifest ?? null)
+      : opts.release;
+  if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined) {
+    if (!release)
+      throw Error(
+        "The launcher requires a pinned release. Run openmapx compose release before rendering.",
+      );
+    if (process.env.OPENMAPX_LAUNCHER_IMAGE !== release.images["ops-agent"]) {
+      const digest = coreServices.readCachedReleaseOciDigest(
+        paths.infraDir,
+        coreServices.releaseManifestDigest(release),
+      );
+      if (!digest)
+        throw Error(
+          "The launcher image differs from the selected release. Run openmapx compose release --check to refresh the manifest digest.",
+        );
+      throw Error(
+        `The launcher image differs from the selected release. Run openmapx --release ${digest} compose release.`,
+      );
+    }
+  }
   // The deployment's user, which the generation's containers run as. A host
   // render takes it from .env or, where it has none, from the checkout's
   // owner, and writes it there. The operations agent's fixed CLI only reads
@@ -407,10 +430,6 @@ export async function renderComposeWithWriter(
   const mounts = await containerBindMounts();
   // With a release pinned, render uses that release's service files, read
   // from its image.
-  const release =
-    opts.release === undefined
-      ? (coreServices.readAppliedRelease(paths.infraDir)?.manifest ?? null)
-      : opts.release;
   const selected = await selectedReleaseServiceFiles(release);
   if (selected === "none") {
     log.dim(

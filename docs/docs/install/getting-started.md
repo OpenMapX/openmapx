@@ -157,6 +157,9 @@ openmapx compose release --status
 
 `compose release` resolves the release and renders the first configuration
 generation pinning it. Render takes the services' files from the pinned release.
+If the launcher started in a different image, rendering stops. Run the printed
+`openmapx --release sha256:… compose release` command with the full manifest
+image digest to use the selected release's service files.
 Render creates platform secret files and a configuration generation under
 `infra/docker/state/ops-agent/configuration/generations/`. The
 `infra/docker/state/ops-agent/configuration/current` pointer selects the generated Compose

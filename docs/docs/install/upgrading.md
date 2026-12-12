@@ -409,21 +409,19 @@ System status lists the five services whose images the release pins: `api`,
 `web`, `data-manager`, `ops-agent` and `transitous-runner`.
 
 The applied configuration generation holds the release's image pins, so
-restarting or re-rendering the stack keeps the digest-pinned release. Clear the
-pins with `openmapx compose release --clear` only when intentionally running
-images without a release.
+restarting or re-rendering the stack keeps the digest-pinned release. The checkout-free launcher requires pins and refuses to clear them. Before the first render, run `openmapx compose release`.
 Forks and mirrored registries select their own channel with
 `OPENMAPX_RELEASE` and `OPENMAPX_RELEASE_MANIFEST_REPOSITORY` (see [Configuration](./configuration.md)).
 `services update` keeps the applied release pins and stops before container
 recreation if pulling that pinned release fails. Use System → Updates or the authenticated `update apply` workflow
 when deliberately applying a newer release.
 
-For local-image workflows, explicit `OPENMAPX_RELEASE=local` disables automatic
+From a source checkout, explicit `OPENMAPX_RELEASE=local` disables automatic
 release resolution. It does not remove the pins of the applied configuration.
 Clear them explicitly:
 
 ```bash
-openmapx compose release --clear
+pnpm openmapx compose release --clear
 ```
 
 This renders the applied configuration again as a new generation without pins;
