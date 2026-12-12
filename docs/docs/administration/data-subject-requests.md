@@ -207,6 +207,11 @@ explicit, ownership-filtered OpenMapX projections and data from a connected
 managed Dawarich instance. Independent controllers, off-host systems and
 operator-held sources are never represented as searched.
 
+Frozen shares include list names, icons and saved place details, or route
+waypoints, preferences and schedules. The export excludes link tokens,
+place identifiers and contributor metadata. A live link has no frozen content.
+Dawarich family location requests appear only for the requester and target.
+
 A staff member's own export lists what they did on other people's privacy
 cases (registering a case, verifying an identity, decisions, extensions, task
 resolutions and exports) and the case alerts sent to them, under

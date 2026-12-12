@@ -51,6 +51,7 @@ import {
   verification,
 } from "../db/schema.js";
 import { deriveOfflinePackagePrincipal } from "../services/offline-package-principal.js";
+import { parseStoredSnapshot } from "../services/share-links.js";
 import { ARCHIVE_SCHEMA_IDS, portableSchemaId } from "./archive-schema-ids.js";
 import { getSubjectDataRegistration, subjectDataCatalogue } from "./catalogue.js";
 import {
@@ -169,33 +170,23 @@ function pseudonymousIdentifier(value: unknown): string | null {
     ? stableRecordId("privacy-identifier", value)
     : null;
 }
-function safeShareSnapshot(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const source = value as Record<string, unknown>;
-  const allowed = ["targetType", "label", "createdAt", "expiresAt", "mode", "title", "description"];
-  const result = Object.fromEntries(
-    allowed
-      .filter((key) => {
-        const candidate = source[key];
-        return (
-          candidate === null ||
-          typeof candidate === "string" ||
-          typeof candidate === "number" ||
-          typeof candidate === "boolean"
-        );
-      })
-      .map((key) => [key, source[key]]),
-  );
-  // A share snapshot can contain a recipient or another user's object ID.
-  // Keep the fact that a target existed, but never disclose the opaque foreign
-  // identifier.  The digest is deterministic within the export and therefore
-  // still lets a subject correlate repeated references without making the ID
-  // useful outside the case.
-  if (source.targetId !== undefined && source.targetId !== null) {
-    const targetDigest = pseudonymousIdentifier(source.targetId);
-    if (targetDigest) result.targetIdDigest = targetDigest;
-  }
-  return result;
+function safeShareSnapshot(targetType: unknown, version: unknown, value: unknown) {
+  if (typeof targetType !== "string" || typeof version !== "number") return null;
+  const parsed = parseStoredSnapshot(targetType, version, value);
+  if (!parsed) return null;
+  // The route parser reconstructs each waypoint, preference and schedule.
+  if (parsed.targetType === "route") return parsed.route;
+  return {
+    name: parsed.list.name,
+    icon: parsed.list.icon,
+    places: parsed.list.places.map(({ name, address, lat, lng, note }) => ({
+      name,
+      address,
+      lat,
+      lng,
+      note,
+    })),
+  };
 }
 function safeAuditDetails(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -692,6 +683,7 @@ export async function* streamOpenMapxRegistrationRecords(
             mode: shareLink.mode,
             label: shareLink.label,
             snapshot: shareLink.snapshot,
+            snapshotVersion: shareLink.snapshotVersion,
             createdAt: shareLink.createdAt,
             updatedAt: shareLink.updatedAt,
             expiresAt: shareLink.expiresAt,
@@ -705,7 +697,7 @@ export async function* streamOpenMapxRegistrationRecords(
           map: ({ snapshot, targetId, ...row }) => ({
             ...row,
             targetIdDigest: pseudonymousIdentifier(targetId),
-            snapshot: safeShareSnapshot(snapshot),
+            snapshot: safeShareSnapshot(row.targetType, row.snapshotVersion, snapshot),
           }),
         },
       );
