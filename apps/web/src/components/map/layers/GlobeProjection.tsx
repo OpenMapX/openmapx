@@ -1,7 +1,7 @@
 "use client";
 
 import { useColorScheme } from "@mui/material/styles";
-import { useLayerStore } from "@openmapx/core";
+import { lerpHex, useLayerStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -191,7 +191,7 @@ function restoreSky(map: maplibregl.Map, override: SkyOverride | null): void {
   map.setSky(override.original);
 }
 
-export function GlobeProjection() {
+export function GlobeProjection({ mountainous = false }: { mountainous?: boolean }) {
   const { mapRef, mapReady, styleVersion } = useMap();
   const globeView = useLayerStore((s) => s.globeView);
   const globeCameraBehavior = useLayerStore((s) => s.globeCameraBehavior);
@@ -205,7 +205,14 @@ export function GlobeProjection() {
   // blends to flat mercator and the user wouldn't see the globe.
   const prevGlobeRef = useRef(false);
   const satellite = activeLayer === "satellite";
-  const sceneSky = useSceneLight((light) => light.sky);
+  const palette = useSceneLight((light) => light.sky);
+  const sceneSky = useMemo(
+    () =>
+      mountainous
+        ? { ...palette, horizonColor: lerpHex(palette.horizonColor, palette.skyColor, 0.35) }
+        : palette,
+    [palette, mountainous],
+  );
   const background = backgroundColor(activeLayer, sceneSky);
   const tilt = useTiltBand(!globeView && (activeLayer === "default" || activeLayer === "terrain"));
   const reduced = useReducedSceneDetail();
