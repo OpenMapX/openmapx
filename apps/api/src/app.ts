@@ -1,12 +1,3 @@
-import {
-  handlePreparedArtifactExportJob,
-  handlePreparedArtifactImportJob,
-  handlePreparedArtifactValidationJob,
-} from "./services/admin-artifact-validation";
-import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
-import { handleComposeRenderJob } from "./services/admin-compose-render";
-import { handleImageStageJob } from "./services/admin-image-staging";
-import { handleReleaseClearJob } from "./services/admin-release-controls";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -93,6 +84,14 @@ import {
   pruneExpiredVerifications,
 } from "./services/activity-retention";
 import {
+  handlePreparedArtifactExportJob,
+  handlePreparedArtifactImportJob,
+  handlePreparedArtifactValidationJob,
+} from "./services/admin-artifact-validation";
+import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
+import { handleComposeRenderJob } from "./services/admin-compose-render";
+import { handleImageStageJob } from "./services/admin-image-staging";
+import {
   handleBackupOperationJob,
   handleBackupScheduleJob,
   handleBackupVerifyJob,
@@ -101,6 +100,7 @@ import {
 } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
+import { handleReleaseClearJob } from "./services/admin-release-controls";
 import { readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
@@ -155,9 +155,10 @@ import {
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
 import { registerOperationsSweep } from "./services/operations-sweep";
+import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
-import { initServiceRegistry } from "./services/service-registry";
+import { initServiceRegistryAtBoot } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
 import { handleSystemConvergeJob } from "./services/system-converge";
 import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
@@ -432,12 +433,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // Service registry — load service manifests from services/ directory
   // Must run before initIntegrations so requires: blocks can be resolved
-  try {
-    await initServiceRegistry();
-    server.log.info("Service registry initialized");
-  } catch (err) {
-    server.log.warn(err, "Service registry initialization failed (non-fatal)");
-  }
+  installOsmQueryFallbackReporter(server.log);
+  await initServiceRegistryAtBoot(server.log);
 
   // Integration framework
   // Built-ins are loaded from the immutable API image. Installed integrations

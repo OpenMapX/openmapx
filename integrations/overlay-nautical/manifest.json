@@ -72,7 +72,7 @@
   },
   "requires": [
     {
-      "service": "overpass",
+      "capability": "osm-query",
       "optional": true
     }
   ],

@@ -29,6 +29,10 @@ export const adminSettingSchema = z.strictObject({
    * when a stored value in effect is not one the setting accepts (then `value`
    * is the default). */
   unreadable: z.literal(true).optional(),
+  /** Public Overpass requests are blocked pending confirmation of the setting. */
+  dispatchSuspended: z.literal(true).optional(),
+  /** The API could not reload the live OSM query settings. */
+  dispatchReadFailed: z.literal(true).optional(),
 });
 export const ADMIN_SETTINGS_GROUP_NOTICES = ["mail-not-configured"] as const;
 export const adminSettingsGroupSchema = z.strictObject({

@@ -137,11 +137,16 @@ export function extensionsSubnetCommunityCapacity(subnet: string): number {
 }
 
 /**
- * Built-ins a community service may request with `platform-service:<id>`. Each
- * always joins its own network, whatever is installed, so installing an
- * extension never recreates it.
+ * Grant names stay stable. The Overpass protocol grant can reach either
+ * built-in implementation, never another extension's engine.
  */
 export const EXTENSION_REACHABLE_SERVICE_IDS = ["postgis", "overpass"] as const;
+
+/** Each target always joins its own bridge, independent of installed grants. */
+export const EXTENSION_NETWORK_TARGETS: ReadonlySet<string> = new Set([
+  ...EXTENSION_REACHABLE_SERVICE_IDS,
+  "regol-server",
+]);
 
 /** The Docker label naming the extension that owns a volume or network. */
 export const EXTENSION_LABEL = "org.openmapx.extension";

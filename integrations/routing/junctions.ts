@@ -24,8 +24,6 @@ const MAX_POINTS = 40;
 const MIN_TRACE_VERTICES = 2;
 const MAX_TRACE_VERTICES = 8;
 
-/** Spatial radius of each Overpass `around` statement, metres. */
-const AROUND_RADIUS_METERS = 20;
 /**
  * A way from the shared result belongs to a point when one of its nodes lies
  * within this of the point's trace. Wider than the `around` radius so a way
@@ -92,30 +90,14 @@ export function junctionCacheKey(point: JunctionLookupPoint): string {
   ]);
 }
 
-/**
- * One Overpass statement per point, joined into the single shared query. Ways
- * come back whether or not they carry destination tags: an untagged
- * carriageway through the split is still the evidence that the route is on a
- * motorway there.
- */
-export function buildJunctionsQuery(points: JunctionLookupPoint[]): string {
-  const statements = points
-    .map(
-      (point) =>
-        `way(around:${AROUND_RADIUS_METERS},${point.trace
-          .map(([lng, lat]) => `${lat},${lng}`)
-          .join(",")})["highway"~"^(motorway|trunk|motorway_link|trunk_link)$"];`,
-    )
-    .join("");
-  return `[out:json][timeout:25];(${statements});out body geom;`;
-}
+export { buildJunctionsQuery } from "./junctions-query.js";
 
 export interface OverpassWayElement {
   type: string;
   id: number;
   tags?: Record<string, string>;
   nodes?: number[];
-  geometry?: { lat: number; lon: number }[];
+  geometry?: Array<{ lat: number; lon: number } | null>;
 }
 
 /** Tags the route reads off an approach or ramp way. */
@@ -172,7 +154,12 @@ function distanceToPolyline(node: LngLat, polyline: LngLat[]): number {
 
 /** Map one Overpass way to a `JunctionWay`, or null when it has no usable geometry. */
 function mapWay(element: OverpassWayElement, point: JunctionLookupPoint): JunctionWay | null {
-  if (!element.geometry || element.geometry.length < 2) return null;
+  if (
+    !element.geometry ||
+    element.geometry.length < 2 ||
+    !element.geometry.every((node) => node !== null)
+  )
+    return null;
   const tags = element.tags ?? {};
   // Everything below runs in travel order; oneway=-1 ways are drawn against it.
   const nodes = element.geometry.map((node) => [node.lon, node.lat] as LngLat);
@@ -244,7 +231,12 @@ export function mapJunctionWays(
 ): Omit<JunctionLookupResult, "index"> {
   const centre: LngLat = [point.lng, point.lat];
   const matched = elements.flatMap((element) => {
-    if (element.type !== "way" || !element.geometry) return [];
+    if (
+      element.type !== "way" ||
+      !element.geometry ||
+      !element.geometry.every((node) => node !== null)
+    )
+      return [];
     const nearTrace = element.geometry.some(
       (node) => distanceToPolyline([node.lon, node.lat], point.trace) <= TRACE_MATCH_METERS,
     );

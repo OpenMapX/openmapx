@@ -1,4 +1,4 @@
-import { en } from "@openmapx/i18n";
+import { de, en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, createQueryWrapper, render, screen, userEvent, waitFor, within } from "@/test";
@@ -11,6 +11,7 @@ import {
   notificationsOverview,
 } from "../../../../e2e/admin-notifications-fixtures.mts";
 import { SettingsWorkspace } from "./SettingsWorkspace";
+import type { ResolvedSetting } from "./SystemSettings";
 
 vi.mock(
   "next/navigation",
@@ -26,6 +27,16 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+function renderWorkspace(topic: Parameters<typeof SettingsWorkspace>[0]["topic"], locale = "en") {
+  render(
+    <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
+      <SettingsWorkspace topic={topic} />
+    </NextIntlClientProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+}
+
 const groups = ["auth", "email", "map", "policy", "legal"].map((group) => ({
   id: group,
   label: group,
@@ -52,12 +63,7 @@ it.each([
     "fetch",
     vi.fn(async () => Response.json({ groups })),
   );
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic={topic} />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace(topic);
   await screen.findByLabelText(`${group} field`);
   for (const other of groups.filter((entry) => entry.id !== group))
     expect(screen.queryByLabelText(`${other.id} field`)).toBeNull();
@@ -92,12 +98,7 @@ function renderNotifications(state: NotificationState, testStatus = 200) {
         : Response.json({ error: "Not found" }, { status: 404 });
     }),
   );
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic="notifications" />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace("notifications");
   return requests;
 }
 
@@ -231,11 +232,79 @@ it("reveals and focuses an addressable setting", async () => {
     vi.fn(async () => Response.json({ groups })),
   );
   adminTestHistory.reset("/admin/settings/email?field=emailField");
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic="email" />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace("email");
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
+
+const permissionKey = "osmQuery.allowPublicOverpass";
+function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSetting> = {}) {
+  const writes: unknown[] = [];
+  const map = groups.find((group) => group.id === "map");
+  if (!map) throw new Error("Missing map fixture");
+  const setting = {
+    ...map.settings[0],
+    key: permissionKey,
+    subgroup: "osmQuery",
+    type: "boolean",
+    value: true,
+    ...overrides,
+  };
+  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      writes.push(JSON.parse(String(init.body)));
+      delete setting.dispatchSuspended;
+    }
+    return Response.json({
+      ...(init?.method === "PATCH" ? { ok: true } : {}),
+      groups: [{ ...map, settings: [setting, ...map.settings] }],
+    });
+  });
+  renderWorkspace("map", locale);
+  return writes;
+}
+
+it.each([
+  ["en", "Allow public Overpass API", /search terms/],
+  ["de", "Öffentliche Overpass-API erlauben", /Suchbegriffe/],
+] as const)("discloses both public hosts beside the %s switch", async (locale, label, data) => {
+  renderOverpassSetting(locale);
+  const field = await screen.findByRole("switch", { name: label });
+  expect(field).toBeChecked();
+  expect(field).toHaveAccessibleDescription(data);
+  const hosts = /overpass-api\.de.*overpass\.kumi\.systems/;
+  expect(field).toHaveAccessibleDescription(hosts);
+  expect(screen.getByText(hosts)).toBeVisible();
+});
+
+it.each([
+  ["en", "Save again", /requests are suspended/],
+  ["de", "Erneut speichern", /Dienste sind ausgesetzt/],
+] as const)("re-saves only the suspended permission in %s", async (locale, action, warning) => {
+  const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
+  const button = await screen.findByRole("button", { name: action });
+  expect(screen.getByText(warning)).toBeVisible();
+  await userEvent.setup().click(button);
+  await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+  expect(writes).toEqual([{ [permissionKey]: true }]);
+  expect(button).not.toBeInTheDocument();
+});
+
+it.each([
+  ["en", true, /environment variable/i],
+  ["de", true, /Umgebungsvariable/],
+  ["en", false, /could not read/i],
+  ["de", false, /Einstellungen nicht lesen/i],
+] as const)(
+  "explains suspension without a retry in %s (locked %s)",
+  async (locale, locked, message) => {
+    renderOverpassSetting(locale, {
+      source: locked ? "env" : "database",
+      envOverride: locked,
+      dispatchSuspended: true,
+      ...(locked ? { envVar: "OSM_QUERY_ALLOW_PUBLIC_OVERPASS" } : { dispatchReadFailed: true }),
+    });
+    expect(await screen.findByRole("switch")).toBeChecked();
+    expect(within(screen.getByRole("alert")).getByText(message)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /save again|erneut speichern/i })).toBeNull();
+  },
+);

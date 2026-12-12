@@ -1,0 +1,82 @@
+[
+  {
+    "id": "poi-category",
+    "caller": "packages/core/src/places/overpass.service.ts",
+    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+  },
+  {
+    "id": "poi-preset",
+    "caller": "packages/core/src/places/overpass.service.ts",
+    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+  },
+  {
+    "id": "poi-text",
+    "caller": "packages/core/src/places/overpass.service.ts",
+    "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+  },
+  {
+    "id": "poi-attributes",
+    "caller": "packages/core/src/places/overpass.service.ts",
+    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"wheelchair\"=\"yes\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"wheelchair\"=\"yes\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+  },
+  {
+    "id": "poi-filter",
+    "caller": "packages/core/src/places/overpassFilter.ts",
+    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n  relation[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+  },
+  {
+    "id": "transit-overpass",
+    "caller": "integrations/transit-overpass/provider.ts",
+    "ql": "[out:json][timeout:25];node[\"public_transport\"=\"stop_position\"](51.16,6.6,51.24,6.8);out body;"
+  },
+  {
+    "id": "alerts",
+    "caller": "integrations/routing/navigation-alerts.ts",
+    "ql": "[out:json][timeout:25];(node[\"highway\"=\"speed_camera\"](51.168,6.743,51.1695,6.745);node[\"railway\"=\"level_crossing\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"stop\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"give_way\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"crossing\"][\"crossing\"~\"^(zebra|marked|uncontrolled)$\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"crossing\"][\"crossing:markings\"][\"crossing:markings\"!=\"no\"][\"crossing\"!=\"traffic_signals\"](51.168,6.743,51.1695,6.745);node[\"traffic_calming\"](51.168,6.743,51.1695,6.745);)->.alerts;.alerts out body;way(bn.alerts)[\"highway\"]->.roads;.roads out body geom;node.alerts[\"railway\"=\"level_crossing\"]->.crossings;way(bn.crossings)[\"railway\"];out body;node.alerts[\"highway\"~\"^(stop|give_way)$\"][\"stop\"!=\"all\"][\"direction\"!~\"^(forward|backward|both)$\"][\"stop:direction\"!~\"^(forward|backward|both)$\"]->.undirected;(way(around.undirected:40)[\"highway\"]; - .roads;);out body;node.alerts(w.roads)->.onRoad;(.alerts; - .onRoad;)->.offRoad;way(around.offRoad:15)[\"highway\"];out body geom;"
+  },
+  {
+    "id": "junctions",
+    "caller": "integrations/routing/junctions.ts",
+    "ql": "[out:json][timeout:25];(way(around:20,51.1824885,6.7108419,51.1823627,6.7106545,51.1822608,6.710537)[\"highway\"~\"^(motorway|trunk|motorway_link|trunk_link)$\"];);out body geom;"
+  },
+  {
+    "id": "landmarks",
+    "caller": "integrations/routing/navigation-landmarks.ts",
+    "ql": "[out:json][timeout:25];(nwr(around:150,51.1985,6.6925)[\"amenity\"~\"^(fuel|place_of_worship|pharmacy|fast_food)$\"];nwr(around:150,51.1985,6.6925)[\"shop\"=\"supermarket\"];)->.l;node.l->.ln;way.l->.lw;rel.l->.lr;.ln out body;.lw out tags geom;.lr out center tags;"
+  },
+  {
+    "id": "stop-area",
+    "caller": "integrations/transit/stop-area.ts",
+    "ql": "[out:json][timeout:20];\n(\n  nwr(around:300,51.2,6.7)[\"public_transport\"~\"^(platform|stop_position|station)$\"];\n  nwr(around:300,51.2,6.7)[\"railway\"~\"^(platform|station|halt|tram_stop|stop)$\"];\n  nwr(around:300,51.2,6.7)[\"highway\"~\"^(bus_stop|platform)$\"];\n  nwr(around:300,51.2,6.7)[\"amenity\"=\"bus_station\"];\n)->.near;\n(rel(bn.near)[\"public_transport\"=\"stop_area\"];rel(bw.near)[\"public_transport\"=\"stop_area\"];rel(br.near)[\"public_transport\"=\"stop_area\"];)->.areas;\n(node(r.areas);way(r.areas);rel(r.areas);)->.members;\n.areas out body;\n(.near; .members;);\nout body geom;"
+  },
+  {
+    "id": "place-lookup",
+    "caller": "integrations/geocoding/place-lookup.ts",
+    "ql": "[out:json][timeout:10];\n(\n  node[\"amenity\"=\"fuel\"](51.198986399999995,6.7611954,51.2029864,6.7651954);\n  way[\"amenity\"=\"fuel\"](51.198986399999995,6.7611954,51.2029864,6.7651954);\n);\nout center 10;"
+  },
+  {
+    "id": "hiking",
+    "caller": "integrations/overlay-hiking/overpass-geometry.ts",
+    "ql": "[out:json][timeout:25][bbox:-90,-180,90,180];relation(id:899188)[\"route\"];out body geom;way(r);out body;"
+  },
+  {
+    "id": "nautical",
+    "caller": "integrations/overlay-nautical/index.ts",
+    "ql": "[out:json][timeout:15];\n(\n  node[\"seamark:type\"=\"small_craft_facility\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"berth\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"mooring\"](around:500,51.2,6.7);\n  node[\"seamark:type\"=\"bunker_station\"](around:500,51.2,6.7);\n  node[\"amenity\"=\"fuel\"][\"seamark:type\"](around:500,51.2,6.7);\n);\nout body;"
+  },
+  {
+    "id": "neighborhoods",
+    "caller": "apps/api/src/services/neighborhoods/index.ts",
+    "ql": "[out:json][timeout:25];(node[\"place\"~\"^(suburb|neighbourhood|quarter|borough|city_block)$\"](51.16,6.6,51.24,6.8);way[\"place\"~\"^(suburb|neighbourhood|quarter|borough|city_block)$\"](51.16,6.6,51.24,6.8);relation[\"place\"~\"^(suburb|neighbourhood|quarter|borough|city_block)$\"](51.16,6.6,51.24,6.8););out center tags;"
+  },
+  {
+    "id": "winter-sports",
+    "caller": "apps/api/src/services/winter-sports/overpass.ts",
+    "ql": "[out:json][timeout:30];(way[\"piste:type\"](51.16,6.6,51.24,6.8);relation[\"piste:type\"](51.16,6.6,51.24,6.8);way[\"aerialway\"~\"cable_car|gondola|chair_lift|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet\"](51.16,6.6,51.24,6.8););out body geom;"
+  },
+  {
+    "id": "winter-sports-areas",
+    "caller": "apps/api/src/services/winter-sports/overpass.ts",
+    "ql": "[out:json][timeout:20];(way[\"landuse\"=\"winter_sports\"](51.16,6.6,51.24,6.8);relation[\"landuse\"=\"winter_sports\"](51.16,6.6,51.24,6.8);relation[\"site\"=\"piste\"](51.16,6.6,51.24,6.8););out body geom;"
+  }
+]

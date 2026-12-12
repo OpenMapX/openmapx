@@ -1,4 +1,6 @@
 import { overpassQuery } from "@openmapx/core";
+import { withFeatureContributors } from "@openmapx/integration-framework";
+import { buildRouteGeometryQuery } from "./query.js";
 
 /**
  * Overpass `out body geom` returns inline geometry on members,
@@ -20,13 +22,19 @@ interface GeomElement {
 interface GeomFeature {
   type: "Feature";
   geometry: { type: "LineString"; coordinates: [number, number][] };
-  properties: { sac_scale: string; surface: string; highway: string };
+  properties: {
+    sac_scale: string;
+    surface: string;
+    highway: string;
+    /** Serialized credit of the Overpass instance that answered. */
+    _mapAttributions?: string;
+  };
 }
 
 export async function fetchRouteGeometry(
   relationId: number,
 ): Promise<{ type: "FeatureCollection"; features: GeomFeature[] }> {
-  const query = `[out:json][timeout:25];relation(${relationId});out body geom;way(r);out body;`;
+  const query = buildRouteGeometryQuery(relationId);
   const raw = await overpassQuery(query);
   const elements = raw.elements as unknown as GeomElement[];
 
@@ -68,5 +76,13 @@ export async function fetchRouteGeometry(
     }
   }
 
-  return { type: "FeatureCollection", features };
+  // Each line credits the Overpass instance that answered: a public one
+  // under its own source, a self-hosted engine as OpenStreetMap.
+  const contributors = raw.contributors;
+  return {
+    type: "FeatureCollection",
+    features: contributors
+      ? features.map((feature) => withFeatureContributors(feature, contributors))
+      : features,
+  };
 }

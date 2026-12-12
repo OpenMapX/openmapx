@@ -3,13 +3,13 @@
   "description": "Haltestellenstandorte aus OpenStreetMap als Fallback",
   "dataSources": {
     "overpass": {
-      "purpose": "Fallback-Haltestellenerkennung über OpenStreetMap, wenn kein anderer Anbieter das Gebiet abdeckt",
-      "dataSent": "Begrenzungsrahmen-Koordinaten",
+      "purpose": "Fallback-Haltestellenerkennung über OpenStreetMap, wenn kein anderer Anbieter das Gebiet abdeckt. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten mit Name, Referenz, Verkehrsmittel-Tags (Zug, Straßenbahn, Bus, U-Bahn, Fähre etc.)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich); wird nur verwendet, wenn der primäre Overpass-Endpunkt ratenbegrenzt oder nicht verfügbar ist",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts; serverseitig nur dann gesendet, wenn der primäre Endpunkt nicht verfügbar ist",
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für die Haltestellenerkennung. Bei einer Störung oder einem Anfragelimit von overpass-api.de kann OpenMapX auf Kumi Systems ausweichen. Der Betreiber kann diesen Dienst auch direkt konfigurieren. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten mit Name, Referenz, Verkehrsmittel-Tags (Zug, Straßenbahn, Bus, U-Bahn, Fähre etc.)"
     }
   }

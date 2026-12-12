@@ -5332,6 +5332,7 @@
     "grantPrivileged": "Run privileged, with full control of the host",
     "grantLogging": "Send its logs to a destination it chooses",
     "grantPlatformService": "Connect to the platform service {subject}",
+    "grantOsmQueryEngine": "Connect to enabled local OSM engines (regol-server or Overpass) and use public Overpass if allowed",
     "grantReachableByPlatform": "Be called by OpenMapX, and call the internal endpoints of the API and of data-manager",
     "grantPeerServices": "Connect to the other services of this extension",
     "grantDatabaseRole": "Get a database login named {subject} in the platform database",
@@ -5372,6 +5373,7 @@
     },
     "reviewWarnings": {
       "disabledService": "Service {service} requests access to {target}, which is disabled on this instance.",
+      "noOsmQueryEngine": "Service {service} requests OSM queries, but neither regol-server nor Overpass is enabled.",
       "hostPath": "Service {service} mounts {path} on the host ({mode, select, ro {read-only} other {writable}}). Create this directory before installing.",
       "otherProvider": "Service {service} provides {capability}. Extension {extension} already provides it through {provider}. The platform reads just one provider."
     },
@@ -5735,6 +5737,8 @@
     "activeBinding": "Active: {binding}",
     "applySavedBinding": "Apply saved binding",
     "noInstalledServicesProvideThis": "No installed services provide this capability",
+    "platformOrderedCapability": "OpenMapX tries enabled OSM query engines in the order set under Settings → Map → OSM queries. Allow public Overpass API is on by default. It lets OpenMapX use the public services when no engine is enabled or can answer. Your own Overpass URL still works without an engine. Harbour facilities require a self-hosted engine.",
+    "openOsmQuerySettings": "Open OSM query settings",
     "requiredServices": "Required Services",
     "bindingSavedAndActive": "Binding saved and active.",
     "bindingSavedIntegrationIsDisabled": "Binding saved. Integration is disabled; activation is pending.",
@@ -6830,6 +6834,10 @@
       "envSecretValue": "(set by environment variable)",
       "unreadableSecret": "Stored, but the current secrets key cannot decrypt it. Restore the key file it was saved with (infra/docker/secrets/secrets-key) or enter the value again.",
       "invalidStoredValue": "The stored value is not valid for this setting, so the features that read it are refused. The default is shown; save a valid value.",
+      "overpassSuspendedLocked": "Public Overpass requests are suspended. An environment variable controls this setting. Ask the server administrator to check OSM_QUERY_ALLOW_PUBLIC_OVERPASS and the API logs.",
+      "overpassSuspendedReadFailed": "Public Overpass requests are suspended. OpenMapX could not read the OSM query settings. Check the API logs and correct the settings before reloading the API.",
+      "overpassSuspended": "Public Overpass requests are suspended. OpenMapX could not confirm the current setting. Check the switch and save your choice again.",
+      "saveAgain": "Save again",
       "showSecret": "Show",
       "hideSecret": "Hide",
       "databaseSource": "Saved on this instance",
@@ -6863,6 +6871,10 @@
       "smtp": {
         "label": "SMTP (priority 3, fallback)",
         "description": "Used when neither EmailLabs nor Lettermint is configured."
+      },
+      "osmQuery": {
+        "label": "OSM queries",
+        "description": "Choose the order of local engines and whether queries may reach the public Overpass API. After changing either setting, apply the OpenConditions ingest services again for the change to take effect there."
       }
     },
     "transfer": {
@@ -7085,6 +7097,16 @@
           "description": "MapTiler Cloud API key for the built-in MapTiler tile and style proxy."
         }
       },
+      "osmQuery": {
+        "primaryEngine": {
+          "label": "Primary OSM query engine",
+          "description": "Orders enabled engines only. Auto prefers regol-server, then Overpass. Choosing an engine that is disabled behaves like Auto."
+        },
+        "allowPublicOverpass": {
+          "label": "Allow public Overpass API",
+          "description": "When no self-hosted OSM query engine is enabled or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL."
+        }
+      },
       "dataUse": {
         "allowNonCommercial": {
           "label": "Allow non-commercial-only sources",
@@ -7258,7 +7280,7 @@
     "configurationSaved": "Configuration saved.",
     "configurationSavedApplyWhenReady": "Configuration saved. Apply the saved configuration when ready.",
     "configurationSavedRuntimePending": "Configuration saved. Runtime application is still pending.",
-    "hostEnvVarsAlwaysWin": "Host env vars always win. Override any field below by setting <code>{pattern}</code> in the host environment.",
+    "hostEnvVarsAlwaysWin": "Override editable fields by setting <code>{pattern}</code> in the host environment.",
     "currentlySourcedFrom": "Currently sourced from: {sourceLabel}",
     "configSource": "{source, select, default {default} database {database} extension {extension} vault {vault} config_json {config.json} env {environment} missing {missing} other {{source}}}",
     "hostFile": "host file",
@@ -7267,6 +7289,7 @@
     "extensionSettingChip": "extension setting",
     "managedByExtensionSetting": "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
     "controlledByTheHostConfig": "Controlled by the host config file. Remove the host override, refresh, then save.",
+    "controlledByOsmGrant": "The Overpass grant sets this value. Change it in Settings → Map → OSM queries and reapply the service.",
     "controlledByTheHostEnvironment": "Controlled by the host environment. Remove the override, refresh, then save.",
     "controlledByHostVariable": "Controlled by the host environment ({envVar}). Remove the override, refresh, then save.",
     "json": "JSON",

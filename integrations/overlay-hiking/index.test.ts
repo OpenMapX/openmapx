@@ -19,6 +19,7 @@ import {
 import { bboxToMercator, latToMercatorY, lngToMercatorX } from "./coord-transform.js";
 import { classifyShelterType, setup } from "./index.js";
 import { fetchRouteGeometry } from "./overpass-geometry.js";
+import { buildRouteGeometryQuery } from "./query.js";
 import { mapSummary } from "./waymarked-trails.js";
 
 function mockOk(data: unknown) {
@@ -102,6 +103,12 @@ describe("classifyShelterType", () => {
 });
 
 describe("fetchRouteGeometry", () => {
+  it("builds an id-filtered, world-bounded query", () => {
+    expect(buildRouteGeometryQuery(68443)).toBe(
+      '[out:json][timeout:25][bbox:-90,-180,90,180];relation(id:68443)["route"];out body geom;way(r);out body;',
+    );
+  });
+
   beforeEach(() => {
     overpassQuery.mockReset();
   });
@@ -172,6 +179,27 @@ describe("fetchRouteGeometry", () => {
       [21, 11],
     ]);
     expect(nth(fc.features, 0).properties).toEqual({ sac_scale: "", surface: "", highway: "" });
+  });
+
+  it("credits each line to the Overpass instance that answered", async () => {
+    const credit = [{ sourceId: "overpass-kumi", name: "Overpass API (Kumi Systems mirror)" }];
+    overpassQuery.mockResolvedValueOnce({
+      elements: [
+        {
+          type: "way",
+          id: 7,
+          geometry: [
+            { lat: 10, lon: 20 },
+            { lat: 11, lon: 21 },
+          ],
+        },
+      ],
+      contributors: credit,
+    });
+
+    const fc = await fetchRouteGeometry(7);
+    const credited = JSON.parse(nth(fc.features, 0).properties._mapAttributions ?? "[]");
+    expect(credited.map((row: { sourceId: string }) => row.sourceId)).toEqual(["overpass-kumi"]);
   });
 });
 

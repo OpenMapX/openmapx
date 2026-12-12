@@ -271,7 +271,7 @@ An approved grant renders as follows:
 | `capability:<NAME>`     | the approved name in `cap_add`, with `cap_drop: ["ALL"]` still in effect                                                                                                                                                           |
 | `privileged`            | `privileged: true`                                                                                                                                                                                                                 |
 | `logging`               | `logging`                                                                                                                                                                                                                          |
-| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                                                                                                                                                    |
+| `platform-service:<id>` | each enabled target's `openmapx-ext-<service-id>` network. The `overpass` grant also sets the ordered query URLs                                                                                                                   |
 | `reachable-by-platform` | the network `openmapx-extensions`                                                                                                                                                                                                  |
 | `peer-services`         | the network `openmapx-peers-<extensionId>`                                                                                                                                                                                         |
 | `database-role:<name>`  | the Docker secret `<connectionKey>` (default `DATABASE_URL`) and `<connectionKey>_FILE`                                                                                                                                            |
@@ -297,7 +297,8 @@ The networks:
 | `openmapx-community-<id>`      | the community service alone; its declared `networkAliases` live here                         |
 | `openmapx-extensions`          | `api` and `data-manager`, always, and each community service granted `reachable-by-platform` |
 | `openmapx-ext-postgis`         | `postgis`, always, and each community service granted `platform-service:postgis`             |
-| `openmapx-ext-overpass`        | `overpass`, always, and each community service granted `platform-service:overpass`           |
+| `openmapx-ext-overpass`        | `overpass` and services granted `platform-service:overpass` when Overpass is enabled         |
+| `openmapx-ext-regol-server`    | `regol-server` and services granted `platform-service:overpass` when regol-server is enabled |
 | `openmapx-peers-<extensionId>` | the services of one extension granted `peer-services`                                        |
 
 `postgis` and `overpass` are the only platform services an extension may
@@ -317,7 +318,9 @@ A service reachable by the platform can call the internal endpoints of the API a
 The renderer reads the subnet from `infra/docker/.env` on every render and writes it both into the network and into the API's environment, so the API always excludes the subnet the network was rendered with.
 Changing it recreates the network and every container attached to it at the next apply.
 A service granted `reachable-by-platform` must therefore tolerate being recreated, with a new address, whenever an operator moves that subnet: keep no state in the container's writable layer that a restart would lose, and let callers reach it by its `openmapx-<service-id>` name, never by address.
-A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
+A grant with no available target gives a warning. Apply the extension's service again after enabling a target or changing the OSM query settings.
+
+`platform-service:overpass` joins every enabled built-in engine's network. The grant overrides service settings with `OVERPASS_URLS` (comma-separated base URLs in [OSM query order](../guides/osm-data-queries.md#openconditions), including the public pair when allowed) and `OVERPASS_URL` (the first entry). POST to `/api/interpreter` on each base in turn. If the list would be empty, both fields contain `http://127.0.0.1:1` to suppress public defaults. `OPENMAPX_OSM_QUERY_ENGINE` identifies the first local engine or `none`, including for public-only lists.
 
 ### `requests`
 
@@ -493,9 +496,32 @@ capabilities` lists which names are well-known or namespaced.
 
 ### Providing a capability to the platform
 
-Some capabilities are consumed by a platform service, which calls the
-provider itself. Today that is one: data-manager consumes
-`road-conditions-feed`, the live speeds, closures and predicted profiles it
+The API consumes `osm-query` and data-manager consumes `road-conditions-feed`.
+Both use the first exposed port of each eligible provider.
+
+#### OSM query engines
+
+Declare `"provides": ["osm-query"]` and use `"ui": { "category": "osm-query" }`
+for the catalog. An enabled engine must be built in or have the approved
+`reachable-by-platform` grant, expose a port and avoid host networking.
+The platform calls `http://openmapx-<service-id>:<first-exposed-port>`.
+The capability does not grant extensions access to an engine.
+
+Implement the Overpass protocol without redirects. Accept form-encoded
+`data` containing Overpass QL at `POST /api/interpreter`. Return Overpass JSON
+with an `elements` array and the requested tags, centres, members and geometry.
+Support the queries in `scripts/osm-query-corpus.json`. Serve Overpass status
+text at `GET /api/status` and return 503 while unavailable. An empty successful
+result or a runtime `remark` ends the query. Only regol-server identifies its
+400 responses with `X-OSM-Query-Engine: regol-server` for the one permitted
+retry on local Overpass.
+
+The platform orders all eligible providers using `osmQuery.primaryEngine`.
+No integration binding is needed. See [engine order and public requests](../guides/osm-data-queries.md#engine-order-and-public-requests).
+
+#### Road conditions feeds
+
+Data-manager consumes `road-conditions-feed`, the live speeds, closures and predicted profiles it
 folds into the routing graph's traffic. A community service provides it when:
 
 - `provides` lists `road-conditions-feed`, as a name or as
@@ -1082,8 +1108,13 @@ operation parsing and its fingerprint bind the condition through execution. Miss
 compatibility parser. CLI renders create fresh identities even for repeated
 content, preventing an old condition from becoming true again through content
 reuse. A conflict leaves the current generation and its follow-up files intact.
-The API observation returns only the current revision and bounded fingerprints
-of named integration projections, never configuration values or service secrets.
+The API observation returns the current revision, platform settings and bounded
+fingerprints of named integration projections. At startup the API requests
+`includeServiceSelection` to recover enabled service IDs and OSM engine IDs and
+ports from that same generation's Compose file. This survives an in-place apply
+followed by a restart with stale container environment variables. If inspection
+fails, the API keeps its rendered seed and retries. The agent never sends the
+Compose file, arbitrary environment values or service secrets.
 A direct replay whose initial condition is no longer current conflicts; duplicate
 accepted operations use the existing journal's settled result.
 
