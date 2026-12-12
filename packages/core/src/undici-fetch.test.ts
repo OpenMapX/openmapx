@@ -140,6 +140,66 @@ describe("standalone Undici fetch runtime", () => {
     }
   });
 
+  it.each([
+    ["https://provider.test", "https://overpass.kumi.systems", 302, "GET"],
+    ["https://overpass.kumi.systems", "https://provider.test", 307, "POST"],
+    ["https://provider.test", "https://overpass-api.de", 307, "POST"],
+    ["https://overpass-api.de", "https://overpass-api.de", 302, "GET"],
+  ] as const)(
+    "refuses automatic redirects from %s to %s (%i %s) with permission on",
+    async (from, to, status, method) => {
+      const mock = new MockAgent();
+      mock.disableNetConnect();
+      mock
+        .get(from)
+        .intercept({ path: "/start", method })
+        .reply(status, "", {
+          headers: { location: `${to}/target` },
+        });
+      mock.get(to).intercept({ path: "/target", method }).reply(200, { leaked: true });
+      mock.get(to).intercept({ path: "/direct" }).reply(200, { direct: true });
+      mock
+        .get("https://provider.test")
+        .intercept({ path: "/ordinary" })
+        .reply(302, "", {
+          headers: { location: "https://cdn.test/data" },
+        });
+      mock.get("https://cdn.test").intercept({ path: "/data" }).reply(200, { followed: true });
+
+      vi.resetModules();
+      setGlobalDispatcher(mock);
+      // Keep the real dispatch guard, substituting only its socket-owning agent.
+      vi.doMock("./http/pinned-fetch", async (importActual) => ({
+        ...(await importActual<typeof import("./http/pinned-fetch")>()),
+        createPinnedDispatcher: () => mock,
+      }));
+      try {
+        await import("./undici-fetch");
+        const { enablePublicOverpassPolicy, setOsmQueryEngineState } = await import(
+          "./utils/osm-query-state"
+        );
+        enablePublicOverpassPolicy();
+        setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
+        const { fetchJson } = await import("./http/fetchJson");
+        const init = { method, body: method === "POST" ? "private query" : undefined };
+        await expect(fetchJson(`${to}/direct`)).resolves.toEqual({ direct: true });
+        await expect(fetchJson("https://provider.test/ordinary")).resolves.toEqual({
+          followed: true,
+        });
+        await expect(fetchJson(`${from}/start`, { init })).rejects.toMatchObject({
+          cause: { message: "Public Overpass redirect refused" },
+        });
+        expect(mock.pendingInterceptors().map((entry) => entry.path)).toEqual(["/target"]);
+      } finally {
+        vi.doUnmock("./http/pinned-fetch");
+        vi.resetModules();
+        setGlobalDispatcher(originalDispatcher);
+        Object.assign(globalThis, originalFetchGlobals);
+        await mock.close();
+      }
+    },
+  );
+
   it("installs one coherent Fetch API implementation", async () => {
     vi.resetModules();
     await import("./undici-fetch");

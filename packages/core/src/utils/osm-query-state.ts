@@ -26,6 +26,14 @@ export function assertPublicOverpassAllowed(url: string): void {
     throw new PublicOverpassDisabledError();
 }
 
+/** Permission applies to direct requests only, never to either end of a redirect. */
+export function assertOverpassRedirectAllowed(from: string, to: string): void {
+  if (publicOverpassHost(from) || publicOverpassHost(to)) {
+    assertPublicOverpassAllowed(to);
+    throw new Error("Public Overpass redirect refused");
+  }
+}
+
 /** Client-safe ordering, also used by the registry and Compose renderer. */
 export function orderOsmQueryEngines(ids: string[], primary: string): string[] {
   const rank = (id: string) =>

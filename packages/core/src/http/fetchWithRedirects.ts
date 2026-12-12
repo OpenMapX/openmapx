@@ -1,5 +1,7 @@
-import { publicOverpassHost } from "../places/overpass/fallback";
-import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
+import {
+  assertOverpassRedirectAllowed,
+  assertPublicOverpassAllowed,
+} from "../utils/osm-query-state";
 
 export interface FetchConnectionAddress {
   address: string;
@@ -122,11 +124,7 @@ function assertRedirectAllowed(
   previousUrl: URL,
   options: FetchWithRedirectsOptions,
 ): void {
-  // Permission applies to direct requests only, never to either end of a redirect.
-  if (publicOverpassHost(previousUrl.href) || publicOverpassHost(nextUrl.href)) {
-    assertPublicOverpassAllowed(nextUrl.href);
-    throw new Error("Public Overpass redirect refused");
-  }
+  assertOverpassRedirectAllowed(previousUrl.href, nextUrl.href);
 
   if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
     throw new Error(`Redirect target protocol not allowed: ${nextUrl.protocol}`);
