@@ -119,10 +119,26 @@ function topLevelDeclarations(source: ts.SourceFile): Array<[string, ts.Node]> {
  * `overpassPoiSearch` → `overpassQuery`). A name declared in several modules
  * counts if any of them reaches the client.
  */
-function reachingNames(paths: readonly string[]): Set<string> {
+function reachingNames(paths: readonly string[], read = parseFile): Set<string> {
   const references = new Map<string, Set<string>>();
   for (const path of paths) {
-    for (const [name, body] of topLevelDeclarations(parseFile(path))) {
+    const source = read(path);
+    for (const statement of source.statements) {
+      if (
+        !ts.isExportDeclaration(statement) ||
+        statement.isTypeOnly ||
+        !statement.exportClause ||
+        !ts.isNamedExports(statement.exportClause)
+      )
+        continue;
+      for (const item of statement.exportClause.elements) {
+        if (item.isTypeOnly || !item.propertyName) continue;
+        const refs = references.get(item.name.text) ?? new Set<string>();
+        refs.add(item.propertyName.text);
+        references.set(item.name.text, refs);
+      }
+    }
+    for (const [name, body] of topLevelDeclarations(source)) {
       const known = references.get(name) ?? new Set<string>();
       for (const identifier of identifiersIn(body)) if (identifier !== name) known.add(identifier);
       references.set(name, known);
@@ -657,6 +673,18 @@ it("finds every core helper that reaches the Overpass client", () => {
     ]),
   );
   expect(CORE_REACHING.has("escapeOverpassLiteral")).toBe(false);
+});
+
+it("follows named core re-export aliases through barrels for disclosure and nautical checks", () => {
+  const sources = [
+    'export { lookup as queryOsm } from "./lookup";',
+    'export { overpassQuery as lookup, type overpassQuery as ignored } from "./places";',
+  ];
+  const reaching = reachingNames(sources, (text) => parse("barrel.ts", text));
+  const caller = parse("caller.ts", 'import { queryOsm } from "@openmapx/core"; queryOsm("q")');
+  expect(usesOverpassClient(caller, reaching)).toBe(true);
+  expect(callsWithoutLocalOnly(caller, reaching)).not.toEqual([]);
+  expect(reaching.has("ignored")).toBe(false);
 });
 
 it("discovers every way a module can use the client", () => {
