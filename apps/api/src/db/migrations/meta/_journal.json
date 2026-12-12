@@ -22,6 +22,13 @@
       "when": 1797044057107,
       "tag": "0002_assisted_preservation",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797044402895,
+      "tag": "0003_retain_migration_jobs",
+      "breakpoints": true
     }
   ]
 }

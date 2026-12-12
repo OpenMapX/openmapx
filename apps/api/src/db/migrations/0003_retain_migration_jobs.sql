@@ -1,0 +1,1 @@
+ALTER TABLE "configuration_migration_preview" ADD CONSTRAINT "configuration_migration_preview_consumed_by_job_id_fkey" FOREIGN KEY ("consumed_by_job_id") REFERENCES "public"."admin_job"("id") ON DELETE restrict ON UPDATE no action;
