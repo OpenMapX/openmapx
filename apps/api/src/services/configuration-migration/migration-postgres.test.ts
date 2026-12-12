@@ -14,7 +14,7 @@ import {
 } from "@openmapx/core/api-admin-sdk";
 import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
-import type { services } from "@openmapx/core/server";
+import { services } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
@@ -201,10 +201,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
       await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
       const { jobRunner } = await import("../job-runner");
+      const imported = document("migrated");
+      imported.settings["osmQuery.primaryEngine"] = "overpass";
       const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
         actorId: "migration-admin",
         operationKey: createDurableOpsKey("migration.test.preview", randomUUID()),
-        document: document("migrated"),
+        document: imported,
       });
       expect(preview.denials).toEqual([]);
       expect(await state.fixture.db.select().from(integrationConfig)).toHaveLength(0);
@@ -217,6 +219,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         },
         result = await jobRunner.runImmediateConfigurationMigration(input);
       expect(result.outcome).toBe("applied");
+      expect(services.readAppliedConfiguration(host.infraDir).osmQueryPrimaryEngine).toBe(
+        "overpass",
+      );
       expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(result);
       expect(
         (await state.fixture.db.select().from(integrationConfig)).map((r) => r.config.value),

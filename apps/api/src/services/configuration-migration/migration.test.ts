@@ -5,7 +5,10 @@ const state = vi.hoisted(() => ({
   read: {
     services: [],
     integrations: [{ id: "example" }],
-    bindingRows: [],
+    bindingRows: [
+      { integrationId: "example", capability: "osm-query", serviceId: "overpass" },
+      { integrationId: "example", capability: "routing-engine", serviceId: "valhalla" },
+    ],
     integrationRows: [
       {
         integrationId: "example",
@@ -80,6 +83,12 @@ vi.mock("../configuration-ownership-view", () => ({
 import { configurationMigrationInventory } from "./inventory";
 
 describe("portable migration boundary", () => {
+  it("omits obsolete platform-ordered bindings while exporting ordinary bindings", async () => {
+    const { document } = await configurationMigrationInventory();
+    expect(document.bindings).toEqual([
+      { integrationId: "example", capability: "routing-engine", serviceId: "valhalla" },
+    ]);
+  });
   it("exports only declared database non-secrets and names explicit omissions without host labels or masking sentinels", async () => {
     const result = await configurationMigrationInventory();
     expect(result.document.integrations).toEqual([

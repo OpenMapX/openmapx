@@ -1,14 +1,8 @@
-import { setOverpassUrl } from "@openmapx/core";
 import { defineTransitProvider, type IntegrationContext } from "@openmapx/integration-framework";
 import * as overpass from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
   const { attribution, wrap } = defineTransitProvider(ctx);
-  const resolved = ctx.getRequiredService("overpass");
-  ctx.onActivate(() => {
-    if (resolved?.url) setOverpassUrl(resolved.url);
-  });
-
   const overpassFallbackEnabled = process.env.OPENMAPX_OVERPASS_TRANSIT_FALLBACK === "true";
   if (!overpassFallbackEnabled) {
     ctx.log.info(

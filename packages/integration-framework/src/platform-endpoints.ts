@@ -1,5 +1,6 @@
 import type { ResolvedPlatformEndpoint } from "@openmapx/core";
 import {
+  PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
@@ -30,7 +31,8 @@ export function resolveIntegrationPlatformEndpoint(
   env?: Record<string, string | undefined>,
 ): ResolvedPlatformEndpoint | null {
   const serviceId = platformEndpointServiceId(id);
-  const service = serviceId ? requiredService(serviceId) : null;
+  const service =
+    !PLATFORM_ENDPOINTS[id].capability && serviceId ? requiredService(serviceId) : null;
   const configKey = integration.manifest.endpointConfigKeys?.[id];
   return resolvePlatformEndpoint(
     id,

@@ -2228,9 +2228,6 @@ importers:
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
-      '@openmapx/mobility-core':
-        specifier: workspace:^
-        version: link:../../packages/mobility-core
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit

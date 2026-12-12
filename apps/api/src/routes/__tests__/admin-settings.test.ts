@@ -1,3 +1,7 @@
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -733,5 +737,103 @@ describe("map settings review regressions", () => {
     expect(insertChain.values).toHaveBeenCalledWith(
       expect.objectContaining({ key: "basemap.provider", value: "openfreemap" }),
     );
+  });
+});
+
+describe("OSM query settings", () => {
+  const key = "osmQuery.allowPublicOverpass";
+  const primary = "osmQuery.primaryEngine";
+  afterEach(() => setOsmQueryEngineState(null));
+
+  async function permission() {
+    const response = await app.inject("/admin/settings");
+    expect(response.statusCode).toBe(200);
+    const map = response.json().groups.find((group: { id: string }) => group.id === "map");
+    return map.settings.find((setting: { key: string }) => setting.key === key);
+  }
+
+  async function save(payload: Record<string, string | boolean>) {
+    const response = await app.inject({ method: "PATCH", url: "/admin/settings", payload });
+    expect(response.statusCode).toBe(200);
+    for (const [key, value] of Object.entries(payload))
+      expect(insertChain.values).toHaveBeenCalledWith(expect.objectContaining({ key, value }));
+  }
+
+  it.each([
+    ["", true],
+    ["0", false],
+  ] as const)("resolves public access with env %s", async (env, value) => {
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", env);
+    expect(await permission()).toMatchObject({ value, envOverride: !!env });
+  });
+
+  it("keeps the baked seed on a save before registry initialization", async () => {
+    await import("../../services/service-registry");
+    vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
+    selectResolveWith = [{ key, value: true }];
+    await save({ [key]: true });
+    expect(getOsmQueryEngineState()).toMatchObject({
+      selectionVerified: false,
+      engines: [{ serviceId: "overpass" }],
+      allowPublicOverpass: true,
+    });
+  });
+
+  it("reorders live engines when the primary changes", async () => {
+    const { initServiceRegistry } = await import("../../services/service-registry");
+    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+    await initServiceRegistry();
+    expect(getOsmQueryEngineState().engines[0]?.serviceId).toBe("regol-server");
+    selectResolveWith = [{ key: primary, value: "overpass" }];
+    await save({ [primary]: "overpass" });
+    expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual([
+      "overpass",
+      "regol-server",
+    ]);
+  });
+
+  it("preserves the save and suspends dispatch across applies until a successful reload", async () => {
+    const { loadOsmQuerySettings } = await import("../../services/osm-query-engine-state");
+    const registry = await import("../../services/service-registry");
+    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
+    selectResolveWith = [{ key, value: true }];
+    await loadOsmQuerySettings();
+    await registry.initServiceRegistry();
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+    selectResolveWith = [{ key: primary, value: "invalid" }];
+    await save({ [primary]: "overpass", [key]: false });
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+
+    selectResolveWith = [{ key, value: true }];
+    expect(await permission()).toMatchObject({
+      value: true,
+      dispatchSuspended: true,
+      dispatchReadFailed: true,
+    });
+    await loadOsmQuerySettings();
+    expect(await permission()).not.toHaveProperty("dispatchReadFailed");
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+  });
+
+  it("applies source exclusions before reloading OSM settings from the same save", async () => {
+    const policy = await import("../../services/data-use-policy.js");
+    await policy.refreshDataUsePolicy();
+    expect(policy.getGatedSourceIdsSync().size).toBe(0);
+    let gatedAtFirstRead: string[] = [];
+    mockDbSelect.mockImplementationOnce(() => {
+      gatedAtFirstRead = [...policy.getGatedSourceIdsSync()];
+      return makeSelectChain();
+    });
+    selectResolveWith = [
+      { key: "dataUse.allowGreyArea", value: false },
+      { key, value: false },
+    ];
+    await save({ "dataUse.allowGreyArea": false, [key]: false });
+    expect(gatedAtFirstRead).toEqual(["grey-source"]);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   });
 });

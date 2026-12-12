@@ -3,24 +3,24 @@
   "description": "Overlay für Seefahrer: OpenSeaMap-Seezeichen (Tonnen, Baken, Leuchtfeuer), Tiefenlinien, optional NOAA-Seekarten in US-Gewässern und Häfen/Marinas mit Einrichtungsdetails. Klick auf einen Hafen öffnet die Detailansicht.",
   "dataSources": {
     "openseamap": {
-      "purpose": "OpenSeaMap-Seezeichen-Kacheln als transparentes Overlay rendern.",
-      "dataSent": "Kachelkoordinaten (z/x/y).",
-      "dataReceived": "PNG-Rasterkacheln mit Tonnen, Baken, Leuchtfeuern, Fahrrinnen, Ankerplätzen und weiteren IHO-S-57-Objekten."
+      "purpose": "Seezeichen, Tiefenlinien und Häfen von OpenSeaMap im sichtbaren Kartenausschnitt anzeigen.",
+      "dataSent": "Kachelkoordinaten, Grenzen der Tiefenlinienkacheln sowie Kartenausschnitt und Zoomstufe für die Hafenliste.",
+      "dataReceived": "Kacheln mit Seezeichen und Tiefenlinien sowie Namen, IDs, Koordinaten und Kategorien der Häfen."
     },
     "openstreetmap": {
-      "purpose": "OpenSeaMap-Tiefenlinien und GEBCO-Bathymetrie als Rasterkacheln per WMS-Proxy darstellen.",
-      "dataSent": "Kachel-BBox in EPSG:3857.",
-      "dataReceived": "PNG-Rasterkacheln mit Tiefenlinien und schattiertem Relief des Meeresbodens."
+      "purpose": "Hafeneinrichtungen im Umkreis von 500 m in lokalen OpenStreetMap-Daten suchen. Ohne selbst gehostete OSM-Abfrage-Engine entfällt die Abfrage.",
+      "dataSent": "Hafenkoordinaten, Suchradius und Filter für Einrichtungen gehen auch bei aktiviertem öffentlichem Fallback ausschließlich an eine selbst gehostete Engine.",
+      "dataReceived": "Liegeplätze, Moorings, Tankstellen und weitere Einrichtungen für Sportboote in der Nähe."
     },
     "gebco": {
-      "purpose": "NOAA-Maritime-Chart-Service-Kacheln in US-Gewässern per WMS-Proxy darstellen.",
-      "dataSent": "Kachel-BBox in EPSG:3857.",
-      "dataReceived": "PNG-Rasterkacheln der offiziellen NOAA-Papierseekarten."
+      "purpose": "Schattiertes Meeresbodenrelief aus dem GEBCO-Raster anzeigen.",
+      "dataSent": "Kachelgrenzen in EPSG:3857.",
+      "dataReceived": "JPEG-Kacheln mit dem Meeresbodenrelief."
     },
     "noaa-ncds": {
-      "purpose": "OpenSeaMap-Häfen und Marinas im sichtbaren Ausschnitt auflisten, beim Klick Einrichtungen per Overpass anreichern.",
-      "dataSent": "Bounding Box des Ausschnitts, optional Hafen-ID + Koordinaten für die Anreicherung.",
-      "dataReceived": "Hafenliste (ID, Name, Koordinaten, Kategorie) und nahegelegene Seezeichen (Liegeplätze, Tankstelle, Mooring, …)."
+      "purpose": "NOAA-Seekarten in US-Gewässern anzeigen.",
+      "dataSent": "Kachelgrenzen in EPSG:3857.",
+      "dataReceived": "PNG-Kacheln mit Seekarten."
     },
     "noaa-co-ops": {
       "purpose": "Gezeitenvorhersagen und gemessene Wasserstände an US-amerikanischen Küstenpegeln bereitstellen.",

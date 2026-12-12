@@ -32,6 +32,8 @@ interface ResolvedSetting {
   /** A stored secret in effect that the current secrets key cannot decrypt,
    * or a stored value in effect that the setting does not accept. */
   unreadable?: true;
+  dispatchSuspended?: true;
+  dispatchReadFailed?: true;
 }
 
 export type SettingsGroupNotice = "mail-not-configured";

@@ -756,13 +756,21 @@ function reviewWarnings(
     warnings.push(message);
   }
   for (const [id, { manifest }] of services) {
-    for (const platformService of manifest.requests?.platformServices ?? [])
-      if (!enabled.has(platformService))
+    for (const platformService of manifest.requests?.platformServices ?? []) {
+      if (platformService === "overpass") {
+        if (!coreServices.extensionOsmQueryEngines(state.registered).length)
+          warn(
+            "noOsmQueryEngine",
+            { service: id },
+            `Service "${id}" requests OSM queries, but neither regol-server nor Overpass is enabled`,
+          );
+      } else if (!enabled.has(platformService))
         warn(
           "disabledService",
           { service: id, target: platformService },
           `Service "${id}" asks to reach "${platformService}", which is not enabled on this instance`,
         );
+    }
     for (const path of manifest.requests?.hostPaths ?? [])
       warn(
         "hostPath",

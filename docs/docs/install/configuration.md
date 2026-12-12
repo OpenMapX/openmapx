@@ -491,7 +491,7 @@ environment values take precedence over admin values. Direct helpers using
 | `VALHALLA_URL`                      | Valhalla endpoint for elevation and road-snap (bus). The default targets Stadia Maps' hosted Valhalla, which requires `VALHALLA_API_KEY`; a self-hosted Valhalla needs no key. The routing **provider** (directions, isochrones) resolves separately via the co-deployed `valhalla` service, `INTEGRATION_ROUTING_VALHALLA_ENDPOINT`, then this variable; its key is `INTEGRATION_ROUTING_VALHALLA_API_KEY`. | Optional. `https://api.stadiamaps.com`               |
 | `VALHALLA_API_KEY`                  | API key for the hosted Valhalla above (account at [stadiamaps.com](https://stadiamaps.com/)). Leave blank for a self-hosted Valhalla.                                                                                                                                                                                                                                                                        | Optional. Default unset                              |
 | `MOTIS_URL`                         | Self-hosted MOTIS endpoint for transit, live vehicles, stop search, and rentals. Set automatically when the `motis` service is selected; over the internal network MOTIS listens on `8080` (`8081` is only the host-loopback mapping). Leave unset without a self-hosted MOTIS: transit then runs on the public Transitous API directly.                                                                     | Optional. Commented `http://openmapx-motis:8080`     |
-| `OVERPASS_URL`                      | Overpass API base URL (no path) for the core Overpass client (POI fallbacks, navigation alerts, navigation lane lookups). Installed extensions that query Overpass configure it in their own settings. Multi-user deployments should use the self-hosted `overpass`.                                                                                                                                         | Optional. Commented `http://openmapx-overpass:80`    |
+| `OVERPASS_URL`                      | Overpass base URL when no local `osm-query` engine is enabled. An explicit URL has no implicit mirror. Both public hosts require [public access](#osm-query-engines).                                                                                                                                                                                                                                        | API container default `https://overpass-api.de`      |
 | `NOMINATIM_URL`                     | Nominatim endpoint for station reverse-geocoding (bike / scooter / car sharing).                                                                                                                                                                                                                                                                                                                             | Optional. Commented `http://openmapx-nominatim:8080` |
 | `TRANSITOUS_URL`                    | Transitous endpoint for rental POIs used by shared-mobility integrations.                                                                                                                                                                                                                                                                                                                                    | Optional. `https://api.transitous.org`               |
 
@@ -940,3 +940,45 @@ revision, commits the current desired settings and prepares hardlinks without
 starting services. Use the guarded service Apply/Update or protected **System → Deployment** or **System → Updates**
 workflow when container replacement is required. Host environment overrides retain
 their ownership and cannot be overwritten through this generation action.
+
+### OSM query engines
+
+See [Self-hosting OSM queries](../guides/osm-data-queries.md) for engine
+setup, migration and diagnosis. Configure regol in the service catalog or
+use `SERVICE_REGOL_SERVER_<KEY>` in `infra/docker/.env`, for example
+`SERVICE_REGOL_SERVER_REGOL_SOURCE_POLL_SECONDS=600`. Recreate the service to
+apply changes. The default query timeout cap is 180 seconds, the queue wait
+is 15 seconds and the slot count follows available CPUs. The image listens
+on port 8080. `REGOL_SERVER_HOST_PORT` changes the loopback port from 8084.
+
+`OSM_QUERY_PRIMARY_ENGINE` selects `auto` (default), `overpass` or `regol-server`.
+Auto tries regol-server, then Overpass, then community providers by ID.
+Choosing a disabled engine behaves like `auto`. The setting is also available
+as `osmQuery.primaryEngine` in the map settings.
+
+`OSM_QUERY_ALLOW_PUBLIC_OVERPASS` controls **Allow public Overpass API**
+(`osmQuery.allowPublicOverpass`) under **Settings → Map → OSM queries**.
+It defaults to `true`. A value set through the environment overrides the admin
+setting.
+
+- With local engines enabled, OpenMapX tries them in order. When none can
+  answer, eligible queries may send map areas and search terms to
+  overpass-api.de and then overpass.kumi.systems.
+- Without a local engine, OpenMapX uses `OVERPASS_URL` if set. Otherwise it
+  uses overpass-api.de and can retry at overpass.kumi.systems. The API
+  container normally sets `OVERPASS_URL` to `https://overpass-api.de`, so
+  this path uses just that host.
+- With the switch off, the API's Overpass client skips both public hosts,
+  including either hostname in `OVERPASS_URL`. Overpass health checks skip
+  them too. With no local engine, the client can still use an operator URL
+  at another host. Without one, queries are unavailable. Harbour facilities
+  always require a local engine.
+
+The API loads these settings at startup and reloads them after a save or
+import. If a read fails, the client disables public queries until a successful
+reload. Check the API logs and correct the settings if needed.
+
+The client and Overpass health checks never follow redirects. Use network
+controls for wider outbound restrictions. [OpenConditions ingest workers](../guides/osm-data-queries.md#openconditions)
+use the URLs from their last deployment. Apply changes to those workers after
+changing the switch or engine selection.

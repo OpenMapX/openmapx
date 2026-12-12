@@ -7,7 +7,9 @@ import CardContent from "@mui/material/CardContent";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import { useServicesList } from "@/hooks/useServices";
@@ -123,28 +125,45 @@ function CapabilityRequireRow({
           </Typography>
         )}
       </Typography>
-      <CapabilityBindingPicker
-        capability={req.capability}
-        providers={providers}
-        value={currentBinding}
-        onChange={onBind}
-        disabled={disabled}
-      />
-      <Stack>
-        <Typography variant="caption">
-          {t("savedBinding", { binding: currentBinding ?? t("bindingAutomatic") })}
-        </Typography>
-        <Typography variant="caption">
-          {t("activeBinding", { binding: activeServiceId ?? t("bindingUnresolved") })}
-        </Typography>
-        <Button size="small" disabled={disabled} onClick={() => onBind(currentBinding)}>
-          {t("applySavedBinding")}
-        </Button>
-      </Stack>
-      {providers.length === 0 && (
+      {isPlatformOrderedCapability(req.capability) ? (
         <Alert severity="info" sx={{ flex: 1, py: 0 }}>
-          {t("noInstalledServicesProvideThis")}
+          <Stack sx={{ alignItems: "flex-start" }}>
+            <span>{t("platformOrderedCapability")}</span>
+            <Button
+              component={Link}
+              href="/admin/settings/map?field=osmQuery.primaryEngine"
+              size="small"
+            >
+              {t("openOsmQuerySettings")}
+            </Button>
+          </Stack>
         </Alert>
+      ) : (
+        <>
+          <CapabilityBindingPicker
+            capability={req.capability}
+            providers={providers}
+            value={currentBinding}
+            onChange={onBind}
+            disabled={disabled}
+          />
+          <Stack>
+            <Typography variant="caption">
+              {t("savedBinding", { binding: currentBinding ?? t("bindingAutomatic") })}
+            </Typography>
+            <Typography variant="caption">
+              {t("activeBinding", { binding: activeServiceId ?? t("bindingUnresolved") })}
+            </Typography>
+            <Button size="small" disabled={disabled} onClick={() => onBind(currentBinding)}>
+              {t("applySavedBinding")}
+            </Button>
+          </Stack>
+          {providers.length === 0 && (
+            <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+              {t("noInstalledServicesProvideThis")}
+            </Alert>
+          )}
+        </>
       )}
     </Stack>
   );

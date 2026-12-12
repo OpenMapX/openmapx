@@ -106,6 +106,7 @@ export async function buildConfigurationInput(
   );
   return trustedConfigurationPayloadSchema.parse({
     domain: resolvePlatformConfiguration({ saved: platform, env: process.env }).values.domain,
+    ...coreServices.savedOsmQuerySettings(context),
     ...(platform ? { platform: platformConfigurationSchema.parse(platform) } : {}),
     serviceConfigs: services.map((service) => {
       const envKeys = serviceConfigMap.envKeys.get(service.manifest.id);

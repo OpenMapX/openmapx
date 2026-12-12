@@ -18,8 +18,15 @@ const managedRow = {
 };
 const state = vi.hoisted(() => ({ read: {} as Record<string, unknown> }));
 state.read = {
-  services: [],
-  integrations: [{ id: "example", manifest: { id: "example" }, directory: "/x" }],
+  services: [{ enabled: true, manifest: { id: "overpass", provides: ["osm-query"] } }],
+  integrations: [
+    {
+      id: "example",
+      enabled: true,
+      manifest: { id: "example", requires: [{ capability: "osm-query", optional: true }] },
+      directory: "/x",
+    },
+  ],
   bindingRows: [],
   bindingRevisionRows: [],
   integrationRows: [],
@@ -30,6 +37,10 @@ state.read = {
   env: {},
 };
 
+vi.mock("../integration-binding-state", async (original) => {
+  const actual = await original<typeof import("../integration-binding-state")>();
+  return { ...actual, capturedBindingState: vi.fn(() => actual.bindingState("example", [], [])) };
+});
 vi.mock("../../db", () => ({ db: { select: () => ({ from: async () => [] }) } }));
 vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationRead: async (_options: unknown, run: (read: unknown) => unknown) =>
@@ -68,8 +79,9 @@ vi.mock("../configuration-ownership-view", () => ({
 const { prepareCredentialPlan } = await import("./credential-preview");
 const { prepareMigrationPlan } = await import("./preview");
 
-describe("keys an extension setting manages", () => {
-  it("are refused by a credential import with the setting's code", async () => {
+const binding = { integrationId: "example", capability: "osm-query", serviceId: "overpass" };
+describe("extension-managed settings and platform-ordered bindings", () => {
+  it("denies credential imports for extension-managed keys", async () => {
     const plan = await prepareCredentialPlan(
       {
         version: 1,
@@ -90,22 +102,67 @@ describe("keys an extension setting manages", () => {
     expect(plan.overlay.changes).toEqual([]);
   });
 
-  it("are refused by a configuration migration with the setting's code", async () => {
+  it.each([
+    [
+      "REGION:MANAGED_BY_EXTENSION_SETTING",
+      [{ integrationId: "example", config: { REGION: "eu", LABEL: "kept" } }],
+      [],
+    ],
+    ["osm-query:BINDING_PLATFORM_ORDERED", [], [binding]],
+  ] as const)("denies configuration imports for %s", async (denial, integrations, bindings) => {
     const plan = await prepareMigrationPlan(
       {
         format: "openmapx-configuration",
         version: 1,
         exportedAt: new Date(0).toISOString(),
         settings: {},
-        integrations: [{ integrationId: "example", config: { REGION: "eu", LABEL: "kept" } }],
+        integrations,
         serviceConfigs: [],
-        bindings: [],
+        bindings,
         installations: [],
         prerequisites: [],
       },
       { actorId: "actor", operationKey: "key" } as never,
       false,
     );
-    expect(plan.denials).toEqual(["integration:example:REGION:MANAGED_BY_EXTENSION_SETTING"]);
+    expect(plan.denials).toEqual([`integration:example:${denial}`]);
+    if (bindings.length) expect(plan.overlay.changes).toEqual([]);
   });
+});
+
+it("allows only removal of a platform-ordered binding at commit", async () => {
+  const { prepareIntegrationBindingChange, integrationBindingParticipation } = await import(
+    "../integration-binding-participant"
+  );
+  const { bindingState, capturedBindingState } = await import("../integration-binding-state");
+  const writer = { integrationIds: ["example"] } as never;
+  const empty = bindingState("example", [], []);
+  await expect(
+    prepareIntegrationBindingChange(
+      { ...binding, expectedServiceId: null, expectedRevision: empty.revision },
+      writer,
+    ),
+  ).rejects.toMatchObject({ code: "BINDING_PLATFORM_ORDERED" });
+
+  const row = {
+    ...binding,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ownerExtensionId: null,
+    _rowVersion: "1",
+  };
+  const before = bindingState("example", [row], []);
+  vi.mocked(capturedBindingState).mockReturnValueOnce(before);
+  const intent = await prepareIntegrationBindingChange(
+    {
+      ...binding,
+      serviceId: null,
+      expectedServiceId: binding.serviceId,
+      expectedRevision: before.revision,
+    },
+    writer,
+  );
+  expect(integrationBindingParticipation(intent, writer).overlay.changes).toMatchObject([
+    { capability: binding.capability, serviceId: null, desiredRevision: empty.desiredRevision },
+  ]);
 });

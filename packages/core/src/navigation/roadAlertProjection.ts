@@ -1,3 +1,4 @@
+import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { RawRoadAlert, RoadAlertRoad } from "../api/roadAlerts";
 import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
@@ -228,6 +229,9 @@ export function projectRoadAlertsOntoRoute(
       previous = along;
       out.push({
         id: pass === 0 ? alert.id : `${alert.id}#${pass}`,
+        ...(alert.contributors === undefined
+          ? {}
+          : { contributors: snapshotContributors(alert.contributors) }),
         type: alert.type,
         coord,
         alongMeters: along,

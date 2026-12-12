@@ -1,6 +1,7 @@
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors, withContributors } from "@openmapx/mobility-core/contributors";
 import { LRUCache } from "lru-cache";
+import { buildOsmFilterLookupQuery } from "./place-lookup-query.js";
 /**
  * Nominatim place detail lookups.
  * Separate from nominatim geocoding (which handles geocoding/autocomplete)
@@ -630,7 +631,6 @@ export async function lookupAddressByCoords(
   }
 }
 
-const OVERPASS_BBOX_DEG = 0.002; // ~220 m half-width — tight enough to avoid neighbouring stations
 const OVERPASS_MAX_DISTANCE_M = 150;
 
 /**
@@ -655,16 +655,7 @@ export async function lookupByOsmFilters(
   originalId: string,
   identity?: OsmIdentity,
 ): Promise<Place | null> {
-  const bboxStr = `${lat - OVERPASS_BBOX_DEG},${lng - OVERPASS_BBOX_DEG},${lat + OVERPASS_BBOX_DEG},${lng + OVERPASS_BBOX_DEG}`;
-
-  const escapeOql = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const lines = filters
-    .flatMap((f) => [
-      `node["${escapeOql(f.key)}"="${escapeOql(f.value)}"](${bboxStr});`,
-      `way["${escapeOql(f.key)}"="${escapeOql(f.value)}"](${bboxStr});`,
-    ])
-    .join("\n  ");
-  const query = `[out:json][timeout:10];\n(\n  ${lines}\n);\nout center 10;`;
+  const query = buildOsmFilterLookupQuery(lat, lng, filters);
 
   const hasIdentity =
     identity !== undefined &&

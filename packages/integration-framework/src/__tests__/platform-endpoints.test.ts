@@ -1,5 +1,7 @@
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { describe, expect, it, vi } from "vitest";
 import { resolveIntegrationPlatformEndpoint } from "../platform-endpoints";
+import { createMockIntegrationContext } from "../testing";
 
 describe("integration platform endpoint bridge", () => {
   it("resolves integration keys and enabled required services", () => {
@@ -32,4 +34,23 @@ describe("integration platform endpoint bridge", () => {
     });
     expect(resolveIntegrationPlatformEndpoint(bare, () => null, "motis", {})).toBeNull();
   });
+});
+
+it("harness and bridge resolve capability endpoints from the holder without requiredService", () => {
+  setOsmQueryEngineState({
+    selectionVerified: true,
+    engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
+    allowPublicOverpass: false,
+  });
+  try {
+    const required = vi.fn(() => ({ url: "http://stale", enabled: true }));
+    const expected = { url: "http://openmapx-regol-server:8080", source: "service" };
+    expect(
+      resolveIntegrationPlatformEndpoint({ manifest: {}, config: {} }, required, "overpass"),
+    ).toEqual(expected);
+    expect(required).not.toHaveBeenCalled();
+    expect(createMockIntegrationContext().resolvePlatformEndpoint("overpass")).toEqual(expected);
+  } finally {
+    setOsmQueryEngineState(null);
+  }
 });

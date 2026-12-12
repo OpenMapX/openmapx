@@ -76,7 +76,7 @@ export async function overpassPoiSearch(
   const truncated = data.elements.length > OVERPASS_FETCH_LIMIT;
   const elements = truncated ? data.elements.slice(0, OVERPASS_FETCH_LIMIT) : data.elements;
   return {
-    results: mapOverpassElements(elements).map((result) => ({
+    results: mapOverpassElements(elements, data.contributors).map((result) => ({
       ...result,
       contributors: snapshotContributors(data.contributors ?? []),
     })),
@@ -84,7 +84,7 @@ export async function overpassPoiSearch(
   };
 }
 
-function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
+export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const lines = filters
@@ -102,7 +102,7 @@ function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
  * independent OR alternative). Wildcard values (`"*"`) become key-existence
  * predicates (`["key"]`) instead of literal-string matches.
  */
-function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox): string {
+export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const tagPredicates = Object.entries(tags)
@@ -206,7 +206,19 @@ function stationName(tags: Record<string, string>): string | undefined {
   return undefined;
 }
 
-export function mapOverpassElements(elements: readonly OverpassElement[]): CategoryPlaceResult[] {
+/**
+ * `contributors` is the Overpass answer's credit: each result's provenance
+ * names the source that answered (`overpass`, `overpass-kumi` or, for a
+ * self-hosted engine, `openstreetmap`). Without it, `overpass` as before.
+ */
+export function mapOverpassElements(
+  elements: readonly OverpassElement[],
+  contributors?: ContributingRecord["contributors"],
+): CategoryPlaceResult[] {
+  const provenance = (): PlaceProvenance[] =>
+    contributors && contributors.length > 0
+      ? contributors.map((receipt) => ({ sourceId: receipt.sourceId, dataset: "OpenStreetMap" }))
+      : [{ sourceId: "overpass", dataset: "OpenStreetMap" }];
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
@@ -251,7 +263,7 @@ export function mapOverpassElements(elements: readonly OverpassElement[]): Categ
         : undefined,
       countryCode: tags["addr:country"] ?? undefined,
       osmTags: pickFilterableTags(tags),
-      provenance: [{ sourceId: "overpass", dataset: "OpenStreetMap" }],
+      provenance: provenance(),
     });
   }
   return results;
@@ -262,6 +274,8 @@ export async function searchByCategory(
   bbox: BoundingBox,
   signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
+  // An empty union matches nothing, and regol-server refuses it outright.
+  if (filters.length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal);
 }
 
@@ -276,6 +290,8 @@ export async function searchByOsmTags(
   bbox: BoundingBox,
   signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
+  // An empty tag-set would match every element in the area; ask nothing.
+  if (Object.keys(tags).length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildPresetQuery(tags, bbox), signal);
 }
 
@@ -333,7 +349,7 @@ export function escapeOverpassRegex(value: string): string {
   return value.replace(/[\\.*+?()[\]{}^$|"]/g, "\\$&");
 }
 
-function buildTextQuery(query: string, bbox: BoundingBox): string {
+export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const escaped = escapeOverpassRegex(query.trim());
