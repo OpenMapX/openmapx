@@ -358,16 +358,23 @@ export async function handleBackupScheduleJob(
     const inventory = await readBackupInventory({ maxAgeMs: 0 });
     const existing = inventory.backups.find((backup) => backup.backupId === backupId);
     if (existing) {
-      if (existing.corrupt !== true && existing.scope === "instance") {
+      const reason = existing.corrupt
+        ? (existing.corruptReason ?? "corrupt")
+        : existing.foreign
+          ? "another instance"
+          : existing.incompatibleKeys
+            ? "incompatible keys"
+            : existing.checks?.integrity?.ok === false
+              ? "failed integrity check"
+              : existing.scope !== "instance"
+                ? `scope ${existing.scope ?? "unknown"}`
+                : null;
+      if (!reason) {
         await ctx.log(`The backup ${backupId} of this slot exists already`);
         return { backupId, slot };
       }
-      const reason =
-        existing.corrupt === true
-          ? (existing.corruptReason ?? "corrupt")
-          : `scope ${existing.scope ?? "unknown"}`;
       throw new Error(
-        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); delete it so the slot can be backed up`,
+        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); secure the existing backup and free the name before retrying`,
       );
     }
     const result = await executeAdminJobOperation(

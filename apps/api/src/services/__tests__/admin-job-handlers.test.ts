@@ -45,6 +45,9 @@ const inventory = vi.hoisted(() => ({
   backups: [] as Array<{
     backupId: string;
     scope?: string;
+    foreign?: boolean;
+    incompatibleKeys?: boolean;
+    checks?: { integrity: { ok: boolean } };
     corrupt?: boolean;
     corruptReason?: string;
   }>,
@@ -496,6 +499,9 @@ describe("admin job handlers", () => {
       [{ corrupt: true, corruptReason: "missing_manifest" }, "missing_manifest"],
       [{ corrupt: true, corruptReason: "missing_file", scope: "instance" }, "missing_file"],
       [{ scope: "services" }, "scope services"],
+      [{ scope: "instance", foreign: true }, "another instance"],
+      [{ scope: "instance", incompatibleKeys: true }, "incompatible keys"],
+      [{ scope: "instance", checks: { integrity: { ok: false } } }, "failed integrity check"],
     ])(
       "fails when an entry that is not a usable instance backup holds the slot's name: %o",
       async (entry, reason) => {

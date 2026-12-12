@@ -622,7 +622,9 @@ replaces one that is still waiting. After the API was down, it takes the most
 recent missed slot once when it is back, never several. A slot from before the
 instance was set up (its first account was created, or, before that, from
 before the API started) is not taken, so a new instance's first scheduled
-backup runs at its first slot after setup.
+backup runs at its first slot after setup. If a foreign backup, a backup
+with incompatible keys or one that failed integrity already holds the
+slot's name, the job reports the conflict and leaves the entry untouched.
 
 **While a backup runs**, scheduled or manual, **Run checks** and **Create
 report** on System → Health and the update check stay available, because they
