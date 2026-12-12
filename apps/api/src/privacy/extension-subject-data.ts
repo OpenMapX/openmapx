@@ -822,6 +822,7 @@ export async function collectExtensionParts(input: {
   type ExportFailure =
     | "previous_call_pending"
     | "handler_failed"
+    | "timed_out"
     | "serialization_failed"
     | "size_limit";
   const leftOut = (
@@ -886,7 +887,12 @@ export async function collectExtensionParts(input: {
         subjectId: userId,
       },
     );
-    if (!call.ok) return failed("extension-handler-failed", "handler_failed", "failed");
+    if (!call.ok)
+      return failed(
+        "extension-handler-failed",
+        call.timedOut ? "timed_out" : "handler_failed",
+        "failed",
+      );
     let json: string | null;
     try {
       // `toJSON` and getters are the integration's code too.

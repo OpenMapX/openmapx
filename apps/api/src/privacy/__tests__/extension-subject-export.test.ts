@@ -617,6 +617,10 @@ describe("extension export parts", () => {
       ["extension-handler-failed"],
       ["extension-handler-failed"],
     ]);
+    expect(log.warn.mock.calls.map(([fields]) => fields.causeCode)).toEqual([
+      "timed_out",
+      "timed_out",
+    ]);
   });
 
   it("does not ask again while an earlier export of the same extension still hangs", async () => {
