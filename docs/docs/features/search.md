@@ -1,158 +1,51 @@
 ---
-title: Search and autocomplete
-description: Find places, addresses, categories, transit stops, and coordinates.
-sidebar_position: 1
+title: Find places and addresses
+description: Search by name, address, category, code or coordinates and check where your query goes.
 ---
 
-# Search and autocomplete {/* #search--autocomplete */}
+# Find places and addresses {/* #search--autocomplete */}
 
-Type in the search bar above the map, then select a suggestion to open its
-[place panel](./places.md). Suggestions depend on the instance's enabled
-geocoders, specialist catalogs, and local search data. An address or business
-missing from those sources may not appear.
+Type in the search bar and choose a suggestion to open the [place panel](./places.md). Check the town and street if several results share a name. Pressing Enter can open a clear match or search the area for branches of a chain.
 
 ## What you can search for
 
-| Input                                              | Result                                                           |
-| -------------------------------------------------- | ---------------------------------------------------------------- |
-| Place, business, street, or address                | Matching suggestions with names and location context             |
-| Category, such as "coffee" or "pharmacy"           | A search for matching places in the visible map area             |
-| Sentence, such as "vegan cafes with wifi open now" | A natural-language search suggestion when enabled and recognized |
-| Transit stop name or published code                | A stop or station from an enabled source                         |
-| Airport name, IATA code, or ICAO code              | An airport and its available details                             |
-| Supported alias or acronym                         | The canonical name, with the matched alias or code               |
-| Latitude/longitude or Plus Code                    | A pin at the decoded coordinates                                 |
-| Home, Work, or a saved label                       | Your labeled places when available                               |
+| Try                                  | What to expect                                                                                 |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| A business, street or address        | Suggestions near the map and matching places farther away. Add the town to narrow the results. |
+| `pharmacy`                           | Places in the visible area. Pan the map and choose **Search this area** to look elsewhere.     |
+| `52.5163, 13.3777` or a Plus Code    | A pin. Enter latitude first, then longitude.                                                   |
+| A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
+| **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
-Choose a dropdown row when you mean a particular place. Pressing Enter can open
-a clear place match, start a category or visible-area search, or wait for you to
-resolve an ambiguous name. A chain name can return its branches around the map
-instead of opening one distant branch. Name and address words can help identify
-a remote place; incomplete address words are weaker evidence.
+<span id="keeping-distinct-places-in-the-list" />Missing opening hours, addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
 
-Coordinates and Plus Codes are decoded in the browser. Opening the resulting
-pin can still request an address and other place information from the server.
+## Search in a sentence {/* #natural-language-search */}
 
-### Keeping distinct places in the list
+Try “vegan cafes with wifi open now”. Choose the sentence suggestion above the ordinary results if it appears. OpenMapX looks for categories, hours, location and supported attributes. Words like “quiet” may have no matching filter. Check the actual results and times.
 
-Businesses with the same name can remain separate choices. Check their address
-and location before selecting one. OpenMapX combines records with a shared
-identity and uses conservative address matching for other duplicates; it can
-leave two rows when the sources do not establish that they describe one place.
-Stations, entrances, and similarly named squares can also remain separate.
+“Near me” can use the current map view. If the named area cannot be found, check the map before assuming the results are nearby. You can turn off AI search in **Settings**.
 
-### Famous places far away
+### Privacy and consent
 
-An optional Wikidata-derived notable-place index helps find landmarks and cities
-far from the current map, including supported translated names and some typing
-errors. Coverage depends on the installed index. Operators prepare it under
-[Notable places for search](../install/configuration.md#notable-places-for-search).
+The default parser order uses a local Ollama model if available, then a keyword parser. A model receives your query and a rounded map center. Avoid entering sensitive details. Cloud models require separate configuration.
 
-### Codes, aliases, and acronyms
+- In the default consent mode, review the listed processors before agreeing. The app can remember your choice for later queries.
+- A strict policy excludes cloud parsing. An open policy can allow a cloud request on the first search. A remembered refusal still applies.
 
-Airport codes come from OurAirports. Enabled transit sources contribute the stop
-codes they expose. Entur and DB RIS can add regional suggestions within their
-coverage. A locally prepared OSM index adds aliases, references, and selected
-institution or facility acronyms for its installed region.
+<span id="provider-architecture" />Even a locally parsed query can go to a hosted [geocoder](../guides/geocoders.md) or [place source](../guides/osm-data-queries.md) for results. Your browser decodes coordinates and Plus Codes locally, but opening the pin can request an address and photos from the server. See the instance's privacy page or the [parser and consent reference](../developer/natural-language-search.md#provider-architecture).
 
-Exact authoritative codes rank ahead of weaker alias and acronym matches.
-Generated acronyms require an exact match; they are not a global codes registry.
-The canonical name remains visible so you can check what a code resolved to.
+## Voice search
 
-### Voice search
+Choose the microphone, grant permission and speak your query. Tap again to finish. On the web, your browser may send audio to its speech service. Type instead if the button is missing or you prefer to keep audio on your device.
 
-On the website, use the microphone button where the browser supports speech
-recognition. Grant microphone permission and speak the query. Interim text fills
-the field, and the final transcript submits through ordinary search. The button
-is hidden on unsupported browsers. Browser recognition may send audio to the
-browser vendor's speech service; check its privacy settings before speaking.
+The native app uses on-device recognition on supported iOS and Android 13 or later devices. The transcript follows the same search and history rules as typed text. Leaving the page or putting the app in the background cancels listening.
 
-The installed app uses the same button and warning snackbar with native
-on-device recognition on iOS and Android 13+ when offline support is available. The first
-tap requests microphone permission and, on iOS, speech-recognition permission. If denied, the warning points to
-platform settings. There is no additional settings button or custom dialog.
-If the language model is missing, the warning explains this and Android's own
-model download is requested. Downloads need a network connection; recognition
-does not. iOS checks each requested language without an app-triggered model download;
-its warning suggests adding a keyboard and enabling Dictation in iPhone settings.
-Older Android versions do not offer app voice search.
+If permission was denied, check the microphone setting and, on iOS, speech recognition. Android may need to download the language model while online. On iOS, check the keyboard language and Dictation.
 
-Tap again to finish an utterance. Leaving the page or backgrounding the app
-cancels listening. OpenMapX does not transmit or store app microphone audio.
-The transcript follows the usual search-request and search-history rules.
-See the [native voice-input design](../developer/voice-input.md) for limits and
-device qualification still required.
+## Clear recent searches
 
-### Category and POI search
+Search history is on by default on this device. Focus the empty search box and choose **Recent searches → Clear history**. To clear the list and stop adding searches, turn off **Settings → Search history**. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
 
-Choose a category or submit a category word to show matching points of interest
-in the visible area. After panning, use **Search this area** to search the new
-view. Results are bounded by provider limits, source coverage, and filters;
-the markers do not represent every matching business.
+## When names fail but coordinates work
 
-The standard POI provider queries OpenStreetMap through Overpass. Optional
-[Overture Places](./overture-places.md) can add locally hosted records. A slow
-Overpass query can be retried over a smaller area. If one source fails while
-another supplies results, the response can be partial. Check the result credits.
-
-For category, attribute, and hours queries written as sentences, see
-[Natural-language search](./natural-language-search.md).
-
-### Reverse geocoding
-
-A dropped pin or your current position can be resolved to an address through the
-configured geocoder. The returned address describes available source data; it
-need not identify a particular entrance, building tenant, or exact house number.
-
-## How it works
-
-Name and address lookup uses a configured geocoder chain. Specialist catalogs
-add suggestions separately, and the browser ranks the combined choices using
-name matches, distance, and available importance information. The dropdown order
-can differ from a geocoder's original order. Ranking cannot recover a place
-that no source returned.
-
-### A configurable provider chain
-
-The first configured geocoder to return a nonempty result supplies the response.
-An error or empty result can advance to the next configured provider. This chain
-does not combine every geocoder's full result set.
-
-| Provider                  | Typical use                                                         |
-| ------------------------- | ------------------------------------------------------------------- |
-| Nominatim, Photon, Pelias | General geocoding with a local service or supported hosted endpoint |
-| MapTiler                  | Hosted general geocoding; requires a key                            |
-| MOTIS / Transitous        | Transit-oriented geocoding, with local or hosted operation          |
-| DB RIS                    | German railway stations; requires credentials                       |
-| Entur                     | Norwegian places and transit                                        |
-
-### Normalized results and query expansion
-
-OpenMapX normalizes provider results and expands supported station abbreviations,
-such as Hbf and Hauptbahnhof. Matching names and settlement context help rank
-station queries. Cached answers reduce repeat provider requests and can retain
-older results during a temporary source failure.
-
-## Choosing and configuring providers
-
-Operators configure the `geocoding` integration's **Provider order** and each
-provider's endpoint and credentials under **Admin → Integrations**. The shipped
-order is `geocoding-maptiler`; a working MapTiler credential or another configured chain
-is needed for general name and address lookup.
-
-For installation, defaults, public endpoint limits, and local services, use the
-[geocoder guide](../guides/geocoders.md). Search requests pass through OpenMapX's
-server, but a configured hosted source still receives the query and location
-context from that server.
-
-If name search is unavailable, coordinate and Plus Code input can still place a
-pin. Check spelling, move the map closer, or choose a category for a broader
-search. Operators should check enabled providers, credentials, source policy,
-and service health when all lookups fail.
-
-## Related features
-
-- [Places](./places.md): inspect a result and its sources.
-- [Saved places](./saved-places.md): lists and labels.
-- [Directions](./directions.md): search for route endpoints.
-- [Public transit](./public-transit.md): stops, departures, and journeys.
+Name search needs a configured provider. A map that displays streets can still lack address search. If every name fails, tell the operator which area and query you tried. Operators can [check credentials and provider order](../guides/geocoders.md).

@@ -1,1151 +1,186 @@
 ---
-title: Community extensions
-description: Inspect extension trust and host access, install or update components, and configure OpenConditions.
-sidebar_position: 4
+title: Install and manage extensions
+description: Review third-party access, install OpenConditions or a standalone integration, handle security advisories and recover failed changes.
 ---
 
-# Community extensions
+# Install and manage extensions
 
-Install community components through **Admin → Extensions** or
-`openmapx extensions`. An extension can contain integration artifacts, container
-services, or both. An integration artifact can include backend code and browser
-code.
+A full administrator can add third-party integrations and container services under **Admin → Extensions**. To configure a feature already available on your instance, start with [Integrations](./integrations-administration.md).
 
-:::warning[Review third-party code and access]
+:::warning[Install only code you trust]
 
-An integration's backend code (`dist/backend/index.mjs`) runs inside the
-OpenMapX API process, with the same access as a built-in integration: to this
-instance, its database, its credentials and its users' data. The host does not
-sandbox it. Before loading a bundle, the API checks its imports and refuses one
-that imports unbundled packages or OpenMapX internals; that check catches
-packaging mistakes and is not a security boundary.
-
-An integration's browser code (`dist/web/index.mjs`) adds UI to the web app and
-to the mobile app's web view. It runs in every visitor's browser with the page's
-full access: to the visitor's session, account and data on this instance. The
-host does not sandbox it either. An integration ships browser code when its
-`manifest.json` declares `frontend.entry`; once it is installed and enabled, the
-public integration list (`GET /api/integrations`) names its `files.webEntry`.
-
-Install only integrations you trust. Service containers also execute
-third-party code; their sandbox restricts host access but does not audit their
-behavior. A verified catalog entry means a maintainer reviewed that exact
-version and the host checks its pinned bytes; it is not a security audit.
-Review the integration source, service commit, container image, credentials,
-network access and host ports before installation.
+Backend code runs in the OpenMapX API process with access to instance credentials, the database and users' data. Browser code runs with the visitor's session and page access, including an administrator's, in the web app and mobile web view. Neither runs in a sandbox. Review the publisher, source and exact release before approving an installation.
 
 :::
 
-## Trust tiers
+## Install from the catalogue {/* #browsing-and-installing */}
 
-Every extension carries a trust tier assigned by the host. A manifest cannot
-grant its own trust:
+1. Open **Browse** and search for the extension. Check its version, compatibility, [trust tier](#trust-tiers) and the last successful [revocation check](#revocations-and-installed-extensions). If you have an `extension.json` URL instead, use **Install from URL**. Direct installs always have community trust.
+2. Open the review. Check which integrations run server or browser code. For each service, check its repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance.
+3. Enter required settings. Review **Goes to** for each secret. OpenMapX creates generated secrets for you. Resolve any problems before confirming. A changed review requires a new decision.
+4. Confirm the installation and follow the job in **Admin → Activity**. Closing the dialog does not stop the job. Wait for success before making another change.
+5. Check **Installed**, then **Admin → Integrations** for loaded providers and **Admin → System → Services** for running containers. Test the feature in the app. A successful install can still leave optional services off or provider credentials missing.
 
-| Tier          | Meaning                                                                      | Source                                                    |
-| ------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
-| **built-in**  | Ships in the OpenMapX monorepo                                               | First-party                                               |
-| **verified**  | Catalog authorization binds the exact manifest ID, version and SHA-256 bytes | A default catalog entry that pins its manifest by hash    |
-| **community** | No verified catalog authorization                                            | Custom sources, unpinned entries or a direct manifest URL |
+### Trust tiers
 
-The default catalog does not make every entry verified. Direct URL installation
-validates the fetched manifest and uses its actual identity, always at community
-trust. Catalog installs continue to require matching identity, declared version
-and digest where present. Verification is not a security audit. Verified and
-community services receive the same community container sandbox.
+**Built-in** components ship with OpenMapX. **Verified** entries come from the default catalogue, which pins an exact manifest ID, version, URL and SHA-256 digest. The host checks these, full service commit pins and integration archive digests. A mismatch blocks installation. **Community** includes unpinned entries, added catalogues and direct manifest URLs.
 
-### What earns the Verified tier
+Verification relies on the catalogue maintainers reviewing the exact source, bundles, images, access, outbound requests and data licensing for that version. The host can verify file identity but cannot assess the quality of that review. Both tiers use the same container restrictions.
 
-An entry is verified only when all of these hold, and the host checks the first
-four itself:
+### Evaluate service access {/* #service-security-rating */}
 
-1. The entry is in the **default catalog**. Which address that catalog is read
-   from does not matter: its `main` branch, the commit this release records, or
-   the address `EXTENSION_CATALOG_URL` names (see
-   [Where the default catalog is read from](#where-the-default-catalog-is-read-from)).
-   An entry of a source you added is never verified.
-2. The entry names the exact manifest `id`, `version` and `manifest` URL, and the
-   SHA-256 of the manifest bytes in `manifestSha256`. The host hashes the bytes it
-   receives before parsing them and refuses a mismatch, a different `id` or a
-   different `version`: such an extension is not installed at a lower tier, it is
-   not installed. An entry cannot declare its own `trust`. An entry of the default
-   catalog without `manifestSha256` is listed as community.
-3. The manifest pins every service to a full 40-character commit. The host
-   refuses a verified manifest that names a tag, a branch or no `ref` for a
-   service (`Verified extension must pin every service to a full commit`), and
-   the install compares that commit with the one the operations agent fetched.
-4. The fetched manifest validates, and every integration artifact it names carries
-   its own SHA-256.
-5. An OpenMapX maintainer reviewed the extension against the review bar below
-   before the entry was added to the catalog repository.
+The service rating (1–8) describes declared access. Read the factors even for a high score. It cannot evaluate executable code. An integration that runs inside the API or page gets no container rating.
 
-The host cannot check step 5. In the default setting it reads the catalog's
-`main` branch, so whoever can write that branch of the catalog repository
-decides which entries are verified; see
-[Where the default catalog is read from](#where-the-default-catalog-is-read-from)
-for the setting that fixes the catalog to the state this release recorded.
+- Check all host ports, including IPv6 addresses. Treat host networking, privileged execution, host directories, devices, GPUs, extra Linux capabilities and logging drivers as sensitive. Host networking can also make a service appear to come from a trusted proxy.
+- Review database roles, schemas and network peers. Services with `reachable-by-platform` share a network with the API, data-manager and other granted services. A `platform-service` grant can put several extensions on the same network. Require authentication between them.
+- Check requested memory and available network addresses. Community containers drop Linux capabilities by default, require a memory limit and have a 512-process/thread limit. These limits cannot guarantee the host has enough capacity. See [grants and networks](../developer/service-manifest.md#grants-and-networks).
 
-The review bar for step 5 covers what the digest cannot show. The reviewer reads
-the manifest and everything it references at the pinned revisions:
+### What happens on install
 
-- Each service repository is pinned to a full commit SHA, not a tag, branch or an
-  omitted ref, and the reviewer has read the code and `Dockerfile` at that commit.
-- The container image, requested host ports, grants (host directories,
-  networks, database roles and host-level access), settings, environment and
-  credentials, and outbound network access are what the extension's purpose needs.
-- For each integration artifact, the reviewer has read both of its bundles, the
-  backend bundle (`dist/backend/index.mjs`) and the browser bundle
-  (`dist/web/index.mjs`), where it ships them, and their source, and its files
-  match the digest. The browser bundle runs in every visitor's browser and in the
-  mobile app's web view with the page's full access.
-- The extension states the license and attribution of the data it serves.
+OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and waits for them before loading integrations. Optional services remain stopped. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
 
-Passing this review establishes who vouched for these exact bytes. It is not a
-security audit, and a verified service runs in the same community container
-sandbox as any other.
+The operations agent checks installed files against its records. Avoid editing the managed repositories, manifests or bundles on disk. A changed service manifest can prevent the agent from starting. A changed integration can be left out of the running host. Check **System → Health** and agent logs, preserve recovery state and restore the matching installation or reinstall from a trusted source.
 
-A new version of an extension needs its own reviewed entry with a new digest.
+## Add OpenConditions {/* #example-openconditions */}
 
-### Where the default catalog is read from
+[OpenConditions](https://github.com/OpenConditions/openconditions) adds road events, traffic flow and other local observations, plus community reports. Availability varies by region, configured feeds and [data-use permissions](./integrations-administration.md#data-use-policy).
 
-The setting **Extension catalogue source** (`extensions.catalogSource`, under
-**Admin → Extensions → Sources** on the default catalog's row, or under
-**Admin → Settings**) chooses the address:
+### Installing OpenConditions
 
-| Value              | What the store reads                                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `latest` (default) | `catalog.json` on the `main` branch of `openmapx/community-extensions`. A reviewed entry is offered as soon as it is merged, without a release. |
-| `pinned`           | The same file at the commit this OpenMapX release records. The catalog changes only when you upgrade OpenMapX.                                  |
+1. In **Admin → Extensions → Browse**, select **OpenConditions**. Review the server and browser code, database grants, networks and any credentials shared between components.
+2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
+3. Confirm, then check **Activity** for success. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
+4. Open **Admin → System → Services → openconditions-ingest**. Configure any keys required by your chosen feeds and apply the changes. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
+5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
-With `latest`, when the `main` branch cannot be read or serves a document this
-host refuses (an error status, another `schemaVersion`, something that is not a
-catalog), the store reads the recorded commit instead, says so on the **Browse**
-tab, and tries `main` again within the hour. Both addresses need network access
-to `raw.githubusercontent.com`. When neither can be read, the store shows only
-what is installed, plus the entries of the sources you added, none of which is
-verified; the **Installed** tab keeps working.
-
-What `latest` means for trust: the host still checks every verified entry's hash
-pin and commit pins, but which entries exist is decided by the current content
-of the catalog repository's `main` branch. Somebody who can write that branch can
-add a verified entry that pins a manifest and commits of their choice. What
-limits this is that repository's access control and review, the
-[revocation feed](#publishing-a-revocation) and this setting: with `pinned`, only
-the entries a release recorded are offered as verified. `pinned` does not cover
-the revocation feed, which is always read from the `main` branch.
-
-`EXTENSION_CATALOG_URL` (see [Configuration](../install/configuration.md))
-replaces both addresses and the setting, with no fallback: when that address
-cannot be read, the default catalog is unavailable. The Sources tab then shows
-**Set by EXTENSION_CATALOG_URL**. Entries of the catalog at that address are
-verified under the same rules as above.
-
-## Browsing and installing
-
-Open **Extensions** in the admin panel. It has four tabs.
-
-- **Browse**: cards for every extension in the merged catalog, with search and
-  filters by trust tier and component type. Each card shows the trust badge, the
-  component types it ships (service / integration), a [service security
-  rating](#service-security-rating), and compatibility with your platform
-  version. An incompatible, delisted, or security-flagged extension cannot be
-  installed.
-- **Installed**: what you have installed, each with its state (enabled, or
-  disabled and why), its components expanded (service security rating inline),
-  and the actions **Update** when a newer version is published, **Enable** or
-  **Disable**, **Settings** when the extension declares any, and **Uninstall**.
-  Below the list, **Data kept from uninstalled extensions** names the
-  extensions whose data an uninstall kept.
-- **Sources**: the catalog sources the Browse list is merged from. The default
-  OpenMapX catalog is built in and cannot be removed; its row chooses
-  [where it is read from](#where-the-default-catalog-is-read-from). You can add
-  your own sources (HTTPS only, with no username, password, query, or fragment)
-  and they appear as the **community** tier. The same locator rule applies to
-  direct manifest URLs and every artifact or service repository declared by an
-  extension. The sources you add are stored in the database and are part of
-  database backups.
-- **Local integrations** lists standalone and CLI-installed integrations, even
-  when the catalog is unavailable. Check ownership before removing an integration.
-
-Select an entry, inspect the preview and confirm the installation. For an
-extension outside a catalog, use **Install from URL** with its `extension.json`
-URL. Direct URL installs always have community trust.
-
-Update offers compare semantic versions, and the review shows a changelog link
-before updating. Pre-release offers require **Show pre-releases** for that
-extension. Enable and disable apply to the whole extension, including all its
-integrations and services.
+Consult the [OpenConditions repository](https://github.com/OpenConditions/openconditions) for feed selection, licensing, regional graph coverage, reporting and federation.
 
 ## Standalone integrations
 
-Use **Extensions → Install integration** for an integration that has no
-`extension.json` bundle. Choose an HTTPS repository and optional ref, an HTTPS
-artifact URL with its SHA-256, or a local `.tar.gz` archive. Archives are limited
-to 200 MiB compressed and expanded. Symbolic links, unbundled backend source,
-incompatible protocols and unsafe archive paths are rejected. A backend bundle is
-accepted and runs in the API process with full access; a web bundle is accepted
-and runs in every visitor's browser with the page's full access. Install only
-integrations you trust.
+For a single integration without `extension.json`, choose **Install integration**. Use an HTTPS repository with an optional ref, a direct HTTPS artifact URL with its SHA-256, or a local `.tar.gz` archive. The archive and extracted files are each limited to 200 MiB. Links, unsafe paths, unbundled backend source and incompatible protocols are refused.
 
-**Review source** prepares the exact bytes without replacing the installed
-integration. Check the integration ID, version, content digest and resolved Git
-commit before installing. Reviews expire after ten minutes; review again if one
-expires. Uploads remain private to the administrator who created them.
+Choose **Review source** and verify the ID, version, digest and resolved commit before installing. The review lasts ten minutes. An upload belongs to the administrator who prepared it. The job installs with community trust and tracks the original source.
 
-Installation runs as an Activity job and records community trust plus the actual
-source provenance. The agent holds the component and uploaded artifact while the
-API reloads the integration and records ownership. A confirmed failure restores
-the original directory; an uncertain result keeps the original transaction held
-for reconciliation. Closing the dialog only stops observation. Cancellation can
-remain pending until restoration is confirmed. Retrying the same request observes
-its existing job instead of installing twice.
+**Local integrations** also lists CLI installs and files with missing or unknown ownership. A directory without an owner must be installed again through **Install integration** before the panel can manage it. **Remove** requires confirmation of the reviewed digest. If ownership or files changed, inspect the original job before taking further action. A pending change holds the component until the host can confirm installation or rollback.
 
-In **Local integrations**, the inventory includes CLI-installed directories,
-standalone owners, invalid legacy content and missing local files, independently
-of catalog availability. A directory without an owner record shows its source as
-unknown; to manage it from the admin panel, install it again with **Install
-integration** so its provenance is recorded.
+## Update or change settings {/* #updating-uninstalling-and-the-kill-switch */}
 
-After a rollback, an integration that requires a newer protocol stays disabled.
-You can still inspect its digest and remove it if its files and ownership pass validation.
+On **Installed**, open **Settings** to edit extension-managed values. The individual service and integration forms identify settings owned by the extension. Update the bundle as a unit.
 
-**Remove** requires confirmation of the reviewed content digest. The agent keeps
-the original directory in quarantine until reload and ownership bookkeeping
-complete. If CLI already removed the files, removal verifies their absence under
-the same component lock before cleaning up the remaining standalone records.
-A changed directory or foreign/catalog owner blocks the action. Invalid executable
-legacy entries stay inert and require host inspection rather than privileged
-execution or automatic deletion. Pending transactions show their original
-Activity reference; an unknown result keeps the component held for reconciliation.
-Standalone parents use this view rather than bundle update/uninstall controls.
+**Update** appears for a higher compatible version. **Show pre-releases** opts in for that extension. Check **What's new**, newly requested access, new code, host ports and any change to where secrets go. Keep the pre-update backup selected. It covers the OpenMapX database and backup-enabled service volumes. [Preserve host recovery state separately](./backup-and-restore.md).
 
-The same operations are available on the CLI. The launcher mounts only the
-instance directory and the working directory, so run them from the private
-directory that holds the session file, with `OPENMAPX_ROOT_DIR` naming the
-instance:
+Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
+
+If the publisher removed a component, uninstall before installing the replacement. To change publishers, you must remove the old data too. Check backups and the implications below first.
+
+### Disabling and enabling
+
+**Disable** keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. OpenMapX retries incomplete disables at startup and every five minutes.
+
+Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
+
+**Enable** starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
+
+### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
+
+**Uninstall** removes the extension's containers, networks, repositories and integrations. Choose what happens to its storage.
+
+- **Keep data** retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable the extension to process them or remove the data.
+- **Remove data** irreversibly deletes the retained resources, including recorded anonymous volumes. To do this later, use **Installed → Data kept from uninstalled extensions → Remove data**. Review detached, unrecorded volumes separately.
+
+Neither choice deletes old backups, audit records or Activity jobs. Exports can omit unavailable extension handlers. Erasures received while disabled can run on reactivation. Requests received after uninstall cannot rely on that replay. Check retained data separately.
+
+A partial removal leaves the remaining data listed. Wait for active database sessions or backups to finish. Check other containers using the network or volume. If a database role still owns objects in a retained restore database, follow the [restore procedure](./backup-and-restore.md) before retiring that database. Retry removal only after resolving the cause.
+
+## Recover a failed change {/* #preview-admission-and-failures */}
+
+Open **Admin → Activity** and inspect the original job. A timeout or lost connection leaves the outcome uncertain. A job ID or HTTP 202 confirms only that OpenMapX accepted the request. Avoid submitting it again while a job is active.
+
+| Symptom                      | Action                                                                                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review expired or changed    | Fetch a fresh review and check the new version, access, settings and port bindings.                                                                |
+| HTTP 429                     | Respect `Retry-After`. Preview and install/update each have a separate limit of one request per 30 seconds per network peer.                       |
+| Image pull failed            | Check DNS, registry availability and limits. Community images must be publicly accessible. The agent withholds host registry credentials.          |
+| Service never became healthy | Inspect the service logs, memory, required settings, data preparation and dependency health.                                                       |
+| Pending recovery             | Read which rollback steps failed. Fix those conditions and use **Retry recovery** after automatic retries finish. Check for services left stopped. |
+
+Failed installs and updates attempt rollback. If undoing the change fails, the job retains ownership and retries after 2, 10 and 30 minutes. It cannot be cancelled. Further installs, updates and changes to the affected extension can be blocked until recovery finishes. If the selection names a service that disappeared, restore it or correct the selection before retrying.
+
+If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.md). Safe mode skips extension code in the API but leaves service containers running. Offline disable requires a running PostGIS service.
+
+## Use the CLI
+
+Use a private working directory containing a full administrator's Better Auth session cookie in a file you own, mode `0600`, with one link. Include only the session cookie name and value. The launcher mounts the instance and working directories. Confirm the target HTTPS origin before sending an administrator session.
 
 ```bash
 cd "$HOME/.local/state/openmapx"
 export OPENMAPX_ROOT_DIR=/srv/openmapx
-SESSION=admin-session
-openmapx extensions browse --session-file "$SESSION"                 # list the catalog
-openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
-openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
-openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
-openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
-openmapx extensions list --session-file "$SESSION"                   # what's installed
-openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
-openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
-openmapx extensions enable <id> --session-file "$SESSION"            # start it again
-openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
-openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
-openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
-openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
-openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
+openmapx extensions preview openconditions --session-file admin-session
 ```
 
-`extensions remove` needs exactly one of `--keep-data` and `--remove-data`.
-`--remove-data` and `purge` delete data for good and ask for a typed `y`, or
-`--yes`. The [CLI reference](../developer/cli-reference.md) lists every command.
-
-The CLI acts as your administrator session, exactly as `openmapx update
-apply` does (see [Upgrading](../install/upgrading.md#2-apply-the-release)).
-`--session-file` names a private file (owned by you, mode `0600`, one link)
-that contains only a signed-in full administrator's Better Auth session cookie;
-the CLI never discovers browser cookies or creates a session. Each action reads
-it once and sends it, for all of that action's requests, only to the HTTPS API
-origin `https://DOMAIN`, or the origin `--api-origin` names, with redirects
-refused. The API's administrator-access rules apply as in the panel.
-Every accepted install/update/remove is recorded in the audit log under that
-administrator.
-
-An install always acquires a fresh preview first, using the same API client and
-selector as the subsequent write, and proceeds only with the confirmation of the
-review you inspected. Pass each setting the review lists as required. A secret
-setting is refused with `--set`, because the command line ends up in the
-process list and the shell history: give it with `--set-file <key>=<path>`, or
-with `--set-file <key>=-` to read it from standard input. A file may hold at
-most 65,536 bytes, and exactly one trailing newline is removed from it:
+Read the review and copy its `confirmation` fingerprint. Wait at least 30 seconds because install acquires another preview. Replace the sample instance ID and set `FINGERPRINT` to the reviewed value before continuing.
 
 ```bash
-openmapx extensions preview <idOrUrl> --session-file "$SESSION"
-openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
-# An update that asks for anything new needs a review of the same catalog ID:
-openmapx extensions preview <id> --session-file "$SESSION"
-openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
+openmapx extensions install openconditions \
+  --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
+  --set instanceId=example-maps \
+  --session-file admin-session
 ```
 
-Without `--confirmation`, an update is queued directly. Before making any changes,
-the job refuses an update that adds a grant, a host port, a required setting,
-a new recipient of an existing secret or an integration. It also refuses an
-update that adds API or browser code to an integration that had none. The failure names what was added, including the
-keys of secrets with new recipients. Restoring a retained secret after a version that omitted it or declared it as plain also requires confirmation. A change of trust level is a publisher change
-and is refused even with confirmation. With `--confirmation`, the update is checked
-against that review before it is queued. A recipient is a component and field
-or a capability. Check all targets before confirming. By default an update first takes a
-backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
-backup-enabled volumes of the extension's services.
+Use `--set-file key=path` or `--set-file key=-` for secrets. Command-line values can appear in process lists and shell history. Keep session files and secrets out of shared directories and remove temporary copies when finished.
 
-Use the `confirmation` fingerprint from the inspected output. Preview shows the
-complete extension identity, source and source trust, each service's full
-repository commit and image digest, its grants, all effective host/container
-ports, bind addresses (including IPv6), protocols and full security rating,
-including deployment variables and factors, the database roles with the
-schemas they create and their search path, the settings, for an update what
-changes against the installed version, and the warnings and problems.
-Preview may fetch and stage repositories. Direct manifest URLs follow the same
-review flow and always have community trust. Because install, and update with
-`--confirmation` or `--set`, obtain another preview, respect the
-one-preview-per-30-seconds limit after an explicit `extensions preview` before
-invoking them. A 429 exits without retrying; wait for its `Retry-After` before
-a deliberate new invocation.
+A changed fingerprint requires a new review. An update without confirmation cannot add grants, required settings, host ports, integrations, new execution contexts or secret recipients. Follow the queued job in **Activity**. See the [CLI reference](../developer/cli-reference.md) for update, removal and recovery commands.
 
-When the platform refuses an extension before there is a review (a reserved
-id, a name or component another extension owns, a service repository or
-integration archive that breaks the rules, a platform that is too old, a
-delisted or critical extension), preview, install and update print its code
-and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Id \"catalog\" is reserved by OpenMapX"`.
-The admin panel shows the same reason under
-**This extension cannot be installed here** (for an update, **This extension
-cannot be updated here**). A value a setting's target field
-refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
-before anything is queued.
+## Catalogue sources and privacy {/* #where-the-default-catalog-is-read-from */}
 
-Missing or mismatched confirmation fails with a nonzero exit before the write.
-If the snapshot moves between inspection and install/update, run a new explicit
-preview and review it before supplying its fingerprint. The CLI never copies a
-fresh fingerprint into consent, offers no `--yes` bypass, and does not re-enqueue
-a failed write. The worker remains the authority for host-port enforcement.
+In **Extensions → Sources**, **Latest (main branch)** reads the default catalogue's `main` branch. Its maintainers decide which entries can be verified. If that read fails the store tries the commit recorded in the release. **Pinned (as released with this version)** uses that commit directly. `EXTENSION_CATALOG_URL` replaces both addresses with one trusted source and no fallback.
 
-Read requests have a 30-second deadline; preview and install/update/remove
-requests have finite 180-second deadlines, including response-body reading.
-A timeout leaves the outcome uncertain and does not cancel host work. Check
-**Admin → Activity** before deliberately retrying. HTTP 202 and the printed job
-ID mean queued acceptance, not completion. The CLI exits after acceptance without
-watching the job. Failed or invalid responses produce safe stderr and a nonzero
-exit, without dumping API payloads. Lifecycle commands (`install`, `update`,
-`remove`, `enable`, `disable`, `purge`) honour a `429` `Retry-After` once
-(capped at 60 seconds) and retry once; other commands do not retry
-automatically.
+Add custom HTTPS catalogue URLs without credentials, queries or fragments. They are stored in the database. A source outage can leave a partial list. **Installed** still works even when update availability is unknown. Use **Refresh catalogue** to bypass the normal 24-hour cache. A failed or fallback read shortens caching to one hour. Without Valkey, browsing fetches each time and explicit refresh is unavailable.
 
-## What happens on install
+By default, catalogue and revocation requests go to `raw.githubusercontent.com`. Browsing, previewing and installing can also contact configured sources, manifest hosts and repositories. Hosts see the server address and user agent. Pinning the catalogue still requires network access and leaves the revocation feed on `main`.
 
-Install is a queued orchestration with ownership records and recovery journals.
-Before it queues, resolution and verification produce a review of components,
-backend/browser code, grants, ports and required settings, with one full-access
-notice and a community acknowledgement. The administrator supplies required
-human inputs; the platform provisions generated values before enabling.
-Optional services are registered and shown in review but not started; enable
-them later in Services. Installation finishes only after enabled services pass
-the health/running checks below.
+<details>
+<summary>Host a custom catalogue</summary>
 
-Before any service starts, the operations agent pulls each service's image
-with an empty Docker configuration: the host's registry credentials
-(`OPENMAPX_DOCKER_CONFIG_DIR`) serve only built-in images, and Compose never
-pulls on its own. A community image must therefore be publicly pullable. One
-that needs a login fails the install, update or enable with:
-
-```text
-The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
-```
-
-`<reason>` is the first line Docker printed, with credentials removed. When it
-says that access was denied, logging the host in to the registry does not help;
-the extension's publisher has to make the image public. Other reasons, such as
-a name that does not resolve or a registry's rate limit, point at the host or
-the registry instead.
-
-It attempts rollback on failure; a rollback or cleanup failure still requires
-operator investigation. Do not assume a failed job left every component
-unchanged.
-
-When an undo step of a failed install or update cannot finish, the job does not
-fail: it stays pending recovery, keeps what only it can settle, names what it
-left behind in its result and on the attention list, and tries the failed undo
-steps again 2, 10 and 30 minutes later. Every install and update, and every
-change of the same extension, is refused meanwhile, with a message that names
-the job; another extension can still be disabled, enabled or uninstalled. Once
-the automatic retries have
-ended, resolve what blocks it (the job's log names each undo that failed), then
-choose **Retry recovery** on the job in **Admin → Activity** or run
-`openmapx extensions recover <jobId>`. Its next run tries at once, with a
-fresh deadline for the operations it sends, and the retry schedule starts
-again. Such a job cannot be cancelled: Activity offers no **Cancel** for it,
-the API answers a cancel with `409 JOB_RECOVERY_PENDING`, also right after the
-API restarts, because cancelling would leave its changes in place with nothing
-to undo them.
-
-A rollback undoes only the job's own change:
-
-- **Service selection.** It works from the selection as it is when it runs,
-  which can be long after the failure, and removes only the services the job
-  added. A change you made in between stays. A service you deselected in
-  between is left stopped instead of restarted; the job's log and result
-  (`rollback.leftStopped`) name it, and selecting it again starts it. When the
-  selection names a service that is no longer installed, the rollback stops
-  without overwriting your choice and leaves
-  `service selection: <id> is selected but no longer installed` behind:
-  deselect it or install it again, then retry the recovery.
-- **Volumes.** A failed first install removes the extension's volumes it
-  created, never the ones kept from an earlier uninstall. A failed update
-  removes the volumes the update created once the installed version runs
-  again, never the installed version's.
-- **Settings.** The rows the job added are removed and the stored rows stay as
-  they were, including those a keep-data uninstall left for a reinstall. A
-  failed update keeps a generated secret of a setting the installed version
-  does not declare: that version never reads it, and the next attempt of the
-  update gets the same value for the data its services set up with it.
-
-The normal sequence is:
-
-1. **Inspect + pin each service repository**: the operations agent
-   shallow-clones the bundle's pinned tag or commit and validates the
-   `service.json` of every service the bundle declares against the
-   [service manifest](../developer/service-manifest.md) schema and the
-   community sandbox. Other manifests in the repository are not installed and
-   their contents are not validated, but each must still be a regular file of
-   at most 1 MiB and counts against the repository's size limits; one that is
-   not blocks the install. If a declared manifest fails or is missing, or a service id
-   is already taken, the whole install is refused before anything changes. The
-   job checks that the review is still current and refuses the install when
-   the services ask for anything the confirmed review did not show. The
-   security preview describes that exact commit, and only that commit is
-   installed, into the agent's community store
-   (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this
-   extension, with the grants the administrator approved. Before the
-   repository is installed, the extension's service ids, integration ids,
-   database roles and schemas are claimed for it, and its settings are stored;
-   a generated secret is created then, once.
-2. **Provision database roles**: the operations agent creates each requested
-   role (see [Database roles](../developer/service-manifest.md#database-roles))
-   and keeps its password in its own state.
-3. **Enable + render + start** the service(s): `compose render` regenerates the
-   stack and the container is brought up. Database initialization and migration behavior belongs to the installed service;
-   inspect its startup logs.
-4. **Wait for health**: for up to 15 minutes. A service with a health check
-   must be healthy; one without must be seen running, unchanged, for 30
-   seconds. A service that Docker restarts fails the install at once (one with
-   a health check at its third restart), and the install is rolled back.
-5. **Install each integration artifact**: the operations agent downloads the
-   `.tar.gz` (HTTPS only), verifies its SHA-256 before extraction, unpacks it
-   into its integration store (`infra/docker/state/ops-agent/custom-integrations/<id>/`)
-   and records the SHA-256 of every file it
-   wrote. The integration host is then hot-reloaded.
-6. **Record** the installed extension and its components.
-
-The operations agent owns its community store,
-`infra/docker/state/ops-agent/community/`, the way it owns
-Docker and the generated configuration. `api` never writes there: it asks
-the agent to inspect, install, settle or remove a repository, and reads the
-installed community services back from it. Until a change is settled the agent
-keeps the previous checkout for rollback and attempts recovery of interrupted
-changes on startup. Recovery failures remain operator work.
-
-The agent trusts an installed repository by content, not by file permissions.
-When it installs a commit, its record (`community/.repository-<hash>.json` in that store)
-lists each `service.json` it validated with that file's SHA-256, and the grants
-the administrator approved for each service. The agent, the CLI it runs for
-updates, builds and backups, and the host's `openmapx` load
-exactly those manifests, with those grants, and only while their bytes match:
-a manifest the record does not list, or a repository directory without a
-record, is never loaded. Changed bytes, or a record the agent did not write,
-stop the agent from starting or authorizing anything, as an invalid manifest
-always has; the host's `openmapx` reports them and leaves the
-community services out. Recover by deleting that
-repository's directory and record in the community store and installing
-the extension again. Records are the agent's own files: they must be owned by
-its user and writable only by it. Repositories installed before records carried
-digests are refused the same way. Both stores live in the agent's state
-directory on the host, which is gitignored, so installs survive container restarts.
-
-The agent owns its integration store,
-`infra/docker/state/ops-agent/custom-integrations/`, the same way. It installs,
-updates, rolls back and removes integrations; `api` mounts the store
-read-only at `/app/custom_integrations` and
-`openmapx integrations install` and `remove` ask the agent too. For each
-integration the agent records the SHA-256 of every file it installed, in its
-own state directory (`infra/docker/state/ops-agent/integrations/`), which no
-other service mounts. The agent, and the CLI it runs, load an installed
-integration's configuration schema only while its `manifest.json` has exactly
-the recorded bytes; `api` serves only the files whose bytes match. File
-owners and modes in the store decide nothing. An integration the
-agent did not install, or whose files changed, is left out and reported (in the
-agent's startup log and in the checks on **System → Health**) without affecting the others.
-Install it again to fix it.
-
-Each record also names its owner: the extension that installed it, or the
-operator for an install made with the CLI. Only that owner changes or removes
-it, so an extension and a manual install don't replace each other by accident.
-
-This is bookkeeping, not a security boundary: `api` and the CLI reach the
-agent with the same credentials, and `api` can install any artifact as an
-admin anyway. What the agent guarantees is that every installed file is one it
-verified and recorded.
-
-### The default container and grants
-
-An extension's approved grants are stored with its installation. An update
-asking for a grant not yet approved stops for a new review showing the difference.
-The grant identifiers are:
-
-| Access                               | Grant                                            |
-| ------------------------------------ | ------------------------------------------------ |
-| Read-only/read-write host directory  | `host-path:<source>:ro`, `host-path:<source>:rw` |
-| Host networking                      | `host-network`                                   |
-| Device, GPU                          | `device:<path>`, `gpu`                           |
-| Each added Linux capability          | `capability:<NAME>`                              |
-| Privileged container, logging driver | `privileged`, `logging`                          |
-| Platform service network             | `platform-service:<id>`                          |
-| Platform access to the extension     | `reachable-by-platform`                          |
-| Services of the same extension       | `peer-services`                                  |
-| Database role                        | `database-role:<name>`                           |
-
-`reachable-by-platform` shares `openmapx-extensions` with API, data-manager and
-other granted extensions, which can reach each other. A platform-service grant
-shares `openmapx-ext-<service-id>` with the selected built-in and other
-extensions granted it. The `overpass` grant joins both engine networks when both engines are enabled and includes public URLs when allowed. Do not rely on the network for authentication.
-`peer-services` uses `openmapx-peers-<extensionId>`. A service cannot claim a
-built-in service's id. Docker socket, secrets-directory and agent-state access
-remain unrequestable. See [the full grant model](../developer/service-manifest.md#grants-and-networks).
-
-The sandbox is derived from provenance, not the manifest's `quality` label:
-manifests loaded from the community store are third-party, must say `community`,
-and the admin lists them as community. They may **not** use any `bindMounts`
-entry: community service installation and updates reject every host bind mount,
-including read-only mounts, with `community_bind_mount_forbidden`. Use a
-namespaced named volume (`openmapx-<serviceId>-<suffix>`) for persistent service
-state instead, or request a host directory with `requests.hostPaths`. They may
-not use a deployment `envFile` or Compose-variable bind paths, and may not
-request a host path that is, lies inside or contains the Docker socket, `/run`,
-`/var/run`, `/var/lib/docker`, `/var/lib/containerd`, `/root/.docker`,
-`/etc/docker`, `/proc`, `/sys`, `/dev` or a `.docker` directory
-(`host_authority_path`). Host networking, `privileged: true`,
-host devices, a GPU, added Linux capabilities, a logging driver and everything
-under `requests` are grants: a community service with any of them is not
-rendered into the stack until its installation has approved each grant. A
-container granted host networking reaches the API from the `openmapx` bridge
-gateway, which the default `TRUST_PROXY_RANGES` (`uniquelocal`) trusts, so it
-counts as a trusted proxy and can choose the client address that rate limits
-and the audit log see; approve it only for software you trust with the host. Network aliases may not collide with another
-service id or alias. Every community service must declare a literal memory limit
-in `container.memory` (for example `"512m"`); installation and updates reject a
-service without one with `community_memory_limit_required`. The platform also
-limits each community container to 512 processes and threads
-(`deploy.resources.limits.pids`, beside the memory limit) and starts it with
-`no-new-privileges`, so a runaway extension cannot take the host down or gain
-privileges through a setuid binary. An instance holds at most 192 community
-services (earlier releases allowed 256), so that with the built-ins every
-service fits the operations agent's listings and the default extensions
-subnet. The services granted `reachable-by-platform` share the
-`openmapx-extensions` network, whose subnet `OPENMAPX_EXTENSIONS_SUBNET`
-(default `10.231.0.0/24`) has room for its addresses less the network,
-broadcast and gateway addresses, `api` and `data-manager`: 251 in a `/24`, 11
-in a `/28`. The review refuses an install or update that would pass either
-limit and names it. Community containers start with all Linux capabilities
-dropped by default. Review each requested capability individually. For example,
-`capability:NET_RAW` allows raw sockets and can expose traffic on shared
-networks. Operator configuration belongs in
-`configSchema`; secret fields are delivered as `/run/secrets/<KEY>` with
-`<KEY>_FILE` set. A community Git URL must also be `https://` on a short
-allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,
-`bitbucket.org`, `git.sr.ht`). Local-file, SSH and intranet clone URLs are rejected.
-
-### Service security rating
-
-Each service component shows a deterministic **security rating** (1 to 8) computed
-from its manifest and its grants. It starts at 5. A service that publishes no
-host port gains 1; otherwise each published host port costs 1. At least one
-host-level grant costs 2, at least one other grant costs 1, and referencing
-deployment variables costs 2. The score is clamped to the 1 to 8 range. The
-install review rates the grants a service requests; the list of installed
-extensions rates the grants its installation approved. Prohibited community declarations still fail installation
-regardless of score; the rating does not assess executable code. Integrations get
-no numeric rating: an integration's backend code runs in the API process with
-full access, which no declaration score can express. Their companion services use
-the service rating instead.
-
-### Install-time hardening
-
-Integration artifacts are guarded on several fronts: only HTTPS artifact URLs are
-accepted; a SHA-256 pin is mandatory and checked before extraction; artifacts
-and their extracted contents are each capped at 200 MiB; an artifact must be a
-gzip-compressed tar; tar extraction accepts
-only regular files and directories, so it refuses path escapes (zip-slip),
-absolute paths and every symbolic or hard link; and an artifact shipping a
-`node_modules/` directory is rejected. A backend bundle is accepted only at
-`dist/backend/index.mjs`, together with `migrations/*.sql` (the host applies
-them when the integration loads) and `assets/**`, within the archive
-limits, and runs in the API process with full access. Browser code is accepted
-only as one bundled file at `dist/web/index.mjs`, which the manifest declares as
-`frontend.entry`, together with `messages/<locale>.json`, within the archive
-limits; any other file below `dist/web/` is rejected. It runs in every visitor's
-browser and in the mobile app's web view with the page's full access. These
-reduce the blast radius of a malformed
-archive. They cannot establish that the author's code is safe.
-
-The agent records the SHA-256 of declared entry files; the API verifies their
-bytes again before loading them.
-
-The agent also refuses an archive it would not load, before it replaces
-anything:
-
-- an entry that is a symbolic link or a hard link;
-- a `manifest.json` larger than 128 KiB or not UTF-8;
-- a configuration schema the agent does not accept;
-- an id longer than 64 characters, or the id of a built-in integration;
-- more than 1,024 files, or more than 4,096 across all installed integrations;
-- file paths and artifact URLs that, across all installed integrations, would
-  not fit in the agent's one-shot inventory of them (about 640 KiB of paths,
-  digests and URLs as JSON).
-
-Installed files get fixed modes (`0755` for directories, `0644` for files),
-whatever the archive declares.
-
-### Preview, admission and failures
-
-Extension previews have an independent limit of one request per 30 seconds per
-network peer key. Install and update admission share a separate bucket with the
-same limit. At the HTTP level, preview can therefore be followed immediately by
-a deliberate install or update write. The CLI's install/update acquire their own
-fresh preview, so after `extensions preview` they must also respect the preview bucket.
-Repeated requests in either bucket return 429 with
-`Retry-After`; there is no automatic mutation retry. Administrator, CSRF and
-broader API rate limits still apply.
-
-Install, update and removal return a queued job ID (HTTP 202). Check Activity
-for the terminal outcome. Dependency failures return bounded public messages;
-manifest detail may still return an empty component list if resolution fails.
-That fallback does not prove the extension has no components.
-
-The internal operator CLI provides `ext preview <idOrUrl>` and
-`ext install/update --confirmation <fingerprint>` as described above. Approval
-of grants, host ports and settings is bound to the exact inspected snapshot and
-is never granted automatically.
-
-### Browser review and request lifetime
-
-The administration page distinguishes catalog trust from revoked status and stale
-revocation data. A missing manifest version appears as **Version unknown**. The
-default catalog label does not assert that every entry is verified. Failed inventory/source reads show an error. Installed inventory is local and
-remains readable when optional catalog acquisition fails; update availability
-then becomes unknown (`hasUpdate: null`). Removal remains available. Unknown
-version comparison is not evidence that the installed version is current.
-
-The review dialog says what the extension's code and containers can reach, from
-the facts of the review: code that runs in the API process has full access to
-the instance and its users' data; browser code runs unsandboxed in every
-visitor's page with the page's full access, so for an administrator it has
-full access to the instance; host-level grants reach what they open on the
-host; other services run in their own containers, isolated but for the access
-listed. It claims full access, with a warning and the full acknowledgement, for
-code in the API process, browser code or a host-level grant. It lists each integration with its archive digest and its code. For
-each service it shows the exact repository commit, the image digest, the
-rating with its factors and every grant in words, host-level grants first and
-marked by an icon, with the scope an approval of host networking, a GPU or a
-logging driver covers, a missing host directory and the schemas each database
-role creates. It shows the effective host-port bindings (including protocol
-and bind address), the warnings, the settings with where each value goes,
-and, for an update, what changes and a ticked backup option. A community
-extension needs the acknowledgement that you trust its author before it can be
-installed or updated, whatever access it asks for; a review with problems has
-no confirm action. After the
-confirmation the dialog follows the job: it says when the services are being
-waited for, explains a failure with the step and what its rollback left
-behind, and offers **Retry recovery** for a job pending recovery. Secrets
-typed into the dialog are sent at once or fail while offline, are cleared
-after each request, and are never kept in the browser's offline cache.
-Install and update have distinct confirmation actions. Editing a selector,
-closing/reopening a dialog, switching tabs or API origins, selecting another row,
-or receiving a changed catalog/installed snapshot retires the previous preview.
-Confirmation uses the exact reviewed selector and fingerprint. A changed port
-snapshot requires another deliberate review; confirmation is never automatic.
-
-Browser reads have a 30-second deadline. Preview, mutation resolution and explicit
-catalog refresh have a 180-second deadline. A timeout is an unknown result, not
-host-job cancellation; check Activity before deliberately retrying. The longer
-budget is not a guarantee for extensions with several repositories. Accepted jobs
-continue to be observed by the administration layout after leaving the extension
-view; all terminal outcomes refresh the originating extension/component state.
-
-### Catalog document format
-
-A catalog source serves one JSON object, the same format for the default catalog
-and for custom sources:
+Serve a JSON document over HTTPS. Replace the sample entry with your extension ID, name and manifest URL.
 
 ```json
 {
   "schemaVersion": 1,
   "extensions": [
-    { "id": "example-extension", "name": "Example", "manifest": "https://…/extension.json" }
+    { "id": "sample", "name": "Example", "manifest": "https://example.org/extension.json" }
   ],
   "removed": [],
   "critical": []
 }
 ```
 
-`schemaVersion` is required and must be `1`; a host refuses a catalog with a
-missing or different format version, as it refuses a bare list of entries.
-`extensions`, `removed` and `critical` are optional. `removed` and `critical`
-follow the format of the [revocation feed](#publishing-a-revocation); a catalog's
-own block refuses installs and updates and never disables an installed copy.
-Extension, service and integration ids are lowercase slugs of at most 48
-characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
-semantic version.
+The first source listing an ID takes precedence. It can list one stable release and one newer entry with `"prerelease": true`. A beta version string alone leaves the entry visible as a stable release. Add `summary`, `author`, `tags` and `categories` for search and an HTTPS `changelog` for release notes. The `removed` and `critical` arrays use the [revocation format](#publishing-a-revocation).
 
-For search, `summary` and `author` are strings and `tags` and `categories` are
-arrays of strings. The store ignores each malformed optional field and keeps
-the rest of the entry.
-
-An entry may also carry:
-
-- `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
-  is decided by this flag, not by the version string: an entry with version
-  `3.0.0-beta.2` and no `"prerelease"` flag is offered to everyone as a regular
-  entry, and any value other than `false` hides it behind the opt-in. A catalog
-  may list one stable entry and one pre-release entry for the same id; further
-  entries for that id are ignored, and so are a later source's entries for an
-  id an earlier source lists. The pre-release is offered only for an extension
-  whose **Show pre-releases** switch you turned on, and only while its version
-  is higher than the stable entry's. An extension with only a pre-release entry
-  is not listed. Turn its pre-releases on with
-  `openmapx extensions prereleases <id> on`; the store shows the switch only for
-  extensions it lists or that are installed.
-- `"changelog"` is an HTTPS link to release notes, shown as **What's new** and in
-  the review. A link that is not HTTPS is dropped. A manifest's own `changelog`
-  takes precedence in the review.
-- `"platform"` and `"webPlatform"` on a verified entry declare the extension
-  and browser protocol versions it requires; the host reads them to mark an
-  entry incompatible in the catalogue before fetching its manifest.
-
-### Catalog source changes and refresh
-
-The sources you add are rows in the database, so they survive without Redis and
-are restored with a database backup. Redis only caches the merged catalog: for
-24 hours, or for one hour when the default catalog had to be read from the
-recorded commit or could not be read at all. Without Redis every read fetches
-the catalogs, and **Refresh catalog** is refused.
-
-A cached catalog is used only for the sources it was built from, so adding or
-removing a source, or changing where the default catalog is read from, makes
-the next read build it anew. Concurrent refreshes can fail with a safe error:
-read the current state before deliberately trying again. No mutation is
-automatically retried.
-Removing an absent source remains a no-op; the default source remains built in.
-
-A fully successful empty refresh replaces the previous catalog. If any catalog
-source acquisition fails and the assembled result is empty, refresh fails and
-leaves the existing snapshot, including its denials, untouched. Nonempty partial
-results retain their existing behavior; a returned entry count does not prove
-that every source was fetched. Moving-feed stale status remains independent.
-A storage or refresh error is not evidence that the catalog is empty.
-
-## Updating, uninstalling, and the kill-switch
-
-- **Update** applies the catalog's current authorized bundle through the same
-  preview and confirmation flow. Verified entries bind manifest ID, version and
-  digest; a moving manifest cannot choose a new verified version by itself.
-  Unverified entries can use manifest metadata for version discovery. Inspect
-  the resulting preview before consent.
-  **Update** is offered when the catalog's version is higher than the installed
-  one by semantic-version order. An entry that is pinned anew at the same
-  version offers no update, and a version that is not a semantic version on
-  either side leaves the comparison unknown. Malformed catalog protocol requirements count as incompatible, and a missing version does not hide installed extensions. Updating a disabled extension
-  enables it. The job loads its integrations before committing, unless safe
-  mode is active. Other reloads wait for that commit. If loading fails, the previous version stays disabled.
-  If a version removes a service or integration, uninstall the
-  extension first, then install the new version. Updates must keep the original
-  publisher and trust level. For a catalog install, the full catalog document
-  URL identifies the publisher, even if the entry links to a separate manifest.
-  The same catalog can point to a new manifest URL. For a direct install, the
-  full canonical manifest URL identifies the publisher. Changing its path or
-  switching to a catalog requires removing the extension and purging its data.
-  The default catalog keeps the same publisher across latest,
-  pinned and fallback reads. An override uses its own URL. If another source
-  takes over the same ID, restore the original source before updating. Confirmation cannot override a publisher change.
-- **Settings** of an extension are entered in its install or update review.
-  Afterwards, **Settings** on its row under **Installed** opens them; the API
-  route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`
-  header), and the CLI has no command for it. A component field or credential
-  that an extension setting manages is labelled **extension setting** in the
-  service and integration forms, which refuse to change it.
-- One change of an extension at a time: while an install, update, enable,
-  disable, uninstall or data removal of an extension is queued or running,
-  another change of the same extension is refused (`409 EXTENSION_JOB_ACTIVE`).
-  Wait for the job in **Activity**.
-
-### Disabling and enabling
-
-**Disable** leaves the extension installed and stops it: its integrations are
-left out of every load and its service containers are removed. Its data,
-settings, repositories and the access you approved at install stay. The API
-records the disabled state before it asks the operations agent for anything.
-If a reload fails, the previous integrations can still serve requests. A
-security advisory then reports the pending disable. At startup and every five
-minutes, the API retries a disable if an integration is still loaded, a service
-container remains, or the agent can remove a directly selected service from
-the selection. A queued retry skips extensions you have enabled or removed.
-Integration teardown can retry even if service inventory or selection is
-unavailable. The agent checks ownership before removal and treats an absent
-container as already removed. Cleanup of known containers does not depend on
-a successful status check or a readable service selection. If the agent refuses
-one removal, the job attempts the others and reports the first refusal in
-**Activity**. A refusal or an unreadable selection stops the job before it
-changes the selection or renders the configuration.
-
-The admin overview names selected services that still require a disabled
-service. Remove those dependent services from the selection to prevent them
-from restarting it. The warning stays while the dependency exists, even during
-a disable job. If you use `OPENMAPX_ENABLED_SERVICES`, the agent cannot change
-it. Remove disabled services and their dependent roots from the variable in
-`infra/docker/.env`, then run `openmapx compose up` on the host to recreate
-the agent with the edited selection.
-
-**Enable** starts it again as a job: it selects and starts the extension's
-required services, waits until they are healthy and loads its integrations.
-Enabling grants nothing new. If a service fails to start or become healthy, or an integration is missing or fails setup,
-the job removes what it started and leaves the extension disabled. Safe mode deliberately defers integration loading. Erasure
-requests that arrived while it was disabled run once its integrations load.
-Enable is refused for an extension this OpenMapX version cannot run (update or
-uninstall it instead), and needs an acknowledgement for one a security advisory
-covers (see [Revocations and installed extensions](#revocations-and-installed-extensions)).
-
-The **Installed** tab says why an extension is disabled: by you, by a security
-advisory, or because this OpenMapX version cannot run it (see
-[Upgrading](../install/upgrading.md#extensions-a-new-release-cannot-run)).
-
-### Uninstalling, and what happens to the data
-
-**Uninstall** always removes the extension's running parts: its service
-containers, the cloned repositories, the integrations it placed and its
-networks. Standalone installs of the same component are left alone. You choose
-what happens to its data, in the dialog or with `--keep-data` or
-`--remove-data`; there is no default, and the API refuses a request without the
-choice.
-
-| Choice          | What it does                                                                                                                                                                                                                                                                                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Reinstalling the same id requires the original publisher and trust level, even if all component names change. To switch publishers, purge the kept data first. |
-| **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo.                                                       |
-
-**Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
-
-A volume with the exact project-qualified name or Compose volume label of
-a built-in service is protected. A shared suffix alone does not block removal.
-
-Neither choice touches backups made earlier, the audit trail or the jobs in
-**Activity**. A backup made before the removal still contains the data.
-Acknowledgements of security advisories end with the uninstall in both cases.
-
-**Keep data** is refused while erasure requests for the extension's data have
-not been carried out (`409` with the number). Enable the extension so they can
-run, or remove the data.
-
-Data an uninstall kept is listed under **Data kept from uninstalled
-extensions** on the **Installed** tab. **Remove data** there, or
-`openmapx extensions purge <id>`, deletes it later; the request is refused for an
-extension that is installed and for an id of which nothing is kept.
-
-A removal can be refused, before it starts or part way. What was not deleted
-stays listed as kept data, the refusal or the failed job in **Activity** names
-the reason, and you remove the data again once the cause is gone:
-
-| The refusal says                                                                | What to do                                                                                                                                                                                |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Database role "…" is in use`                                                   | Another session, such as a running backup, held a lock on its data. Nothing was removed from that role. Wait until the backup or session has finished.                                    |
-| `Database role "…" still owns objects in another database`                      | A restore kept the replaced database as `openmapx__previous`. Drop it first (see [Backup and restore](./backup-and-restore.md)); nothing was removed from that role.                      |
-| `Volume … is still in use`, `Network … is still in use`                         | A container outside the extension still uses it. Stop or remove that container.                                                                                                           |
-| `Job … has not finished undoing a change of extension "…"` (before any removal) | An earlier change of this extension failed and its rollback is not finished. Resolve what blocks it and use **Retry recovery** in Activity, or run `openmapx extensions recover <jobId>`. |
-
-When the uninstall itself succeeded and only the data removal was refused, the
-extension is uninstalled and its remaining data is kept.
+</details>
 
 ### Revocations and installed extensions
 
-The catalogs and a separate **revocation feed** can deny extensions. An
-extension listed as `removed` is shown as delisted and cannot be installed or
-updated. One listed as `critical` refuses preview, new installation and update
-admission. The worker rechecks before installation effects and before
-committing installed state, including when an advisory arrives while a job is
-queued. A critical entry without `maxVersion` blocks every version; one with
-`maxVersion` blocks that version and every earlier one by semantic-version
-order, so a fixed later release can be installed while the advisory stays in
-place. A version that is not a semantic version is always blocked. Uninstalling
-remains available.
+A catalogue can block new installs and updates. Only the separate revocation feed automatically acts on installed copies. A withdrawn extension stays running with a warning. A critical advisory disables affected versions by default and preserves their data. Update to a fixed version or uninstall. Enabling despite the advisory requires explicit acknowledgement, recorded in the audit log. A changed reason or affected version range requires a new decision.
 
-When the catalogs and the revocation feed carry several `critical` entries for
-one extension, the widest one applies: an entry without `maxVersion` wins over
-any entry with one, and otherwise the highest `maxVersion` wins. A later source
-can add a denial but never narrow one.
+`extensions.remoteDisable` controls automatic disabling. `extensions.revocationCheck` controls the daily request. Both default to on. Read them with `GET /api/admin/settings` using an [administrator session](../developer/using-the-api.md). To change them, send `PATCH` to the same endpoint with the changed keys and boolean values as a flat JSON object. Check the returned values.
 
-Only the revocation feed acts on a copy that is already installed. A catalog's
-own `removed` or `critical` block, the default catalog's included, only stops
-installs and updates; the **Installed** tab shows the block on an installed copy
-and asks for a confirmation before a disabled copy is enabled. The feed never
-uninstalls anything and never deletes data:
+Even without daily checks, opening the store can refresh the feed hourly, and preview, install or update can fetch it. OpenMapX applies the stored list at startup and every five minutes.
 
-| Feed entry for an installed extension            | What happens                                                                                                                                                                                                   |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `critical`, covering the installed version       | A critical item **Security advisory for …** appears under attention on the admin overview, with the reason and the affected versions, and the extension is disabled. Its data, settings and repositories stay. |
-| `critical`, with `maxVersion` below your version | Nothing. An earlier item is cleared.                                                                                                                                                                           |
-| `removed`                                        | A warning item **… was withdrawn from the catalogue**. The extension keeps running; it can no longer be updated from the catalog.                                                                              |
+If the feed is unreachable or malformed, the last readable denials remain in force across restarts. On a new installation with no successful read, only catalogue denials apply. Check the last read on **Browse**. If the stored copy itself is unreadable, enabling is refused. Previews and installs can also be blocked with `EXTENSION_REVOCATION_UNVERIFIED`.
 
-The instance reads the feed once a day, at a time that varies between
-instances, and applies what it last read at every start and every five minutes.
-Browsing can refresh the stored copy without delaying enforcement. Two settings under
-**Admin → Settings** control this:
+### Publish a revocation {/* #publishing-a-revocation */}
 
-- **Disable an installed extension on a critical advisory**
-  (`extensions.remoteDisable`, default on). Turned off, a critical advisory
-  only raises the attention item, which then says that the extension keeps
-  running until you disable, update or uninstall it.
-- **Check the extension revocation list daily** (`extensions.revocationCheck`,
-  default on). Turned off, the instance makes no scheduled request; it still
-  reads the feed when you preview, install or update an extension and, at most
-  once an hour, while the store is open, and it still applies its stored copy.
-
-An extension disabled by an advisory stays disabled until you act:
-
-- **Update** it to a version the advisory does not cover. The update enables it
-  and clears the item; no acknowledgement is needed.
-- **Enable** it despite the advisory. The dialog shows the advisory, and you
-  confirm that you have read it (`ext enable <id> --acknowledge-advisory <key>`
-  on the CLI). The acknowledgement is recorded in the audit log and covers
-  exactly that advisory: the item becomes a warning, and the extension is not
-  disabled for it again.
-- **Uninstall** it.
-
-An acknowledgement stops counting when the maintainers change the advisory: a
-new reason text or a different `maxVersion` (for example a bound that is raised
-or dropped to cover more versions) makes it a new advisory. The extension is
-then disabled again and the new advisory has to be acknowledged anew.
-
-The copy of the feed is kept in the database and never expires:
-
-- **The feed cannot be reached, or answers with something this host cannot
-  read** (an error page, another `schemaVersion`, a malformed entry): every
-  denial of the last readable copy stays in force, also after a restart and
-  without Redis. Browse shows when the list was last read, on the page and on
-  every entry that is not revoked, so "could not check" never reads as "clean".
-  A readable answer replaces the copy whole, which is how a revocation is
-  lifted; an empty list is a readable answer.
-- **The feed has never been read and cannot be reached** (a new installation
-  without network access to `raw.githubusercontent.com`): no revocation is
-  known, and installs and updates are not refused for that reason. Browse says
-  that the revocation list has never been read. Only the catalogs' own blocks
-  deny in this state.
-- **The stored copy itself cannot be read** (a database fault): enabling an
-  extension is refused (409 `EXTENSION_REVOCATION_UNVERIFIED`) until the stored
-  copy can be read again, because enable reads only the stored copy and it may
-  hold denials. When the feed also cannot be reached, installs, updates and
-  previews are refused with `EXTENSION_REVOCATION_UNVERIFIED` until one of the
-  two can be read.
-
-A reason is shown at most 500 characters long and without control characters;
-which advisory an acknowledgement belongs to is always decided from the feed's
-own text.
-
-### Requests the store makes
-
-| Request                                      | Address                                                                                                                                     | When                                                                                                                                                                                                                                | Turn off                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Revocation feed                              | `https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json`, or `EXTENSION_REVOCATION_URL`                      | Once a day at a varying time, also while the feed cannot be reached; when an extension is previewed, installed or updated; at most once an hour while the store is open                                                             | The daily read: setting `extensions.revocationCheck`. The others happen only on an administrator's action |
-| Default catalogue                            | Latest: `…/community-extensions/main/catalog.json`. Pinned: the same file at the commit recorded in the release. Or `EXTENSION_CATALOG_URL` | When an administrator opens the store, previews, installs or updates, and the cached copy is older than 24 hours (one hour after a read that fell back or failed; every time without Redis); on "Refresh catalog". Never on a timer | Setting `extensions.catalogSource` = `pinned` avoids the moving address, not the request                  |
-| Other catalogue sources, extension manifests | The addresses the administrator added, and the manifest addresses catalogue entries name                                                    | With the catalogue; at preview, install and update                                                                                                                                                                                  | Remove the source                                                                                         |
-
-The requests carry the `User-Agent` of administrative fetches and no instance
-identifier, and GitHub sees the instance's IP address.
-
-### Publishing a revocation
-
-The revocation feed is `revocations.json` on the `main` branch of the
-`community-extensions` repository, read from
-`https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json`.
-Set `EXTENSION_REVOCATION_URL` to read a different feed. It is deny-only: it can
-block an extension and disable an installed copy, but never add an extension,
-change a manifest, raise trust, uninstall anything or delete data. It takes
-effect without a release: installs and updates read it at once, once GitHub
-serves the new file, which can take a few minutes, and installed copies are
-checked against it within a day
-(see [Revocations and installed extensions](#revocations-and-installed-extensions)).
-The feed is on the `main` branch in both catalogue source modes, so whoever can
-write that branch can add denials and also drop earlier ones.
+Catalogue maintainers publish `revocations.json` on the default catalogue's `main` branch. Operators can select a different feed with `EXTENSION_REVOCATION_URL`. This feed can deny access but cannot add extensions, raise trust or erase data.
 
 ```json
 {
   "schemaVersion": 1,
-  "removed": [{ "id": "example-extension", "reason": "Abandoned by its maintainer" }],
-  "critical": [
-    {
-      "id": "another-extension",
-      "reason": "Exfiltrates credentials",
-      "maxVersion": "1.2.0"
-    }
-  ]
+  "removed": [{ "id": "withdrawn-example", "reason": "No longer maintained" }],
+  "critical": [{ "id": "affected-example", "reason": "Security issue", "maxVersion": "1.2.0" }]
 }
 ```
 
-- `schemaVersion` is required and must be `1`. A host refuses a document with a
-  missing or different format version and keeps its last good denials, so a
-  later format never silently reads as "nothing revoked" on an older host.
-- `removed` delists an extension. `critical` is a security advisory.
-- Both lists are required. Use `[]` for an empty list. If either is missing,
-  the host keeps its last good denials and reports the feed as unreadable. `id` is
-  required on every entry and `reason` is optional text. `maxVersion` on a
-  `critical` entry is optional and must be a semantic version such as `1.2.0`;
-  it names the newest affected version.
-- `maxVersion` is for an extension whose author shipped a fix. The version it is
-  compared with is the one the extension declares about itself: for an
-  installation from a direct manifest URL, that is whatever the fetched manifest
-  says. An author can step past a bounded advisory by publishing a higher
-  version number, so list a hostile extension without `maxVersion`, or under
-  `removed`.
-- The whole document is validated. One malformed entry makes installations treat
-  the entire feed as unreadable and keep their last good denials, so validate
-  before merging.
-- To lift a revocation, delete its entry. The feed carries no expiry, and neither
-  does the copy an installation keeps.
-- An advisory is identified by its `id`, `maxVersion` and `reason` together.
-  Editing the reason, even to fix a typo, or changing the bound makes it a new
-  advisory: installations where an administrator acknowledged the old one and
-  enabled the extension again disable it once more.
-- To lift every revocation, publish `{"schemaVersion":1,"removed":[],"critical":[]}`.
+Supply both arrays, even when empty. Validate the entire document before publishing. A valid list replaces the previous one, so omitting a denial lifts it. `maxVersion` is inclusive. Omit it for an untrusted publisher who could simply change the declared version. Multiple applicable denials use the widest range.
 
-The feed is deny-only and its format evolves additively: readers ignore unknown
-keys, `schemaVersion` stays `1`, and an incompatible successor needs a new URL.
-
-Revoke by merging a change to `revocations.json`, not by editing the catalog: a
-catalog's own `removed` or `critical` block stops installs and updates only,
-never an installed copy, and installations that pin the catalogue read it at
-the commit of their release.
-
-:::note[An extension-managed service repo is pinned]
-Service repos installed as part of an extension are pinned and marked
-managed-by-extension. Update them through the extension (which re-pins every part
-together). A manual refresh of a managed repository is refused.
-:::
-
-## Safe mode and recovery
-
-Use safe mode when installed code prevents normal operation. Set
-`OPENMAPX_SAFE_MODE=1` or run `openmapx control safe-mode on`: the API starts
-without installed integrations and the web app without installed UI; built-ins
-load. After three unclean exits in ten minutes, counted only for boots that
-started loading installed code, the next boot enters safe mode automatically.
-The `safe-mode` attention item explains why and names the integration when
-known. A watchdog also exits the process if its event loop remains blocked.
-
-The attention item's action leaves safe mode through
-`POST /api/admin/safe-mode/leave`; it returns 409 while the environment variable
-forces safe mode. `openmapx control safe-mode off` is the host alternative.
-`openmapx extensions disable <id>` queues a disable job; with `--offline` it
-works without the API and requires PostGIS. See [Safe mode and recovery](./safe-mode.md)
-for the complete repair sequence.
-
-## Extension data
-
-An integration's scheduled tasks appear in Activity separately from admin jobs.
-Its own tables live in `ext_<id>`, with hyphens replaced by underscores, and
-are included in whole-database backups. Service volumes need `backup: true`.
-See [Backup and restore](./backup-and-restore.md).
-
-Person-owned rows should reference the platform user table with cascade
-deletion. Data that cannot cascade uses the integration's export/erase handler:
-unreachable erasures are recorded as pending and replayed when it next loads.
-Keep-data uninstall is refused while erasures are pending, but erasures arriving
-after uninstall are not replayed; kept data must cascade or be removed. Exports
-ask loaded handlers and list the extensions they could not ask.
-
-## Example: OpenConditions
-
-[OpenConditions](https://github.com/OpenConditions/openconditions) is a
-self-contained extension installed from the extension store. It ships:
-
-- **Integrations:** `openconditions` (road conditions, traffic flow, hazards,
-  fuel, charging, parking, cameras, message signs, road weather, service
-  vehicles and border crossings) and `crowd-reports` (signed traffic and hazard
-  reporting and confirmation prompts).
-- **Services:** `openconditions-ingest` and `openconditions-contributions-api`
-  (started on install), plus two optional services —
-  `openconditions-ingest-heavy` and `openconditions-federation` — that stay
-  stopped until you enable them.
-
-### Installing OpenConditions
-
-1. Open **Admin → Extensions → Browse**, select **OpenConditions**, and review
-   the install dialog. It lists each service's requested grants (for example
-   `platform-service:postgis`, `reachable-by-platform`, `peer-services` and the
-   database roles and schema it requests), the full-access notice for installed
-   extension code, and the extension's settings.
-2. Provide the required `instanceId` (once recorded in the database, an
-   instance id must never change). Feed credentials are not install settings;
-   step 5 covers them. Shared secrets the extension marks as generated
-   (`secretsKey`, `grantSecret`, `reviewerToken`, `relayToken`,
-   `operatorToken`) are generated once by the platform, shared
-   between its services and integrations, and preserved across updates and
-   keep-data reinstalls.
-3. Confirm the review acknowledgement and start the install. From the host CLI:
-
-   ```bash
-   cd "$HOME/.local/state/openmapx"   # holds your administrator session cookie
-   export OPENMAPX_ROOT_DIR=/srv/openmapx
-   SESSION=admin-session
-   openmapx extensions preview openconditions --session-file "$SESSION"
-   # After reviewing the preview, wait for its preview rate-limit window if needed:
-   openmapx extensions install openconditions \
-     --confirmation <fingerprint> \
-     --set instanceId=<your-instance-id> \
-     --session-file "$SESSION"
-   ```
-
-4. Follow the job in **Activity**. Installation provisions the requested
-   database roles and Docker secrets, renders the network isolation, starts the
-   required services, waits for them to report healthy, and loads both
-   integrations. Do not create database roles or set `DATABASE_URL` by hand.
-5. Feed credentials (for example `DE_TANKERKOENIG_FUEL_API_KEY`) are settings
-   of the `openconditions-ingest` service: enter them in **Admin → Services**
-   after the install, or set them as `SERVICE_OPENCONDITIONS_INGEST_<KEY>` in
-   `infra/docker/.env`. To enable the optional heavy-ingest worker
-   (`openconditions-ingest-heavy`) or peer federation
-   (`openconditions-federation`), open **Admin → Services**, configure any
-   required settings for that service, and enable it.
-6. Traffic-flow tiles are served by the core `martin` service. If the traffic
-   flow overlay stays empty, enable `martin` in **Admin → Services**; it needs
-   `MARTIN_DB_PASSWORD` set before PostGIS starts (see
-   [Configuration](../install/configuration.md)).
-
-### How OpenMapX connects to OpenConditions
-
-- Ingest uses the [ordered OSM query URLs](../guides/osm-data-queries.md#openconditions)
-  through the existing `platform-service:overpass` grant. Check the upgrade
-  steps for older ingest images and reapply ingest after changing engines or public access.
-- The installed `openconditions` and `crowd-reports` integrations reach their
-  companion services through the service registry and read their generated
-  tokens via `ctx.secrets.get`.
-- Data Manager reads live traffic from whichever installed service provides the
-  `road-conditions-feed` capability, at the address and token the platform
-  renders into `OPENMAPX_CAPABILITY_ENDPOINTS` (see
-  [Providing a capability to the platform](../developer/service-manifest.md#providing-a-capability-to-the-platform)).
-  Data Manager enforces response-size, timeout and row limits on community
-  capability feeds and keeps the last good conditions briefly on transient
-  failures.
-- Flow vector tiles served through Martin resolve dynamically to the installed
-  provider function granted to `openmapx_tiles_owner` (see
-  [Martin overlays](../guides/map-tiles.md#martin-overlays)).
-
-### Extension settings and documentation
-
-A completed install does not verify third-party feed credentials; check each
-service's health and logs in **Admin → Services** after installation.
-OpenConditions' own settings (feed selection, regional graph binding,
-standalone Overpass configuration, operator-scope licensing rules, crowd
-reporting and federation) are documented in the
-[OpenConditions repository](https://github.com/OpenConditions/openconditions).
-
-For how an extension is built and bundled into one `extension.json`, see
-[Building an external extension](../developer/building-an-external-extension.md).
-
-## Where to go next
-
-Use [Managing services](../install/managing-services.md) for host operations or
-[Services administration](./services-administration.md) for the panel.
-Extension authors should follow
-[Building an external extension](../developer/building-an-external-extension.md).
+For the publishing workflow, see [Build an external extension](../developer/building-an-external-extension.md#publish).

@@ -4,95 +4,34 @@
 
 Self-hosted maps, search, directions, and public transit.
 
-[![CI](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml)
-[![Docker](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml)
+[![CI](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml) [![CodeQL](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml) [![Docker](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml)
 
 [Documentation](https://docs.openmapx.org) · [Self-hosting](https://docs.openmapx.org/install/getting-started/) · [Contributing](CONTRIBUTING.md) · [Get help](SUPPORT.md)
 
 </div>
 
-OpenMapX is a map application you can run on your own infrastructure. Search for
-places, plan ground routes and transit journeys, save lists, and explore map
-layers. Optional integrations add street-level imagery, weather, reviews, and live
-mobility data.
+OpenMapX is a web map you can host on your own Linux server. [Try the public map](https://openmapx.com) to look up an address, plan a route or check departures. Each instance chooses its own providers and regions.
 
-[Optional personal timeline](docs/docs/features/personal-timeline.md) connects
-to an existing Dawarich account.
+## Run OpenMapX
 
-Features and geographic coverage depend on the services, integrations, and data
-sources enabled on an instance. You can run local routing, geocoding, transit,
-and tile engines, use hosted providers, or combine them. Hosted sources have
-their own credentials, licences, usage limits, and privacy terms.
+[Check the requirements](https://docs.openmapx.org/install/requirements/) and [install OpenMapX](https://docs.openmapx.org/install/getting-started/) with Docker Compose. The guide covers the development channel for evaluation and how to use a named release when available. You can start with hosted map tiles and add local engines later.
 
-## Get started
+- [Choose providers](https://docs.openmapx.org/administration/integrations-administration/) for search, routing, transit and map layers. Check [credentials and data sent](https://docs.openmapx.org/guides/integration-directory/) before enabling a source.
+- [Check service health](https://docs.openmapx.org/administration/monitoring/), [back up and restore](https://docs.openmapx.org/administration/backup-and-restore/) or [update an instance](https://docs.openmapx.org/install/upgrading/).
+- [Use the map](https://docs.openmapx.org/overview/using-openmapx/) and [troubleshoot missing results](https://docs.openmapx.org/overview/troubleshooting/).
 
-- [Use the map](https://docs.openmapx.org/overview/using-openmapx/): find places,
-  get directions, and choose the features you need.
-- [Host an instance](https://docs.openmapx.org/install/getting-started/): prepare
-  a server and configure the generated Docker Compose deployment.
-- [Run a development environment](https://docs.openmapx.org/developer/development-setup/):
-  work on the web app, API, or integrations.
+The operator can read synchronized account data, including saved places. A hosted provider may receive location or search data even when you run your own instance. Review the [trust model](https://docs.openmapx.org/developer/user-data-trust-model/) and the instance's privacy page.
 
-Node and pnpm versions are pinned in `.nvmrc` and the root `package.json`.
-Docker Engine with Compose v2 is required for local backend services. Follow the
-setup guide for your use case before starting services or importing regional data.
+## Develop and extend
 
-## Two plugin systems
+[Run the project locally](docs/docs/developer/development-setup.md) to work on OpenMapX. See [Contributing](CONTRIBUTING.md) for tests, translations and pull requests, or [the documentation workspace](docs/README.md) to edit the site.
 
-| Plugin      | Definition                        | Responsibility                                                                    |
-| ----------- | --------------------------------- | --------------------------------------------------------------------------------- |
-| Service     | `services/<slug>/service.json`    | A container: database, routing engine, geocoder, transit engine, or other backend |
-| Integration | `integrations/<id>/manifest.json` | An application feature, provider, map overlay, or data-source adapter             |
+- [Use the HTTP API](docs/docs/developer/using-the-api.md) from a client.
+- [Write a built-in integration](docs/docs/developer/writing-an-integration.md) or [define a container service](docs/docs/developer/service-manifest.md) in this repository.
+- [Build an external extension](docs/docs/developer/building-an-external-extension.md) in its own project. Install only trusted extensions. Their code can run inside the API or in visitors' browsers.
 
-The CLI renders the deployment from enabled service manifests. Integrations use
-those services and external APIs through the integration host. The admin panel
-manages configuration, service operations, capability bindings, accounts, jobs,
-and installed community extensions.
+## License and community
 
-Community extensions can contain integration code that runs in the API process
-and in the web app with full access to the instance and its users' data, container
-services, or both. Install only extensions you trust. See [How it works](https://docs.openmapx.org/overview/how-it-works/),
-[the integration system](https://docs.openmapx.org/developer/integration-system/),
-and [the external extension guide](https://docs.openmapx.org/developer/building-an-external-extension/)
-for the contracts and trust boundaries.
+The application uses AGPL-3.0-or-later. Selected libraries use Apache-2.0. Third-party code and data retain their own licenses. See [Licensing](LICENSING.md) for the full list and commercial licensing.
 
-## Operate a deployment
-
-Run the CLI from the repository root:
-
-```bash
-pnpm openmapx --help
-pnpm openmapx services list
-pnpm openmapx check
-```
-
-Use the [CLI reference](https://docs.openmapx.org/developer/cli-reference/) for
-commands and flags. Read [Upgrading](https://docs.openmapx.org/install/upgrading/)
-and [Backup and restore](https://docs.openmapx.org/administration/backup-and-restore/)
-before replacing a running deployment.
-
-## Privacy and licensing
-
-Ordinary synchronized account content is stored in the instance's PostgreSQL
-database and is readable by the server and its operator. It is not end-to-end
-encrypted. Provider requests normally pass through the API; browser capabilities,
-external links, and configured providers have additional privacy boundaries.
-Read the [user-data trust model](https://docs.openmapx.org/developer/user-data-trust-model/)
-and the instance's privacy information before storing sensitive data.
-
-The application is licensed under AGPL-3.0-or-later. Selected reusable packages
-use Apache-2.0, and third-party code and data retain their own licences. See
-[LICENSING.md](LICENSING.md) for the code licence map and commercial licensing.
-
-## Contribute
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, tests, translations,
-release information, and the pull request workflow. Documentation sources and
-site commands are described in [docs/README.md](docs/README.md).
-
-Use [GitHub Discussions](https://github.com/OpenMapX/openmapx/discussions) for
-questions and the [issue forms](https://github.com/OpenMapX/openmapx/issues/new/choose)
-for bugs and feature requests. Report security vulnerabilities through
-[SECURITY.md](SECURITY.md). Participation follows the [Code of Conduct](CODE_OF_CONDUCT.md);
-contributions require the [CLA](CLA.md).
+Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [contributor agreement](CLA.md). Report vulnerabilities privately through [Security](SECURITY.md).

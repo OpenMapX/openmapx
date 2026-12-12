@@ -1,0 +1,5875 @@
+[
+  {
+    "id": "air-quality",
+    "name": "Air Quality",
+    "description": "Local-standard air-quality evidence, forecasts, and monitoring stations",
+    "domains": [
+      "air-quality",
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "air-quality-eccc",
+    "name": "ECCC nearby-community air quality",
+    "description": "Official Canadian named-community AQHI observations and forecasts as non-covering secondary evidence",
+    "domains": [
+      "air-quality"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "ECCC GeoMet AQHI observations and forecasts",
+        "licenses": [
+          {
+            "text": "OGL-Canada-2.0",
+            "url": "https://open.canada.ca/en/open-government-licence-canada"
+          }
+        ],
+        "credit": "Environment and Climate Change Canada",
+        "sent": "A server-derived bounding box around the requested coordinates and the requested forecast time window",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.canada.ca/en/transparency/privacy.html",
+        "terms": "https://eccc-msc.github.io/open-data/licence/readme_en/"
+      }
+    ]
+  },
+  {
+    "id": "air-quality-uk-air",
+    "name": "UK-AIR station DAQI",
+    "description": "Official preliminary station-level Daily Air Quality Index for the United Kingdom",
+    "domains": [
+      "air-quality"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "UK-AIR current site pollution levels",
+        "licenses": [
+          {
+            "text": "OGL-UK-3.0",
+            "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+          }
+        ],
+        "credit": "Department for Environment, Food & Rural Affairs (Defra), UK-AIR",
+        "sent": "No user or location data; the server requests one fixed nationwide RSS feed",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://uk-air.defra.gov.uk/about-these-pages",
+        "terms": "https://uk-air.defra.gov.uk/about-these-pages"
+      }
+    ]
+  },
+  {
+    "id": "backup-target-s3",
+    "name": "S3 Backup Target",
+    "description": "Copies backups to S3-compatible object storage the operator chooses",
+    "domains": [
+      "backup-target"
+    ],
+    "enabled": false,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Access key ID",
+        "url": null,
+        "checkedBy": []
+      },
+      {
+        "label": "Secret access key",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "S3-compatible backup storage (operator-chosen)",
+        "licenses": [],
+        "credit": null,
+        "sent": "Backup files, which hold the instance's accounts, saved places, settings and other stored personal data; encrypted when backup encryption is on. A plaintext description beside each file: instance ID, backup name, times, labels, release, sizes, checksums and public encryption keys. Short probe objects that are deleted at once",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "bike-sharing",
+    "name": "Bike Sharing",
+    "description": "Bike sharing station locations and availability",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      },
+      {
+        "name": "motis",
+        "optional": true
+      },
+      {
+        "name": "nominatim",
+        "optional": true
+      }
+    ],
+    "credentials": [
+      {
+        "label": "DB Call-a-Bike Client ID",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/product/shared-mobility-gbfs",
+        "checkedBy": []
+      },
+      {
+        "label": "DB Call-a-Bike API Key",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/product/shared-mobility-gbfs",
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      },
+      {
+        "name": "CityBikes",
+        "licenses": [
+          {
+            "text": "Proprietary (custom terms, attribution required)",
+            "url": "https://docs.citybik.es/api/tos"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (network index with fields filter); per-network station data by network URL",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": null,
+        "terms": null
+      },
+      {
+        "name": "Donkey Republic",
+        "licenses": [
+          {
+            "text": "Proprietary",
+            "url": "https://www.donkey.bike/terms-and-conditions/"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates (top-right and bottom-left corner lat/lng pairs)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.donkey.bike/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Nextbike",
+        "licenses": [
+          {
+            "text": "Proprietary",
+            "url": "https://github.com/nextbike/api-doc"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (fetches entire global dataset)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.nextbike.de/en/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Deutsche Bahn GBFS",
+        "licenses": [
+          {
+            "text": "Proprietary (bilateral license per API product)",
+            "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/nutzungsbedingungen"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (fetches full GBFS feeds per provider)",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://developers.deutschebahn.com/db-api-marketplace/apis/privacypolicy",
+        "terms": null
+      },
+      {
+        "name": "GBFS Catalog (MobilityData)",
+        "licenses": [
+          {
+            "text": "CC-BY-3.0 (spec); per-operator data licenses",
+            "url": "https://github.com/MobilityData/gbfs/blob/master/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static catalog)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mobilitydata.org/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "Entur Mobility v2",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "GBFS station and vehicle identifiers (and system identifiers for geofencing) of items already found within the viewport. No user account or raw location data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "border-crossings",
+    "name": "Border crossings",
+    "description": "Land border crossings and how long their queues are, each way across",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "car-sharing",
+    "name": "Car Sharing",
+    "description": "Car sharing station locations and vehicle availability",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      },
+      {
+        "name": "motis",
+        "optional": true
+      },
+      {
+        "name": "nominatim",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for car-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (car_sharing). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for car-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (car_sharing). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      },
+      {
+        "name": "Cambio CarSharing",
+        "licenses": [
+          {
+            "text": "Datenlizenz Deutschland – Zero – Version 2.0",
+            "url": "https://www.offenedaten-koeln.de/dataset/cambio-stationen-koeln"
+          }
+        ],
+        "credit": null,
+        "sent": "Region code in URL path (matched by proximity to the map view, up to 12 regions). No user location data sent directly",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.cambio-carsharing.de/en/privacy-policy/privacy-policy-for-the-cambio-website",
+        "terms": null
+      },
+      {
+        "name": "Cambio Belgium",
+        "licenses": [
+          {
+            "text": "CC BY 4.0",
+            "url": "https://transportdata.be/en/dataset/cambio-stations"
+          }
+        ],
+        "credit": null,
+        "sent": "Region code in URL path (matched by proximity to the map view, up to 3 regions). No user location data sent directly",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.cambio.be/en-bxl/cookie-and-privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Stadt Münster Open Data",
+        "licenses": [
+          {
+            "text": "DL-DE-BY-2.0",
+            "url": "https://opendata.stadt-muenster.de/dataset/stadtteilauto-m%C3%BCnster-carsharing-stationen-und-fahrzeuge"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static dataset, fetches all stations)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.stadt-muenster.de/datenschutz",
+        "terms": null
+      },
+      {
+        "name": "Stadt Bielefeld Open Data",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://open-data.bielefeld.de/dataset/carsharing"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static dataset, fetched in parallel with stations)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.bielefeld.de/datenschutzerklaerung",
+        "terms": null
+      },
+      {
+        "name": "Stadt Wuppertal Open Data",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0",
+            "url": "https://offenedaten-wuppertal.de/page/nutzungsbedingungen-kontakt-lizenzen"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static WFS query with fixed parameters for carsharing layer)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.wuppertal.de/service/datenschutz_dsgvo.php",
+        "terms": null
+      },
+      {
+        "name": "GBFS Catalog (MobilityData)",
+        "licenses": [
+          {
+            "text": "CC-BY-3.0 (spec); per-operator data licenses",
+            "url": "https://github.com/MobilityData/gbfs/blob/master/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static dataset, fetches all stations)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mobilitydata.org/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "Entur Mobility v2",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "GBFS station and vehicle identifiers (and system identifiers for geofencing) of items already found within the viewport. No user account or raw location data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Communauto",
+        "licenses": [
+          {
+            "text": "© Communauto — no open-data license",
+            "url": "https://www.communauto.com/"
+          }
+        ],
+        "credit": null,
+        "sent": "City identifier and a fixed country-wide bounding box in the URL (matched by proximity to viewport center). No user location or account data",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.communauto.com/en/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "CoopStroom",
+        "licenses": [
+          {
+            "text": "Unspecified — see provider terms",
+            "url": "https://www.coopstroom.be"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (full fleet fetched once and filtered to the viewport server-side)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.coopstroom.be",
+        "terms": null
+      },
+      {
+        "name": "Dégage",
+        "licenses": [
+          {
+            "text": "Unspecified — see provider terms",
+            "url": "https://www.degage.be"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (full fleet fetched once and filtered to the viewport server-side)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.degage.be/privacy",
+        "terms": null
+      },
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "data-source",
+    "name": "Data Sources",
+    "description": "Searchable data sources with filters (fuel, EV charging, parking, sharing)",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for places from mobility data sources with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (fuel, parking, parking_space, charging_station, bicycle_rental, car_sharing). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for places from mobility data sources with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (fuel, parking, parking_space, charging_station, bicycle_rental, car_sharing). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "ev-charging",
+    "name": "EV Charging Stations",
+    "description": "Charging stations with their charge points, live status and tariffs, from every enabled charging provider",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for EV charging stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (charging_station). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for EV charging stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (charging_station). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "flights",
+    "name": "Flight Search",
+    "description": "Opens a pre-filled flight search on external flight-search engines (Skyscanner, Google Flights, KAYAK, Kiwi.com, momondo, Skiplagged). OpenMapX fetches no live flight schedules or prices: each result is a deep link built locally from your chosen origin and destination airports, travel dates, passengers and cabin, opened in your browser only when you click it.",
+    "domains": [
+      "flight-search"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Skyscanner",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.skyscanner.net/media/terms-of-service"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to skyscanner.net is built locally and opened in your browser only when you click it. The URL carries the origin and destination IATA airport codes, the outbound (and optional return) date, the passenger counts (adults, children, infants), the cabin class and a direct-flights-only flag as path segments and URL parameters. If a Skyscanner affiliate mediaPartnerId is configured by the operator, it is added to the link so referrals can be attributed.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.skyscanner.net/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Google Flights",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://policies.google.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to google.com/travel/flights is built locally and opened in your browser only when you click it. The origin and destination airport codes, the outbound (and optional return) date, cabin class, adult and child counts and a non-stop preference are encoded as a natural-language search phrase in the URL's q parameter.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://policies.google.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "KAYAK",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.kayak.com/terms-of-use"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to kayak.com is built locally and opened in your browser only when you click it. The URL carries the origin and destination IATA codes, the outbound (and optional return) date, the cabin class and the adult passenger count as path segments, plus a sort order and a stops-only filter as URL parameters.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.kayak.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Kiwi.com",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.kiwi.com/en/pages/content/legal"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to kiwi.com is built locally and opened in your browser only when you click it. The URL carries the origin and destination IATA airport codes and the departure (and optional return) date as URL parameters; passengers and cabin are not transmitted.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.kiwi.com/en/pages/content/privacy",
+        "terms": null
+      },
+      {
+        "name": "momondo",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.momondo.com/terms-of-use"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to momondo.com is built locally and opened in your browser only when you click it. The URL carries the origin and destination IATA codes, the outbound (and optional return) date, the cabin class and the adult passenger count as path segments.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.momondo.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Skiplagged",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://skiplagged.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link to skiplagged.com is built locally and opened in your browser only when you click it. The URL carries the origin and destination IATA airport codes and the outbound (and optional return) date as path segments; passengers and cabin are not transmitted.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://skiplagged.com/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "food-delivery",
+    "name": "Food Delivery",
+    "description": "Restaurant-aware handoffs to food-ordering platforms. Exact contributed links are preferred; searches and city listings are labelled honestly. No live menu, price, or delivery-status data is fetched.",
+    "domains": [
+      "food-delivery"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Uber Eats",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link + server-side exact-store lookup)",
+            "url": "https://www.uber.com/legal/en/document/?name=general-terms-of-use&country=united-states&lang=en"
+          }
+        ],
+        "credit": null,
+        "sent": "Opening the delivery choices may send the restaurant name and delivery location to Uber Eats' store-feed endpoint from the OpenMapX server to resolve an exact store page. Selecting Uber Eats opens an outbound link in your browser carrying the restaurant name and, when known, coordinates/address/city/postcode.",
+        "exposure": "mixed",
+        "commercial": "conditional",
+        "privacy": "https://www.uber.com/legal/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Wolt",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://explore.wolt.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name and the country/city as URL path or query parameters) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://wolt.com/en/privacy",
+        "terms": null
+      },
+      {
+        "name": "Lieferando",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.lieferando.de/en/terms-and-conditions"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the city as a URL path segment) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.lieferando.de/en/privacy-statement",
+        "terms": null
+      },
+      {
+        "name": "DoorDash",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://help.doordash.com/consumers/s/terms-and-conditions-us"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name and city as the search term) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.doordash.com/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Deliveroo",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://deliveroo.co.uk/legal"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the city as a URL path segment) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://deliveroo.co.uk/privacy",
+        "terms": null
+      },
+      {
+        "name": "Just Eat",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.just-eat.co.uk/terms-and-conditions"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the city as a URL path segment) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.just-eat.co.uk/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Glovo",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://glovoapp.com/docs/en/legal/terms/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the country and city as URL path segments) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://glovoapp.com/docs/en/legal/privacy/",
+        "terms": null
+      },
+      {
+        "name": "foodpanda",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://foodpanda.de/en/contents/terms-and-conditions.htm"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the country host and city as a URL path segment) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.foodpanda.com/legal/privacy",
+        "terms": null
+      },
+      {
+        "name": "Grubhub",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.grubhub.com/legal/terms-of-use"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name and city as the search query) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.grubhub.com/legal/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "iFood",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.ifood.com.br/termos"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name and city as the search query) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://privacidade.ifood.com.br/pt-BR/privacidade-para-quem-compra/",
+        "terms": null
+      },
+      {
+        "name": "Rappi",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://legal.rappi.com/colombia/terminos-y-condiciones-de-uso-de-plataforma-rappi-2/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name as the search query) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://legal.rappi.com.co/colombia/politica-de-proteccion-y-tratamiento-de-datos-personales-rappi-s-a-s/",
+        "terms": null
+      },
+      {
+        "name": "PedidosYa",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.pedidosya.com.uy/about/terminos-condiciones"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the city as a URL path segment) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.pedidosya.com.uy/privacy",
+        "terms": null
+      },
+      {
+        "name": "Swiggy",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.swiggy.com/terms-and-conditions"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the restaurant name and city as the search query) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.swiggy.com/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Zomato",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.zomato.com/policies/terms-of-service/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the city and restaurant name as URL path segments) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.zomato.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Talabat",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.talabat.com/uae/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (carrying the country and restaurant name as URL path segments) is opened in your browser only when you click it.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.talabat.com/uae/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "fuel",
+    "name": "Fuel Prices",
+    "description": "Gas stations with their fuel grades and prices, from every enabled fuel-station provider",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for fuel stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (fuel). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for fuel stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (fuel). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding",
+    "name": "Geocoding",
+    "description": "Forward/reverse geocoding and autocomplete",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "geocoder",
+        "optional": true
+      },
+      {
+        "name": "nominatim",
+        "optional": true
+      },
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries with OSM tag filters and a bounding box of about 440 m around the location, or the bounding box of the city shown in the place panel. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries with OSM tag filters and a bounding box of about 440 m around the location, or the bounding box of the city shown in the place panel. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-db-ris",
+    "name": "Deutsche Bahn Station Search",
+    "description": "German railway station geocoding",
+    "domains": [
+      "geocoding",
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "DB RIS Stations Client ID",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/product/ris-stations",
+        "checkedBy": [
+          "health check"
+        ]
+      },
+      {
+        "label": "DB RIS Stations API Key",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/product/ris-stations",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Deutsche Bahn RIS Stations",
+        "licenses": [
+          {
+            "text": "Proprietary (bilateral license)",
+            "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/nutzungsbedingungen"
+          }
+        ],
+        "credit": null,
+        "sent": "Search query or coordinates (latitude, longitude, radius) for geocoding; EVA station number for detail lookup",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://developers.deutschebahn.com/db-api-marketplace/apis/privacypolicy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-entur",
+    "name": "Entur Geocoding",
+    "description": "Forward geocoding, autocomplete, reverse geocoding, and NSR-backed transit-stop suggestions for Norway",
+    "domains": [
+      "geocoding",
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Entur Geocoder API",
+        "licenses": [
+          {
+            "text": "Entur API terms",
+            "url": "https://developer.entur.no/terms-of-service"
+          }
+        ],
+        "credit": "Geocoder service provided by Entur",
+        "sent": "Search text, coordinates (longitude, latitude), exact native IDs for place lookup, language, result limit, optional lowercase ISO2 country, multimodal mode, and ET-Client-Name header",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur National Stop Register geocoder data",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS.",
+        "sent": "No direct request to this dataset supplier; search text, coordinates or exact native IDs and filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap geocoder data",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "No direct request to this dataset supplier; search text, coordinates or exact native IDs and filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Kartverket address and street geocoder data",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        ],
+        "credit": "© Kartverket",
+        "sent": "No direct request to this dataset supplier; search text, coordinates or exact native IDs and filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Kartverket place-name geocoder data",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        ],
+        "credit": "© Kartverket",
+        "sent": "No direct request to this dataset supplier; search text, coordinates or exact native IDs and filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur custom POI geocoder data",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS.",
+        "sent": "No direct request to this dataset supplier; search text, coordinates or exact native IDs and filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-maptiler",
+    "name": "MapTiler Geocoding",
+    "description": "Forward geocoding and autocomplete",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "MapTiler API Key",
+        "url": "https://cloud.maptiler.com/account/keys/",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "MapTiler",
+        "licenses": [
+          {
+            "text": "Proprietary",
+            "url": "https://www.maptiler.com/terms/cloud/"
+          }
+        ],
+        "credit": "© MapTiler © OpenStreetMap contributors",
+        "sent": "Search query text or coordinates (longitude, latitude), language, result limit",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.maptiler.com/privacy-policy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-motis",
+    "name": "MOTIS/Transitous Geocoding",
+    "description": "Transit stop geocoding",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [
+      {
+        "name": "motis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "Search query text, language",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "MOTIS (self-hosted)",
+        "licenses": [
+          {
+            "text": "MIT",
+            "url": "https://github.com/motis-project/motis"
+          }
+        ],
+        "credit": null,
+        "sent": "Search query text or coordinates (latitude, longitude), language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-nominatim",
+    "name": "Nominatim Geocoding",
+    "description": "Forward and reverse geocoding",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [
+      {
+        "name": "nominatim",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Nominatim (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-pelias",
+    "name": "Pelias Geocoding",
+    "description": "Self-hosted forward and reverse geocoding",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [
+      {
+        "name": "pelias",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Pelias (self-hosted)",
+        "licenses": [
+          {
+            "text": "MIT",
+            "url": "https://github.com/pelias/pelias/blob/master/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "geocoding-photon",
+    "name": "Photon Geocoding",
+    "description": "Forward and reverse geocoding with Photon or Tachyon",
+    "domains": [
+      "geocoding"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [
+      {
+        "name": "photon",
+        "optional": true
+      },
+      {
+        "name": "tachyon",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Photon",
+        "licenses": [
+          {
+            "text": "Apache-2.0 (software); ODbL-1.0 (OSM data)",
+            "url": "https://github.com/komoot/photon/blob/master/LICENSE"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/komoot/photon",
+        "terms": null
+      },
+      {
+        "name": "Tachyon",
+        "licenses": [
+          {
+            "text": "MIT (software)",
+            "url": "https://github.com/marselnenaj/tachyon/blob/v0.1.29/LICENSE"
+          },
+          {
+            "text": "ODbL-1.0 (OSM data)",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/marselnenaj/tachyon",
+        "terms": null
+      },
+      {
+        "name": "Photon (Komoot)",
+        "licenses": [
+          {
+            "text": "Apache-2.0 (software); ODbL-1.0 (OSM data)",
+            "url": "https://github.com/komoot/photon/blob/master/LICENSE"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.komoot.com/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "hotels",
+    "name": "Hotels",
+    "description": "Compares hotel deep links across booking platforms for a lodging place, with optional live lowest nightly rates via LiteAPI.",
+    "domains": [
+      "hotel-search"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "LiteAPI key (enables live prices)",
+        "url": "https://dashboard.liteapi.travel/signup",
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "Booking.com",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.booking.com/content/terms.html"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (with the hotel name, city, coordinates, check-in/check-out dates, and occupancy as URL parameters) is opened in your browser only when you click it",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.booking.com/content/privacy.html",
+        "terms": null
+      },
+      {
+        "name": "Expedia",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.expedia.com/lp/b/terms-of-service"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (with the hotel name, city, check-in/check-out dates, and occupancy as URL parameters) is opened in your browser only when you click it",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.expedia.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Hotels.com",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.hotels.com/lp/b/terms-of-service"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (with the hotel name, city, check-in/check-out dates, and occupancy as URL parameters) is opened in your browser only when you click it",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.hotels.com/legal/privacy",
+        "terms": null
+      },
+      {
+        "name": "Agoda",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.agoda.com/info/termsofuse.html"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (with the hotel name, city, check-in/check-out dates, and occupancy as URL parameters) is opened in your browser only when you click it",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.agoda.com/info/agoda-privacy.html",
+        "terms": null
+      },
+      {
+        "name": "Trip.com",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.trip.com/contents/service-guideline/terms.html?locale=en-xx"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound deep link (with the hotel name, city, check-in/check-out dates, and occupancy as URL parameters) is opened in your browser only when you click it",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.trip.com/contents/service-guideline/privacy-policy.html?locale=en_xx",
+        "terms": null
+      },
+      {
+        "name": "LiteAPI",
+        "licenses": [
+          {
+            "text": "Proprietary (commercial API)",
+            "url": "https://www.liteapi.travel/terms/"
+          }
+        ],
+        "credit": null,
+        "sent": "Place coordinates, search radius, check-in/check-out dates, occupancy, currency, guest nationality, and the operator's API key — sent server-side from OpenMapX, never from your browser",
+        "exposure": "proxied",
+        "commercial": "conditional",
+        "privacy": "https://www.liteapi.travel/privacy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-marine-weather",
+    "name": "Marine Weather (Open-Meteo)",
+    "description": "Wave height, swell, period, direction, and ocean current forecasts for coastal coordinates. Surfaces on the place panel for waterfront locations.",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Open-Meteo Marine",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0 (free tier: non-commercial only)",
+            "url": "https://open-meteo.com/en/terms"
+          }
+        ],
+        "credit": "Wave data from Open-Meteo (ECMWF WAM, DWD)",
+        "sent": "Latitude/longitude (rounded to 2 decimals for caching).",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://open-meteo.com/en/terms",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-noaa-tides",
+    "name": "NOAA Tides",
+    "description": "Today's astronomical high/low tide predictions for places near US-jurisdiction tide-prediction stations (NOAA CO-OPS).",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "NOAA Tides & Currents (CO-OPS)",
+        "licenses": [
+          {
+            "text": "U.S. Public Domain",
+            "url": "https://tidesandcurrents.noaa.gov/disclaimers.html"
+          }
+        ],
+        "credit": null,
+        "sent": "Place latitude and longitude (rounded to 4 decimals) plus the resolved station ID. Sent to NOAA as `application=OpenMapX`.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://tidesandcurrents.noaa.gov/privacy.html",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-ourairports",
+    "name": "OurAirports Knowledge",
+    "description": "Runway, frequency, and navaid detail for airports, matched by IATA/ICAO code",
+    "domains": [
+      "knowledge",
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OurAirports",
+        "licenses": [
+          {
+            "text": "Public domain",
+            "url": "https://unlicense.org/"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing per-request — the integration mirrors public CSV dumps at startup and matches in memory by IATA/ICAO code",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://ourairports.com/about.html",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-overture",
+    "name": "Overture Places Knowledge Enrichment",
+    "description": "Enriches place cards with brand, multilingual names, addresses, and contact details from Overture Maps Places",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": false,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "postgis",
+        "optional": false
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Overture Maps",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No end-user data is sent; place coordinates and identifiers are compared with the locally ingested Overture snapshot",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://overturemaps.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Foursquare",
+        "licenses": [
+          {
+            "text": "Apache-2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        ],
+        "credit": "Data from Foursquare. Copyright 2024 Foursquare Labs, Inc. All rights reserved. Available under Apache 2.0. Foursquare data was transformed to the Overture schema. Changed: 2026-03-18.",
+        "sent": "No data sent directly to Foursquare; data is accessed via the locally-ingested Overture Places snapshot",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foursquare.com/legal/privacy-center/",
+        "terms": null
+      },
+      {
+        "name": "Meta Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Meta",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.facebook.com/privacy/policy/",
+        "terms": null
+      },
+      {
+        "name": "Microsoft Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Microsoft",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://privacy.microsoft.com/privacystatement",
+        "terms": null
+      },
+      {
+        "name": "PinMeTo",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to PinMeTo",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.pinmeto.com/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Krick",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Krick",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.krick.com/datenschutz/",
+        "terms": null
+      },
+      {
+        "name": "RenderSEO",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to RenderSEO",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.renderseo.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "DAC",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to DAC",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.dacgroup.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "BrightQuery",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to BrightQuery",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://brightquery.com/privacy/",
+        "terms": null
+      },
+      {
+        "name": "AllThePlaces",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to AllThePlaces",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.alltheplaces.xyz/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-sun-time",
+    "name": "Sunrise-Sunset",
+    "description": "Sunrise, sunset, and twilight times for any location",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Sunrise-Sunset.org",
+        "licenses": [
+          {
+            "text": "Proprietary (free with attribution)",
+            "url": "https://sunrise-sunset.org/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Coordinates (latitude, longitude rounded to 4 decimal places), date, timezone ID (auto-detected from coordinates)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://sunrise-sunset.org/privacy",
+        "terms": null
+      },
+      {
+        "name": "Timezone Boundary Builder",
+        "licenses": [],
+        "credit": null,
+        "sent": "None; lookup runs locally on the server",
+        "exposure": "build-time",
+        "commercial": "yes",
+        "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+        "terms": "https://github.com/evansiroky/timezone-boundary-builder/blob/master/DATA_LICENSE"
+      }
+    ]
+  },
+  {
+    "id": "knowledge-tides-canada",
+    "name": "DFO/CHS Canadian Tides",
+    "description": "Tide predictions and water-level observations for Canadian coastal waters and the Great Lakes from the Canadian Hydrographic Service Integrated Water Level System (IWLS). Surfaces in the place panel for coastal Canadian places.",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Fisheries and Oceans Canada — CHS/IWLS",
+        "licenses": [
+          {
+            "text": "OGL-Canada-2.0",
+            "url": "https://open.canada.ca/en/open-government-licence-canada"
+          }
+        ],
+        "credit": "Contains information licensed under the Open Government Licence – Canada",
+        "sent": "Latitude/longitude (rounded to 4 decimals) or station ID.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.canada.ca/en/transparency/privacy.html",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-tides-ioc",
+    "name": "IOC Sea Level (global)",
+    "description": "Real-time water-level observations from ~700 stations worldwide, run by the IOC Sea Level Station Monitoring Facility (UNESCO). Surfaces in the place panel for coastal places where no national prediction network is in range.",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "IOC Sea Level Station Monitoring Facility",
+        "licenses": [
+          {
+            "text": "UNESCO-IOC public data",
+            "url": "https://www.unesco.org/en/open-access"
+          }
+        ],
+        "credit": "Water-level data from the IOC Sea Level Station Monitoring Facility",
+        "sent": "Latitude/longitude (rounded) or station code.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.unesco.org/en/legal-affairs/privacy-policy",
+        "terms": "https://www.ioc-sealevelmonitoring.org/disclaimer.php"
+      }
+    ]
+  },
+  {
+    "id": "knowledge-tides-norway",
+    "name": "Kartverket Sehavnivå (Norway)",
+    "description": "Norwegian tide predictions and water-level observations from Kartverket Sehavnivå. Surfaces in the place panel for coastal Norwegian places and Svalbard.",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Kartverket Sehavnivå",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Tide data from Kartverket (NLOD 2.0)",
+        "sent": "Latitude/longitude (rounded) or station code.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.kartverket.no/om-kartverket/personvern",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-tides-pegelonline",
+    "name": "WSV Pegelonline (Germany)",
+    "description": "Water-level observations for German coastal and estuarine gauges from the Federal Waterways and Shipping Administration (WSV). Surfaces in the place panel for German North Sea and Baltic places.",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "WSV Pegelonline",
+        "licenses": [
+          {
+            "text": "DL-DE-ZERO-2.0",
+            "url": "https://www.govdata.de/dl-de/zero-2-0"
+          }
+        ],
+        "credit": "Water-level observations from WSV Pegelonline",
+        "sent": "Latitude/longitude (rounded) or station UUID.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.pegelonline.wsv.de/gast/datenschutzhinweise",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-wikidata",
+    "name": "Wikidata Knowledge",
+    "description": "Structured knowledge for place details",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Wikidata",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://www.wikidata.org/wiki/Wikidata:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Wikidata entity ID (QID from OSM tag), language preference",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      },
+      {
+        "name": "Wikimedia Commons",
+        "licenses": [
+          {
+            "text": "Per-file (CC BY-SA, CC BY, or Public Domain)",
+            "url": "https://commons.wikimedia.org/wiki/Commons:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Image filename (from Wikidata P18 claim)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      },
+      {
+        "name": "Wikipedia",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-4.0 / GFDL",
+            "url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+          }
+        ],
+        "credit": null,
+        "sent": "Article title from the selected Wikidata sitelink, language code",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "knowledge-wikipedia",
+    "name": "Wikipedia Knowledge",
+    "description": "Description and thumbnail for place details",
+    "domains": [
+      "knowledge"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Wikipedia",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-4.0 / GFDL",
+            "url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+          }
+        ],
+        "credit": null,
+        "sent": "Article title and language code (extracted from OSM `wikipedia` tag)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      },
+      {
+        "name": "Wikimedia Commons",
+        "licenses": [
+          {
+            "text": "Per-file (CC BY-SA, CC BY, or Public Domain)",
+            "url": "https://commons.wikimedia.org/wiki/Commons:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Image filename (extracted from Wikipedia article thumbnail URL)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "landmark-models",
+    "name": "3D landmarks",
+    "description": "Draws 3D models of landmarks in the 3D view, in place of the extruded buildings they represent. Models come from the enabled landmark model providers.",
+    "domains": [
+      "landmark-models",
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "landmark-models-barrelman",
+    "name": "Landmarks (Barrelman)",
+    "description": "Low-poly 3D landmark models from the Barrelman Landmarks collection, drawn in the 3D view in place of the buildings they represent.",
+    "domains": [
+      "landmark-models"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Landmarks (Barrelman)",
+        "licenses": [
+          {
+            "text": "CC0-1.0 models; ODbL-1.0 placements",
+            "url": "https://github.com/alexwohlbruck/landmarks/blob/main/NOTICE"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing about you. The OpenMapX server requests public catalogue and model files.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Nothing about you. The placements come with the landmark catalogue.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "landmark-models-open-landmarks",
+    "name": "Open Landmarks",
+    "description": "Openly licensed 3D landmark models from Open Landmarks, drawn in the 3D view in place of the buildings they represent. Only models whose rights review has passed are shown.",
+    "domains": [
+      "landmark-models"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Open Landmarks",
+        "licenses": [
+          {
+            "text": "CC BY 4.0 and per-model licences for models; ODbL-1.0 placements",
+            "url": "https://github.com/benjamintd/open-landmarks/blob/main/LICENSES.md"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing about you. The OpenMapX server requests public catalogue and model files.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://vercel.com/legal/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Nothing about you. The placements come with the landmark catalogue.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "live-transit-db-ris",
+    "name": "DB Live Transit",
+    "description": "Provider integration for Deutsche Bahn RIS Maps live train positions",
+    "domains": [
+      "live-transit"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "DB RIS Maps Client ID",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/",
+        "checkedBy": [
+          "health check"
+        ]
+      },
+      {
+        "label": "DB RIS Maps API Key",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Deutsche Bahn RIS Maps",
+        "licenses": [
+          {
+            "text": "Proprietary (bilateral license)",
+            "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/nutzungsbedingungen"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data or location is sent. The server requests journey positions for the configured administration IDs (default 80,81) using DB API credentials; the visible map area is applied as a local filter after the response.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://developers.deutschebahn.com/db-api-marketplace/apis/privacypolicy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "live-transit-delfi-siri",
+    "name": "DELFI SIRI ET Rhein-Ruhr",
+    "description": "Passenger platforms from a community mirror of DELFI SIRI ET.",
+    "domains": [
+      "live-transit"
+    ],
+    "enabled": false,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "DELFI SIRI ET Rhein-Ruhr via traines.eu",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-4.0",
+            "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        ],
+        "credit": "DELFI e.V. (SIRI ET Rhein-Ruhr), mirrored by traines.eu",
+        "sent": "No user data is sent. One regional feed is downloaded server-side and matched locally.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": null,
+        "terms": "https://stc.traines.eu/mirror/german-delfi-siri/"
+      }
+    ]
+  },
+  {
+    "id": "live-transit-entur",
+    "name": "Entur Live Transit",
+    "description": "Provider integration for Entur realtime vehicles and Journey Planner situations in Norway",
+    "domains": [
+      "live-transit"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Entur Vehicle Positions v2",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "A GraphQL query containing the map bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur Journey Planner Situations",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "A GraphQL query for all national situations plus the ET-Client-Name header; no user data or location is sent (bounding-box filtering happens server-side after the fetch)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "live-transit-motis",
+    "name": "MOTIS GTFS-RT",
+    "description": "Live alerts and trip updates from MOTIS",
+    "domains": [
+      "live-transit"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "motis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "A stop ID (for alerts) or trip ID (for trip updates) for Transitous-served journeys is sent to api.transitous.org; no user or location data is included.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "MOTIS",
+        "licenses": [
+          {
+            "text": "Mixed (depends on upstream GTFS-RT feed)",
+            "url": null
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing is sent to a third party. Requests go to OpenMapX's own MOTIS deployment and carry only an internal stop ID (for alerts) or trip ID (for trip updates); no user or location data is included.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://motis-project.de/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "live-transit-siri-sx-ch",
+    "name": "Swiss SIRI-SX Live Alerts",
+    "description": "Realtime SIRI-SX service alerts for Switzerland surfaced from opentransportdata.swiss",
+    "domains": [
+      "live-transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit-opentransportdata-ch"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Open data platform mobility Switzerland – SIRI Situation Exchange",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data is sent. The complete and unplanned SIRI-SX feeds are polled server-side with an API key and a static requestor reference (\"OpenMapX\"); the requested stop, route, or bounding box is applied as a local filter on the cached feed and is never forwarded to the provider.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "map-details",
+    "name": "Map details",
+    "description": "Forests, street trees, lamps, signals and street paint in the 3D view",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "None; tiles from this installation's tile server",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "message-signs",
+    "name": "Message signs",
+    "description": "Dynamic message signs along the roads and the messages they show",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-3d-buildings",
+    "name": "3D view",
+    "description": "Tilt the map to reveal close-up 3D buildings from existing map tile data",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-air-quality",
+    "name": "OpenAQ Air Quality",
+    "description": "Recent PM2.5 concentrations from OpenAQ monitoring stations",
+    "domains": [
+      "air-quality"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "OpenAQ API Key",
+        "url": "https://explore.openaq.org/register",
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "OpenAQ",
+        "licenses": [
+          {
+            "text": "Varies by contributing source",
+            "url": "https://docs.openaq.org/resources/licenses"
+          }
+        ],
+        "credit": "OpenAQ and the contributing data owner",
+        "sent": "Bounding box or radius coordinates; location and sensor IDs for latest and hourly measurements",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://openaq.org/privacy/",
+        "terms": "https://docs.openaq.org/about/terms"
+      }
+    ]
+  },
+  {
+    "id": "overlay-ambient-places",
+    "name": "Nearby places",
+    "description": "Named places from a published regional OSM and Overture snapshot",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overture Maps",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://overturemaps.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Foursquare",
+        "licenses": [
+          {
+            "text": "Apache-2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        ],
+        "credit": "Data from Foursquare. Copyright 2024 Foursquare Labs, Inc. All rights reserved. Available under Apache 2.0. Foursquare data was transformed to the Overture schema. Changed: 2026-03-18.",
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foursquare.com/legal/privacy-center/",
+        "terms": null
+      },
+      {
+        "name": "Meta Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.facebook.com/privacy/policy/",
+        "terms": null
+      },
+      {
+        "name": "Microsoft Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://privacy.microsoft.com/privacystatement",
+        "terms": null
+      },
+      {
+        "name": "PinMeTo",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.pinmeto.com/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Krick",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.krick.com/datenschutz/",
+        "terms": null
+      },
+      {
+        "name": "RenderSEO",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.renderseo.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "DAC",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.dacgroup.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "BrightQuery",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://brightquery.com/privacy/",
+        "terms": null
+      },
+      {
+        "name": "AllThePlaces",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "None; hosted regional tiles",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.alltheplaces.xyz/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-cycling",
+    "name": "Cycling Infrastructure",
+    "description": "Cycling infrastructure visualization on the map",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-earthquakes",
+    "name": "Earthquakes",
+    "description": "Recent earthquakes worldwide",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-environment",
+    "name": "Environmental Sensors (openSenseMap + Sensor.Community)",
+    "description": "Citizen science environmental sensor stations showing temperature, humidity, PM2.5, PM10, UV, noise, and more",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "openSenseMap",
+        "licenses": [
+          {
+            "text": "PDDL-1.0 (data); MIT (code)",
+            "url": "https://opendatacommons.org/licenses/pddl/1-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates, exposure filter (outdoor/indoor), date",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://sensebox.de/en/privacy.html",
+        "terms": null
+      },
+      {
+        "name": "Sensor.Community",
+        "licenses": [
+          {
+            "text": "DbCL 1.0",
+            "url": "https://opendatacommons.org/licenses/dbcl/1-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates, hardware sensor type",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://sensor.community/en/privacy-terms/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-hiking",
+    "name": "Hiking Trails",
+    "description": "Hiking trail routes and mountain shelter locations",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Waymarked Trails",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-3.0-DE (tiles); ODbL-1.0 (OSM data)",
+            "url": "https://hiking.waymarkedtrails.org/#help-legal"
+          }
+        ],
+        "credit": "© waymarkedtrails.org, © OpenStreetMap contributors",
+        "sent": "Search query text or bounding box coordinates, result limit",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      },
+      {
+        "name": "Refuges.info",
+        "licenses": [
+          {
+            "text": "CC BY-SA 2.0 FR",
+            "url": "https://www.refuges.info/wiki/licence"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates, optional shelter type filter",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.refuges.info/wiki/mentions-legales",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "OSM relation ID for trail geometry",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-live-transit",
+    "name": "Live Transit",
+    "description": "Real-time transit vehicles and service alerts from enabled provider integrations",
+    "domains": [
+      "map-overlay",
+      "live-transit"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-natural-events",
+    "name": "Natural Events",
+    "description": "Volcanoes, tropical cyclones, floods, landslides, sea and lake ice, drought, and dust storms worldwide, with alert levels where published",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-nautical",
+    "name": "Nautical Charts",
+    "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, optional NOAA charts in US waters, and harbours/marinas with facility details. Click a harbour to open its place panel.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenSeaMap",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-2.0",
+            "url": "https://creativecommons.org/licenses/by-sa/2.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "Tile coordinates, depth tile bounds, and the viewport bounds and zoom level for harbour lists.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.openseamap.org/index.php?id=imprint",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Harbour coordinates, search radius and facility filters go only to a self-hosted engine, even when public fallback is enabled.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "GEBCO",
+        "licenses": [
+          {
+            "text": "Public domain",
+            "url": "https://www.gebco.net/data-products/gridded-bathymetry-data"
+          }
+        ],
+        "credit": "Imagery reproduced from the GEBCO Grid, GEBCO Compilation Group",
+        "sent": "Tile bounds in EPSG:3857.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.gebco.net/privacy-policy",
+        "terms": "https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use"
+      },
+      {
+        "name": "NOAA Maritime Chart Service",
+        "licenses": [
+          {
+            "text": "U.S. Public Domain",
+            "url": "https://www.nauticalcharts.noaa.gov/data/data-licensing.html"
+          }
+        ],
+        "credit": "NOAA Office of Coast Survey",
+        "sent": "Tile bounds in EPSG:3857.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.noaa.gov/protecting-your-privacy",
+        "terms": null
+      },
+      {
+        "name": "NOAA Tides & Currents (CO-OPS)",
+        "licenses": [
+          {
+            "text": "U.S. Public Domain",
+            "url": "https://tidesandcurrents.noaa.gov/disclaimers.html"
+          }
+        ],
+        "credit": null,
+        "sent": "A station ID and a date/time range (and a station-type filter when fetching the station catalog). No personal data.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://tidesandcurrents.noaa.gov/privacy.html",
+        "terms": null
+      },
+      {
+        "name": "Kartverket Sjøkart",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Nautical charts © Kartverket (NLOD 2.0)",
+        "sent": "Tile bounding box in EPSG:3857.",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.kartverket.no/om-kartverket/personvern",
+        "terms": null
+      },
+      {
+        "name": "Fisheries and Oceans Canada — CHS/IWLS",
+        "licenses": [
+          {
+            "text": "OGL-Canada-2.0",
+            "url": "https://open.canada.ca/en/open-government-licence-canada"
+          }
+        ],
+        "credit": null,
+        "sent": "A station ID and a from/to time range (and a time-series-code filter when fetching the station catalog). No personal data.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.canada.ca/en/transparency/privacy.html",
+        "terms": null
+      },
+      {
+        "name": "Kartverket Sehavnivå",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": null,
+        "sent": "A station's latitude/longitude and a from/to time range for the requested data. No personal data.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.kartverket.no/om-kartverket/personvern",
+        "terms": null
+      },
+      {
+        "name": "WSV Pegelonline",
+        "licenses": [
+          {
+            "text": "DL-DE-ZERO-2.0",
+            "url": "https://www.govdata.de/dl-de/zero-2-0"
+          }
+        ],
+        "credit": null,
+        "sent": "A station UUID for the measurement series (and a North Sea / Baltic Sea waters filter when fetching the station catalog). No personal data.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.pegelonline.wsv.de/gast/datenschutzhinweise",
+        "terms": null
+      },
+      {
+        "name": "IOC Sea Level Station Monitoring Facility",
+        "licenses": [
+          {
+            "text": "UNESCO-IOC public data",
+            "url": "https://www.unesco.org/en/open-access"
+          }
+        ],
+        "credit": null,
+        "sent": "A station code and a time period in days for observations. No personal data.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.unesco.org/en/legal-affairs/privacy-policy",
+        "terms": "https://www.ioc-sealevelmonitoring.org/disclaimer.php"
+      },
+      {
+        "name": "EMODnet Physics",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "A request for the near-real-time sea-level station layer; no location or query parameters derived from the user are sent.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://emodnet.ec.europa.eu/en/privacy-statement",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-ourairports",
+    "name": "Airports Overlay",
+    "description": "Worldwide airport markers from OurAirports (~85,000 records). Toggleable map layer with type filters (large, medium, small, heliports, etc.); clicking a marker opens the place panel with runways, frequencies, and navaids.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OurAirports",
+        "licenses": [
+          {
+            "text": "Public domain",
+            "url": "https://unlicense.org/"
+          }
+        ],
+        "credit": null,
+        "sent": "Map viewport bounding box, optionally filtered by airport type.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://ourairports.com/about.html",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-satellite",
+    "name": "NASA GIBS Satellite Imagery",
+    "description": "Browse NASA satellite imagery layers with date selection — true-color Earth, vegetation, snow cover, sea surface temperature, night lights, and aerosol data.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "NASA GIBS",
+        "licenses": [
+          {
+            "text": "U.S. Public Domain",
+            "url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance"
+          }
+        ],
+        "credit": null,
+        "sent": "Layer identifier, date, tile coordinates (z/y/x); no user data for capabilities",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.nasa.gov/privacy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-schematic-transit",
+    "name": "Schematic Transit Map",
+    "description": "Overlay schematic transit-network maps — tram, metro and light rail, commuter rail, and long-distance rail — in metro-map (octilinear), geographic, or radial layout. Rendered from OpenStreetMap by LOOM (University of Freiburg) and proxied through this server. Coverage and freshness vary by region.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "LOOM Transit Maps (University of Freiburg)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors, rendered by LOOM (University of Freiburg)",
+        "sent": "Map tile coordinates (zoom/x/y) and the selected network group and layout. Requests are made by the OpenMapX server, never directly by your browser.",
+        "exposure": "proxied",
+        "commercial": "unknown",
+        "privacy": "https://uni-freiburg.de/datenschutzerklaerung/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-sun-time",
+    "name": "Daylight & Time Zones",
+    "description": "Day/night terminator with civil, nautical and astronomical twilight shading, plus time zone boundaries",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "timezone-boundary-builder (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Nothing — the boundaries are vendored and served from this instance",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-tool-measurement",
+    "name": "Measurement Tool",
+    "description": "Distance and area measurement tool for the map",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-tool-travel-time",
+    "name": "Travel Time",
+    "description": "Street-mode isochrone polygons and estimated MOTIS transit reachability bands. Transit responses carry their actual runtime attribution separately.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "valhalla",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-traffic-flow",
+    "name": "Overlay traffic flow",
+    "description": "Shows traffic speeds on the map when a traffic source is available.",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-traffic-tomtom",
+    "name": "TomTom Traffic",
+    "description": "Real-time traffic flow visualization",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "TomTom Traffic API Key",
+        "url": "https://developer.tomtom.com/",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "TomTom",
+        "licenses": [
+          {
+            "text": "Proprietary",
+            "url": "https://developer.tomtom.com/terms-and-conditions"
+          }
+        ],
+        "credit": "© TomTom",
+        "sent": "Tile coordinates (z/x/y), traffic style",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://www.tomtom.com/en_us/privacy/general/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-transit",
+    "name": "Public Transit",
+    "description": "Public transit route visualization on the map",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-weather",
+    "name": "Weather Overlay",
+    "description": "Precipitation radar, temperature, and other weather map layers",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "OpenWeatherMap API Key",
+        "url": "https://home.openweathermap.org/users/sign_up",
+        "checkedBy": [
+          "OpenWeatherMap"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "RainViewer",
+        "licenses": [
+          {
+            "text": "Proprietary (personal/educational use only)",
+            "url": "https://www.rainviewer.com/terms.html"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static metadata feed)",
+        "exposure": "proxied",
+        "commercial": "no",
+        "privacy": "https://www.rainviewer.com/privacy.html",
+        "terms": null
+      },
+      {
+        "name": "OpenWeather",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://openweathermap.org/full-price"
+          }
+        ],
+        "credit": "© OpenWeather",
+        "sent": "Weather layer name, tile coordinates (z/x/y)",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": "https://openweather.co.uk/privacy-policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "overlay-weather-alerts",
+    "name": "Weather Alerts",
+    "description": "Active severe weather warnings and civil-protection alerts from public weather services",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-wildfires",
+    "name": "Wildfires",
+    "description": "Satellite fire detections, reported fire perimeters, satellite-derived burned areas and observed smoke",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "overlay-winter-sports",
+    "name": "Winter Sports",
+    "description": "Winter sports piste and lift visualization",
+    "domains": [
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenSnowMap",
+        "licenses": [
+          {
+            "text": "CC BY-SA (tiles); ODbL-1.0 (OSM data)",
+            "url": "https://www.opensnowmap.org/iframes/about.eng.html"
+          }
+        ],
+        "credit": "OpenSnowMap, © OpenStreetMap contributors",
+        "sent": "Tile coordinates (z/x/y)",
+        "exposure": "proxied",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the bounding box of the visible map area. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the bounding box of the visible map area. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "parking",
+    "name": "Parking Facilities",
+    "description": "Car parks with their spaces, live occupancy and tariffs, from every enabled parking provider",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for car parks and parking spaces with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (parking, parking_space). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries for car parks and parking spaces with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (parking, parking_space). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "photos",
+    "name": "Photos",
+    "description": "Aggregated place photos from multiple providers",
+    "domains": [
+      "photos"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "OpenStreetMap element reference (node/way/relation) or place name and coordinates, used to look up the element's tags",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Google Photos",
+        "licenses": [
+          {
+            "text": "Per-file (copyright holder)",
+            "url": null
+          }
+        ],
+        "credit": null,
+        "sent": "The Google Photos share URL taken from the place's OpenStreetMap image tag (no user or account data)",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://policies.google.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Wikimedia Commons",
+        "licenses": [
+          {
+            "text": "Per-file (CC BY-SA, CC BY, or Public Domain)",
+            "url": "https://commons.wikimedia.org/wiki/Commons:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Wikimedia Commons filename from the image tag",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "photos-flickr",
+    "name": "Flickr Photos",
+    "description": "Geotagged place photos",
+    "domains": [
+      "photos"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "photos"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Flickr API Key",
+        "url": "https://www.flickr.com/services/apps/create/apply/",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Flickr",
+        "licenses": [
+          {
+            "text": "Proprietary",
+            "url": "https://www.flickr.com/help/terms/api"
+          }
+        ],
+        "credit": null,
+        "sent": "Coordinates (latitude, longitude), search radius (0.5 km), result limit",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.flickr.com/help/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "photos-mapillary",
+    "name": "Mapillary Photos",
+    "description": "Street-level photos near places",
+    "domains": [
+      "photos"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "photos"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Mapillary Access Token",
+        "url": "https://www.mapillary.com/dashboard/developers",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Mapillary",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-4.0 (imagery); Proprietary (API)",
+            "url": "https://www.mapillary.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates (~660 m around point), result limit",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.mapillary.com/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "photos-panoramax",
+    "name": "Panoramax Photos",
+    "description": "Street-level photos near places",
+    "domains": [
+      "photos"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "photos"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Panoramax",
+        "licenses": [
+          {
+            "text": "etalab-2.0 (IGN); CC-BY-SA-4.0 (OSM France)",
+            "url": "https://docs.panoramax.fr/"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates (~660 m around point), result limit",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.ign.fr/institut/donnees-caractere-personnel",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "photos-wikimedia",
+    "name": "Wikimedia Photos",
+    "description": "Place photos from Wikimedia Commons (geo-search and tag-based lookup)",
+    "domains": [
+      "photos"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "photos"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Wikimedia Commons",
+        "licenses": [
+          {
+            "text": "Per-file (CC BY-SA, CC BY, or Public Domain)",
+            "url": "https://commons.wikimedia.org/wiki/Commons:Licensing"
+          }
+        ],
+        "credit": "Photos via Wikimedia Commons — each image credited to its author under its own licence",
+        "sent": "Coordinates (latitude, longitude) with 500 m radius for geo-search; Wikimedia Commons filename or category name (from OSM wikimedia_commons tag) for tag-based lookup",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "poi-overpass",
+    "name": "Overpass POI Search",
+    "description": "Category-based point of interest search",
+    "domains": [
+      "poi-search"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "poi-search"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "poi-overture",
+    "name": "Overture Places POI Search",
+    "description": "Commercial POI search powered by Overture Maps Places data (restaurants, hotels, shops, and more)",
+    "domains": [
+      "poi-search"
+    ],
+    "enabled": false,
+    "dependencies": [
+      "poi-search"
+    ],
+    "requires": [
+      {
+        "name": "postgis",
+        "optional": false
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Overture Maps",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No end-user data is sent; OpenMapX queries a locally ingested regional snapshot",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://overturemaps.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Foursquare",
+        "licenses": [
+          {
+            "text": "Apache-2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        ],
+        "credit": "Data from Foursquare. Copyright 2024 Foursquare Labs, Inc. All rights reserved. Available under Apache 2.0. Foursquare data was transformed to the Overture schema. Changed: 2026-03-18.",
+        "sent": "No data is sent directly to Foursquare; records are read from the local Overture snapshot",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foursquare.com/legal/privacy-center/",
+        "terms": null
+      },
+      {
+        "name": "Meta Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Meta",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.facebook.com/privacy/policy/",
+        "terms": null
+      },
+      {
+        "name": "Microsoft Places",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Microsoft",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://privacy.microsoft.com/privacystatement",
+        "terms": null
+      },
+      {
+        "name": "PinMeTo",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to PinMeTo",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.pinmeto.com/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "Krick",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to Krick",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.krick.com/datenschutz/",
+        "terms": null
+      },
+      {
+        "name": "RenderSEO",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to RenderSEO",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.renderseo.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "DAC",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to DAC",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.dacgroup.com/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "BrightQuery",
+        "licenses": [
+          {
+            "text": "CDLA-Permissive-2.0",
+            "url": "https://cdla.dev/permissive-2-0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to BrightQuery",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://brightquery.com/privacy/",
+        "terms": null
+      },
+      {
+        "name": "AllThePlaces",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No data is sent directly to AllThePlaces",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.alltheplaces.xyz/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "poi-search",
+    "name": "POI Search",
+    "description": "Point-of-interest category search",
+    "domains": [
+      "poi-search"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "postgis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Name Suggestion Index",
+        "licenses": [
+          {
+            "text": "BSD-3-Clause",
+            "url": "https://github.com/osmlab/name-suggestion-index/blob/main/LICENSE.md"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing per-request — the catalog is compiled from the published dataset at build time and matched in memory",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+        "terms": null
+      },
+      {
+        "name": "Wikimedia Commons (brand logos)",
+        "licenses": [
+          {
+            "text": "Per-file (CC BY-SA, CC BY, or Public Domain)",
+            "url": "https://commons.wikimedia.org/wiki/Commons:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "The Wikimedia Commons filename referenced by the brand's catalog entry, requested through the image proxy so the browser never contacts Commons directly",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      },
+      {
+        "name": "Wikidata",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://www.wikidata.org/wiki/Wikidata:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing per request; the downloaded artifact is compiled at build time and read locally",
+        "exposure": "build-time",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "restaurants",
+    "name": "Restaurants",
+    "description": "Restaurant menu and ordering links resolved from each venue's own website",
+    "domains": [
+      "restaurant-menu"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "No request is made to OpenStreetMap. The OpenMapX server makes one robots-aware, byte-capped request to the contributed venue website (plus its robots.txt) and sends only normal HTTP request metadata. It does not submit forms or crawl provider sites.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "reviews",
+    "name": "Reviews",
+    "description": "Crowd-sourced place reviews and ratings",
+    "domains": [
+      "reviews"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "geocoding"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "reviews-mangrove",
+    "name": "Mangrove.reviews",
+    "description": "Open, decentralized, signed reviews",
+    "domains": [
+      "reviews"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "reviews"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Mangrove.reviews",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "On read: a geo: subject URI with the place's coordinates and an uncertainty radius (no place name). On submit: a user-signed review JWT (rating, opinion, metadata). On image upload: the attached image file",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mangrove.reviews/terms",
+        "terms": null
+      },
+      {
+        "name": "Mangrove shared signer",
+        "licenses": [
+          {
+            "text": "Mangrove service terms",
+            "url": "https://mangrove.reviews/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Browser redirect: registered client ID, callback URL, login provider, random state and optional Bluesky handle. Provider login is handled by Mangrove. Authenticated relay: session token and, when signing, review content. Tokens are not stored by OpenMapX.",
+        "exposure": "mixed",
+        "commercial": "unknown",
+        "privacy": "https://mangrove.reviews/terms",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "ride-deeplink",
+    "name": "Ride Apps",
+    "description": "Opens a ride-hailing app (Uber, Lyft, Bolt, FREENOW, Yango) from the ride directions mode. OpenMapX fetches no fares, wait times or vehicle data: each result is a link built locally and opened in your browser only when you click it.",
+    "domains": [
+      "ride-hailing"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Uber",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://developer.uber.com/docs/businesses/terms-of-use"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound link to m.uber.com is built locally and opened in your browser only when you click it. When the operator has configured an Uber Client ID, the URL carries the pickup and destination latitude, longitude and formatted address, plus that Client ID so referrals can be attributed. Without a Client ID the web link is the plain Uber site and carries no trip data at all.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.uber.com/legal/privacy/users/en/",
+        "terms": null
+      },
+      {
+        "name": "Lyft",
+        "licenses": [
+          {
+            "text": "Proprietary (deep-link only)",
+            "url": "https://www.lyft.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound link to lyft.com is built locally and opened in your browser only when you click it. The URL carries the pickup and destination latitude and longitude, and their addresses when known. If the operator has configured a Lyft partner Client ID it is added so referrals can be attributed.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.lyft.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "Bolt",
+        "licenses": [
+          {
+            "text": "Proprietary (link-out only)",
+            "url": "https://bolt.eu/en/legal/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound link to bolt.eu is opened in your browser only when you click it. Bolt publishes no parameterised link format, so the URL carries no pickup, destination or address data.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://bolt.eu/en/legal/privacy-for-riders/",
+        "terms": null
+      },
+      {
+        "name": "FREENOW",
+        "licenses": [
+          {
+            "text": "Proprietary (link-out only)",
+            "url": "https://www.free-now.com/uk/terms-conditions/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound link to free-now.com is opened in your browser only when you click it. FREENOW publishes no parameterised link format, so the URL carries no pickup, destination or address data.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://www.free-now.com/uk/privacy/",
+        "terms": null
+      },
+      {
+        "name": "Yango",
+        "licenses": [
+          {
+            "text": "Proprietary (link-out only)",
+            "url": "https://yango.com/legal/yango_termsofuse/"
+          }
+        ],
+        "credit": null,
+        "sent": "None sent by OpenMapX — an outbound link to yango.com is opened in your browser only when you click it. The URL carries no pickup, destination or address data.",
+        "exposure": "direct",
+        "commercial": "conditional",
+        "privacy": "https://yango.com/legal/yango_privacy_notice/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "ride-gofs",
+    "name": "GOFS On-Demand Rides",
+    "description": "Reads on-demand transport feeds published in the General On-Demand Feed Specification (GOFS 1.0) — taxi registries, microtransit and paratransit operators — to show which services cover your trip, how long the wait is, what the ride costs and how to book it. Feeds come from the community-maintained GOFS registry plus any the operator of this deployment adds.",
+    "domains": [
+      "ride-hailing"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Taxi Montréal API key",
+        "url": "https://www.registretaximontreal.ca/documentation-technique/",
+        "checkedBy": []
+      },
+      {
+        "label": "Custom GOFS feed 1 API key",
+        "url": null,
+        "checkedBy": []
+      },
+      {
+        "label": "Custom GOFS feed 2 API key",
+        "url": null,
+        "checkedBy": []
+      },
+      {
+        "label": "Custom GOFS feed 3 API key",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "Registre des taxis de Montréal",
+        "licenses": [
+          {
+            "text": "Proprietary (API key required)",
+            "url": "https://www.registretaximontreal.ca/documentation-technique/"
+          }
+        ],
+        "credit": null,
+        "sent": "Only when an API key has been configured, and requested by this OpenMapX server rather than your browser. Service areas and operating rules are downloaded and cached. When you open the ride mode with a pickup in Montreal, the pickup and destination coordinates (and their addresses, when known) are sent to the registry so it can return a wait time. Your identity is not sent, and the result is never cached or stored.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.registretaximontreal.ca/",
+        "terms": null
+      },
+      {
+        "name": "Custom GOFS feed 1",
+        "licenses": [
+          {
+            "text": "Set by the feed operator",
+            "url": "https://gofs.org/"
+          }
+        ],
+        "credit": null,
+        "sent": "Only when the operator has configured a feed in this slot, and requested by this OpenMapX server rather than your browser. Service areas and operating rules are downloaded and cached. When you open the ride mode within that feed's service area, the pickup and destination coordinates (and their addresses, when known) are sent to it so it can return a wait time and price. Your identity is not sent, and the result is never cached or stored. Which feed this is, and the terms it operates under, are set by the operator of this deployment.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://gofs.org/",
+        "terms": null
+      },
+      {
+        "name": "Custom GOFS feed 2",
+        "licenses": [
+          {
+            "text": "Set by the feed operator",
+            "url": "https://gofs.org/"
+          }
+        ],
+        "credit": null,
+        "sent": "Only when the operator has configured a feed in this slot, and requested by this OpenMapX server rather than your browser. Service areas and operating rules are downloaded and cached. When you open the ride mode within that feed's service area, the pickup and destination coordinates (and their addresses, when known) are sent to it so it can return a wait time and price. Your identity is not sent, and the result is never cached or stored. Which feed this is, and the terms it operates under, are set by the operator of this deployment.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://gofs.org/",
+        "terms": null
+      },
+      {
+        "name": "Custom GOFS feed 3",
+        "licenses": [
+          {
+            "text": "Set by the feed operator",
+            "url": "https://gofs.org/"
+          }
+        ],
+        "credit": null,
+        "sent": "Only when the operator has configured a feed in this slot, and requested by this OpenMapX server rather than your browser. Service areas and operating rules are downloaded and cached. When you open the ride mode within that feed's service area, the pickup and destination coordinates (and their addresses, when known) are sent to it so it can return a wait time and price. Your identity is not sent, and the result is never cached or stored. Which feed this is, and the terms it operates under, are set by the operator of this deployment.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://gofs.org/",
+        "terms": null
+      },
+      {
+        "name": "MobilityData GOFS registry",
+        "licenses": [
+          {
+            "text": "Apache-2.0",
+            "url": "https://github.com/MobilityData/GOFS/blob/main/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "None about you. This OpenMapX server downloads a public list of feed URLs from the GOFS repository on GitHub. The request carries no pickup, destination, account or device information of any kind, and is made whether or not anyone is using the ride mode.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+        "terms": null
+      },
+      {
+        "name": "GOFS on-demand feeds",
+        "licenses": [
+          {
+            "text": "Apache-2.0",
+            "url": "https://github.com/MobilityData/GOFS/blob/main/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "Requested by this OpenMapX server, not by your browser. Service areas, brands, calendars and fares are downloaded once and cached. When you open the ride mode, the pickup and destination coordinates (and their addresses, when known) are sent to the configured feed's wait-time and booking endpoints so it can return a wait time and price. The result is never cached or stored, and which feeds are contacted is set by the operator of this deployment.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mobilitydata.org/privacy-policy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "ride-hailing",
+    "name": "Ride Hailing",
+    "description": "Collects the available ride-hailing providers for a trip and hands off to the one you choose. The route itself is calculated by the normal driving router; this integration adds providers, fares and booking links on top.",
+    "domains": [
+      "ride-hailing"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "ride-partner",
+    "name": "Ride Partners",
+    "description": "Stores Yango and Karhoo credentials. Neither partner provides rides through OpenMapX.",
+    "domains": [
+      "ride-hailing"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Yango Client ID (clid)",
+        "url": "https://yango.com/en_int/partner-program/documentation/",
+        "checkedBy": []
+      },
+      {
+        "label": "Yango API Key",
+        "url": "https://yango.com/en_int/partner-program/documentation/",
+        "checkedBy": []
+      },
+      {
+        "label": "Karhoo Client ID",
+        "url": "https://karhoo.readme.io/",
+        "checkedBy": []
+      },
+      {
+        "label": "Karhoo Client Secret",
+        "url": "https://karhoo.readme.io/",
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "Yango",
+        "licenses": [
+          {
+            "text": "Proprietary (partner agreement)",
+            "url": "https://yango.com/legal/yango_termsofuse/"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing is sent. No request is made to Yango: this integration only holds the credential fields and their setup guide. Should an adapter be added later, this entry will be updated to describe exactly what it transmits before any request is made.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://yango.com/legal/yango_privacy_notice/",
+        "terms": null
+      },
+      {
+        "name": "Karhoo",
+        "licenses": [
+          {
+            "text": "Proprietary (partner agreement)",
+            "url": "https://www.karhoo.com/terms-and-conditions/"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing is sent. No request is made to Karhoo: this integration only holds the credential fields and their setup guide. Should an adapter be added later, this entry will be updated to describe exactly what it transmits before any request is made.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.karhoo.com/privacy-policy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "road-conditions",
+    "name": "Road conditions",
+    "description": "Collects road incidents and displays them on the map.",
+    "domains": [
+      "road-conditions",
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "road-maintenance",
+    "name": "Road maintenance",
+    "description": "Where road maintenance vehicles such as snowploughs and spreaders are and what they are doing",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "road-weather",
+    "name": "Road weather",
+    "description": "Road weather stations and what they measure: the state and temperature of the road surface and the weather above it",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "routing",
+    "name": "Routing",
+    "description": "Point-to-point routing and directions",
+    "domains": [
+      "routing"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "routing-engine",
+        "optional": true
+      },
+      {
+        "name": "data-manager",
+        "optional": true
+      },
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries built from the route: bounding boxes along the route for alerts, short route traces near motorway decision points for lane guidance, and manoeuvre points for landmarks. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Overpass QL queries built from the route: bounding boxes along the route for alerts, short route traces near motorway decision points for lane guidance, and manoeuvre points for landmarks. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "routing-brouter",
+    "name": "BRouter Cycling",
+    "description": "Elevation-aware bicycle routing with bike profiles and quieter-road preferences",
+    "domains": [
+      "routing"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "routing"
+    ],
+    "requires": [
+      {
+        "name": "brouter",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "BRouter",
+        "licenses": [
+          {
+            "text": "MIT (BRouter engine); ODbL-1.0 (OpenStreetMap data)",
+            "url": "https://github.com/abrensch/brouter/blob/master/LICENSE"
+          }
+        ],
+        "credit": "Routing: BRouter, © OpenStreetMap contributors",
+        "sent": "Waypoint coordinates, bike type, hill and quieter-road preferences, ferry avoidance and exclusion geometry",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://github.com/abrensch/brouter",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "routing-osrm",
+    "name": "OSRM Routing",
+    "description": "Driving route calculation",
+    "domains": [
+      "routing"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "routing"
+    ],
+    "requires": [
+      {
+        "name": "osrm",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OSRM",
+        "licenses": [
+          {
+            "text": "BSD-2-Clause (software); custom demo server policy",
+            "url": "https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy"
+          }
+        ],
+        "credit": "OSRM, © OpenStreetMap contributors",
+        "sent": "Route waypoint coordinates, optional avoidance options (motorway, toll, ferry)",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.fossgis.de/datenschutzerkl%C3%A4rung/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "routing-valhalla",
+    "name": "Valhalla Routing",
+    "description": "Walking and cycling route calculation",
+    "domains": [
+      "routing"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "routing"
+    ],
+    "requires": [
+      {
+        "name": "valhalla",
+        "optional": true
+      }
+    ],
+    "credentials": [
+      {
+        "label": "Valhalla API key",
+        "url": "https://client.stadiamaps.com/dashboard/",
+        "checkedBy": [
+          "Stadia Maps"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Valhalla",
+        "licenses": [
+          {
+            "text": "MIT (Valhalla routing engine); ODbL-1.0 (OSM data)",
+            "url": "https://github.com/valhalla/valhalla/blob/master/COPYING"
+          }
+        ],
+        "credit": "Routing: Valhalla, © OpenStreetMap contributors",
+        "sent": "Route waypoint coordinates, travel mode, avoidance options (highways, ferry), unit preference, language. For separate elevation requests: route geometry coordinates, route length estimate, sampling interval, polyline encoding and precision; bicycle type, hill preference and quieter-road preference. For walking routes: the route geometry (to find its crosswalks) and points along it (to name the streets it follows and crosses). For isochrones: the centre point's coordinates, travel mode and contour times in minutes",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/valhalla/valhalla",
+        "terms": null
+      },
+      {
+        "name": "Stadia Maps",
+        "licenses": [
+          {
+            "text": "MIT (Valhalla routing engine); Stadia Maps",
+            "url": "https://stadiamaps.com/terms-of-service/"
+          }
+        ],
+        "credit": "Routing © Stadia Maps, © OpenStreetMap contributors",
+        "sent": "Route waypoint coordinates, travel mode, avoidance options (highways, ferry), unit preference, language. For separate elevation requests: route geometry coordinates, route length estimate, sampling interval, polyline encoding and precision; bicycle type, hill preference and quieter-road preference. For walking routes: the route geometry (to find its crosswalks) and points along it (to name the streets it follows and crosses). For isochrones: the centre point's coordinates, travel mode and contour times in minutes",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://stadiamaps.com/privacy/privacy-policy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "scooter-sharing",
+    "name": "Scooter Sharing",
+    "description": "E-scooter and moped sharing locations and availability",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [
+      {
+        "name": "motis",
+        "optional": true
+      },
+      {
+        "name": "nominatim",
+        "optional": true
+      }
+    ],
+    "credentials": [
+      {
+        "label": "NRW Mobidrom Client ID",
+        "url": "https://www.mobilitaetsdaten.nrw/dataset/e-scooter-sharing-nrw",
+        "checkedBy": [
+          "NRW Mobidrom E-Scooter"
+        ]
+      },
+      {
+        "label": "NRW Mobidrom Client Secret",
+        "url": "https://www.mobilitaetsdaten.nrw/dataset/e-scooter-sharing-nrw",
+        "checkedBy": [
+          "NRW Mobidrom E-Scooter"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "GBFS Catalog (MobilityData)",
+        "licenses": [
+          {
+            "text": "CC-BY-3.0 (spec); per-operator data licenses",
+            "url": "https://github.com/MobilityData/gbfs/blob/master/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static catalog)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mobilitydata.org/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "Felyx",
+        "licenses": [
+          {
+            "text": "Proprietary (undocumented API)",
+            "url": "https://www.felyx.com/cdn/files/0e66dc4940cea8d358599e7d2c6b9113b3c443aa.pdf"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (fetches entire dataset, filtered server-side to bounding box)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://cooltra.com/en/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "Entur Mobility v2",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "GBFS station and vehicle identifiers (and system identifiers for geofencing) of items already found within the viewport. No user account or raw location data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "NRW.Mobidrom E-Scooter Sharing",
+        "licenses": [
+          {
+            "text": "Per-operator licenses (Voi, Lime) republished by NRW.Mobidrom GmbH",
+            "url": "https://www.mobilitaetsdaten.nrw/dataset/e-scooter-sharing-nrw"
+          }
+        ],
+        "credit": null,
+        "sent": "OAuth2 client credentials (no user data; server-only)",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.mobilitaetsdaten.nrw/datenschutz",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "search-nlp",
+    "name": "Natural-Language Search",
+    "description": "Interprets searches in everyday language. A configured language model can receive the query.",
+    "domains": [
+      "search-nlp"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "local-ai",
+        "optional": true
+      }
+    ],
+    "credentials": [
+      {
+        "label": "Anthropic API key",
+        "url": "https://console.anthropic.com/settings/keys",
+        "checkedBy": []
+      },
+      {
+        "label": "OpenAI API key",
+        "url": "https://platform.openai.com/api-keys",
+        "checkedBy": []
+      },
+      {
+        "label": "Google Gemini API key",
+        "url": "https://aistudio.google.com/app/apikey",
+        "checkedBy": []
+      },
+      {
+        "label": "OpenRouter API key",
+        "url": "https://openrouter.ai/settings/keys",
+        "checkedBy": []
+      },
+      {
+        "label": "OpenAI-compatible endpoint API key",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
+    "sources": []
+  },
+  {
+    "id": "search-notable-places",
+    "name": "Notable places search",
+    "description": "Places covered by many Wikipedias, from Wikidata, so search can tell a famous place from its namesakes",
+    "domains": [
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "postgis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Wikidata",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://www.wikidata.org/wiki/Wikidata:Licensing"
+          }
+        ],
+        "credit": null,
+        "sent": "Nothing from searches — autocomplete queries stay on the OpenMapX server and use the local PostGIS index. The monthly refresh sends only fixed SPARQL queries to the configured Wikidata endpoint (QLever, University of Freiburg, by default)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "search-osm-aliases",
+    "name": "OSM code and alias search",
+    "description": "Regional OpenStreetMap aliases, public references, and conservative acronyms from a locally built index",
+    "domains": [
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "postgis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap contributors",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Nothing — autocomplete queries stay on the OpenMapX server and use the local PostGIS index",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "search-suggestions",
+    "name": "Search suggestions",
+    "description": "Combines suggestions from enabled providers as you type. These can include transit stops.",
+    "domains": [
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "street-level-imagery-mapillary",
+    "name": "Mapillary Street-Level Imagery",
+    "description": "Street-level imagery and navigation",
+    "domains": [
+      "street-level-imagery",
+      "map-overlay"
+    ],
+    "enabled": false,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Mapillary Access Token",
+        "url": "https://www.mapillary.com/dashboard/developers",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Mapillary",
+        "licenses": [
+          {
+            "text": "CC-BY-SA-4.0 (imagery); Proprietary (API)",
+            "url": "https://www.mapillary.com/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Only the OpenMapX server contacts Mapillary, sending the map area being viewed and the identifier of any image opened. Your IP address and browser details are not exposed to Mapillary/Meta.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.mapillary.com/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "street-level-imagery-panoramax",
+    "name": "Panoramax Street Imagery",
+    "description": "Street-level imagery from the Panoramax open federated network",
+    "domains": [
+      "street-level-imagery",
+      "map-overlay"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Panoramax",
+        "licenses": [
+          {
+            "text": "etalab-2.0 (IGN); CC-BY-SA-4.0 (OSM France)",
+            "url": "https://docs.panoramax.fr/"
+          }
+        ],
+        "credit": null,
+        "sent": "Only the OpenMapX server contacts Panoramax, sending the map area being viewed and the identifier of any image opened. Your IP address and browser details are not exposed to Panoramax.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.ign.fr/institut/donnees-caractere-personnel",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit",
+    "name": "Transit",
+    "description": "Public transit stops, departures, and trip planning",
+    "domains": [
+      "transit",
+      "search-suggestions"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [
+      {
+        "name": "transit-engine",
+        "optional": true
+      },
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the stop's coordinates and a search radius (150 m, 300 m for rail). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query with the stop's coordinates and a search radius (150 m, 300 m for rail). Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-dynamic-registry",
+    "name": "Dynamic Transit Registry",
+    "description": "Automatically discovered public transit APIs",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "GitHub API Token (Transit Registry)",
+        "url": "https://github.com/settings/tokens",
+        "checkedBy": []
+      },
+      {
+        "label": "Digitransit subscription key",
+        "url": "https://portal-api.digitransit.fi/",
+        "checkedBy": []
+      }
+    ],
+    "sources": [
+      {
+        "name": "JSDelivr CDN",
+        "licenses": [
+          {
+            "text": "MIT",
+            "url": "https://www.jsdelivr.com/terms/terms-of-use"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (static registry metadata)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.jsdelivr.com/terms/privacy-policy",
+        "terms": null
+      },
+      {
+        "name": "GitHub API",
+        "licenses": [
+          {
+            "text": "Proprietary (GitHub ToS)",
+            "url": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (fallback registry source)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://docs.github.com/site-policy/privacy-policies/github-privacy-statement",
+        "terms": null
+      },
+      {
+        "name": "Regional public-transport operator APIs (transport-apis registry)",
+        "licenses": [
+          {
+            "text": "Various (per regional operator)",
+            "url": "https://github.com/public-transport/transport-apis"
+          }
+        ],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or IDs and departure time window; no account or device identifier.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://github.com/public-transport/transport-apis",
+        "terms": null
+      },
+      {
+        "name": "Stadtnavi",
+        "licenses": [],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or stop IDs and requested departure time window; no account/device identifier.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.stadtnavi.de/",
+        "terms": "https://www.stadtnavi.de/"
+      },
+      {
+        "name": "Peatus",
+        "licenses": [],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or stop IDs and requested departure time window; no account/device identifier.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.peatus.ee/",
+        "terms": "https://www.peatus.ee/"
+      },
+      {
+        "name": "5T Torino",
+        "licenses": [],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or stop IDs and requested departure time window; no account/device identifier.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.5t.torino.it/",
+        "terms": "https://www.5t.torino.it/"
+      },
+      {
+        "name": "Trufi Cochabamba",
+        "licenses": [],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or stop IDs and requested departure time window; no account/device identifier.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://www.trufi-association.org/",
+        "terms": "https://www.trufi-association.org/"
+      },
+      {
+        "name": "Digitransit",
+        "licenses": [],
+        "credit": null,
+        "sent": "Nearby coordinates and radius, stop names or stop IDs and requested departure time window; no account/device identifier. Digitransit also receives the operator subscription key.",
+        "exposure": "server-only",
+        "commercial": "unknown",
+        "privacy": "https://digitransit.fi/en/developers/apis/7-terms-of-use",
+        "terms": "https://digitransit.fi/en/developers/"
+      }
+    ]
+  },
+  {
+    "id": "transit-entur",
+    "name": "Entur Transit",
+    "description": "Norway-wide transit stops, boards, routes, trip planning, alerts, vehicles, and stop facilities via Entur",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Entur Geocoder API",
+        "licenses": [
+          {
+            "text": "Entur API terms",
+            "url": "https://developer.entur.no/terms-of-service"
+          }
+        ],
+        "credit": "Geocoder service provided by Entur",
+        "sent": "Search text, result limit, stopPlace layer and NSR source filters, optional lowercase ISO2 country, multimodal mode, and ET-Client-Name header",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur National Stop Register geocoder data",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS.",
+        "sent": "No direct request to this dataset supplier; search text, result limit, country, layer, source and multimodal filters are sent to Entur's API",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur Journey Planner v3",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "Coordinates, stop IDs, line IDs, service-journey IDs, time windows, travel preferences, and the ET-Client-Name header",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur Vehicle Positions v2",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "A GraphQL query containing either a line reference or bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      },
+      {
+        "name": "Entur National Stop Register",
+        "licenses": [
+          {
+            "text": "NLOD-2.0",
+            "url": "https://data.norge.no/nlod/en/2.0"
+          }
+        ],
+        "credit": "Data made available by Entur",
+        "sent": "A REST request containing the stop place or quay identifier in the URL path and the ET-Client-Name header; no user data",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://om.entur.no/personvern/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-irail",
+    "name": "iRail (Belgian Railways)",
+    "description": "Belgian rail transit data",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "iRail",
+        "licenses": [
+          {
+            "text": "AGPL-3.0 (software); CC0 (log data)",
+            "url": "https://docs.irail.be/"
+          }
+        ],
+        "credit": null,
+        "sent": "Stop ID, language; station IDs, date, time for connections; vehicle ID for tracking",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-mbta",
+    "name": "MBTA (Boston Transit)",
+    "description": "Boston area public transit data",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "MBTA API Key",
+        "url": "https://api-v3.mbta.com/register",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "MBTA",
+        "licenses": [
+          {
+            "text": "Proprietary (MassDOT Developers License)",
+            "url": "https://www.mbta.com/developers/v3-api"
+          }
+        ],
+        "credit": null,
+        "sent": "Coordinates (latitude, longitude), search radius; stop ID; route ID; configured API key in a request header",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.mbta.com/policies/privacy-policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-mobility-database",
+    "name": "Mobility Database",
+    "description": "Authoritative global catalog of GTFS schedule, GTFS-Realtime, and GBFS feeds (~6,000) with daily-mirrored snapshots and stable mdb-* IDs, operated by MobilityData (the GTFS/GBFS spec stewards).",
+    "domains": [
+      "gtfs-catalog"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "MobilityData refresh token",
+        "url": "https://mobilitydatabase.org/sign-in",
+        "checkedBy": [
+          "Mobility Database API"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Mobility Database",
+        "licenses": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        ],
+        "credit": null,
+        "sent": "No user data (server-only catalog request)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://mobilitydatabase.org/privacy-policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-motis",
+    "name": "MOTIS/Transitous Transit",
+    "description": "Global transit routing and stop data",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [
+      {
+        "name": "motis",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Transitous",
+        "licenses": [
+          {
+            "text": "Mixed (per upstream GTFS/GBFS feed; mostly open data)",
+            "url": "https://transitous.org/sources/"
+          }
+        ],
+        "credit": "Public transport data via Transitous (see data sources)",
+        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box (for vehicle positions), trip ID",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://transitous.org/privacy/",
+        "terms": null
+      },
+      {
+        "name": "MOTIS (self-hosted)",
+        "licenses": [
+          {
+            "text": "MIT",
+            "url": "https://github.com/motis-project/motis"
+          }
+        ],
+        "credit": null,
+        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box (for vehicle positions), trip ID",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-opentransportdata-ch",
+    "name": "Open data platform mobility Switzerland",
+    "description": "Swiss national OJP 2.0 journey planning, GTFS static timetable, GTFS Realtime trip updates, and SIRI Situation Exchange feeds for transit alerts across all of Switzerland",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "OpenTransportData CH API Key",
+        "url": "https://api-manager.opentransportdata.swiss/",
+        "checkedBy": [
+          "OpenTransportData CH OJP"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Open data platform mobility Switzerland – Open Journey Planner",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "Stop names or coordinates with search radius; origin and destination stops, date and time for journey planning; trip ID for live updates; bounding box for service alerts; itinerary reference for fares; train number and date for formation",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "OpenStreetMap geometry used by Swiss OJP routing outputs",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors (ODbL) — geometry used by Swiss OJP routing",
+        "sent": "No data — OpenMapX never contacts OpenStreetMap for this; the geometry arrives inside the Swiss OJP journey response and OSM is credited only as the underlying source",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – GTFS static timetable",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the published GTFS dataset is downloaded server-side as a scheduled bulk feed and imported into the database; no end-user query is forwarded",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – GTFS Realtime Service Alerts",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the whole GTFS-RT Service Alerts protobuf feed is downloaded server-side using an API token; no end-user data is transmitted",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – GTFS Realtime Trip Updates",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the whole GTFS-RT Trip Updates protobuf feed is downloaded server-side using an API token; no end-user data is transmitted",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – SIRI Situation Exchange",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the complete SIRI-SX XML feeds (planned and unplanned) are downloaded server-side using an API token; no end-user data is transmitted",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – OJP Fare",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "An API token plus the planned itinerary's trip and leg references (no personal data); the request is sent server-side at request time when a fare lookup is performed",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – Train formation service",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "An API token plus the operator code (EVU), operation date and train number for the journey being viewed (no personal data); the request is sent server-side at request time",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – Occupancy forecast JSON dataset",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the occupancy forecast JSON dataset is downloaded server-side as a scheduled bulk ZIP; lookups are resolved locally by operation date and operator within the downloaded file",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – Business organisations with realtime data",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the go-realtime reference CSV is downloaded server-side as a scheduled bulk feed; no end-user query is forwarded",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – Business organisations with SIRI-SX data",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the go-siri-sx reference CSV is downloaded server-side as a scheduled bulk feed; no end-user query is forwarded",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      },
+      {
+        "name": "Open data platform mobility Switzerland – Service and traffic points",
+        "licenses": [
+          {
+            "text": "LicenseRef-opentransportdata-swiss-ToU",
+            "url": "https://opentransportdata.swiss/en/terms-of-use/"
+          }
+        ],
+        "credit": "Source: opentransportdata.swiss",
+        "sent": "No user data — the master-data CSV and ZIP datasets are downloaded server-side as scheduled bulk feeds; stop and infrastructure lookups are resolved locally from the downloaded files",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-otp",
+    "name": "OpenTripPlanner",
+    "description": "Multi-modal transit trip planning via OpenTripPlanner",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [
+      {
+        "name": "otp",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenTripPlanner (self-hosted)",
+        "licenses": [
+          {
+            "text": "LGPL-3.0-or-later",
+            "url": "https://github.com/opentripplanner/OpenTripPlanner/blob/dev-2.x/LICENSE"
+          }
+        ],
+        "credit": null,
+        "sent": "Origin and destination coordinates, time, date, travel mode, number of itineraries, optional arrive-by flag",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-overpass",
+    "name": "OSM Overpass Transit",
+    "description": "Transit stop locations from OpenStreetMap as fallback",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [
+      {
+        "name": "osm-query",
+        "optional": true
+      }
+    ],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "OpenStreetMap (Overpass)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query containing the map-viewport bounding box. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "Overpass API (Kumi Systems mirror)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "The Overpass QL query containing the map-viewport bounding box. Sent from the OpenMapX server without any user identifier.",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-ris-routing",
+    "name": "DB RIS Routing",
+    "description": "German rail journey planning via DB RIS API",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "DB RIS Routing Client ID",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/",
+        "checkedBy": [
+          "health check"
+        ]
+      },
+      {
+        "label": "DB RIS Routing API Key",
+        "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Deutsche Bahn RIS Routing",
+        "licenses": [
+          {
+            "text": "Proprietary (bilateral license)",
+            "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/nutzungsbedingungen"
+          }
+        ],
+        "credit": null,
+        "sent": "Origin and destination coordinates, departure or arrival time, language",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://developers.deutschebahn.com/db-api-marketplace/apis/privacypolicy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-tfl",
+    "name": "TfL (Transport for London)",
+    "description": "London public transit data",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "TfL API Key",
+        "url": "https://api-portal.tfl.gov.uk/signup",
+        "checkedBy": [
+          "TfL Unified API"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Transport for London",
+        "licenses": [
+          {
+            "text": "Proprietary (OGL v2 with TfL amendments)",
+            "url": "https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service"
+          }
+        ],
+        "credit": "Powered by TfL Open Data Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]",
+        "sent": "Stop search text, Coordinates (latitude, longitude), search radius, stop types; line ID, direction and stop ID",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://tfl.gov.uk/corporate/privacy-and-cookies/privacy-and-data-protection-policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "transit-transitland",
+    "name": "TransitLand",
+    "description": "Global transit stop and route data",
+    "domains": [
+      "transit"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "transit"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "Transitland API Key",
+        "url": "https://www.transit.land/documentation",
+        "checkedBy": [
+          "Transitland REST API"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Transitland (Interline)",
+        "licenses": [
+          {
+            "text": "Proprietary (Interline Technologies ToS)",
+            "url": "https://www.transit.land/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Bounding box coordinates, optional route type filter, route or stop Onestop ID, departure time window and pagination cursor",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://www.interline.io/legal/privacy/",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "weather",
+    "name": "Weather",
+    "description": "Aggregated weather data from multiple providers",
+    "domains": [
+      "weather"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  },
+  {
+    "id": "weather-bright-sky",
+    "name": "Bright Sky Weather",
+    "description": "Current weather and forecasts for Germany via DWD open data",
+    "domains": [
+      "weather"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "weather"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Bright Sky (DWD data)",
+        "licenses": [
+          {
+            "text": "MIT (software); CC-BY-4.0 (DWD data)",
+            "url": "https://brightsky.dev/"
+          }
+        ],
+        "credit": "DWD via Bright Sky",
+        "sent": "Coordinates (latitude, longitude), date range for forecasts",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "weather-met-norway",
+    "name": "MET Norway Weather",
+    "description": "Weather forecasts from the Norwegian Meteorological Institute",
+    "domains": [
+      "weather"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "weather"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "MET Norway",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0 / NLOD-2.0",
+            "url": "https://api.met.no/doc/TermsOfService"
+          }
+        ],
+        "credit": null,
+        "sent": "Coordinates (latitude, longitude)",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://www.met.no/en/About-us/privacy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "weather-open-meteo",
+    "name": "Open-Meteo Weather",
+    "description": "Current weather conditions and forecasts from Open-Meteo",
+    "domains": [
+      "weather"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "weather"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Open-Meteo",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0 (free tier: non-commercial only)",
+            "url": "https://open-meteo.com/en/terms"
+          }
+        ],
+        "credit": null,
+        "sent": "Coordinates (latitude, longitude), requested weather variables, unit preferences",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://open-meteo.com/en/terms",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "weather-open-meteo-air-quality",
+    "name": "Open-Meteo Air Quality",
+    "description": "Global air quality index and pollutant forecasts",
+    "domains": [
+      "air-quality"
+    ],
+    "enabled": true,
+    "dependencies": [],
+    "requires": [],
+    "credentials": [],
+    "sources": [
+      {
+        "name": "Open-Meteo Air Quality",
+        "licenses": [
+          {
+            "text": "CC-BY-4.0 (free tier: non-commercial only)",
+            "url": "https://open-meteo.com/en/terms"
+          }
+        ],
+        "credit": "Open-Meteo and CAMS ENSEMBLE data providers",
+        "sent": "Coordinates (latitude, longitude)",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://open-meteo.com/en/terms",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "weather-openweathermap",
+    "name": "OpenWeatherMap Weather",
+    "description": "Weather data from OpenWeatherMap One Call API 3.0",
+    "domains": [
+      "weather"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "weather"
+    ],
+    "requires": [],
+    "credentials": [
+      {
+        "label": "OpenWeatherMap API Key",
+        "url": "https://home.openweathermap.org/users/sign_up",
+        "checkedBy": [
+          "health check"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "OpenWeather",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://openweathermap.org/full-price"
+          }
+        ],
+        "credit": "© OpenWeather",
+        "sent": "Coordinates (latitude, longitude), unit preference, language; interval count for forecasts",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://openweather.co.uk/privacy-policy",
+        "terms": null
+      }
+    ]
+  },
+  {
+    "id": "webcam",
+    "name": "Webcams",
+    "description": "Live stills and streams from traffic and scenic cameras",
+    "domains": [
+      "data-source"
+    ],
+    "enabled": true,
+    "dependencies": [
+      "data-source"
+    ],
+    "requires": [],
+    "credentials": [],
+    "sources": []
+  }
+]

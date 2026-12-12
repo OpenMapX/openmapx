@@ -1,55 +1,11 @@
-# Getting help
+# Get help
 
-Use the documentation for setup and feature instructions. For a question about
-an existing instance, include its URL and contact its operator when the problem
-concerns local configuration, accounts, or stored data.
+Start with [troubleshooting](https://docs.openmapx.org/overview/troubleshooting/). For account access, stored data or a missing provider, contact the operator of the instance you use.
 
-## Documentation first
+Ask setup and usage questions in [GitHub Discussions](https://github.com/OpenMapX/openmapx/discussions). Search [existing issues](https://github.com/OpenMapX/openmapx/issues) before [reporting a bug or requesting a feature](https://github.com/OpenMapX/openmapx/issues/new/choose).
 
-Start with the guide for your task:
+For a bug, include the version, browser or operating system, what you tried and what happened. Use a public place or synthetic trip. Remove credentials, private links and personal information from screenshots and diagnostics.
 
-- [Use the map](https://docs.openmapx.org/overview/using-openmapx/)
-- [Troubleshooting and help](https://docs.openmapx.org/overview/troubleshooting/)
-- [docs.openmapx.org](https://docs.openmapx.org): full documentation
-- [Self-hosting](https://docs.openmapx.org/install/getting-started/)
-- [CLI reference](https://docs.openmapx.org/developer/cli-reference/)
-- [Architecture](https://docs.openmapx.org/developer/architecture/) and the
-  [Integration system](https://docs.openmapx.org/developer/integration-system/)
+**Report vulnerabilities privately** using [the security policy](SECURITY.md).
 
-## Questions, ideas, and discussion
-
-For usage questions ("how do I…?"), configuration help, integration ideas, and
-general discussion, use [GitHub Discussions](https://github.com/OpenMapX/openmapx/discussions).
-
-Please don't open an issue for a question — issues track bugs, feature requests, and maintenance work. A bug report can
-include observations and open questions; you do not need to prove the cause.
-
-## Bug reports and feature requests
-
-Use the [issue tracker](https://github.com/OpenMapX/openmapx/issues/new/choose)
-and pick the appropriate template:
-
-- For a bug report, include reproduction steps and your environment: browser,
-  operating system, and relevant services or integrations. Operators can add
-  the Node version and deployment details.
-- For a feature request, describe the use case. Discuss substantial changes
-  before starting implementation.
-
-Before filing, please search existing issues and discussions to avoid
-duplicates.
-
-## Security issues
-
-**Do not** report security vulnerabilities in public issues or discussions. See
-[SECURITY.md](SECURITY.md) for the private disclosure process.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, the quality bar, and the pull-request workflow.
-
-## Scope of support
-
-OpenMapX is provided under open-source licenses with **no warranty or
-guaranteed support** (see [LICENSING.md](LICENSING.md)). Community help is
-best-effort. If you need commercial support or a license for proprietary use,
-contact the maintainer.
+Community help is best-effort. The [open-source licenses](LICENSING.md) provide no warranty or guaranteed support. Contact the maintainer for commercial support or proprietary licensing. To propose a change yourself, see [Contributing](CONTRIBUTING.md).

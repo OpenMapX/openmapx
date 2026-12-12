@@ -1,62 +1,52 @@
 ---
 title: OpenMapX documentation
-description: Use OpenMapX, host your own map, or build an integration.
+sidebar_label: Overview
+description: Use an existing map, install OpenMapX on a Linux server, choose data providers or build an extension.
 slug: /
-sidebar_position: 1
+hide_table_of_contents: true
 ---
 
 # OpenMapX documentation
 
-OpenMapX is a map application for place search, directions, public transit, and
-map layers. You can use an existing instance or host it on your own infrastructure.
-The features and geographic coverage available on an instance depend on its
-enabled integrations, data sources, and services.
+OpenMapX is a self-hosted map for finding places, getting directions and planning transit journeys. You can [try the map](https://openmapx.com) without setting up a server. Each installation has its own accounts, providers and geographic coverage.
 
-<div className="docs-paths">
-  <a className="docs-path" href="/overview/using-openmapx">
-    <strong>Use the map</strong>
-    <span>Find a place, plan a journey, and save the places you want to return to.</span>
-  </a>
-  <a className="docs-path" href="/install/getting-started">
-    <strong>Host OpenMapX</strong>
-    <span>Prepare a server, configure the application, and start your deployment.</span>
-  </a>
-  <a className="docs-path" href="/administration/admin-panel">
-    <strong>Administer an instance</strong>
-    <span>Manage services and integrations, look after accounts, and protect your data.</span>
-  </a>
-  <a className="docs-path" href="/developer/development-setup">
-    <strong>Contribute and develop</strong>
-    <span>Run the code locally, understand the architecture, and build extensions.</span>
-  </a>
-</div>
+<dl className="task-index">
+  <dt>Use the map</dt>
+  <dd>
 
-## What runs on your server
+[Find a place](./using-openmapx.md) [Plan a route](../features/directions.md) [Check departures](../features/public-transit.md#departures-stops-and-alerts) [Save places](../features/saved-places.md)
 
-The core deployment includes the web app, API, PostgreSQL/PostGIS database, Valkey
-cache, reverse proxy, data-manager, and operations agent. You can add routing,
-geocoding, transit, and map-tile engines as needed. Some integrations use hosted
-providers; check their credentials, coverage, licences, and privacy requirements
-before enabling them.
+  </dd>
+  <dt>Install</dt>
+  <dd>
 
-OpenMapX has two kinds of plugins:
+[Check requirements](../install/requirements.md) [Install OpenMapX](../install/getting-started.md) [Configure the instance](../install/configuration.md)
 
-| Plugin      | Purpose                                                      | Examples                                         |
-| ----------- | ------------------------------------------------------------ | ------------------------------------------------ |
-| Service     | A container that supplies infrastructure or a backend engine | PostgreSQL, Valhalla, MOTIS, Photon              |
-| Integration | An application feature or a provider of data for one         | Routing, transit planning, weather, place photos |
+  </dd>
+  <dt>Choose providers</dt>
+  <dd>
 
-The CLI renders the Docker Compose deployment from service manifests. Integrations
-connect application features to those services and to external providers. Read
-[How it works](./how-it-works.md) for the deployment model.
+[Search](../guides/geocoders.md) [Routing](../guides/routing-engines.md) [Transit](../guides/transit-engines.md) [Map tiles](../guides/map-tiles.md) [All integrations](../guides/integration-directory.mdx)
 
-## Before you choose an instance
+  </dd>
+  <dt>Run an instance</dt>
+  <dd>
 
-Saved places and other synchronized account data are readable by the instance's
-server and operator. They are not end-to-end encrypted. External providers also
-have their own data-use terms. The [user-data trust model](../developer/user-data-trust-model.md)
-describes these boundaries; the instance's privacy page identifies its operator
-and configured sources.
+[Check health](../administration/monitoring.md) [Manage services](../install/managing-services.md) [Back up and restore](../administration/backup-and-restore.md) [Update](../install/upgrading.md) [CLI reference](../developer/cli-reference.md)
 
-For a problem with the map or a documentation question, see
-[Troubleshooting and help](./troubleshooting.md).
+  </dd>
+  <dt>Develop</dt>
+  <dd>
+
+[Use the API](../developer/using-the-api.md) [Build an extension](../developer/building-an-external-extension.md) [Run locally](../developer/development-setup.md) [Contribute](../developer/development-setup.md#contribute)
+
+  </dd>
+</dl>
+
+## Before you choose a server
+
+The operator can read [synchronized account data](../features/accounts-and-privacy.md#who-can-read-synchronized-data), including your saved places. A hosted provider may receive your search terms, route endpoints or the area you view. Check the instance's privacy page for its operator and sources.
+
+When you host OpenMapX, you can combine local engines with hosted providers. Start with the map and add regional data as you need it. [How OpenMapX works](./how-it-works.md) explains what runs locally and where requests go.
+
+[Fix a problem or get help](./troubleshooting.md)

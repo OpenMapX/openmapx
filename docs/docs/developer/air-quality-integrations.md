@@ -1,32 +1,20 @@
 ---
-description: Implement source-evidence providers using shared air-quality contracts, attribution, and release gates.
-title: Air quality integrations
-sidebar_position: 9
+title: "Add an air quality provider"
+description: "Validate station and model evidence, select a regional index and serve a bounded map viewport."
 ---
 
-# Air quality integrations
+# Add an air quality provider
 
 OpenMapX air-quality providers return source evidence. They do not choose the place headline and must not silently convert a provider field into a regional standard. The `@openmapx/air-quality` package owns normalization, standards, jurisdiction, deduplication, and deterministic selection; `@openmapx/integration-framework` owns the provider capability contract.
 
 ## Add or change a provider
 
-1. Declare source IDs, licensing, privacy disclosures, and capabilities in the
-   integration manifest. Keep the English and German source-ID disclosures in
-   sync. Read the [integration guide](./writing-an-integration.md) for host setup.
-2. Implement the evidence contract below. Use `IntegrationContext.http` for
-   upstream I/O and `upstreamRuntime` for quota-bound acquisition. Pass
-   `ProviderCallContext.signal` through every request and cache refresh.
-3. Add captured or clearly synthetic fixtures for units, timestamps, spatial
-   identity, malformed input, cancellation, and complete attribution. A native
-   index name alone does not prove standard conformance.
-4. Run focused provider and normalization/selection tests from the repository
-   root, plus the affected package type check. Verify the provider's credentials,
-   source permissions, coverage and live responses on the target deployment.
+1. Declare source IDs, licensing, privacy disclosures, and capabilities in the integration manifest. Keep the English and German source-ID disclosures in sync. Read the [integration guide](./writing-an-integration.md) for host setup.
+2. Implement the evidence contract below. Use `IntegrationContext.http` for upstream I/O and `upstreamRuntime` for quota-bound acquisition. Pass `ProviderCallContext.signal` through every request and cache refresh.
+3. Add captured or clearly synthetic fixtures for units, timestamps, spatial identity, malformed input, cancellation, and complete attribution. A native index name alone does not prove standard conformance.
+4. Run focused provider and normalization/selection tests from the repository root, plus the affected package type check. Verify the provider's credentials, source permissions, coverage and live responses on the target deployment.
 
-The canonical contract is
-`packages/integration-framework/src/contracts/air-quality-provider.ts`. The
-orchestrator lives in `integrations/air-quality/`; calculated standards and their
-pinned evidence live in `packages/air-quality/src/standards/` and `src/data/standards/`.
+The canonical contract is `packages/integration-framework/src/contracts/air-quality-provider.ts`. The orchestrator lives in `integrations/air-quality/`; calculated standards and their pinned evidence live in `packages/air-quality/src/standards/` and `src/data/standards/`.
 
 ## Evidence and coherence
 
@@ -142,68 +130,96 @@ Review the generated feature counts and artifact checksum. Regeneration is a rev
 
 ## Canonical orchestration boundary
 
-The built-in `integrations/air-quality` module owns `/current`, `/forecast`, and
-`/stations`. It discovers enabled `air-quality` registrations on every request,
-so activation and hot reload do not leave a captured provider list. It evaluates
-source policy and health before invoking a provider, dispatches eligible
-siblings concurrently, and isolates timeout, quota, authentication, transport,
-empty, and malformed-payload outcomes.
+The built-in `integrations/air-quality` module owns `/current`, `/forecast`, and `/stations`. It discovers enabled `air-quality` registrations on every request, so activation and hot reload do not leave a captured provider list. It evaluates source policy and health before invoking a provider, dispatches eligible siblings concurrently, and isolates timeout, quota, authentication, transport, empty, and malformed-payload outcomes.
 
-Current and station providers have an effective three-second deadline; forecast
-providers have four seconds; the parent request stops provider work at five
-seconds. A provider is capped at four current evidence objects or 120 forecast
-intervals. Canonical envelopes are capped at 32 current or 1,024 forecast
-evidence objects and two MiB. Truncation removes whole evidence/features and is
-reported; it never slices provenance fields.
+Current and station providers have an effective three-second deadline; forecast providers have four seconds; the parent request stops provider work at five seconds. A provider is capped at four current evidence objects or 120 forecast intervals. Canonical envelopes are capped at 32 current or 1,024 forecast evidence objects and two MiB. Truncation removes whole evidence/features and is reported; it never slices provenance fields.
 
-Normalization is the trust boundary. Provider payloads pass runtime schema validation, source IDs must have matching attribution and origin records, time and
-spatial identities must cohere, and official published-standard claims pass the
-registered adapter's validator. Unknown provider-native methods remain visible
-with `standardId: null` and can never win the local-standard sort.
+Normalization is the trust boundary. Provider payloads pass runtime schema validation, source IDs must have matching attribution and origin records, time and spatial identities must cohere, and official published-standard claims pass the registered adapter's validator. Unknown provider-native methods remain visible with `standardId: null` and can never win the local-standard sort.
 
-Point response caches bind a non-rendering coordinate digest, resolved standard
-revision, comparison request, provider generation, policy exclusions, and
-health suppression. Serving stale-if-error preserves the evidence timestamps
-and adds `stale_cache`; it does not relabel old evidence as newly observed.
-Station pagination stores an ordered, projected snapshot for five minutes in
-the distributed runtime (maximum 2,000 features/eight MiB). Signed cursors hold
-only snapshot ID, query hash, schema revision, and offset.
+Point response caches bind a non-rendering coordinate digest, resolved standard revision, comparison request, provider generation, policy exclusions, and health suppression. Serving stale-if-error preserves the evidence timestamps and adds `stale_cache`; it does not relabel old evidence as newly observed. Station pagination stores an ordered, projected snapshot for five minutes in the distributed runtime (maximum 2,000 features/eight MiB). Signed cursors hold only snapshot ID, query hash, schema revision, and offset.
 
-## OpenAQ contributor metadata
+## Source-specific limits
 
-OpenAQ distinguishes the station owner from the provider sharing its data. Its
-[official Del Norte example](https://docs.openaq.org/resources/locations) uses
-`Unknown Governmental Organization` for both the owner and licence attribution,
-while identifying AirNow as the provider. The OpenAQ producer treats that exact
-placeholder (ignoring surrounding whitespace and case) as missing. An unknown
-owner stays `null`; a provider must not be relabelled as a station owner.
+- **UK-AIR** publishes a [station index](https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml). Verify site ID, coordinates, band, index, observation and feed times. Use a nearest station only within 25 km. Cache for 120 seconds and respect the two-hour observation window. Never infer a 15-minute sulphur dioxide maximum from hourly samples. See [UK-AIR licensing](https://uk-air.defra.gov.uk/about-these-pages).
+- **Environment and Climate Change Canada** supplies [community observations and forecasts](https://eccc-msc.github.io/open-data/msc-data/aqhi/readme_aqhi_en/). Preserve the published number and time. A nearest community within 100 km does not prove coverage or distinguish AQHI from AQHI+. Keep `coversRequestedPoint` false and `claimedStandardId` null. See the [ECCC licence](https://eccc-msc.github.io/open-data/licence/readme_en/).
+- **[EEA](../administration/air-quality-eea-data-use.md)** bulk Parquet downloads are unsuitable for a bounded station lookup. The built-in system does not ingest raw UTD observations at request time. Never claim that a sample comes from the hybrid viewer without per-sample provenance.
 
-Credits retain a real supplied licence notice first, then fall back to a known
-owner, a known provider, or OpenAQ. The source name also retains OpenAQ and the
-known provider. Distinct names, licence declarations, terms URLs and attribution
-links are preserved; arbitrary names containing “unknown” are not filtered.
-[OpenAQ terms](https://docs.openaq.org/about/terms) continue to require OpenAQ
-credit and compliance with the original sources' applicable terms.
+### OpenAQ contributor metadata
 
-Provider metadata is cached without rewriting its original names, so previously
-cached raw locations receive this normalization on their next evaluation.
-Already projected point responses normally refresh after five minutes and can
-remain available as stale-if-error for up to three hours; existing station cursor
-snapshots expire after five minutes. No upstream metadata refresh or cache flush
-is needed to normalize a raw location.
+OpenAQ distinguishes the station owner from the provider sharing its data. Its [official Del Norte example](https://docs.openaq.org/resources/locations) uses `Unknown Governmental Organization` for both the owner and licence attribution, while identifying AirNow as the provider. The OpenAQ producer treats that exact placeholder (ignoring surrounding whitespace and case) as missing. An unknown owner stays `null`; a provider must not be relabelled as a station owner.
 
-## Open-Meteo modeled evidence
+Credits retain a real supplied licence notice first, then fall back to a known owner, a known provider, or OpenAQ. The source name also retains OpenAQ and the known provider. Distinct names, licence declarations, terms URLs and attribution links are preserved; arbitrary names containing “unknown” are not filtered. [OpenAQ terms](https://docs.openaq.org/about/terms) continue to require OpenAQ credit and compliance with the original sources' applicable terms.
 
-`weather-open-meteo-air-quality` registers a global modeled air-quality provider. It requests bounded current/hourly fields via
-the framework HTTP client and preserves the returned CAMS grid coordinate,
-hourly cadence, near-surface level, UTC/time-zone metadata, model basis, and
-Open-Meteo/CAMS attribution. Current cache windows are 15 minutes/one hour/three
-hours (soft/hard/stale-if-error); forecast windows are 30 minutes/two hours/six
-hours.
+Provider metadata is cached without rewriting its original names, so previously cached raw locations receive this normalization on their next evaluation. Already projected point responses normally refresh after five minutes and can remain available as stale-if-error for up to three hours; existing station cursor snapshots expire after five minutes. No upstream metadata refresh or cache flush is needed to normalize a raw location.
 
-The upstream `european_aqi` and `us_aqi` fields are retained as published
-methods `open-meteo-european-aqi` and `open-meteo-us-aqi`, revision
-`open-meteo-air-quality-v1`, with both standard fields null. Their names are not
-proof of conformance with OpenMapX's reviewed EEA and EPA adapters. Regional
-indices are independently computed only when the returned pollutant windows
-meet those adapters' requirements.
+### Open-Meteo modeled evidence
+
+`weather-open-meteo-air-quality` registers a global modeled air-quality provider. It requests bounded current/hourly fields via the framework HTTP client and preserves the returned CAMS grid coordinate, hourly cadence, near-surface level, UTC/time-zone metadata, model basis, and Open-Meteo/CAMS attribution. Current cache windows are 15 minutes/one hour/three hours (soft/hard/stale-if-error); forecast windows are 30 minutes/two hours/six hours.
+
+The upstream `european_aqi` and `us_aqi` fields are retained as published methods `open-meteo-european-aqi` and `open-meteo-us-aqi`, revision `open-meteo-air-quality-v1`, with both standard fields null. Their names are not proof of conformance with OpenMapX's reviewed EEA and EPA adapters. Regional indices are independently computed only when the returned pollutant windows meet those adapters' requirements.
+
+## Air-quality monitor API
+
+The first-party monitor map consumes only:
+
+```http
+GET /api/integrations/air-quality/stations
+```
+
+This is a bounded GeoJSON endpoint owned by the canonical `air-quality` integration. First-party code must not parse or depend on the legacy `overlay-air-quality` station array.
+
+### Query contract
+
+`south`, `west`, `north`, and `east` are required finite WGS84 coordinates. South must be below north. A box may cross the antimeridian by setting `west` greater than `east`; its unwrapped span still cannot exceed 30 longitude degrees. Latitude span is limited to 20 degrees.
+
+| Parameter        | Requirement                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `south`, `north` | `-90` through `90`; span at most 20°                                                   |
+| `west`, `east`   | `-180` through `180`; unwrapped span at most 30°                                       |
+| `zoom`           | Optional integer `0` to `22`; defaults to `0`                                          |
+| `pollutant`      | Optional: `pm25`, `pm10`, `o3`, `no2`, `so2`, `co`, `nh3`, or `no`; defaults to `pm25` |
+| `limit`          | Optional integer `1` to `500`; defaults to `500`                                       |
+| `cursor`         | Optional opaque continuation token, at most 2,048 characters                           |
+
+Every scalar query key may occur only once. Invalid or repeated input returns HTTP 400 `INVALID_QUERY`.
+
+For example, request a Berlin viewport from a local API:
+
+```bash
+curl --get http://localhost:3001/api/integrations/air-quality/stations \
+  --data-urlencode south=52.4 --data-urlencode west=13.2 \
+  --data-urlencode north=52.6 --data-urlencode east=13.6 \
+  --data-urlencode zoom=10 --data-urlencode pollutant=pm25
+```
+
+A successful response can contain no features when providers are unavailable, excluded by policy, or have no qualifying evidence. Inspect `meta` before treating that as missing source coverage. Follow `nextCursor` with the same query parameters until it is null.
+
+### GeoJSON response
+
+The response is a `FeatureCollection` with `features`, `nextCursor`, and `meta`. Every feature is a Point with a stable opaque station ID and one selected raw pollutant summary. Properties include:
+
+- pollutant, non-negative value in the map's canonical `ug/m3` unit, interval start/end, and observation time;
+- freshness and quality status;
+- station class and fixed/mobile state;
+- completeness percentage plus estimated and gap-filled flags;
+- provider ID, contributing source IDs, owner, and an optional published local index summary.
+
+`meta` describes the candidate, served, failed, and policy-excluded providers; cache state; truncation; candidate/served/skipped counts; and warnings such as `stale_evidence`, `partial_providers`, `policy_excluded`, or `quota_truncated`. Missing evidence is a valid empty GeoJSON response, not a fabricated zero concentration.
+
+The server deterministically keeps one winner per `zoom + 4` Web Mercator cell. Freshness, station class, mobile status, evidence basis, observation time, provider priority, and stable identity form the tie-break order. Dense viewports therefore remain bounded and repeatable.
+
+Before projection, `mg/m3` values are converted to `ug/m3`. Dimensionally incompatible `ppb` and `ppm` values are omitted because the service has no temperature, pressure, and molecular conversion context; omissions contribute to `meta.skippedCount`. This guarantees that the shared numeric color scale never compares unlike units.
+
+### Immutable pagination
+
+The first request materializes an ordered snapshot for five minutes, capped at 2,000 features and eight MiB in the distributed runtime. The signed cursor contains only snapshot identity, query binding, schema revision, and offset; station data is not embedded in it. Later pages read that same snapshot even if an upstream provider changes.
+
+A cursor is bound to the complete query, including limit and pollutant. A tampered or cross-query cursor returns HTTP 400. An expired snapshot, expired cursor, or changed source-policy fingerprint returns HTTP 409 `CURSOR_EXPIRED`. The map client restarts once without a cursor and never mixes pages from the old and new snapshots.
+
+### Client lifecycle requirements
+
+The canonical client requests 500 features per page and publishes only after the final page or its 2,000-feature cap. Each viewport load uses one abort signal. A replacement request, layer hide, mode change, or unmount aborts it, and only the newest still-visible request may publish.
+
+Transient refresh errors preserve the previous completed snapshot and its exact source attribution. A pollutant change is different: the prior pollutant is no longer truthful for the selected mode, so its retained payload is cleared before the replacement request. Retained GeoJSON must be replayed after MapLibre style replacement, while detach must remove sources, layers, handlers, popup state, attribution, and pending requests.
+
+The public overlay/deep-link ID is `air-quality`. The canonical manifest is the sole frontend owner; provider integrations, including `overlay-air-quality`, may register backend evidence but must not register a second layer, legend, or store.
