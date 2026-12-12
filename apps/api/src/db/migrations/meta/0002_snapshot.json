@@ -1,5 +1,5 @@
 {
-  "id": "45de9d99-0faa-45b4-a338-03391160451d",
+  "id": "7b554a5d-6ee4-4288-aa71-7e8e6cc6dcde",
   "prevId": "f1dd9c82-a141-4123-a6ff-73053a58c47d",
   "version": "7",
   "dialect": "postgresql",
@@ -1994,6 +1994,21 @@
         }
       },
       "indexes": {
+        "configuration_migration_preview_consumed_by_job_id_idx": {
+          "name": "configuration_migration_preview_consumed_by_job_id_idx",
+          "columns": [
+            {
+              "expression": "consumed_by_job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "configuration_migration_preview_actor_user_id_kind_idx": {
           "name": "configuration_migration_preview_actor_user_id_kind_idx",
           "columns": [
@@ -2043,6 +2058,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "configuration_migration_preview_consumed_by_job_id_fkey": {
+          "name": "configuration_migration_preview_consumed_by_job_id_fkey",
+          "tableFrom": "configuration_migration_preview",
+          "tableTo": "admin_job",
+          "columnsFrom": [
+            "consumed_by_job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -3411,6 +3439,21 @@
         }
       },
       "indexes": {
+        "data_subject_request_preservation_user_id_idx": {
+          "name": "data_subject_request_preservation_user_id_idx",
+          "columns": [
+            {
+              "expression": "preservation_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "data_subject_request_user_id_status_idx": {
           "name": "data_subject_request_user_id_status_idx",
           "columns": [
@@ -3507,8 +3550,8 @@
         }
       },
       "foreignKeys": {
-        "data_subject_request_preservation_user_id_user_id_fk": {
-          "name": "data_subject_request_preservation_user_id_user_id_fk",
+        "data_subject_request_preservation_user_id_fkey": {
+          "name": "data_subject_request_preservation_user_id_fkey",
           "tableFrom": "data_subject_request",
           "tableTo": "user",
           "columnsFrom": [

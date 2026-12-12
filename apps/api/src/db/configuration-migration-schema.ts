@@ -39,6 +39,7 @@ export const configurationMigrationPreview = pgTable(
       columns: [t.consumedByJobId],
       foreignColumns: [adminJob.id],
     }).onDelete("restrict"),
+    index("configuration_migration_preview_consumed_by_job_id_idx").on(t.consumedByJobId),
     index("configuration_migration_preview_actor_user_id_kind_idx").on(t.actorUserId, t.kind),
     index("configuration_migration_preview_expires_at_idx").on(t.expiresAt),
     check(

@@ -19,22 +19,8 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1797044057107,
-      "tag": "0002_assisted_preservation",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1797044402895,
-      "tag": "0003_retain_migration_jobs",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1797044627378,
-      "tag": "0004_clear_erasure_error_text",
+      "when": 1797045627165,
+      "tag": "0002_privacy_retention",
       "breakpoints": true
     }
   ]

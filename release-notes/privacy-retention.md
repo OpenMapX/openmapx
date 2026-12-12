@@ -12,4 +12,4 @@ Operators handling data requests, account deletion and configuration imports are
 
 ## Required action
 
-Apply the database migrations during upgrade. Check for configuration import previews referencing missing jobs before upgrading and reconcile any missing job history. Keep pending imports until their outcome is known. No manual account linking is needed.
+No manual action is required. The upgrade removes consumed configuration import previews whose jobs no longer exist.
