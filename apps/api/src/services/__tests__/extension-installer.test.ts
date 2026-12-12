@@ -89,12 +89,17 @@ vi.mock("../agent-integrations", () => ({
 const installedState = vi.hoisted(() => ({
   manifest: null as Record<string, unknown> | null,
   storedKeys: [] as string[],
+  sealedKeys: [] as string[],
 }));
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => installedState.manifest),
-  installedExtensionTrust: vi.fn(async () => null),
-  readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
+  readExtensionSettingRows: vi.fn(async () =>
+    installedState.storedKeys.map((key) => ({
+      key,
+      ciphertext: installedState.sealedKeys.includes(key) ? "sealed" : null,
+    })),
+  ),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),
   pendingExtensionSettingRows: vi.fn(async () => []),
@@ -124,6 +129,8 @@ vi.mock("../extension-revocation-check", () => ({
   enforceRevocations: enforceRevocationsMock,
 }));
 vi.mock("../extension-state", () => ({
+  installedExtensionRecord: async () =>
+    installedState.manifest ? { enabled: false, components: [] } : null,
   extensionPendingErasures: vi.fn(async (id: string) => pendingErasures.get(id) ?? 0),
 }));
 vi.mock("../extension-health-wait", () => ({
@@ -213,14 +220,15 @@ import {
 } from "../extension-data-removal";
 import { ExtensionPreflightError } from "../extension-errors";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
-import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
+import {
+  assertNamesClaimable,
+  claimNames,
+  releaseNameClaims,
+  tagOwnedConfigurationRows,
+} from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
 import { findExtensionJobPendingRecovery } from "../extension-rollback-retry";
-import {
-  deleteExtensionSettings,
-  installedExtensionTrust,
-  stageExtensionSettings,
-} from "../extension-settings";
+import { deleteExtensionSettings, stageExtensionSettings } from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
 import { ApiOpsError } from "../ops-client";
 import {
@@ -627,6 +635,7 @@ beforeEach(() => {
   lockMock.mockImplementation((work) => work());
   installedState.manifest = null;
   installedState.storedKeys = [];
+  installedState.sealedKeys = [];
   vi.mocked(provisionExtensionDatabase).mockResolvedValue([]);
   vi.mocked(waitForExtensionServicesHealthy).mockResolvedValue(undefined);
   vi.mocked(executeAdminJobOperation).mockResolvedValue({} as never);
@@ -813,18 +822,18 @@ describe("installExtension", () => {
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
   });
 
-  it("stops an update whose source's trust changed without a review, before any mutation", async () => {
+  it("stops an update whose publisher changed, before any mutation", async () => {
     installedState.manifest = MANIFEST;
-    vi.mocked(installedExtensionTrust)
-      .mockResolvedValueOnce("verified")
-      .mockResolvedValueOnce("verified");
+    const { ExtensionPreflightError } = await import("../extension-errors");
+    vi.mocked(assertNamesClaimable).mockRejectedValueOnce(
+      new ExtensionPreflightError("Service was installed from another publisher"),
+    );
     const error = await installExtension(makeCtx(), {
       manifest: MANIFEST,
       sourceTrust: "community",
       confirmation: undefined,
     }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
-    expect((error as Error).message).toContain("trust: verified to community");
+    expect((error as Error).message).toContain("publisher");
     expect(publishMock).not.toHaveBeenCalled();
     expect(stageExtensionSettings).not.toHaveBeenCalled();
   });
@@ -1013,6 +1022,56 @@ describe("installExtension", () => {
       }),
     ).resolves.toEqual({ id: "bundle-x", components: 2 });
     expect(insertedRows).toEqual([]);
+  });
+
+  it("requires confirmation before sharing a stored secret with another grant-free service", async () => {
+    const targets = TWO_REPO_MANIFEST.services.map(({ service }) => ({
+      component: `service:${service}`,
+      key: "SVC_TOKEN",
+    }));
+    const setting = { key: "token", secret: true, targets };
+    installedState.manifest = {
+      ...TWO_REPO_MANIFEST,
+      services: TWO_REPO_MANIFEST.services.slice(0, 1),
+      config: [{ ...setting, targets: targets.slice(0, 1) }],
+    };
+    installedState.storedKeys = ["token"];
+    installedState.sealedKeys = ["token"];
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: TWO_REPO_MANIFEST.services
+            .filter(({ repo }) => repo === url)
+            .map(({ service }) => ({
+              manifest: communityManifest(service, {
+                configSchema: {
+                  properties: { SVC_TOKEN: { type: "string", "x-openmapx-secret": true } },
+                },
+              }),
+              path: service,
+            })),
+        }) as never,
+    );
+    const opts = {
+      manifest: { ...TWO_REPO_MANIFEST, config: [setting] },
+      sourceTrust: "community" as const,
+    };
+    await expect(
+      installExtension(makeCtx(), {
+        ...opts,
+        manifest: { ...opts.manifest, integrations: [INTEGRATION] },
+        confirmation: undefined,
+      }),
+    ).rejects.toThrow(/integrations: intg-one.*secret recipients: token/);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation: undefined })).rejects.toThrow(
+      "secret recipients: token",
+    );
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+    const confirmation = await confirmationFor(opts);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation })).resolves.toMatchObject({
+      components: 2,
+    });
   });
 
   it("stops an update that adds a host port or a required setting without a review", async () => {
@@ -2444,6 +2503,7 @@ describe("installExtension", () => {
     // The installed copy was disabled; an update is how it comes back.
     installedState.manifest = MANIFEST;
     await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(reloadMock).toHaveBeenCalledWith(undefined, "bundle-x");
     const parentIndex = dbMock.db.insert.mock.calls.findIndex(
       ([table]) => table === installedExtension,
     );
@@ -2460,6 +2520,8 @@ describe("installExtension", () => {
       ...dbMock.db.insert.mock.invocationCallOrder,
       ...dbMock.db.delete.mock.invocationCallOrder,
     );
+    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
+    expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(lastBookkeepingWrite);
     expect(vi.mocked(resolveAttention).mock.invocationCallOrder[0]).toBeGreaterThan(
       lastBookkeepingWrite,
     );
@@ -3114,7 +3176,21 @@ describe("installExtension", () => {
     expect(dbMock.db.insert).not.toHaveBeenCalled();
   });
 
+  it("keeps rollback pending if the old integration state cannot be reloaded", async () => {
+    installedState.manifest = INTEGRATION_ONLY;
+    reloadMock
+      .mockRejectedValueOnce(new Error("load failed"))
+      .mockRejectedValueOnce(new Error("restore failed"));
+    await expect(
+      installExtension(makeCtx(), {
+        manifest: INTEGRATION_ONLY,
+        sourceTrust: "community",
+      }),
+    ).rejects.toMatchObject({ reason: "recovery_required" });
+  });
+
   it("fails and rolls back when the reload leaves the installed integration out", async () => {
+    installedState.manifest = INTEGRATION_ONLY;
     const failedLoadsMock = vi.mocked(failedIntegrationLoads);
     failedLoadsMock.mockReturnValueOnce([
       { id: "intg-one", phase: "setup", message: "setup exploded" },
@@ -3128,6 +3204,7 @@ describe("installExtension", () => {
     expect(settleIntegrationMock.mock.calls.map(([request]) => request)).toEqual([
       { integrationId: "intg-one", transactionId: INTEGRATION_TRANSACTION, outcome: "rollback" },
     ]);
+    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
     // Pipeline reload + rollback reload, so the restored files are what runs.
     expect(reloadMock).toHaveBeenCalledTimes(2);
     expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(

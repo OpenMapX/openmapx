@@ -41,6 +41,7 @@ const EXCLUDED_PREFIXES = [
   "docs/",
   "release-notes/",
   ".github/",
+  "scripts/ci/extension-acceptance.json",
   "scripts/self-hosting-replay",
   "scripts/check-extension-coupling",
 ];

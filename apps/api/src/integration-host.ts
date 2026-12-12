@@ -723,10 +723,12 @@ export interface IntegrationIncompatibility {
  * The integration ids whose extension an operator disabled. `null` restores
  * the default, which reads `installed_extension.enabled`.
  */
-let disabledExtensionResolver: (() => Promise<ReadonlySet<string>>) | null = null;
+let disabledExtensionResolver:
+  | ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>)
+  | null = null;
 
 export function setDisabledExtensionResolver(
-  fn: (() => Promise<ReadonlySet<string>>) | null,
+  fn: ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>) | null,
 ): void {
   disabledExtensionResolver = fn;
 }
@@ -793,7 +795,7 @@ function withinGateDeadline<T>(read: () => Promise<T>): Promise<T> {
  */
 async function readInstalledLoadGates(
   sorted: DiscoveredManifest[],
-  options: { retry: boolean },
+  options: { retry: boolean; activatingExtensionId?: string },
 ): Promise<ReadonlyMap<string, InstalledLoadGate>> {
   const installed = sorted.filter(
     ({ manifest, isBuiltIn }) =>
@@ -806,8 +808,10 @@ async function readInstalledLoadGates(
     return gates;
   }
   const read = async () => {
-    const disabled = await withinGateDeadline(
-      disabledExtensionResolver ?? (() => disabledExtensionIntegrationIds()),
+    const disabled = await withinGateDeadline(() =>
+      disabledExtensionResolver
+        ? disabledExtensionResolver(options.activatingExtensionId)
+        : disabledExtensionIntegrationIds(undefined, options.activatingExtensionId),
     );
     const incompatibility = compatibilityResolver ?? platformIncompatibility;
     const result = new Map<string, InstalledLoadGate>();
@@ -2286,13 +2290,14 @@ let pendingReload: Promise<ReloadResult> | null = null;
  */
 export async function reloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
+  activatingExtensionId?: string,
 ): Promise<ReloadResult> {
-  if (context) {
-    assertAdministrativeConfigurationRead(context);
-    // Each committed candidate receives its own exact pass. Coalescing it with
-    // another caller's snapshot could publish a different desired generation.
+  if (context || activatingExtensionId) {
+    if (context) assertAdministrativeConfigurationRead(context);
+    // Give each candidate its own pass so coalescing cannot replace its
+    // configuration snapshot or its temporarily enabled extension owner.
     while (activeReload) await activeReload.catch(() => undefined);
-    activeReload = doReloadIntegrations(context).finally(() => {
+    activeReload = doReloadIntegrations(context, activatingExtensionId).finally(() => {
       activeReload = null;
     });
     return activeReload;
@@ -2322,6 +2327,7 @@ export async function reloadIntegrations(
  */
 async function doReloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
+  activatingExtensionId?: string,
 ): Promise<ReloadResult> {
   const generationId = randomUUID();
   if (!_fastify) throw new Error("Integration host not initialized");
@@ -2376,7 +2382,7 @@ async function doReloadIntegrations(
       _fastify.log.debug("Service registry unavailable during reload");
     }
 
-    const gates = await readInstalledLoadGates(sorted, { retry: false });
+    const gates = await readInstalledLoadGates(sorted, { retry: false, activatingExtensionId });
     const { configOf, orders: stagedProviderOrders } = await prepareGenerationConfig(
       sorted,
       context

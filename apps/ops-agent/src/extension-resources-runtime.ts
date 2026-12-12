@@ -77,19 +77,19 @@ function lines(stdout: string): string[] {
  * stack's project. The listing already filters by both; this is read again
  * from the object itself before anything is removed.
  */
-function ownedLabels(json: string, extensionId: string): boolean {
+function ownedLabels(json: string, extensionId: string): Record<string, unknown> | null {
   let labels: unknown;
   try {
     labels = JSON.parse(json);
   } catch {
-    return false;
+    return null;
   }
-  return (
-    !!labels &&
-    typeof labels === "object" &&
-    (labels as Record<string, unknown>)[services.EXTENSION_LABEL] === extensionId &&
-    (labels as Record<string, unknown>)[COMPOSE_PROJECT_LABEL] === services.STACK_PROJECT
-  );
+  if (!labels || typeof labels !== "object") return null;
+  const record = labels as Record<string, unknown>;
+  return record[services.EXTENSION_LABEL] === extensionId &&
+    record[COMPOSE_PROJECT_LABEL] === services.STACK_PROJECT
+    ? record
+    : null;
 }
 
 const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
@@ -223,13 +223,14 @@ export function installExtensionResourcesRuntime(
 
   /** The listed volumes whose own labels name the extension in the stack's project. */
   const ownedVolumes = async (extensionId: string, signal: AbortSignal) => {
-    const owned: string[] = [];
+    const owned = new Map<string, unknown>();
     for (const name of await labelled("volume", extensionId, signal)) {
       const labels = await docker(
         ["volume", "inspect", "--format", "{{json .Labels}}", name],
         signal,
       );
-      if (ownedLabels(labels.trim(), extensionId)) owned.push(name);
+      const record = ownedLabels(labels, extensionId);
+      if (record) owned.set(name, record[COMPOSE_VOLUME_LABEL]);
     }
     return owned;
   };
@@ -292,7 +293,7 @@ export function installExtensionResourcesRuntime(
   };
 
   runtime["extensionVolumes.inspect"] = async (operation, context) => ({
-    labelled: await ownedVolumes(operation.extensionId, context.signal),
+    labelled: [...(await ownedVolumes(operation.extensionId, context.signal)).keys()],
     foreign: await foreignVolumes(operation.extensionId, operation.volumes ?? [], context.signal),
   });
 
@@ -308,7 +309,8 @@ export function installExtensionResourcesRuntime(
       .filter((service) => service.isBuiltIn)
       .flatMap((service) => (service.manifest.volumes ?? []).map((volume) => volume.name));
     const keep = new Set(operation.keep ?? []);
-    const names = new Set(await ownedVolumes(operation.extensionId, signal));
+    const owned = await ownedVolumes(operation.extensionId, signal);
+    const names = new Set(owned.keys());
     // Rollbacks supply a keep list, even when empty. Only a data purge may
     // erase anonymous volumes remembered across disables and kept uninstalls.
     const directory =
@@ -359,7 +361,11 @@ export function installExtensionResourcesRuntime(
     for (const name of names) {
       if (keep.has(name)) continue;
       // A label is only a claim; a built-in's volume is never an extension's.
-      if (builtInVolumes.some((volume) => name.endsWith(volume))) {
+      if (
+        builtInVolumes.some(
+          (volume) => name === `${services.STACK_PROJECT}_${volume}` || owned.get(name) === volume,
+        )
+      ) {
         result.platformOwned.push(name);
         continue;
       }

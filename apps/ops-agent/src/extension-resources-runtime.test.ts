@@ -353,6 +353,25 @@ describe("extension resources runtime", () => {
     expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
   });
 
+  it("allows a built-in suffix but protects an exact Compose volume label", async () => {
+    const suffix = "openmapx-demo-openmapx-pgdata";
+    docker.volumes = [
+      {
+        name: `${STACK_PROJECT}_${suffix}`,
+        labels: { ...labelled("demo-ext"), "com.docker.compose.volume": suffix },
+      },
+      {
+        name: "openmapx_alias",
+        labels: { ...labelled("demo-ext"), "com.docker.compose.volume": "openmapx-pgdata" },
+      },
+    ];
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: [`${STACK_PROJECT}_${suffix}`],
+      inUse: [],
+      platformOwned: ["openmapx_alias"],
+    });
+  });
+
   it("reports a labelled volume that a built-in service declares", async () => {
     docker.volumes = [{ name: "openmapx_openmapx-pgdata", labels: labelled("demo-ext") }];
     await expect(removeVolumes("demo-ext")).resolves.toEqual({

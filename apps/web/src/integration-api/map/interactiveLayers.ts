@@ -12,3 +12,29 @@ export const INTERACTIVE_LAYER_IDS = new Set<string>([
   "mapillary-photo-layer",
   "mapillary-pano-layer",
 ]);
+
+const owners = new Map<string, number>();
+
+/** Share click protection across SDK and overlay registrations, leaving host entries alone. */
+export function retainInteractiveLayers(ids: readonly string[]): () => void {
+  const retained = new Set(ids);
+  for (const id of retained) {
+    if (!owners.has(id) && INTERACTIVE_LAYER_IDS.has(id)) {
+      retained.delete(id);
+      continue;
+    }
+    owners.set(id, (owners.get(id) ?? 0) + 1);
+    INTERACTIVE_LAYER_IDS.add(id);
+  }
+  return () => {
+    for (const id of retained) {
+      const remaining = (owners.get(id) ?? 1) - 1;
+      if (remaining > 0) owners.set(id, remaining);
+      else {
+        owners.delete(id);
+        INTERACTIVE_LAYER_IDS.delete(id);
+      }
+    }
+    retained.clear();
+  };
+}
