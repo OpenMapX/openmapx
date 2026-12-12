@@ -537,6 +537,27 @@ describe("the daily revocation check", () => {
     expect(runCheck).toHaveBeenCalledTimes(2);
   });
 
+  it("applies browsed snapshots to installed extensions and retries held jobs without network reads", async () => {
+    setting("extensions.revocationCheck", false);
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0 });
+    for (let browse = 1; browse <= 3; browse++) {
+      now += 43_200_000;
+      feed(browse === 3 ? { critical: [["maps", advisory]] } : {}, { fetchedAtMs: now });
+      if (browse === 3) activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+      await registered()?.run({ signal });
+    }
+    activeExtensionJobIds.mockResolvedValue(new Set());
+    now += 300_000;
+    await registered()?.run({ signal });
+    expect(enqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      expect.objectContaining({ id: "maps" }),
+      null,
+    );
+    expect(readRevocations).not.toHaveBeenCalledWith({ maxAgeMs: 0 });
+  });
+
   it("draws its jitter once per process", async () => {
     const random = vi.fn(() => 0.25);
     registerExtensionRevocationCheck({ nowMs: () => 0, random, runCheck });

@@ -29,8 +29,10 @@ export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
-export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
-  return disabledExtensionIntegrationIds();
+export async function disabledIntegrationIds(
+  activatingExtensionId?: string,
+): Promise<ReadonlySet<string>> {
+  return disabledExtensionIntegrationIds(db, activatingExtensionId);
 }
 
 /** Whether the extension is enabled; null when it is not installed. */

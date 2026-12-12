@@ -65,7 +65,12 @@ const catalogKey = "extstore:catalog";
 const extraUrl = "https://extra.example.test/catalog.json";
 const entry = { id: "extra", name: "Extra" };
 /** `entry` as the store lists it from an operator's source. */
-const listedEntry = { ...entry, trust: "community", prereleaseAvailable: false };
+const listedEntry = {
+  ...entry,
+  catalogUrl: extraUrl,
+  trust: "community",
+  prereleaseAvailable: false,
+};
 /** A catalog document in the format this host reads. */
 const doc = (body: Record<string, unknown>) => ({ schemaVersion: 1, ...body });
 const listing = (extensions: unknown[]) => doc({ extensions });
@@ -153,6 +158,47 @@ describe("extension source and catalog coherence", () => {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+
+  it.each(["source", "cache"])(
+    "drops malformed search metadata from the %s without losing healthy entries",
+    async (from) => {
+      const bad = { ...entry, summary: 7, author: {}, tags: ["ok", false], categories: "wrong" };
+      const good = {
+        id: "maps",
+        name: "Maps",
+        summary: "Tiles",
+        author: "Team",
+        tags: ["roads"],
+        categories: ["maps"],
+      };
+      if (from === "source") {
+        operatorSources.push({ url: extraUrl, label: "Extra" });
+        serve({ [LATEST_CATALOG_URL]: () => listing([bad]), [extraUrl]: () => listing([good]) });
+      } else {
+        ports.values.set(catalogKey, await snapshot({ entries: [bad, good] }));
+      }
+      const entries = await getExtensionCatalog();
+      expect(entries.map((item) => item.id)).toEqual(["extra", "maps"]);
+      const first = entries[0];
+      expect(first?.summary).toBeUndefined();
+      expect(first?.author).toBeUndefined();
+      expect(first?.tags).toBeUndefined();
+      expect(first?.categories).toBeUndefined();
+      expect(entries[1]).toMatchObject(good);
+    },
+  );
+
+  it("keeps the winning inline catalog URL across cache hits and source loss", async () => {
+    const first = "https://extra.example.test/team/releases/a.json";
+    const second = "https://extra.example.test/team/releases/b.json";
+    operatorSources.push({ url: first, label: "A" }, { url: second, label: "B" });
+    const offer = () => listing([{ ...entry, catalogUrl: "https://spoof.example.test/" }]);
+    serve({ [first]: offer, [second]: offer });
+    expect((await getExtensionCatalog(true))[0]?.catalogUrl).toBe(first);
+    serve({ [first]: status(503), [second]: offer });
+    expect((await getExtensionCatalog())[0]?.catalogUrl).toBe(first);
+    expect((await getExtensionCatalog(true))[0]?.catalogUrl).toBe(second);
   });
 
   it("normalizes partial catalog components without losing metadata or requiring a version", async () => {
@@ -407,6 +453,18 @@ describe("extension source and catalog coherence", () => {
   });
 
   describe("default catalogue source", () => {
+    it.each(["latest", "pinned", "pinned-fallback"] as const)(
+      "keeps the default inline publisher on a %s read",
+      async (read) => {
+        resetCatalogSources(read === "pinned" ? "pinned" : "latest");
+        serve({
+          [LATEST_CATALOG_URL]: read === "pinned-fallback" ? status(503) : () => listing([entry]),
+          [PINNED_CATALOG_URL]: () => listing([entry]),
+        });
+        expect(await getExtensionCatalog(true)).toMatchObject([{ catalogUrl: LATEST_CATALOG_URL }]);
+        expect(await getCatalogStatus()).toMatchObject({ read });
+      },
+    );
     const fellBack = { mode: "latest", read: "pinned-fallback" };
     it("falls back to the pinned catalogue when main cannot be read, and says so", async () => {
       serve({
@@ -692,7 +750,12 @@ describe("extension source and catalog coherence", () => {
         inert: { nested: [1, false, null, { arbitrary: "value" }] },
       };
       ports.fetch.mockResolvedValue(doc({ extensions: [item], editorial: { arbitrary: true } }));
-      const listed = { ...item, trust: "community", prereleaseAvailable: false };
+      const listed = {
+        ...item,
+        catalogUrl: LATEST_CATALOG_URL,
+        trust: "community",
+        prereleaseAvailable: false,
+      };
       expect(await getExtensionCatalog(true)).toEqual([listed]);
       expect(await getExtensionCatalog()).toEqual([listed]);
     });
