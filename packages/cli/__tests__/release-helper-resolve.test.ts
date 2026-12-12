@@ -307,6 +307,28 @@ it("ends contained with G0 current when the render throws after a resume from ve
   expect(currentConfigurationGeneration(infraDir)).toBe(G0);
 });
 
+it.each(["G0", "G1"] as const)(
+  "republishes %s after an interrupted pointer rename",
+  async (pointer) => {
+    if (pointer === "G1")
+      await state({ pointer, progress: { phase: "rendering", committedRevisionId: null } });
+    else
+      await state({
+        pointer,
+        committed: true,
+        progress: { phase: "restoring" },
+        fingerprint: before,
+      });
+    const path = join(infraDir, "state/ops-agent/traefik/dynamic/generated-routes.yml");
+    const expected = readFileSync(path, "utf8");
+    writeFileSync(path, "stale");
+    coreServices.writeServiceSelectionFile(infraDir, ["obsolete"]);
+    await expect(resolve()).resolves.toBe(pointer === "G1" ? "committed" : "contained");
+    expect(readFileSync(path, "utf8")).toBe(expected);
+    expect(coreServices.readServiceSelectionFile(infraDir)).toContain("api");
+  },
+);
+
 it("records an unrecorded commit and continues", async () => {
   await state({ pointer: "G1", progress: { phase: "verifying", committedRevisionId: null } });
   await expect(observe()).resolves.toEqual({ from: "commit-recorded", revisionId: G1 });
