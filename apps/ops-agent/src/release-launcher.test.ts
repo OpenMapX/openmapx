@@ -64,8 +64,10 @@ describe("the release helper's launcher", () => {
   afterEach(() => host.close());
 
   it("writes update.json once and the attempt, and delegates a step and a nested helper child before running the helper", async () => {
+    let checkpoint: unknown;
     let childrenAtRun: unknown[] = [];
     host.docker.onRun = () => {
+      checkpoint = services.readReleaseProgress(host.infraDir, host.updateId());
       childrenAtRun = host.leases.readSync(host.leaseId)?.children ?? [];
     };
     const launched = await launchApply();
@@ -105,6 +107,11 @@ describe("the release helper's launcher", () => {
     ]);
     // The children were recorded before the container existed.
     expect(childrenAtRun).toHaveLength(2);
+    expect(checkpoint).toMatchObject({
+      attemptId: launched.attemptId,
+      phase: "verifying",
+      outcome: null,
+    });
     const reservation = host.file.plan.reservations.find(
       (value) => value.phase === "release-handoff",
     );

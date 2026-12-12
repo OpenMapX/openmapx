@@ -267,8 +267,9 @@ export async function beginAttempt(input: {
   updateStatus(run, null);
   if (typeof input.phase === "string")
     run.progress.record({
-      phase:
-        (input.seed && !unreadable ? coreServices.preCommitPhase(earlier) : null) ?? input.phase,
+      phase: unreadable
+        ? "unreadable"
+        : ((input.seed ? coreServices.preCommitPhase(earlier) : null) ?? input.phase),
     });
   return { run, earlier, unreadable };
 }
@@ -343,7 +344,6 @@ async function renderAndCommit(
   state: AttemptState,
   engineHolds: coreServices.EngineHold[],
 ): Promise<Decision> {
-  forward(run);
   run.progress.record({ phase: "rendering" });
   const committed = (revisionId: string) => {
     state.committedRevisionId = revisionId;
@@ -485,7 +485,8 @@ async function forwardFrom(
  * replaces and soaks. A failure before the commit ends `contained`.
  */
 export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcome> {
-  if (run.progress.current.phase !== "verifying") run.progress.record({ phase: "verifying" });
+  if (!coreServices.preCommitPhase(run.progress.current))
+    run.progress.record({ phase: "verifying" });
   try {
     const plan = readPlan(run.infraDir, run.update);
     run.observed = [...plan.recreate];
@@ -505,6 +506,7 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
   try {
     forward(run);
     engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
+    forward(run);
   } catch (error) {
     return endAttempt(run, "contained", messageOf(error));
   }
@@ -588,6 +590,12 @@ async function conclude(
       ? "partial"
       : decided.outcome;
   if (outcome === "contained" || outcome === "rolled_back") {
+    if (
+      outcome === "contained" &&
+      state.committedRevisionId === null &&
+      state.stoppedApiContainerId === null
+    )
+      return endAttempt(run, outcome, message);
     progress.record({ phase: "restoring" });
     let restore: RestoreResult;
     try {
@@ -682,12 +690,18 @@ export async function runApplyMode(input: {
 }): Promise<ReleaseOutcome> {
   const { update } = input;
   const clock = input.clock ?? systemClock;
-  const { run, earlier } = await beginAttempt({
+  const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
     phase: "verifying",
     seed: false,
   });
+  if (unreadable)
+    return endAttempt(
+      run,
+      "unknown",
+      "Restore the unreadable update progress and run openmapx update finish.",
+    );
   const earlierCommit = earlier?.committedRevisionId ?? null;
   let currentRevisionId: string | null = null;
   try {

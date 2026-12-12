@@ -256,7 +256,7 @@ export async function launchReleaseAttempt(
     }
   }
   const attemptFile = join(directory, `attempt-${attemptNumber}.json`);
-  services.writeReleaseRecordAtomically(attemptFile, {
+  writeAttempt(deps, attemptFile, attemptNumber, {
     version,
     updateId,
     attemptId,
@@ -328,17 +328,60 @@ function launchNeverStarts(
   );
 }
 
+/** No helper can run until its attempt is visible. A restart with only
+ * update.json (or its initial checkpoint) can safely retry that first launch. */
+function writeAttempt(
+  deps: Pick<ReleaseLauncherDeps, "infraDir" | "now">,
+  path: string,
+  number: number,
+  attempt: ReleaseAttemptRecord,
+): void {
+  if (number === 1 && attempt.mode === "apply") {
+    const { version, updateId, attemptId } = attempt;
+    // Refuse unreadable evidence even when no attempt has been published.
+    const previous = services.readReleaseProgress(deps.infraDir, updateId);
+    if (
+      previous &&
+      (previous.phase !== "verifying" ||
+        previous.outcome !== null ||
+        previous.committedRevisionId ||
+        previous.fingerprintBefore ||
+        previous.failedService ||
+        previous.services.length)
+    )
+      throw Error(
+        "Unexpected progress before the first attempt. Check openmapx update status and restore the update records.",
+      );
+    services.writeReleaseRecordAtomically(join(dirname(path), "progress.json"), {
+      version,
+      updateId,
+      attemptId,
+      phase: "verifying",
+      outcome: null,
+      fingerprintBefore: null,
+      committedRevisionId: null,
+      failedService: null,
+      message: null,
+      services: [],
+      updatedAt: new Date(deps.now()).toISOString(),
+    } satisfies ReleaseProgress);
+  }
+  services.writeReleaseRecordAtomically(path, attempt);
+}
+
 /** Writes the first attempt of an update whose helper can never start, with no
  * lease child, so the launcher records its outcome and the update closes. */
 function unstartedFirstAttempt(
-  deps: Pick<ReleaseLauncherDeps, "infraDir">,
+  deps: Pick<ReleaseLauncherDeps, "infraDir" | "now">,
   update: ReleaseUpdateRecord,
   attemptId: string,
   mode: ReleaseAttemptRecord["mode"],
   root: ReleaseRoot,
 ): Omit<LaunchedReleaseAttempt, "containerId"> {
-  services.writeReleaseRecordAtomically(
+  writeAttempt(
+    deps,
     join(services.releaseUpdateDirectory(deps.infraDir, update.updateId), "attempt-1.json"),
+    1,
     {
       version: update.version,
       updateId: update.updateId,

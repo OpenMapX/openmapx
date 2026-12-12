@@ -185,6 +185,7 @@ afterEach(() => {
 });
 
 interface ApplyOptions {
+  signal?: AbortSignal;
   migrationExit?: number;
   migrates?: boolean;
   migrationResult?: "unknown";
@@ -225,7 +226,7 @@ function runApply(options: ApplyOptions = {}) {
     rootDir,
     attempt,
     update,
-    signal: new AbortController().signal,
+    signal: options.signal ?? new AbortController().signal,
     clock: testClock,
   });
 }
@@ -476,6 +477,15 @@ it("ends unknown when an earlier attempt's progress names the current generation
   expect(currentGeneration()).toBe(G2);
   expect(readProgress()).toMatchObject({ outcome: "unknown", committedRevisionId: G2 });
   expect(docker.recreates).toEqual([]);
+});
+
+it("does not start a fresh apply from unreadable progress", async () => {
+  const directory = coreServices.releaseUpdateDirectory(infraDir, U);
+  coreServices.writeReleaseRecordAtomically(join(directory, "attempt-1.json"), attempt);
+  writeFileSync(join(directory, "progress.json"), "{", { mode: 0o600 });
+  await expect(runApply()).resolves.toBe("unknown");
+  expect(currentGeneration()).toBe(G0);
+  expect(readProgress().phase).not.toBe("verifying");
 });
 
 it("ends contained when fingerprintBefore cannot be read, before rendering", async () => {
@@ -925,30 +935,38 @@ it("observes a service without a healthcheck with no health instead of failing t
       expect(services.find((service) => service.id === container.serviceId)?.health).toBeNull();
 });
 
-it("contains a Docker outage during the volume probe without a backup", async () => {
-  installed();
-  const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
-  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
-  editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
-    manifest.container.digest = `sha256:${"6".repeat(64)}`;
-  });
-  docker.engines = {
-    majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
-    volumes: ["openmapx_openmapx-pgdata"],
-    listing: "18\n",
-  };
-  update = { ...update, backupId: null };
-  let offline = false;
-  docker.onCall = (args) => {
-    if (args[0] === "run" && args.includes("--read-only")) offline = true;
-    if (offline) throw Error("offline");
-  };
-  await expect(runApply()).resolves.toBe("contained");
-  expect(offline).toBe(true);
-  expect(currentGeneration()).toBe(G0);
-  expect(readProgress().committedRevisionId).toBeNull();
-});
+it.each(["outage", "cancel"])(
+  "contains a %s during the volume probe without a backup",
+  async (failure) => {
+    installed();
+    const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
+    const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+    editService(rootDir, "postgis", (manifest) => {
+      manifest.container.tag = "19-3.6";
+      manifest.container.digest = `sha256:${"6".repeat(64)}`;
+    });
+    docker.engines = {
+      majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
+      volumes: ["openmapx_openmapx-pgdata"],
+      listing: "18\n",
+    };
+    update = { ...update, backupId: null };
+    const controller = new AbortController();
+    let probed = false;
+    docker.onCall = (args) => {
+      if (args[0] === "run" && args.includes("--read-only")) {
+        probed = true;
+        if (failure === "cancel") controller.abort();
+      }
+      if (probed && (failure === "outage" || args[0] === "container")) throw Error("offline");
+    };
+    await expect(runApply({ signal: controller.signal })).resolves.toBe("contained");
+    expect(probed).toBe(true);
+    expect(readProgress().phase).toBe("verifying");
+    expect(currentGeneration()).toBe(G0);
+    expect(readProgress().committedRevisionId).toBeNull();
+  },
+);
 
 it("commits postgis held at G0's image while its volume holds only the previous major, and records the hold", async () => {
   installed();
