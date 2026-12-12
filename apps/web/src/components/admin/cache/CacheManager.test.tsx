@@ -102,6 +102,20 @@ describe("CacheManager", () => {
     expect(lastClearBody()).toEqual({ namespace: "int:geocoding" });
   });
 
+  it("describes the scope and focuses Cancel before a destructive confirmation", async () => {
+    const user = userEvent.setup();
+    mockRoutes();
+    render(<CacheManager />, { wrapper: createQueryWrapper() });
+    await screen.findByText("int:geocoding");
+    await user.click(screen.getByRole("button", { name: /clear all/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Clear cache" });
+    expect(dialog).toHaveAccessibleDescription(/cannot be undone/);
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(clearCalls()).toHaveLength(0);
+  });
+
   it("clears all caches via the Clear all button with an empty body", async () => {
     const user = userEvent.setup();
     mockRoutes();

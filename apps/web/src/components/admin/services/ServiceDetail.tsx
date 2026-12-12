@@ -718,6 +718,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
       <Divider />
       <Box>
         <Tabs
+          aria-label={manifest.name}
           value={tab}
           onChange={handleTabChange}
           sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}

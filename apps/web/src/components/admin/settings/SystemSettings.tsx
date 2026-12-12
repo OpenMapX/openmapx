@@ -232,7 +232,13 @@ function SettingField({
           aria-describedby={helpId}
           value={String(value ?? "")}
           label={setting.label}
-          sx={{ "& .MuiSelect-select": { whiteSpace: "normal", overflowWrap: "anywhere" } }}
+          sx={{
+            "& .MuiSelect-select.MuiInputBase-input": {
+              height: "auto",
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+            },
+          }}
           onChange={(e) => onChange(e.target.value)}
         >
           {setting.options.map((opt) => (
@@ -342,6 +348,8 @@ function SettingField({
         onChange(setting.type === "number" ? Number(e.target.value) : e.target.value)
       }
       slotProps={{
+        // An empty secret still has a reveal button. Keep the label out of its way.
+        inputLabel: setting.secret ? { shrink: true } : undefined,
         input:
           setting.secret && !disabled
             ? {

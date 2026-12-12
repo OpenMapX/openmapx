@@ -202,7 +202,11 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             },
           },
           MuiTabs: {
-            defaultProps: { allowScrollButtonsMobile: true },
+            defaultProps: {
+              variant: "scrollable",
+              scrollButtons: "auto",
+              allowScrollButtonsMobile: true,
+            },
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
                 minHeight: 44,

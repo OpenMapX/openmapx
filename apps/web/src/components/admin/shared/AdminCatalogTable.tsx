@@ -8,6 +8,7 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import type { MouseEventHandler, ReactNode } from "react";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
+import { TableSkeleton } from "./TableSkeleton";
 
 interface CatalogColumns {
   leading?: ReactNode;
@@ -27,16 +28,21 @@ interface CatalogColumns {
 export function AdminCatalogTable({
   label,
   columns,
+  loading = false,
+  stickyHeader = false,
   children,
 }: {
   label: string;
   columns: CatalogColumns;
+  loading?: boolean;
+  stickyHeader?: boolean;
   children: ReactNode;
 }) {
   return (
     <TableContainer sx={{ containerType: "inline-size" }}>
       <Table
         aria-label={label}
+        stickyHeader={stickyHeader}
         role="table"
         size="small"
         sx={{
@@ -72,8 +78,16 @@ export function AdminCatalogTable({
             "& [data-column=name]": { gridArea: "1 / 2 / 2 / -1" },
             "& tr:has([data-column=trailing]) [data-column=name]": { gridColumnEnd: 3 },
             "& [data-column=trailing]": { gridArea: "1 / 3", textAlign: "right" },
-            "& thead [data-column=status], & thead [data-column=details], & thead [data-column=meta]":
+            "& thead [data-column=status], & thead [data-column=details], & thead [data-column=meta]:not(:has(.MuiTableSortLabel-root))":
               VISUALLY_HIDDEN,
+            // Keep every sort control available when column headings collapse.
+            "& thead tr:has(.MuiTableSortLabel-root) [data-column=leading], & thead tr:has(.MuiTableSortLabel-root) [data-column=trailing]":
+              VISUALLY_HIDDEN,
+            "& thead tr:has(.MuiTableSortLabel-root) [data-column=name]": {
+              gridArea: "1 / 1 / 2 / 3",
+            },
+            "& thead [data-column=meta]:has(.MuiTableSortLabel-root)": { gridArea: "1 / 3" },
+            "& .MuiTableSortLabel-root": { minHeight: 40 },
             "& tbody [data-column=status]": { gridArea: "2 / 2 / 3 / -1" },
             "& tbody [data-column=details]": { gridArea: "3 / 2" },
             "& tbody [data-column=meta]": { gridArea: "3 / 3", pl: 1, textAlign: "right" },
@@ -84,7 +98,11 @@ export function AdminCatalogTable({
         <TableHead role="rowgroup">
           <AdminCatalogRow header {...columns} />
         </TableHead>
-        <TableBody role="rowgroup">{children}</TableBody>
+        {loading ? (
+          <TableSkeleton columns={Object.keys(columns).length} rows={6} />
+        ) : (
+          <TableBody role="rowgroup">{children}</TableBody>
+        )}
       </Table>
     </TableContainer>
   );

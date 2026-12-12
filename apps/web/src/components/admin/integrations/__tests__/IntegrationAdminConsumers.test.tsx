@@ -84,6 +84,27 @@ afterEach(() => {
 });
 
 describe("integration administration browser behavior", () => {
+  it("offers a route back and retries a failed detail read without writing", async () => {
+    let failing = true;
+    const calls = transport(() =>
+      failing
+        ? Response.json({ error: "unavailable" }, { status: 503 })
+        : Response.json({ ...detail, isBuiltIn: false }),
+    );
+    mount(<IntegrationDetail id="demo" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to load integration details",
+    );
+    expect(screen.getByRole("link", { name: "Back to integrations" })).toHaveAttribute(
+      "href",
+      "/admin/integrations",
+    );
+    failing = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Demo" })).toBeVisible();
+    expect(screen.getByText("Community")).toBeVisible();
+    expect(calls.every(({ init }) => !init.method || init.method === "GET")).toBe(true);
+  });
   it.each(["origin", "integration", "credential", "unmount"])(
     "owns a deferred credential completion across %s replacement",
     async (replacement) => {
