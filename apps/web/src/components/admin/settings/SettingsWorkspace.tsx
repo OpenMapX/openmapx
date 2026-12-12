@@ -5,19 +5,12 @@ import Stack from "@mui/material/Stack";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { SETTINGS_TOPICS } from "@/lib/admin/adminNavigation";
+import { SETTINGS_GROUPS, type SETTINGS_TOPICS } from "@/lib/admin/adminNavigation";
 import { useSettingText } from "@/lib/admin/useSettingText";
 import { useAttentionItems } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { SystemSettings } from "./SystemSettings";
 
-const GROUPS = {
-  authentication: "auth",
-  email: "email",
-  map: "map",
-  "data-use": "policy",
-  notifications: "operations",
-};
 const DELIVERY_FAILING = "notification-delivery-failing:";
 
 /** A channel whose notifications keep failing, from its stored attention item. */
@@ -41,7 +34,7 @@ export function SettingsWorkspace({ topic }: { topic: (typeof SETTINGS_TOPICS)[n
   const field = params.get("field");
   const settingText = useSettingText();
   return (
-    <Stack sx={{ gap: 2, maxWidth: 800 }}>
+    <Stack sx={{ gap: 2, width: "100%", maxWidth: 820, minWidth: 0 }}>
       <AdminPageHeader
         title={t(`destinations.${topic}.label`)}
         subtitle={t(`destinations.${topic}.description`)}
@@ -57,7 +50,7 @@ export function SettingsWorkspace({ topic }: { topic: (typeof SETTINGS_TOPICS)[n
         sections={[
           {
             id: topic,
-            groupId: GROUPS[topic],
+            groupId: SETTINGS_GROUPS[topic],
             label: t(`destinations.${topic}.label`),
             defaultExpanded: true,
             includeTestEmail: topic === "email",

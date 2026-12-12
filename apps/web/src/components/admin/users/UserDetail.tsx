@@ -1,6 +1,5 @@
 "use client";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import BlockIcon from "@mui/icons-material/Block";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -31,7 +30,6 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { getInitials, proxyImageUrl } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -43,6 +41,7 @@ import { useAdminTab } from "@/lib/admin/useAdminQueryState";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ErrorState } from "../shared/ErrorState";
 import { useClientPagination } from "../shared/tableHooks";
 import { AccountRecoveryActions } from "./AccountRecoveryActions";
 import { BanUserDialog } from "./BanUserDialog";
@@ -459,6 +458,7 @@ export function UserDetail({ userId }: { userId: string }) {
     data: userData,
     isLoading,
     error: readError,
+    refetch,
   } = useQuery({
     queryKey: account.keys.detail(userId),
     enabled: Boolean(account.actorId),
@@ -466,36 +466,22 @@ export function UserDetail({ userId }: { userId: string }) {
     queryFn: ({ signal }) => account.client.get(userId, signal),
   });
 
-  if (isLoading) {
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          py: 6,
-        }}
-      >
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (readError && !userData) return <Alert severity="error">{t("couldNotLoadThisAccount")}</Alert>;
   if (!userData) {
     return (
-      <Box>
-        <Button component={Link} href="/admin/users" startIcon={<ArrowBackIcon />} size="small">
-          {t("backToUsers")}
-        </Button>
-        <Typography
-          sx={{
-            mt: 2,
-            color: "text.secondary",
-          }}
-        >
-          {t("userNotFound")}
-        </Typography>
-      </Box>
+      <Stack sx={{ gap: 2 }}>
+        <AdminPageHeader
+          title={t("userDetails")}
+          backHref="/admin/users"
+          backLabel={t("backToUsersLabel")}
+        />
+        {isLoading ? (
+          <CircularProgress size={24} />
+        ) : readError ? (
+          <ErrorState message={t("couldNotLoadThisAccount")} onRetry={() => void refetch()} />
+        ) : (
+          <Typography sx={{ color: "text.secondary" }}>{t("userNotFound")}</Typography>
+        )}
+      </Stack>
     );
   }
 

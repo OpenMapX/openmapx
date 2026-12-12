@@ -17,7 +17,13 @@ export function ActivityTabs() {
   return (
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("activity")} subtitle={t("jobsAuditEventsAndApplication")} />
-      <Tabs value={tab} onChange={(_, v) => setTab(v as number)} aria-label={t("activityViews")}>
+      <Tabs
+        variant="scrollable"
+        scrollButtons="auto"
+        value={tab}
+        onChange={(_, v) => setTab(v as number)}
+        aria-label={t("activityViews")}
+      >
         <Tab id="activity-tab-0" aria-controls="activity-panel-0" label={t("jobs")} />
         <Tab id="activity-tab-1" aria-controls="activity-panel-1" label={t("auditLog")} />
         <Tab id="activity-tab-2" aria-controls="activity-panel-2" label={t("applicationLogs")} />

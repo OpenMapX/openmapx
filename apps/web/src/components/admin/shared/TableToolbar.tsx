@@ -48,6 +48,7 @@ export function TableSearchField({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       slotProps={{
+        htmlInput: { "aria-label": placeholder },
         input: {
           startAdornment: (
             <InputAdornment position="start">
@@ -56,7 +57,7 @@ export function TableSearchField({
           ),
         },
       }}
-      sx={{ minWidth, flexGrow: 1, maxWidth: 360 }}
+      sx={{ minWidth: 0, flex: `1 1 ${minWidth}px`, maxWidth: { xs: "100%", sm: 360 } }}
     />
   );
 }

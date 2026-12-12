@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 const COLORS = {
   healthy: "success.main",
   unhealthy: "error.main",
-  starting: "warning.main",
+  starting: "var(--mui-palette-Alert-warningColor)",
 } as const;
 
 /**

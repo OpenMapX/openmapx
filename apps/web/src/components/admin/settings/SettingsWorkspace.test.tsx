@@ -102,6 +102,32 @@ function renderNotifications(state: NotificationState, testStatus = 200) {
 }
 
 describe("notifications settings", () => {
+  it("distinguishes service restarts from delivery and leaves a test independent of edits", async () => {
+    const requests = renderNotifications("webhook");
+    const user = userEvent.setup();
+    const severity = await screen.findByRole("combobox", { name: "Notify about problems" });
+    expect(severity).toHaveAccessibleDescription(/Off/);
+    expect(screen.getByRole("heading", { name: "Automatic recovery" })).toBeVisible();
+    expect(
+      screen.getByRole("switch", { name: "Restart unhealthy services" }),
+    ).toHaveAccessibleDescription(/restart/i);
+    expect(screen.getByText(/saved channels.*active administrators/i)).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled();
+    const email = screen.getByRole("switch", { name: "Email notifications" });
+    await user.click(email);
+    expect(save).toBeEnabled();
+    expect(screen.getByText("Unsaved change")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await screen.findByText("Email: Sent");
+    expect(requests).not.toContain("PATCH /api/admin/settings");
+    expect(email).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(email).toBeChecked();
+    expect(save).toBeDisabled();
+    expect(screen.queryByText("Unsaved change")).toBeNull();
+  });
+
   it("lists the four settings and masks the webhook URL as a secret", async () => {
     renderNotifications("webhook");
     expect(await screen.findByLabelText("Notification webhook URL")).toHaveAttribute(
@@ -176,6 +202,27 @@ describe("notifications settings", () => {
     expect(await screen.findByText(/Notifications by email are failing/)).toBeTruthy();
     expect(screen.queryByText(/Notifications by webhook are failing/)).toBeNull();
   });
+});
+
+it("offers recovery from a failed load and explains a missing topic", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ error: "Failed" }, { status: 500 }))
+    .mockResolvedValueOnce(Response.json({ groups: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <SettingsWorkspace topic="map" />
+    </NextIntlClientProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+  expect(screen.getByRole("status", { name: "Loading settings" })).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("No settings are available for this topic.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 it("reveals and focuses an addressable setting", async () => {

@@ -4833,8 +4833,6 @@
   },
   "adminNavigation": {
     "administration": "Administration",
-    "topic": "Topic",
-    "topics": "{workspace} topics",
     "primary": {
       "overview": "Overview",
       "integrations": "Integrations",
@@ -4865,11 +4863,11 @@
       },
       "transit": {
         "label": "Transit",
-        "description": "Pipeline, catalog and feed credentials"
+        "description": "Manage transit feeds, credentials and processing"
       },
       "coverage": {
         "label": "Coverage & freshness",
-        "description": "Inspect available data and its evidence"
+        "description": "Check data availability and freshness by region"
       },
       "users": {
         "label": "Users",
@@ -4905,7 +4903,7 @@
       },
       "notifications": {
         "label": "Notifications",
-        "description": "Alerts to administrators by email and webhook, and a test message"
+        "description": "Email and webhook alerts and automatic service restarts"
       },
       "services": {
         "label": "Services",
@@ -4936,24 +4934,24 @@
         "description": "Export, import and migrate configuration"
       },
       "osm": {
-        "label": "OSM",
-        "description": "Extracts, builds and OpenStreetMap acquisition"
+        "label": "OpenStreetMap",
+        "description": "Download OSM extracts and build service data"
       },
       "overture": {
         "label": "Overture",
-        "description": "Places release, conflation and recovery"
+        "description": "Sync, match and recover Overture places"
       },
       "search": {
         "label": "Search & places",
-        "description": "Search index, ambient and notable places"
+        "description": "Build the search index and publish places on the map"
       },
       "transfers": {
         "label": "Prepared transfers",
-        "description": "Review, stage and transfer data artifacts"
+        "description": "Prepare data for import and export between instances"
       },
       "operations": {
         "label": "Advanced operations",
-        "description": "Full updates, hardlink sync and destructive cleanup"
+        "description": "Update all data, sync hard links and remove data"
       }
     },
     "privacyPolicyLink": "Operator, legal and retention policy → Privacy setup",
@@ -4963,10 +4961,9 @@
     "searchPlaceholder": "Find a setting, service or task",
     "searchResults": "Administration destinations",
     "retry": "Retry",
-    "partialSearch": "Some metadata could not be loaded. Page destinations are still available.",
-    "noSearchResults": "No matching administration destination.",
+    "partialSearch": "Some results are unavailable. You can still find all pages.",
+    "noSearchResults": "No results. Try a different name or task.",
     "hostUnavailable": "Host operations are unavailable on this hosted deployment. Cache and configuration transfer remain available.",
-    "chooseTopic": "Choose a topic",
     "authorityChanged": "Administrator access changed. Reload to confirm the current account and permissions.",
     "reload": "Reload",
     "privacyDue": "Due: {date}",
@@ -4988,7 +4985,8 @@
       "confirm": "Build reviewed targets"
     },
     "extractCount": "{count, plural, one {# extract} other {# extracts}}",
-    "openToInspect": "Open to inspect"
+    "dataDirectory": "Data overview",
+    "searchShortcut": "Ctrl / ⌘ K"
   },
   "adminDrafts": {
     "title": "Discard unsaved administration changes?",
@@ -5647,17 +5645,20 @@
     "healthChecksFailed": "Health checks failed",
     "failedToLoadIntegrations": "Failed to load integrations",
     "integrations": "Integrations",
-    "providersCredentialsHealth": "Providers, credentials, health",
     "totalCount": "{count, number} total",
     "enabledCount": "{count, number} enabled",
     "disabledCount": "{count, number} disabled",
     "unhealthyCount": "{count, number} unhealthy",
-    "searchByNameIdDomain": "Search by name, id, domain…",
+    "noHealthCheck": "No health check",
+    "notChecked": "Not checked",
+    "searchIntegrations": "Search integrations",
+    "origin": "Origin",
+    "allOrigins": "All origins",
+    "searchByNameIdDomain": "Name, ID or domain",
     "allDomains": "All domains",
     "allStatuses": "All statuses",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "allTypes": "All types",
     "builtIn": "Built-in",
     "community": "Community",
     "bulkConfigure": "Bulk Configure",
@@ -5665,7 +5666,6 @@
     "reloadAll": "Reload All",
     "reloadFailed": "Reload failed",
     "name": "Name",
-    "quality": "Quality",
     "health": "Health",
     "noIntegrationsMatchYourFilters": "No integrations match your filters",
     "failedToLoad": "Failed to load",
@@ -5841,25 +5841,23 @@
     "bindingAutomatic": "automatic",
     "bindingUnresolved": "unresolved",
     "window24h": "24h",
-    "window7d": "7d",
-    "notApplicable": "N/A"
+    "window7d": "7d"
   },
   "adminOverview": {
-    "allSystemsOperational": "All Systems Operational",
-    "degraded": "Degraded",
-    "majorOutage": "Major Outage",
+    "allSystemsOperational": "No open warnings",
+    "degraded": "Warning",
+    "majorOutage": "Critical",
     "healthChecksComplete": "Health checks complete",
     "healthCheckSweepFailed": "Health check sweep failed",
     "overview": "Overview",
     "failedToLoadOverviewData": "Failed to load overview data.",
-    "systemHealthAndRecentOperations": "System health and recent operations",
     "running": "Running…",
-    "healthChecks": "Health checks",
+    "healthChecks": "Health checks for integrations",
     "reloadJobQueued": "Reload job queued",
     "reloadFailed": "Reload failed",
     "reloading": "Reloading…",
-    "reload": "Reload",
-    "needsAttention": "Needs Attention",
+    "reload": "Reload integrations",
+    "needsAttention": "Needs attention",
     "attentionEmpty": "Nothing needs attention.",
     "attentionSeverity": "{severity, select, critical {Critical} warning {Warning} other {Information}}",
     "attentionActions": {
@@ -5940,22 +5938,19 @@
     "attentionAcknowledged": "Acknowledged ({count, number})",
     "attentionAcknowledgedAt": "Acknowledged {time}",
     "failedToLoadCredentialsSummary": "Failed to load credentials summary.",
-    "credentialsOverview": "Credentials Overview",
+    "credentialsOverview": "Integration credentials",
     "credentialsVaultNotConfigured": "Credentials vault is not configured. Run <code>{command}</code> so the <code>api</code> service receives its secrets key file (<code>{variable}</code>) and secure storage in the admin UI works. Keys in the former 64-character hex format are not accepted.",
-    "noMissingIntegrationCredentialsDetected": "No missing integration credentials detected.",
-    "open": "Open",
-    "recentActivity": "Recent Activity",
+    "noMissingIntegrationCredentialsDetected": "{count, plural, one {No missing credentials for # integration.} other {No missing credentials across # integrations.}}",
+    "recentActivity": "Recent activity",
     "noRecentActivity": "No recent activity.",
-    "viewAllActivity": "View All Activity",
-    "jobs": "Jobs",
+    "viewAllActivity": "View audit log",
+    "jobs": "Recent jobs",
     "noRecentJobs": "No recent jobs.",
-    "viewAllJobs": "View All Jobs",
-    "systemHealth": "System Health",
-    "ok": "OK",
-    "allSystemsOperationalStatus": "All systems operational",
+    "viewAllJobs": "View all jobs",
+    "systemHealth": "System health",
     "unhealthyCount": "{count, number} unhealthy",
     "users": "Users",
-    "activeCount": "{count, number} active",
+    "activeCount": "{count, plural, one {# active session (24h)} other {# active sessions (24h)}}",
     "bannedCount": "{count, number} banned",
     "integrations": "Integrations",
     "enabledCount": "{count, number} enabled",
@@ -5963,13 +5958,14 @@
     "services": "Services",
     "runningCount": "{count, number} running",
     "stoppedCount": "{count, number} stopped",
-    "cloudDeployment": "Cloud deployment",
-    "credentials": "Credentials",
-    "missingCount": "{count, number} missing",
-    "allConfigured": "all configured",
-    "notApplicable": "N/A",
     "missingCredentials": "{name}: {missingCredentials, plural, one {# missing credential} other {# missing credentials}}",
-    "integrationsCount": "{count, plural, one {# integration} other {# integrations}}"
+    "issueCount": "{count, plural, one {# open issue} other {# open issues}}",
+    "publicStatus": "Public status",
+    "credentialsLoading": "Loading credentials…",
+    "noCredentials": "No integrations use credentials.",
+    "credentialSummary": "{missing, plural, one {# missing credential} other {# missing credentials}} · {affected, number} of {count, plural, one {# integration affected} other {# integrations affected}}",
+    "unknownCount": "{count, number} unknown",
+    "lastKnownOverview": "Overview refresh failed. Showing the last available data."
   },
   "adminPages": {
     "titleFormat": "{page} — Admin — OpenMapX",
@@ -6283,7 +6279,7 @@
     "restoreQueued": "Restore queued for {name} ({jobId})",
     "deleteQueued": "Delete queued for {name} ({jobId})",
     "backups": "Backups",
-    "createRestoreAndDeleteService": "Create, restore, and delete service-volume backups",
+    "createRestoreAndDeleteService": "Back up, verify and restore the instance and service volumes",
     "backupNameOptional": "Backup name (optional)",
     "backupLabelExample": "e.g. pre-upgrade-2026-04-21",
     "createBackup": "Create backup",
@@ -6522,7 +6518,7 @@
     "unrecognizedVocabulary": "Unrecognized capability vocabulary ({count, number})",
     "customVendorNamesAreAllowed": "Custom vendor names are allowed. Check non-namespaced entries for spelling errors.",
     "presetActionsOnly": "Preset (actions only)",
-    "customSelection": "Custom selection",
+    "customSelection": "Manual",
     "presetOptionMissing": "{id} ({roots}) — missing services",
     "presetOption": "{id} ({roots})",
     "searchByNameIdOr": "Name, ID or capability",
@@ -6532,12 +6528,12 @@
     "enabled": "Enabled",
     "exactCapability": "Exact capability",
     "allCapabilities": "All capabilities",
-    "allQualityTiers": "All quality tiers",
+    "backToServices": "Back to services",
+    "allOrigins": "All origins",
     "builtIn": "Built-in",
     "community": "Community",
     "unknownServices": "{count, plural, one {# service has} other {# services have}} unknown status.",
     "failedToLoadServicesThe": "Failed to load services. The backend may not be running yet.",
-    "quality": "Quality",
     "provides": "Provides",
     "noServicesRegisteredYet": "No services registered yet.",
     "noServicesMatchTheCurrent": "No services match the current filters.",
@@ -6811,8 +6807,10 @@
     "reload": "Reload",
     "accessChanged": "Administrator access changed. Reload to confirm the current account and permissions.",
     "hiddenSetting": "This setting is hidden by the current policy or provider selection. Change that selection only if you intend to change the effective configuration.",
-    "savedEmailProvider": "Saved provider: {provider}. Priority: EmailLabs → Lettermint → SMTP. Other configured providers remain available as fallbacks; send a test message to check delivery.",
-    "providerState": "{state, select, saved {Saved provider} configured {Configured} other {Optional}}",
+    "providers": "Delivery providers",
+    "noEmailProvider": "Choose a provider below and save its settings. OpenMapX uses the first configured provider in this list.",
+    "savedEmailProvider": "Saved provider: {provider}. OpenMapX uses the first configured provider in this list.",
+    "providerState": "{state, select, saved {Selected} incomplete {Needs setup} configured {Configured} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "Mail is not configured, so no notification can be sent by email.",
       "openEmailSettings": "Email settings",
@@ -6821,42 +6819,50 @@
       "testFailed": "The test notification could not be sent. Try again in a moment.",
       "channel": "{channel, select, email {Email} webhook {Webhook} other {{channel}}}",
       "outcome": "{outcome, select, sent {Sent} skipped {Skipped} failed {Failed} other {{outcome}}}",
-      "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}"
+      "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}",
+      "delivery": "Alert delivery",
+      "recovery": "Automatic recovery",
+      "testHelp": "Tests use saved channels and ignore the severity setting. Active administrators receive email if enabled. A configured webhook also receives the test."
     },
     "editor": {
       "envOverrides": "env overrides",
-      "envOverrideHelp": "Overridden by environment variable {envVar}. Change the env var to update this value.",
+      "envOverrideHelp": "Managed by the {envVar} environment variable.",
       "envSecretValue": "(set by environment variable)",
       "unreadableSecret": "Stored, but the current secrets key cannot decrypt it. Restore the key file it was saved with (infra/docker/secrets/secrets-key) or enter the value again.",
       "invalidStoredValue": "The stored value is not valid for this setting, so the features that read it are refused. The default is shown; save a valid value.",
       "showSecret": "Show",
       "hideSecret": "Hide",
-      "databaseSource": "Source: database",
+      "databaseSource": "Saved on this instance",
       "save": "Save {label}",
       "saved": "{label} settings saved",
       "saveFailed": "Failed to save",
       "invalidJson": "Enter valid JSON.",
-      "sendTestEmail": "Send Test Email",
+      "sendTestEmail": "Send test email",
       "testEmailSent": "Test email sent",
-      "testEmailFailed": "Failed to send test email",
-      "loadFailed": "Failed to load settings"
+      "testEmailFailed": "Could not send the test email. Check the saved sender and provider settings.",
+      "loadFailed": "Failed to load settings",
+      "loading": "Loading settings",
+      "empty": "No settings are available for this topic.",
+      "unsaved": "Unsaved change",
+      "saveChanges": "Save changes",
+      "testEmailHelp": "Sends to your account using the saved email settings."
     },
     "subgroups": {
       "common": {
-        "label": "Common",
-        "description": "Shared by every email provider below."
+        "label": "Sender",
+        "description": "All providers use this address."
       },
       "emaillabs": {
         "label": "EmailLabs (priority 1)",
-        "description": "Used when all three fields are set. Polish EU provider, 9k emails/mo free."
+        "description": "Enter both keys and the SMTP account to use EmailLabs."
       },
       "lettermint": {
         "label": "Lettermint (priority 2)",
-        "description": "Used when EmailLabs is unconfigured and this token is set. Dutch EU provider, 300 emails/mo free."
+        "description": "Enter an API token to use Lettermint when EmailLabs is unconfigured."
       },
       "smtp": {
         "label": "SMTP (priority 3, fallback)",
-        "description": "Used when neither EmailLabs nor Lettermint is configured. Any SMTP provider."
+        "description": "Used when neither EmailLabs nor Lettermint is configured."
       }
     },
     "transfer": {
@@ -7029,24 +7035,24 @@
       },
       "email": {
         "fromAddress": {
-          "label": "From Address",
-          "description": "Used as the From header by every provider. e.g. noreply@example.com"
+          "label": "From address",
+          "description": "For example, noreply@example.com"
         }
       },
       "emaillabs": {
         "appKey": {
-          "label": "App Key"
+          "label": "App key"
         },
         "secretKey": {
-          "label": "Secret Key"
+          "label": "Secret key"
         },
         "smtpAccount": {
-          "label": "SMTP Account"
+          "label": "SMTP account"
         }
       },
       "lettermint": {
         "apiToken": {
-          "label": "API Token"
+          "label": "API token"
         }
       },
       "smtp": {
@@ -7069,13 +7075,13 @@
       },
       "basemap": {
         "provider": {
-          "label": "Hosted Vector Basemap",
+          "label": "Hosted vector basemap",
           "description": "Used only when self-hosted tiles are not configured or enabled. Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Reload the map after saving."
         }
       },
       "maptiler": {
         "apiKey": {
-          "label": "MapTiler API Key",
+          "label": "MapTiler API key",
           "description": "MapTiler Cloud API key for the built-in MapTiler tile and style proxy."
         }
       },
@@ -7213,7 +7219,7 @@
       "operations": {
         "notifySeverity": {
           "label": "Notify about problems",
-          "description": "Lowest severity to notify administrators about; Off disables notifications.",
+          "description": "Choose the lowest severity to report. Off disables automatic alerts.",
           "options": {
             "warning": "Warnings and critical problems",
             "critical": "Critical problems only",
@@ -7226,11 +7232,11 @@
         },
         "notifyWebhookUrl": {
           "label": "Notification webhook URL",
-          "description": "Optional HTTP or HTTPS endpoint. Stored as a secret; empty disables webhooks."
+          "description": "Optional HTTP or HTTPS address. Stored as a secret. Clear it to disable webhooks."
         },
         "watchdog": {
           "label": "Restart unhealthy services",
-          "description": "Allow the watchdog to restart persistently unhealthy services within its limits."
+          "description": "Allow automatic restarts within the configured limits if a service stays unhealthy."
         }
       }
     }
@@ -7341,7 +7347,19 @@
       "backupRetentionKeywords": "backup expiry, retention",
       "releaseSelectorTitle": "Release channel",
       "releaseSelectorDescription": "Release selector and update channel",
-      "releaseSelectorKeywords": "release channel, version, updates"
+      "releaseSelectorKeywords": "release channel, version, updates",
+      "auditTitle": "Audit log",
+      "auditDescription": "Review changes and who made them",
+      "auditKeywords": "activity, changes, events",
+      "logsTitle": "Application logs",
+      "logsDescription": "Inspect application messages and errors",
+      "logsKeywords": "logs, errors, activity",
+      "jobsTitle": "Jobs",
+      "jobsDescription": "Follow running and completed tasks",
+      "jobsKeywords": "activity, queue, tasks",
+      "bulkTitle": "Bulk configure integrations",
+      "bulkDescription": "Review settings and credentials across providers",
+      "bulkKeywords": "providers, environment variables"
     },
     "jobLabels": {
       "integrationReload": "Reload {integration}",
@@ -7620,7 +7638,7 @@
       "commandsCopied": "Host update commands copied",
       "commandsCopyFailed": "Could not copy commands. Select and copy the commands above.",
       "copyCommands": "Copy commands",
-      "releaseSelection": "Release selection",
+      "releaseSelection": "Release status",
       "configuredChannel": "Configured channel: {channel}",
       "configuredChannelUnknown": "Configured channel: unknown",
       "currentRelease": "Current release (pinned): {release}",
@@ -7634,7 +7652,7 @@
       "manifest": "Manifest: {digest}",
       "incompatibleExtensions": "After this update, OpenMapX will disable {count, plural, one {# extension} other {# extensions}} that this release cannot run: {names}. Update or remove them first, or continue and update them once compatible versions exist.",
       "extensionCompatibilityUnknown": "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
-      "releaseSelectionHelp": "Check reads the configured release manifest without downloading images or restarting services. Update downloads that exact checked release before replacing any container. Change the configured channel in the release selection above. Clearing the pin preserves that channel and all running containers; the next configuration action may resolve the configured channel again.",
+      "releaseSelectionHelp": "Checking reads the manifest without downloading images or restarting services. Updating downloads the checked release before replacing any container. Clearing the pin leaves the channel and running containers unchanged. The next configuration change may use the channel’s current release.",
       "clearPin": "Clear the release pin",
       "hostUpdateRequiredTitle": "Host update required",
       "hostUpdateRequired": "{cause, select, true {The operations agent could not be updated from the admin panel. The previous agent keeps running.} other {The operations agent or its backup helper could not be verified for this release. Updating from the admin panel is blocked.}} Inspect Activity and the Health page, then follow the host recovery guide. Resolve the failed prerequisite before applying this candidate again; retrying it through the CLI does not repair the host.",
@@ -7731,7 +7749,8 @@
       "originChanged": "API origin changed; inspect the release selection again",
       "clearPinFailed": "Unable to clear release pin",
       "notQueued": "{label} was not queued",
-      "rejection": "{message}. {hint, select, wait {Try again in about {seconds, plural, one {# second} other {# seconds}}.} retry {You can try again.} busy {Try again once the active operation has finished.} other {Check the host-control readiness below, then try again.}}"
+      "rejection": "{message}. {hint, select, wait {Try again in about {seconds, plural, one {# second} other {# seconds}}.} retry {You can try again.} busy {Try again once the active operation has finished.} other {Check the host-control readiness below, then try again.}}",
+      "releaseDetails": "Manifest and release pin"
     }
   },
   "adminTransit": {

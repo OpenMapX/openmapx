@@ -1,4 +1,5 @@
 "use client";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
@@ -8,7 +9,7 @@ import { type ReactNode, useEffect, useState } from "react";
 export type EmailProvider = "emaillabs" | "lettermint" | "smtp";
 /** The provider's state as the `providerState` message's select code. */
 function providerState(selected: boolean, configured: boolean) {
-  if (selected) return "saved";
+  if (selected) return configured ? "saved" : "incomplete";
   return configured ? "configured" : "optional";
 }
 export const EMAIL_PROVIDER_NAMES = {
@@ -26,7 +27,8 @@ export function configuredEmailProvider(
       present(values[key]),
     );
   if (provider === "lettermint") return present(values["lettermint.apiToken"]);
-  return provider === "smtp" && present(values["smtp.host"]);
+  const host = values["smtp.host"];
+  return provider === "smtp" && typeof host === "string" && host.trim().length > 0;
 }
 /** Mirrors saved-field precedence, never a delivery-health claim or a provider switch. */
 export function savedEmailProvider(values: Record<string, unknown>): EmailProvider {
@@ -40,55 +42,100 @@ export function EmailSettingsSection({
   provider,
   label,
   description,
-  focused,
+  focusKey,
   selected,
   configured,
+  dirty,
   children,
 }: {
   provider?: string;
   label?: string;
   description?: string;
-  focused: boolean;
+  focusKey?: string;
   selected: boolean;
   configured: boolean;
+  dirty: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations("adminSettings");
-  const [expanded, setExpanded] = useState(selected);
+  const [expanded, setExpanded] = useState(selected || !!focusKey);
   useEffect(() => {
-    if (focused) setExpanded(true);
-  }, [focused]);
-  if (!provider || !["emaillabs", "lettermint", "smtp"].includes(provider))
-    return <Stack sx={{ gap: 1.25 }}>{children}</Stack>;
+    if (focusKey) setExpanded(true);
+  }, [focusKey]);
+  if (!provider || !Object.hasOwn(EMAIL_PROVIDER_NAMES, provider))
+    return (
+      <Stack sx={{ gap: 2, pb: provider === "common" ? 2.5 : 0 }}>
+        {label && (
+          <Stack sx={{ gap: 0.5 }}>
+            <Typography component="h2" variant="subtitle1">
+              {label}
+            </Typography>
+            {description && (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {description}
+              </Typography>
+            )}
+          </Stack>
+        )}
+        {children}
+      </Stack>
+    );
   return (
     <Box
       component="details"
       open={expanded}
       onToggle={(event) => setExpanded((event.currentTarget as HTMLDetailsElement).open)}
-      sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.5 }}
+      sx={{ minWidth: 0, borderTop: 1, borderColor: "divider" }}
     >
       <Box
         component="summary"
-        sx={{ cursor: "pointer", minHeight: 28, fontSize: 14, fontWeight: 600 }}
+        sx={{
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1,
+          minHeight: 52,
+          py: 1,
+          listStyle: "none",
+          "&::-webkit-details-marker": { display: "none" },
+          "&:hover, &:focus-visible": { color: "primary.main" },
+        }}
       >
-        {label}{" "}
+        <Stack
+          component="span"
+          direction="row"
+          sx={{ alignItems: "center", gap: 1, flex: "1 1 auto" }}
+        >
+          <ExpandMoreIcon
+            fontSize="small"
+            sx={{ transform: expanded ? "none" : "rotate(-90deg)" }}
+          />
+          <Typography component="span" variant="subtitle1">
+            {label}
+          </Typography>
+        </Stack>
+        {dirty && !expanded && (
+          <Typography component="span" variant="caption" sx={{ fontWeight: 600 }}>
+            {t("editor.unsaved")}
+          </Typography>
+        )}
         <Chip
+          component="span"
           size="small"
           variant="outlined"
+          color={selected && configured ? "primary" : "default"}
           label={t("providerState", { state: providerState(selected, configured) })}
-          sx={{ ml: 0.75 }}
         />
       </Box>
-      {description && (
-        <Typography
-          variant="caption"
-          component="p"
-          sx={{ color: "text.secondary", mt: 0.75, mb: 1.5 }}
-        >
-          {description}
-        </Typography>
-      )}
-      {children}
+      <Stack sx={{ gap: 2, pb: 2.5 }}>
+        {description && (
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {description}
+          </Typography>
+        )}
+        {children}
+      </Stack>
     </Box>
   );
 }

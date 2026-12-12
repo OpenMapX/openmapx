@@ -4833,8 +4833,6 @@
   },
   "adminNavigation": {
     "administration": "Verwaltung",
-    "topic": "Thema",
-    "topics": "{workspace}: Themen",
     "primary": {
       "overview": "Übersicht",
       "integrations": "Integrationen",
@@ -4865,11 +4863,11 @@
       },
       "transit": {
         "label": "Öffentlicher Verkehr",
-        "description": "Pipeline, Katalog und Feed-Zugangsdaten"
+        "description": "Fahrplandaten, Quellen, Zugangsdaten und Verarbeitung"
       },
       "coverage": {
         "label": "Abdeckung & Aktualität",
-        "description": "Verfügbare Daten und ihre Nachweise prüfen"
+        "description": "Verfügbarkeit und Aktualität nach Region prüfen"
       },
       "users": {
         "label": "Benutzer",
@@ -4905,7 +4903,7 @@
       },
       "notifications": {
         "label": "Benachrichtigungen",
-        "description": "Hinweise an Administratoren per E-Mail und Webhook sowie eine Testnachricht"
+        "description": "Warnungen per E-Mail und Webhook sowie automatische Dienstneustarts"
       },
       "services": {
         "label": "Dienste",
@@ -4936,24 +4934,24 @@
         "description": "Konfiguration exportieren, importieren und migrieren"
       },
       "osm": {
-        "label": "OSM",
-        "description": "Extrakte, Builds und OpenStreetMap-Daten"
+        "label": "OpenStreetMap",
+        "description": "OSM-Extrakte herunterladen und Daten für Dienste erstellen"
       },
       "overture": {
         "label": "Overture",
-        "description": "Places-Version, Abgleich und Wiederherstellung"
+        "description": "Ortsdaten synchronisieren, abgleichen und wiederherstellen"
       },
       "search": {
         "label": "Suche & Orte",
-        "description": "Suchindex, Umgebungsdaten und bekannte Orte"
+        "description": "Suchindex erstellen und Orte auf der Karte veröffentlichen"
       },
       "transfers": {
         "label": "Vorbereitete Transfers",
-        "description": "Datenartefakte prüfen, vorbereiten und übertragen"
+        "description": "Daten für den Import und Export zwischen Instanzen vorbereiten"
       },
       "operations": {
         "label": "Erweiterte Aktionen",
-        "description": "Gesamtaktualisierung, Hardlink-Abgleich und Bereinigung"
+        "description": "Alle Daten aktualisieren, Hardlinks abgleichen und Daten löschen"
       }
     },
     "privacyPolicyLink": "Betreiber, rechtliche Angaben und Aufbewahrung → Datenschutz einrichten",
@@ -4963,10 +4961,9 @@
     "searchPlaceholder": "Einstellung, Dienst oder Aufgabe suchen",
     "searchResults": "Verwaltungsziele",
     "retry": "Erneut versuchen",
-    "partialSearch": "Einige Metadaten konnten nicht geladen werden. Die Seitenziele bleiben verfügbar.",
-    "noSearchResults": "Kein passendes Verwaltungsziel.",
+    "partialSearch": "Einige Treffer fehlen. Alle Seiten sind weiterhin verfügbar.",
+    "noSearchResults": "Keine Treffer. Versuchen Sie einen anderen Namen oder eine Aufgabe.",
     "hostUnavailable": "Host-Vorgänge sind bei dieser gehosteten Bereitstellung nicht verfügbar. Cache und Konfigurationsübertragung bleiben verfügbar.",
-    "chooseTopic": "Thema auswählen",
     "authorityChanged": "Der Administratorzugriff hat sich geändert. Lade die Seite neu, um Konto und Berechtigungen zu bestätigen.",
     "reload": "Neu laden",
     "privacyDue": "Frist: {date}",
@@ -4988,7 +4985,8 @@
       "confirm": "Geprüfte Ziele bauen"
     },
     "extractCount": "{count, plural, one {# Extrakt} other {# Extrakte}}",
-    "openToInspect": "Zur Prüfung öffnen"
+    "dataDirectory": "Datenübersicht",
+    "searchShortcut": "Strg / ⌘ K"
   },
   "adminDrafts": {
     "title": "Nicht gespeicherte Verwaltungsänderungen verwerfen?",
@@ -5647,17 +5645,20 @@
     "healthChecksFailed": "Zustandsprüfungen fehlgeschlagen",
     "failedToLoadIntegrations": "Integrationen konnten nicht geladen werden",
     "integrations": "Integrationen",
-    "providersCredentialsHealth": "Anbieter, Zugangsdaten, Zustand",
     "totalCount": "{count, number} insgesamt",
     "enabledCount": "{count, number} aktiviert",
     "disabledCount": "{count, number} deaktiviert",
     "unhealthyCount": "{count, number} gestört",
-    "searchByNameIdDomain": "Nach Name, ID, Bereich suchen…",
+    "noHealthCheck": "Keine Zustandsprüfung",
+    "notChecked": "Nicht geprüft",
+    "searchIntegrations": "Integrationen suchen",
+    "origin": "Herkunft",
+    "allOrigins": "Alle",
+    "searchByNameIdDomain": "Name, ID oder Bereich",
     "allDomains": "Alle Bereiche",
     "allStatuses": "Alle Status",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
-    "allTypes": "Alle Typen",
     "builtIn": "Integriert",
     "community": "Community",
     "bulkConfigure": "Sammelkonfiguration",
@@ -5665,7 +5666,6 @@
     "reloadAll": "Alle neu laden",
     "reloadFailed": "Neuladen fehlgeschlagen",
     "name": "Name",
-    "quality": "Qualität",
     "health": "Zustand",
     "noIntegrationsMatchYourFilters": "Keine Integrationen entsprechen Ihren Filtern",
     "failedToLoad": "Laden fehlgeschlagen",
@@ -5841,24 +5841,22 @@
     "bindingAutomatic": "automatisch",
     "bindingUnresolved": "nicht aufgelöst",
     "window24h": "24 Std.",
-    "window7d": "7 Tage",
-    "notApplicable": "k. A."
+    "window7d": "7 Tage"
   },
   "adminOverview": {
-    "allSystemsOperational": "Alle Systeme betriebsbereit",
-    "degraded": "Beeinträchtigt",
-    "majorOutage": "Schwerer Ausfall",
+    "allSystemsOperational": "Keine offenen Warnungen",
+    "degraded": "Warnung",
+    "majorOutage": "Kritisch",
     "healthChecksComplete": "Zustandsprüfungen abgeschlossen",
     "healthCheckSweepFailed": "Zustandsprüfung fehlgeschlagen",
     "overview": "Übersicht",
     "failedToLoadOverviewData": "Die Übersichtsdaten konnten nicht geladen werden.",
-    "systemHealthAndRecentOperations": "Systemzustand und letzte Vorgänge",
     "running": "Läuft…",
-    "healthChecks": "Zustandsprüfungen",
+    "healthChecks": "Integrationen prüfen",
     "reloadJobQueued": "Neuladen eingereiht",
     "reloadFailed": "Neuladen fehlgeschlagen",
     "reloading": "Wird neu geladen…",
-    "reload": "Neu laden",
+    "reload": "Integrationen neu laden",
     "needsAttention": "Handlungsbedarf",
     "attentionEmpty": "Kein Handlungsbedarf.",
     "attentionSeverity": "{severity, select, critical {Kritisch} warning {Warnung} other {Information}}",
@@ -5940,22 +5938,19 @@
     "attentionAcknowledged": "Bestätigt ({count, number})",
     "attentionAcknowledgedAt": "Bestätigt {time}",
     "failedToLoadCredentialsSummary": "Die Übersicht der Zugangsdaten konnte nicht geladen werden.",
-    "credentialsOverview": "Übersicht der Zugangsdaten",
+    "credentialsOverview": "Zugangsdaten für Integrationen",
     "credentialsVaultNotConfigured": "Der Tresor für Zugangsdaten ist nicht eingerichtet. Führen Sie <code>{command}</code> aus, damit der Dienst <code>api</code> seine Schlüsseldatei (<code>{variable}</code>) erhält und die sichere Speicherung in der Verwaltung funktioniert. Schlüssel im früheren Hex-Format mit 64 Zeichen werden nicht akzeptiert.",
-    "noMissingIntegrationCredentialsDetected": "Keine fehlenden Zugangsdaten für Integrationen gefunden.",
-    "open": "Öffnen",
-    "recentActivity": "Letzte Aktivität",
+    "noMissingIntegrationCredentialsDetected": "{count, plural, one {Für # Integration fehlen keine Zugangsdaten.} other {Für # Integrationen fehlen keine Zugangsdaten.}}",
+    "recentActivity": "Letzte Aktivitäten",
     "noRecentActivity": "Keine aktuelle Aktivität.",
-    "viewAllActivity": "Gesamte Aktivität anzeigen",
-    "jobs": "Aufträge",
+    "viewAllActivity": "Audit-Protokoll anzeigen",
+    "jobs": "Letzte Aufträge",
     "noRecentJobs": "Keine aktuellen Aufträge.",
     "viewAllJobs": "Alle Aufträge anzeigen",
     "systemHealth": "Systemzustand",
-    "ok": "OK",
-    "allSystemsOperationalStatus": "Alle Systeme betriebsbereit",
     "unhealthyCount": "{count, number} gestört",
     "users": "Benutzer",
-    "activeCount": "{count, number} aktiv",
+    "activeCount": "{count, plural, one {# aktive Sitzung (24 Std.)} other {# aktive Sitzungen (24 Std.)}}",
     "bannedCount": "{count, number} gesperrt",
     "integrations": "Integrationen",
     "enabledCount": "{count, number} aktiviert",
@@ -5963,13 +5958,14 @@
     "services": "Dienste",
     "runningCount": "{count, plural, one {# läuft} other {# laufen}}",
     "stoppedCount": "{count, number} gestoppt",
-    "cloudDeployment": "Cloud-Bereitstellung",
-    "credentials": "Zugangsdaten",
-    "missingCount": "{count, plural, one {# fehlt} other {# fehlen}}",
-    "allConfigured": "alle eingerichtet",
-    "notApplicable": "k. A.",
     "missingCredentials": "{name}: {missingCredentials, plural, one {# fehlender Zugangsdatensatz} other {# fehlende Zugangsdatensätze}}",
-    "integrationsCount": "{count, plural, one {# Integration} other {# Integrationen}}"
+    "issueCount": "{count, plural, one {# offenes Problem} other {# offene Probleme}}",
+    "publicStatus": "Öffentliche Statusseite",
+    "credentialsLoading": "Zugangsdaten werden geladen…",
+    "noCredentials": "Keine Integration verwendet Zugangsdaten.",
+    "credentialSummary": "{missing, plural, one {# fehlender Zugangsdatensatz} other {# fehlende Zugangsdatensätze}} · {affected, number} von {count, plural, one {# Integration betroffen} other {# Integrationen betroffen}}",
+    "unknownCount": "{count, number} unbekannt",
+    "lastKnownOverview": "Die Übersicht konnte nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt."
   },
   "adminPages": {
     "titleFormat": "{page} — Verwaltung — OpenMapX",
@@ -6283,7 +6279,7 @@
     "restoreQueued": "Wiederherstellung für {name} eingereiht ({jobId})",
     "deleteQueued": "Löschen von {name} eingereiht ({jobId})",
     "backups": "Sicherungen",
-    "createRestoreAndDeleteService": "Sicherungen der Dienst-Volumes erstellen, wiederherstellen und löschen",
+    "createRestoreAndDeleteService": "Instanz und Dienst-Volumes sichern, prüfen und wiederherstellen",
     "backupNameOptional": "Name der Sicherung (optional)",
     "backupLabelExample": "z. B. pre-upgrade-2026-04-21",
     "createBackup": "Sicherung erstellen",
@@ -6522,7 +6518,7 @@
     "unrecognizedVocabulary": "Unbekanntes Fähigkeitsvokabular ({count, number})",
     "customVendorNamesAreAllowed": "Eigene Herstellernamen sind erlaubt. Prüfen Sie Einträge ohne Namensraum auf Tippfehler.",
     "presetActionsOnly": "Vorlage (nur Aktionen)",
-    "customSelection": "Eigene Auswahl",
+    "customSelection": "Manuell",
     "presetOptionMissing": "{id} ({roots}) — fehlende Dienste",
     "presetOption": "{id} ({roots})",
     "searchByNameIdOr": "Name, ID oder Fähigkeit",
@@ -6532,12 +6528,12 @@
     "enabled": "Aktiviert",
     "exactCapability": "Genaue Fähigkeit",
     "allCapabilities": "Alle Fähigkeiten",
-    "allQualityTiers": "Alle Qualitätsstufen",
+    "backToServices": "Zurück zu den Diensten",
+    "allOrigins": "Alle",
     "builtIn": "Integriert",
     "community": "Community",
     "unknownServices": "{count, plural, one {# Dienst hat} other {# Dienste haben}} einen unbekannten Status.",
     "failedToLoadServicesThe": "Dienste konnten nicht geladen werden. Das Backend läuft möglicherweise noch nicht.",
-    "quality": "Qualität",
     "provides": "Bietet",
     "noServicesRegisteredYet": "Noch keine Dienste registriert.",
     "noServicesMatchTheCurrent": "Keine Dienste entsprechen den aktuellen Filtern.",
@@ -6811,8 +6807,10 @@
     "reload": "Neu laden",
     "accessChanged": "Der Administratorzugang hat sich geändert. Laden Sie neu, um das aktuelle Konto und die Berechtigungen zu bestätigen.",
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
-    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. Priorität: EmailLabs → Lettermint → SMTP. Weitere konfigurierte Anbieter bleiben als Ausweichmöglichkeit verfügbar; senden Sie eine Testnachricht, um die Zustellung zu prüfen.",
-    "providerState": "{state, select, saved {Gespeicherter Anbieter} configured {Konfiguriert} other {Optional}}",
+    "providers": "E-Mail-Anbieter",
+    "noEmailProvider": "Richten Sie einen Anbieter ein und speichern Sie die Einstellungen. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "providerState": "{state, select, saved {Ausgewählt} incomplete {Einrichtung nötig} configured {Eingerichtet} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "E-Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
       "openEmailSettings": "E-Mail-Einstellungen",
@@ -6821,42 +6819,50 @@
       "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
       "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
       "outcome": "{outcome, select, sent {Gesendet} skipped {Übersprungen} failed {Fehlgeschlagen} other {{outcome}}}",
-      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}"
+      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}",
+      "delivery": "Benachrichtigungen",
+      "recovery": "Automatische Wiederherstellung",
+      "testHelp": "Der Test nutzt die gespeicherten Kanäle unabhängig vom Schweregrad. Er erreicht aktive Administratoren bei aktiviertem E-Mail-Versand und den eingerichteten Webhook."
     },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
-      "envOverrideHelp": "Durch die Umgebungsvariable {envVar} vorgegeben. Ändern Sie die Umgebungsvariable, um diesen Wert zu aktualisieren.",
+      "envOverrideHelp": "Über die Umgebungsvariable {envVar} festgelegt.",
       "envSecretValue": "(durch Umgebungsvariable gesetzt)",
       "unreadableSecret": "Gespeichert, aber der aktuelle Schlüssel kann den Wert nicht entschlüsseln. Stellen Sie die Schlüsseldatei wieder her, mit der er gespeichert wurde (infra/docker/secrets/secrets-key), oder geben Sie den Wert erneut ein.",
       "invalidStoredValue": "Der gespeicherte Wert ist für diese Einstellung nicht gültig, daher werden die Funktionen, die ihn lesen, verweigert. Angezeigt wird der Standardwert; speichern Sie einen gültigen Wert.",
       "showSecret": "Anzeigen",
       "hideSecret": "Ausblenden",
-      "databaseSource": "Quelle: Datenbank",
+      "databaseSource": "Auf dieser Instanz gespeichert",
       "save": "{label} speichern",
       "saved": "Einstellungen für {label} gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
       "invalidJson": "Geben Sie gültiges JSON ein.",
       "sendTestEmail": "Test-E-Mail senden",
       "testEmailSent": "Test-E-Mail gesendet",
-      "testEmailFailed": "Test-E-Mail konnte nicht gesendet werden",
-      "loadFailed": "Einstellungen konnten nicht geladen werden"
+      "testEmailFailed": "Die Test-E-Mail konnte nicht gesendet werden. Prüfen Sie die gespeicherten Absender- und Anbietereinstellungen.",
+      "loadFailed": "Einstellungen konnten nicht geladen werden",
+      "loading": "Einstellungen werden geladen",
+      "empty": "Für diesen Bereich sind keine Einstellungen verfügbar.",
+      "unsaved": "Ungespeicherte Änderung",
+      "saveChanges": "Änderungen speichern",
+      "testEmailHelp": "Sendet eine Nachricht an Ihr Konto mit den gespeicherten E-Mail-Einstellungen."
     },
     "subgroups": {
       "common": {
-        "label": "Allgemein",
-        "description": "Gilt für alle E-Mail-Anbieter unten."
+        "label": "Absender",
+        "description": "Alle Anbieter verwenden diese Adresse."
       },
       "emaillabs": {
         "label": "EmailLabs (Priorität 1)",
-        "description": "Wird verwendet, wenn alle drei Felder gesetzt sind. Polnischer EU-Anbieter, 9.000 E-Mails/Monat kostenlos."
+        "description": "Geben Sie beide Schlüssel und das SMTP-Konto ein, um EmailLabs zu verwenden."
       },
       "lettermint": {
         "label": "Lettermint (Priorität 2)",
-        "description": "Wird verwendet, wenn EmailLabs nicht eingerichtet und dieses Token gesetzt ist. Niederländischer EU-Anbieter, 300 E-Mails/Monat kostenlos."
+        "description": "Geben Sie ein API-Token ein, um Lettermint zu verwenden, wenn EmailLabs nicht eingerichtet ist."
       },
       "smtp": {
         "label": "SMTP (Priorität 3, Fallback)",
-        "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist. Beliebiger SMTP-Anbieter."
+        "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist."
       }
     },
     "transfer": {
@@ -7030,7 +7036,7 @@
       "email": {
         "fromAddress": {
           "label": "Absenderadresse",
-          "description": "Wird von jedem Anbieter als From-Header verwendet, z. B. noreply@example.com"
+          "description": "Zum Beispiel noreply@example.com"
         }
       },
       "emaillabs": {
@@ -7213,7 +7219,7 @@
       "operations": {
         "notifySeverity": {
           "label": "Über Probleme benachrichtigen",
-          "description": "Niedrigster Schweregrad, über den Administratoren benachrichtigt werden; Aus schaltet Benachrichtigungen ab.",
+          "description": "Wählen Sie den niedrigsten Schweregrad. Aus deaktiviert automatische Benachrichtigungen.",
           "options": {
             "warning": "Warnungen und kritische Probleme",
             "critical": "Nur kritische Probleme",
@@ -7226,11 +7232,11 @@
         },
         "notifyWebhookUrl": {
           "label": "Webhook-URL für Benachrichtigungen",
-          "description": "Optionaler HTTP- oder HTTPS-Endpunkt. Wird als Geheimnis gespeichert; leer schaltet Webhooks ab."
+          "description": "Optionale HTTP- oder HTTPS-Adresse. Sie wird als Geheimnis gespeichert. Leeren Sie das Feld, um Webhooks zu deaktivieren."
         },
         "watchdog": {
           "label": "Fehlerhafte Dienste neu starten",
-          "description": "Dem Watchdog erlauben, dauerhaft fehlerhafte Dienste innerhalb seiner Grenzen neu zu starten."
+          "description": "Automatische Neustarts im festgelegten Rahmen erlauben, wenn ein Dienst dauerhaft fehlerhaft bleibt."
         }
       }
     }
@@ -7341,7 +7347,19 @@
       "backupRetentionKeywords": "Aufbewahrung, Sicherung, Ablauf",
       "releaseSelectorTitle": "Versionskanal",
       "releaseSelectorDescription": "Versionsauswahl und Update-Kanal",
-      "releaseSelectorKeywords": "Versionskanal, Version, Kanal, Updates"
+      "releaseSelectorKeywords": "Versionskanal, Version, Kanal, Updates",
+      "auditTitle": "Prüfprotokoll",
+      "auditDescription": "Änderungen und verantwortliche Konten prüfen",
+      "auditKeywords": "Aktivität, Audit, Ereignisse",
+      "logsTitle": "Anwendungsprotokolle",
+      "logsDescription": "Meldungen der Anwendung durchsuchen",
+      "logsKeywords": "Logs, Fehler, Aktivität",
+      "jobsTitle": "Aufträge",
+      "jobsDescription": "Laufende und abgeschlossene Aufgaben prüfen",
+      "jobsKeywords": "Aktivität, Warteschlange, Aufgaben",
+      "bulkTitle": "Mehrere Integrationen konfigurieren",
+      "bulkDescription": "Konfiguration und Zugangsdaten mehrerer Anbieter prüfen",
+      "bulkKeywords": "Anbieter, Umgebungsvariablen"
     },
     "jobLabels": {
       "integrationReload": "{integration} neu laden",
@@ -7620,7 +7638,7 @@
       "commandsCopied": "Befehle für die Hostaktualisierung kopiert",
       "commandsCopyFailed": "Die Befehle konnten nicht kopiert werden. Markieren und kopieren Sie die Befehle oben.",
       "copyCommands": "Befehle kopieren",
-      "releaseSelection": "Release-Auswahl",
+      "releaseSelection": "Versionsstatus",
       "configuredChannel": "Eingestellter Kanal: {channel}",
       "configuredChannelUnknown": "Eingestellter Kanal: unbekannt",
       "currentRelease": "Aktuelles Release (festgelegt): {release}",
@@ -7634,7 +7652,7 @@
       "manifest": "Manifest: {digest}",
       "incompatibleExtensions": "Nach diesem Update deaktiviert OpenMapX {count, plural, one {# Erweiterung} other {# Erweiterungen}}, die diese Version nicht ausführen kann: {names}. Aktualisieren oder entfernen Sie sie vorher, oder fahren Sie fort und aktualisieren Sie sie, sobald kompatible Versionen verfügbar sind.",
       "extensionCompatibilityUnknown": "Dieser Build gibt nicht an, welche Erweiterungsversionen er unterstützt. OpenMapX kann Ihre installierten Erweiterungen daher nicht vorab prüfen. Erweiterungen, die er nicht ausführen kann, werden nach dem Update deaktiviert; es wird nichts gelöscht.",
-      "releaseSelectionHelp": "Die Prüfung liest das Manifest des eingestellten Releases, ohne Images herunterzuladen oder Dienste neu zu starten. Die Aktualisierung lädt genau dieses geprüfte Release herunter, bevor ein Container ersetzt wird. Ändern Sie den eingestellten Kanal in der Release-Auswahl oben. Das Aufheben der Festlegung behält diesen Kanal und alle laufenden Container bei; die nächste Konfigurationsaktion kann den eingestellten Kanal erneut auflösen.",
+      "releaseSelectionHelp": "Die Prüfung liest das Manifest ohne Downloads von Images oder Neustarts. Das Update lädt genau diese Version, bevor Container ersetzt werden. Das Aufheben der Festlegung ändert weder den Kanal noch laufende Container. Die nächste Konfigurationsänderung kann wieder die Version des Kanals verwenden.",
       "clearPin": "Release-Festlegung aufheben",
       "hostUpdateRequiredTitle": "Hostaktualisierung erforderlich",
       "hostUpdateRequired": "{cause, select, true {Der Operations-Agent konnte nicht über das Verwaltungspanel aktualisiert werden. Der bisherige Agent läuft weiter.} other {Der Operations-Agent oder sein Sicherungshelfer konnte für dieses Release nicht überprüft werden. Die Aktualisierung über das Verwaltungspanel ist gesperrt.}} Prüfen Sie die Aktivität und die Seite „Systemzustand“ und folgen Sie dann der Anleitung zur Hostwiederherstellung. Beheben Sie die fehlgeschlagene Voraussetzung, bevor Sie diesen Kandidaten erneut anwenden; ein erneuter Versuch über die CLI repariert den Host nicht.",
@@ -7731,7 +7749,8 @@
       "originChanged": "Der API-Ursprung hat sich geändert; prüfen Sie die Release-Auswahl erneut",
       "clearPinFailed": "Die Release-Festlegung konnte nicht aufgehoben werden",
       "notQueued": "{label} wurde nicht eingereiht",
-      "rejection": "{message}. {hint, select, wait {Versuchen Sie es in etwa {seconds, plural, one {# Sekunde} other {# Sekunden}} erneut.} retry {Sie können es erneut versuchen.} busy {Versuchen Sie es erneut, wenn der laufende Vorgang abgeschlossen ist.} other {Prüfen Sie unten die Bereitschaft der Hoststeuerung und versuchen Sie es dann erneut.}}"
+      "rejection": "{message}. {hint, select, wait {Versuchen Sie es in etwa {seconds, plural, one {# Sekunde} other {# Sekunden}} erneut.} retry {Sie können es erneut versuchen.} busy {Versuchen Sie es erneut, wenn der laufende Vorgang abgeschlossen ist.} other {Prüfen Sie unten die Bereitschaft der Hoststeuerung und versuchen Sie es dann erneut.}}",
+      "releaseDetails": "Manifest und Versionsbindung"
     }
   },
   "adminTransit": {

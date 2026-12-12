@@ -35,7 +35,13 @@ describe("computeServiceSecurityRating", () => {
     const manifest = svc({ container: { ...plain.container, capAdd: ["CHOWN"] } });
     const rating = computeServiceSecurityRating(manifest, describeGrants(manifest));
     expect(rating.score).toBe(5);
-    expect(rating.factors).toContain("Additional grants: capability:CHOWN (-1)");
+    const index = rating.factors.indexOf("Additional grants: capability:CHOWN (-1)");
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(rating.factorDetails?.[index]).toEqual({
+      delta: -1,
+      code: "additionalGrants",
+      params: { grants: "capability:CHOWN" },
+    });
   });
 
   it("subtracts for elevated and for host-level grants once each", () => {

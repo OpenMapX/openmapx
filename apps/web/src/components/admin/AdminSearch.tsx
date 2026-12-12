@@ -1,9 +1,12 @@
 "use client";
+import CloseIcon from "@mui/icons-material/Close";
 import SearchIcon from "@mui/icons-material/Search";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemText from "@mui/material/ListItemText";
@@ -46,6 +49,7 @@ export function AdminSearch({
         authority.owner.apiUrl === apiUrl));
   const t = useAdminTranslations("adminNavigation");
   const ts = useAdminTranslations("adminShared");
+  const common = useAdminTranslations("common");
   const settingText = useSettingText();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -63,12 +67,16 @@ export function AdminSearch({
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        // Keep the focus trap and dismissal history of an open drawer or confirmation intact.
+        if (!open && document.querySelector('[aria-modal="true"]')) return;
+        setQuery("");
+        setSelected(0);
         setOpen((value) => !value);
       }
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [fullAdmin]);
+  }, [fullAdmin, open]);
   const scope = JSON.stringify([apiUrl, actorId, role, authority.generation]);
   const lastScope = useRef(scope);
   useEffect(() => {
@@ -106,16 +114,18 @@ export function AdminSearch({
         listAdminIntegrations({ client, signal })
           .then(unwrapAdminResponse)
           .then((data) => data.map(({ id, name }) => ({ id, name }))),
-        listAdminOperations({ client, signal })
-          .then(unwrapAdminResponse)
-          .then((data) =>
-            data.operations.map(({ id, title, description, fields }) => ({
-              id,
-              title,
-              description,
-              fields: fields.map(({ label }) => ({ label })),
-            })),
-          ),
+        selfHosted === false
+          ? Promise.resolve([])
+          : listAdminOperations({ client, signal })
+              .then(unwrapAdminResponse)
+              .then((data) =>
+                data.operations.map(({ id, title, description, fields }) => ({
+                  id,
+                  title,
+                  description,
+                  fields: fields.map(({ label }) => ({ label })),
+                })),
+              ),
       ]);
       const [settings, services, integrations, operations] = results;
       return {
@@ -165,10 +175,36 @@ export function AdminSearch({
           setSelected(0);
           setOpen(true);
         }}
-        sx={{ minWidth: 36, "& .MuiButton-startIcon": { mr: { xs: 0, sm: 1 } } }}
+        aria-keyshortcuts="Control+k Meta+k"
+        sx={{
+          minWidth: { xs: 40, lg: 260 },
+          minHeight: 40,
+          px: { xs: 1, lg: 1.5 },
+          color: "text.secondary",
+          bgcolor: { md: "background.default" },
+          border: { md: 1 },
+          borderColor: { md: "divider" },
+          gap: 1,
+          "& .MuiButton-startIcon": { m: 0 },
+        }}
       >
-        <Typography component="span" variant="body2" sx={{ display: { xs: "none", sm: "inline" } }}>
+        <Typography component="span" variant="body2" sx={{ display: { xs: "none", lg: "inline" } }}>
           {t("search")}
+        </Typography>
+        <Typography
+          component="kbd"
+          variant="caption"
+          sx={{
+            display: { xs: "none", lg: "block" },
+            ml: "auto",
+            border: 1,
+            borderColor: "divider",
+            borderRadius: 0.5,
+            px: 0.75,
+            bgcolor: "background.paper",
+          }}
+        >
+          {t("searchShortcut")}
         </Typography>
       </Button>
       <Dialog
@@ -178,7 +214,14 @@ export function AdminSearch({
         maxWidth="sm"
         slotProps={{ transition: { onEntered: () => input.current?.focus() } }}
       >
-        <DialogTitle>{t("search")}</DialogTitle>
+        <DialogTitle
+          sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}
+        >
+          {t("search")}
+          <IconButton aria-label={common("close")} onClick={() => setOpen(false)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
         <DialogContent sx={{ pt: "8px !important" }}>
           <TextField
             autoFocus
@@ -210,7 +253,7 @@ export function AdminSearch({
                   ),
                 );
               }
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 choose(selected);
               }
@@ -219,6 +262,7 @@ export function AdminSearch({
           {metadata.data?.partial && (
             <Alert
               severity="warning"
+              sx={{ mt: 1.5 }}
               action={<Button onClick={() => void metadata.refetch()}>{t("retry")}</Button>}
             >
               {t("partialSearch")}
@@ -228,12 +272,14 @@ export function AdminSearch({
             id="admin-search-results"
             role="listbox"
             aria-label={t("searchResults")}
-            sx={{ maxHeight: "55dvh", overflow: "auto" }}
+            sx={{ maxHeight: "52dvh", overflow: "auto", mt: 1, py: 0.5 }}
           >
             {results.map((entry, index) => (
               <ListItemButton
                 id={`admin-search-${index}`}
                 key={entry.id}
+                component="li"
+                sx={{ borderRadius: 1, overflowWrap: "anywhere", py: 0.5, px: 1.5 }}
                 role="option"
                 tabIndex={-1}
                 aria-selected={index === selected}
@@ -241,12 +287,26 @@ export function AdminSearch({
                 onClick={() => choose(index)}
                 onMouseMove={() => setSelected(index)}
               >
-                <ListItemText primary={entry.title} secondary={entry.description} />
+                <ListItemText
+                  primary={entry.title}
+                  secondary={entry.description}
+                  slotProps={{
+                    primary: { variant: "body2", sx: { fontWeight: 650 } },
+                    secondary: { variant: "caption" },
+                  }}
+                />
+                {index === selected && (
+                  <Box component="span" aria-hidden sx={{ ml: 1, color: "text.secondary" }}>
+                    {"↵"}
+                  </Box>
+                )}
               </ListItemButton>
             ))}
           </List>
           {!results.length && (
-            <Typography sx={{ color: "text.secondary" }}>{t("noSearchResults")}</Typography>
+            <Typography role="status" variant="body2" sx={{ color: "text.secondary" }}>
+              {metadata.isFetching ? ts("loadingAdministration") : t("noSearchResults")}
+            </Typography>
           )}
         </DialogContent>
       </Dialog>

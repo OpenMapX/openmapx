@@ -7,6 +7,7 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import Dialog from "@/components/ui/Dialog";
 
 export interface ConfirmDialogProps {
@@ -33,14 +34,22 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const tCommon = useTranslations("common");
+  const messageId = useId();
+  const risky = confirmColor === "error" || confirmColor === "warning";
   return (
-    <Dialog open={open} onClose={loading ? undefined : onCancel} maxWidth="xs" fullWidth>
+    <Dialog
+      aria-describedby={messageId}
+      open={open}
+      onClose={loading ? undefined : onCancel}
+      maxWidth="xs"
+      fullWidth
+    >
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{message}</DialogContentText>
+        <DialogContentText id={messageId}>{message}</DialogContentText>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onCancel} disabled={loading} size="small">
+        <Button autoFocus={risky} onClick={onCancel} disabled={loading} size="small">
           {cancelLabel ?? tCommon("cancel")}
         </Button>
         <Button
@@ -50,7 +59,7 @@ export function ConfirmDialog({
           disabled={loading}
           size="small"
           startIcon={loading ? <CircularProgress size={14} color="inherit" /> : undefined}
-          autoFocus
+          autoFocus={!risky}
         >
           {confirmLabel ?? tCommon("confirm")}
         </Button>

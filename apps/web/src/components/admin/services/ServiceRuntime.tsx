@@ -78,7 +78,7 @@ export function ServiceRestartCount({ count }: { count: number | null }) {
     <Typography
       component="span"
       variant="caption"
-      sx={{ display: "block", color: "warning.main", fontWeight: 500 }}
+      sx={{ display: "block", color: "var(--mui-palette-Alert-warningColor)", fontWeight: 500 }}
     >
       {t("restartCount", { count })}
     </Typography>

@@ -1,5 +1,6 @@
 "use client";
 
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import MapIcon from "@mui/icons-material/Map";
 import MenuIcon from "@mui/icons-material/Menu";
 import AppBar from "@mui/material/AppBar";
@@ -16,8 +17,7 @@ import { useTranslations } from "next-intl";
 import {
   type AdminNavigationAccess,
   adminDestinationForPath,
-  adminPrimaryNavigation,
-  adminWorkspaceForPath,
+  adminDestinations,
 } from "@/lib/admin/adminNavigation";
 import { AdminDraftSummary } from "./AdminDraftSummary";
 import { AdminSearch } from "./AdminSearch";
@@ -31,32 +31,33 @@ interface AdminTopBarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
 }
-function useBreadcrumbs(access: AdminNavigationAccess): { label: string; href: string }[] {
-  const ta = useTranslations("adminShared");
+function useBreadcrumbs(access: AdminNavigationAccess) {
   const pathname = usePathname();
   const t = useTranslations("adminNavigation");
-  const workspace = adminWorkspaceForPath(pathname);
+  const tIntegration = useTranslations("adminIntegrations");
   const topic = adminDestinationForPath(pathname);
-  const primary = adminPrimaryNavigation(access).find((entry) => entry.workspace === workspace);
-  const crumbs = [{ label: t("administration"), href: "/admin" }];
-  if (primary && workspace !== "overview")
-    crumbs.push({ label: t(`primary.${workspace}`), href: primary.href });
-  if (topic && topic.href !== primary?.href)
-    crumbs.push({ label: t(`destinations.${topic.id}.label`), href: topic.href });
-  if (topic && pathname.startsWith(`${topic.href}/`)) {
-    let label = pathname.slice(topic.href.length + 1);
-    try {
-      label = decodeURIComponent(label);
-    } catch {
-      label = ta("detail");
-    }
-    crumbs.push({ label, href: pathname });
+  const crumbs: { label: string; href?: string }[] = [
+    { label: t("administration"), href: "/admin" },
+  ];
+  if (!topic || topic.workspace === "overview" || !adminDestinations(access).includes(topic))
+    return crumbs;
+  if (topic.workspace !== topic.id) {
+    crumbs.push({
+      label: t(`primary.${topic.workspace}`),
+      href: topic.workspace === "data" ? "/admin/data" : undefined,
+    });
+  }
+  crumbs.push({ label: t(`destinations.${topic.id}.label`), href: topic.href });
+  // Resource names belong in the page header. Avoid exposing a raw account id here.
+  if (pathname === "/admin/integrations/bulk") {
+    crumbs.push({ label: tIntegration("bulkConfigureIntegrations") });
   }
   return crumbs;
 }
 
 export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: AdminTopBarProps) {
   const ta = useTranslations("adminShared");
+  const pathname = usePathname();
   const breadcrumbs = useBreadcrumbs({ role: user.role, selfHosted });
   const avatarSrc = user.image ? proxyImageUrl(user.image) : undefined;
 
@@ -77,7 +78,13 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
         zIndex: (theme) => theme.zIndex.drawer - 1,
       }}
     >
-      <Toolbar sx={{ gap: 1, px: { xs: 1.5, sm: 2 }, minHeight: `${TOPBAR_HEIGHT}px !important` }}>
+      <Toolbar
+        sx={{
+          gap: { xs: 0, sm: 0.75 },
+          px: { xs: 1, sm: 2.5, lg: 3.5 },
+          minHeight: `${TOPBAR_HEIGHT}px !important`,
+        }}
+      >
         <IconButton
           edge="start"
           onClick={onToggleSidebar}
@@ -90,37 +97,42 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
 
         <Breadcrumbs
           aria-label={ta("breadcrumb")}
-          maxItems={3}
+          separator={<ChevronRightIcon sx={{ fontSize: 16 }} />}
           sx={{
             flex: 1,
             minWidth: 0,
             "& .MuiBreadcrumbs-ol": { flexWrap: "nowrap" },
-            "& .MuiBreadcrumbs-li": { minWidth: 0 },
+            "& .MuiBreadcrumbs-li": {
+              minWidth: 0,
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+              textOverflow: "ellipsis",
+            },
             "& .MuiBreadcrumbs-li:not(:last-child), & .MuiBreadcrumbs-separator": {
-              display: { xs: "none", sm: "block" },
+              display: { xs: "none", lg: "block" },
             },
           }}
         >
           {breadcrumbs.map((crumb, i) => {
             const isLast = i === breadcrumbs.length - 1;
-            return isLast ? (
+            return (isLast && crumb.href === pathname) || !crumb.href ? (
               <Typography
-                key={crumb.href}
+                key={crumb.label}
                 variant="body2"
                 sx={{
-                  color: "text.primary",
-                  fontWeight: 600,
+                  color: isLast ? "text.primary" : "text.secondary",
+                  fontWeight: isLast ? 650 : 500,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  maxWidth: { xs: 110, sm: 260 },
+                  maxWidth: 260,
                 }}
               >
                 {crumb.label}
               </Typography>
             ) : (
               <Typography
-                key={crumb.href}
+                key={crumb.label}
                 variant="body2"
                 component={Link}
                 href={crumb.href}

@@ -689,28 +689,30 @@ export function SystemMaintenance({
             <Typography component="h2" variant="subtitle1">
               {t("releaseSelection")}
             </Typography>
-            <Box>
-              <Typography variant="body2">
-                {status?.release?.configuredSelector === undefined
-                  ? t("configuredChannelUnknown")
-                  : t("configuredChannel", { channel: status.release.configuredSelector })}
-              </Typography>
-              <RunningRelease release={status?.release} />
-            </Box>
-            {status && <UpdateCheckSummary status={status} />}
-            <Box>
-              <Typography variant="body2">
-                {status?.release?.configuredSelector === undefined
-                  ? t("checkedReleaseUnknown")
-                  : status.release.availableReleaseId
-                    ? t("checkedRelease", { release: status.release.availableReleaseId })
-                    : t("checkedReleaseNone")}
-              </Typography>
-              {status?.release?.availableDigest && (
-                <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                  {t("manifest", { digest: status.release.availableDigest })}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
+                gap: 1.5,
+              }}
+            >
+              <Box>
+                <Typography variant="body2">
+                  {status?.release?.configuredSelector === undefined
+                    ? t("configuredChannelUnknown")
+                    : t("configuredChannel", { channel: status.release.configuredSelector })}
                 </Typography>
-              )}
+                <RunningRelease release={status?.release} />
+
+                <Typography variant="body2">
+                  {status?.release?.configuredSelector === undefined
+                    ? t("checkedReleaseUnknown")
+                    : status.release.availableReleaseId
+                      ? t("checkedRelease", { release: status.release.availableReleaseId })
+                      : t("checkedReleaseNone")}
+                </Typography>
+              </Box>
+              {status && <UpdateCheckSummary status={status} />}
             </Box>
             {status?.release && (
               <CandidateDetails
@@ -768,22 +770,52 @@ export function SystemMaintenance({
               <Typography variant="body2">{t("environmentChanged")}</Typography>
             )}
             {status?.engineHolds && <EngineHolds holds={status.engineHolds} />}
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {t("releaseSelectionHelp")}
-            </Typography>
-            <Button
-              sx={{ alignSelf: "start" }}
-              disabled={active || !status?.release?.currentReleaseId}
-              onClick={() => {
-                const releaseId = status?.release?.currentReleaseId;
-                if (releaseId) {
-                  setPinToClear({ releaseId, key: crypto.randomUUID(), origin: apiUrl });
-                  setClearConfirmation("");
-                }
+            <Box
+              sx={{
+                display: "flex",
+                gap: 1,
+                alignItems: "baseline",
+                flexWrap: "wrap",
+                borderTop: 1,
+                borderColor: "divider",
+                pt: 1,
               }}
             >
-              {t("clearPin")}
-            </Button>
+              <Box component="details" sx={{ flex: "1 1 16rem", minWidth: 0 }}>
+                <Typography
+                  component="summary"
+                  variant="body2"
+                  sx={{ cursor: "pointer", fontWeight: 600, py: 1 }}
+                >
+                  {t("releaseDetails")}
+                </Typography>
+                {status?.release?.availableDigest && (
+                  <Typography
+                    component="code"
+                    variant="caption"
+                    sx={{ display: "block", mb: 1, overflowWrap: "anywhere" }}
+                  >
+                    {t("manifest", { digest: status.release.availableDigest })}
+                  </Typography>
+                )}
+                <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "76ch" }}>
+                  {t("releaseSelectionHelp")}
+                </Typography>
+              </Box>
+              <Button
+                sx={{ alignSelf: "start" }}
+                disabled={active || !status?.release?.currentReleaseId}
+                onClick={() => {
+                  const releaseId = status?.release?.currentReleaseId;
+                  if (releaseId) {
+                    setPinToClear({ releaseId, key: crypto.randomUUID(), origin: apiUrl });
+                    setClearConfirmation("");
+                  }
+                }}
+              >
+                {t("clearPin")}
+              </Button>
+            </Box>
           </Paper>
 
           {hostUpdateRequired && (

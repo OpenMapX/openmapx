@@ -21,12 +21,6 @@ import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import TableSortLabel from "@mui/material/TableSortLabel";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
@@ -43,13 +37,13 @@ import { useAdminDraftExit } from "@/lib/admin/AdminDraftProvider";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useAccountErrorText } from "@/lib/admin/useAccountErrorText";
+import { AdminCatalogRow, AdminCatalogTable } from "../shared/AdminCatalogTable";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { TableEmptyState } from "../shared/TableEmptyState";
-import { TableSkeleton } from "../shared/TableSkeleton";
 import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
 import { BanUserDialog } from "./BanUserDialog";
@@ -254,12 +248,14 @@ export function UserList() {
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
 
   const account = useAccountAdmin();
+  const tCommon = useTranslations("common");
   const currentUserId = account.actorId;
 
   const {
     data,
     isLoading,
     error: readError,
+    refetch,
   } = useQuery({
     queryKey: account.keys.list({ search, filter, page, rowsPerPage, sortField, sortDir }),
     enabled: Boolean(account.actorId),
@@ -320,6 +316,15 @@ export function UserList() {
     }
   };
 
+  const sortLabel = (field: SortField, label: string) => (
+    <TableSortLabel
+      active={sortField === field}
+      direction={sortField === field ? sortDir : "asc"}
+      onClick={() => handleSort(field)}
+    >
+      {label}
+    </TableSortLabel>
+  );
   return (
     <Stack
       sx={{
@@ -341,7 +346,10 @@ export function UserList() {
         }
       />
       {readError && (
-        <Alert severity="error">
+        <Alert
+          severity="error"
+          action={<Button onClick={() => void refetch()}>{tCommon("retry")}</Button>}
+        >
           {data ? t("couldNotLoadAccountsShowingLast") : t("couldNotLoadAccounts")}
         </Alert>
       )}
@@ -377,166 +385,146 @@ export function UserList() {
           />
         }
       >
-        <TableContainer>
-          <Table size="small" stickyHeader>
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ width: 48 }} />
-                <TableCell>
-                  <TableSortLabel
-                    active={sortField === "name"}
-                    direction={sortField === "name" ? sortDir : "asc"}
-                    onClick={() => handleSort("name")}
-                  >
-                    {t("name")}
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell>
-                  <TableSortLabel
-                    active={sortField === "email"}
-                    direction={sortField === "email" ? sortDir : "asc"}
-                    onClick={() => handleSort("email")}
-                  >
-                    {t("email")}
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell>{t("role")}</TableCell>
-                <TableCell>{t("status")}</TableCell>
-                <TableCell sx={{ width: 40 }}>{t("twoFactorColumn")}</TableCell>
-                <TableCell>
-                  <TableSortLabel
-                    active={sortField === "createdAt"}
-                    direction={sortField === "createdAt" ? sortDir : "asc"}
-                    onClick={() => handleSort("createdAt")}
-                  >
-                    {t("joinedColumn")}
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell sx={{ width: 48 }} />
-              </TableRow>
-            </TableHead>
-            {isLoading ? (
-              <TableSkeleton rows={6} columns={8} />
-            ) : (
-              <TableBody>
-                {users.length === 0 ? (
-                  <TableEmptyState
-                    colSpan={8}
-                    message={readError ? t("unableToLoadAccounts") : t("noUsersFound")}
-                  />
-                ) : (
-                  users.map((user) => {
-                    const isSelf = user.id === currentUserId;
-                    const isLastAdmin = user.role === "admin" && adminCount === 1;
-                    const avatarSrc = user.image ? proxyImageUrl(user.image) : undefined;
-                    return (
-                      <TableRow key={user.id} hover>
-                        <TableCell sx={{ pr: 0 }}>
-                          <Avatar
-                            src={avatarSrc}
-                            alt={user.name}
-                            sx={{ width: 28, height: 28, fontSize: 11, bgcolor: "primary.main" }}
-                          >
-                            {!user.image && getInitials(user.name, user.email)}
-                          </Avatar>
-                        </TableCell>
-                        <TableCell>
-                          <Typography
-                            variant="body2"
-                            component="div"
-                            sx={{
-                              fontWeight: 500,
-                            }}
-                          >
-                            {user.name}
-                            {isSelf && (
-                              <Chip
-                                label={t("you")}
-                                size="small"
-                                sx={{ ml: 0.5, height: 16, fontSize: 10 }}
-                              />
-                            )}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Stack
-                            direction="row"
-                            sx={{
-                              alignItems: "center",
-                              gap: 0.5,
-                            }}
-                          >
-                            <Typography variant="body2">{user.email}</Typography>
-                            {user.emailVerified && (
-                              <Tooltip title={t("emailVerifiedTooltip")}>
-                                <VerifiedIcon sx={{ fontSize: 14, color: "success.main" }} />
-                              </Tooltip>
-                            )}
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          <UserRoleSelect
-                            userId={user.id}
-                            role={user.role}
-                            isSelf={isSelf || isLastAdmin}
+        <AdminCatalogTable
+          label={t("users")}
+          stickyHeader
+          loading={isLoading}
+          columns={{
+            leading: null,
+            name: (
+              <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+                {sortLabel("name", t("name"))}
+                {sortLabel("email", t("email"))}
+              </Stack>
+            ),
+            status: (
+              <>
+                {t("status")} · {t("twoFactorColumn")}
+              </>
+            ),
+            details: t("role"),
+            meta: sortLabel("createdAt", t("joinedColumn")),
+            trailing: null,
+          }}
+        >
+          {users.length === 0 ? (
+            <TableEmptyState
+              colSpan={6}
+              message={readError ? t("unableToLoadAccounts") : t("noUsersFound")}
+            />
+          ) : (
+            users.map((user) => {
+              const isSelf = user.id === currentUserId;
+              const isLastAdmin = user.role === "admin" && adminCount === 1;
+              const avatarSrc = user.image ? proxyImageUrl(user.image) : undefined;
+              return (
+                <AdminCatalogRow
+                  key={user.id}
+                  leading={
+                    <Avatar
+                      src={avatarSrc}
+                      alt={user.name}
+                      sx={{ width: 28, height: 28, fontSize: 11, bgcolor: "primary.main" }}
+                    >
+                      {!user.image && getInitials(user.name, user.email)}
+                    </Avatar>
+                  }
+                  name={
+                    <Stack sx={{ gap: 0.25 }}>
+                      <Typography
+                        variant="body2"
+                        component={Link}
+                        href={`/admin/users/${encodeURIComponent(user.id)}`}
+                        sx={{
+                          color: "primary.main",
+                          fontWeight: 650,
+                          overflowWrap: "anywhere",
+                          "&:hover": { textDecoration: "underline" },
+                        }}
+                      >
+                        {user.name || user.email}
+                        {isSelf && (
+                          <Chip
+                            label={t("you")}
+                            size="small"
+                            sx={{ ml: 0.5, height: 16, fontSize: 10 }}
                           />
-                        </TableCell>
-                        <TableCell>
-                          {user.banned ? (
-                            <Tooltip title={user.banReason ?? t("banned")}>
-                              <Chip
-                                label={t("banned")}
-                                size="small"
-                                color="error"
-                                variant="outlined"
-                              />
-                            </Tooltip>
-                          ) : user.emailVerified ? (
-                            <Chip
-                              label={t("active")}
-                              size="small"
-                              color="success"
-                              variant="outlined"
-                            />
-                          ) : (
-                            <Chip label={t("unverified")} size="small" variant="outlined" />
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {user.twoFactorEnabled && (
-                            <Tooltip title={t("twoFactorEnabled")}>
-                              <SecurityIcon sx={{ fontSize: 16, color: "primary.main" }} />
-                            </Tooltip>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Typography
-                            variant="body2"
-                            sx={{
-                              color: "text.secondary",
-                            }}
-                          >
-                            {format.date(user.createdAt)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <ActionsMenu
-                            user={user}
-                            isSelf={isSelf}
-                            isLastAdmin={isLastAdmin}
-                            onBan={setBanTarget}
-                            impersonate={setImpersonationTarget}
-                            impersonating={Boolean(impersonationTarget)}
+                        )}
+                      </Typography>
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: 0.5,
+                        }}
+                      >
+                        <Typography
+                          variant="caption"
+                          sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+                        >
+                          {user.email}
+                        </Typography>
+                        {user.emailVerified && (
+                          <Tooltip title={t("emailVerifiedTooltip")}>
+                            <VerifiedIcon sx={{ fontSize: 14, color: "success.main" }} />
+                          </Tooltip>
+                        )}
+                      </Stack>
+                    </Stack>
+                  }
+                  status={
+                    <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
+                      {user.banned ? (
+                        <Tooltip title={user.banReason ?? t("banned")}>
+                          <Chip label={t("banned")} size="small" color="error" variant="outlined" />
+                        </Tooltip>
+                      ) : user.emailVerified ? (
+                        <Chip label={t("active")} size="small" color="success" variant="outlined" />
+                      ) : (
+                        <Chip label={t("unverified")} size="small" variant="outlined" />
+                      )}
+                      {user.twoFactorEnabled && (
+                        <Tooltip title={t("twoFactorEnabled")}>
+                          <SecurityIcon
+                            titleAccess={t("twoFactorEnabled")}
+                            sx={{ fontSize: 16, color: "primary.main" }}
                           />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            )}
-          </Table>
-        </TableContainer>
+                        </Tooltip>
+                      )}
+                    </Stack>
+                  }
+                  details={
+                    <UserRoleSelect
+                      userId={user.id}
+                      role={user.role}
+                      isSelf={isSelf || isLastAdmin}
+                    />
+                  }
+                  meta={
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: "text.secondary",
+                      }}
+                    >
+                      {format.date(user.createdAt)}
+                    </Typography>
+                  }
+                  trailing={
+                    <ActionsMenu
+                      user={user}
+                      isSelf={isSelf}
+                      isLastAdmin={isLastAdmin}
+                      onBan={setBanTarget}
+                      impersonate={setImpersonationTarget}
+                      impersonating={Boolean(impersonationTarget)}
+                    />
+                  }
+                />
+              );
+            })
+          )}
+        </AdminCatalogTable>
       </AdminTableSurface>
       {impersonationTarget && (
         <ImpersonationAction

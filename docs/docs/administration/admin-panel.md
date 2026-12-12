@@ -51,9 +51,11 @@ registry credentials belong to the operations agent.
 
 ### Overview
 
-Start here when a feature fails. The dashboard shows health, user and integration
-counts, failed jobs, missing credentials and, where available, service counts.
-Open `/status` for the public health snapshot or **Activity** for execution logs.
+Start with **Needs attention**. Expand a warning for context and follow its link
+to the affected service or task. The instance summary links to accounts,
+integrations and, where available, services. Missing credentials link directly
+to the provider. Open a running job to inspect its progress or use **Activity**
+for logs and the audit history. The public health snapshot is at `/status`.
 
 ### Users
 
@@ -69,7 +71,7 @@ capability bindings and run health checks. See
 
 ### Extensions
 
-Use **Browse**, **Installed** and **Sources** to inspect and manage community
+Use **Browse**, **Installed**, **Sources** and **Local integrations** to inspect and manage community
 integrations, services and bundles. Review the exact service commit, effective
 host ports, grants, backend/browser code and required settings before confirming.
 Integration code has full access to the instance and its users' data. A verified catalog entry is
@@ -97,7 +99,7 @@ Platform previews preserve the fresh configuration owned by other topics. Applyi
 
 `/admin/data` is a directory. It reads the aggregate inventory without polling every data family. Open a workspace to inspect its authoritative evidence:
 
-- **OSM:** extract age, paginated disk/build inventory, OSM and font downloads, and Overpass conversion.
+- **OpenStreetMap:** extract age, paginated disk/build inventory, OSM and font downloads, and Overpass conversion.
 - **Overture:** release sync, durable linking and advanced recovery phases.
 - **Search & places:** search index, ambient data and notable-place publication.
 - **Transit:** Sources, Catalog, Credentials, Pipeline and Mobility tabs. Sources shows desired acquisition separately from active publication; Catalog retains paired pin review and validation. Credentials retains actor-scoped reauthentication without putting secrets in navigation state.
@@ -141,7 +143,8 @@ See [Monitoring](./monitoring.md).
 
 ### Settings
 
-Edit instance details, email, map settings and data-use policy by topic. Legal and
+Configure sign-in, email delivery, map defaults, data use and notifications.
+Save changes in the topic you are editing. Email tests use the saved configuration. Legal and
 controller facts belong to Privacy setup. Valid environment values take precedence over saved values, then defaults.
 Environment overrides appear read-only; empty or invalid environment values do
 not necessarily override a valid saved setting. JSON export excludes secrets.
@@ -183,13 +186,20 @@ Choose [Services](./services-administration.md),
 
 ## Administration navigation
 
-The primary navigation has nine workspaces: Overview, Integrations, Extensions,
-Data, Users, Privacy, Activity, Settings and System. Settings and System provide
-local topic navigation; on small screens, choose a topic from the selector.
-Search administration (Cmd/Ctrl+K) finds pages, setting labels, service names and
-data tasks. It navigates to a control without running the task or changing a value.
+Use the same menu on desktop and mobile. Expand a group to see its pages
+without leaving the current task. On a small screen, use the menu button at
+the top left.
 
-Settings owns General, Authentication, Email, Map and Data use. Operator details,
+- **Overview**, **Activity** and **System** show what needs attention, what ran and how to maintain the instance.
+- **Data**, **Integrations** and **Extensions** manage map data, configured providers and installed software.
+- **Users**, **Privacy** and **Settings** manage access, privacy obligations and application behavior.
+
+Use **Search administration** (Cmd/Ctrl+K) to find a page, setting, service,
+integration or data task. For example, search for `SMTP` to focus the host
+field or `audit log` to open the corresponding Activity tab. Search opens the
+control without running the task or changing its value.
+
+Settings groups Authentication, Email, Map, Data use and Notifications. Operator details,
 legal facts and privacy retention belong to Privacy setup. The email readiness
 step links to Settings → Email. Configuration migration export and import and
 protected credential transfer belong to System → Configuration transfer.

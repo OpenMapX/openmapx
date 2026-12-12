@@ -4,33 +4,38 @@ import { expect, it } from "vitest";
 import {
   ADMIN_DESTINATIONS,
   adminDestinations,
-  adminPrimaryNavigation,
+  adminNavigationSections,
   adminWorkspaceForPath,
   safeAdminNavigationReturn,
 } from "./adminNavigation";
 
-it.each([true, null])("keeps nine primary workspaces for deployment %s", (selfHosted) => {
-  const nav = adminPrimaryNavigation({ role: "admin", selfHosted });
-  expect(nav.map((entry) => entry.id)).toEqual([
-    "overview",
-    "integrations",
-    "extensions",
-    "data",
-    "users",
-    "privacy",
-    "activity",
-    "settings",
-    "system",
-  ]);
-  expect(nav.at(-1)?.href).toBe("/admin/system/services");
-  expect(
-    adminDestinations({ role: "admin", selfHosted }).find((entry) => entry.id === "health")?.href,
-  ).toBe("/admin/system/health");
-});
-it("keeps hosted System tools and restricts privacy administrators to casework", () => {
-  expect(adminPrimaryNavigation({ role: "admin", selfHosted: false }).at(-1)?.href).toBe(
-    "/admin/system/cache",
-  );
+it.each([true, null, false])(
+  "lists every permitted destination once for deployment %s",
+  (selfHosted) => {
+    const access = { role: "admin", selfHosted };
+    const nav = adminNavigationSections(access).flat();
+    expect(nav.map((entry) => entry.workspace)).toEqual([
+      "overview",
+      "activity",
+      "system",
+      "data",
+      "integrations",
+      "extensions",
+      "users",
+      "privacy",
+      "settings",
+    ]);
+    const destinations = nav.flatMap((group) => group.entries);
+    expect(destinations.map((d) => d.href).sort()).toEqual(
+      adminDestinations(access)
+        .map((d) => d.href)
+        .sort(),
+    );
+    expect(destinations.some((d) => d.id === "health")).toBe(selfHosted !== false);
+  },
+);
+it("keeps hosted tools and removes all navigation after loss of access", () => {
+  expect(adminNavigationSections({ role: "", selfHosted: true })).toEqual([]);
   expect(
     adminDestinations({ role: "admin", selfHosted: false })
       .filter((entry) => entry.workspace === "system")

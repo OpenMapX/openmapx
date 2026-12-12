@@ -28,20 +28,25 @@ const ALLOWED: Record<string, string[]> = {
   // Both are relative in-app deep links built from validated numeric
   // coordinates and enum modes; no third-party value reaches the binding.
   "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place)", "openUrl"],
-  "components/admin/AdminSidebar.tsx": ["item.href", "entry.href"],
+  "components/admin/AdminSidebar.tsx": ["entry.href"],
   "components/admin/AdminTopBar.tsx": ["crumb.href"],
   // The sign-in page path with a return target that safeReturnPath reduces to a same-site path.
   "components/auth/freshSignIn.tsx": ["freshSignInHref(returnPath)"],
   "components/menu/MenuRow.tsx": ["href"],
   "components/admin/shared/AdminPageHeader.tsx": ["backHref"],
   "components/admin/shared/CompactAlertList.tsx": ["item.href"],
-  "components/admin/overview/AdminOverview.tsx": [
+  // Summary links come from the deployment-filtered registry and fixed internal paths.
+  "components/admin/overview/InstanceSummary.tsx": [
+    'health?.href ?? "/status"',
     "href",
-    "adminJobHref({ id: job.id, source: job.source })",
+    "serviceLink.href",
+  ],
+  "components/admin/overview/RecentActivity.tsx": [
+    "href",
+    'adminJobHref({ id: job.id, source: job.source, returnTo: "/admin" })',
   ],
   // Registry entries and validated job-return values are internal administration destinations.
   "components/admin/data/DataWorkspace.tsx": ["entry.href"],
-  "components/admin/shared/AdminTopicNavigation.tsx": ["entry.href"],
   "components/admin/activity/JobList.tsx": ["selection.returnTo"],
   // jobOriginPage returns a fixed admin path, encoding a service id and refusing dot segments.
   "components/admin/activity/JobDetail.tsx": ["originPage"],

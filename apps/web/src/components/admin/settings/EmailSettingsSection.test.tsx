@@ -71,6 +71,21 @@ it("opens a collapsed SMTP provider and focuses its search result", async () => 
   await waitFor(() => expect(screen.getByLabelText("Host")).toHaveFocus());
   expect(screen.getByText(/Saved provider: EmailLabs/)).toBeInTheDocument();
 });
+it("distinguishes the default provider from a configured provider and explains the test recipient", async () => {
+  const settings = fields
+    .filter((field) => field.subgroup === "smtp")
+    .map((field) => ({ ...field, value: "" }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ groups: [{ id: "email", label: "Email", settings }] })),
+  );
+  render(<SystemSettings showHeader={false} showTransfer={false} flatSections />, {
+    wrapper: createQueryWrapper(),
+  });
+  expect(await screen.findByText("Needs setup")).toBeVisible();
+  expect(screen.queryByText(/Saved provider: SMTP/)).toBeNull();
+  expect(screen.getByText(/your account.*saved email settings/i)).toBeVisible();
+});
 it("preserves explicit edits when a provider closes and skips unchanged masked credentials", async () => {
   const fetch = mount();
   fireEvent.change(await screen.findByLabelText("App Key"), { target: { value: "typed-key" } });

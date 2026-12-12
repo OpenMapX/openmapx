@@ -32,6 +32,7 @@ export function AdminPageHeader({
       direction={{ xs: "column", sm: "row" }}
       sx={{
         alignItems: { xs: "stretch", sm: "center" },
+        flexWrap: "wrap",
         justifyContent: "space-between",
         gap: 1.5,
         minHeight: 44,
@@ -51,14 +52,20 @@ export function AdminPageHeader({
             {badges}
           </Stack>
           {subtitle && (
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            <Typography
+              variant="body2"
+              sx={{ color: "text.secondary", maxWidth: "78ch", overflowWrap: "anywhere" }}
+            >
               {subtitle}
             </Typography>
           )}
         </Stack>
       </Stack>
       {actions && (
-        <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+        <Stack
+          direction="row"
+          sx={{ gap: 1, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}
+        >
           {actions}
         </Stack>
       )}

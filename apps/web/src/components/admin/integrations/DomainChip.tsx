@@ -3,6 +3,7 @@
 import type { ChipProps } from "@mui/material/Chip";
 import Chip from "@mui/material/Chip";
 import { useTranslations } from "next-intl";
+import { useCallback } from "react";
 
 type ChipColor = ChipProps["color"];
 
@@ -48,6 +49,17 @@ const DOMAIN_LABEL_KEY: Record<string, string> = {
   "gtfs-catalog": "domainGtfsCatalog",
 };
 
+export function useDomainLabel() {
+  const t = useTranslations("adminIntegrations");
+  return useCallback(
+    (domain: string) => {
+      const key = DOMAIN_LABEL_KEY[domain];
+      return typeof key === "string" ? t(key) : domain;
+    },
+    [t],
+  );
+}
+
 interface DomainChipProps {
   domain: string;
   size?: "small" | "medium";
@@ -55,13 +67,11 @@ interface DomainChipProps {
 
 export function DomainChip({ domain, size = "small" }: DomainChipProps) {
   const color = DOMAIN_COLOR[domain] ?? "default";
-  const t = useTranslations("adminIntegrations");
-  const labelKey = DOMAIN_LABEL_KEY[domain];
-  const label = labelKey ? t(labelKey) : domain;
+  const domainLabel = useDomainLabel();
 
   return (
     <Chip
-      label={label}
+      label={domainLabel(domain)}
       color={color}
       size={size}
       variant="outlined"

@@ -101,7 +101,7 @@ export function DataManagerJobStages({
                       {artifactDetails && (
                         <Typography
                           variant="caption"
-                          sx={{ color: "warning.main", display: "block" }}
+                          sx={{ color: "var(--mui-palette-Alert-warningColor)", display: "block" }}
                         >
                           {artifactDetails}
                         </Typography>

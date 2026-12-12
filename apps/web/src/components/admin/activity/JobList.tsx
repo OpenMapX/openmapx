@@ -8,12 +8,9 @@ import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
@@ -32,15 +29,16 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { parseAdminJobSelection } from "@/lib/admin/adminJobNavigation";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
+import { AdminCatalogRow, AdminCatalogTable } from "../shared/AdminCatalogTable";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { JobStatusChip } from "../shared/JobStatusChip";
 import { useJobTypeLabel } from "../shared/jobTypeLabel";
-import { TableSkeleton } from "../shared/TableSkeleton";
+import { TableEmptyState } from "../shared/TableEmptyState";
 import { ActorCell } from "./ActorCell";
 import { useActivityJobLabel } from "./activityJobLabel";
 import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "./activityQueries";
@@ -86,7 +84,7 @@ function JobTypeFilter({
           helperText={invalid ? t("filterTypeInvalid") : undefined}
         />
       )}
-      sx={{ minWidth: 240 }}
+      sx={{ minWidth: 0, width: { xs: "100%", sm: 240 } }}
     />
   );
 }
@@ -103,32 +101,39 @@ function formatPayload(payload: unknown): string | null {
 function JobRow({
   job,
   label,
+  selected,
   onSelect,
 }: {
   job: AdminActivityJob;
   label: string;
-  onSelect: () => void;
+  selected: boolean;
+  onSelect: (trigger: HTMLButtonElement | null) => void;
 }) {
   const t = useTranslations("adminActivity");
   const dtf = useDateTimeFormat();
   const payload = formatPayload(job.payload);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
-    <>
-      <TableRow hover onClick={onSelect} sx={{ cursor: "pointer" }}>
-        <TableCell sx={{ width: 32, px: 1 }}>
-          <IconButton
-            size="small"
-            aria-label={t("openJobId", { id: job.id })}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect();
-            }}
-          >
-            <KeyboardArrowRightIcon fontSize="small" />
-          </IconButton>
-        </TableCell>
-        <TableCell>
+    <AdminCatalogRow
+      selected={selected}
+      onClick={() => onSelect(trigger.current)}
+      leading={
+        <IconButton
+          size="small"
+          ref={trigger}
+          aria-expanded={selected}
+          aria-label={t("openJobId", { id: job.id })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(event.currentTarget);
+          }}
+        >
+          <KeyboardArrowRightIcon fontSize="small" />
+        </IconButton>
+      }
+      name={
+        <>
           <Typography
             variant="body2"
             sx={{
@@ -142,7 +147,12 @@ function JobRow({
               <Typography
                 variant="caption"
                 noWrap
-                sx={{ color: "text.secondary", display: "block", maxWidth: 520 }}
+                sx={{
+                  color: "text.secondary",
+                  display: "block",
+                  maxWidth: "min(32rem, 100%)",
+                  width: "fit-content",
+                }}
               >
                 {payload}
               </Typography>
@@ -158,36 +168,39 @@ function JobRow({
               {t("integrationTask")}
             </Typography>
           )}
-        </TableCell>
-        <TableCell>
-          <JobStatusChip status={job.status} />
-        </TableCell>
-        <TableCell>
-          <ActorCell
-            actorId={job.createdBy}
-            actor={job.actor}
-            fallbackLabel={
-              job.source === "application"
-                ? t(job.initiator === "watchdog" ? "actorWatchdog" : "actorSystem")
-                : job.actorLabel
-            }
-          />
-        </TableCell>
-        <TableCell>
-          <Tooltip title={dtf.dateTime(job.createdAt)}>
-            <Typography
-              variant="caption"
-              sx={{
-                color: "text.secondary",
-              }}
-            >
-              {dtf.recent(job.createdAt)}
-            </Typography>
-          </Tooltip>
-        </TableCell>
-      </TableRow>
-    </>
+        </>
+      }
+      status={<JobStatusChip status={job.status} />}
+      details={
+        <ActorCell
+          actorId={job.createdBy}
+          actor={job.actor}
+          fallbackLabel={
+            job.source === "application"
+              ? t(job.initiator === "watchdog" ? "actorWatchdog" : "actorSystem")
+              : job.actorLabel
+          }
+        />
+      }
+      meta={
+        <Tooltip title={dtf.dateTime(job.createdAt)}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+            }}
+          >
+            {dtf.recent(job.createdAt)}
+          </Typography>
+        </Tooltip>
+      }
+    />
   );
+}
+
+function revealJob(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView?.({ block: "start" });
 }
 
 export function JobList() {
@@ -196,6 +209,18 @@ export function JobList() {
   const queryClient = useQueryClient();
   const { params, update } = useAdminQueryState();
   const selection = parseAdminJobSelection(params);
+  const detail = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const selectedKey = selection && `${selection.source}:${selection.id}`;
+  useEffect(() => {
+    if (!opener.current) return;
+    if (selectedKey) {
+      revealJob(detail.current);
+    } else {
+      opener.current.focus();
+      opener.current = null;
+    }
+  }, [selectedKey]);
   const legacySelection = selection !== null && params.get("jobSource") === null;
   const parsedSource = adminActivityJobSourceSchema.safeParse(params.get("source"));
   const sourceFilter = !legacySelection && parsedSource.success ? parsedSource.data : undefined;
@@ -245,8 +270,12 @@ export function JobList() {
       {selection && (
         <Box
           component="section"
+          ref={detail}
+          tabIndex={-1}
           aria-label={t("selectedJob")}
           sx={{
+            scrollMarginTop: 16,
+            overflowWrap: "anywhere",
             p: 2,
             border: 1,
             borderColor: "divider",
@@ -332,7 +361,7 @@ export function JobList() {
                   "replace",
                 )
               }
-              sx={{ minWidth: 170 }}
+              sx={{ width: { xs: "100%", sm: 170 } }}
             >
               <MenuItem value="">{t("all")}</MenuItem>
               <MenuItem value="application">{t("application")}</MenuItem>
@@ -346,7 +375,7 @@ export function JobList() {
               onChange={(type) => update({ type, page: null }, "replace")}
             />
 
-            <Box sx={{ flexGrow: 1 }} />
+            <Box sx={{ flexGrow: 1, display: { xs: "none", sm: "block" } }} />
 
             <Chip
               label={t("jobCount", { count: data?.total ?? 0 })}
@@ -368,66 +397,54 @@ export function JobList() {
           </Stack>
         }
       >
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ width: 32 }} />
-                <TableCell>{t("job")}</TableCell>
-                <TableCell>{t("status")}</TableCell>
-                <TableCell>{t("actor")}</TableCell>
-                <TableCell>{t("when")}</TableCell>
-              </TableRow>
-            </TableHead>
-            {isLoading ? (
-              <TableSkeleton rows={5} columns={5} />
-            ) : isError ? (
-              <TableBody>
-                <TableRow>
-                  <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
-                    <Typography variant="body2" color="error">
-                      {t("failedToLoadJobs")}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            ) : !data?.jobs.length ? (
-              <TableBody>
-                <TableRow>
-                  <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
-                      {t("noJobsFound")}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            ) : (
-              <TableBody>
-                {data.jobs.map((job) => (
-                  <JobRow
-                    key={`${job.source}:${job.id}`}
-                    job={job}
-                    label={jobLabel(job)}
-                    onSelect={() =>
-                      update({
-                        tab: "jobs",
-                        job: job.id,
-                        jobSource: job.source,
-                        returnTo: null,
-                        ...(legacySelection ? { source: null } : {}),
-                      })
-                    }
-                  />
-                ))}
-              </TableBody>
-            )}
-          </Table>
-        </TableContainer>
+        <AdminCatalogTable
+          label={t("jobs")}
+          columns={{
+            leading: null,
+            name: t("job"),
+            status: t("status"),
+            details: t("actor"),
+            meta: t("when"),
+          }}
+        >
+          {isLoading ? (
+            <TableRow>
+              <TableCell colSpan={5}>
+                <Skeleton variant="rounded" height={170} />
+              </TableCell>
+            </TableRow>
+          ) : isError ? (
+            <TableRow>
+              <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
+                <Typography variant="body2" color="error" role="alert">
+                  {t("failedToLoadJobs")}
+                </Typography>
+              </TableCell>
+            </TableRow>
+          ) : !data?.jobs.length ? (
+            <TableEmptyState colSpan={5} message={t("noJobsFound")} />
+          ) : (
+            data.jobs.map((job) => (
+              <JobRow
+                key={`${job.source}:${job.id}`}
+                job={job}
+                label={jobLabel(job)}
+                selected={selectedKey === `${job.source}:${job.id}`}
+                onSelect={(trigger) => {
+                  opener.current = trigger;
+                  if (selectedKey === `${job.source}:${job.id}`) revealJob(detail.current);
+                  update({
+                    tab: "jobs",
+                    job: job.id,
+                    jobSource: job.source,
+                    returnTo: null,
+                    ...(legacySelection ? { source: null } : {}),
+                  });
+                }}
+              />
+            ))
+          )}
+        </AdminCatalogTable>
         <AdminTablePagination
           page={page}
           rowsPerPage={rowsPerPage}

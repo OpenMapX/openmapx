@@ -23,7 +23,7 @@ import { AdminNavigationContext } from "./shared/AdminNavigationContext";
 import { AdminPageHeader } from "./shared/AdminPageHeader";
 import { AdminThemeProvider } from "./shared/AdminThemeProvider";
 import { AdminToastProvider } from "./shared/AdminToast";
-import { AdminTopicNavigation } from "./shared/AdminTopicNavigation";
+import { CatalogFilterProvider } from "./shared/CatalogFilterState";
 import { SystemMaintenanceProvider } from "./system/SystemMaintenance";
 
 interface AdminUser {
@@ -109,6 +109,7 @@ function AdminLayoutContent({ children, user, selfHosted = false }: AdminLayoutP
                     flexGrow: 1,
                     mt: `calc(${TOPBAR_HEIGHT}px + var(--omx-safe-top))`,
                     overflowY: "auto",
+                    pb: "var(--omx-safe-bottom)",
                   }}
                 >
                   <Box
@@ -116,73 +117,68 @@ function AdminLayoutContent({ children, user, selfHosted = false }: AdminLayoutP
                       width: "100%",
                       maxWidth: 1536,
                       mx: "auto",
-                      px: { xs: 1.5, sm: 2, lg: 3 },
-                      py: { xs: 2, lg: 2.5 },
+                      px: { xs: 1.5, sm: 2.5, lg: 3.5 },
+                      py: { xs: 2, lg: 3 },
                     }}
                   >
                     {hydrated ? (
-                      <Box
-                        sx={{
-                          display: "flex",
-                          flexDirection: { xs: "column", lg: "row" },
-                          gap: { xs: 1, lg: 2.5 },
-                          alignItems: "flex-start",
-                        }}
-                      >
-                        {workspace && (
-                          <AdminTopicNavigation
-                            workspace={workspace}
-                            role={visibleRole}
-                            selfHosted={selfHosted}
-                          />
-                        )}
-                        <Box sx={{ flex: 1, width: "100%", minWidth: 0 }}>
-                          {!authorized ? (
-                            <Alert
-                              severity="warning"
-                              action={
-                                <Button onClick={() => window.location.reload()}>
-                                  {t("reload")}
-                                </Button>
-                              }
-                            >
-                              {t("authorityChanged")}
+                      <Box sx={{ minWidth: 0 }}>
+                        {!authorized ? (
+                          <Alert
+                            severity="warning"
+                            action={
+                              <Button onClick={() => window.location.reload()}>
+                                {t("reload")}
+                              </Button>
+                            }
+                          >
+                            {t("authorityChanged")}
+                          </Alert>
+                        ) : hostUnavailable && destination ? (
+                          <Stack sx={{ gap: 2, maxWidth: 800 }}>
+                            <AdminPageHeader title={t(`destinations.${destination.id}.label`)} />
+                            <Alert severity="info">
+                              {t(workspace === "data" ? "hostedData" : "hostUnavailable")}
                             </Alert>
-                          ) : hostUnavailable && destination ? (
-                            <Stack sx={{ gap: 2, maxWidth: 800 }}>
-                              <AdminPageHeader title={t(`destinations.${destination.id}.label`)} />
-                              <Alert severity="info">
-                                {t(workspace === "data" ? "hostedData" : "hostUnavailable")}
-                              </Alert>
-                              <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
-                                {workspace === "data" ? (
-                                  <>
-                                    <Button component={Link} href="/admin/data/transit">
-                                      {t("destinations.transit.label")}
-                                    </Button>
-                                    <Button component={Link} href="/admin/data/coverage">
-                                      {t("destinations.coverage.label")}
-                                    </Button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Button component={Link} href="/admin/system/cache">
-                                      {t("destinations.cache.label")}
-                                    </Button>
-                                    <Button
-                                      component={Link}
-                                      href="/admin/system/configuration-transfer"
-                                    >
-                                      {t("destinations.configuration-transfer.label")}
-                                    </Button>
-                                  </>
-                                )}
-                              </Stack>
+                            <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+                              {workspace === "data" ? (
+                                <>
+                                  <Button component={Link} href="/admin/data/transit">
+                                    {t("destinations.transit.label")}
+                                  </Button>
+                                  <Button component={Link} href="/admin/data/coverage">
+                                    {t("destinations.coverage.label")}
+                                  </Button>
+                                </>
+                              ) : (
+                                <>
+                                  <Button component={Link} href="/admin/system/cache">
+                                    {t("destinations.cache.label")}
+                                  </Button>
+                                  <Button
+                                    component={Link}
+                                    href="/admin/system/configuration-transfer"
+                                  >
+                                    {t("destinations.configuration-transfer.label")}
+                                  </Button>
+                                </>
+                              )}
                             </Stack>
-                          ) : (
-                            children
-                          )}
-                        </Box>
+                          </Stack>
+                        ) : destination?.id === "services" || destination?.id === "integrations" ? (
+                          <CatalogFilterProvider
+                            key={JSON.stringify([
+                              destination.id,
+                              apiUrl,
+                              user.id,
+                              authority.generation,
+                            ])}
+                          >
+                            {children}
+                          </CatalogFilterProvider>
+                        ) : (
+                          children
+                        )}
                       </Box>
                     ) : (
                       <Box
