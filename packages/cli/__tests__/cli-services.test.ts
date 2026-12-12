@@ -5,6 +5,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { writeRecordedRepository } from "../../core/src/services/__tests__/__fixtures__/recorded-repository";
+import { registerComposeCommands } from "../src/commands/compose";
 import {
   formatServicesTable,
   listServices,
@@ -47,6 +48,23 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
+});
+
+it.each([
+  ["services", "start"],
+  ["services", "stop"],
+  ["services", "restart"],
+  ["services", "update"],
+  ["compose", "render"],
+  ["compose", "up"],
+] as const)("%s %s help lists all available presets", (group, action) => {
+  const program = new Command();
+  registerServicesCommands(program);
+  registerComposeCommands(program);
+  const parent = program.commands.find((command) => command.name() === group);
+  const command = parent?.commands.find((candidate) => candidate.name() === action);
+  const help = command?.helpInformation();
+  for (const name of Object.keys(coreServices.PRESETS)) expect(help).toContain(name);
 });
 
 describe("listServices", () => {

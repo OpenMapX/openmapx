@@ -31,6 +31,7 @@ import {
   writePlatformFileAtomically,
 } from "../lib/platform-secret-files";
 import { combineServiceSelection } from "../lib/preset-selection";
+import { PRESET_HELP } from "../lib/presets";
 import {
   assertReleaseClearable,
   checkRelease,
@@ -511,10 +512,7 @@ export function registerComposeCommands(program: Command): void {
     .description("Apply the service selection and configuration as a new configuration generation")
     .option("--domain <d>", "Public domain (default: applied ownership or host)")
     .option("--services <ids>", "Comma/space-separated root service ids for this render")
-    .option(
-      "--preset <names>",
-      "Comma/space-separated preset names (app, routing, transit, pelias, nominatim, photon, overpass, tiles, martin, proxy, dev)",
-    )
+    .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
       try {
         const services = combineServiceSelection(options.services, options.preset);
@@ -537,10 +535,7 @@ export function registerComposeCommands(program: Command): void {
     .description("Start the stack via generated compose")
     .option("--domain <d>", "Public domain (default: applied ownership or host)")
     .option("--services <ids>", "Comma/space-separated root service ids for this run")
-    .option(
-      "--preset <names>",
-      "Comma/space-separated preset names (app, routing, transit, pelias, nominatim, photon, overpass, tiles, martin, proxy, dev)",
-    )
+    .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
       let enabledServiceIds: string[] = [];
       try {
