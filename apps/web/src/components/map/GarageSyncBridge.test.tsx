@@ -346,3 +346,16 @@ it("stops sync on a malformed creation receipt without clearing local data", asy
   expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
   expect(storage.map.get("openmapx:garage:imported-for")).toBeUndefined();
 });
+
+it("retries an empty garage marker after a refused write on mount", () => {
+  storage.map.clear();
+  session.value = { user: { id: "a" } };
+  const write = vi.spyOn(storage, "setString").mockImplementationOnce(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  render(<GarageSyncBridge />, { wrapper }).unmount();
+  expect(storage.map.size).toBe(0);
+  render(<GarageSyncBridge />, { wrapper });
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(fetch).not.toHaveBeenCalled();
+});
