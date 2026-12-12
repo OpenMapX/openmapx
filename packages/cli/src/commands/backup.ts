@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
 import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
 import { type Command, Option } from "commander";
@@ -35,7 +36,6 @@ import {
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
-  formatBytes,
   isValidBackupName,
   listRunningServices,
   manifestTotalBytes,
@@ -60,7 +60,7 @@ import {
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { withHostTargets, withServiceLease } from "../lib/host-effect";
-import { log, table } from "../lib/output";
+import { formatBytes, log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { replayErasuresCommand } from "../lib/restore-replay";
 import { applyServiceSelection } from "../lib/service-selection";
@@ -200,18 +200,6 @@ function safeSize(filePath: string): number {
   }
 }
 
-/** Flush a directory entry after an atomic rename.  Directory fsync is
- * supported by the Linux hosts used for deployments; if it is unavailable the
- * caller receives an error instead of reporting a manifest as durable. */
-function fsyncDirectory(directory: string): void {
-  const descriptor = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
-  }
-}
-
 /** Write a backup manifest as one private, durable publication.  A partial
  * manifest must never be mistaken for a valid inventory entry, and a reader
  * must never observe a half-written JSON document. */
@@ -239,7 +227,7 @@ function publishSerializedManifest(filePath: string, serialized: string): void {
     closeSync(descriptor);
     descriptor = undefined;
     renameSync(temporary, filePath);
-    fsyncDirectory(directory);
+    fsyncTrustedDirectory(directory);
   } catch (error) {
     if (descriptor !== undefined) {
       try {
