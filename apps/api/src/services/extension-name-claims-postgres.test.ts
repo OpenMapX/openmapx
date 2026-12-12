@@ -206,7 +206,7 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
       names.assertNamesClaimable("catalog", [
         { kind: "service", name: "catalog-svc", source: "verified" },
       ]),
-    ).rejects.toThrow('Extension id "catalog" is reserved');
+    ).rejects.toThrow('Id "catalog" is reserved by OpenMapX');
   });
 
   it("refuses components whose retained rows carry another owner", async () => {
@@ -331,16 +331,16 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
     expect(payload.serviceConfigs.map((entry) => entry.serviceId)).not.toContain("gone-service");
   });
 
-  it("still refuses an orphan row that no extension owns", async () => {
+  it("leaves out a readable orphan row but refuses one it cannot read", async () => {
+    // The fixture's ciphertext does not decrypt: an unreadable row stays strict.
     await insertServiceSecret("gone-service", "TOKEN", { ownerExtensionId: null });
     await expect(configurationInput.buildConfigurationInput()).rejects.toThrow(
       "Configuration acquisition unavailable",
     );
     await fixture.sql`DELETE FROM service_secret`;
     await fixture.db.insert(schema.serviceConfig).values({ serviceId: "gone-service", config: {} });
-    await expect(configurationInput.buildConfigurationInput()).rejects.toThrow(
-      "Configuration acquisition unavailable",
-    );
+    const withConfig = await configurationInput.buildConfigurationInput();
+    expect(JSON.stringify(withConfig)).not.toContain("gone-service");
     await fixture.db
       .update(schema.serviceConfig)
       .set({ ownerExtensionId: "demo-ext" })

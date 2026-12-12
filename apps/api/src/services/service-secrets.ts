@@ -1,4 +1,5 @@
 import { canonicalFeedCredentialMap } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { serviceSecret } from "../db/schema";
@@ -6,6 +7,7 @@ import { processLogger } from "../process-logger";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
+  warnIgnoredConfiguration,
 } from "./administrative-configuration-context";
 import {
   listExtensionSettingRows,
@@ -134,10 +136,31 @@ export async function resolveServiceVaultSecretsStrict(
     const rows = context
       ? context.serviceSecretRows.filter((row) => row.serviceId === serviceId)
       : await db.select().from(serviceSecret).where(eq(serviceSecret.serviceId, serviceId));
+    const declaring = context?.services.find((service) => service.manifest.id === serviceId);
+    const schema = declaring?.manifest.configSchema as Record<string, unknown> | undefined;
+    const properties = (schema?.properties ?? schema ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const provisioned = declaring ? services.provisionedSecretKeys(declaring) : [];
+    const consumer =
+      declaring?.isBuiltIn && Object.hasOwn(services.PLATFORM_CAPABILITY_CONSUMERS, serviceId);
     const result: Record<string, string> = {};
+    const seen = new Set<string>();
     for (const row of rows) {
-      if (Object.hasOwn(result, row.key)) throw new Error("duplicate secret");
+      if (!row.key || seen.has(row.key)) throw new Error("invalid or duplicate secret");
+      seen.add(row.key);
       const value = decrypt(row, secretAad.serviceSecret(row.serviceId, row.key));
+      if (
+        context &&
+        declaring &&
+        properties[row.key]?.["x-openmapx-secret"] !== true &&
+        !provisioned.includes(row.key) &&
+        !(consumer && row.key.startsWith(services.CAPABILITY_SECRET_PREFIX))
+      ) {
+        warnIgnoredConfiguration(context, "service", serviceId, row.key);
+        continue;
+      }
       result[row.key] =
         serviceId === "data-manager" && row.key === "TRANSITOUS_API_KEYS"
           ? canonicalFeedCredentialMap(value)
@@ -150,8 +173,6 @@ export async function resolveServiceVaultSecretsStrict(
     const settings = context
       ? (context.extensionSettingRows ?? [])
       : await listExtensionSettingRows();
-    const declaring = context?.services.find((service) => service.manifest.id === serviceId);
-    const schema = declaring?.manifest.configSchema as Record<string, unknown> | undefined;
     Object.assign(
       result,
       managedComponentValues(settings, `service:${serviceId}`, true, schema ?? {}),

@@ -725,6 +725,16 @@ releases and six months after the release that deprecates it, whichever is
 longer. This matches the promise for the extension SDK's exports
 ([Extension compatibility](../developer/extension-compatibility.md#deprecation-promise)).
 
+After the deprecation period, a release may stop declaring a configuration key.
+On upgrade or rollback, the running release ignores stored service and
+integration settings and vault keys absent from its schemas. It also skips
+service vault keys no longer marked as secret, except for provisioned
+connection strings and platform consumers’ capability tokens. If a service
+or integration is missing and no extension owns its configuration or secret
+rows, the release ignores those rows too. Configuration warnings identify
+the affected components and keys without showing values. Applying leaves
+the stored data in place. Duplicate or malformed rows still fail validation.
+
 A release that removes a deprecated name raises its upgrade floor to at least
 the release that introduced the replacement, so an instance can never skip the
 releases that warned it: the update check refuses the candidate and names the

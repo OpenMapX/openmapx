@@ -669,10 +669,18 @@ describe("installExtension", () => {
   );
   it("refuses an extension id its admin routes could not reach, before anything else", async () => {
     const opts = { manifest: { ...MANIFEST, id: "catalog" }, sourceTrust: "community" as const };
-    await expect(previewExtensionInstall(opts)).rejects.toThrow(
-      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    const message = 'Id "catalog" is reserved by OpenMapX';
+    await expect(previewExtensionInstall(opts)).rejects.toThrow(message);
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow(message);
+    expect(inspectMock).not.toHaveBeenCalled();
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+  });
+  it("refuses a reserved component before inspecting its repository", async () => {
+    const services = [{ repo: "https://github.com/acme/demo", service: "openmapx-future" }];
+    const opts = { manifest: { ...MANIFEST, services }, sourceTrust: "community" as const };
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow(
+      'Id "openmapx-future" is reserved by OpenMapX',
     );
-    await expect(installExtension(makeCtx(), opts)).rejects.toThrow('Extension id "catalog"');
     expect(inspectMock).not.toHaveBeenCalled();
     expect(writeSelectionMock).not.toHaveBeenCalled();
   });

@@ -240,6 +240,7 @@ export async function preflightExtensionInstall(
   const components = coreServices.extensionComponentSummary(manifest);
   const seen = new Set<string>();
   for (const component of components) {
+    assertExtensionIdRoutable(component.id);
     const key = `${component.kind}:${component.id}`;
     if (seen.has(key)) {
       throw new ExtensionPreflightError(

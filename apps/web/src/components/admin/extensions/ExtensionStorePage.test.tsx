@@ -539,8 +539,7 @@ describe("actual extension forms and SDK ownership", () => {
     expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "false");
   });
   it("says why the platform refused a preview, in the reader's words with the platform's reason", async () => {
-    const reason =
-      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API';
+    const reason = 'Id "catalog" is reserved by OpenMapX';
     intercept = (u) =>
       u.pathname.endsWith("/install-preview")
         ? Response.json({ code: "EXTENSION_ID_RESERVED", error: reason }, { status: 400 })
@@ -550,7 +549,9 @@ describe("actual extension forms and SDK ownership", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("This extension cannot be installed here")).toBeInTheDocument();
     expect(
-      within(dialog).getByText("OpenMapX reserves this extension's id, so it cannot be installed."),
+      within(dialog).getByText(
+        "OpenMapX reserves an id used by this extension or one of its components.",
+      ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(reason)).toBeInTheDocument();
     expect(screen.queryByText("Extension preview failed")).toBeNull();

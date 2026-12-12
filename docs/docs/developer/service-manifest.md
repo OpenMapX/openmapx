@@ -910,6 +910,8 @@ does not implement export, deletion or backup cleanup.
 
 ## `buildCommand`
 
+Only built-in services can declare this field. Community manifests that include it fail validation.
+
 An optional operator-facing build hook for engines that need a prepared graph or
 tile set before they can boot. Built-in services declare the
 `openmapx services build <id>` command here, and the CLI runs the matching
@@ -921,6 +923,8 @@ Dockerized build handler. Today this is used by `osrm`, `otp`, `motis`,
 ```
 
 ## `buildImages`
+
+Only built-in services can declare build images. Community manifests must omit this field.
 
 Helper images the build handler runs, keyed by role. Each entry needs an
 `image`, a `tag`, and a mandatory `digest`, so a build host and a serving host

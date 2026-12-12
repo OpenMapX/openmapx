@@ -45,7 +45,14 @@ vi.mock("../service-registry", () => ({
       ["alpha", "beta", "data-manager"].map((id) => ({
         manifest: {
           id,
-          configSchema: { properties: { WORKERS: { type: "integer", default: 2 } } },
+          configSchema: {
+            properties: {
+              WORKERS: { type: "integer", default: 2 },
+              ...(id === "data-manager"
+                ? { TRANSITOUS_API_KEYS: { type: "string", "x-openmapx-secret": true } }
+                : {}),
+            },
+          },
           container: { image: `fixture/${id}`, tag: "1" },
         },
       })),

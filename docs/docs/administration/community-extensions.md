@@ -296,8 +296,8 @@ When the platform refuses an extension before there is a review (a reserved
 id, a name or component another extension owns, a service repository or
 integration archive that breaks the rules, a platform that is too old, a
 delisted or critical extension), preview, install and update print its code
-and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Extension id
-\"catalog\" is reserved: …"`; the admin panel shows the same reason under
+and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Id \"catalog\" is reserved by OpenMapX"`.
+The admin panel shows the same reason under
 **This extension cannot be installed here** (for an update, **This extension
 cannot be updated here**). A value a setting's target field
 refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
@@ -944,7 +944,8 @@ write that branch can add denials and also drop earlier ones.
   missing or different format version and keeps its last good denials, so a
   later format never silently reads as "nothing revoked" on an older host.
 - `removed` delists an extension. `critical` is a security advisory.
-- Both lists are optional; a feed with neither is valid and empty. `id` is
+- Both lists are required. Use `[]` for an empty list. If either is missing,
+  the host keeps its last good denials and reports the feed as unreadable. `id` is
   required on every entry and `reason` is optional text. `maxVersion` on a
   `critical` entry is optional and must be a semantic version such as `1.2.0`;
   it names the newest affected version.
@@ -963,8 +964,7 @@ write that branch can add denials and also drop earlier ones.
   Editing the reason, even to fix a typo, or changing the bound makes it a new
   advisory: installations where an administrator acknowledged the old one and
   enabled the extension again disable it once more.
-- A feed with `schemaVersion` and no lists is a readable, empty feed and lifts
-  every revocation.
+- To lift every revocation, publish `{"schemaVersion":1,"removed":[],"critical":[]}`.
 
 The feed is deny-only and its format evolves additively: readers ignore unknown
 keys, `schemaVersion` stays `1`, and an incompatible successor needs a new URL.

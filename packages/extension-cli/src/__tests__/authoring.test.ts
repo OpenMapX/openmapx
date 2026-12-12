@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runBundle } from "../commands/bundle.js";
-import { scaffoldService } from "../commands/scaffold.js";
+import { scaffoldExtension, scaffoldService } from "../commands/scaffold.js";
 import { runValidate, validateAuthoringInput } from "../commands/validate.js";
 
 let dir: string;
@@ -29,6 +29,26 @@ const doc = {
 };
 
 describe("complete authoring input", () => {
+  it("reports the same reserved id for scaffolding, service and bundle validation", async () => {
+    const id = "core";
+    const error = 'Id "core" is reserved by OpenMapX';
+    expect(() => scaffoldService({ id, outDir: dir })).toThrow(error);
+    expect(() => scaffoldExtension({ shape: "overlay", id, outDir: dir })).toThrow(error);
+    expect(existsSync(join(dir, id))).toBe(false);
+    const source = scaffoldService({ id: "demo-service", outDir: dir });
+    const manifest = JSON.parse(readFileSync(source, "utf8"));
+    writeFileSync(source, JSON.stringify({ ...manifest, id }));
+    expect((await validateAuthoringInput(source, "service")).errors).toEqual([error]);
+    writeFileSync(source, JSON.stringify({ ...doc, id }));
+    expect((await validateAuthoringInput(source, "extension")).errors).toEqual([error]);
+    const out = join(dir, "extension.json");
+    expect(() => runBundle({ input: source, out })).toThrow(error);
+    const flags = { name: doc.name, version: doc.version, out };
+    const repo = "https://github.com/example/demo";
+    expect(() => runBundle({ ...flags, id, service: [`${repo},,demo-service`] })).toThrow(error);
+    expect(() => runBundle({ ...flags, id: doc.id, service: [`${repo},,core`] })).toThrow(error);
+    expect(existsSync(out)).toBe(false);
+  });
   it("validates and emits config from a complete input document", () => {
     const input = join(dir, "source.json");
     const out = join(dir, "extension.json");

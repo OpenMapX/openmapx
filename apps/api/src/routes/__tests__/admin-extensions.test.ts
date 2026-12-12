@@ -684,10 +684,7 @@ describe("POST /admin/extensions/install", () => {
 
   describe("a refusal raised before the review", () => {
     it.each([
-      [
-        "EXTENSION_ID_RESERVED",
-        'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
-      ],
+      ["EXTENSION_ID_RESERVED", 'Id "catalog" is reserved by OpenMapX'],
       [
         "EXTENSION_NAME_OWNED",
         "Component(s) already installed by another extension: service:oc-ingest",

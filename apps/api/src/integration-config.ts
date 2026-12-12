@@ -11,6 +11,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
   recordAdministrativeConfigurationFile,
+  warnIgnoredConfiguration,
 } from "./services/administrative-configuration-context";
 import { listExtensionSettingRows, managedComponentValues } from "./services/extension-settings";
 import { resolveIntegrationVaultSecretsStrict, resolveVaultSecrets } from "./services/secrets";
@@ -212,7 +213,11 @@ export async function resolveIntegrationConfigWithSourcesStrict(
       if (!values || typeof values !== "object" || Array.isArray(values))
         throw new Error("malformed config");
       for (const [key, value] of Object.entries(values)) {
-        if (!Object.hasOwn(properties, key)) throw new Error("undeclared config");
+        if (!Object.hasOwn(properties, key)) {
+          if (source !== "database" && source !== "vault") throw new Error("undeclared config");
+          warnIgnoredConfiguration(context, "integration", manifest.id, key);
+          continue;
+        }
         if (key === "enabled" && typeof value !== "boolean") throw new Error("malformed enabled");
         result[key] = { value, source };
       }

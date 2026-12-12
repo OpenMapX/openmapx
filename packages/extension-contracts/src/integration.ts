@@ -2,7 +2,7 @@ import z from "zod/v4";
 import { BACKEND_ENTRY_PATH, integrationArchiveEntryKind, WEB_ENTRY_PATH } from "./archive";
 import { checkCapabilityName } from "./capabilities";
 import { EXTENSION_CONFIG_KEY_PATTERN } from "./extension";
-import { componentIdSchema, feedIdSchema } from "./identifiers";
+import { componentIdSchema, feedIdSchema, reservedIdError } from "./identifiers";
 import { parseLicensing } from "./licensing";
 import { licensingSchema } from "./licensing-schema";
 import { parseMediaHostEntry } from "./media-hosts";
@@ -598,6 +598,8 @@ export function validateManifest(
     const manifest = result.data;
     const errors: string[] = [];
     if (!provenance.firstParty) {
+      const reserved = reservedIdError(manifest.id);
+      if (reserved) errors.push(reserved);
       for (const [index, entry] of (manifest.requires ?? []).entries()) {
         if (
           entry.capability !== undefined &&

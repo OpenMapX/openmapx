@@ -89,7 +89,7 @@ function fixture(options: { downloadError?: Error } = {}): Fixture {
   const store = new IntegrationStore({
     rootDir: root,
     uid,
-    builtInIds: () => new Set(["routing"]),
+    builtInIds: () => new Set(["example-routing"]),
     download: async ({ url, destination }) => {
       downloads.push(url.href);
       if (options.downloadError) throw options.downloadError;
@@ -605,13 +605,13 @@ describe("integration store", () => {
         },
       }),
     ).rejects.toThrow("Unsupported artifact entry type '2'");
-    const builtIn = await artifact(f, "routing");
+    const builtIn = await artifact(f, "example-routing");
     await expect(
       publish({
-        integrationId: "routing",
+        integrationId: "example-routing",
         source: { kind: "artifact", url: builtIn.url, sha256: builtIn.sha256 },
       }),
-    ).rejects.toThrow("reserved");
+    ).rejects.toThrow('Built-in integration id "example-routing" is reserved');
     expect(
       readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
     ).toEqual([]);

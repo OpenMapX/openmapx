@@ -136,7 +136,7 @@ describe("catalog refresh", () => {
       const catalog = await store.getExtensionCatalogWithWarnings();
       expect(catalog.entries.map((e) => e.id)).toEqual(["demo"]);
       expect(catalog.warnings).toEqual([
-        'Catalog entry "installed" from OpenMapX Community was skipped: its id is reserved for a fixed path of the admin API',
+        'Catalog entry "installed" from OpenMapX Community was skipped: Id "installed" is reserved by OpenMapX',
       ]);
     } finally {
       vi.unstubAllEnvs();

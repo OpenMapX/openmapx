@@ -931,6 +931,28 @@ it("refuses a render while .env holds a bad recipient list the host owns, never 
   ).not.toThrow();
 });
 
+it("checks the previous host retention from the commit environment before adopting a value", async () => {
+  const { infraDir } = checkout();
+  const options = {
+    infraDir,
+    services,
+    input: input({
+      platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
+    }),
+  };
+  vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+  try {
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
+      "Too small: expected number to be >=1",
+    );
+    expect(currentConfigurationGeneration(infraDir)).toBeNull();
+    await commitConfigurationGeneration({ ...options, env: { RETENTION_BACKUP_DAYS: "14" } });
+    expect(currentConfigurationGeneration(infraDir)).not.toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("applied selector and retention follow the current generation and explicit return to host", async () => {
   const { infraDir } = checkout();
   const { readAppliedPlatformValues, readAppliedReleaseSelection } = await import(
@@ -1535,6 +1557,25 @@ describe("release pins in the generation", () => {
           "Configuration generation is not owned by this user or has unsafe permissions",
         );
       }
+    });
+
+    it("writes and reads the version-1 release OCI digest file", async () => {
+      const { infraDir } = checkout();
+      const contents = fixture("generation-release-oci-digest-v1");
+      const digest = "ab".repeat(32);
+      expect(contents).toBe(`sha256:${digest}\n`);
+      const { revisionId } = await commitConfigurationGeneration({
+        infraDir,
+        services: pinned,
+        input: input({ selectedRoots: ["api", "data-manager", "alpha"] }),
+        release: manifest("release-1", "1"),
+        releaseOciDigest: `sha256:${digest}`,
+      });
+      const name = "release-oci-digest";
+      const file = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, name);
+      expect(readFileSync(file, "utf8")).toBe(contents);
+      replaceGenerationFile(infraDir, revisionId, name, contents);
+      expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe(digest);
     });
 
     it("reads the version-1 cli-image fixtures", async () => {

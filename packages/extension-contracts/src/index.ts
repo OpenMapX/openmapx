@@ -36,6 +36,7 @@ export {
   EXTENSION_SCHEMA_PATTERN,
   extensionSchemaName,
   isComponentId,
+  reservedIdError,
 } from "./identifiers";
 export type {
   IntegrationDataSource,
