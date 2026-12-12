@@ -13,6 +13,7 @@ import {
   approvedGrantsSchema,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
+import { serviceRefError } from "@openmapx/extension-contracts/extension";
 import {
   extensionManifestRequirement,
   HOST_PLATFORM_VERSIONS,
@@ -246,16 +247,8 @@ export async function preflightExtensionInstall(
     }
     seen.add(key);
   }
-  const refs = new Map<string, string | undefined>();
-  for (const component of manifest.services ?? []) {
-    if (refs.has(component.repo) && refs.get(component.repo) !== component.ref) {
-      throw new ExtensionPreflightError(
-        `Extension service repository "${component.repo}" is requested at conflicting refs`,
-        "EXTENSION_MANIFEST_INVALID",
-      );
-    }
-    refs.set(component.repo, component.ref);
-  }
+  const conflict = serviceRefError(manifest.services ?? []);
+  if (conflict) throw new ExtensionPreflightError(conflict, "EXTENSION_MANIFEST_INVALID");
   await assertComponentOwnership(manifest.id, components);
   return { manifest, components };
 }

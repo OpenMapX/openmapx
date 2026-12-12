@@ -174,3 +174,18 @@ it("rejects an extension requiring a newer web protocol before bundling", async 
   );
   expect(() => runBundle({ input, out: join(dir, "extension.json") })).toThrow(/web.*protocol/i);
 });
+
+it.each(["v2", undefined])(
+  "rejects a second service ref %s for the same repository",
+  async (ref) => {
+    const input = join(dir, "source.json");
+    const services = [...doc.services, { ...doc.services[0], service: "second-service", ref }];
+    writeFileSync(input, JSON.stringify({ ...doc, services }));
+    expect((await validateAuthoringInput(input, "extension")).errors.join()).toMatch(
+      /conflicting refs/,
+    );
+    expect(() => runBundle({ input, out: join(dir, "extension.json") })).toThrow(
+      /conflicting refs/,
+    );
+  },
+);
