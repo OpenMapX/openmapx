@@ -733,7 +733,6 @@ module OpenMapxSubjectExport
     family_scope = family_ids.any? ? family_model.where(id: family_ids).or(family_model.where(creator_id: user.id)) : family_model.where(creator_id: user.id)
     families = family_scope.where(created_at: ..cutoff).order(:id).limit(MAX_FAMILY_ROWS + 1).to_a
     fail_code("limit_exceeded") if families.length > MAX_FAMILY_ROWS
-    family_ids = (family_ids + families.map(&:id)).compact.uniq
     rows = families.map do |family|
       membership = memberships.find { |candidate| candidate.family_id == family.id }
       {
@@ -758,7 +757,11 @@ module OpenMapxSubjectExport
       fail_code("limit_exceeded") if rows.length > MAX_FAMILY_ROWS
     end
     if invitation_model
-      invitation_scope = family_ids.any? ? invitation_model.where(family_id: family_ids).or(invitation_model.where(invited_by_id: user.id)) : invitation_model.where(invited_by_id: user.id)
+      invitation_scope = invitation_model.where(invited_by_id: user.id)
+      address = user.email.to_s
+      if !address.empty? && (!user.respond_to?(:confirmed?) || user.confirmed?)
+        invitation_scope = invitation_scope.or(invitation_model.where("LOWER(email) = LOWER(?)", address))
+      end
       invitation_scope.where(created_at: ..cutoff).order(:id).find_each do |invitation|
         rows << {
           "kind" => "invitation",
