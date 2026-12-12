@@ -1,18 +1,7 @@
 import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
 import { numberAt } from "../utils/numberAt";
-
-const toRad = (deg: number): number => (deg * Math.PI) / 180;
-
-/** Initial great-circle bearing from `a` to `b`, degrees clockwise from north. */
-function segmentBearing(a: LngLat, b: LngLat): number {
-  const dLng = toRad(b[0] - a[0]);
-  const y = Math.sin(dLng) * Math.cos(toRad(b[1]));
-  const x =
-    Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) -
-    Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(dLng);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
+import { bearingBetween } from "./bearing";
 
 /**
  * Cumulative great-circle distance (metres) from the route start to each
@@ -77,7 +66,7 @@ export function positionAt(
   const [x2, y2] = to;
   return {
     point: [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t],
-    bearing: segmentBearing(from, to),
+    bearing: bearingBetween(from, to),
   };
 }
 
