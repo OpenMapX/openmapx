@@ -78,27 +78,29 @@ const config: Config = {
       },
       items: [
         {
-          type: 'doc',
-          docId: 'overview/using-openmapx',
+          to: '/overview/using-openmapx',
           label: 'Use the map',
           position: 'left',
         },
         {
-          type: 'doc',
-          docId: 'install/getting-started',
-          label: 'Self-host',
+          to: '/install/getting-started',
+          label: 'Install',
           position: 'left',
         },
         {
-          type: 'doc',
-          docId: 'developer/development-setup',
+          to: '/guides/integration-directory',
+          label: 'Integrations',
+          position: 'left',
+        },
+        {
+          to: '/administration/admin-panel',
+          label: 'Admin',
+          position: 'left',
+        },
+        {
+          to: '/developer/development-setup',
           label: 'Develop',
           position: 'left',
-        },
-        {
-          href: 'https://openmapx.org',
-          label: 'Home',
-          position: 'right',
         },
         {
           href: 'https://github.com/OpenMapX/openmapx',

@@ -1,123 +1,26 @@
 ---
 title: Street-level imagery
-description: Browse ground-level photos on the map, powered by Panoramax and other open imagery platforms.
-sidebar_position: 6
+description: See which streets have photos and browse nearby images from Panoramax or Mapillary.
 ---
 
 # Street-level imagery
 
-Turn on **Street-level imagery** to see streets with photo coverage, then select
-a covered point to open the viewer. You can look around and follow available
-arrows to nearby images. Coverage, image age, and available directions vary.
+Turn on **Street-level imagery** in [Layers](./map-layers.md). Lines show sequences of photos and dots mark individual images. Each provider has its own color. Choose a covered point, look around and follow the arrows to nearby images. A missing arrow can mean there is no suitable photo in that direction.
 
-Panoramax is enabled by default and needs no credentials. An operator can add
-Mapillary separately. Enabled providers share one coverage layer and retain
-their own colors and credits.
-
-## What you get
-
-- **A coverage overlay**: a "street-level imagery" layer you toggle from the
-  [layer selector](./map-layers.md). It draws photo sequences as lines and
-  individual photos as dots, with a separate marker style for 360° panoramas, so
-  you can see at a glance where imagery is available. Each enabled provider gets
-  its own colour.
-- **An immersive viewer**: click any covered point and a full-screen viewer
-  opens over the map. You can pan and look around, follow the clickable arrows
-  to move down the street, and read the reverse-geocoded address, capture date
-  and licence of the current photo. A small synchronized map keeps the current
-  image and nearby coverage in view while you move.
-- **Photos on place panels**: companion integrations surface nearby
-  street-level photos directly in a place's detail panel, alongside the rest of
-  the [place information](./places.md). This is independent of the coverage
-  overlay and can be enabled on its own.
+Check the capture date and license in the viewer. A shared image link can expire if the source removes the image. Photos on [place panels](./places.md) use separate integrations and may be available even without a coverage layer.
 
 ## Providers
 
-| Provider  | Default  | Credentials  | Notes                                                                   |
-| --------- | -------- | ------------ | ----------------------------------------------------------------------- |
-| Panoramax | Enabled  | None         | Open STAC API. Self-hostable. Imagery under CC BY-SA 4.0 or Etalab 2.0. |
-| Mapillary | Disabled | Access token | Opt-in. Review the provider terms before enabling it.                   |
-
-Enabled providers contribute coverage in their own colors, subject to their
-credentials and any explicit provider-order setting.
-
-To pin the set and its priority order explicitly, set:
-
-```bash
-# infra/docker/.env
-INTEGRATION_STREET_LEVEL_IMAGERY_PROVIDER=panoramax,mapillary
-```
-
-When this is set, a provider that is enabled but not listed stays inactive.
-
-:::caution[Mapillary is opt-in for a reason]
-Mapillary's imagery is openly licensed (CC BY-SA 4.0), but its **platform Terms**
-prohibit use "in connection with real-time navigation or route guidance" and
-require applications to materially supplement Mapillary rather than replicate it.
-OpenMapX is a navigation product, so Mapillary ships **disabled by default**,
-and remains available only in the imagery viewer and on place panels when enabled.
-Review [Mapillary's terms](https://www.mapillary.com/terms) for your deployment before enabling it. Mapillary is
-API-only and has no self-hosted fallback.
-:::
+Panoramax is enabled by default and needs no credentials. To use your own compatible instance, set `instanceUrl` in **Admin → Integrations** to its API endpoint, for example `https://photos.example.org/api`. Check the image licenses for that instance.
 
 ### Enabling Mapillary
 
-Enable the integration in the admin panel and give it an access token, or set it
-from the environment (an environment value always wins over the admin-panel
-value):
+Review [Mapillary's terms](https://www.mapillary.com/terms) before enabling it. Check the restrictions on real-time navigation and route guidance separately from the image license. The Mapillary viewer integration is off by default.
 
-```bash
-# infra/docker/.env
-INTEGRATION_STREET_LEVEL_IMAGERY_MAPILLARY_ENABLED=true
-INTEGRATION_STREET_LEVEL_IMAGERY_MAPILLARY_ACCESS_TOKEN="MLY|<app_id>|<token>"
-INTEGRATION_PHOTOS_MAPILLARY_ACCESS_TOKEN="MLY|<app_id>|<token>"
-```
+Enter the access token under **Credentials** for each integration you use. Enable the viewer explicitly. The place photo integration has its own setting. If you set a provider order, include each provider that should appear. For environment overrides, use the [deployment example](https://github.com/OpenMapX/openmapx/blob/main/infra/docker/.env.example) and [apply the API configuration](../install/configuration.md).
 
-The overlay/viewer and photos on place panels are separate integrations. They
-can use the same token, but it must be configured for each. The enabled flag
-opts the overlay/viewer in; setting its token alone does not enable it. After
-editing `.env`, recreate the API container with `openmapx services start
-api` so it receives the new environment.
-
-When enabled with no token configured, the imagery routes return a "not
-configured" response and coverage stays empty. A disabled integration does not
-register those routes or appear in the active provider list.
-
-The token stays server-side. Imagery is proxied through the OpenMapX API, so no
-provider token is bundled into the browser JavaScript.
-
-### Pointing Panoramax at your own instance
-
-Panoramax is federated, and its server software is open source. To avoid
-depending on a public instance, run your own and set the integration's
-`instanceUrl` in the admin panel:
-
-```
-https://your-panoramax-instance.example/api
-```
-
-Use a Panoramax instance compatible with the supported API. The licence of the imagery you get
-depends on the instance you point at.
-
-## How it works
-
-The viewer uses provider-qualified image references, including links such as
-`?streetLevelImage=panoramax:<id>`. A link can stop working if its source removes the image
-or the instance disables that provider.
-
-### Navigation arrows
-
-The viewer shows up to six directional arrows. Sequence continuations take
-priority; nearby sequences can add other directions. An absent arrow can mean
-that the provider has no suitable neighboring image, even where a road continues.
+Test a covered street and a place separately. Check the effective provider list, token and coverage if just one view is empty.
 
 ## Privacy
 
-Coverage tiles, image metadata, and panorama image assets are proxied through
-the OpenMapX API. Providers marked `server-only` therefore open without a
-notice: the provider sees the server, not the viewer's IP. If a future or custom
-provider exposes browser-loaded assets, OpenMapX shows a per-provider notice
-before loading it and also gates arrows that would cross into that provider.
-
-Attribution for every visible provider is shown on the map, as their licences
-require.
+The built-in providers deliver coverage, metadata and imagery through the instance's API. The provider can receive the area or image request from that server. A provider with direct browser downloads can require consent before opening an image or following an arrow to another source. Keep credits with the visible imagery.

@@ -1,379 +1,93 @@
 ---
-title: Self-hosting map tiles
-description: Serve OpenMapTiles vector data and glyphs while keeping the OpenMapX style in the web app.
-sidebar_position: 5
+title: Choose or host map tiles
+description: Set the base map provider, build local vector tiles and glyphs, or add street detail, terrain and traffic overlays.
 ---
 
-# Self-hosting map tiles
+# Choose or host map tiles
 
-The default OpenMapX light/dark styles, sprites, and layers ship with the web
-app. Choose where they obtain OpenMapTiles-compatible vectors and glyphs. A
-separate optional MapTiler full-style mode is described below.
+For a map without a local data build, open **Admin → Settings → Map → Hosted vector basemap**. Choose a provider, save and reload the map. Automatic selection uses MapTiler if the server has an effective key and OpenFreeMap otherwise. `BASEMAP_PROVIDER` in `infra/docker/.env` overrides the panel with `auto`, `openfreemap` or `maptiler`.
 
-Complete [Getting started](../install/getting-started.md) first. Local tile
-preparation needs a healthy data-manager, Docker, and room for the source PBF,
-Planetiler workspace, active archive, and staged replacement.
+| Source                                  | Requests and requirements                                                                                                                    |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [OpenFreeMap](https://openfreemap.org/) | No key. Browsers contact the provider directly for vectors and glyphs. Review its [privacy policy](https://openfreemap.org/privacy/).        |
+| MapTiler                                | Requires a server-side key and a suitable plan. The API proxies requests. An explicit selection without a key reports missing configuration. |
+| [TileServer GL](#tileserver-gl-inputs)  | Hosts your own OpenMapTiles-compatible data and fonts. Local base tiles enable browser [offline packages](#offline-packages).                |
 
-Enabled TileServer GL is selected automatically; explicit `NEXT_PUBLIC_TILES_URL`
-also always takes priority. Without local tiles, `BASEMAP_PROVIDER=auto` uses
-MapTiler when its effective server-side key is configured, otherwise OpenFreeMap.
-Choose `auto`, `openfreemap`, or `maptiler` in **Admin → Settings → Map → Hosted
-Vector Basemap**, or set `BASEMAP_PROVIDER` to override the admin value. Reload
-the page after an admin change. An explicit MapTiler choice without a key reports
-missing configuration; it does not silently switch providers. Invalid provider
-environment values are ignored and leave the admin setting editable. Saving a
-provider preserves the existing redacted MapTiler key; replace or clear that
-field explicitly to change the credential.
+Explicit `NEXT_PUBLIC_TILES_URL` or discovered local base tiles take precedence over a hosted preference. A local request failure does not trigger a hosted fallback. If the public configuration API fails, the page tries explicit local URLs or conventional `/tiles` paths. Restore the API and reload before changing providers.
 
-OpenFreeMap supplies OpenMapTiles-compatible vectors from its stable `/planet`
-TileJSON and keyless Noto glyphs. The OpenMapX light/dark styles and sprites stay
-unchanged. Its tiles/glyphs are requested directly by the browser; see the
-[provider's privacy policy](https://openfreemap.org/privacy/). MapTiler assets use
-the existing backend proxy and keep the key server-side. Neither selection changes
-geocoding, satellite imagery or other provider-specific key requirements.
+OpenMapX supplies its own light and dark styles and sprites. Keep the map credits visible, including OpenStreetMap, OpenMapTiles and the selected provider. Review terrain, imagery, [search](./geocoders.md) and other external requests separately.
 
-An enabled local server is never bypassed merely because a hosted preference is
-set or a local request fails. Configure an explicit glyph base for external local
-tiles; without one, glyphs use OpenFreeMap so labels do not require a MapTiler key.
-The built-in TileServer GL supplies its own glyphs automatically. Its discovered
-`/tiles` paths use the web origin, independently of `NEXT_PUBLIC_API_URL`.
-For another tile-server origin (including direct local development on port 8080),
-set explicit tile and glyph URLs. It does not
-require a second catalog of server-side styles.
+## Build local tiles {/* #tileserver-gl-inputs */}
 
-Martin is separate: it generates optional overlay tiles from PostGIS and does
-not provide the base map.
+Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).
 
-## TileServer GL inputs
-
-The `tileserver` service consumes only prepared map data:
-
-| Input          | Mounted at      | Produced by                          |
-| -------------- | --------------- | ------------------------------------ |
-| `tile-mbtiles` | `/data/mbtiles` | `openmapx services build tileserver` |
-| `tile-fonts`   | `/data/fonts`   | `openmapx data download fonts`       |
-
-Its checked-in configuration deliberately has no TileServer style catalog. The
-web app serves `/styles/openmapx-streets.json`, `/styles/openmapx-dark.json`, and
-their shared sprite sheet itself.
-
-### 1. Download glyphs
+From the instance directory, download the glyphs and an extract for your region. Skip inputs you already have. For **rebuilds**, stop the running server with `openmapx services stop tileserver` before replacing archives.
 
 ```bash
 openmapx data download fonts
-```
-
-This installs the OpenMapTiles glyph PBF tree atomically at
-`data/tile-fonts/`. Set `OPENMAPTILES_FONTS_URL` to use a pinned or internally
-mirrored font archive. The download is needed only when TileServer GL or offline
-package generation uses the self-hosted OpenMapX dataset.
-
-### 2. Build vector tiles
-
-Download an OSM extract and build the OpenMapTiles-schema MBTiles archive:
-
-```bash
 openmapx data download osm europe/germany
-openmapx services build tileserver --region europe/germany
-```
-
-Planetiler writes `data/tile-mbtiles/tiles.mbtiles` and, in a second run from
-the same extract, `data/tile-mbtiles/street_detail.mbtiles` (see
-[Street detail](#street-detail)). It builds into `data/tile-mbtiles.next/` and
-only replaces the archives once both runs succeed, so a failed build keeps the
-old tiles. Its JVM heap defaults to half the PBF
-size (at least 2 GB; `-Xmx30g` for the planet), and its downloaded sources and
-temp files live in `data/planetiler/`, where later builds reuse the sources.
-Set `PLANETILER_JAVA_TOOL_OPTIONS` or `PLANETILER_WORK_DIR` in `.env` to change
-either. To build on a bigger machine and serve from this one, see
-[Building on another host](../install/preparing-data.md#building-on-another-host).
-
-Stop TileServer GL before replacing a running archive:
-
-```bash
-openmapx services stop tileserver
-openmapx services build tileserver --region europe/germany
-```
-
-### 3. Enable and link the service
-
-```bash
 openmapx services enable tileserver
-openmapx compose render
-openmapx data link
+openmapx services build tileserver --region europe/germany
 openmapx services start tileserver
 ```
 
-`data link` hardlinks the two producer trees into the read-only consumer paths.
-With the default local binding, verify the TileJSON, a tile, and a glyph:
+Planetiler builds `tiles.mbtiles` and `street_detail.mbtiles` under `infra/docker/data/tile-mbtiles/`. A failed build retains the previous archives. If you stopped the service, start it again to serve them. Use `PLANETILER_JAVA_TOOL_OPTIONS` for heap limits, `PLANETILER_WORK_DIR` for scratch space and `OPENMAPTILES_FONTS_URL` for a trusted font mirror.
+
+Check TileJSON, a vector tile and a font range on the Docker host. The last two commands return silently on success. Skip the `openmapx` checks in street-detail-only mode.
 
 ```bash
-curl -sf http://localhost:8080/data/openmapx.json
-curl -sf http://localhost:8080/data/street_detail.json
-curl -sf -o /dev/null http://localhost:8080/data/openmapx/0/0/0.pbf
-curl -sf -o /dev/null 'http://localhost:8080/fonts/Noto%20Sans%20Regular/0-255.pbf'
+curl -fsS http://127.0.0.1:8080/data/openmapx.json
+curl -fsS http://127.0.0.1:8080/data/street_detail.json
+curl -fsS -o /dev/null http://127.0.0.1:8080/data/openmapx/0/0/0.pbf
+curl -fsS -o /dev/null 'http://127.0.0.1:8080/fonts/Noto%20Sans%20Regular/0-255.pbf'
 ```
 
-### 4. Configure the web app
+Run `openmapx services start api` to pick up the changed selection, then reload the map and zoom into the extract. If streets are missing, check `/tiles/data/openmapx.json` through the public origin and the proxy route. If labels are missing, check the font URL.
 
-For the built-in TileServer GL, automatic discovery supplies these URLs. Set
-explicit values only for a different origin or a deliberate override:
+### Use another tile server
+
+The bundled service is discovered automatically. For a different origin, set the vector TileJSON URL and the base URL that supplies `/fonts` in `infra/docker/.env`.
 
 ```dotenv
-# infra/docker/.env
 NEXT_PUBLIC_STYLE_PROVIDER=openmapx
-NEXT_PUBLIC_TILES_URL=https://maps.example.com/tiles/data/openmapx.json
-NEXT_PUBLIC_MAP_STYLE_URL=https://maps.example.com/tiles
+NEXT_PUBLIC_TILES_URL=https://maps.example.org/tiles/data/openmapx.json
+NEXT_PUBLIC_MAP_STYLE_URL=https://maps.example.org/tiles
 ```
 
-`NEXT_PUBLIC_TILES_URL` replaces only the bundled style's `openmaptiles` vector
-source. `NEXT_PUBLIC_MAP_STYLE_URL` supplies `/fonts`; despite its historical
-name, it is not a style JSON endpoint. The sprites remain same-origin web-app
-assets. Offline package preparation, polling, archives, and glyph downloads use
-`NEXT_PUBLIC_API_URL` as well; this matters in local development where the web
-app and API normally use different origins. Apply changed container values with `openmapx services start web`,
-then reload the page. An in-place restart does not reload environment values.
-
-`NEXT_PUBLIC_STYLE_PROVIDER=maptiler` selects MapTiler's complete hosted style
-through the API only when MapTiler is the resolved vector provider. Self-hosted
-and OpenFreeMap vectors always use the owned styles. Complete hosted styles do
-not use the local OpenMapX offline-package pipeline.
+Run `openmapx services start web` and reload the map. Without a glyph base, external local tiles can still use OpenFreeMap fonts. To use MapTiler's complete hosted style, set `NEXT_PUBLIC_STYLE_PROVIDER=maptiler` and select MapTiler as the vector provider. That mode does not support local offline packages.
 
 ## Street detail
 
-The 3D view draws real-width roads with lanes, crossings, rails, pitch markings,
-street trees, lamps, signals and benches from a small supplementary tileset,
-`street_detail.mbtiles` (see
-[Map layers](../features/map-layers.md#forests-street-objects-and-street-paint)).
-The tile build makes it at zoom 16 from your OpenStreetMap extract with the same
-pinned Planetiler image. It is small and quick next to the base map: on the
-Berlin extract (100 MB) the street detail run took 8 seconds, peaked at about
-1.3 GB of the default 2 GB heap and wrote 17.9 MB.
+TileServer GL advertises `street_detail.mbtiles` at `/tiles/data/street_detail.json`. The 3D view uses it for lanes, crossings, road signs and other street objects inside the extract. Rebuild an older archive if signs or lane highlights are missing.
 
-TileServer GL serves it at `/tiles/data/street_detail.json`. The API asks the
-tile server which archives it serves, and the web app shows street detail
-whenever `street_detail` is there. Coverage is your extract: outside it the 3D
-view has no street detail, while forests still grow everywhere.
-
-Rebuild `street_detail.mbtiles` after updating OpenMapX to get stop and give-way
-signs in the 3D view and the lane highlight in 3D navigation: the build now
-writes the signs, and each road keeps its OpenStreetMap way id, which the lane
-highlight matches against the route. An older archive keeps working; it simply
-has no signs and no lane highlight.
-
-### Street detail with a hosted base map
-
-To keep OpenFreeMap or MapTiler as the base map and still get street detail,
-set this in `infra/docker/.env` before building:
-
-```dotenv
-TILESERVER_BASEMAP=hosted
-```
-
-The build then skips the base map run and writes only `street_detail.mbtiles`;
-an earlier `tiles.mbtiles` is removed when the new build is promoted. TileServer
-GL starts with `--ignore-missing-files`, so it serves whichever archives exist,
-and because the base map archive is missing, the map uses the hosted base map
-from **Admin → Settings → Map** and draws the street detail on top. Unset, or
-`build`, builds both. In this mode, offline packages cannot be made from local
-tiles, because they read `tiles.mbtiles`. The street data may be a little older
-or newer than the hosted base map.
-
-If you override `services/tileserver/config/config.json` (see
-[Managing services](../install/managing-services.md)), keep the `street_detail`
-entry beside `openmapx`. Prepared tile builds made before street detail existed
-are reported as incomplete until you rebuild; they keep serving the base map
-meanwhile.
+To serve only street detail, set `TILESERVER_BASEMAP=hosted` before building. The next successful build **removes the previous local base archive**. The map then uses the hosted provider and local street detail. Check outbound access and attribution before switching. To restore local base tiles, set `TILESERVER_BASEMAP=build` and rebuild.
 
 ## Relief and contours
 
-The Terrain option keeps the active vector style, adding multidirectional
-hillshade and contour lines underneath its roads and labels. It also enables
-MapLibre's elevation surface, so a pitched map shows 3D terrain. With
-self-hosted vector tiles, Terrain uses Mapterhorn's Terrarium DEM through the
-OpenMapX API proxy and generates contours in a browser worker. No MapTiler key
-is needed for this terrain source. The visible map credit links to Mapterhorn's
-full source attribution, which includes the underlying elevation providers.
-The browser contacts OpenMapX for DEM tiles, not Mapterhorn directly.
-Mapterhorn publishes the [tile endpoint](https://mapterhorn.com/data-access/)
-for interactive maps and a [source-by-source license and attribution
-catalog](https://mapterhorn.com/attribution/). Its terrain data is assembled
-from open-data sources with attribution requirements; the Mapterhorn link in
-the map footer is the project's consolidated upstream credit. The contour
-renderer, `maplibre-contour`, is [BSD-3 licensed](https://github.com/onthegomap/maplibre-contour/blob/main/LICENSE)
-and is bundled with the web app. For a custom DEM, operators must supply the
-correct credit and verify that dataset's terms separately.
-Mapterhorn documents public tile access but does not publish a service-level
-capacity or availability commitment; high-volume deployments can serve its
-downloadable PMTiles themselves, subject to the same source attributions.
+OpenFreeMap and local vectors use Mapterhorn elevation data through the API proxy. Even the default street map can request elevation tiles for shading. Terrain adds 3D elevation and contours. Keep [Mapterhorn's source credits](https://mapterhorn.com/attribution/) and review its [tile access](https://mapterhorn.com/data-access/) for your traffic. MapTiler base maps use proxied MapTiler terrain and contours.
 
-With a MapTiler basemap, Terrain keeps MapTiler Terrain RGB and MapTiler
-Contours through the existing API proxy; `MAPTILER_API_KEY` is required. MapTiler's
-terrain datasets have a native maximum zoom of 14. Mapterhorn's worldwide DEM
-supports contours through zoom 12; higher-resolution elevation tiles are
-available in some regions, and closer views overzoom where necessary.
+For your own elevation source, set `NEXT_PUBLIC_TERRAIN_DEM_TILEJSON_URL` and the required `NEXT_PUBLIC_TERRAIN_ATTRIBUTION_NAME` and `NEXT_PUBLIC_TERRAIN_ATTRIBUTION_URL`. The web app can derive contours in the browser or use `NEXT_PUBLIC_TERRAIN_CONTOUR_TILEJSON_URL` with a `contour` layer and `height` and `nth_line` fields.
 
-The Default street map uses the same DEM for soft mountain shading: a plain
-hillshade from zoom 6 that fades out by zoom 14, with no contours, elevation
-tint or 3D terrain. It requests DEM tiles only up to zoom 9 and overzooms them,
-which keeps the shading generalised and the tile count low. Satellite and
-Cycling load no elevation data.
-
-A deployment with its own DEM can set `NEXT_PUBLIC_TERRAIN_DEM_TILEJSON_URL` to
-a locally served DEM TileJSON endpoint and set
-`NEXT_PUBLIC_TERRAIN_DEM_ENCODING` to `mapbox` (default) or `terrarium`. For
-browser-generated contours, the app reads the tile URL from TileJSON. You can
-set `NEXT_PUBLIC_TERRAIN_DEM_TILE_URL_TEMPLATE` to its local `{z}/{x}/{y}` tile
-URL to skip that extra TileJSON request. Alternatively, set
-`NEXT_PUBLIC_TERRAIN_CONTOUR_TILEJSON_URL` to a vector TileJSON endpoint with a
-`contour` source layer and `height`/`nth_line` fields. Set
-`NEXT_PUBLIC_TERRAIN_ATTRIBUTION_NAME` and
-`NEXT_PUBLIC_TERRAIN_ATTRIBUTION_URL` to the data provider's required credit.
-
-The web runtime reads `NEXT_PUBLIC_TERRAIN_DEM_TILE_URL_TEMPLATE` and
-`NEXT_PUBLIC_TERRAIN_DEM_ENCODING`, but the current `web` service manifest
-does not forward those two variables. Setting them only in the managed `.env`
-therefore does not apply them to that container. Verify the effective web
-container environment before relying on a custom encoding/template; the
-forwarded TileJSON and attribution settings remain available. A custom manifest
-or non-Compose runtime must supply the missing variables explicitly.
-
-Downloaded browser packages currently contain OpenMapTiles vectors and glyphs,
-but no elevation or contour tiles. While an offline package is active, Default
-and Terrain therefore show the flat vector style and make no terrain tile
-requests.
+The managed web container does not forward `NEXT_PUBLIC_TERRAIN_DEM_ENCODING` or `NEXT_PUBLIC_TERRAIN_DEM_TILE_URL_TEMPLATE`. A separate web runtime can supply those directly for a `terrarium` source instead of the default `mapbox` encoding or for a custom tile URL template. Check actual browser requests after applying changes.
 
 ## Offline packages
 
-Offline package generation reads the same `tiles.mbtiles` and `tile-fonts`
-trees. Street detail and forests are not part of offline packages. A browser package consists of:
-
-- one immutable, checksummed PMTiles archive for the selected bounds and zooms;
-- versioned glyph PBFs needed by the bundled OpenMapX light/dark styles; and
-- a small manifest describing coverage, checksums, schema, attribution, and the
-  glyph namespace.
-
-Style JSON and sprites are not copied into each package. The service worker
-installs the same bundled styles and sprites used online, and the offline
-MapLibre style rewrite changes only the vector source and glyph template. With
-multiple downloaded areas, MapLibre still receives one `openmaptiles` source
-and one layer set, so overlapping packages cannot duplicate labels or fills.
-
-See [Offline maps and navigation](../features/offline-maps.md) for browser
-storage, validation, and navigation-continuation behavior.
-
-## Updating data
-
-To refresh glyphs or the regional tile archive:
-
-```bash
-openmapx data download fonts
-openmapx data download osm europe/germany
-openmapx services stop tileserver
-openmapx services build tileserver --region europe/germany
-openmapx data link
-openmapx services start tileserver
-```
-
-`openmapx data update` includes glyphs but builds every installed buildable
-engine, including unselected ones; use targeted commands for a tile-only refresh. Existing browser packages remain immutable; preparing the same area
-against refreshed source data produces a new content-addressed identity.
+[Offline maps](../features/offline-maps.md) require local `tiles.mbtiles` and glyphs. Packages contain checksummed vector data, fonts, coverage and attribution. They omit terrain, street detail and forests. Existing downloads keep their original data after a server rebuild. Prepare and download the area again to refresh it.
 
 ## Martin overlays
 
-Martin serves PostGIS tile functions as dynamic vector tile endpoints. It
-serves only the sources declared in the release's `services/martin/config/martin.yaml`
-(or your [override](../install/managing-services.md#service-file-overrides) of it),
-the traffic-flow overlay's `segment_flow`, and logs in as
-`openmapx_tiles`, a role that can call the functions in the `tiles` schema and
-read no table. Set its password before enabling Martin; PostGIS applies it on
-its next start:
+Martin serves traffic-flow tiles from PostGIS independently of the base map. You need a flow provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions) to get traffic data.
+
+Generate a unique value with `openssl rand -hex 32` and set `MARTIN_DB_PASSWORD` in `infra/docker/.env`. During a database maintenance window, apply the password and start Martin.
 
 ```bash
-# Generate a value, then set MARTIN_DB_PASSWORD once in infra/docker/.env:
-openssl rand -hex 32
-# In a planned database maintenance window:
 openmapx services start postgis
 openmapx services enable martin
-openmapx compose render
 openmapx services start martin
-curl -sf http://localhost:3002/health
+openmapx services start api
+curl -fsS http://127.0.0.1:3002/health
 ```
 
-The functions in `tiles` run as `openmapx_tiles_owner`, a role that cannot log
-in, is no superuser and only reads. The traffic-flow function names no
-schema: it calls the flow tile provider, a function
-`<schema>.segment_flow(integer, integer, integer, json)` returning `bytea` on
-which `openmapx_tiles_owner` holds an explicit `EXECUTE` grant, in a schema it
-may use. A function in
-the `tiles` or `public` schema, or one owned by a superuser or by one of
-OpenMapX's own `openmapx_` roles, never counts as a provider. Until a provider
-is installed, a traffic tile request fails with
-`no flow tile provider is installed` in Martin's log.
+Check the traffic layer and `openmapx services logs martin`. For `no flow tile provider is installed`, check that the provider is running and granted its `segment_flow` function. For `permission denied`, check grants on underlying tables. If a restore recreated the roles, restart the provider to reapply its grants. Avoid broadening database permissions to fix a missing tile.
 
-OpenMapX grants `openmapx_tiles_owner` nothing in a provider's schema. The
-provider grants it exactly what its tile function reads; OpenConditions'
-ingest service, for example, grants it at every start after migrating
-`SELECT` on the four tables its function reads and `EXECUTE` on the function
-and its two helpers. Traffic tiles therefore render as soon as the provider
-has granted them, with no PostGIS restart, the role never writes, and it
-cannot read the provider's credentials or other data. A backup restore keeps
-the grants while the roles exist; after a restore into a cluster whose roles
-had to be created again, restarting the provider's service grants them again.
-If a provider grants the function and its schema but not what the function
-reads, a traffic tile request fails with `permission denied` for one of its
-tables in Martin's log, and no code runs with more rights; see
-[Community extensions](../administration/community-extensions.md#example-openconditions).
-
-Any other role that may create a function and grant it can therefore become
-the provider, such as an installed extension's role. When two are granted,
-only the one in the alphabetically first schema answers, every tile. The
-provider's code runs as the tile owner, so it can read everything every
-provider granted the tile owner, including another provider's tables that
-its public tiles leave out, and it can pass that on through functions of its
-own. Install only extensions you trust with the data of every flow tile
-provider you run. That is accepted because an installed extension's code
-already has full access to its own data, and the tile owner still cannot
-write or read anything nobody granted it.
-
-PostGIS grants every role read access to its own catalogue tables:
-`spatial_ref_sys`, `geometry_columns` and `geography_columns`. The tile roles
-can read them as well.
-
-Only the superuser can create or replace the functions in `tiles`, and only
-the superuser and a schema's owner those in a provider's schema. Any role
-with `CREATE` on the database other than the API's and data-manager's can
-create a schema of its own, and a provider in it, so grant that right only to
-the services that need it. The tile roles may create no objects of their own.
-
-The tile functions and Martin's login find PostGIS in the superuser's
-`extensions` schema and never search `public`, and the traffic-flow function
-calls no provider in `public` or owned by the API, so no function the API
-creates can run as the tile owner; see
-[Database roles](../install/configuration.md#database-roles).
-
-Martin is independent of TileServer GL. Most deployments that only need a
-self-hosted base map need TileServer GL, not Martin.
-
-## Related documentation
-
-- [Preparing data](../install/preparing-data.md)
-- [Managing services](../install/managing-services.md)
-- [Map layers & overlays](../features/map-layers.md)
-- [Configuration](../install/configuration.md)
-- [Service manifest reference](../developer/service-manifest.md)
-
-## Hosted source and attribution
-
-[OpenFreeMap](https://openfreemap.org/) uses the OpenMapTiles schema and needs no
-API key. Its public service has no SLA; operators can select another hosted
-source or their own tiles. The footer credits OpenStreetMap and OpenMapTiles,
-plus the selected hosted provider. Local/offline tiles do not display a hosted
-provider credit. OpenFreeMap and self-hosted basemaps default to proxied
-Mapterhorn terrain and generated contours, keeping Terrain keyless too.
-
-If the public configuration API is unavailable or returns invalid configuration,
-the page preserves explicit local URLs or tries the conventional `/tiles` paths.
-It does not silently switch a potentially self-hosted instance to a third party.
-A hosted deployment can consequently show an unavailable map during an API
-outage; reload after the API recovers to retry provider discovery.
+Martin connects as `openmapx_tiles`. Its tile functions run as `openmapx_tiles_owner`, which can read data granted by **all** flow providers. When several providers qualify, the first schema alphabetically supplies the tiles. Install only providers you trust with one another's data and restrict database schema creation. See [database roles](../install/configuration.md#database-roles).

@@ -1,20 +1,15 @@
 ---
-title: Product releases
-description: Prepare, rehearse and deliberately publish one coherent prerelease.
+title: "Prepare and publish a product release"
+description: "Rehearse a candidate, preserve release evidence and handle an interrupted publication."
 ---
 
-# Product releases
+# Prepare and publish a product release
 
-Named product releases are deliberate milestones, without a promised cadence. The first intended version is `v0.1.0-alpha.1`. This workflow is independent from npm packages, mobile store versions and documentation images. It currently targets `linux/amd64`; stable support is a later decision.
-
-The five-image manifest is the selection unit. A new name never makes reused images appear newly built: their original revisions, build times, provenance and SBOM stay attached to their exact digests.
+A product release selects five pinned service images together. Reused images keep their original build revision, time, provenance and software bill of materials. Package publication, mobile distribution and documentation images follow separate workflows.
 
 ## Prepare a candidate
 
-Before dispatch, identify the reviewed preparation commit, a complete successful
-main CI producer run and the account authorized for `named-release` approval.
-The workflow validates the configured environment policy; source tests do not
-establish live registry, GitHub or staging access.
+Before dispatch, identify the reviewed preparation commit, a complete successful main CI producer run and the account authorized for `named-release` approval. The workflow validates the configured environment policy; source tests do not establish live registry, GitHub or staging access.
 
 1. Prepare a normal PR with `node scripts/prepare-product-release.mjs --version 0.1.0-alpha.1 [release-notes/selected-fragment.md ...]`. Review `scripts/product-release.json`, the matching page under `docs/docs/releases/`, and the migrations the helper appended to `apps/api/src/db/migrations/released-migrations.json`; from then on the drift gate keeps them unchanged (see [API migrations](./development-setup.md#api-migrations)). Curate ordinary changes from merged PRs; incorporate and remove only fragments included in that release. The helper only edits local metadata and notes; it creates no commit, PR or release. For an existing page, incorporate fragments by hand and set `version`, `notesPath` and `impacts` together in `scripts/product-release.json`. Rerunning the helper for that version without fragments preserves the page and its impact labels. The helper refuses an existing page for a different version or a new fragment selection for an existing page.
 2. Merge the reviewed preparation PR and wait for its complete main CI run, including the coherent Docker producer. A superseded or skipped producer is ineligible. If no eligible complete image set exists, prepare a new reviewed source/run; there is no old-commit build bypass.
@@ -98,21 +93,8 @@ GitHub authorization errors remain errors. They are never treated as a missing d
 
 ## Select updates
 
-| Selection                         | Meaning                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `OPENMAPX_RELEASE=stable`         | Most recent promoted stable named release; default channel. Missing stable fails.                |
-| `OPENMAPX_RELEASE=preview`        | Most recent deliberately published named release. Missing preview fails.                         |
-| `OPENMAPX_RELEASE=main`           | Automatic complete development builds; an instance tracking `main` sets `OPENMAPX_RELEASE=main`. |
-| `OPENMAPX_RELEASE=v0.1.0-alpha.1` | Exact named prerelease; content must match the version.                                          |
-| `OPENMAPX_RELEASE=sha256:<64hex>` | Exact metadata image digest, including an authorized staged candidate.                           |
-| `OPENMAPX_RELEASE=local`          | Explicit local workflow; the applied release pins still apply until cleared.                     |
-
-An exact version may also be stable semver such as `v1.0.0`. The optional trusted repository setting is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, default `ghcr.io/openmapx/release-manifest`. The default channel is `stable` with no automatic fallback to a faster channel; set `OPENMAPX_RELEASE=preview` for named prereleases or `OPENMAPX_RELEASE=main` for development builds. See [configuration migration](../install/configuration.md#changing-release-selection).
-
-Use `openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `update apply` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` is limited to bootstrap or recovery of the applied manifest digest, or the exact manifest cleared from the applied generation, even without Data Manager. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
+Use the [upgrade guide](../install/upgrading.md) for channel selection, candidate checks and application. The selected channel does not alter a running installation by itself. A revised configuration needs a fresh check. Preserve the existing release pins during ordinary service changes.
 
 ## Verification boundaries
 
-Portable tests exercise selection, identity, failure recovery and publication state machines using synthetic registries/GitHub data. They do not establish live workflow dispatch, GHCR promotion, installation, upgrade, restore or native-device acceptance. The first real candidate and preview-to-preview cycle require those separate authorized gates. The committed preparation record does not establish that alpha.1 has been
-published or accepted on a running instance. Inspect the actual release, bound
-readiness evidence and target deployment before making those claims.
+Synthetic workflow tests cover selection, identity and recovery. Confirm actual registry publication, release identity, installation, upgrade and restore separately on the approved target.

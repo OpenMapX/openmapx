@@ -1,264 +1,35 @@
 ---
-title: Self-hosting location history (Dawarich)
-description: Provision managed Dawarich or connect an external instance, then view a personal day timeline in OpenMapX.
-sidebar_position: 8
+title: Host location history with Dawarich
+description: Provision the optional Dawarich services, test single sign-on and protect location data during backup and recovery.
 ---
 
-# Self-hosting location history with Dawarich
+# Host location history with Dawarich
 
-OpenMapX can display a personal timeline from [Dawarich](https://dawarich.app/).
-Tracking apps and imports send history directly to Dawarich. To view it in
-OpenMapX, each user connects their own Dawarich API key.
+[Dawarich](https://dawarich.app/) stores location history. OpenMapX reads a day of that history through its API. If users already have a compatible Dawarich account, they can [connect their personal timeline](../features/personal-timeline.md) without a new service. The external operator then controls availability, privacy and backups.
 
-Complete [Getting started](../install/getting-started.md) before adding the
-managed bundle. Existing Dawarich users can skip deployment and follow
-[Connecting Dawarich to OpenMapX](#connecting-dawarich-to-openmapx).
+The optional managed installation adds the Dawarich web app, a Sidekiq background worker, a dedicated PostGIS database and a private Redis queue. Only the app has a public route. Allow for their combined 8.5 GiB default memory limits, plus storage for points, attachments, imports and backups. Measure a small test import before adding users.
 
-## How Dawarich fits into OpenMapX
+Check the reverse geocoding service and its terms before recording locations. The managed default `STORE_GEODATA=true` can send coordinates to Dawarich's configured geocoder.
 
-Dawarich stores location points, imports, visits, and tracks in its own database
-and file volumes. The OpenMapX timeline viewer reads a selected day through the
-API server; it does not run a background tracker or send history to search
-providers. It stores the encrypted connection credential and operational
-metadata, while fetched day geometry stays out of the ordinary OpenMapX database
-and shared cache.
+## Deploy managed Dawarich {/* #deploying-managed-dawarich */}
 
-Managed privacy exports and operator backups are separate workflows that can
-contain personal data. Protect them independently; a read-only timeline viewer
-does not make the whole deployment free of stored location history.
+1. Point `timeline.<DOMAIN>` to the OpenMapX server. For bundled Traefik, ensure TCP ports 80 and 443 reach it. For an [external proxy](../install/managing-services.md#behind-an-existing-reverse-proxy), route the hostname without a path prefix.
+2. Open **Admin → System → Services → Dawarich Timeline**. Under **Managed Dawarich setup**, enter a different public hostname if needed and choose **Provision/reconcile**. This creates the sign-in client and shared secrets. Resolve conflicts before starting containers.
+3. In **System → Deployment**, select `dawarich-app` with your existing services and save the selection. Its dependencies bring in the rest of the bundle.
+4. In **System → Services**, apply the configuration to **both Dawarich Timeline and Dawarich Sidekiq**. Use the admin panel for the first apply so it can read the newly provisioned database and vault values. Check that the reminder to apply changes clears and all four services are running.
+5. Open the public timeline URL and choose **Sign in with OpenMapX**. Test both a signed-out browser and an existing OpenMapX session. Keep a working local Dawarich administrator login until you have tested account linking and recovery.
 
-## Managed bundle vs. external instance
+OpenID Connect (OIDC) sends the user's stable ID, name and email to Dawarich. The issuer is `https://<DOMAIN>/api/auth` and the callback is `/users/auth/openid_connect/callback` on the timeline hostname. A first sign-in can create a Dawarich account. An existing account with the same email may require explicit linking. Local email registration is disabled by default, but existing local accounts can still sign in. Check Dawarich's own registration settings for overrides.
 
-|                    | Managed bundle                                          | External instance                       |
-| ------------------ | ------------------------------------------------------- | --------------------------------------- |
-| Deployment         | Four services in this Compose stack                     | Existing separate Dawarich installation |
-| Public origin      | `https://timeline.<DOMAIN>` by default                  | User-supplied supported HTTPS origin    |
-| Browser login      | OpenMapX OIDC or retained local recovery login          | Managed by that instance                |
-| Timeline API       | Personal Dawarich API key                               | Personal Dawarich API key               |
-| Backup and updates | OpenMapX service workflow plus protected recovery state | External operator's responsibility      |
+## Connect and verify a timeline {/* #connecting-dawarich-to-openmapx */}
 
-OIDC authenticates a browser session. It does not replace the personal API key
-needed by the OpenMapX viewer, and signing out of OpenMapX does not sign out of
-the separate Dawarich browser session.
+Browser sign-in and API access are separate. Each user needs a [personal Dawarich API key](../features/personal-timeline.md) for OpenMapX. OpenMapX stores it encrypted and retrieves day data through the server. An external instance needs a supported HTTPS origin. `OPENMAPX_DAWARICH_PRIVATE_HOSTS` allows specific private DNS names without relaxing the other origin checks. Limit it to trusted destinations.
 
-## The managed Dawarich stack
+Tracking apps send data directly to Dawarich. Follow its [tracking instructions](https://dawarich.app/docs/getting-started/track-your-location/) for mobile clients or [import instructions](https://dawarich.app/docs/getting-started/import-existing-data/) for existing data. Keep credentials and URLs containing keys out of proxy logs, screenshots and support requests. The watched import path `/var/app/tmp/imports/watched` is inside the container on the `openmapx-dawarich-watched` volume.
 
-| Service            | Role                                | Default memory ceiling |
-| ------------------ | ----------------------------------- | ---------------------- |
-| `dawarich-app`     | Dawarich 1.19.0 web app             | 4 GiB                  |
-| `dawarich-sidekiq` | Background worker, concurrency 3    | 2 GiB                  |
-| `dawarich-postgis` | Dedicated PostgreSQL 18/PostGIS 3.6 | 2 GiB                  |
-| `dawarich-redis`   | Dedicated Redis 8.10 queue/cache    | 512 MiB                |
-
-The app and worker use the same digest-pinned Dawarich image. Their database,
-Redis, credentials, cookies, and volumes are separate from the OpenMapX platform
-ones. Selecting `dawarich-app` selects the complete bundle; only the application
-gets a public route. Database, Redis, and worker remain private.
-
-### Resource requirements
-
-Budget the 8.5 GiB combined container ceilings **in addition** to OpenMapX and
-host overhead. These are limits, not measured idle use. Imports, reverse
-geocoding, point density, attachments, retained history, and backups determine
-actual capacity. Test a representative synthetic import before onboarding users.
-
-The default `STORE_GEODATA=true` can send coordinates to Dawarich's configured
-reverse geocoder. Review that provider and its terms before recording history.
-
-The dedicated `dawarich-postgis` database runs the same PostgreSQL 18 /
-PostGIS 3.6 image as the platform database and mounts its named volume at
-`/var/lib/postgresql`, the directory that holds that image's `PGDATA`
-(`/var/lib/postgresql/18/docker`). The timeline database therefore survives
-container recreation.
-
-## Deploying managed Dawarich
-
-### Step 1: Configure DNS
-
-Create DNS for `timeline.<DOMAIN>` pointing to the host. With bundled Traefik,
-TCP 80/443 must reach it for certificate issuance and HTTPS. If using an external
-proxy, apply the [external-proxy requirements](../install/managing-services.md#behind-an-existing-reverse-proxy)
-and route the Dawarich hostname without a path prefix.
-
-### Step 2: Start the services
-
-Provision the bundle before attempting to start it:
-
-1. Open **Admin → System → Services** and the **Dawarich Timeline** detail.
-2. In **Managed Dawarich setup**, enter a public hostname if the default is not
-   suitable, then choose **Provision/reconcile**.
-3. Resolve any reported conflict before continuing. Provisioning creates or
-   reconciles the persisted Better Auth client, shared vault secrets, and
-   service configuration. It does not start containers.
-4. Select `dawarich-app` in the service selection if not already selected.
-5. Use the admin **Apply changes** or **Save & Apply** controls for both
-   **Dawarich Timeline** and **Dawarich Sidekiq**. Check that the setup's apply
-   notice clears only after both consumers use the current generation.
-
-The first apply must be through the admin workflow: it reads newly provisioned
-database and vault values. A fresh CLI render before that apply cannot read
-them. After the first successful admin apply, CLI renders preserve the applied
-settings and file-backed secrets.
-
-The shared database password, Rails key, and OIDC secret are managed through the
-provisioner. The generic Credentials tab deliberately blocks independent Set,
-Rotate, and Remove actions. Do not create guessed secret files or set plaintext
-fallbacks. A conflict between database/Rails copies needs coordinated maintenance;
-see [Troubleshooting and recovery](#troubleshooting-and-recovery).
-
-### Step 3: Verify single sign-on (OIDC)
-
-Open `https://timeline.<your-domain>` and choose **Sign in with OpenMapX**. The
-expected configuration is:
-
-```text
-Issuer:       https://<DOMAIN>/api/auth
-Redirect URI: https://timeline.<DOMAIN>/users/auth/openid_connect/callback
-Flow:         Authorization Code with S256 PKCE
-Scopes:       openid profile email
-```
-
-A custom hostname changes the callback accordingly. The provisioner maintains
-that exact relationship. Test signed-out sign-in and an existing OpenMapX
-session. A Dawarich account with the same email can require explicit account
-linking; do not bypass that challenge.
-
-Keep a verified local Dawarich administrator login until OIDC and linking have
-been tested. On shared devices, sign out of both applications.
-
-New Dawarich accounts come only from OpenMapX sign-in. The bundle sets
-`ALLOW_EMAIL_PASSWORD_REGISTRATION=false`, which in self-hosted Dawarich with
-OIDC configured refuses email and password sign-up, while `OIDC_AUTO_REGISTER`
-still creates an account on a first OpenMapX sign-in. Existing local accounts
-keep signing in with their password (`ALLOW_EMAIL_PASSWORD_LOGIN` stays on). A
-Dawarich administrator can re-enable registration under **Settings → Users**;
-that override lives in Dawarich's own cache, outside OpenMapX configuration.
-
-## Connecting Dawarich to OpenMapX
-
-### Step 1: Copy your Dawarich API key
-
-Sign in to Dawarich and open **Account settings** at `/users/edit`. Copy your
-personal API key. Use a key belonging to the intended user, not an operator's
-shared key.
-
-### Step 2: Link the key in OpenMapX
-
-1. Open OpenMapX account settings and **Personal timeline**.
-2. Choose the managed instance, or enter the external instance's HTTPS origin.
-3. Paste your key and choose **Connect**.
-
-OpenMapX validates `/api/v1/users/me` and `/api/v1/settings`, then stores the key
-encrypted with the API's secrets key. The connection response does not return the
-raw key. External origins are checked for unsafe targets; HTTP, embedded
-credentials, and unsupported origins are rejected. Operators can allow specific
-private DNS hostnames through `OPENMAPX_DAWARICH_PRIVATE_HOSTS`; this is a narrow
-network exception and does not remove the other origin checks.
-
-The managed connection uses `http://openmapx-dawarich-app:3000` internally; browser links
-use the public HTTPS origin. An unavailable or unprovisioned bundle cannot be
-selected as a working managed source.
-
-## Recording your location history
-
-Record and import directly in Dawarich. OpenMapX does not perform these writes.
-
-### Continuous mobile tracking
-
-#### 1. Official Dawarich mobile app (iOS & Android)
-
-Install a supported client from the
-[Dawarich tracking guide](https://dawarich.app/docs/getting-started/track-your-location/), enter
-your instance URL and personal key, and configure background permissions and
-recording frequency. Confirm a small test appears in Dawarich before leaving
-tracking enabled.
-
-#### 2. OwnTracks (iOS & Android)
-
-Select HTTP mode and use your Dawarich receiver URL:
-
-```text
-https://timeline.<your-domain>/api/v1/owntracks/points?api_key=<YOUR_KEY>
-```
-
-Configure the tracker ID and recording mode for your device, then confirm a test
-upload. Follow [Dawarich's client instructions](https://dawarich.app/docs/getting-started/track-your-location/)
-for supported formats.
-
-#### 3. Overland (iOS)
-
-Configure its receiver endpoint:
-
-```text
-https://timeline.<your-domain>/api/v1/overland/batches?api_key=<YOUR_KEY>
-```
-
-These URLs contain credentials. Keep them out of screenshots, support reports,
-proxy query logs, and shared configuration.
-
-### Importing past history (Google Takeout, GPX, Strava)
-
-Open Dawarich's **Imports** and choose the importer matching your actual export
-format. Google exports vary between account Takeout and device-based Timeline
-exports; do not assume every account still supplies `Records.json`. Keep the
-original archive and test a small supported file first. Follow
-[Dawarich's import documentation](https://dawarich.app/docs/getting-started/import-existing-data/)
-for current supported formats and integrations.
-
-Monitor `dawarich-sidekiq` logs and the import's progress. Large imports can need
-substantial temporary space and processing time. The watched-import directory
-`/var/app/tmp/imports/watched` is a **container path** in the
-`openmapx-dawarich-watched` named volume, not a host directory. Use the upstream
-watched-import layout and resolve the actual Compose volume before copying
-files; do not drop a personal archive into the instance directory.
-
-## Viewing your timeline in OpenMapX
-
-### 1. The day timeline viewer
-
-Open the Timeline panel, select a date, and verify summary, entries, and map
-tracks against a known day in Dawarich. Day bounds use the account's time zone,
-including daylight-saving transitions. Empty days can be valid; confirm the
-selected date, time zone, and source import before diagnosing a connection fault.
-
-### 2. Personal visit history on places
-
-The implemented viewer displays visits within the selected day. It does not
-currently provide an all-time visit-count card on arbitrary place details. Use
-the day panel or Dawarich itself to inspect history.
-
-## Privacy, rate limiting, and security
-
-### Privacy architecture
-
-Timeline routes use `Cache-Control: no-store, private, max-age=0` and
-`Pragma: no-cache`. The application excludes timeline payloads from shared and
-offline caches, suppresses sensitive request logging, and keeps lifecycle audit
-details bounded. Verify your external proxy and monitoring configuration too:
-those components can override headers or retain URLs independently.
-
-Connection records and credentials remain in OpenMapX until disconnected or
-handled by the relevant account/privacy workflow. Managed Dawarich data and
-backups have their own retention and deletion rules.
-
-### Rate limiting
-
-Day reads and connection mutations use separate limits. Upstream 429 responses
-produce `TIMELINE_RATE_LIMITED`; a valid bounded `Retry-After` is forwarded when
-available. Wait before retrying rather than repeatedly reconnecting the same key.
+Check one test point in Dawarich, then open **Your timeline** in OpenMapX for the same day. Compare the source account's time zone if the day looks empty. OpenMapX excludes timeline responses from shared and offline caches. Check that any external proxy honors private, no-store responses. On shared devices, sign out of both applications.
 
 ## Troubleshooting and recovery
-
-| Error                           | Action                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `TIMELINE_NOT_CONNECTED`        | Connect your key in account settings.                                                 |
-| `TIMELINE_MANAGED_DISABLED`     | Check selection, provisioning, both applied generations, and app health.              |
-| `TIMELINE_CREDENTIAL_INVALID`   | Verify the personal key in Dawarich and reconnect if replaced.                        |
-| `TIMELINE_INSTANCE_UNSUPPORTED` | Check the HTTPS origin and supported API contract.                                    |
-| `TIMELINE_PLAN_RESTRICTED`      | Check whether the source account permits the required API access.                     |
-| `TIMELINE_RATE_LIMITED`         | Wait for the retry interval.                                                          |
-| `TIMELINE_UPSTREAM_UNAVAILABLE` | Inspect container/network health and source availability.                             |
-| `TIMELINE_RESPONSE_INVALID`     | Check API compatibility with the managed 1.19.0 baseline and bounded response limits. |
 
 ```bash
 openmapx services status dawarich-app
@@ -266,48 +37,18 @@ openmapx services logs dawarich-app --tail 200
 openmapx services logs dawarich-sidekiq --tail 200
 ```
 
-For an interrupted OIDC change, restore vault access and run **Provision/reconcile**
-again. The recovery marker must clear before applying both app and worker. A
-rotation invalidates the previous OIDC secret immediately; app-only apply is
-insufficient. For database or Rails conflicts, stop the whole bundle and repair
-shared credentials as one coordinated maintenance operation; independent
-credential edits can leave consumers inconsistent.
+If the managed source is unavailable, check selection, provisioning, health and whether both app and worker received the active settings. For an interrupted OIDC rotation, restore vault access and use **Provision/reconcile**. Wait for the recovery marker to clear before applying both services. Rotation invalidates the previous OIDC secret immediately.
+
+For database or Rails credential conflicts, stop the whole bundle and recover the matching secrets together. Independent credential edits can leave the app, worker and database unable to communicate. Do not generate replacements for missing encryption keys.
 
 ### Backup and restore
 
-`backup create` captures the dedicated database as `pg_dump` and the app's
-public, watched, and storage volumes as tar archives. Dawarich Redis is excluded.
-Protect snapshots and retain an off-host copy:
+A [backup](../administration/backup-and-restore.md) of the enabled managed bundle includes the `dawarich-postgis` database dump and `dawarich-app` public, watched and storage volumes. It excludes Dawarich Redis. Protect off-host copies, the OpenMapX sign-in and connection records and the keys needed to decrypt them. These backups can contain complete location histories.
 
-```bash
-openmapx backup create --name dawarich-pre-upgrade
-openmapx backup list
-```
+Before restoring, isolate the instance, match service versions, check pending data erasures and follow the backup guide. Stop both `dawarich-sidekiq` and `dawarich-app` to prevent writes. Restore the database and app volumes from the same verified snapshot. Check all four services, sign-in and a synthetic point before allowing users back.
 
-Restore only after reviewing [Backup and restore](../administration/backup-and-restore.md),
-with matching service versions and preserved deployment keys. Include both the
-app file volumes and the database, and stop all Dawarich writers first:
+### Disconnect or retire the service
 
-```bash
-openmapx services stop dawarich-sidekiq dawarich-app
-openmapx backup restore dawarich-pre-upgrade \
-  --services dawarich-app dawarich-postgis --stop-running
-openmapx services start dawarich-app dawarich-sidekiq
-```
+Disconnecting removes the OpenMapX connection and key. Source history remains in Dawarich until removed through its account or import tools or the managed privacy process. Backups have separate retention.
 
-Verify all four services, browser sign-in, and a synthetic point/import after a
-rehearsal. External Dawarich backups are the external operator's responsibility.
-A database dump does not replace preservation of the vault/encryption keys and
-OpenMapX OAuth/connection state needed for full recovery.
-
-### Disconnecting or deleting data
-
-Disconnecting removes OpenMapX's encrypted key and connection record. It does
-not delete the source history. Delete source history through Dawarich's own
-account/import tools or the applicable managed privacy workflow.
-
-To stop managed collection without deleting volumes, stop all four services,
-remove the `dawarich-app` root, and render again. Confirm no separately selected
-Dawarich roots remain. Do not use `compose down --volumes`: it also affects other
-selected services' data. Volume purge is destructive and needs a verified backup
-and exact identification of the five Dawarich volumes.
+To stop collection without deleting data, stop all four services, deselect `dawarich-app` and check that none remain independently selected. Preserve the volumes until you have verified a backup and identified which data may be removed. Avoid `compose down --volumes`, which can delete unrelated services' data.

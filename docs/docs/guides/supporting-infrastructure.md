@@ -1,129 +1,37 @@
 ---
-title: Supporting infrastructure
-description: Operate the main PostgreSQL database, authenticated Valkey cache, and Traefik proxy.
-sidebar_position: 6
+title: Maintain PostgreSQL, Valkey and Traefik
+description: Check persistent data, rotate database and cache credentials and diagnose HTTPS problems.
 ---
 
-# Supporting infrastructure
+# Maintain PostgreSQL, Valkey and Traefik
 
-The default application stack includes PostGIS, Valkey (service ID `redis`), and
-Traefik, alongside API, web, data-manager, ops-agent, well-known files, and the
-private Transitous runner. Optional engines can have separate databases and
-volumes. See [Managing services](../install/managing-services.md) for selection
-and [Requirements](../install/requirements.md) for capacity planning.
+The default [installation](../install/getting-started.md) includes PostgreSQL with PostGIS, the Redis-compatible Valkey cache and the Traefik reverse proxy. Use **Admin → System → Services** to inspect them. Run host commands from the instance directory as the deployment account.
 
-## PostGIS {/* #postgis--the-database */}
+## PostgreSQL and PostGIS {/* #postgis--the-database */}
 
-The main database stores accounts, settings, saved places, audit records, and
-imported place data. MOTIS stores compiled transit schedules on disk; PostgreSQL
-holds transit lifecycle metadata. Managed Dawarich has its own database.
+The `postgis` service stores accounts, settings, saved places, audit records, imported place data and transit operation records in `openmapx-pgdata`. The default host endpoint is `127.0.0.1:5432`, configurable with `POSTGIS_HOST_PORT`. Managed Dawarich and Nominatim use separate databases.
 
-| Property          | Current manifest value                                 |
-| ----------------- | ------------------------------------------------------ |
-| Image             | `ghcr.io/baosystems/postgis:18-3.6`, pinned by digest  |
-| Database / user   | `openmapx` / `postgres`                                |
-| Memory limit      | `POSTGIS_MEMORY`, default `2g`                         |
-| Named volume      | `openmapx-pgdata` at `/var/lib/postgresql`             |
-| Internal endpoint | `openmapx-postgis:5432`                                |
-| Host endpoint     | `127.0.0.1:5432`, relocatable with `POSTGIS_HOST_PORT` |
+[Back up](../administration/backup-and-restore.md) the database and preserve host secrets before maintenance. OpenMapX streams a logical PostgreSQL dump. Restoring it requires a compatible database server. An earlier application version may be incompatible after schema migrations. Before changing the pinned image, verify architecture, existing-volume compatibility and restore on an isolated host.
 
-### Image provenance and release gate
+### Rotate the database password {/* #the-password */}
 
-The manifest pins the reviewed OCI index; `services/postgis/image-provenance.json`
-records its source and architecture evidence. The tag alone is mutable. A newer
-tag does not override the committed digest.
+`POSTGRES_PASSWORD` belongs to the PostgreSQL superuser. The API and Data Manager have [separate database roles](../install/configuration.md#database-roles), as does [Martin](./map-tiles.md#martin-overlays). Use a different `NOMINATIM_DB_PASSWORD` for [Nominatim](./geocoders.md#nominatim).
 
-When deliberately updating the database image, compare its linux/amd64 and
-linux/arm64 manifests and repeat native startup, existing-volume compatibility,
-and synthetic backup/restore checks before deployment. Bao Systems provides no
-support guarantee for its rebuilds. See the
-[image repository](https://github.com/baosystems/docker-postgis). Do not substitute
-an image or rely on emulation without reviewing volume compatibility.
-
-### The password
-
-`POSTGRES_PASSWORD` is the PostgreSQL superuser's password. Only PostGIS
-administration and the CLI's backups and restores use it; `api` and
-`data-manager` connect as their own roles, whose passwords the render generates
-(see [Database roles](../install/configuration.md#database-roles)). No other
-service receives it: Nominatim's bundled database has its own
-`NOMINATIM_DB_PASSWORD` (see [Nominatim](geocoders.md#nominatim)).
-
-Set a unique `POSTGRES_PASSWORD` in `infra/docker/.env` before the first render.
-Generate one with `openssl rand -hex 32`; production rejects known placeholders,
-username matches, and values shorter than 24 characters. Use hexadecimal output
-to avoid database-URL escaping issues.
-
-OpenMapX's PostGIS wrapper synchronizes this password, and the role passwords,
-on every start, including an initialized volume. Its health check waits for
-synchronization. To rotate the superuser's password, edit the secret, recreate
-PostGIS and verify health; no service connects with it, so nothing else needs
-recreating. To rotate a role's password, follow
-[Database roles](../install/configuration.md#database-roles).
-
-The wrapper forwards stop signals and allows PostgreSQL a five-minute grace
-period. Do not force-kill a slow shutdown without investigating it.
+1. Schedule database downtime. Generate a value with `openssl rand -hex 32`. Store it privately and change `POSTGRES_PASSWORD` in `infra/docker/.env`.
+2. Run `openmapx services start postgis` to apply it to the existing database. The startup script synchronizes the configured passwords before the service passes its health check.
+3. Check `openmapx services status postgis` and the API's database connection. Preserve the new secret with your recovery materials. If shutdown is slow, inspect the logs before intervening.
 
 ### Sizing and tuning
 
-Set the container limit with the variable the manifest actually reads:
+`POSTGIS_MEMORY` defaults to `2g`. Measure imports and spatial queries separately. The startup script derives memory settings from the container limit. `POSTGIS_SHARED_BUFFERS` overrides the buffer pool and `POSTGIS_WORK_MEM` controls per-operation memory before spilling to disk. Several sorts or hashes can run concurrently.
 
-```dotenv
-POSTGIS_MEMORY=4g
-POSTGIS_MAX_WAL_SIZE=4GB
-POSTGIS_CHECKPOINT_TIMEOUT=15min
-```
-
-Apply during a database maintenance window:
-
-```bash
-openmapx services start postgis
-```
-
-The wrapper derives memory tuning from the container limit. Spatial imports,
-Overture conflation, and extensions can make the default inadequate; measure the
-workload. `POSTGIS_SHARED_BUFFERS` replaces the derived buffer pool, and
-`POSTGIS_WORK_MEM` sets how much a sort or hash uses before it spills to
-temporary files, which `pg_stat_io` does not count. Larger WAL and checkpoint intervals can reduce repeated writes but
-increase disk use and crash-recovery work. See
-[PostgreSQL workload diagnostics](../install/managing-services.md#postgresql-workload-diagnostics)
-for the separate diagnostics opt-ins and their staging requirements.
-
-API startup applies pending schema migrations. This does not make arbitrary
-older images compatible with a newer database. Preserve a matching backup when
-planning rollback.
-
-Martin uses the restricted `openmapx_tiles` login, configured with
-`MARTIN_DB_PASSWORD`; it does not use the database superuser. See
-[Martin overlays](./map-tiles.md#martin-overlays).
-
-### Backups
-
-`backup create` streams a PostgreSQL dump; restore replays it through a live
-database server. Treat this data as irreplaceable and keep an independent
-protected copy. Ordinary volume backups omit `.env`, secret files, and other
-host recovery state. Follow [Backup and restore](../administration/backup-and-restore.md)
-for version checks, erasure-journal validation, retention, and restore isolation.
+Larger `POSTGIS_MAX_WAL_SIZE` and `POSTGIS_CHECKPOINT_TIMEOUT` can reduce repeated writes at the cost of more disk usage and recovery work. Apply changes with `openmapx services start postgis` during maintenance.
 
 ## Valkey {/* #valkey--the-cache */}
 
-The `redis` service runs Valkey `9.1.3-alpine`, pinned by digest. It retains the
-Redis-compatible service ID and protocol.
+The service ID is `redis`. Valkey stores cached results, rate limits, coordination and duplicate-request protection in `openmapx-redisdata`. **Volume backups exclude it.** Avoid flushing the database during normal operation. Use **Admin → System → Cache** to inspect individual namespaces.
 
-| Property          | Current manifest value                            |
-| ----------------- | ------------------------------------------------- |
-| Memory ceiling    | `512m`                                            |
-| Named volume      | `openmapx-redisdata` at `/data`, backed up as tar |
-| Internal endpoint | `openmapx-redis:6379`                             |
-| Host endpoint     | `127.0.0.1:6379`                                  |
-| Authentication    | Renderer-generated password and hashed ACL files  |
-
-`compose render` creates `infra/docker/secrets/redis-password` and
-`redis-acl.conf`. API receives the password through a read-only file mount.
-Unauthenticated `redis-cli` calls fail with `NOAUTH`; publishing only on loopback
-does not remove the authentication requirement.
-
-For a health check without printing the password:
+`openmapx compose render` creates `infra/docker/secrets/redis-password` and `redis-acl.conf`. Even connections on `127.0.0.1:6379` require authentication. The CLI's `openmapx cache` commands can report `NOAUTH` because they do not load this file. Keep authentication enabled. To check for `PONG` without printing the password, run the container's health probe on the host.
 
 ```bash
 docker compose --env-file infra/docker/.env \
@@ -131,103 +39,44 @@ docker compose --env-file infra/docker/.env \
   exec -T redis sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" exec redis-cli ping'
 ```
 
-Expect `PONG`. The current `openmapx cache` command implementation does not load
-this password file, so it can fail authentication on the managed stack. Do not
-disable authentication to make it work.
+### Rotate the cache password
 
-Valkey holds provider caches and short-lived coordination, rate-limit, and
-idempotency state. Treating every key as disposable can weaken those controls.
-Avoid blanket `FLUSHDB`/`FLUSHALL` during operation; investigate a specific stale
-namespace and its owner before deleting it.
-
-To rotate the generated password, stop its clients, rotate, recreate Redis, and
-restart the clients:
+First stop every extension using this credential. Stop the remaining clients and rotate the password. Stop the procedure if any step fails.
 
 ```bash
 openmapx services stop api data-manager
 openmapx compose rotate-redis-password --confirm-clients-stopped
+```
+
+If rotation reports a failure writing the access-control file after committing the password, keep clients stopped. Repair the reported file integrity problem and run `openmapx compose render` to reconcile the files. Do not generate another password manually.
+
+Recreate Valkey, verify its health and then start the clients, including any affected extensions.
+
+```bash
 openmapx services update redis --no-deps
+openmapx services status redis
+```
+
+```bash
 openmapx services start api data-manager
 ```
 
-Also stop any extension using the shared Redis credential. If rotation reports a
-post-commit ACL failure, keep clients stopped, repair the reported file integrity
-issue, run `compose render` to reconcile, then recreate Redis. Do not generate a
-second unrelated password manually.
-
 ## Traefik {/* #traefik--the-reverse-proxy */}
 
-Bundled Traefik `v3.7.16` is digest pinned. It publishes TCP 80/443 and UDP 443,
-terminates TLS, and routes requests by hostname and path. Most other published
-ports bind only to loopback; review community-service exposure independently.
+Bundled Traefik uses file-based routes and has no Docker socket. It redirects HTTP to HTTPS, handles certificates and stores ACME state in the backup-enabled `openmapx-traefik-acme` volume. If using an [external proxy](../install/managing-services.md#behind-an-existing-reverse-proxy), preserve the internal API deny rule and support encoded place and stop IDs.
 
-Traefik uses a file provider and has no Docker socket. The ops-agent owns
-privileged Docker authority. ACME state lives in the backed-up
-`openmapx-traefik-acme` volume at `/etc/traefik`.
+### Diagnose certificate errors
 
-### TLS and the two variables that drive it
+Check the effective `DOMAIN` and `ACME_EMAIL`, including values managed in **System → Deployment**. Verify DNS points to this host, including any IPv6 record. TCP 80 must reach Traefik for the certificate challenge. TCP 443 serves HTTPS and UDP 443 enables HTTP/3. Check `openmapx services logs traefik` for port conflicts and challenge failures before retrying. Repeated attempts can hit certificate authority limits.
 
-Set `DOMAIN` and `ACME_EMAIL` before rendering. DNS and inbound TCP port 80 must
-reach Traefik for the ACME HTTP challenge; TCP 443 serves HTTPS. Publish IPv6 DNS
-only when it reaches the same service correctly. HTTP/3 also needs UDP 443.
+### Check the routes
 
-If certificates fail, inspect DNS, firewall rules, port conflicts, and proxy
-logs before retrying. Repeated ACME attempts can hit upstream limits.
+The public origin sends `/api/` and `/health` to the API while denying `/api/internal/`. It routes `/.well-known/` separately and serves `/tiles/` or `/martin/` when selected. The web app handles other paths. [Managed Dawarich](./dawarich.md) uses its own hostname. Community services receive no automatic public route.
 
-A default deployment exposes routed pages publicly. For staging basic auth, add
-two [overrides](../install/managing-services.md#service-file-overrides) in
-`infra/docker/overrides/services/traefik/config/`:
+Use [service file overrides](../install/managing-services.md#service-file-overrides) for changes. Rendering replaces generated routes and dynamic files under `infra/docker/state/ops-agent/traefik/dynamic/`. Traefik watches that directory. It reads the static `traefik.yml` on startup.
 
-- `dynamic/auth.yml`: a copy of `services/traefik/config/dynamic/auth.yml.example`
-  with your own hash, mode 0600;
-- `traefik.yml`: a copy of `services/traefik/config/traefik.yml` with
-  `basic-auth@file` appended to the existing middleware list.
+The default deployment is public. For staging with basic authentication, prepare both overrides under `infra/docker/overrides/services/traefik/config/` before exposing the site.
 
-Create them, and their directories, under `umask 022`: render refuses overrides
-that group or others may write.
-
-Render the stack, then recreate Traefik, which reads `traefik.yml` only when it
-starts; the middleware file alone does not activate it.
-
-### Where Traefik reads its configuration
-
-Traefik watches its dynamic directory and reloads a file as soon as it
-changes, so that directory is a stable one in the operations agent's state,
-`infra/docker/state/ops-agent/traefik/dynamic`. Rendering writes
-`generated-routes.yml` there from validated service exposure declarations,
-beside the release's YAML and TOML files of `services/traefik/config/dynamic`
-(`middlewares.yml`) and your overrides of that directory (`auth.yml`), each
-replaced atomically. The static `traefik.yml`, which Traefik reads when it
-starts, is copied into each configuration generation, from the release or your
-override. Change either through
-[overrides](../install/managing-services.md#service-file-overrides); do not
-edit the copies or the generated routes. A file removed from your overrides is
-removed from Traefik's directory by the next render.
-
-The directory is owner-only (0700, files 0600, `auth.yml`'s password hashes
-included). The Traefik image runs as root, which reads it through the
-capabilities Docker grants by default.
-
-| Public path         | Target                       |
-| ------------------- | ---------------------------- |
-| `/api/*`, `/health` | `api`                        |
-| `/api/internal/*`   | Explicit deny middleware     |
-| `/.well-known/*`    | `well-known`                 |
-| `/tiles/*`          | TileServer GL, when selected |
-| `/martin/*`         | Martin, when selected        |
-| Other paths         | `web`                        |
-
-Managed Dawarich has a separate `timeline.<DOMAIN>` hostname. Community services
-do not automatically receive a platform route.
-
-For an operator-run Traefik, use the
-[external proxy procedure](../install/managing-services.md#behind-an-existing-reverse-proxy).
-That mode uses Docker labels on the external network and requires the referenced
-file middlewares, including the internal-API deny rule. Match encoded-path
-settings so opaque place and stop IDs continue to work.
-
-## Where to go next
-
-See [Configuration](../install/configuration.md) for deployment variables,
-[Upgrading](../install/upgrading.md) for image changes, and
-[Backup and restore](../administration/backup-and-restore.md) for recovery.
+1. Copy the release's `services/traefik/config/dynamic/auth.yml.example` to `dynamic/auth.yml` in the override directory. Supply your own password hash and set file mode `0600`.
+2. Copy the matching `services/traefik/config/traefik.yml` to the override directory and append `basic-auth@file` to the existing HTTPS middleware list. Keep the existing entries. Ensure only the owner can write the files and directories.
+3. Run `openmapx services start traefik` and verify in a private browser window that unauthenticated visitors receive a prompt.
