@@ -28,16 +28,6 @@ function stubEngines() {
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
 }
 
-it("starts closed before import-time HTTP clients run and opens only after a successful read", async () => {
-  stubEngines();
-  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", undefined);
-  await import("../../server-http");
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  settings.read = async (key) => (key === "osmQuery.primaryEngine" ? "auto" : true);
-  await initServiceRegistryAtBoot(logger());
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
-});
-
 it("an unreadable OSM query setting at boot blocks public dispatch and still starts the registry", async () => {
   stubEngines();
   settings.read = async (key) => {

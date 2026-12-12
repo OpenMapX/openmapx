@@ -1,4 +1,4 @@
-import "./server-http";
+import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
