@@ -6,7 +6,7 @@ impacts: [security, operator-action]
 
 Fresh-host recovery checks the recovery kit against the trusted release repository. Supplying an age identity requires encrypted input. A present sidecar must be readable and match both digests. Restore refuses an incomplete instance, an unusable newer journal or a pinned release older than the backed-up database schema.
 
-Retention excludes incomplete off-host pairs and local backups that failed integrity checks from replacement counts. Volume backups preserve stopped services.
+Retention excludes incomplete off-host pairs and local backups that failed integrity checks from replacement counts. Volume backups and restores stop restarting services before accessing their volumes and leave inactive services stopped.
 
 ## Who is affected
 

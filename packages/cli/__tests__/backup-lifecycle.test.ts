@@ -342,20 +342,31 @@ it("keeps the service's lease and publishes nothing when restarting it fails", a
   expect(leaseOf("postgis")?.settlement?.outcome).toBe("unknown");
 });
 
-it("checks running state inside the lease and leaves a stopped service stopped", async () => {
-  const normal = vi.mocked(execa).getMockImplementation();
-  if (!normal) throw Error("Missing fixture");
-  vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
-    if (args.includes("ps")) {
-      step("ps");
-      return Promise.resolve({ exitCode: 0, stdout: "[]", stderr: "" });
+it.each(["exited", "created", "dead", "restarting", "paused"])(
+  "checks %s state inside the lease before archiving",
+  async (State) => {
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("Missing fixture");
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+      if (args.includes("ps")) {
+        step("ps");
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify(args.includes("--all") ? [{ Service: "postgis", State }] : []),
+          stderr: "",
+        });
+      }
+      return Reflect.apply(normal, undefined, [command, args, options]);
+    }) as never);
+    await createBackup({ rootDir: root, name: "stopped", serviceIds: ["postgis"] });
+    if (State === "paused" || State === "restarting") {
+      expect(events).toEqual(["stop:postgis", "archive", "start:postgis"]);
+      return;
     }
-    return Reflect.apply(normal, undefined, [command, args, options]);
-  }) as never);
-  await createBackup({ rootDir: root, name: "stopped", serviceIds: ["postgis"] });
-  expect(events).toEqual(["archive"]);
-  expect(steps).toEqual(["ps[postgis]", "archive:postgis[postgis]"]);
-});
+    expect(events).toEqual(["archive"]);
+    expect(steps).toEqual(["ps[postgis]", "archive:postgis[postgis]"]);
+  },
+);
 
 it("restarts a service even when the stop acknowledgement fails", async () => {
   failedStops.add("postgis");

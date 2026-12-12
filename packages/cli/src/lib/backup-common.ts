@@ -349,14 +349,15 @@ export async function dockerCompose(
 }
 
 /**
- * Returns the set of currently-running service ids in the compose project.
+ * Returns the set of service ids that may still write to volumes in the compose project.
  */
 export async function listRunningServices(ctx: ComposeContext): Promise<Set<string>> {
-  const stdout = await dockerCompose(ctx, ["ps", "--status=running", "--format", "json"]);
+  const stdout = await dockerCompose(ctx, ["ps", "--all", "--format", "json"]);
   // Output that can't be read refuses the restore: reading it as no running
   // services would skip stopping the ones it needs stopped.
   const running = new Set<string>();
   for (const entry of coreServices.parseComposePsJson(stdout)) {
+    if (entry.State === "exited" || entry.State === "created" || entry.State === "dead") continue;
     if (typeof entry.Service === "string" && entry.Service) running.add(entry.Service);
   }
   return running;
