@@ -512,3 +512,10 @@ describe("tile caches", () => {
     expect(worker).not.toMatch(/cacheName: "(?:map-tiles|vector-tiles|[a-z-]*-tiles)"/);
   });
 });
+
+it("keeps category search network-only and its former cache cleanup-only", () => {
+  const worker = readFileSync(join(import.meta.dirname, "../sw.ts"), "utf8");
+  expect(isNetworkOnlyApiPath("/api/places/search")).toBe(true);
+  expect(worker).not.toContain("cacheName: CACHE_STORAGE_NAMES.apiCategorySearch");
+  expect(worker).toContain("CACHE_STORAGE_NAMES.apiCategorySearch,");
+});

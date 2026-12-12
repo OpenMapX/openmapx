@@ -122,9 +122,14 @@ export function scopeRecentDestinations(account: string | null) {
   const storage = getStorage();
   const scope = account ?? "signed-out";
   if (storage.getString(DESTINATIONS_ACCOUNT_KEY) !== scope) {
-    storage.setString(DESTINATIONS_ACCOUNT_KEY, scope);
-    storage.remove(DESTINATIONS_KEY);
-    useRecentSearchStore.setState({ destinations: [] });
+    try {
+      storage.remove(DESTINATIONS_KEY);
+      storage.setString(DESTINATIONS_ACCOUNT_KEY, scope);
+    } catch {
+      // Never expose coordinates whose scope could not be established.
+    }
+    if (useRecentSearchStore.getState().destinations.length)
+      useRecentSearchStore.setState({ destinations: [] });
     return [];
   }
   return useRecentSearchStore.getState().destinations;

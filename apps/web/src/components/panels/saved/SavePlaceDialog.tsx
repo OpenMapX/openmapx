@@ -13,6 +13,7 @@ import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
+  expectedOwner,
   persistablePlaceId,
   savedPlaceKey,
   savedRowKey,
@@ -20,6 +21,7 @@ import {
   useIsSaved,
   useRemovePlace,
   useSavedLists,
+  useSavedOwner,
   useSavePlace,
 } from "@openmapx/core";
 import { captureSavedPlaceContributors } from "@openmapx/core/saved-place-contributors";
@@ -43,6 +45,7 @@ interface Props {
 export function SavePlaceDialog({ open, onClose, place }: Props) {
   const t = useTranslations("saved");
 
+  const owner = useSavedOwner();
   const resolveListName = useSavedListName();
 
   const { data: lists, isLoading: listsLoading } = useSavedLists();
@@ -145,7 +148,9 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                 current.present = true;
               } else {
                 if (!current.savedId) {
-                  const response = unwrapSavedResponse(await listSavedListPlaces(listId));
+                  const response = unwrapSavedResponse(
+                    await listSavedListPlaces(listId, expectedOwner(owner)),
+                  );
                   current.savedId =
                     response.places.find((p) => savedRowKey(p) === capturedKey)?.id ?? null;
                   if (!current.savedId) {
@@ -162,11 +167,11 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
             }
             // Discard any membership response captured between the serialized writes.
             await queryClient.cancelQueries({
-              queryKey: ["savedCheck", capturedKey],
+              queryKey: ["savedCheck", owner, capturedKey],
               exact: true,
             });
             if (current.present !== current.desired) continue;
-            queryClient.setQueryData<string[]>(["savedCheck", capturedKey], (previous) => {
+            queryClient.setQueryData<string[]>(["savedCheck", owner, capturedKey], (previous) => {
               const next = new Set(previous ?? []);
               if (current.present) next.add(listId);
               else next.delete(listId);
@@ -185,13 +190,13 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
         } finally {
           current.running = false;
           void queryClient.invalidateQueries({
-            queryKey: ["savedCheck", capturedKey],
+            queryKey: ["savedCheck", owner, capturedKey],
             exact: true,
           });
         }
       })();
     },
-    [checkedLists, place, placeKey, queryClient, savePlaceMutation, removePlaceMutation],
+    [owner, checkedLists, place, placeKey, queryClient, savePlaceMutation, removePlaceMutation],
   );
 
   const handleToggle = useCallback(

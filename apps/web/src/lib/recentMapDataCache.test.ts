@@ -1,16 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { isRecentMapDataQueryKey } from "./recentMapDataCache";
+import { configureStorage, directionsQueryKey, getStorage, useSettingsStore } from "@openmapx/core";
+import { describe, expect, it, vi } from "vitest";
+import { scopeRecentDestinations } from "@/stores/recentSearchStore";
+import { isRecentMapDataCacheEnabled, isRecentMapDataQueryKey } from "./recentMapDataCache";
+import { localStorageAdapter } from "./storage";
 
 describe("isRecentMapDataQueryKey", () => {
-  for (const root of [
-    "place",
-    "weather",
-    "isochrone",
-    "sun-times",
-    "directions",
-    "route",
-    "geocode",
-  ]) {
+  for (const root of ["place", "weather", "isochrone", "sun-times", "geocode"]) {
     it(`keeps the existing ${root} map-data root persistable`, () => {
       expect(isRecentMapDataQueryKey([root, "fixture"])).toBe(true);
     });
@@ -19,4 +14,46 @@ describe("isRecentMapDataQueryKey", () => {
   it("rejects personal timeline days from persisted query storage", () => {
     expect(isRecentMapDataQueryKey(["personalTimeline", "day", "2026-08-09"])).toBe(false);
   });
+});
+
+it("only remembers non-live directions without closure avoidance", () => {
+  for (const mode of ["driving", "motorcycle", "cycling", "walking"] as const) {
+    for (const avoidClosures of [true, false]) {
+      const key = directionsQueryKey({
+        waypoints: [
+          [1, 2],
+          [3, 4],
+        ],
+        mode,
+        lang: "en",
+        avoidClosures,
+      });
+      expect(isRecentMapDataQueryKey(key)).toBe(
+        !avoidClosures && (mode === "walking" || mode === "cycling"),
+      );
+    }
+  }
+  expect(isRecentMapDataQueryKey(["route", "legacy"])).toBe(false);
+});
+
+it.each(["getter", "method"])("defaults startup reads when the storage %s throws", (kind) => {
+  const previous = getStorage();
+  const deny = () => {
+    throw new DOMException("blocked", "SecurityError");
+  };
+  configureStorage(localStorageAdapter);
+  try {
+    if (kind === "getter") vi.spyOn(window, "localStorage", "get").mockImplementation(deny);
+    else {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(deny);
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(deny);
+    }
+    expect(() => useSettingsStore.getState().hydrate()).not.toThrow();
+    expect(isRecentMapDataCacheEnabled()).toBe(false);
+    expect(scopeRecentDestinations("a")).toEqual([]);
+    expect(() => localStorageAdapter.setString("garage", "data")).toThrow("blocked");
+  } finally {
+    vi.restoreAllMocks();
+    configureStorage(previous);
+  }
 });

@@ -203,10 +203,11 @@ export function isNetworkOnlyAppPath(pathname: string): boolean {
   return pathname === "/update-status" || pathname === "/healthz";
 }
 
-/**
- * Directions carry live traffic and closures, so the network answers whenever
- * it can; a stored route is only an offline fallback.
- */
+/** Only these modes cannot request live traffic. Unknown options fail closed. */
+export function canRememberDirections(mode: unknown, avoidClosures: unknown): boolean {
+  return (mode === "walking" || mode === "cycling") && avoidClosures === false;
+}
+
 export function isDirectionsApiPath(pathname: string): boolean {
   return /^\/api\/integrations\/routing\/directions(?:\/optimize)?$/.test(pathname);
 }

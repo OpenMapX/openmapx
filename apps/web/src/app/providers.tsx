@@ -23,10 +23,6 @@ import { createAppQueryClient } from "../lib/appQueryClient";
 import { appTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
-import {
-  removePersonalTimelineMutations,
-  shouldDehydrateOpenMapXMutation,
-} from "../lib/personalTimelineCachePolicy";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
 import { createIdbPersister } from "../lib/queryPersister";
 import { RecentMapDataQueryProvider } from "../lib/RecentMapDataQueryProvider";
@@ -131,13 +127,11 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
     return (
       <RecentMapDataQueryProvider
         client={queryClient}
-        onSuccess={() => removePersonalTimelineMutations(queryClient)}
         persistOptions={{
           persister,
           maxAge: 24 * 60 * 60 * 1000,
           buster: QUERY_CACHE_BUSTER,
           dehydrateOptions: {
-            shouldDehydrateMutation: shouldDehydrateOpenMapXMutation,
             shouldDehydrateQuery: (q) =>
               q.state.status === "success" && isRecentMapDataQueryKey(q.queryKey),
           },

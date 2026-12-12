@@ -2,6 +2,7 @@
 
 import {
   clearLocalGarage,
+  expectedOwner,
   GARAGE_QUERY_KEY,
   hasImportedGarageFor,
   markGarageImported,
@@ -39,7 +40,7 @@ export function GarageSyncBridge() {
 
     let cancelled = false;
     const controller = new AbortController();
-    const options = { signal: controller.signal };
+    const options = { ...expectedOwner(userId), signal: controller.signal };
 
     void (async () => {
       try {

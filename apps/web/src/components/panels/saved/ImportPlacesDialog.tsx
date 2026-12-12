@@ -33,10 +33,11 @@ import {
 } from "@openmapx/core/saved-place-contributors";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Dialog from "@/components/ui/Dialog";
 import type { ImportList, ImportPlace, ParsedImport } from "@/lib/savedPlacesImport/types";
+import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
 
 interface ReviewList extends ImportList {
@@ -187,19 +188,25 @@ export function ImportPlacesDialog({
       (!list.name.trim() || list.name.trim().startsWith("$") || list.name.length > 200),
   );
   const displayName = (name: string) => (isSystemSavedList(name) ? t(name.slice(1)) : name);
-  async function importChunk(input: ImportPlacesInput) {
+  // SessionAuthorityBoundary unmounts this dialog on every authority change.
+  const activeImport = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => activeImport.current?.abort(), []);
+  async function importChunk(input: ImportPlacesInput, signal: AbortSignal) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await mutation.mutateAsync(input);
+        signal.throwIfAborted();
+        return await mutation.mutateAsync({ ...input, signal });
       } catch (error) {
         if (!isApiClientError(error) || error.status !== 429 || attempt >= IMPORT_THROTTLE_RETRIES)
           throw error;
-        const waitMs = Math.max(1, error.retryAfterSeconds ?? 5) * 1000;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        await waitForRetry(Math.max(1, error.retryAfterSeconds ?? 5), signal);
       }
     }
   }
   async function runImport() {
+    activeImport.current?.abort();
+    activeImport.current = new AbortController();
+    const { signal } = activeImport.current;
     setPhase("importing");
     const total = eligible.reduce((count, list) => count + payloadPlaces(list).length, 0);
     setProgress({ done: 0, total });
@@ -226,7 +233,8 @@ export function ImportPlacesDialog({
       try {
         for (let offset = 0; offset < places.length; offset += 2000) {
           const chunk = places.slice(offset, offset + 2000);
-          const response = await importChunk({ target, places: chunk });
+          const response = await importChunk({ target, places: chunk }, signal);
+          if (signal.aborted) return;
           target = { listId: response.listId };
           outcome.listId = response.listId;
           outcome.name = response.name;
@@ -236,6 +244,7 @@ export function ImportPlacesDialog({
           setProgress({ done, total });
         }
       } catch (error) {
+        if (signal.aborted) return;
         outcome.failed = true;
         const reason = savedWriteError(error);
         if (reason.key === "listLimitReached") outcome.limit = reason;

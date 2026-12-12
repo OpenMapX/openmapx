@@ -2,6 +2,8 @@
 
 import { CACHE_STORAGE_NAMES, configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
+import { localStorageAdapter } from "./storage";
+import { canRememberDirections } from "./swCaches";
 
 export const RECENT_MAP_DATA_CACHE_ENABLED_KEY = STORAGE_KEYS.recentMapDataCacheEnabled.key;
 export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
@@ -9,7 +11,7 @@ export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
  * Version of the persisted query cache as a whole, passed as its buster.
  * Raise it when a change makes restored entries unsafe or unreadable.
  */
-export const QUERY_CACHE_SCHEMA_VERSION = 1;
+export const QUERY_CACHE_SCHEMA_VERSION = 2;
 export const QUERY_CACHE_BUSTER = String(QUERY_CACHE_SCHEMA_VERSION);
 
 export const RECENT_MAP_DATA_CACHE_NAMES = [
@@ -27,8 +29,6 @@ const RECENT_MAP_DATA_QUERY_KEY_ROOTS = new Set([
   "weather",
   "isochrone",
   "sun-times",
-  "directions",
-  "route",
   "geocode",
 ]);
 
@@ -56,7 +56,11 @@ export function subscribeRecentMapDataCacheChanges(
   if (typeof window === "undefined") return () => {};
   const onChange = (event: Event) => listener((event as CustomEvent<CacheChangeReason>).detail);
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea && event.storageArea !== window.localStorage) return;
+    try {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+    } catch {
+      // Re-read through the guarded adapter to disable retention.
+    }
     if (event.key !== null && event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
     cacheGeneration += 1;
     configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
@@ -70,65 +74,88 @@ export function subscribeRecentMapDataCacheChanges(
   };
 }
 
-function postRecentMapDataCachePreference(enabled: boolean): void {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-
-  const message = { type: SERVICE_WORKER_MESSAGE_TYPE, enabled };
-  navigator.serviceWorker.controller?.postMessage(message);
-
-  void navigator.serviceWorker.ready
-    .then((registration) => {
-      registration.active?.postMessage(message);
-      registration.waiting?.postMessage(message);
-      registration.installing?.postMessage(message);
-    })
-    .catch(() => {
-      // Service worker support is optional for this preference.
-    });
+async function postRecentMapDataCachePreference(enabled: boolean, clear = false): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const generation = cacheGeneration;
+  const worker =
+    navigator.serviceWorker.controller ??
+    (await navigator.serviceWorker.getRegistration().catch(() => undefined))?.active;
+  if (generation !== cacheGeneration) return;
+  if (!worker) {
+    // Registration can follow the page's startup effect. There are no active
+    // writes to drain yet, and ready may never resolve on an unsupported page.
+    void navigator.serviceWorker.ready
+      .then(({ active }) => {
+        if (generation === cacheGeneration && enabled === isRecentMapDataCacheEnabled()) {
+          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled });
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+  const message = { type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear };
+  if (!clear) {
+    worker.postMessage(message);
+    return;
+  }
+  const channel = new MessageChannel();
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error("Map cache clear was not acknowledged")),
+      30000,
+    );
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timeout);
+      if (event.data?.ok === true) resolve();
+      else reject(new Error("Worker could not clear map data"));
+    };
+    worker.postMessage(message, [channel.port2]);
+  }).finally(() => channel.port1.close());
 }
 
 export function isRecentMapDataCacheEnabled(): boolean {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
+  return localStorageAdapter.getString(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
 }
 
 export function syncRecentMapDataCachePreference(): void {
-  postRecentMapDataCachePreference(isRecentMapDataCacheEnabled());
+  void postRecentMapDataCachePreference(isRecentMapDataCacheEnabled()).catch(() => {});
 }
 
 export function isRecentMapDataQueryKey(queryKey: readonly unknown[]): boolean {
   const root = queryKey[0];
+  // directionsQueryKey includes the travel mode and closure flag at these positions.
+  if (root === "directions") return canRememberDirections(queryKey[2], queryKey[6]);
   return typeof root === "string" && RECENT_MAP_DATA_QUERY_KEY_ROOTS.has(root);
 }
 
 export async function clearRecentMapDataCache(): Promise<void> {
   // Invalidate pending snapshots and reads before asynchronous storage deletion.
   notifyCacheChange("clear");
-  await idbDelete(QUERY_CACHE_KEY);
-
-  if (typeof caches !== "undefined") {
-    await Promise.all(RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name)));
-  }
-
-  postRecentMapDataCachePreference(isRecentMapDataCacheEnabled());
+  await Promise.all([
+    idbDelete(QUERY_CACHE_KEY),
+    postRecentMapDataCachePreference(isRecentMapDataCacheEnabled(), true),
+    typeof caches === "undefined"
+      ? undefined
+      : Promise.all(RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name))),
+  ]);
 }
 
 export async function setRecentMapDataCacheEnabled(enabled: boolean): Promise<void> {
   if (typeof window === "undefined") return;
 
   if (enabled) {
-    window.localStorage.setItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY, "true");
+    localStorageAdapter.setString(RECENT_MAP_DATA_CACHE_ENABLED_KEY, "true");
   } else {
-    window.localStorage.removeItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
+    localStorageAdapter.remove(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
   }
 
   // Keep in-memory retention in step with persistence: queries GC'd by the
   // short default policies can neither be persisted nor survive a restore.
   configureOfflineQueryRetention(enabled);
   notifyCacheChange("preference");
-  postRecentMapDataCachePreference(enabled);
-
-  if (!enabled) {
+  if (enabled) await postRecentMapDataCachePreference(true);
+  else {
     await clearRecentMapDataCache();
   }
 }
@@ -136,11 +163,9 @@ export async function setRecentMapDataCacheEnabled(enabled: boolean): Promise<vo
 export async function enforceRecentMapDataCachePreference(): Promise<void> {
   const enabled = isRecentMapDataCacheEnabled();
   configureOfflineQueryRetention(enabled);
-  postRecentMapDataCachePreference(enabled);
-
-  if (!enabled) {
-    await clearRecentMapDataCache();
-  }
+  // Startup enforcement is best effort when browser storage is restricted.
+  if (enabled) syncRecentMapDataCachePreference();
+  else await clearRecentMapDataCache().catch(() => {});
 }
 
 export async function getStoredQueryCacheBytes(): Promise<number> {
