@@ -15,7 +15,7 @@ import { interruptedJobError } from "./job-interruption";
 export const BACKUP_ATTENTION_SOURCE = "backups";
 export const BACKUPS_ACTION = { label: "Open Backups", href: "/admin/system/backups" } as const;
 
-export const BACKUP_OPERATIONS = ["create", "restore", "delete", "prune"] as const;
+export const BACKUP_OPERATIONS = ["create", "delete", "prune"] as const;
 export type BackupAttentionOperation = (typeof BACKUP_OPERATIONS)[number];
 
 export const BACKUP_ATTENTION_KEYS = {
@@ -497,7 +497,7 @@ function evaluateRestoreTests(
  * successful copy, and resolved only by a successful copy newer than every
  * failure, or once the target is no longer enabled or not set up: a
  * successful retention run clears nothing. Copies a restart, an update, a
- * handoff, a restore or a deletion cut short are passed over. A target that
+ * handoff or a deletion cut short are passed over. A target that
  * is not set up raises neither item; its own status says what to set.
  */
 function evaluateOffHost(

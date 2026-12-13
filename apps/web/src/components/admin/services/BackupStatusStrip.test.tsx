@@ -375,17 +375,22 @@ describe("BackupStatusStrip", () => {
       expect(screen.queryByText(/holds the restore-test lock/)).toBeNull();
     });
 
-    it("says a host command's test holds the lock and how to clear a stale one", async () => {
+    it("explains the shared restore lock without suggesting it is safe to remove", async () => {
       serveStatus({ verifying: true });
       render(<BackupStatusStrip />, { wrapper });
       const alert = (
-        await screen.findByText(
-          "A restore test started from the host command line holds the restore-test lock.",
-        )
+        await screen.findByText("A restore or restore test holds the restore-test lock.")
       ).closest("[role=alert]") as HTMLElement;
       expect(alert).toHaveTextContent(
-        "If no such command is running, the lock was left behind: on the host, openmapx control status shows it and openmapx control clear --lock restore-test removes it.",
+        "Run openmapx control status on the host. Wait for any running operation to finish.",
       );
+      expect(
+        within(alert).getByRole("link", { name: "If the holder has stopped" }),
+      ).toHaveAttribute(
+        "href",
+        "https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains",
+      );
+      expect(alert).not.toHaveTextContent("control clear");
     });
 
     it("says when the weekly test is off and none was recorded", async () => {

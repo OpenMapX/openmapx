@@ -141,38 +141,22 @@ function retentionEntries(name: string, ok = true) {
 
 describe("admin job handlers", () => {
   describe("backup operations", () => {
-    it("submits only typed backup IDs and options to the operations agent", async () => {
-      runAdminOperationMock.mockClear();
-      const ctx = {
-        jobId: "1d2b29cd-23de-4b19-8c32-86c196833b79",
-        payload: {
-          operation: "restore",
-          name: "nightly",
-          serviceIds: ["valhalla", "osrm"],
-          stopRunning: true,
-          argv: ["--privileged"],
-          path: "/etc",
-        },
-        signal: new AbortController().signal,
-        log: vi.fn(),
-        setProgress: vi.fn(),
-        checkpoint: vi.fn(),
-      };
-
-      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+    it.each([
+      { operation: "restore", name: "nightly" },
+      {
         operation: "restore",
-        backupId: "nightly",
-      });
-      expect(runAdminOperationMock).toHaveBeenCalledWith(
-        ctx,
-        {
-          kind: "backup.restore",
-          backupId: "nightly",
-          serviceIds: ["valhalla", "osrm"],
-          stopRunning: true,
-        },
-        "admin-job.backup.restore",
+        name: "nightly",
+        serviceIds: ["osrm"],
+        stopRunning: true,
+        leaveStopped: true,
+      },
+    ])("refuses a stored live restore job before any agent call (%o)", async (payload) => {
+      runAdminOperationMock.mockClear();
+      runCliMock.mockClear();
+      await expect(handleBackupOperationJob(backupCtx(payload))).rejects.toThrow(
+        "Unsupported backup operation: restore",
       );
+      expect(runAdminOperationMock).not.toHaveBeenCalled();
       expect(runCliMock).not.toHaveBeenCalled();
     });
 
@@ -201,7 +185,13 @@ describe("admin job handlers", () => {
     it("labels a manual backup and passes its scope", async () => {
       runAdminOperationMock.mockClear();
       await handleBackupOperationJob(
-        backupCtx({ operation: "create", name: "before-change", scope: { serviceIds: ["osrm"] } }),
+        backupCtx({
+          operation: "create",
+          name: "before-change",
+          scope: { serviceIds: ["osrm"] },
+          argv: ["--privileged"],
+          path: "/etc",
+        }),
       );
       expect(agentCalls("backup.create")[0]).toEqual({
         kind: "backup.create",
@@ -250,19 +240,8 @@ describe("admin job handlers", () => {
       ).rejects.toThrow(/reason/);
     });
 
-    it("passes leaveStopped to a restore", async () => {
-      runAdminOperationMock.mockClear();
-      await handleBackupOperationJob(
-        backupCtx({ operation: "restore", name: "nightly", leaveStopped: true }),
-      );
-      expect(agentCalls("backup.restore")).toEqual([
-        { kind: "backup.restore", backupId: "nightly", leaveStopped: true },
-      ]);
-    });
-
     it.each([
       ["create", { operation: "create", name: "b" }],
-      ["restore", { operation: "restore", name: "b" }],
       ["delete", { operation: "delete", name: "b" }],
     ])("drops the cached inventory when a %s settles, also on failure", async (_name, payload) => {
       runAdminOperationMock.mockClear();
@@ -614,7 +593,6 @@ describe("admin job handlers", () => {
     );
 
     it.each([
-      ["before integrity was read", null, "restore", "a restore"],
       [
         "after integrity passed",
         { at: "2026-12-01T05:00:00.000Z", ok: true },

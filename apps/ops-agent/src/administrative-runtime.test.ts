@@ -432,35 +432,42 @@ describe("backup read claims", () => {
     expect(claims.isClaimed("b1")).toBe(true);
   });
 
-  // Restore revalidates the manifest through the descriptor-anchored reader.
-  it.runIf(process.platform === "linux")(
-    "cancels every claim before the restore's CLI starts",
-    async () => {
-      const rootDir = temporaryRoot();
-      writeManifest(rootDir, "b1", { createdAt: "2026-08-23T18:00:00.000Z" });
-      const claims = new BackupClaims();
-      const cancel = vi.fn();
-      claims.claim("b1", "restore-test", cancel);
-      claims.claim("other", "export", cancel);
-      let claimedAtStart: boolean | undefined;
-      const runtime = createUnavailableRuntime();
-      createAdministrativeRuntime(runtime, {
-        rootDir,
-        backupClaims: claims,
-        runFixedCli: async () => {
-          claimedAtStart = claims.isClaimed("b1") || claims.isClaimed("other");
-        },
-      });
-      await dispatchOpsOperation(
-        runtime,
-        { kind: "backup.restore", backupId: "b1" },
-        context("backup.restore"),
-      );
-      expect(cancel).toHaveBeenCalledTimes(2);
-      expect(cancel).toHaveBeenCalledWith("restore");
-      expect(claimedAtStart).toBe(false);
-    },
-  );
+  it("has no restore: a forged one cancels no claim and runs no fixed CLI", async () => {
+    const rootDir = temporaryRoot();
+    writeManifest(rootDir, "b1", {
+      createdAt: "2026-08-23T18:00:00.000Z",
+      services: [{ id: "postgis", version: "1.0.0" }],
+    });
+    const claims = new BackupClaims();
+    const cancel = vi.fn();
+    claims.claim("b1", "restore-test", cancel);
+    claims.claim("other", "export", cancel);
+    const calls: string[][] = [];
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      backupClaims: claims,
+      runFixedCli: async (args) => {
+        calls.push([...args]);
+      },
+    });
+    expect(Object.hasOwn(runtime, "backup.restore")).toBe(false);
+    // The parameters an earlier agent accepted, as if a caller got past admission.
+    const forged = {
+      kind: "backup.restore",
+      backupId: "b1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: true,
+    };
+    await expect(
+      dispatchOpsOperation(runtime, forged as never, context("backup.restore")),
+    ).rejects.toThrow();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(claims.isClaimed("b1")).toBe(true);
+    expect(claims.isClaimed("other")).toBe(true);
+    expect(calls).toEqual([]);
+  });
 
   it("cancels the claims on the backups the scheduled prune deletes before it starts", async () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
@@ -496,22 +503,6 @@ describe("backup read claims", () => {
 describe("administrative backup runtime", () => {
   it("maps typed backup effects to exact fixed CLI argv without a path or general runner", async () => {
     const rootDir = temporaryRoot();
-    // Restore revalidates the exact manifest bytes before dispatch, so the
-    // backup must really exist and declare the requested services.
-    const backup = join(rootDir, "infra", "docker", "backups", "nightly-20260823");
-    mkdirSync(backup, { mode: 0o700, recursive: true });
-    writeFileSync(
-      join(backup, "manifest.json"),
-      backupManifest({
-        name: "nightly-20260823",
-        createdAt: "2026-08-23T18:00:00.000Z",
-        services: [
-          { id: "postgis", version: "1.0.0" },
-          { id: "redis", version: "1.0.0" },
-        ],
-      }),
-      { mode: 0o600 },
-    );
     const calls: string[][] = [];
     const runtime = createUnavailableRuntime();
     createAdministrativeRuntime(runtime, {
@@ -527,20 +518,6 @@ describe("administrative backup runtime", () => {
       { kind: "backup.create", backupId: "nightly-20260823" },
       context("backup.create"),
     );
-    // Restore revalidates the manifest through the descriptor-anchored reader,
-    // which needs `/proc/self/fd`. Its authority gate already required Linux.
-    if (process.platform === "linux") {
-      await dispatchOpsOperation(
-        runtime,
-        {
-          kind: "backup.restore",
-          backupId: "nightly-20260823",
-          serviceIds: ["postgis", "redis"],
-          stopRunning: true,
-        },
-        context("backup.restore"),
-      );
-    }
     await dispatchOpsOperation(
       runtime,
       { kind: "backup.delete", backupId: "nightly-20260823" },
@@ -549,19 +526,6 @@ describe("administrative backup runtime", () => {
 
     expect(calls).toEqual([
       ["backup", "create", "--name", "nightly-20260823"],
-      ...(process.platform === "linux"
-        ? [
-            [
-              "backup",
-              "restore",
-              "nightly-20260823",
-              "--services",
-              "postgis",
-              "redis",
-              "--stop-running",
-            ],
-          ]
-        : []),
       ["backup", "delete", "nightly-20260823"],
     ]);
   });
@@ -569,17 +533,6 @@ describe("administrative backup runtime", () => {
   it("says it holds the store lock only for calls made under the agent's store lock", async () => {
     const rootDir = temporaryRoot();
     const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
-    const backup = join(rootDir, "infra", "docker", "backups", "b1");
-    mkdirSync(backup, { mode: 0o700, recursive: true });
-    writeFileSync(
-      join(backup, "manifest.json"),
-      backupManifest({
-        name: "b1",
-        createdAt: "2026-08-23T18:00:00.000Z",
-        services: [{ id: "postgis", version: "1.0.0" }],
-      }),
-      { mode: 0o600 },
-    );
     const calls: Array<{ command: string; locked: boolean; storeLockHeld?: true }> = [];
     const runtime = createUnavailableRuntime();
     createAdministrativeRuntime(runtime, {
@@ -598,12 +551,6 @@ describe("administrative backup runtime", () => {
       { kind: "backup.create", backupId: "b2" },
       context("backup.create"),
     );
-    if (process.platform === "linux")
-      await dispatchOpsOperation(
-        runtime,
-        { kind: "backup.restore", backupId: "b1" },
-        context("backup.restore"),
-      );
     await dispatchOpsOperation(
       runtime,
       { kind: "backup.delete", backupId: "b1" },
@@ -613,9 +560,6 @@ describe("administrative backup runtime", () => {
 
     expect(calls).toEqual([
       { command: "backup create", locked: true, storeLockHeld: true },
-      ...(process.platform === "linux"
-        ? [{ command: "backup restore", locked: true, storeLockHeld: true }]
-        : []),
       { command: "backup delete", locked: true, storeLockHeld: true },
       { command: "data link", locked: false, storeLockHeld: undefined },
     ]);
@@ -655,57 +599,6 @@ describe("administrative backup runtime", () => {
       expect.anything(),
     );
   });
-
-  it.runIf(process.platform === "linux")(
-    "passes --leave-stopped to the fixed CLI when backup.restore sets leaveStopped",
-    async () => {
-      const rootDir = temporaryRoot();
-      const backup = join(rootDir, "infra", "docker", "backups", "pre-update-1");
-      mkdirSync(backup, { mode: 0o700, recursive: true });
-      writeFileSync(
-        join(backup, "manifest.json"),
-        backupManifest({
-          name: "pre-update-1",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "services",
-          labels: { "openmapx.purpose": "pre-update" },
-          services: [{ id: "postgis", version: "1.0.0" }],
-        }),
-        { mode: 0o600 },
-      );
-      const fixedCli = vi.fn(async () => {});
-      const runtime = createUnavailableRuntime();
-      createAdministrativeRuntime(runtime, {
-        rootDir,
-        runFixedCli: fixedCli,
-      });
-
-      await dispatchOpsOperation(
-        runtime,
-        {
-          kind: "backup.restore",
-          backupId: "pre-update-1",
-          serviceIds: ["postgis"],
-          stopRunning: true,
-          leaveStopped: true,
-        },
-        context("backup.restore"),
-      );
-
-      expect(fixedCli).toHaveBeenCalledWith(
-        [
-          "backup",
-          "restore",
-          "pre-update-1",
-          "--services",
-          "postgis",
-          "--stop-running",
-          "--leave-stopped",
-        ],
-        expect.anything(),
-      );
-    },
-  );
 
   it.runIf(process.platform === "linux")(
     "lists backups in a checkout whose own directories a umask of 002 left group-writable",
@@ -848,7 +741,7 @@ describe("administrative backup runtime", () => {
   );
 
   it.runIf(process.platform === "linux")(
-    "authorizes create only for an absent ID and restore/delete only for a valid present ID",
+    "authorizes create only for an absent ID and verify/delete only for a valid present ID",
     async () => {
       const rootDir = temporaryRoot();
       const backup = join(rootDir, "infra", "docker", "backups", "present");
@@ -863,11 +756,9 @@ describe("administrative backup runtime", () => {
       await expect(inspectBackupAuthority(rootDir, "backup.create", "present")).resolves.toBe(
         false,
       );
-      await expect(inspectBackupAuthority(rootDir, "backup.restore", "present")).resolves.toBe(
-        true,
-      );
+      await expect(inspectBackupAuthority(rootDir, "backup.verify", "present")).resolves.toBe(true);
       await expect(inspectBackupAuthority(rootDir, "backup.delete", "present")).resolves.toBe(true);
-      await expect(inspectBackupAuthority(rootDir, "backup.restore", "fresh")).resolves.toBe(false);
+      await expect(inspectBackupAuthority(rootDir, "backup.verify", "fresh")).resolves.toBe(false);
       await expect(inspectBackupAuthority(rootDir, "backup.export.open", "present")).resolves.toBe(
         true,
       );
@@ -876,6 +767,25 @@ describe("administrative backup runtime", () => {
       );
     },
   );
+
+  it("authorizes no restore of a present backup that a restore test may read", async () => {
+    const rootDir = temporaryRoot();
+    const backup = join(rootDir, "infra", "docker", "backups", "present");
+    mkdirSync(backup, { mode: 0o700, recursive: true });
+    writeFileSync(
+      join(backup, "manifest.json"),
+      backupManifest({
+        name: "present",
+        createdAt: "2026-08-23T18:00:00.000Z",
+        services: [{ id: "postgis", version: "1.0.0" }],
+      }),
+      { mode: 0o600 },
+    );
+    await expect(inspectBackupAuthority(rootDir, "backup.verify", "present")).resolves.toBe(true);
+    // Kinds the agent does not authorize, for a backup that exists.
+    for (const kind of ["backup.restore", "backup.unknown"])
+      await expect(inspectBackupAuthority(rootDir, kind as never, "present")).resolves.toBe(false);
+  });
 
   it.runIf(process.platform === "linux")(
     "flags omitted and unknown backup formats as invalid inventory",
@@ -1263,14 +1173,14 @@ describe("administrative backup runtime", () => {
       return { hashing, release, restore: () => hash.mockImplementation(original) };
     }
 
-    it("ends an integrity verification as busy when a restore cancels its read claim", async () => {
+    it("ends an integrity verification as busy when the backup's deletion cancels its read claim", async () => {
       const claims = new BackupClaims();
       const { verify } = await store({ backupClaims: claims });
       const held = holdHashing();
       try {
         const pending = verify("b2").catch((error: unknown) => error);
         await held.hashing;
-        claims.cancel("all", "restore");
+        claims.cancel(["b2"], "deletion");
         const failure = await pending;
         expect(failure).toBeInstanceOf(OpsExecutionFailure);
         expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
@@ -1455,9 +1365,9 @@ describe("administrative backup runtime", () => {
       try {
         const pending = verify("b2", "restore");
         await held.hashing;
-        claims.cancel(["b2"], "restore");
+        claims.cancel("all", "update");
         const result = await pending;
-        expect(result).toEqual({ integrity: null, restoreTestCancelled: "restore" });
+        expect(result).toEqual({ integrity: null, restoreTestCancelled: "update" });
         expect(parseOpsResult("backup.verify", result)).toEqual(result);
         expect(run).not.toHaveBeenCalled();
         expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();

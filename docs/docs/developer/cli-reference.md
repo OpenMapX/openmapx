@@ -228,7 +228,7 @@ Create, list, verify, restore, prune, and delete on-disk backups of service volu
 | `backup import <file>`  | Verify and import a portable file. Use `--identity <file>` for encrypted input. A present sidecar must be valid. Expired backups and duplicate names are refused.                                                                                                                                                                                                      |
 | `backup delete <name>`  | Delete a backup directory.                                                                                                                                                                                                                                                                                                                                             |
 
-For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exit 1 means failure or a skipped test, 75 means another test holds the lock and 130 means interruption. An interrupted test does not record a result. Check disk space and the availability of the pinned database image.
+For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exit 1 means failure or a skipped test, 75 means a restore or another test holds the lock and 130 means interruption. An interrupted test does not record a result. Check disk space and the availability of the pinned database image.
 
 `backup replay-erasures` completes a restore with a pending erasure marker. It stops the API and Data Manager and leaves them stopped. Follow [erasure replay recovery](../administration/backup-and-restore.md#if-erasure-replay-stops) before restarting either service.
 

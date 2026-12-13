@@ -407,7 +407,7 @@ describe("backup export stream", () => {
       expect(held.streams.size).toBe(1);
     });
 
-    it("gives up and releases its claim when a restore cancels it", async () => {
+    it("gives up and releases its claim when a prepared update cancels it", async () => {
       const held = heldStreams();
       const opening = dispatchOpsOperation(
         held.runtime,
@@ -415,7 +415,7 @@ describe("backup export stream", () => {
         context(),
       ).catch((error: unknown) => error);
       await held.reached;
-      claims.cancel("all", "restore");
+      claims.cancel("all", "update");
       held.proceed();
       expect(await opening).toBeInstanceOf(Error);
       expect(claims.isClaimed("b1")).toBe(false);

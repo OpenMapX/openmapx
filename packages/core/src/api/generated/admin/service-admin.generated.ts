@@ -65,7 +65,6 @@ import {
   pullAdminServiceImagesRequest,
   renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
-  restoreAdminServiceBackupRequest,
   rotateAdminDawarichOidcSecretRequest,
   runAdminOperationRequest,
   runAdminServiceActionRequest,
@@ -663,18 +662,6 @@ import type {
   ResetAdminProviderHealth429,
   ResetAdminProviderHealth500,
   ResetAdminProviderHealth503,
-  RestoreAdminServiceBackup200,
-  RestoreAdminServiceBackup400,
-  RestoreAdminServiceBackup401,
-  RestoreAdminServiceBackup403,
-  RestoreAdminServiceBackup404,
-  RestoreAdminServiceBackup409,
-  RestoreAdminServiceBackup413,
-  RestoreAdminServiceBackup415,
-  RestoreAdminServiceBackup429,
-  RestoreAdminServiceBackup500,
-  RestoreAdminServiceBackupBody,
-  RestoreAdminServiceBackupHeaders,
   RotateAdminDawarichOidcSecret200,
   RotateAdminDawarichOidcSecret400,
   RotateAdminDawarichOidcSecret401,
@@ -5459,117 +5446,6 @@ export const getDownloadAdminServiceBackupTarget = (
     getDownloadAdminServiceBackupUrl(name),
     options,
   );
-
-export type restoreAdminServiceBackupResponse200 = {
-  data: RestoreAdminServiceBackup200;
-  status: 200;
-};
-
-export type restoreAdminServiceBackupResponse400 = {
-  data: RestoreAdminServiceBackup400;
-  status: 400;
-};
-
-export type restoreAdminServiceBackupResponse401 = {
-  data: RestoreAdminServiceBackup401;
-  status: 401;
-};
-
-export type restoreAdminServiceBackupResponse403 = {
-  data: RestoreAdminServiceBackup403;
-  status: 403;
-};
-
-export type restoreAdminServiceBackupResponse404 = {
-  data: RestoreAdminServiceBackup404;
-  status: 404;
-};
-
-export type restoreAdminServiceBackupResponse409 = {
-  data: RestoreAdminServiceBackup409;
-  status: 409;
-};
-
-export type restoreAdminServiceBackupResponse413 = {
-  data: RestoreAdminServiceBackup413;
-  status: 413;
-};
-
-export type restoreAdminServiceBackupResponse415 = {
-  data: RestoreAdminServiceBackup415;
-  status: 415;
-};
-
-export type restoreAdminServiceBackupResponse429 = {
-  data: RestoreAdminServiceBackup429;
-  status: 429;
-};
-
-export type restoreAdminServiceBackupResponse500 = {
-  data: RestoreAdminServiceBackup500;
-  status: 500;
-};
-
-export type restoreAdminServiceBackupResponseSuccess = restoreAdminServiceBackupResponse200 & {
-  headers: Headers;
-};
-export type restoreAdminServiceBackupResponseError = (
-  | restoreAdminServiceBackupResponse400
-  | restoreAdminServiceBackupResponse401
-  | restoreAdminServiceBackupResponse403
-  | restoreAdminServiceBackupResponse404
-  | restoreAdminServiceBackupResponse409
-  | restoreAdminServiceBackupResponse413
-  | restoreAdminServiceBackupResponse415
-  | restoreAdminServiceBackupResponse429
-  | restoreAdminServiceBackupResponse500
-) & {
-  headers: Headers;
-};
-
-export type restoreAdminServiceBackupResponse =
-  | restoreAdminServiceBackupResponseSuccess
-  | restoreAdminServiceBackupResponseError;
-
-export const getRestoreAdminServiceBackupUrl = (name: string) => {
-  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/restore`;
-};
-
-export const restoreAdminServiceBackup = async (
-  name: string,
-  headers: RestoreAdminServiceBackupHeaders,
-  restoreAdminServiceBackupBody?: RestoreAdminServiceBackupBody,
-  options?: Parameters<typeof restoreAdminServiceBackupRequest>[1],
-): Promise<restoreAdminServiceBackupResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return restoreAdminServiceBackupRequest<restoreAdminServiceBackupResponse>(
-    getRestoreAdminServiceBackupUrl(name),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(restoreAdminServiceBackupBody),
-    },
-  );
-};
 
 export type verifyAdminServiceBackupResponse200 = {
   data: VerifyAdminServiceBackup200;

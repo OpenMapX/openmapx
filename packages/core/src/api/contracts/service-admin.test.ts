@@ -72,7 +72,6 @@ const inventory = [
   ["listAdminServiceBackups", "GET", "/services/backups"],
   ["getAdminBackupStatus", "GET", "/services/backups/status"],
   ["createAdminServiceBackup", "POST", "/services/backups"],
-  ["restoreAdminServiceBackup", "POST", "/services/backups/:name/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
   ["copyAdminServiceBackup", "POST", "/services/backups/:name/copy"],
   ["verifyAdminServiceBackup", "POST", "/services/backups/:name/verify"],
@@ -681,7 +680,6 @@ describe("canonical complete service administration contracts", () => {
       expect(ops.runAdminServicesBulkAction.request.body.safeParse(body).success).toBe(false);
     for (const id of [
       "createAdminServiceBackup",
-      "restoreAdminServiceBackup",
       "deleteAdminServiceBackup",
       "copyAdminServiceBackup",
       "checkAdminServices",
@@ -694,11 +692,7 @@ describe("canonical complete service administration contracts", () => {
       expect(ops[id].request.body.safeParse(null).success).toBe(false);
       expect(ops[id].request.body.safeParse({ unexpected: true }).success).toBe(false);
     }
-    expect(
-      ops.restoreAdminServiceBackup.request.body.parse({ serviceIds: [], stopRunning: true }),
-    ).toEqual({ serviceIds: [], stopRunning: true });
-    for (const body of [{ serviceIds: "sample" }, { serviceIds: [false] }, { stopRunning: "true" }])
-      expect(ops.restoreAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
+    expect(ops).not.toHaveProperty("restoreAdminServiceBackup");
     // Blank optional text retains the producer's auto-name/default-region intent.
     expect(ops.createAdminServiceBackup.request.body.parse({ name: "   " })).toEqual({ name: "" });
     expect(

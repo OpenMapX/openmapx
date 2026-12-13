@@ -159,7 +159,6 @@ function claimedResourcePolicy(
     ...ordinary,
     allowBackup: (kind, id) =>
       (operation.kind === "backup.create" ||
-        operation.kind === "backup.restore" ||
         operation.kind === "backup.delete" ||
         operation.kind === "backup.verify" ||
         operation.kind === "backup.export.open") &&

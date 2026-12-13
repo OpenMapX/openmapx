@@ -554,42 +554,43 @@ describe("backup administration", () => {
     expect(mockListBackupSummaries).not.toHaveBeenCalled();
   });
 
-  it("uses the agent inventory for restore admission without exposing a host path", async () => {
-    mockExecuteAndWait.mockResolvedValueOnce({
-      backups: [
-        {
-          backupId: "nightly",
-          createdAt: "2026-08-25T00:00:00.000Z",
-          serviceCount: 1,
-          volumeCount: 1,
-          totalBytes: 42,
-        },
-      ],
-      nextCursor: null,
-      warningCount: 0,
-    });
-    const response = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/backups/nightly/restore",
-      payload: { serviceIds: ["valhalla"], stopRunning: true },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
-      "backup.operation.run",
-      {
-        operation: "restore",
-        name: "nightly",
-        serviceIds: ["valhalla"],
-        stopRunning: true,
+  it("does not expose a live restore to a signed-in administrator", async () => {
+    await mockExecuteAndWait.withImplementation(
+      async () => ({
+        backups: [
+          {
+            backupId: "nightly",
+            createdAt: "2026-08-25T00:00:00.000Z",
+            serviceCount: 1,
+            volumeCount: 1,
+            totalBytes: 42,
+          },
+        ],
+        nextCursor: null,
+        warningCount: 0,
+      }),
+      async () => {
+        const response = await app.inject({
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+          method: "POST",
+          url: "/admin/services/backups/nightly/restore",
+          payload: { serviceIds: ["valhalla"], stopRunning: true },
+        });
+        expect(response.statusCode).toBe(404);
+        expect(app.hasRoute({ method: "POST", url: "/admin/services/backups/:name/restore" })).toBe(
+          false,
+        );
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+        expect(mockJobRunnerFindActive).not.toHaveBeenCalled();
+        expect(mockExecuteAndWait).not.toHaveBeenCalled();
+        expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+        expect(mockListBackupSummaries).not.toHaveBeenCalled();
+        expect(mockWriteAuditLog).not.toHaveBeenCalled();
       },
-      fakeSession.user.id,
-      expect.any(String),
     );
-    expect(mockListBackupSummaries).not.toHaveBeenCalled();
   });
 
-  it("lists from the shared inventory cache but checks a restore or delete against a fresh read", async () => {
+  it("lists from the shared inventory cache but checks a delete against a fresh read", async () => {
     const { invalidateBackupInventory } = await import("../../services/backup-status");
     invalidateBackupInventory();
     const listing = (backupIds: string[]) => ({
@@ -647,12 +648,6 @@ describe("backup administration", () => {
         method: "POST" as const,
         url: "/admin/services/backups",
         payload: { name: "manual-1" },
-      },
-      {
-        operation: "restore",
-        method: "POST" as const,
-        url: "/admin/services/backups/nightly/restore",
-        payload: { serviceIds: [] },
       },
       {
         operation: "delete",
@@ -1466,13 +1461,13 @@ describe("backup administration", () => {
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
     });
 
-    it("refuses a restore test while a host command's test runs or an update is active", async () => {
+    it("refuses a restore test while the host restore lock is held or an update is active", async () => {
       mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")], { verifying: true }));
       const hostTest = await app.inject(verifyRequest());
       expect(hostTest.statusCode).toBe(409);
       expect(hostTest.json()).toEqual({
         error:
-          "A restore test started from the host command line holds the restore-test lock. If no such command is running, 'openmapx control status' shows the lock and 'openmapx control clear --lock restore-test' removes it",
+          "A restore or restore test holds the restore-test lock. Run openmapx control status on the host. Wait for any running operation to finish. If the holder has stopped, see https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains",
       });
 
       interruption.now = "update";
@@ -1811,17 +1806,6 @@ describe("host changes while an update is open", () => {
     [
       "a backup",
       () => ({ method: "POST", url: "/admin/services/backups", payload: { name: "nightly" } }),
-    ],
-    [
-      "a restore",
-      () => {
-        mockExecuteAndWait.mockResolvedValueOnce(backupInventory);
-        return {
-          method: "POST",
-          url: "/admin/services/backups/nightly/restore",
-          payload: { serviceIds: ["valhalla"] },
-        };
-      },
     ],
     [
       "a backup deletion",

@@ -82,6 +82,8 @@ Find the application schemas under [`packages/core/src/api/contracts`](https://g
 
 ## Retrying service and backup mutations
 
-Send one `Idempotency-Key` of 16 to 128 characters per intended single-service action, bulk action or backup create, restore, delete, copy or verify operation. After a lost reply, retry with the same administrator, key, action and body. A different action or payload returns `409`. A replay keeps the originally admitted job and expanded service selection. Only bulk builds accept `continueOnError`.
+Verification can test a backup in a temporary database. To replace live data, follow the [host restore procedure](../administration/backup-and-restore.md#restoring).
+
+Send one `Idempotency-Key` of 16 to 128 characters per intended single-service action, bulk action or backup create, delete, copy or verify operation. After a lost reply, retry with the same administrator, key, action and body. A different action or payload returns `409`. A replay keeps the originally admitted job and expanded service selection. Only bulk builds accept `continueOnError`.
 
 Treat an accepted job ID as a handle. Follow the job in Activity until it reaches a terminal state. An unknown outcome requires reconciliation. Never retry an extension mutation automatically. Check the current inventory, job, reviewed fingerprint, grants and advisory state again before asking the operator to proceed. See [operation recovery](./build-artifacts-control.md).

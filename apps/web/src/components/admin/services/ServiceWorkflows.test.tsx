@@ -644,43 +644,23 @@ describe("backup dialog and input ownership", () => {
       expect(calls.filter((r) => r.init.method === "POST")).toHaveLength(1);
     },
   );
-  it.each(["restore", "delete"])(
-    "keeps a reopened %s dialog when an earlier request finishes",
-    async (kind) => {
-      const deferred = pending<Response>();
-      const calls = setup((url, init) =>
-        url.pathname.endsWith("/restore") || init.method === "DELETE"
-          ? deferred.promise
-          : undefined,
-      );
-      mount(<BackupsPage />);
-      const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-      const open = () =>
-        fireEvent.click(
-          within(row).getByRole("button", {
-            name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
-          }),
-        );
-      open();
-      fireEvent.click(
-        screen.getByRole("button", { name: kind === "restore" ? "Restore" : "Delete" }),
-      );
-      await waitFor(() =>
-        expect(
-          calls.some((r) => r.url.pathname.endsWith("/restore") || r.init.method === "DELETE"),
-        ).toBe(true),
-      );
-      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      open();
-      if (kind === "restore") fireEvent.click(screen.getByRole("checkbox", { name: /motis/ }));
-      await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
-      expect(await screen.findByRole("dialog")).toBeInTheDocument();
-      if (kind === "restore")
-        expect(screen.getByRole("checkbox", { name: /motis/ })).not.toBeChecked();
-      expect(toast).not.toHaveBeenCalled();
-    },
-  );
+  it("keeps a reopened delete dialog when an earlier request finishes", async () => {
+    const deferred = pending<Response>();
+    const calls = setup((_url, init) => (init.method === "DELETE" ? deferred.promise : undefined));
+    mount(<BackupsPage />);
+    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
+    const open = () =>
+      fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(calls.some((r) => r.init.method === "DELETE")).toBe(true));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    open();
+    await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
 });
 
 describe("accepted jobs refresh concrete workflows", () => {
@@ -898,28 +878,28 @@ describe("accepted jobs refresh concrete workflows", () => {
 });
 
 describe("wire intent, validation, polling and policy", () => {
-  it.each([
-    { untick: [], serviceIds: ["postgis", "valhalla", "motis"] },
-    { untick: ["postgis"], serviceIds: ["valhalla", "motis"] },
-  ])("sends explicit restore serviceIds %j with stopRunning", async ({ untick, serviceIds }) => {
-    const calls = setup((url) =>
-      url.pathname.endsWith("/restore")
-        ? Response.json({ ok: true, jobId: "restore-job" })
-        : undefined,
-    );
+  it("previews a host restore without a restore request or job tracking", async () => {
+    const calls = setup();
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: /^Restore backup: / }));
-    for (const serviceId of untick)
-      fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(serviceId) }));
-    fireEvent.click(screen.getByLabelText("Stop currently running target services before restore"));
-    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith("Restore queued for snapshot-1 (restore-job)"),
-    );
-    const request = calls.find((r) => r.url.pathname.endsWith("/restore"));
-    expect(request?.init.method).toBe("POST");
-    expect(JSON.parse(String(request?.init.body))).toEqual({ serviceIds, stopRunning: true });
+    const before = calls.length;
+    fireEvent.click(within(row).getByRole("button", { name: /^Restore on the host: / }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore on the host" });
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Close"]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    const sent = calls.slice(before);
+    expect(sent.filter((r) => r.init.method && r.init.method !== "GET")).toEqual([]);
+    expect(sent.filter((r) => /\/restore$|\/jobs\//.test(r.url.pathname))).toEqual([]);
+    expect(toast).not.toHaveBeenCalled();
   });
   it("encodes backup names through the generated path and preserves a server refusal", async () => {
     const calls = setup((url, init) => {
@@ -946,7 +926,6 @@ describe("wire intent, validation, polling and policy", () => {
   });
   it.each([
     "create",
-    "restore",
     "delete",
     "preview",
     "run",
@@ -963,17 +942,11 @@ describe("wire intent, validation, polling and policy", () => {
     if (kind === "create") {
       mount(<BackupsPage />);
       fireEvent.click(await screen.findByRole("button", { name: "Create backup" }));
-    } else if (kind === "restore" || kind === "delete") {
+    } else if (kind === "delete") {
       mount(<BackupsPage />);
       const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-      fireEvent.click(
-        within(row).getByRole("button", {
-          name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
-        }),
-      );
-      fireEvent.click(
-        screen.getByRole("button", { name: kind === "restore" ? "Restore" : "Delete" }),
-      );
+      fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     } else if (kind === "preview" || kind === "run") {
       // Run needs a valid preview before its controlled refusal.
       if (kind === "run")
@@ -1057,22 +1030,6 @@ describe("wire intent, validation, polling and policy", () => {
 });
 
 describe("pending form inputs and malformed operation acceptance", () => {
-  it("does not clear restore input edited while the original restore is pending", async () => {
-    const deferred = pending<Response>();
-    const calls = setup((url) =>
-      url.pathname.endsWith("/restore") ? deferred.promise : undefined,
-    );
-    mount(<BackupsPage />);
-    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: /^Restore backup: / }));
-    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(calls.some((r) => r.url.pathname.endsWith("/restore"))).toBe(true));
-    fireEvent.click(screen.getByRole("checkbox", { name: /valhalla/ }));
-    await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /valhalla/ })).not.toBeChecked();
-    expect(toast).not.toHaveBeenCalled();
-  });
   it.each([{ ok: true }, { ok: false, jobId: "invented" }])(
     "does not close confirmation or claim queued for malformed run %j",
     async (body) => {
@@ -1275,24 +1232,15 @@ it.each([
   },
 );
 
-it.each(["restore", "delete"])(
-  "keeps the current %s dialog open when acceptance lacks a job ID",
-  async (kind) => {
-    const calls = setup((_url, init) =>
-      init.method === "POST" || init.method === "DELETE" ? Response.json({ ok: true }) : undefined,
-    );
-    mount(<BackupsPage />);
-    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    fireEvent.click(
-      within(row).getByRole("button", {
-        name: kind === "restore" ? /^Restore backup: / : /^Delete backup: /,
-      }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: kind === "restore" ? "Restore" : "Delete" }),
-    );
-    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), "error"));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(calls.filter((r) => r.url.pathname.includes("/jobs/"))).toHaveLength(0);
-  },
-);
+it("keeps the current delete dialog open when acceptance lacks a job ID", async () => {
+  const calls = setup((_url, init) =>
+    init.method === "DELETE" ? Response.json({ ok: true }) : undefined,
+  );
+  mount(<BackupsPage />);
+  const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), "error"));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  expect(calls.filter((r) => r.url.pathname.includes("/jobs/"))).toHaveLength(0);
+});

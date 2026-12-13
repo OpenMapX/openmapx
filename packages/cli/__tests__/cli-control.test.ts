@@ -293,35 +293,43 @@ describe("openmapx control", () => {
     expect(auditLog()).toHaveLength(8);
   });
 
-  it("lists a stale restore-test lock and clears it with the command its busy message prints", async () => {
-    const path = join(infraDir, services.BACKUP_RESTORE_TEST_LOCK_FILE);
-    mkdirSync(join(path, ".."), { recursive: true });
-    // A host restore test killed in another PID namespace: not provably gone.
-    const holder = {
-      version: 1,
-      purpose: "backup-restore-test",
-      pid: 1,
-      startTime: null,
-      bootId: null,
-      pidNamespace: "elsewhere",
-      containerId: null,
-      acquiredAt: Date.now(),
-      nonce: "e".repeat(32),
-    };
-    writeFileSync(path, JSON.stringify(holder));
-    await run("status");
-    expect(printed.join("\n")).toContain("Lock restore-test held by backup-restore-test");
-    const busy = await withRestoreTestLock(infraDir, async () => "ran").catch(
-      (error: Error) => error,
-    );
-    expect(busy).toBeInstanceOf(RestoreTestBusyError);
-    const name = String((busy as Error).message).match(/control clear --lock ([^`]+)`/)?.[1];
-    expect(name).toBe("restore-test");
-    await run("clear", "--lock", String(name));
-    expect(services.readLockHolder(path)).toBeUndefined();
-    expect(auditLog()).toMatchObject([{ action: "clear-lock", lock: "restore-test", holder }]);
-    await expect(withRestoreTestLock(infraDir, async () => "ran")).resolves.toBe("ran");
-  });
+  it.each(["backup-restore-test", "backup-restore"])(
+    "lists a stale restore-test lock held by %s for operator recovery",
+    async (purpose) => {
+      const path = join(infraDir, services.BACKUP_RESTORE_TEST_LOCK_FILE);
+      mkdirSync(join(path, ".."), { recursive: true });
+      // A host command stopped in another PID namespace. The CLI cannot prove it ended.
+      const holder = {
+        version: 1,
+        purpose,
+        pid: 1,
+        startTime: null,
+        bootId: null,
+        pidNamespace: "elsewhere",
+        containerId: null,
+        acquiredAt: Date.now(),
+        nonce: "e".repeat(32),
+      };
+      writeFileSync(path, JSON.stringify(holder));
+      await run("status");
+      expect(printed.join("\n")).toContain(`Lock restore-test held by ${purpose}`);
+      const busy = await withRestoreTestLock(infraDir, async () => "ran").catch(
+        (error: Error) => error,
+      );
+      expect(busy).toBeInstanceOf(RestoreTestBusyError);
+      expect((busy as Error).message).toContain("openmapx control status");
+      expect((busy as Error).message).toContain(
+        "https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains",
+      );
+      expect((busy as Error).message).not.toContain("control clear");
+      expect(services.readLockHolder(path)).toEqual(holder);
+      // Only the explicit operator command can clear a lock with an unverified holder.
+      await run("clear", "--lock", "restore-test");
+      expect(services.readLockHolder(path)).toBeUndefined();
+      expect(auditLog()).toMatchObject([{ action: "clear-lock", lock: "restore-test", holder }]);
+      await expect(withRestoreTestLock(infraDir, async () => "ran")).resolves.toBe("ran");
+    },
+  );
 
   it("warns that clearing a maintenance leaves its fence, which resolve then settles", async () => {
     const agent: ExecutionRef = {

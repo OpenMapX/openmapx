@@ -37,7 +37,11 @@ import {
   type OpsResultFor,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { BACKUP_DELETE_CLAIM_WAIT_MS, BackupClaims } from "./backup-claims";
+import {
+  BACKUP_DELETE_CLAIM_WAIT_MS,
+  type BackupClaimCancelReason,
+  BackupClaims,
+} from "./backup-claims";
 import type { BackupStreams } from "./backup-streams/store";
 import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import { inspectDataInventory } from "./data-inventory";
@@ -84,12 +88,7 @@ const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
 
-type BackupKind =
-  | "backup.create"
-  | "backup.restore"
-  | "backup.delete"
-  | "backup.verify"
-  | "backup.export.open";
+type BackupKind = "backup.create" | "backup.delete" | "backup.verify" | "backup.export.open";
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -123,7 +122,7 @@ const FIXED_CLI_CAPTURE_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface AdministrativeRuntimeOptions {
   rootDir: string;
-  /** The agent's read claims on backups; a restore cancels them, a delete waits for them. */
+  /** Read claims keep the agent from deleting a backup while it is being read. */
   backupClaims?: BackupClaims;
   /** Without it `backup.export.open` is not wired. */
   backupStreams?: BackupStreams;
@@ -615,7 +614,6 @@ export async function inspectBackupAuthority(
   rootDir: string,
   kind: BackupKind,
   backupId: string,
-  serviceIds: readonly string[] = [],
 ): Promise<boolean> {
   try {
     assertBackupId(backupId);
@@ -626,10 +624,9 @@ export async function inspectBackupAuthority(
     if (kind === "backup.create") return !present && storeEntryAbsent(rootDir, backupId);
     if (!present) return false;
     if (kind === "backup.delete") return true;
-    const { manifest } = parseManifest(rootDir, backupId);
-    if (kind === "backup.verify" || kind === "backup.export.open") return true;
-    const available = new Set(manifest.services.map((service) => service.id));
-    return serviceIds.every((serviceId) => available.has(serviceId));
+    // Both read the backup, so its manifest must parse.
+    parseManifest(rootDir, backupId);
+    return kind === "backup.verify" || kind === "backup.export.open";
   } catch {
     return false;
   }
@@ -649,7 +646,7 @@ function infraDirectory(rootDir: string): string {
   return join(rootDir, "infra", "docker");
 }
 
-/** Whether a restore test, this agent's or a host CLI's, holds the restore-test lock. */
+/** A host restore or a test on the host or agent can hold the restore-test lock. */
 function restoreTestLockHeld(rootDir: string): Promise<boolean> {
   return coreServices.recoverableLockHeld(
     join(infraDirectory(rootDir), coreServices.BACKUP_RESTORE_TEST_LOCK_FILE),
@@ -787,24 +784,6 @@ async function inspectBackupIntegrity(
     }
   }
   return true;
-}
-
-/**
- * Digest of the exact canonical backup-manifest bytes, or null when the backup
- * is absent or unreadable. Used to prove that the bytes an effect acts on are
- * the bytes that were authorized.
- */
-function inspectBackupManifestDigest(rootDir: string, backupId: string): string | null {
-  try {
-    assertBackupId(backupId);
-    const raw = readDescriptorAnchoredUtf8(backupRoot(rootDir), [backupId, "manifest.json"], {
-      minimumBytes: 1,
-      maximumBytes: coreServices.BACKUP_MANIFEST_MAX_BYTES,
-    });
-    return createHash("sha256").update(raw).digest("hex");
-  } catch {
-    return null;
-  }
 }
 
 function stackBindings(rootDir: string) {
@@ -1477,39 +1456,6 @@ export function createAdministrativeRuntime(
     );
     return { backupId: operation.backupId };
   };
-  runtime["backup.restore"] = async (operation, context) => {
-    // Authorization validated a manifest, but the CLI reopens the backup by ID.
-    // Hold the backup-store lock across the whole effect and revalidate the
-    // exact bytes immediately before dispatch, so a manifest replaced between
-    // the resource claim and the effect cannot supply different service
-    // authority under the same caller-visible backup ID.
-    await withBackupStoreLock(options.rootDir, async () => {
-      const digest = inspectBackupManifestDigest(options.rootDir, operation.backupId);
-      if (digest === null) throw new Error("Backup authority rejected");
-      const { manifest } = parseManifest(options.rootDir, operation.backupId);
-      const available = new Set(manifest.services.map((service) => service.id));
-      if (!(operation.serviceIds ?? []).every((serviceId) => available.has(serviceId))) {
-        throw new Error("Backup authority rejected");
-      }
-      // A restore replaces what every reader reads from; none of them waits.
-      claims.cancel("all", "restore");
-      await runFixedCli(
-        [
-          "backup",
-          "restore",
-          operation.backupId,
-          ...(operation.serviceIds?.length ? ["--services", ...operation.serviceIds] : []),
-          ...(operation.stopRunning ? ["--stop-running"] : []),
-          ...(operation.leaveStopped ? ["--leave-stopped"] : []),
-        ],
-        { ...context, operationKind: context.claim.operation.kind, storeLockHeld: true },
-      );
-      if (inspectBackupManifestDigest(options.rootDir, operation.backupId) !== digest) {
-        throw new Error("Backup authority rejected");
-      }
-    });
-    return { backupId: operation.backupId };
-  };
   runtime["backup.delete"] = async (operation, context) => {
     // Readers get a minute to finish before the store is locked, so a delete
     // waiting for them never holds up a backup.
@@ -1556,7 +1502,7 @@ export function createAdministrativeRuntime(
   /** A read claim whose cancellation aborts the returned signal, together with the operation's. */
   const claimForRead = (backupId: string, kind: "verify" | "restore-test", signal: AbortSignal) => {
     const controller = new AbortController();
-    let cancelled: "update" | "restore" | "deletion" | null = null;
+    let cancelled: BackupClaimCancelReason | null = null;
     const claim = claims.claim(backupId, kind, (reason) => {
       cancelled = reason;
       controller.abort(new OpsExecutionFailure("busy", {}));
@@ -1575,7 +1521,7 @@ export function createAdministrativeRuntime(
       try {
         return { integrity: await checkIntegrity(operation.backupId, manifest, read.signal) };
       } catch (error) {
-        // A restore, the backup's deletion or a prepared update ended the read.
+        // The backup's deletion or a prepared update ended the read.
         if (read.cancelled() !== null && !context.signal.aborted)
           throw new OpsExecutionFailure("busy", {});
         throw error;

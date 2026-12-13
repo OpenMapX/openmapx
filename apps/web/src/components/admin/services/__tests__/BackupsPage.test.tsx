@@ -313,7 +313,7 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     const cell = within(row)
-      .getByRole("button", { name: "Restore backup: backup-scheduled" })
+      .getByRole("button", { name: "Restore on the host: backup-scheduled" })
       .closest("td");
     expect(getComputedStyle(screen.getByRole("table")).tableLayout).toBe("fixed");
     expect(cell).not.toBeNull();
@@ -343,7 +343,7 @@ describe("BackupsPage", () => {
       expect(within(card).getByRole("button", { name: /^Delete backup: / })).toBeEnabled();
       const broken = screen.getByText("backup-link").closest("li") as HTMLElement;
       expect(within(broken).getByRole("button", { name: /^Delete backup: / })).toBeDisabled();
-      await user.click(within(card).getByRole("button", { name: /^Restore backup: / }));
+      await user.click(within(card).getByRole("button", { name: /^Restore on the host: / }));
       expect(await screen.findByRole("dialog")).toBeVisible();
     } finally {
       window.matchMedia = matchMedia;
@@ -376,14 +376,42 @@ describe("BackupsPage", () => {
     expect(screen.queryByText("Failed to load backups.")).toBeNull();
   });
 
-  it("offers the restore dialog with the backup's services", async () => {
+  it("previews a host restore with the backup's services and requests nothing", async () => {
     const user = userEvent.setup();
     serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /^Restore backup: / }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("checkbox", { name: /postgis/ })).toBeChecked();
+    await user.click(within(row).getByRole("button", { name: /^Restore on the host: / }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore on the host" });
+    const list = within(dialog).getByRole("list", { name: "Services this backup can restore" });
+    expect(within(list).getByText("postgis")).toBeVisible();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(dialog.querySelector("samp")?.textContent).toBe("backup-scheduled");
+    expect(
+      within(dialog).getByText(
+        (_, element) =>
+          element?.tagName === "CODE" &&
+          element.textContent === "openmapx backup restore <name> --stop-running",
+      ),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mutations).toEqual([]);
+    expect(
+      fetchMock.mock.calls.filter(([input]) =>
+        /\/restore$|\/api\/admin\/jobs\//.test(new URL(String(input)).pathname),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["corrupt", { corrupt: true, corruptReason: "missing_file" }],
+    ["expired", { expiresAt: "2026-01-01T00:00:00.000Z" }],
+  ] as const)("offers no host restore of a %s backup", async (_kind, extra) => {
+    serve([{ ...scheduled, ...extra }]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeDisabled();
   });
 
   it.each([
@@ -457,7 +485,7 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled();
-    expect(within(row).getByRole("button", { name: /^Restore backup: / })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeEnabled();
   });
 
   it("offers no download of a corrupt entry", async () => {
@@ -546,7 +574,7 @@ describe("BackupsPage restore tests", () => {
       "Download backup",
       "Copy off-host now",
       "Test restore now",
-      "Restore backup",
+      "Restore on the host",
       "Delete backup",
     ].map((label) => labels.indexOf(`${label}: backup-scheduled`));
     expect(order.every((index) => index >= 0)).toBe(true);

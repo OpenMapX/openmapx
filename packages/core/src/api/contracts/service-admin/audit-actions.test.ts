@@ -8,6 +8,10 @@ describe("audit actions", () => {
     expect(AUDIT_ACTIONS["release.clear"]).toEqual({ targetType: "release" });
   });
 
+  it("omits the retired request to restore a live backup in Admin", () => {
+    expect(AUDIT_ACTION_NAMES).not.toContain("backup.restore");
+  });
+
   // A later release's restore writes this action into an earlier release's
   // database, whose CHECK must accept it: every later release keeps it.
   it("keeps backup.restored in the audit action list, targeting the system", () => {

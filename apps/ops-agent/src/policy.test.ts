@@ -179,11 +179,7 @@ describe("operation-specific authority policy", () => {
       claimer.claim({ kind: "backup.create", backupId: "fresh" }, "a".repeat(64), signal),
     ).resolves.not.toBeNull();
     await expect(
-      claimer.claim(
-        { kind: "backup.restore", backupId: "present", serviceIds: ["postgis"] },
-        "b".repeat(64),
-        signal,
-      ),
+      claimer.claim({ kind: "backup.export.open", backupId: "present" }, "b".repeat(64), signal),
     ).resolves.not.toBeNull();
     await expect(
       claimer.claim({ kind: "backup.delete", backupId: "fresh" }, "c".repeat(64), signal),
@@ -204,7 +200,7 @@ describe("operation-specific authority policy", () => {
     ).resolves.toBeNull();
     expect(backupClaims).toEqual([
       "backup.create:fresh",
-      "backup.restore:present",
+      "backup.export.open:present",
       "backup.delete:fresh",
       "backup.verify:present",
       "backup.verify:fresh",
@@ -621,9 +617,9 @@ describe("operation-specific authority policy", () => {
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       },
       {
-        kind: "backup.restore",
+        kind: "backup.create",
         backupId: "backup_1",
-        serviceIds: ["worker", "traefik"],
+        scope: { serviceIds: ["worker", "traefik"] },
       },
       {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",

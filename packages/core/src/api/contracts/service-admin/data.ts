@@ -379,12 +379,6 @@ export const adminBackupStatusSchema = z.strictObject({
   /** The enabled off-host target; null while none is enabled. */
   target: adminBackupTargetStatusSchema.nullable(),
 });
-export const adminServiceBackupRestoreSchema = z
-  .strictObject({
-    serviceIds: adminServiceIdListSchema.optional(),
-    stopRunning: z.boolean().optional(),
-  })
-  .optional();
 
 export type AdminServiceData = z.infer<typeof adminServiceDataSchema>;
 export type AdminServiceSelection = z.infer<typeof adminServiceSelectionSchema>;
@@ -398,4 +392,3 @@ export type AdminServiceBackupVerify = z.infer<typeof adminServiceBackupVerifySc
 export type AdminBackupVerifyLevel = (typeof ADMIN_BACKUP_VERIFY_LEVELS)[number];
 export type AdminBackupLocation = (typeof ADMIN_BACKUP_LOCATIONS)[number];
 export type AdminBackupStatus = z.infer<typeof adminBackupStatusSchema>;
-export type AdminServiceBackupRestore = z.infer<typeof adminServiceBackupRestoreSchema>;

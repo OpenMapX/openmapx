@@ -77,6 +77,7 @@ import {
   takeOverDeadHostAttempt,
 } from "../lib/host-attempt-takeover";
 import { currentHostLease, HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
+import { hostOnlyRefusal } from "../lib/host-only";
 import { ensureComposeImages } from "../lib/image-acquisition";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
@@ -1660,6 +1661,11 @@ export function registerRestoreInstanceCommand(backup: Command): void {
           stopAfterSwap?: boolean;
         },
       ) => {
+        const refusal = hostOnlyRefusal("backup restore-instance");
+        if (refusal) {
+          log.err(refusal);
+          process.exit(1);
+        }
         const code = await restoreInstance({
           infraDir: repoPaths().infraDir,
           name,

@@ -39,6 +39,9 @@ export const RESTORE_TEST_BUSY_EXIT_CODE = 75;
 export const IMAGE_MISSING_MESSAGE = "The postgis image is not present on this host";
 /** The short name `openmapx control status` and `control clear --lock` give the restore-test lock. */
 export const RESTORE_TEST_LOCK_NAME = "restore-test";
+export const RESTORE_LOCK_PURPOSE = "backup-restore";
+export const RESTORE_LOCK_RECOVERY =
+  "If the holder has stopped, see https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains";
 
 export type RestoreTestResult = coreServices.RestoreTestResult;
 
@@ -55,7 +58,7 @@ export type DockerRunner = (
   options?: DockerCallOptions,
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
-/** Another restore test holds the lock. */
+/** A live restore or a restore test holds the lock. */
 export class RestoreTestBusyError extends Error {}
 
 const READY_TIMEOUT_MS = 2 * 60_000;
@@ -177,8 +180,17 @@ export async function withRestoreTestLock<T>(
       run,
     );
   } catch (error) {
-    if (error instanceof coreServices.LockBusyError)
-      throw new RestoreTestBusyError(`Another restore test is running: ${error.message}`);
+    if (error instanceof coreServices.LockBusyError) {
+      const cause =
+        error.holder?.purpose === RESTORE_LOCK_PURPOSE
+          ? "A backup restore is running"
+          : error.holder?.purpose === LOCK_PURPOSE
+            ? "Another restore test is running"
+            : "The restore-test lock is held";
+      throw new RestoreTestBusyError(
+        `${cause}. Check openmapx control status on the host and wait for the operation to finish. ${RESTORE_LOCK_RECOVERY}`,
+      );
+    }
     throw error;
   }
 }

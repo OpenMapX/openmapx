@@ -2557,24 +2557,12 @@ describe("backup create command", () => {
     }
   });
 
-  it("the agent-invoked backup restore command forwards --leave-stopped without taking a second store lock", async () => {
-    const infraDir = join(tmp, "infra", "docker");
+  it("the agent-invoked backup restore command is refused before the store lock and the restore", async () => {
     vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
     embeddedManifests(true);
-    process.env.OPENMAPX_CONTROL_EXECUTION = "{}";
-    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
-    let sawLock = false;
-    vi.mocked(restoreBackup).mockImplementationOnce(async (calledInfraDir, input) => {
-      expect(calledInfraDir).toBe(infraDir);
-      expect(input).toEqual({
-        backupId: "pre-update-1",
-        serviceIds: ["postgis"],
-        stopRunning: true,
-        leaveStopped: true,
-      });
-      sawLock = existsSync(coreServices.backupStoreLockPath(infraDir));
-      return { stopped: ["api"] };
-    });
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
+    const lock = spyOnStoreLock();
     try {
       const result = await runCli([
         "backup",
@@ -2585,8 +2573,12 @@ describe("backup create command", () => {
         "--stop-running",
         "--leave-stopped",
       ]);
-      expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
-      expect(sawLock).toBe(false);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(
+        "openmapx backup restore runs on the host only, never in the operations agent.",
+      );
+      expect(restoreBackup).not.toHaveBeenCalled();
+      expect(lock.calls()).toBe(0);
     } finally {
       vi.unstubAllEnvs();
     }

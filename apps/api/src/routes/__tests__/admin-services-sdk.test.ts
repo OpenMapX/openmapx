@@ -774,13 +774,6 @@ describe("actual service producers through final exported SDK", () => {
             options,
           ),
         () =>
-          sdk.restoreAdminServiceBackup(
-            "nightly",
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-            { serviceIds: [], stopRunning: true },
-            options,
-          ),
-        () =>
           sdk.deleteAdminServiceBackup(
             "nightly",
             { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
@@ -846,7 +839,12 @@ describe("actual service producers through final exported SDK", () => {
           },
         }),
       );
-      expect(enqueue).toHaveBeenCalledTimes(6);
+      expect(enqueue).toHaveBeenCalledTimes(5);
+      expect(
+        enqueue.mock.calls
+          .filter(([type]) => type === "backup.operation.run")
+          .map(([, payload]) => payload.operation),
+      ).toEqual(["create", "delete"]);
       expect(cancelJob).not.toHaveBeenCalled();
       expect(opsCancel).not.toHaveBeenCalled();
     } finally {
@@ -974,22 +972,6 @@ it("rejects malformed mutation envelopes and members before persistence or host 
         ).statusCode,
       ).toBe(400);
     }
-    for (const payload of [
-      { serviceIds: "motis" },
-      { serviceIds: ["motis", 4] },
-      { serviceIds: [""] },
-      { stopRunning: "yes" },
-    ])
-      expect(
-        (
-          await app.inject({
-            headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-            method: "POST",
-            url: "/api/admin/services/backups/nightly/restore",
-            payload,
-          })
-        ).statusCode,
-      ).toBe(400);
     for (const payload of [
       { action: "restart", serviceIds: ["motis", 4] },
       { action: "build", all: "yes" },
@@ -1555,7 +1537,11 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
   }
 });
 
-it("retains public corrupt backup metadata, admission failures and intentional restore-all bodies", async () => {
+it("has no SDK operation to replace the live database", () => {
+  expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
+});
+
+it("retains public corrupt backup metadata and refuses deletion of missing backups", async () => {
   const { options, close } = await wire();
   const corrupt = {
     backupId: "broken",
@@ -1588,33 +1574,6 @@ it("retains public corrupt backup metadata, admission failures and intentional r
         ],
       },
     });
-    execute.mockResolvedValueOnce({
-      execution: "sync",
-      kind: "backup.list",
-      value: { backups: [corrupt], warningCount: 1, ...backupListing() },
-    });
-    expect(
-      await sdk.restoreAdminServiceBackup(
-        "broken",
-        { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-        undefined,
-        options,
-      ),
-    ).toMatchObject({
-      status: 409,
-      data: { error: expect.stringContaining("invalid_manifest") },
-    });
-    expect(
-      await sdk.restoreAdminServiceBackup(
-        "missing",
-        { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-        undefined,
-        options,
-      ),
-    ).toMatchObject({
-      status: 404,
-      data: { error: "Backup not found: missing" },
-    });
     expect(
       await sdk.deleteAdminServiceBackup(
         "missing",
@@ -1627,34 +1586,6 @@ it("retains public corrupt backup metadata, admission failures and intentional r
       data: { error: "Backup not found: missing" },
     });
     expect(enqueue).not.toHaveBeenCalled();
-    expect(
-      (
-        await sdk.restoreAdminServiceBackup(
-          "nightly",
-          { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-          undefined,
-          options,
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await sdk.restoreAdminServiceBackup(
-          "nightly",
-          { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-          { serviceIds: [] },
-          options,
-        )
-      ).status,
-    ).toBe(200);
-    expect(enqueue).toHaveBeenCalledTimes(2);
-    for (const [, payload] of enqueue.mock.calls)
-      expect(payload).toEqual({
-        operation: "restore",
-        name: "nightly",
-        serviceIds: [],
-        stopRunning: false,
-      });
   } finally {
     await close();
   }

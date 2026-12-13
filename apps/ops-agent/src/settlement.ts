@@ -35,7 +35,8 @@ import type { OpsExecutionContext, OpsRuntime } from "./runtime";
 /**
  * Operations that change containers claim their targets in the lease store
  * before any effect. Pulls, builds, execs and probes leave running containers
- * alone and claim nothing.
+ * alone and claim nothing. A backup's create leases each service itself while
+ * it stops it.
  */
 export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",
@@ -55,8 +56,6 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   // Must not race a start of the owning service; the other extension
   // resource kinds touch no container and claim nothing.
   "extensionVolumes.remove",
-  // A backup's create leases each service itself while it stops it.
-  "backup.restore",
   "configuration.hardlinks.apply",
   "valhalla.traffic.maintain",
   "valhalla.traffic.refreshWaysToEdges",

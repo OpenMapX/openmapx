@@ -316,7 +316,7 @@ beforeEach(() => {
     installedAt: new Date("2026-01-01T00:00:00Z"),
     startedAt: new Date("2026-01-01T00:00:00Z"),
     staleFallbackSince: null,
-    operationRuns: { create: null, restore: null, delete: null, prune: null },
+    operationRuns: { create: null, delete: null, prune: null },
     enqueueCalls: [],
     enqueueError: null,
     attention: [],
@@ -758,16 +758,13 @@ describe("runBackupsTick", () => {
     expect(enqueueCalls("backup.operation.run")).toEqual([]);
   });
 
-  it.each(["create", "restore"])(
-    "plans no retention delete while a manual %s is active",
-    async (operation) => {
-      inventoryWithScheduled(10);
-      settings({ keepLocal: 3 });
-      jobs([{ type: "backup.operation.run", status: "queued", payload: { operation } }]);
-      await runBackupsTick(deps, signal);
-      expect(enqueueCalls("backup.operation.run")).toEqual([]);
-    },
-  );
+  it("plans no retention delete while a manual create is active", async () => {
+    inventoryWithScheduled(10);
+    settings({ keepLocal: 3 });
+    jobs([{ type: "backup.operation.run", status: "queued", payload: { operation: "create" } }]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+  });
 
   it("plans no retention delete while an extension install is active", async () => {
     inventoryWithScheduled(10);
@@ -923,8 +920,7 @@ describe("runBackupsTick", () => {
       },
     ]);
     state.operationRuns = {
-      create: null,
-      restore: { failed: false, at: "2026-12-19T10:00:00.000Z" },
+      create: { failed: false, at: "2026-12-19T10:00:00.000Z" },
       delete: { failed: true, at: "2026-12-19T10:00:00.000Z" },
       prune: null,
     };
@@ -938,7 +934,7 @@ describe("runBackupsTick", () => {
       (call) => call[0] === "raise" && call[1].key === "backup-failed:scheduled",
     );
     expect(scheduled?.[1]).toMatchObject({ severity: "critical", source: "backups" });
-    expect(state.attention).toContainEqual(["resolve", "backup-operation-failed:restore"]);
+    expect(state.attention).toContainEqual(["resolve", "backup-operation-failed:create"]);
   });
 });
 
@@ -1413,25 +1409,18 @@ describe("backupsTickDeps().latestOperationRuns", () => {
     query.rows = [];
   });
 
-  it("reads create, restore and delete from backup.operation.run by operation, and prune from backup.prune", async () => {
-    query.rows = [
-      [row("job-create", "failed")],
-      [row("job-restore", "succeeded")],
-      [row("job-delete", "running", true)],
-      [],
-    ];
+  it("reads create and delete from backup.operation.run by operation, and prune from backup.prune", async () => {
+    query.rows = [[row("job-create", "failed")], [row("job-delete", "running", true)], []];
     const runs = await backupsTickDeps().latestOperationRuns();
     expect(runs).toEqual({
       create: { failed: true, at: "2026-12-09T05:00:00.000Z", jobId: "job-create" },
-      restore: { failed: false, at: "2026-12-09T05:00:00.000Z", jobId: "job-restore" },
       delete: { failed: true, at: "2026-12-09T04:00:00.000Z", jobId: "job-delete" },
       prune: null,
     });
-    expect(query.wheres).toHaveLength(4);
-    const [create, restore, del, prune] = query.wheres.map(rendered);
+    expect(query.wheres).toHaveLength(3);
+    const [create, del, prune] = query.wheres.map(rendered);
     for (const [source, operation] of [
       [create, "create"],
-      [restore, "restore"],
       [del, "delete"],
     ] as const) {
       expect(source?.sql).toContain(`"admin_job"."type" = $1`);
@@ -1446,7 +1435,7 @@ describe("backupsTickDeps().latestOperationRuns", () => {
   });
 
   it("reads a finished backup.prune job as the prune run", async () => {
-    query.rows = [[], [], [], [{ ...row("job-prune", "failed"), type: "backup.prune" }]];
+    query.rows = [[], [], [{ ...row("job-prune", "failed"), type: "backup.prune" }]];
     expect((await backupsTickDeps().latestOperationRuns()).prune).toEqual({
       failed: true,
       at: "2026-12-09T05:00:00.000Z",

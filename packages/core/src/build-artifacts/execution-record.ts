@@ -589,7 +589,6 @@ const REPORTED_FAILURE_KINDS = new Set([
   "stack.stop",
   "serviceRepository.remove",
   "extensionVolumes.remove",
-  "backup.restore",
 ]);
 /** The settlement recorded on a row, with its receipt checked against its kind's schema. */
 function settlementOf(row: ExecutionRow) {

@@ -106,7 +106,7 @@ export interface BackupsTickDeps {
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
   /**
-   * The most recent finished or parked run of each operation: `create`, `restore` and `delete` from
+   * The most recent finished or parked run of each operation: `create` and `delete` from
    * `backup.operation.run` by `payload.operation`, `prune` from `backup.prune`.
    */
   latestOperationRuns(): Promise<BackupAttentionInput["operationRuns"]>;
@@ -166,16 +166,12 @@ export function backupsTickDeps(): BackupsTickDeps {
             sql`${adminJob.payload}->>'operation' = ${operation}`,
           ),
         );
-      const [create, restore, del, prune] = await Promise.all([
+      const [create, del, prune] = await Promise.all([
         ofOperation("create"),
-        ofOperation("restore"),
         ofOperation("delete"),
         readLatestRunWhere(eq(adminJob.type, "backup.prune")),
       ]);
-      return { create, restore, delete: del, prune } satisfies Record<
-        BackupAttentionOperation,
-        unknown
-      >;
+      return { create, delete: del, prune } satisfies Record<BackupAttentionOperation, unknown>;
     },
     enqueue: (type, payload, createdBy) => jobRunner.enqueue(type, payload, createdBy),
     raiseAttention: (input) => raiseAttention(input),
@@ -213,9 +209,7 @@ function payloadField(job: { payload: unknown }, field: string): unknown {
 /** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
 function holdsBackupStore(job: TickJob): boolean {
   if (job.type === "backup.schedule.run") return true;
-  if (job.type !== "backup.operation.run") return false;
-  const operation = payloadField(job, "operation");
-  return operation === "create" || operation === "restore";
+  return job.type === "backup.operation.run" && payloadField(job, "operation") === "create";
 }
 
 /** Extension installs also take a backup under the store lock. */
@@ -283,7 +277,7 @@ function isLongBackupJob(job: TickJob): boolean {
  * The copy step: the newest instance backup without a matching copy
  * on the target is copied, unless a copy or restore test, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
- * restart, an update, a handoff, a restore or a deletion cut short do not
+ * restart, an update, a handoff or a deletion cut short do not
  * count; the next day's backup is copied once two failed.
  */
 async function enqueueCopy(

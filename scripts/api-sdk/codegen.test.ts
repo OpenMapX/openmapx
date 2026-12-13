@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, stopAdminCompose, setAdminServiceSelection, runAdminServicesBulkAction, restoreAdminServiceBackup } from "./service-admin.generated";
+      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, stopAdminCompose, setAdminServiceSelection, runAdminServicesBulkAction, deleteAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -177,12 +177,13 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       setAdminServiceSelection({}, {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error Build-only fields cannot enter lifecycle actions.
       runAdminServicesBulkAction({action: "start", serviceIds: ["sample"], all: true});
-      restoreAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"}, {serviceIds: [], stopRunning: true});
-      restoreAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
-      // @ts-expect-error Restore admission requires an explicit idempotency key even with no body.
-      restoreAdminServiceBackup("sample");
-      // @ts-expect-error An optional restore body cannot occupy the required header argument.
-      restoreAdminServiceBackup("sample", {serviceIds: [], stopRunning: true});
+      deleteAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
+      // @ts-expect-error Deletion requires an explicit idempotency key even with no body.
+      deleteAdminServiceBackup("sample");
+      // @ts-expect-error An optional deletion body cannot occupy the required header argument.
+      deleteAdminServiceBackup("sample", {locations: ["local"]});
+      // @ts-expect-error Live restores are unavailable to administrator clients.
+      import("./service-admin.generated").then(sdk => sdk.restoreAdminServiceBackup);
     `,
     );
   }
@@ -1230,8 +1231,10 @@ describe("service administration custom-client generation", () => {
       expect(sdk.getStreamAdminServiceLogsUrl("a/b?#", { lines: "20 &" })).toBe(
         "/api/admin/services/a%2Fb%3F%23/logs?lines=20+%26",
       );
-      expect(sdk.getRestoreAdminServiceBackupUrl("a/b?#")).toBe(
-        "/api/admin/services/backups/a%2Fb%3F%23/restore",
+      expect(sdk).not.toHaveProperty("getRestoreAdminServiceBackupUrl");
+      expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
+      expect(sdk.getDeleteAdminServiceBackupUrl("a/b?#")).toBe(
+        "/api/admin/services/backups/a%2Fb%3F%23",
       );
       let acquire: () => Response = () =>
         new Response("services:\n  synthetic: {}\n", {

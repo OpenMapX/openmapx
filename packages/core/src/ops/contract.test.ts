@@ -411,12 +411,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
   "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
-  "backup.restore": {
-    kind: "backup.restore",
-    backupId: "pre-update-20260823",
-    serviceIds: ["postgis"],
-    stopRunning: true,
-  },
   "backup.delete": { kind: "backup.delete", backupId: "pre-update-20260823" },
   "backup.export.open": { kind: "backup.export.open", backupId: "pre-update-20260823" },
   "backup.prune.preview": { kind: "backup.prune.preview" },
@@ -938,9 +932,9 @@ describe("ops contract", () => {
     expect(() =>
       parseOpsRequest(
         request({
-          kind: "backup.restore",
+          kind: "backup.create",
           backupId: "safe",
-          serviceIds: Array.from({ length: 65 }, () => "motis"),
+          scope: { serviceIds: Array.from({ length: 65 }, () => "motis") },
         }),
         { role: "api" },
       ),
@@ -1137,7 +1131,7 @@ describe("ops contract", () => {
     expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
       integrity: { at, ok: false },
     });
-    for (const reason of ["update", "restore", "deletion", "replacement"] as const) {
+    for (const reason of ["update", "deletion", "replacement"] as const) {
       const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
       expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
       // Cancelled before any integrity was read or recorded: none is reported.
@@ -1149,6 +1143,9 @@ describe("ops contract", () => {
       { integrity: null },
       { integrity: null, restoreTest: result.restoreTest },
       { integrity: null, restoreTest: result.restoreTest, restoreTestCancelled: "update" },
+      // Only the host operator restores, and a host restore cancels no agent claim.
+      { integrity: { at, ok: true }, restoreTestCancelled: "restore" },
+      { integrity: null, restoreTestCancelled: "restore" },
     ];
     for (const invalid of [
       { ...result, extra: 1 },
@@ -2933,9 +2930,9 @@ it("refuses a request body of another protocol version", () => {
   ).toThrow(OpsContractError);
 });
 
-it("gives a backup's create and restore twelve hours", () => {
+it("gives a backup's create and its verification twelve hours", () => {
   expect(opsExecutionBudget("backup.create").processMs).toBe(12 * 3600_000);
-  expect(opsExecutionBudget("backup.restore").processMs).toBe(12 * 3600_000);
+  expect(opsExecutionBudget("backup.verify").processMs).toBe(12 * 3600_000);
 });
 
 it("accepts backup.create with scope and labels and authorizes each scope service", async () => {
@@ -2978,26 +2975,6 @@ it("accepts backup.create with scope and labels and authorizes each scope servic
       { allowBackup: () => true, allowService: () => true },
     ),
   ).toBe(false);
-});
-
-it("accepts backup.restore with optional leaveStopped", () => {
-  const parsed = parseOpsRequest(
-    request({
-      kind: "backup.restore",
-      backupId: "pre-update-1",
-      serviceIds: ["postgis"],
-      stopRunning: true,
-      leaveStopped: true,
-    }),
-    { role: "api" },
-  );
-  expect(parsed.operation).toEqual({
-    kind: "backup.restore",
-    backupId: "pre-update-1",
-    serviceIds: ["postgis"],
-    stopRunning: true,
-    leaveStopped: true,
-  });
 });
 
 describe("backup inventory result budget", () => {

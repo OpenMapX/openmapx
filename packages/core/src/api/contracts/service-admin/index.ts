@@ -58,7 +58,6 @@ import {
   adminServiceBackupCreateSchema,
   adminServiceBackupDeleteSchema,
   adminServiceBackupParamsSchema,
-  adminServiceBackupRestoreSchema,
   adminServiceBackupsSchema,
   adminServiceBackupVerifySchema,
   adminServiceDataQuerySchema,
@@ -363,22 +362,6 @@ export const serviceAdminOperations = {
       ...adminCommonResponses,
       200: adminJson(adminServiceAcceptedSchema),
       409: adminJson(httpErrorSchema),
-    },
-  },
-  restoreAdminServiceBackup: {
-    method: "POST",
-    path: "/api/admin/services/backups/:name/restore",
-    auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema,
-      params: adminServiceBackupParamsSchema,
-      body: adminServiceBackupRestoreSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      404: adminJson(httpErrorSchema),
-      409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
     },
   },
   deleteAdminServiceBackup: {
