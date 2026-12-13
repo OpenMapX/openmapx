@@ -85,7 +85,12 @@ import {
   takeOverStoppedApplies,
 } from "./host-apply-staging";
 import { HOST_APPLY_LEASE_KIND, ownContainerId } from "./host-attempt-takeover";
-import { currentHostLease, registeredServiceIds, withHostTargets } from "./host-effect";
+import {
+  currentHostLease,
+  guidedSettlementFailure,
+  registeredServiceIds,
+  withHostTargets,
+} from "./host-effect";
 import { imagePresent, pullGenerationImage } from "./host-release-attempt";
 import type { HostReleaseFence } from "./host-release-fence";
 import {
@@ -94,7 +99,7 @@ import {
   launcherContext,
   reexecInRelease,
 } from "./launcher-reexec";
-import { openUpdateRefusal } from "./open-update-guard";
+import { exitCommands, openUpdateExits, openUpdateRefusal } from "./open-update-guard";
 import {
   recordedAttemptOutcome,
   releaseDataAdmission,
@@ -627,9 +632,34 @@ function outcomeLines(
     );
   else
     lines.push(
-      "The update is still open: run openmapx update status, then openmapx update finish or openmapx update revert.",
+      `The update is still open: run openmapx update status, then ${exitCommands(openUpdateExits(infraDir, { update, progress }))}.`,
     );
   return lines;
+}
+
+/**
+ * What the operator reads when the attempt failed after it published its
+ * update: an open update ends with finish, or revert with a backup; a closed
+ * one whose data admission stayed closed keeps this attempt's lease, which
+ * `update finish` only takes over and releases.
+ */
+function failedAfterPublishing(input: {
+  error: unknown;
+  updateId: string;
+  outcome: ReleaseOutcome | null;
+  backupId: string | null;
+  admissionKept: boolean;
+}): string {
+  const failed = `${messageOf(input.error).replace(/\.$/, "")}. The update ${input.updateId}`;
+  const exits = `openmapx update finish${input.backupId === null ? "" : " or openmapx update revert"}`;
+  if (input.outcome === null)
+    return `${failed} recorded no outcome and may be open: run openmapx update status, then ${exits}.`;
+  if (input.outcome === "partial" || input.outcome === "unknown")
+    return `${failed} recorded ${input.outcome} and is still open: run openmapx update status, then ${exits}.`;
+  const committed = input.outcome === "committed";
+  return input.admissionKept
+    ? `${failed} recorded ${input.outcome}, but data jobs are still paused and this apply keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update.${committed ? " Then run openmapx data link." : ""}`
+    : `${failed} recorded ${input.outcome}. Run openmapx update status${committed ? ", then openmapx data link" : ""}.`;
 }
 
 export interface HostUpdateApplyInput {
@@ -809,6 +839,8 @@ async function applyFromHost(
   let recorded = false;
   const dataFence = { fromRevisionId: admitted.fromRevisionId, manifestDigest: to.manifestDigest };
   let lastOutcome: ReleaseOutcome | null = null;
+  // A closing outcome whose data admission could not be reopened: the lease stays held.
+  let admissionKept = false;
   let requestedFence = false;
   // The lease this apply took, once it holds one.
   let leaseId: string | null = null;
@@ -825,7 +857,13 @@ async function applyFromHost(
             await deps.fence.settle({ rootDir, updateId, outcome: "unused", owner, ...dataFence });
           if (recorded) {
             lastOutcome = ended?.outcome ?? recordedAttemptOutcome(infraDir, updateId, attemptId);
-            await settleReleaseData(deps.fence, rootDir, updateId, lastOutcome);
+            try {
+              await settleReleaseData(deps.fence, rootDir, updateId, lastOutcome);
+            } catch (error) {
+              admissionKept = true;
+              // The error this apply ends with names the way on.
+              throw guidedSettlementFailure(error);
+            }
           }
           return releaseLeaseSettlement(owner, {
             updateId,
@@ -1042,17 +1080,8 @@ async function applyFromHost(
       error: messageOf(error),
       ...(lastOutcome === null ? {} : { outcome: lastOutcome }),
     });
-    if (lastOutcome !== null) {
-      const links =
-        lastOutcome === "committed"
-          ? " Once the services are released, run openmapx data link."
-          : "";
-      throw new Error(
-        `${messageOf(error).replace(/\.$/, "")}. The update ${updateId} recorded ${lastOutcome}. Run openmapx update status. If a stopped launcher still holds the services, restore database access and run openmapx update finish.${links}`,
-      );
-    }
     throw new Error(
-      `${messageOf(error).replace(/\.$/, "")}. The update ${updateId} recorded no outcome and may be open: run openmapx update status, then openmapx update finish${backupId === null ? "" : " or openmapx update revert"}.`,
+      failedAfterPublishing({ error, updateId, outcome: lastOutcome, backupId, admissionKept }),
     );
   }
   const update = services.readReleaseUpdate(infraDir, updateId);

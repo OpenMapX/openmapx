@@ -9,6 +9,52 @@ import { helperDocker } from "../release-helper/render";
 import { stagedApplies, stagedFenceIdentity } from "./host-apply-staging";
 import { type HostReleaseFence, hostReleaseFence } from "./host-release-fence";
 
+type StackContainer = Awaited<ReturnType<typeof stackContainers>>[number];
+
+/**
+ * Each container as an operator finds it with Docker: its short id, name and
+ * state, and the configuration generation that created it. Without Docker's
+ * answer, its id and generation alone.
+ */
+async function describeContainers(containers: readonly StackContainer[]): Promise<string> {
+  const ids = containers.flatMap((container) => container.containerId ?? []);
+  const inspected = new Map<string, { name: string; state: string }>();
+  if (ids.length > 0) {
+    try {
+      const output = await helperDocker([
+        "container",
+        "inspect",
+        "--format",
+        "{{.Id}} {{.Name}} {{.State.Status}}",
+        ...ids,
+      ]);
+      for (const line of output.split("\n")) {
+        const [id, name, state] = line.trim().split(" ");
+        if (id && name && state) inspected.set(id, { name: name.replace(/^\//, ""), state });
+      }
+    } catch {
+      // Named by id and generation alone.
+    }
+  }
+  return containers
+    .map((container) => {
+      const id = container.containerId?.slice(0, 12) ?? "without an id";
+      const seen = container.containerId ? inspected.get(container.containerId) : undefined;
+      const configuration = `configuration ${container.revisionId ?? "unknown"}`;
+      return seen
+        ? `${id} ${seen.name} (${seen.state}, ${configuration})`
+        : `${id} (${configuration})`;
+    })
+    .join(", ");
+}
+
+/** Identify ambiguous containers without guessing which one owns the database. */
+async function severalPostgis(containers: readonly StackContainer[]): Promise<Error> {
+  return new Error(
+    `Found more than one PostGIS container: ${await describeContainers(containers)}. Check each container's Compose project, configuration and database volume with docker container inspect. Retry only after confirming that a single container owns this installation's database.`,
+  );
+}
+
 /** Recovery needs the database to check the original fence. Only an interrupted
  * PostGIS replacement permits starting it first, under the recovery lease. */
 export async function restoreInterruptedPostgis(
@@ -26,10 +72,7 @@ export async function restoreInterruptedPostgis(
     );
   const service = services.CORE_SERVICE_ID.postgis;
   const containers = (await stackContainers(infraDir)).filter((c) => c.serviceId === service);
-  if (containers.length > 1)
-    throw new Error(
-      "Found more than one PostGIS container. Verify which container owns the database before retrying.",
-    );
+  if (containers.length > 1) throw await severalPostgis(containers);
   const [container] = containers;
   if (container) {
     if (!container.containerId) throw new Error("Cannot identify the PostGIS container.");
@@ -70,8 +113,11 @@ export async function restoreInterruptedPostgis(
 /** Never issue a privileged query to a different Compose project's database. */
 async function databaseFor(rootDir: string | undefined) {
   if (!rootDir) throw Error("A host release requires the root of its installation.");
-  const containers = await stackContainers(join(rootDir, "infra", "docker"));
-  if (containers.filter((c) => c.serviceId === services.CORE_SERVICE_ID.postgis).length !== 1)
+  const postgis = (await stackContainers(join(rootDir, "infra", "docker"))).filter(
+    (c) => c.serviceId === services.CORE_SERVICE_ID.postgis,
+  );
+  if (postgis.length > 1) throw await severalPostgis(postgis);
+  if (postgis.length !== 1)
     throw Error(
       "Cannot identify this installation's PostGIS container. Check openmapx update status.",
     );

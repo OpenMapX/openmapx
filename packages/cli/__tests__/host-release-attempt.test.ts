@@ -461,6 +461,47 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).not.toHaveBeenCalled();
   });
 
+  it("offers only revert in update status after an interrupted revert, and says why", async () => {
+    const F = "f".repeat(64);
+    await deadHostAttempt({ launcherContainerId: F, phase: "revert-restored" });
+    const lines = await describeOpenUpdate(infraDir, {
+      runningHelperAttempts: async () => [],
+      agentContainerExists: async () => true,
+      containerRunning: async () => false,
+    });
+    expect(lines).toContain(
+      `Its launcher container ${F} has stopped: update revert takes over its lease.`,
+    );
+    expect(lines.slice(-2)).toEqual([
+      "A revert of this update was interrupted; only openmapx update revert continues it.",
+      "Return to v1.0.1: openmapx update revert",
+    ]);
+    expect(lines.join("\n")).not.toContain("update finish");
+  });
+
+  it.each(["finish", "revert"] as const)(
+    "names only revert when %s meets an interrupted revert started outside the launcher",
+    async (mode) => {
+      await deadHostAttempt({
+        launcherContainerId: null,
+        phase: "revert-restored",
+        operationKey: "opk1_outsideTheLauncher",
+      });
+      const d = deps();
+      await expect(runHostReleaseAttempt(attemptInput(mode), d.value)).rejects.toThrow(
+        `The revert attempt opk1_outsideTheLauncher of update ${U} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run openmapx control resolve --op opk1_outsideTheLauncher --as failed, then openmapx update revert.`,
+      );
+      expect(d.runMode).not.toHaveBeenCalled();
+    },
+  );
+
+  it("names finish and revert when an attempt started outside the launcher left the update open", async () => {
+    await deadHostAttempt({ launcherContainerId: null, operationKey: "opk1_outsideTheLauncher" });
+    await expect(runHostReleaseAttempt(attemptInput("revert"), deps().value)).rejects.toThrow(
+      "run openmapx control resolve --op opk1_outsideTheLauncher --as failed, then openmapx update finish or openmapx update revert.",
+    );
+  });
+
   it("finishes after a killed revert that had not passed reverting, without resolving the revert", async () => {
     const { lease } = await deadHostAttempt({
       launcherContainerId: "f".repeat(64),
@@ -1183,8 +1224,12 @@ describe("recovering a killed host attempt that holds the agent", () => {
         ),
       ).toBe(1);
       expect(store().list()).toMatchObject([{ ownerKind: "release.finish" }]);
-      expect(printed.join(" ")).toContain("openmapx update finish");
+      expect(printed).toContain(
+        "The update recorded committed, but data jobs are still paused and this attempt keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update.",
+      );
       expect(printed.join(" ")).not.toContain("openmapx data link");
+      // One way on: no control resolve beside update finish.
+      expect(errors).toEqual([failStatus ? "cannot publish status" : "database unavailable"]);
     },
   );
 
@@ -1357,6 +1402,95 @@ describe("recovering a killed host attempt that holds the agent", () => {
     expect(store().list()).toEqual([]);
   });
 
+  it("settles nothing when the killed attempt commits while its launcher container is checked, and the next finish releases it", async () => {
+    const { lease, attempt } = await deadHostAttempt({ launcherContainerId: F, mode: "finish" });
+    const key = lease.owner.operationKey;
+    // The attempt still ran when the command read its outcome; it recorded
+    // its commit and was killed before Docker answered.
+    const d = deps({
+      containerRunning: async () => {
+        progress(attempt.attemptId, "committed", "soaking");
+        return false;
+      },
+    });
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(errors).toEqual([
+      `The interrupted finish attempt ${key} of update ${U} recorded committed while this command checked that its launcher container ${F} had stopped, so nothing was changed. Run openmapx update finish again; it only releases the services of the closed update.`,
+    ]);
+    expect(fence.settle).not.toHaveBeenCalled();
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+    expect(d.runMode).not.toHaveBeenCalled();
+
+    printed = [];
+    errors = [];
+    const again = deps();
+    await expect(command("finish", again)).resolves.toBe(0);
+    expect(errors).toEqual([]);
+    expect(fence.settle).toHaveBeenCalledExactlyOnceWith({
+      rootDir: root,
+      updateId: U,
+      outcome: "applied",
+    });
+    expect(store().get(lease.leaseId)).toBeUndefined();
+    expect(printed).toEqual([
+      `Took over the lease of the interrupted attempt ${key}`,
+      `Update ${U} is no longer open; it ended committed.`,
+      linksHint,
+    ]);
+    expect(again.runMode).not.toHaveBeenCalled();
+  });
+
+  it("settles nothing when the killed attempt records partial while its launcher container is checked, and the next finish continues from it", async () => {
+    const { lease, attempt } = await deadHostAttempt({ launcherContainerId: F, mode: "finish" });
+    const key = lease.owner.operationKey;
+    const d = deps({
+      containerRunning: async () => {
+        progress(attempt.attemptId, "partial", "replacing");
+        return false;
+      },
+    });
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(errors).toEqual([
+      `The interrupted finish attempt ${key} of update ${U} recorded partial while this command checked that its launcher container ${F} had stopped, so nothing was changed. Run openmapx update status, then openmapx update finish or openmapx update revert.`,
+    ]);
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+    expect(d.runMode).not.toHaveBeenCalled();
+
+    errors = [];
+    const again = deps();
+    await expect(command("finish", again)).resolves.toBe(0);
+    expect(errors).toEqual([]);
+    expect(store().get(lease.leaseId)).toBeUndefined();
+    // A partial attempt is continued by a finish of its own, not resolved.
+    expect(again.runMode).toHaveBeenCalledWith("finish", expect.anything());
+  });
+
+  it("settles nothing when another attempt of the update appears while the launcher container is checked", async () => {
+    const { lease } = await deadHostAttempt({ launcherContainerId: F, mode: "finish" });
+    const d = deps({
+      containerRunning: async () => {
+        write("attempt-3.json", {
+          version: 1,
+          updateId: U,
+          attemptId: randomUUID(),
+          mode: "finish",
+          leaseId: randomUUID(),
+          leaseChild: null,
+          deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
+          launchedBy: "ops-agent",
+          launcherContainerId: null,
+        });
+        return false;
+      },
+    });
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(errors).toEqual([
+      `Update ${U} changed while this command checked the interrupted attempt ${lease.owner.operationKey}, so nothing was changed. Run openmapx update status before retrying.`,
+    ]);
+    expect(fence.settle).not.toHaveBeenCalled();
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+  });
+
   it("keeps the lease of a host apply that recorded its commit while its launcher container still runs", async () => {
     const lease = await killedHostApply(F, "committed");
     const d = deps({ containerRunning: async () => true });
@@ -1476,6 +1610,32 @@ describe("recovering a killed host attempt that holds the agent", () => {
     },
   );
 
+  it("offers neither finish nor revert until Docker confirms the launcher has stopped", async () => {
+    await killedHostApply(F);
+    const running = (await statusOf(async () => true)).join("\n");
+    expect(running).not.toContain("openmapx update finish");
+    expect(running).not.toContain("openmapx update revert");
+    const unknown = (await statusOf(unanswered)).join("\n");
+    expect(unknown).toContain("Docker cannot say");
+    expect(unknown).not.toContain("openmapx update finish");
+    expect(unknown).not.toContain("openmapx update revert");
+    expect((await statusOf(async () => false)).slice(-2)).toEqual([
+      "Finish the update: openmapx update finish",
+      "Return to v1.0.1: openmapx update revert",
+    ]);
+  });
+
+  it("names only finish in update status for a stopped host apply without a pre-update backup", async () => {
+    await killedHostApply(F);
+    write("update.json", { ...update, backupId: null });
+    const lines = await statusOf(async () => false);
+    expect(lines).toContain(
+      `Its launcher container ${F} has stopped: update finish takes over its lease.`,
+    );
+    expect(lines.at(-1)).toBe("Finish the update: openmapx update finish");
+    expect(lines.join("\n")).not.toContain("update revert");
+  });
+
   it("names control resolve in update status for an open host apply started outside the launcher", async () => {
     const lease = await killedHostApply(null);
     const lines = await statusOf(async () => true);
@@ -1498,7 +1658,7 @@ describe("recovering a killed host attempt that holds the agent", () => {
       F,
       async (): Promise<boolean> => false,
       (key: string) =>
-        `Its apply attempt ${key} still holds the services, but its launcher container ${F} has stopped: run openmapx update finish to take over its lease.`,
+        `Its apply attempt ${key} still holds the services, but its launcher container ${F} has stopped: run openmapx update finish to take over its lease; it only releases the services of the closed update.`,
     ],
     [
       "still runs",

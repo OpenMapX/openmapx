@@ -59,6 +59,7 @@ import {
 } from "./host-attempt-takeover";
 import {
   currentHostLease,
+  guidedSettlementFailure,
   leasedHostEffect,
   registeredServiceIds,
   withHostTargets,
@@ -71,6 +72,7 @@ import {
   reexecInRelease,
   runningRelease,
 } from "./launcher-reexec";
+import { exitCommands, type OpenUpdateExits, openUpdateExits } from "./open-update-guard";
 import {
   recordedAttemptOutcome,
   releaseDataAdmission,
@@ -362,6 +364,17 @@ function withDefaults(deps: Partial<HostReleaseAttemptDeps>): HostReleaseAttempt
 function newestOutcome(infraDir: string, updateId: string): ReleaseOutcome | null {
   const attempt = services.newestReleaseAttempt(infraDir, updateId);
   return attempt === null ? null : recordedAttemptOutcome(infraDir, updateId, attempt.attemptId);
+}
+
+/** Which of finish and revert may end the update as its progress now stands. */
+function exitsOf(infraDir: string, update: ReleaseUpdateRecord): OpenUpdateExits {
+  let progress: ReleaseProgress | null;
+  try {
+    progress = services.readReleaseProgress(infraDir, update.updateId);
+  } catch {
+    progress = null;
+  }
+  return openUpdateExits(infraDir, { update, progress });
 }
 
 /** The leases named in the update's attempt files that an earlier host attempt did not take. */
@@ -679,9 +692,9 @@ export async function runHostReleaseAttempt(
             await settleReleaseData(deps.fence, rootDir, updateId, outcome);
           } catch (error) {
             deps.print(
-              `The update recorded ${outcome}, but data jobs are still paused. Run openmapx update status. Once the launcher has stopped, restore database access and run openmapx update finish to release the services.`,
+              `The update recorded ${outcome}, but data jobs are still paused and this attempt keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update.`,
             );
-            throw error;
+            throw guidedSettlementFailure(error);
           }
           if (!result && outcome === "committed")
             deps.print(
@@ -873,7 +886,11 @@ function resolveCommand(
  * Settles and releases a killed host attempt's lease with the outcome it
  * recorded; whether it took it over, which a lease already gone needs not.
  * Only the lease the attempt took is taken over, and only once its launcher
- * container has stopped.
+ * container has stopped. The attempt may have recorded more between the read
+ * of `recorded` and Docker's answer: once the container is seen stopped, the
+ * update, its newest attempt and that attempt's outcome are read again, and
+ * any change leaves the lease and data admission as they are, so that the
+ * next run settles what the attempt ended with.
  */
 async function takeOverDeadAttempt(
   infraDir: string,
@@ -889,7 +906,24 @@ async function takeOverDeadAttempt(
       leaseId: dead.leaseId,
       launcherContainerId: dead.launcherContainerId,
       attemptLease: attemptLease(dead),
-      beforeRelease: async () => {
+      beforeRelease: async (lease) => {
+        const key = lease.owner.operationKey;
+        if (
+          services.listReleaseUpdates(infraDir)[0]?.updateId !== update.updateId ||
+          !isDeepStrictEqual(services.newestReleaseAttempt(infraDir, update.updateId), dead)
+        )
+          throw new Error(
+            `Update ${update.updateId} changed while this command checked the interrupted attempt ${key}, so nothing was changed. Run openmapx update status before retrying.`,
+          );
+        const now = newestOutcome(infraDir, update.updateId);
+        if (now !== recorded) {
+          const changed = `The interrupted ${dead.mode} attempt ${key} of update ${update.updateId} recorded ${now ?? "no outcome"} while this command checked that its launcher container ${dead.launcherContainerId} had stopped, so nothing was changed.`;
+          throw new Error(
+            closingOutcome(now)
+              ? `${changed} Run openmapx update finish again; it only releases the services of the closed update.`
+              : `${changed} Run openmapx update status, then ${exitCommands(exitsOf(infraDir, update))}.`,
+          );
+        }
         if (update.maintenanceId === null)
           await settleReleaseData(
             deps.fence,
@@ -911,7 +945,7 @@ async function takeOverDeadAttempt(
     const attempt = `The ${dead.mode} attempt ${error.operationKey} of update ${update.updateId}`;
     throw new Error(
       error.containerId === null
-        ? `${attempt} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolveCommand(error.operationKey, update, recorded)}${closingOutcome(recorded) ? "." : " and repeat this command."}`
+        ? `${attempt} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolveCommand(error.operationKey, update, recorded)}${closingOutcome(recorded) ? "." : `, then ${exitCommands(exitsOf(infraDir, update))}.`}`
         : `${attempt} still runs in launcher container ${error.containerId}${recorded === null ? "" : ` after it recorded ${recorded}`}. Wait for it to end, then run openmapx update status.`,
     );
   }
@@ -1042,18 +1076,14 @@ function heldHostAttempt(
   return lease && hostLeaseMatches(lease, attemptLease(attempt)) ? { attempt, lease } : null;
 }
 
-/**
- * What `update status` says of a newest attempt that a host command ran and
- * whose lease is still held: whether its launcher container still runs, has
- * stopped so that finish or revert take its lease over, or cannot be checked.
- */
+/** Show the newest host attempt's lease and defer recovery while its launcher may still be running. */
 async function hostAttemptLines(
   infraDir: string,
   update: ReleaseUpdateRecord,
   deps: HostReleaseAttemptDeps,
-): Promise<string[]> {
+): Promise<{ lines: string[]; deferRecovery: boolean }> {
   const held = heldHostAttempt(infraDir, update.updateId);
-  if (!held) return [];
+  if (!held) return { lines: [], deferRecovery: false };
   const { attempt, lease } = held;
   const key = lease.owner.operationKey;
   const container = attempt.launcherContainerId;
@@ -1069,24 +1099,37 @@ async function hostAttemptLines(
   }
   const recorded = newestOutcome(infraDir, update.updateId);
   const resolve = resolveCommand(key, update, recorded);
-  if (!closingOutcome(recorded))
-    return [
-      {
-        running: `It still runs in launcher container ${container}; wait for it to end before finishing or reverting.`,
-        stopped: `Its launcher container ${container} has stopped: update finish and update revert take over its lease.`,
-        outside: `It was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, end it with ${resolve}.`,
-        unknown: `Docker cannot say whether its launcher container ${container} still runs.`,
-      }[state],
-    ];
+  const deferRecovery = state === "running" || state === "unknown";
+  if (!closingOutcome(recorded)) {
+    const exits = exitsOf(infraDir, update);
+    const takeOver =
+      exits.finish && exits.revert
+        ? "update finish and update revert take over its lease"
+        : `update ${exits.finish ? "finish" : "revert"} takes over its lease`;
+    return {
+      deferRecovery,
+      lines: [
+        {
+          running: `It still runs in launcher container ${container}; wait for it to end before finishing or reverting.`,
+          stopped: `Its launcher container ${container} has stopped: ${takeOver}.`,
+          outside: `It was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, end it with ${resolve}.`,
+          unknown: `Docker cannot say whether its launcher container ${container} still runs.`,
+        }[state],
+      ],
+    };
+  }
   const its = `Its ${attempt.mode} attempt ${key}`;
-  return [
-    {
-      running: `${its} still runs in launcher container ${container} and holds the services until it ends.`,
-      stopped: `${its} still holds the services, but its launcher container ${container} has stopped: run openmapx update finish to take over its lease.`,
-      outside: `${its} still holds the services and was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolve}.`,
-      unknown: `${its} still holds the services. Docker cannot say whether its launcher container ${container} still runs.`,
-    }[state],
-  ];
+  return {
+    deferRecovery,
+    lines: [
+      {
+        running: `${its} still runs in launcher container ${container} and holds the services until it ends.`,
+        stopped: `${its} still holds the services, but its launcher container ${container} has stopped: run openmapx update finish to take over its lease; it only releases the services of the closed update.`,
+        outside: `${its} still holds the services and was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolve}.`,
+        unknown: `${its} still holds the services. Docker cannot say whether its launcher container ${container} still runs.`,
+      }[state],
+    ],
+  };
 }
 
 /**
@@ -1094,7 +1137,9 @@ async function hostAttemptLines(
  * whether a host attempt that still holds its lease runs, the failed service
  * with the helper's message, the backup a revert returns to, every lease of
  * another operation that would make finish or revert wait or refuse, whether
- * an agent container exists, and the two commands. Without an open update,
+ * an agent container exists, and the commands that may end it: none while a
+ * host launcher may still run, only revert once a revert was interrupted, revert
+ * only with a pre-update backup. Without an open update,
  * the last update and whether the host attempt that closed it still holds
  * its lease. Either way, each `update apply` that holds its lease without
  * having published its update, and whether its launcher container runs.
@@ -1120,7 +1165,7 @@ export async function describeOpenUpdate(
         ? [
             `The last update ${last.updateId}, ${last.fromRelease} to ${last.toRelease}, ended ${last.outcome ?? "without a recorded outcome"}.`,
             ...(newest?.updateId === last.updateId
-              ? await hostAttemptLines(infraDir, newest, deps)
+              ? (await hostAttemptLines(infraDir, newest, deps)).lines
               : []),
           ]
         : []),
@@ -1135,7 +1180,8 @@ export async function describeOpenUpdate(
     `Outcome: ${open.reason === "no-outcome" ? "none recorded" : open.reason}${progress?.phase ? `, phase ${progress.phase}` : ""}`,
   ];
   if (newest) lines.push(`Newest attempt: ${newest.mode}, launched by ${newest.launchedBy}`);
-  lines.push(...(await hostAttemptLines(infraDir, update, deps)));
+  const host = await hostAttemptLines(infraDir, update, deps);
+  lines.push(...host.lines);
   if (progress?.failedService)
     lines.push(
       `Failed service: ${progress.failedService}${progress.message ? `: ${progress.message}` : ""}`,
@@ -1177,8 +1223,13 @@ export async function describeOpenUpdate(
         ? "No operations agent container exists; nothing of this update waits for it."
         : "No operations agent container exists; update finish and update revert start it from the current configuration.",
   );
-  lines.push("Finish the update: openmapx update finish");
-  if (update.backupId !== null)
-    lines.push(`Return to ${update.from.releaseId}: openmapx update revert`);
+  if (host.deferRecovery) return lines;
+  const exits = openUpdateExits(infraDir, open);
+  if (exits.revertRequired)
+    lines.push(
+      "A revert of this update was interrupted; only openmapx update revert continues it.",
+    );
+  if (exits.finish) lines.push("Finish the update: openmapx update finish");
+  if (exits.revert) lines.push(`Return to ${update.from.releaseId}: openmapx update revert`);
   return lines;
 }

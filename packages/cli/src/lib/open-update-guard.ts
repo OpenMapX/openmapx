@@ -1,3 +1,4 @@
+import type { ReleaseProgress, ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { runsInAgent } from "./agent-integrations";
@@ -60,6 +61,46 @@ export function refusedWhileUpdateOpen(command: Command): boolean {
   return REFUSED_WHILE_UPDATE_OPEN[commandPath(command)]?.(command.opts()) ?? false;
 }
 
+/** The commands that may end an open update. */
+export interface OpenUpdateExits {
+  finish: boolean;
+  revert: boolean;
+  /** A revert of the update passed its first step, so only `update revert` continues it. */
+  revertRequired: boolean;
+}
+
+/**
+ * Which of `update finish` and `update revert` may end the open update: only
+ * revert once a revert of it passed its first step, since finish refuses
+ * then; otherwise finish, and revert when a pre-update backup was taken.
+ * Attempt files that cannot be read count as no interrupted revert: each
+ * command checks again before it changes anything.
+ */
+export function openUpdateExits(
+  infraDir: string,
+  open: { update: ReleaseUpdateRecord; progress: ReleaseProgress | null },
+): OpenUpdateExits {
+  let revertRequired: boolean;
+  try {
+    revertRequired = services.releaseRevertRequired(infraDir, open.update.updateId, open.progress);
+  } catch {
+    revertRequired = false;
+  }
+  return revertRequired
+    ? { finish: false, revert: true, revertRequired }
+    : { finish: true, revert: open.update.backupId !== null, revertRequired };
+}
+
+/** The commands of `exits`, as the operator runs them. */
+export function exitCommands(exits: OpenUpdateExits): string {
+  return [
+    exits.finish ? "openmapx update finish" : null,
+    exits.revert ? "openmapx update revert" : null,
+  ]
+    .filter((command) => command !== null)
+    .join(" or ");
+}
+
 /**
  * Why `action` may not run now, or null: an update is open, or the update
  * records cannot be read, so one may be. Reads files only.
@@ -72,10 +113,15 @@ export function openUpdateRefusal(infraDir: string, action: string): string | nu
     return `openmapx ${action} is refused: the release update records cannot be read (${error instanceof Error ? error.message : String(error)}), so an update may be open. Run openmapx update status, then end the update with openmapx update finish or openmapx update revert.`;
   }
   if (!open) return null;
-  const guidance = `openmapx ${action} is refused: update ${open.update.updateId} to ${open.update.to.releaseId} is open. Run openmapx update status, then finish it with openmapx update finish`;
-  return open.update.backupId === null
-    ? `${guidance}.`
-    : `${guidance} or return to ${open.update.from.releaseId} with openmapx update revert.`;
+  const { update } = open;
+  const refused = `openmapx ${action} is refused: update ${update.updateId} to ${update.to.releaseId} is open`;
+  const exits = openUpdateExits(infraDir, open);
+  if (exits.revertRequired)
+    return `${refused} and its revert was interrupted. Run openmapx update status, then continue the return to ${update.from.releaseId} with openmapx update revert.`;
+  const guidance = `${refused}. Run openmapx update status, then finish it with openmapx update finish`;
+  return exits.revert
+    ? `${guidance} or return to ${update.from.releaseId} with openmapx update revert.`
+    : `${guidance}.`;
 }
 
 /**

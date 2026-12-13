@@ -358,9 +358,50 @@ describe("update apply from the host", () => {
       outcome: "applied",
     });
     expect(store().list()).toEqual([]);
-    expect(errors.join(" ")).toMatch(/recorded committed/);
-    expect(errors.join(" ")).toContain("openmapx data link");
+    expect(errors).toEqual([
+      `cannot publish status. The update ${applied[0]?.update.updateId} recorded committed. Run openmapx update status, then openmapx data link.`,
+    ]);
   });
+  it("names update finish only to release the services when a committed apply fails and data admission stays closed", async () => {
+    fence.settle.mockRejectedValueOnce(Error("database unavailable"));
+    expect(
+      await apply({
+        runApply: async (input) => {
+          await helperEnding("committed")(input);
+          throw Error("cannot publish status");
+        },
+      }),
+    ).toBe(1);
+    expect(store().list()).toMatchObject([{ ownerKind: "release.apply" }]);
+    // One way on: no control resolve beside update finish.
+    expect(errors).toEqual([
+      `cannot publish status. The update ${applied[0]?.update.updateId} recorded committed, but data jobs are still paused and this apply keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update. Then run openmapx data link.`,
+    ]);
+  });
+  it.each([
+    [true, "openmapx update finish or openmapx update revert"],
+    [false, "openmapx update finish"],
+  ])(
+    "names the ways on when an apply that left its update open fails (backup %s)",
+    async (backup, exits) => {
+      expect(
+        await apply(
+          {
+            runApply: async (input) => {
+              await helperEnding("partial")(input);
+              throw Error("cannot publish status");
+            },
+          },
+          backup,
+        ),
+      ).toBe(1);
+      expect(store().list()).toEqual([]);
+      expect(fence.settle).not.toHaveBeenCalled();
+      expect(errors).toEqual([
+        `cannot publish status. The update ${applied[0]?.update.updateId} recorded partial and is still open: run openmapx update status, then ${exits}.`,
+      ]);
+    },
+  );
 
   it("rechecks the prepared fence just before publishing even without a backup", async () => {
     fence.verify.mockRejectedValueOnce(Error("fence withdrawn"));
@@ -494,6 +535,13 @@ describe("update apply from the host", () => {
     expect(printed).toContain(EXTENSION_COMPATIBILITY_UNKNOWN);
     expect(printed).toContain("The update will recreate: api, web");
     expect(printed).toContain(`The update ${update.updateId} to candidate ended committed.`);
+  });
+
+  it("leaves a failed update without a pre-update backup open with finish as the way on", async () => {
+    expect(await apply({ runApply: helperEnding("partial") }, false)).toBe(1);
+    expect(printed.at(-1)).toBe(
+      "The update is still open: run openmapx update status, then openmapx update finish.",
+    );
   });
 
   it("takes no backup with --no-backup and says the update cannot be reverted", async () => {

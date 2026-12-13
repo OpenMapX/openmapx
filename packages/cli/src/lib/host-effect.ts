@@ -112,6 +112,18 @@ async function settleHostRoot(
     );
 }
 
+const guidedSettlementFailures = new WeakSet<object>();
+
+/**
+ * Marks an error a `settlementOf` throws after it told the operator how to
+ * recover, so that {@link withHostTargets} adds no `control resolve` advice
+ * of its own. Returns `error`.
+ */
+export function guidedSettlementFailure<E>(error: E): E {
+  if (typeof error === "object" && error !== null) guidedSettlementFailures.add(error);
+  return error;
+}
+
 const heldLeases = new AsyncLocalStorage<{ leaseId: string; owner: ExecutionRef }>();
 /** The lease the running host effect holds, for requests made under it. */
 export function currentHostLease(): { leaseId: string; owner: ExecutionRef } | undefined {
@@ -141,7 +153,8 @@ export async function withHostTargets<T>(
     /**
      * The known settlement of the root, from the effect's result (`undefined`
      * when it threw). Complete any durable cleanup before returning the
-     * settlement. A failure here leaves the lease held for recovery.
+     * settlement. A failure here leaves the lease held for recovery; throw it
+     * through {@link guidedSettlementFailure} once the operator was told how.
      */
     settlementOf?: (
       owner: ExecutionRef,
@@ -186,10 +199,15 @@ export async function withHostTargets<T>(
       // also fails leaves the targets held for the operator.
       try {
         await settleWith(undefined);
-      } catch {
-        log.err(
-          `The targets of ${input.kind} stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
-        );
+      } catch (settleError) {
+        const guided =
+          typeof settleError === "object" &&
+          settleError !== null &&
+          guidedSettlementFailures.has(settleError);
+        if (!guided)
+          log.err(
+            `The targets of ${input.kind} stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
+          );
       }
       throw error;
     }

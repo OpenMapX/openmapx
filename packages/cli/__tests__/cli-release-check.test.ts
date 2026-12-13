@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,7 @@ import { registerComposeCommands } from "../src/commands/compose";
 import { registerUpdateCommands } from "../src/commands/update";
 import * as release from "../src/lib/release";
 import { runUpdateCheck } from "../src/lib/system-update";
+import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
 let commandDocker: release.ReleaseDockerRunner | undefined;
 vi.mock("execa", async (original) => ({
@@ -307,6 +309,63 @@ describe("update check from the host", () => {
       expect(printed.join("\n")).not.toContain("Apply it:");
     },
   );
+
+  it("names only update revert while a revert of the open update was interrupted", async () => {
+    const f = await fixture();
+    f.candidate.sourceSequence = 1001;
+    const updateId = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
+    const attemptId = "8a2b4c6d-1e3f-4a5b-8c7d-9e0f1a2b3c4d";
+    const record = (name: string, value: unknown) =>
+      services.writeReleaseRecordAtomically(
+        join(services.releaseUpdateDirectory(f.infraDir, updateId), name),
+        value,
+      );
+    record("update.json", {
+      version: 1,
+      updateId,
+      apiJobId: null,
+      maintenanceId: null,
+      from: {
+        releaseId: "running",
+        manifestDigest: `sha256:${"2".repeat(64)}`,
+        ociDigest: null,
+        revisionId: String(f.before),
+        agentImageId: `sha256:${"3".repeat(64)}`,
+      },
+      to: candidateOf(releaseWith({}, "v1.0.2")),
+      backupId: "pre-update-0193",
+      createdAt: new Date().toISOString(),
+    } satisfies ReleaseUpdateRecord);
+    record("attempt-1.json", {
+      version: 1,
+      updateId,
+      attemptId,
+      mode: "revert",
+      leaseId: "5f0c2e7b-3a8d-4e1f-9b6c-2d7a8e9f0a1b",
+      leaseChild: null,
+      deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
+      launchedBy: "host-cli",
+      launcherContainerId: null,
+    });
+    record("progress.json", {
+      version: 1,
+      updateId,
+      attemptId,
+      outcome: null,
+      phase: "revert-restored",
+      fingerprintBefore: null,
+      committedRevisionId: null,
+      failedService: null,
+      message: null,
+      services: [],
+      updatedAt: new Date().toISOString(),
+    });
+    const { printed } = await check(f);
+    expect(printed.at(-1)).toBe(
+      `openmapx update apply is refused: update ${updateId} to v1.0.2 is open and its revert was interrupted. Run openmapx update status, then continue the return to running with openmapx update revert.`,
+    );
+    expect(printed.join("\n")).not.toContain("update finish");
+  });
 
   it("refuses a disabled channel before any registry call", async () => {
     const f = await fixture();

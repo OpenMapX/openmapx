@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { restoreInterruptedPostgis } from "../src/lib/release-data-admission";
+import { releaseDataAdmission, restoreInterruptedPostgis } from "../src/lib/release-data-admission";
 
 const mocks = vi.hoisted(() => ({
   inventory: vi.fn(),
@@ -68,7 +68,40 @@ describe("interrupted PostGIS replacement", () => {
       .mockRejectedValueOnce(Error("another installation"));
     await expect(recover()).rejects.toThrow("more than one");
     await expect(recover()).rejects.toThrow("another installation");
-    expect(mocks.docker).not.toHaveBeenCalled();
+    // At most a read of the containers it names.
+    for (const [args] of mocks.docker.mock.calls)
+      expect((args as string[]).slice(0, 2)).toEqual(["container", "inspect"]);
+  });
+  const leftover = { serviceId: "postgis", containerId: "a".repeat(64), revisionId: "old" };
+  const replacement = { serviceId: "postgis", containerId: "b".repeat(64), revisionId: "new" };
+  const named = `Found more than one PostGIS container: aaaaaaaaaaaa aaaaaaaaaaaa_openmapx-postgis-1 (exited, configuration old), bbbbbbbbbbbb openmapx-postgis-1 (created, configuration new). Check each container's Compose project, configuration and database volume with docker container inspect. Retry only after confirming that a single container owns this installation's database.`;
+  it("names each PostGIS container, its state and its configuration when there are several", async () => {
+    mocks.inventory.mockResolvedValue([leftover, replacement]);
+    mocks.docker.mockResolvedValue(
+      `${"a".repeat(64)} /aaaaaaaaaaaa_openmapx-postgis-1 exited\n${"b".repeat(64)} /openmapx-postgis-1 created\n`,
+    );
+    await expect(recover()).rejects.toThrow(named);
+    await expect(
+      releaseDataAdmission.verify({ rootDir: "/root", updateId: "u", manifestDigest: "d" }),
+    ).rejects.toThrow(named);
+    expect(mocks.inventory).toHaveBeenLastCalledWith("/root/infra/docker");
+    expect(mocks.docker).toHaveBeenCalledWith([
+      "container",
+      "inspect",
+      "--format",
+      "{{.Id}} {{.Name}} {{.State.Status}}",
+      "a".repeat(64),
+      "b".repeat(64),
+    ]);
+    for (const [args] of mocks.docker.mock.calls)
+      expect((args as string[]).slice(0, 2)).toEqual(["container", "inspect"]);
+  });
+  it("still names the PostGIS containers when Docker cannot inspect them", async () => {
+    mocks.inventory.mockResolvedValue([leftover, replacement]);
+    mocks.docker.mockRejectedValue(Error("daemon gone"));
+    await expect(recover()).rejects.toThrow(
+      "Found more than one PostGIS container: aaaaaaaaaaaa (configuration old), bbbbbbbbbbbb (configuration new).",
+    );
   });
   it("refuses a generation from another update or cancellation before starting PostGIS", async () => {
     mocks.current.mockReturnValueOnce("other");

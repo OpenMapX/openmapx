@@ -91,7 +91,7 @@ Keep previous images, configuration and backups until the rollback window closes
 
 ## When an update did not complete
 
-Run `openmapx update status`. It works without the API and shows the release, phase, failed service, recovery choices and backup time. Correct the reported cause before continuing. A disconnected terminal or unchanged pins cannot tell you whether the update applied.
+Run `openmapx update status`. It works without the API and shows the release, phase, failed service and backup time. It withholds recovery commands while the launcher is running or Docker cannot confirm it stopped. If the attempt recorded a new outcome during that check, read the status again and follow the choices it now offers. Correct the reported cause before continuing. A disconnected terminal or unchanged pins cannot tell you whether the update applied.
 
 | Situation                                                | Action                                                                                                                |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -99,7 +99,7 @@ Run `openmapx update status`. It works without the API and shows the release, ph
 | It stopped before applying and ended with no open update | If the launcher still holds the services, follow the takeover steps below. Then check the release again.              |
 | An update is open and you want to proceed                | Run `openmapx update finish`. This can migrate the database and replace services.                                     |
 | An update is open and you need the previous release      | Run `openmapx update revert`. Check the backup time and any changes to `.env` before confirming.                      |
-| A revert has already started                             | Continue that revert. Once database recovery is recorded, retrying continues without restoring the same dump again.   |
+| A revert has already started                             | Run `openmapx update revert` again. Once database recovery is recorded, retrying skips the restore.                   |
 | The state is unreadable or an operation is held          | Restore access to the agent, Docker and database, then [inspect the operation](#operations-whose-outcome-is-unknown). |
 
 Recovery can begin with both the API and operations agent down. If an update is open, choose how to proceed from the table above. Both recovery commands can take over from a stopped launcher. Finishing an open update can commit the new release and rule out a revert.
