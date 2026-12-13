@@ -8,7 +8,6 @@ import { integrationConfig } from "../../db/integration-config-schema";
 import { makeRateLimitTierHook } from "../../server-wiring";
 import { integrationConfigDbFixture } from "../../services/__tests__/helpers/integration-config-db";
 import type { applyTrustedConfigurationWithEvidence } from "../../services/trusted-config-operations";
-import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
 import { makeCsrfGuardHook } from "../../utils/csrf";
 import { healthCheckSweepLimit, RateLimiter, serviceActionLimit } from "../../utils/rate-limit";
 import { installAdminRouteMocks } from "./admin-test-helpers";
@@ -19,7 +18,7 @@ const { requireAdmin: mockRequireAdmin, session: fakeSession } = installAdminRou
 const mockJobRunnerEnqueue = vi.fn().mockResolvedValue("job-main-123");
 const mockJobRunnerCancel = vi.fn().mockResolvedValue(true);
 const mockImmediateBinding = vi.fn();
-const mockImmediateCredential = vi.fn();
+const mockImmediateSettings = vi.fn();
 const expectedBinding = { expectedServiceId: null, expectedRevision: "a".repeat(64) };
 const bindingHeaders = () => {
   serviceActionLimit.reset();
@@ -27,7 +26,7 @@ const bindingHeaders = () => {
 };
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
-    applyImmediateIntegrationCredential: (...args: unknown[]) => mockImmediateCredential(...args),
+    applyImmediateIntegrationSettings: (...args: unknown[]) => mockImmediateSettings(...args),
     applyImmediateIntegrationBinding: (...args: unknown[]) => mockImmediateBinding(...args),
     enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
     cancel: (...args: unknown[]) => mockJobRunnerCancel(...args),
@@ -223,8 +222,6 @@ vi.mock("../../services/health-history.js", () => ({
 const mockIsSecretsConfigured = vi.fn().mockReturnValue(true);
 const mockListAllSecrets = vi.fn().mockResolvedValue([]);
 const mockListSecrets = vi.fn().mockResolvedValue([]);
-const mockSetSecret = vi.fn().mockResolvedValue(undefined);
-const mockDeleteSecret = vi.fn().mockResolvedValue(undefined);
 
 // Which integration keys an extension setting manages; none unless a test says so.
 const managedKeys = new Map<string, { extensionId: string; key: string }>();
@@ -245,8 +242,6 @@ vi.mock("../../services/secrets.js", () => ({
   secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),
   listAllSecrets: (...args: unknown[]) => mockListAllSecrets(...args),
   listSecrets: (...args: unknown[]) => mockListSecrets(...args),
-  setSecret: (...args: unknown[]) => mockSetSecret(...args),
-  deleteSecret: (...args: unknown[]) => mockDeleteSecret(...args),
 }));
 
 // Docker compose
@@ -327,13 +322,17 @@ beforeEach(() => {
         ? { enabled: true, manifest: { id, provides: ["routing", "osm-query"] } }
         : undefined,
   });
-  mockImmediateCredential.mockReset().mockResolvedValue({
-    operationId: "credential-sdk-fixture",
-    integrationId: "geocoding-maptiler",
-    desiredRevision: "a".repeat(64),
-    database: "retained",
-    runtime: "applied",
-    runtimeGenerationId: "11111111-1111-4111-8111-111111111111",
+  mockImmediateSettings.mockReset().mockResolvedValue({
+    outcome: "applied",
+    application: {
+      operationId: "settings-sdk-fixture",
+      integrationId: "geocoding-maptiler",
+      desiredRevision: "a".repeat(64),
+      database: "retained",
+      runtime: "applied",
+      runtimeGenerationId: "11111111-1111-4111-8111-111111111111",
+    },
+    reload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
   });
   mockImmediateBinding.mockReset().mockResolvedValue({
     operationId: "binding-sdk-fixture",
@@ -532,7 +531,7 @@ describe("actual integration producers through generated SDK", () => {
     }
   });
   it.each(["patch", "enable", "disable"] as const)(
-    "forwards ordinary %s as a finite candidate overlay without route-local writes",
+    "forwards ordinary %s as one application-only settings change without route-local writes",
     async (kind) => {
       const sdk = await import("@openmapx/core/api-admin-sdk"),
         { app, client } = await wire();
@@ -559,25 +558,20 @@ describe("actual integration producers through generated SDK", () => {
                   undefined,
                   { client },
                 );
-        expect(response).toMatchObject({ status: 200, data: { ok: true } });
-        expect(mockApply).toHaveBeenCalledExactlyOnceWith(
+        expect(response).toMatchObject({
+          status: 200,
+          data: { ok: true, message: "Integrations reloaded", reloaded: 1, enabled: 1 },
+        });
+        expect(mockImmediateSettings).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
-            kind: "integrationConfig.apply",
+            kind: "config",
             integrationId: id,
-            overlay: {
-              purpose: "integration-config",
-              coordinatorMode: "ensure-running",
-              changes: [
-                {
-                  kind: "integration-config",
-                  integrationId: id,
-                  set: kind === "patch" ? { nested: { count: 9 } } : { enabled: kind === "enable" },
-                  unset: [],
-                },
-              ],
-            },
+            set: kind === "patch" ? { nested: { count: 9 } } : { enabled: kind === "enable" },
+            actorId: fakeSession.user.id,
+            operationKey: expect.any(String),
           }),
         );
+        expect(mockApply).not.toHaveBeenCalled();
         expect(configDb.writes).toBe(0);
         expect(mockReloadIntegrations).not.toHaveBeenCalled();
       } finally {
@@ -605,13 +599,13 @@ describe("actual integration producers through generated SDK", () => {
       expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.objectContaining({ id }), {
         nested: { count: 9 },
       });
-      expect(mockApply).not.toHaveBeenCalled();
+      expect(mockImmediateSettings).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }
   });
   it.each(["patch", "enable", "disable"] as const)(
-    "does not perform a route-local inverse after an older ordinary %s producer fails",
+    "reports a %s that was not applied as 409 without route-local writes",
     async (kind) => {
       const sdk = await import("@openmapx/core/api-admin-sdk");
       const { app, client } = await wire();
@@ -624,48 +618,39 @@ describe("actual integration producers through generated SDK", () => {
           version: "0",
         },
       ]);
-      const reached = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
-      mockApply.mockImplementationOnce(async () => {
-        reached.resolve();
-        await resume.promise;
-        throw new TrustedConfigurationApplyError({
-          outcome: "not_committed",
-          reason: "failed",
-          cleanupFailed: false,
-          registryUpdateFailed: false,
-        });
-      });
-      const ordinary =
-        kind === "patch"
-          ? sdk.patchAdminIntegrationConfig(
-              id,
-              { nested: { count: 9 } },
-              { "idempotency-key": crypto.randomUUID() },
-              { client },
-            )
-          : kind === "enable"
-            ? sdk.enableAdminIntegration(
+      mockImmediateSettings.mockResolvedValueOnce({ outcome: "not_applied" });
+      try {
+        const response =
+          kind === "patch"
+            ? await sdk.patchAdminIntegrationConfig(
                 id,
+                { nested: { count: 9 } },
                 { "idempotency-key": crypto.randomUUID() },
-                undefined,
                 { client },
               )
-            : sdk.disableAdminIntegration(
-                id,
-                { "idempotency-key": crypto.randomUUID() },
-                undefined,
-                { client },
-              );
-      try {
-        await reached.promise;
-        resume.resolve();
-        expect(await ordinary).toMatchObject({ status: 500 });
+            : kind === "enable"
+              ? await sdk.enableAdminIntegration(
+                  id,
+                  { "idempotency-key": crypto.randomUUID() },
+                  undefined,
+                  { client },
+                )
+              : await sdk.disableAdminIntegration(
+                  id,
+                  { "idempotency-key": crypto.randomUUID() },
+                  undefined,
+                  { client },
+                );
+        expect(response).toMatchObject({
+          status: 409,
+          data: {
+            error:
+              "These settings were not applied. Nothing was saved, and the previous settings remain active.",
+          },
+        });
         expect(configDb.rows[0]?.config).toEqual({ label: "old", enabled: kind === "disable" });
         expect(configDb.writes).toBe(0);
       } finally {
-        resume.resolve();
-        await ordinary;
         await app.close();
       }
     },
@@ -811,7 +796,7 @@ describe("actual integration producers through generated SDK", () => {
         expect(response.status).toBe(409);
         expect(response.data).toEqual(refusal);
       }
-      expect(mockImmediateCredential).not.toHaveBeenCalled();
+      expect(mockImmediateSettings).not.toHaveBeenCalled();
       expect(JSON.stringify(responses)).not.toContain("must-not-be-written");
     } finally {
       managedKeys.clear();
@@ -916,7 +901,7 @@ describe("actual integration producers through generated SDK", () => {
           { client },
         ),
       ).toMatchObject({ status: 503, data: { hint: "Synthetic secrets key reason" } });
-      mockApply.mockRejectedValueOnce(Error("synthetic-secret"));
+      mockImmediateSettings.mockRejectedValueOnce(Error("synthetic-secret"));
       const failed = await sdk.enableAdminIntegration(
         id,
         { "idempotency-key": crypto.randomUUID() },
@@ -971,7 +956,7 @@ describe("actual integration producers through generated SDK", () => {
     "reports %s credential reconciliation as unavailable rather than an internal error",
     async (action) => {
       const { JobObservationPending } = await import("../../services/admin-job-failure");
-      mockImmediateCredential.mockRejectedValue(new JobObservationPending("recovery_required"));
+      mockImmediateSettings.mockRejectedValue(new JobObservationPending("recovery_required"));
       const sdk = await import("@openmapx/core/api-admin-sdk"),
         { app, client } = await wire();
       try {

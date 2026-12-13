@@ -3,7 +3,7 @@ import {
   adminIntegrationJsonObjectSchema,
 } from "@openmapx/core/api-contracts";
 import { integrationEnvVarName, type LoadedIntegration } from "@openmapx/integration-framework";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   builtInConfigRefusal,
   getAllIntegrations,
@@ -28,9 +28,12 @@ import {
   executeIntegrationHealthCheck,
   getCachedHealthStatus,
 } from "../services/integration-health";
+import {
+  INTEGRATION_SETTINGS_NOT_ACTIVE,
+  INTEGRATION_SETTINGS_NOT_APPLIED,
+} from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
 import { isSecretsConfigured } from "../services/secrets";
-import { applyTrustedConfiguration } from "../services/trusted-config-operations";
 import { writeAuditLog } from "../utils/audit-log";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
 import { healthCheckSweepLimit } from "../utils/rate-limit";
@@ -65,32 +68,35 @@ function integrationStatus(
   return "healthy";
 }
 
-async function persistAndApplyIntegrationConfig(options: {
+/** Saves configuration (or the enabled switch) and activates it, or explains why not. */
+async function applyIntegrationConfig(options: {
   integrationId: string;
-  config: Record<string, unknown>;
+  set: Record<string, unknown>;
   actorId: string;
-  operationKey: string;
-}): Promise<import("../services/trusted-config-operations").CapturedIntegrationReloadResult> {
-  const applied = await applyTrustedConfiguration({
-    kind: "integrationConfig.apply",
+  request: FastifyRequest;
+}): Promise<
+  | { ok: true; reload: { message: string; reloaded: number; enabled: number } }
+  | { ok: false; error: string }
+> {
+  const settings = await jobRunner.applyImmediateIntegrationSettings({
+    kind: "config",
+    request: options.request,
     integrationId: options.integrationId,
+    set: adminIntegrationJsonObjectSchema.parse(options.set),
     actorId: options.actorId,
-    operationKey: options.operationKey,
-    overlay: {
-      purpose: "integration-config",
-      coordinatorMode: "ensure-running",
-      changes: [
-        {
-          kind: "integration-config",
-          integrationId: options.integrationId,
-          set: adminIntegrationJsonObjectSchema.parse(options.config),
-          unset: [],
-        },
-      ],
-    },
+    operationKey: createDirectAdminOpsKey(
+      options.actorId,
+      parseDirectOpsIdempotency(options.request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+    ),
   });
-  if (!applied.integrationReload) throw Error("Captured integration reload unavailable");
-  return applied.integrationReload;
+  if (settings.outcome === "applied") return { ok: true, reload: settings.reload };
+  return {
+    ok: false,
+    error:
+      settings.outcome === "saved"
+        ? INTEGRATION_SETTINGS_NOT_ACTIVE
+        : INTEGRATION_SETTINGS_NOT_APPLIED,
+  };
 }
 
 export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void> {
@@ -308,26 +314,15 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       return reply.status(400).send({ error: "Invalid configuration", errors: [refusal] });
     }
 
-    const reloadResult = await persistAndApplyIntegrationConfig({
+    const applied = await applyIntegrationConfig({
       integrationId: integration.id,
-      config: updates,
+      set: updates,
       actorId: adminSession.user.id,
-      operationKey: createDirectAdminOpsKey(
-        adminSession.user.id,
-        parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      ),
-    });
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: integration.id,
-      action: "integration.config.update",
-      details: { keys: Object.keys(updates) },
       request,
     });
+    if (!applied.ok) return reply.status(409).send({ error: applied.error });
 
-    // Reload to apply new config
-    return { ok: true, updated: Object.keys(updates), ...reloadResult };
+    return { ok: true, updated: Object.keys(updates), ...applied.reload };
   });
 
   // POST /admin/integrations/:id/enable
@@ -337,24 +332,15 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
 
     const adminSession = getAdminSession(request);
 
-    const reloadResult = await persistAndApplyIntegrationConfig({
+    const applied = await applyIntegrationConfig({
       integrationId: integration.id,
-      config: { enabled: true },
+      set: { enabled: true },
       actorId: adminSession.user.id,
-      operationKey: createDirectAdminOpsKey(
-        adminSession.user.id,
-        parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      ),
-    });
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: integration.id,
-      action: "integration.enable",
       request,
     });
+    if (!applied.ok) return reply.status(409).send({ error: applied.error });
 
-    return { ok: true, ...reloadResult };
+    return { ok: true, ...applied.reload };
   });
 
   // POST /admin/integrations/:id/disable
@@ -364,24 +350,15 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
 
     const adminSession = getAdminSession(request);
 
-    const reloadResult = await persistAndApplyIntegrationConfig({
+    const applied = await applyIntegrationConfig({
       integrationId: integration.id,
-      config: { enabled: false },
+      set: { enabled: false },
       actorId: adminSession.user.id,
-      operationKey: createDirectAdminOpsKey(
-        adminSession.user.id,
-        parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      ),
-    });
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: integration.id,
-      action: "integration.disable",
       request,
     });
+    if (!applied.ok) return reply.status(409).send({ error: applied.error });
 
-    return { ok: true, ...reloadResult };
+    return { ok: true, ...applied.reload };
   });
 
   registerIntegrationAdminRoute(app, "reloadAdminIntegration", async (request, reply) => {

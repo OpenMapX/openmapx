@@ -1,7 +1,4 @@
-import {
-  type IntegrationApplyReceipt,
-  REQUIRED_SETTINGS_MISSING,
-} from "@openmapx/core/api-contracts";
+import { REQUIRED_SETTINGS_MISSING } from "@openmapx/core/api-contracts";
 import {
   type CoordinatorMode,
   canonicalJson,
@@ -25,7 +22,6 @@ import {
   type ProspectiveConfigurationOverlay,
   persistAndApplyProspectiveConfiguration,
   prepareProspectiveConfiguration,
-  retireSettledProspectiveConfiguration,
 } from "./prospective-configuration";
 import {
   completeTrustedConfigurationApply,
@@ -38,19 +34,12 @@ type ConfigurationKind =
   | "stack.render"
   | "serviceSelection.apply"
   | "serviceConfig.apply"
-  | "integrationConfig.apply"
   | "vault.apply";
-export type CapturedIntegrationReloadResult = {
-  message: string;
-  reloaded: number;
-  enabled: number;
-};
 
 export interface ApplyTrustedConfigurationOptions {
   kind: ConfigurationKind;
   operationKey: string;
   serviceId?: string;
-  integrationId?: string;
   selectedRoots?: string[];
   /**
    * With `serviceSelection.apply`: the roots are the default selection and the
@@ -81,8 +70,6 @@ export async function applyTrustedConfiguration(
   revisionId: string;
   enabledServiceIds: string[];
   jobId?: string;
-  integrationReload?: CapturedIntegrationReloadResult;
-  integrationApplication?: IntegrationApplyReceipt;
 }> {
   return completeTrustedConfigurationApplication(
     options,
@@ -98,8 +85,6 @@ export async function applyTrustedConfigurationWithEvidence(
   previousApplied?: OpsResultFor<"configuration.inspect">;
   outcome: TrustedConfigurationApplyOutcome;
   jobId?: string;
-  integrationReload?: CapturedIntegrationReloadResult;
-  integrationApplication?: IntegrationApplyReceipt;
 }> {
   // A rerun step whose candidate is still open continues it from its phase.
   const retained = options.ctx && readAdminJobProtocol(options.ctx.protocol).candidate;
@@ -208,9 +193,6 @@ export async function applyTrustedConfigurationWithEvidence(
           ("serviceId" in operation &&
             options.serviceId &&
             options.serviceId !== operation.serviceId) ||
-          ("integrationId" in operation &&
-            options.integrationId &&
-            options.integrationId !== operation.integrationId) ||
           (options.selectedRoots &&
             canonicalJson(options.selectedRoots) !== canonicalJson(payload.selectedRoots)) ||
           (options.defaultSelection === true) !== (payload.defaultSelection === true)
@@ -248,62 +230,6 @@ export async function applyTrustedConfigurationWithEvidence(
             "./prospective-configuration"
           );
           await completeProspectiveServiceCredential(candidate);
-        }
-        if (
-          candidateState.overlay.purpose === "integration-secret" &&
-          candidateState.overlay.changes.some(
-            (change) => change.kind === "integration-secret" && change.expectedRevision,
-          ) &&
-          completeTrustedConfigurationApply(receipt.application)
-        ) {
-          const { completeIntegrationActivation } = await import("./prospective-configuration");
-          const integrationApplication = await completeIntegrationActivation(
-            candidate,
-            receipt.application,
-          );
-          return { payload, previousApplied, outcome: receipt.application, integrationApplication };
-        }
-        if (
-          candidateState.record.apiFollowUp === "integration-reload" &&
-          completeTrustedConfigurationApply(receipt.application)
-        ) {
-          await ctx.checkpoint({
-            ...ctx.checkpointResult,
-            integrationReload: {
-              state: "attempted",
-              candidateId: candidate.candidateId,
-              revisionId: candidate.revisionId,
-            },
-          });
-          let integrationReload: CapturedIntegrationReloadResult;
-          try {
-            const { reloadProspectiveIntegrations } = await import("./prospective-configuration");
-            integrationReload = await reloadProspectiveIntegrations(candidate);
-            await ctx.checkpoint({
-              ...ctx.checkpointResult,
-              integrationReload: {
-                state: "complete",
-                candidateId: candidate.candidateId,
-                revisionId: candidate.revisionId,
-                result: integrationReload,
-              },
-            });
-          } catch {
-            await ctx.checkpoint({
-              ...ctx.checkpointResult,
-              integrationReload: {
-                state: "failed",
-                candidateId: candidate.candidateId,
-                revisionId: candidate.revisionId,
-              },
-            });
-            throw new AdminJobFailure("Integration reload did not complete", {
-              configuration: receipt.application,
-              integrationReload: { state: "failed" },
-            });
-          }
-          await retireSettledProspectiveConfiguration(candidate);
-          return { payload, previousApplied, outcome: receipt.application, integrationReload };
         }
         return { payload, previousApplied, outcome: receipt.application };
       },
@@ -349,7 +275,7 @@ export function completeTrustedConfigurationApplication(
   options: ApplyTrustedConfigurationOptions,
   evidence: Awaited<ReturnType<typeof applyTrustedConfigurationWithEvidence>>,
 ) {
-  const { outcome, jobId, integrationReload } = evidence;
+  const { outcome, jobId } = evidence;
   if (options.ctx && outcome.outcome === "unknown") throw new JobObservationPending("transport");
   if (
     outcome.outcome !== "committed" ||
@@ -371,6 +297,5 @@ export function completeTrustedConfigurationApplication(
     revisionId: outcome.revisionId,
     enabledServiceIds: outcome.enabledServiceIds,
     ...(jobId ? { jobId } : {}),
-    ...(integrationReload ? { integrationReload } : {}),
   };
 }

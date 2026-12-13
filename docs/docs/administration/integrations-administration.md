@@ -32,7 +32,13 @@ To reduce costs, start with the default [service selection](../install/managing-
 4. Save the settings and enable the integration. If several providers can answer, check [provider order](#provider-order) on the feature's own integration.
 5. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
 
-A save can succeed while the previous provider is still active. If the panel reports a failed or uncertain reload, check [Activity](./monitoring.md) and refresh the integration before trying again. An explicit **Reload** runs as a job and can affect other integrations.
+Changes to credentials, provider order, configuration and the enabled switch take effect without restarting containers. OpenMapX checks the new settings before saving them. A disabled integration uses its saved settings the next time you enable it.
+
+If a change fails, check [Activity](./monitoring.md) before trying again.
+
+- **Not applied** means nothing was saved. Correct the settings and save again.
+- **Saved but not active** means the previous settings are still in use. Fix the reload problem and choose **Reload**. This job can affect other integrations.
+- If the configuration changed while you were editing or retrying, refresh the page and check the current values before making another change.
 
 ### Provider order
 

@@ -1466,7 +1466,7 @@ function startLoadDeadline(scope: IntegrationScope): LoadDeadline {
  * `SETUP_WARNING_MS` is named in a warning, unless its integration was left
  * out by then.
  */
-function runSetup(
+async function runSetup(
   integration: LoadedIntegration,
   scope: IntegrationScope,
   setup: () => void | Promise<void>,
@@ -1479,13 +1479,19 @@ function runSetup(
     );
   }, SETUP_WARNING_MS);
   warning.unref?.();
-  return new Promise<void>((resolve, reject) => {
-    try {
-      Promise.resolve(runInIntegrationScope(scope, setup)).then(resolve, reject);
-    } catch (error) {
-      reject(error);
-    }
-  }).finally(() => clearTimeout(warning));
+  try {
+    await runInIntegrationScope(scope, setup);
+  } catch (error) {
+    // Setup can include a credential in the exception text or stack. Keep the
+    // integration and phase in diagnostics without retaining the thrown value.
+    if (manifestDeclaresSecretFields(integration.manifest))
+      throw new Error(
+        `Integration ${integration.id} could not start. Check its settings and credentials.`,
+      );
+    throw error;
+  } finally {
+    clearTimeout(warning);
+  }
 }
 
 /** The text of a value an integration threw; describing it cannot throw. */
@@ -2148,24 +2154,36 @@ type ReloadResult = {
 let activeReload: Promise<ReloadResult> | null = null;
 let pendingReload: Promise<ReloadResult> | null = null;
 
+/** A generation whose setup succeeded and that no request can see yet. */
+export interface StagedIntegrationGeneration {
+  readonly generationId: string;
+  readonly integrations: ReadonlyMap<string, LoadedIntegration>;
+}
+
 /**
  * Serialized reload. If a reload is in flight, callers share ONE trailing full
  * pass that starts after it finishes — a caller that just wrote new integration
  * files is guaranteed a discover+setup pass starting at or after its call,
  * while N concurrent callers cause at most one queued rebuild.
+ *
+ * `prepareActivation` runs after the staged generation's setup and before any
+ * request can see it; a refusal discards the generation and the current one
+ * keeps serving. `commitActivation` runs after the swap. A failure after
+ * `prepareActivation` resolved also leaves the current generation serving.
  */
 export async function reloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
   activatingExtensionId?: string,
   commitActivation?: (result: ReloadResult) => Promise<void>,
+  prepareActivation?: (staged: StagedIntegrationGeneration) => Promise<void>,
 ): Promise<ReloadResult> {
-  if (context || activatingExtensionId || commitActivation) {
+  if (context || activatingExtensionId || commitActivation || prepareActivation) {
     if (context) assertAdministrativeConfigurationRead(context);
     // Give each candidate its own pass so coalescing cannot replace its
     // configuration snapshot or its temporarily enabled extension owner.
     while (activeReload) await activeReload.catch(() => undefined);
     // Keep competing passes out until the validated owner is enabled in storage.
-    activeReload = doReloadIntegrations(context, activatingExtensionId)
+    activeReload = doReloadIntegrations(context, activatingExtensionId, prepareActivation)
       .then(async (result) => {
         await commitActivation?.(result);
         return result;
@@ -2201,6 +2219,7 @@ export async function reloadIntegrations(
 async function doReloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
   activatingExtensionId?: string,
+  prepareActivation?: (staged: StagedIntegrationGeneration) => Promise<void>,
 ): Promise<ReloadResult> {
   const generationId = randomUUID();
   if (!_fastify) throw new Error("Integration host not initialized");
@@ -2325,6 +2344,13 @@ async function doReloadIntegrations(
         await setupContext.discardSetup();
         throw err;
       }
+    }
+
+    if (prepareActivation) {
+      for (const integration of next.values()) {
+        if (integration.enabled) services.assertCurrent(integration);
+      }
+      await prepareActivation({ generationId, integrations: next });
     }
 
     // No awaits in this block: request handlers see the entire old graph or the

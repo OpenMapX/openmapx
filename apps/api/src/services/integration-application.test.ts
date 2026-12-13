@@ -61,7 +61,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "actual binding candidate / API / agent / PostgreSQL / captured provider",
   () => {
     let raceAfterPreview = false;
-    let driftAfterCommit = false;
     let migrated: Awaited<ReturnType<typeof createMigratedPostgresFixture>>,
       host: Awaited<ReturnType<typeof ownedServiceHost>>,
       api: ReturnType<typeof Fastify>,
@@ -80,7 +79,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL", migrated.connectionUri);
       state.fixture = await createConfigurationPostgresFixture();
       raceAfterPreview = false;
-      driftAfterCommit = false;
       host = await ownedServiceHost({
         extraServiceIds: ["engine-b", ...(withDataManager ? ["data-manager"] : [])],
         capabilities: { motis: ["routing-engine"], "engine-b": ["routing-engine"] },
@@ -127,7 +125,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       writeFileSync(
         join(directory, "index.ts"),
-        `export function setup(ctx){const captured=ctx.getRequiredService('routing-engine');ctx.registerRoute('GET','/bound',async(_req,reply)=>reply.send({serviceId:captured?.serviceId??null}));const token=ctx.config.token;ctx.registerRoute('GET','/credential',async(_req,reply)=>reply.send({rotated:token==='new-synthetic-token'}));}`,
+        `export function setup(ctx){const captured=ctx.getRequiredService('routing-engine');ctx.registerRoute('GET','/bound',async(_req,reply)=>reply.send({serviceId:captured?.serviceId??null}));}`,
       );
       installation = openControlInstallation({
         infraDir: host.infraDir,
@@ -153,21 +151,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           raceAfterPreview = false;
           await state.fixture
             .sql`UPDATE capability_binding SET updated_at=now() WHERE integration_id='binding-test'`;
-        }
-        if (
-          driftAfterCommit &&
-          request.method === "GET" &&
-          request.url.startsWith("/v1/operations/") &&
-          typeof payload === "string"
-        ) {
-          const response = JSON.parse(payload);
-          if (response.result?.result?.outcome === "committed") {
-            driftAfterCommit = false;
-            writeFileSync(
-              join(directory, "config.json"),
-              JSON.stringify({ token: "host-drift-token" }),
-            );
-          }
         }
         return payload;
       });
@@ -202,10 +185,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             request,
           );
       });
-      await api.register(
-        (await import("../routes/admin-integration-credentials")).adminIntegrationCredentialsRoute,
-        { prefix: "/api" },
-      );
       await api.register((await import("../routes/admin-services")).adminServicesRoute, {
         prefix: "/api",
       });
@@ -423,64 +402,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       expect((await set(body, key)).statusCode).toBe(409);
     }, 90000);
-    it("returns an applied credential receipt for the actual provider without exposing the value", async () => {
-      const revision = (
-        await (
-          await import("./configuration-ownership-view")
-        ).inspectIntegrationConfiguration("binding-test")
-      ).revision;
-      (await import("../utils/rate-limit")).serviceActionLimit.reset();
-      const result = await api.inject({
-        method: "PUT",
-        url: "/api/admin/credentials/binding-test/token",
-        headers: { ...headers, "idempotency-key": `credential-${randomUUID()}` },
-        payload: { value: "new-synthetic-token", expectedRevision: revision },
-      });
-      expect(result.statusCode, result.body).toBe(200);
-      expect(result.json()).toMatchObject({
-        database: "retained",
-        runtime: "applied",
-        runtimeGenerationId: expect.any(String),
-      });
-      expect(result.body).not.toContain("new-synthetic-token");
-      expect((await api.inject("/api/integrations/binding-test/credential")).json()).toEqual({
-        rotated: true,
-      });
-    }, 90000);
-    it("recovers credential activation observation without replaying provider setup", async () => {
-      const before = await (
-          await api.inject({ url: "/api/admin/credentials/binding-test", headers })
-        ).json(),
-        key = randomUUID(),
-        reload = vi.spyOn(await import("../integration-host"), "reloadIntegrations");
-      await state.fixture.sql.unsafe(
-        `CREATE FUNCTION reject_credential_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.result#>>'{integrationReload,state}'='complete' THEN RAISE EXCEPTION 'synthetic completion unavailable'; END IF; RETURN NEW; END $$`,
-      );
-      await state.fixture.sql.unsafe(
-        `CREATE TRIGGER reject_credential_completion BEFORE UPDATE ON admin_job FOR EACH ROW EXECUTE FUNCTION reject_credential_completion()`,
-      );
-      const interrupted = await credential("PUT", before.configurationRevision, key);
-      expect(interrupted.statusCode, interrupted.body).toBe(503);
-      expect((await api.inject("/api/integrations/binding-test/credential")).json()).toEqual({
-        rotated: true,
-      });
-      expect(reload).toHaveBeenCalledTimes(1);
-      const original = await state.fixture
-        .sql`SELECT id,result FROM admin_job WHERE type='configuration.apply'`;
-      expect(original).toHaveLength(1);
-      const job = itemAt(original, 0);
-      expect(job.result.integrationReload.state).toBe("attempted");
-      await state.fixture.sql.unsafe(`DROP TRIGGER reject_credential_completion ON admin_job`);
-      await state.fixture
-        .sql`UPDATE admin_job SET protocol=jsonb_set(protocol,'{observationLeaseUntil}',to_jsonb('2000-01-01T00:00:00.000Z'::text)) WHERE type='configuration.apply'`;
-      const recovered = await credential("PUT", before.configurationRevision, key);
-      expect(recovered.statusCode, recovered.body).toBe(200);
-      expect(recovered.json().runtime).toBe("applied");
-      expect(reload).toHaveBeenCalledTimes(1);
-      const current = await state.fixture
-        .sql`SELECT id,status FROM admin_job WHERE type='configuration.apply'`;
-      expect(current).toEqual([{ id: job.id, status: "succeeded" }]);
-    }, 90000);
     it("locks real service host fields and resource knobs, then permits explicit adoption after removal", async () => {
       vi.stubEnv("SERVICE_MOTIS_REGION", "host-region");
       vi.stubEnv("SERVICE_MOTIS_TOKEN", "host-private");
@@ -541,127 +462,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         ).config,
       ).toEqual({ REGION: "new" });
     }, 90000);
-    async function credentials() {
-      const response = await api.inject({ url: "/api/admin/credentials/binding-test", headers });
-      expect(response.statusCode, response.body).toBe(200);
-      return response.json();
-    }
-    async function credential(method: "PUT" | "DELETE", revision: string, key = randomUUID()) {
-      (await import("../utils/rate-limit")).serviceActionLimit.reset();
-      return api.inject({
-        method,
-        url: "/api/admin/credentials/binding-test/token",
-        headers: { ...headers, "idempotency-key": key },
-        payload: {
-          expectedRevision: revision,
-          ...(method === "PUT" ? { value: "new-synthetic-token" } : {}),
-        },
-      });
-    }
-    it.each(["env", "config.json"] as const)(
-      "refuses %s-shadowed vault changes without writes, then explicitly rotates and deletes",
-      async (source) => {
-        const directory = join(host.root, "integrations/binding-test"),
-          path = join(directory, "config.json");
-        if (source === "env") vi.stubEnv("INTEGRATION_BINDING_TEST_TOKEN", "host-private-token");
-        else writeFileSync(path, JSON.stringify({ token: "host-private-token" }));
-        const before = await credentials(),
-          reload = vi.spyOn(await import("../integration-host"), "reloadIntegrations");
-        expect(
-          before.credentials.find((field: { key: string }) => field.key === "token"),
-        ).toMatchObject({
-          source,
-          ownership: { writable: false, adoption: "host_action_required" },
-        });
-        expect(JSON.stringify(before)).not.toContain("host-private-token");
-        for (const method of ["PUT", "DELETE"] as const) {
-          const key = randomUUID(),
-            rejected = await credential(method, before.configurationRevision, key);
-          expect(rejected.statusCode, rejected.body).toBe(409);
-          expect(rejected.json()).toMatchObject({ code: "CONFIGURATION_SOURCE_OWNED" });
-          expect((await credential(method, before.configurationRevision, key)).statusCode).toBe(
-            409,
-          );
-        }
-        expect(await state.fixture.sql`SELECT * FROM integration_secret`).toHaveLength(0);
-        expect(await state.fixture.sql`SELECT * FROM integration_config`).toHaveLength(0);
-        expect(reload).not.toHaveBeenCalled();
-        if (source === "env") vi.stubEnv("INTEGRATION_BINDING_TEST_TOKEN", "");
-        else rmSync(path);
-        const refreshed = await credentials();
-        const applied = await credential("PUT", refreshed.configurationRevision);
-        expect(applied.statusCode, applied.body).toBe(200);
-        expect(applied.json().runtime).toBe("applied");
-        expect((await api.inject("/api/integrations/binding-test/credential")).json()).toEqual({
-          rotated: true,
-        });
-        const current = await credentials();
-        expect(current.credentials[0]).toMatchObject({
-          source: "vault",
-          ownership: { writable: true },
-        });
-        const removed = await credential("DELETE", current.configurationRevision);
-        expect(removed.statusCode, removed.body).toBe(200);
-        expect(removed.json().runtime).toBe("applied");
-        expect((await api.inject("/api/integrations/binding-test/credential")).json()).toEqual({
-          rotated: false,
-        });
-        expect(await state.fixture.sql`SELECT * FROM integration_secret`).toHaveLength(0);
-      },
-      90000,
-    );
-    it("does not report applied when a host file changes after committed generation", async () => {
-      const before = await credentials();
-      driftAfterCommit = true;
-      const result = await credential("PUT", before.configurationRevision);
-      expect(driftAfterCommit).toBe(false);
-      expect(result.statusCode, result.body).toBe(200);
-      expect(result.json()).toMatchObject({
-        database: "retained",
-        runtime: "failed",
-        reason: "reload_failed",
-      });
-      expect((await api.inject("/api/integrations/binding-test/credential")).json()).toEqual({
-        rotated: false,
-      });
-      expect(await state.fixture.sql`SELECT * FROM integration_secret`).toHaveLength(1);
-      expect(result.body).not.toContain("new-synthetic-token");
-      expect(result.body).not.toContain("host-drift-token");
-    }, 90000);
-    it.each(["service-query", "vault", "file"] as const)(
-      "refuses unavailable strict %s acquisition before admission",
-      async (failure) => {
-        const expectedRevision = (await credentials()).configurationRevision;
-        const run = vi.spyOn(host.runtime, "stack.render"),
-          path = join(host.root, "integrations/binding-test/config.json");
-        if (failure === "service-query")
-          await state.fixture.sql`ALTER TABLE service_config RENAME TO unavailable_service_config`;
-        if (failure === "file") writeFileSync(path, "{malformed");
-        if (failure === "vault") {
-          const encrypted = (await import("./secrets")).encrypt(
-            "private-value",
-            "integration_secret:binding-test:token",
-          );
-          await state.fixture
-            .sql`INSERT INTO integration_secret(integration_id,key,ciphertext,iv,tag,key_version) VALUES ('binding-test','token','invalid',${encrypted.iv},${encrypted.tag},${encrypted.keyVersion})`;
-        }
-        try {
-          expect(await state.fixture.sql`SELECT * FROM capability_binding`).toHaveLength(1);
-          const rejected = await credential("PUT", expectedRevision);
-          expect(rejected.statusCode).toBeGreaterThanOrEqual(400);
-          expect(await state.fixture.sql`SELECT * FROM integration_config`).toHaveLength(0);
-          expect(await state.fixture.sql`SELECT * FROM integration_secret`).toHaveLength(
-            failure === "vault" ? 1 : 0,
-          );
-          expect(run).not.toHaveBeenCalled();
-        } finally {
-          if (failure === "service-query")
-            await state.fixture
-              .sql`ALTER TABLE unavailable_service_config RENAME TO service_config`;
-        }
-      },
-      90000,
-    );
     describe("with the data manager installed", () => {
       it.override("withDataManager", true);
       it("rejects managed transit writes before malformed body validation, including an undeclared key", async () => {

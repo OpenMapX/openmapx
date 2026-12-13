@@ -1,13 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  adminIntegrationReloadResultSchema,
-  integrationApplyReceiptSchema,
-  parseBusyHolder,
-} from "@openmapx/core/api-contracts";
+import { integrationApplyReceiptSchema, parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
-import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -55,12 +51,17 @@ import {
 } from "./admin-job-state";
 import {
   configurationRejection,
+  IntegrationConfigurationConflict,
   restoreConfigurationRejection,
 } from "./configuration-ownership-view";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
+import {
+  integrationSettingsJobResult,
+  restoreIntegrationSettingsResult,
+} from "./integration-settings-result";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
 import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
@@ -490,6 +491,8 @@ class AdminJobRunner {
       intent: unknown;
       signal?: AbortSignal;
       accepted?: (jobId: string) => void;
+      /** An application-only producer that resumes without a host candidate. */
+      producer?: "integration-settings";
     },
     run: (
       ctx: JobContext,
@@ -533,7 +536,11 @@ class AdminJobRunner {
               protocol: {
                 execution,
                 observationLeaseUntil: new Date(Date.now() + 60000).toISOString(),
-                immediate: { actorId, intentDigest },
+                immediate: {
+                  actorId,
+                  intentDigest,
+                  ...(options.producer ? { producer: options.producer } : {}),
+                },
               },
             })
             .returning();
@@ -637,6 +644,11 @@ class AdminJobRunner {
       })
     )
       throw new JobObservationPending("recovery_required");
+    if (immediate.producer === "integration-settings")
+      return (await import("./integration-settings-application")).resumeIntegrationSettingsChange(
+        ctx,
+        { actorId: immediate.actorId, operationKey: ctx.payload.operationKey as string },
+      );
     const actorId = immediate.actorId,
       operationKey = ctx.payload.operationKey as string,
       { withAdministrativeConfigurationJob, withAdministrativeConfigurationWriter } = await import(
@@ -749,7 +761,6 @@ class AdminJobRunner {
         intent: {
           kind: options.kind,
           serviceId: options.serviceId,
-          integrationId: options.integrationId,
           selectedRoots: options.selectedRoots,
           overlay: options.overlay,
           coordinatorMode: options.coordinatorMode,
@@ -778,21 +789,6 @@ class AdminJobRunner {
         if (result.errorCode === "CONFIGURATION_PREREQUISITE")
           throw new ConfigurationPrerequisiteFailure();
         let outcome = parseTrustedConfigurationApplyOutcome(result.configuration);
-        let integrationReload:
-          | import("./trusted-config-operations").CapturedIntegrationReloadResult
-          | undefined;
-        if (options.kind === "integrationConfig.apply" && outcome.outcome === "committed") {
-          const retained = result.integrationReload as
-            | { state?: string; revisionId?: string; result?: unknown }
-            | undefined;
-          if (retained?.state === "failed") outcome = { ...outcome, followUp: "failed" };
-          else if (retained?.state === "complete" && retained.revisionId === outcome.revisionId) {
-            const parsed = adminIntegrationReloadResultSchema
-              .pick({ message: true, reloaded: true, enabled: true })
-              .parse(retained.result);
-            integrationReload = parsed;
-          } else throw new JobObservationPending("recovery_required");
-        }
         if (options.followUp && outcome.outcome === "committed") {
           const retained = result.serviceCredential as
             | { serviceId?: string; revisionId?: string; followUp?: string }
@@ -806,11 +802,7 @@ class AdminJobRunner {
             throw new JobObservationPending("recovery_required");
           if (retained.followUp === "failed") outcome = { ...outcome, followUp: "failed" };
         }
-        return {
-          outcome,
-          ...(integrationReload ? { integrationReload } : {}),
-          jobId,
-        };
+        return { outcome, jobId };
       },
     );
   }
@@ -893,23 +885,34 @@ class AdminJobRunner {
     return accepted.promise;
   }
 
-  applyImmediateIntegrationCredential(
-    options: import("./integration-credential-application").IntegrationCredentialIntent,
+  /** Application-only: the database and the integration generation, never the host. */
+  applyImmediateIntegrationSettings(
+    intent: import("./integration-settings-application").IntegrationSettingsIntent,
   ) {
+    // A replay can arrive over a different connection. Only the mutation identifies it.
+    const { operationKey, request: _request, ...requested } = intent;
     return this.immediate(
-      { ...options, type: "configuration.apply", intent: { ...options, operationKey: undefined } },
+      {
+        type: "configuration.apply",
+        actorId: intent.actorId,
+        operationKey,
+        producer: "integration-settings",
+        intent: requested,
+      },
       async (ctx) => {
-        const { runIntegrationCredentialChange } = await import(
-          "./integration-credential-application"
-        );
-        const value = await runIntegrationCredentialChange(ctx, options);
+        const { runIntegrationSettingsChange } = await import("./integration-settings-application");
+        const value = await runIntegrationSettingsChange(ctx, intent);
         return {
           value,
-          result: { integrationApplication: value },
-          failed: value.runtime === "failed",
+          result: integrationSettingsJobResult(intent.kind, value),
+          failed: value.outcome !== "applied" || value.application.runtime === "failed",
         };
       },
-      (result) => integrationApplyReceiptSchema.parse(result.integrationApplication),
+      (result) => {
+        if (result.errorCode === "CONFIGURATION_VERSION_CONFLICT")
+          throw new IntegrationConfigurationConflict();
+        return restoreIntegrationSettingsResult(result);
+      },
     );
   }
 
@@ -1020,6 +1023,9 @@ class AdminJobRunner {
       return true;
     }
 
+    // The settings transaction locks this job until the audit, saved rows and
+    // committed marker are durable. A later cancel cannot undo that change.
+    const committedSettings = sql`${adminJob.protocol} #>> '{handler,_integrationSettings,phase}' IS NOT DISTINCT FROM 'committed'`;
     const [job] = await db
       .update(adminJob)
       .set({
@@ -1031,6 +1037,7 @@ class AdminJobRunner {
           eq(adminJob.id, jobId),
           inArray(adminJob.status, ["running", "cancel_pending"]),
           not(eq(adminJob.type, "integration.reload")),
+          not(committedSettings),
           // Its unfinished rollback holds changes only it can settle.
           not(extensionJobPendingRecovery()),
         ),
@@ -1043,7 +1050,7 @@ class AdminJobRunner {
         .where(
           and(
             eq(adminJob.id, jobId),
-            eq(adminJob.type, "integration.reload"),
+            or(eq(adminJob.type, "integration.reload"), committedSettings),
             inArray(adminJob.status, ["running", "cancel_pending"]),
           ),
         )

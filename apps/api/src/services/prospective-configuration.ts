@@ -36,7 +36,6 @@ import * as schema from "../db/schema";
 import { integrationApplicationReceipt } from "../db/schema";
 import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
 import { getIntegration, inspectIntegrationRuntime } from "../integration-host";
-import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
 import {
   executeAdminJobOperation,
@@ -60,13 +59,11 @@ import {
   writeAdminJobCandidate,
 } from "./admin-job-state";
 import {
-  administrativeConfigurationFileObservations,
   closeAdministrativeConfigurationRead,
   openAdministrativeConfigurationRead,
   withAdministrativeConfigurationReadScope,
 } from "./administrative-configuration-context";
 import {
-  type AdministrativeConfigurationReadContext,
   type AdministrativeConfigurationWriter,
   administrativeConfigurationState,
   ConfigurationWriteCommitUnknown,
@@ -105,11 +102,11 @@ import {
   type ProspectiveConfigurationOverlay,
   parseOverlay,
 } from "./configuration-overlay";
-import { integrationOwnershipSnapshot } from "./configuration-ownership-view";
 import { mergeOverlay } from "./configuration-preview";
 import { assertRowReceiptBudget, savedRowIntents } from "./configuration-row-plan";
 import { persistOverlay } from "./configuration-row-store";
 import type { ConfigurationSavedRow } from "./configuration-saved-rows";
+import { configurationSourceFingerprint } from "./configuration-source-fingerprint";
 import {
   assertCoordinatorLifecycleIntent,
   assertRetainedCoordinatorLifecycleProvenance,
@@ -511,7 +508,7 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
         cancelRequestedAt(protocol) !== undefined
       )
         throw Error("Configuration job ownership changed");
-      if ((await sourceFingerprint(context)) !== candidate.sourceFingerprint)
+      if ((await configurationSourceFingerprint(context)) !== candidate.sourceFingerprint)
         throw Error("Configuration source conflict");
       if (Date.parse(record.snapshot.expiresAt) <= Date.now())
         throw Error("Configuration candidate expired");
@@ -811,21 +808,11 @@ async function completeRecoveredFollowUp(
     !record.privateIntegrationReload?.stagedMigration
   )
     return { configuration: application };
-  if (
-    state.overlay.purpose === "integration-binding" ||
-    (state.overlay.purpose === "integration-secret" &&
-      state.overlay.changes.some(
-        (change) => change.kind === "integration-secret" && change.expectedRevision,
-      ))
-  ) {
-    const applied = await completeIntegrationActivation(candidate, application);
+  if (state.overlay.purpose === "integration-binding")
     return {
       configuration: application,
-      [state.overlay.purpose === "integration-binding"
-        ? "integrationBinding"
-        : "integrationApplication"]: applied,
+      integrationBinding: await completeIntegrationActivation(candidate, application),
     };
-  }
   // An interrupted reload is not permission to run setup again. Only an
   // unattempted reload may begin; a completed one is copied.
   const original = job.checkpointResult?.integrationReload as Record<string, unknown> | undefined;
@@ -1066,33 +1053,11 @@ function retainedIntegrationIds(record: PreparedConfigurationRecord, overlay: Ov
     ),
   ].sort();
 }
-async function sourceFingerprint(context: AdministrativeConfigurationReadContext): Promise<string> {
-  const integrations = [];
-  for (const integration of context.integrations)
-    integrations.push({
-      id: integration.id,
-      config: await resolveIntegrationConfigWithSourcesStrict(
-        integration.manifest,
-        integration.directory,
-        context,
-      ),
-    });
-  return apiKeyedDigest("configuration-source", {
-    services: context.services.map((service) => service.manifest),
-    integrations,
-    env: context.env,
-    ...coreServices.savedOsmQuerySettings(context),
-    files: administrativeConfigurationFileObservations(context),
-    serviceRows: context.serviceRows,
-    bindingRows: context.bindingRows,
-    bindingRevisionRows: context.bindingRevisionRows,
-    integrationRows: context.integrationRows,
-    serviceSecretRows: context.serviceSecretRows,
-    integrationSecretRows: context.integrationSecretRows,
-  });
-}
 function validateOverlay(overlay: Overlay, writer: AdministrativeConfigurationWriter): void {
   const state = administrativeConfigurationState(writer);
+  // Integration settings are the application's own (integration-settings-application.ts).
+  if (overlay.purpose === "integration-config" || overlay.purpose === "integration-secret")
+    throw Error("Integration settings are applied without a host candidate");
   if (overlay.purpose === "migration") {
     if (!state.participant || !isStagedMigrationParticipant(state.participant, writer))
       throw Error("Configuration commit participant unavailable");
@@ -1207,7 +1172,7 @@ export async function prepareProspectiveConfiguration(input: {
   const result = await withAdministrativeConfigurationRead(
     { signal: input.signal },
     async (context) => {
-      const fingerprint = await sourceFingerprint(context);
+      const fingerprint = await configurationSourceFingerprint(context);
       const merged = await mergeOverlay(context, overlay, source);
       const read = openAdministrativeConfigurationRead(merged);
       try {
@@ -1253,7 +1218,7 @@ export async function prepareProspectiveConfiguration(input: {
             ),
         );
         freeze(integrationReloadSnapshot);
-        if ((await sourceFingerprint(context)) !== fingerprint)
+        if ((await configurationSourceFingerprint(context)) !== fingerprint)
           throw Error("Configuration source changed during preparation");
         for (const entry of payload.serviceConfigs) {
           const { manifest } = guaranteed(
@@ -2052,16 +2017,10 @@ export async function completeIntegrationActivation(
   const state = validatedConfigurationCandidateState(candidate),
     { job } = administrativeConfigurationState(state.writer),
     change = state.overlay.changes[0];
-  const binding = state.overlay.purpose === "integration-binding";
   if (
+    state.overlay.purpose !== "integration-binding" ||
     state.overlay.changes.length !== 1 ||
-    !change ||
-    !(
-      (binding && change.kind === "integration-binding") ||
-      (state.overlay.purpose === "integration-secret" &&
-        change.kind === "integration-secret" &&
-        change.expectedRevision)
-    )
+    change?.kind !== "integration-binding"
   )
     throw Error("Original integration candidate required");
   const retained = state.record.privateIntegrationReload,
@@ -2100,45 +2059,28 @@ export async function completeIntegrationActivation(
       ? live
       : null;
   };
-  let receipt: IntegrationApplyReceipt = binding
-    ? await withConfigurationWriteTransaction(
-        state.writer,
-        async (tx) => (await assertSavedIntegrationBinding(candidate, state.overlay, tx)).result,
-      )
-    : integrationApplyReceiptSchema.parse(
-        job.checkpointResult?.integrationApplication ?? {
-          operationId: candidate.operationKey,
-          integrationId: change.integrationId,
-          desiredRevision: await withAdministrativeConfigurationRead(
-            {},
-            async (read) =>
-              (await integrationOwnershipSnapshot(change.integrationId, read)).revision,
-          ),
-          database: "retained",
-          runtime: "pending",
-          runtimeGenerationId: null,
-        },
-      );
+  let receipt: IntegrationApplyReceipt = await withConfigurationWriteTransaction(
+    state.writer,
+    async (tx) => (await assertSavedIntegrationBinding(candidate, state.overlay, tx)).result,
+  );
   if (
     receipt.operationId !== candidate.operationKey ||
     receipt.integrationId !== change.integrationId
   )
     throw new JobObservationPending("recovery_required");
   async function saveReceipt(next: IntegrationApplyReceipt) {
-    if (binding)
-      await withConfigurationWriteTransaction(state.writer, async (tx) => {
-        await assertSavedIntegrationBinding(candidate, state.overlay, tx);
-        await tx
-          .update(integrationApplicationReceipt)
-          .set({ result: next })
-          .where(
-            and(
-              eq(integrationApplicationReceipt.operationId, candidate.operationKey),
-              eq(integrationApplicationReceipt.candidateId, candidate.candidateId),
-            ),
-          );
-      });
-    else await job.checkpoint({ ...job.checkpointResult, integrationApplication: next });
+    await withConfigurationWriteTransaction(state.writer, async (tx) => {
+      await assertSavedIntegrationBinding(candidate, state.overlay, tx);
+      await tx
+        .update(integrationApplicationReceipt)
+        .set({ result: next })
+        .where(
+          and(
+            eq(integrationApplicationReceipt.operationId, candidate.operationKey),
+            eq(integrationApplicationReceipt.candidateId, candidate.candidateId),
+          ),
+        );
+    });
   }
   const original = job.checkpointResult?.integrationReload as Record<string, unknown> | undefined;
   if (original?.candidateId && original.candidateId !== candidate.candidateId)
@@ -2147,7 +2089,6 @@ export async function completeIntegrationActivation(
     const before = inspectIntegrationRuntime(change.integrationId);
     let failed = false;
     if (!original) {
-      if (!binding) await saveReceipt(receipt);
       await job.checkpoint({
         ...job.checkpointResult,
         integrationReload: {
@@ -2211,7 +2152,7 @@ export async function completeIntegrationActivation(
     await saveReceipt(receipt);
     await job.checkpoint({
       ...job.checkpointResult,
-      [binding ? "integrationBinding" : "integrationApplication"]: receipt,
+      integrationBinding: receipt,
       integrationReload: {
         state: "complete",
         candidateId: candidate.candidateId,
