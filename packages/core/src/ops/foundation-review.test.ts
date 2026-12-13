@@ -44,7 +44,6 @@ const requiredKinds = [
   "installedIntegrations.inspect",
   "serviceSelection.apply",
   "serviceConfig.apply",
-  "integrationConfig.apply",
   "vault.apply",
   "release.status",
   "services.stats",

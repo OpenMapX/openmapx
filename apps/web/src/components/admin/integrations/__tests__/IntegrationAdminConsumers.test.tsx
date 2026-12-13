@@ -564,6 +564,44 @@ describe("integration administration browser behavior", () => {
     expect(screen.getByText(/Active: old-provider/)).toBeInTheDocument();
   });
 
+  it.each([409, 503, "offline"] as const)(
+    "uses a new key only after a definite binding refusal (%s)",
+    async (status) => {
+      const keys: (string | null)[] = [];
+      transport((_url, init) => {
+        if (init.method !== "POST")
+          return Response.json({
+            revision: "a".repeat(64),
+            desiredRevision: "a".repeat(64),
+            runtime: null,
+            lastApplication: null,
+            bindings: [],
+          });
+        keys.push(new Headers(init.headers).get("idempotency-key"));
+        if (status === "offline") throw new TypeError("disconnected");
+        return Response.json({ error: "Could not apply binding" }, { status });
+      });
+      mount(
+        <RequiredServicesPanel
+          integrationId="demo"
+          requires={[{ capability: "search /places" }]}
+        />,
+      );
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await userEvent.click(await screen.findByRole("combobox"));
+        await userEvent.click(await screen.findByRole("option", { name: "Local (local)" }));
+        await waitFor(() => expect(keys).toHaveLength(attempt));
+        await waitFor(() =>
+          expect(screen.getByRole("combobox")).not.toHaveAttribute("aria-disabled", "true"),
+        );
+      }
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBeTruthy();
+      if (status === 409) expect(keys[1]).not.toBe(keys[0]);
+      else expect(keys[1]).toBe(keys[0]);
+    },
+  );
+
   it.each(["POST", "DELETE"])(
     "rejects binding %s without success invalidation or retry",
     async (method) => {
@@ -958,43 +996,51 @@ describe("integration administration browser behavior", () => {
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(close).toHaveBeenCalledTimes(1);
   });
-  it("retains the original revision and idempotency key for an unchanged rejected credential draft", async () => {
-    const calls = transport(() =>
-        Response.json(
-          { error: "Configuration changed. Refresh before applying." },
-          { status: 409 },
+  it.each([409, 503])(
+    "keeps the original credential revision and only retries an uncertain save with its original key (%s)",
+    async (status) => {
+      const calls = transport(() =>
+          Response.json(
+            status === 503
+              ? { error: "Save unavailable", hint: "Check service status" }
+              : { error: "Save unavailable" },
+            { status },
+          ),
         ),
-      ),
-      close = vi.fn();
-    const props = {
-      open: true,
-      expectedRevision: "a".repeat(64),
-      onClose: close,
-      integrationId: "demo",
-      credentialKey: "token",
-      title: "Token",
-    };
-    const { client, rerender } = mount(<SetCredentialDialog {...props} />);
-    fireEvent.change(screen.getByLabelText("Token"), { target: { value: "synthetic-private" } });
-    await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
-    await screen.findByText(/Configuration changed/);
-    rerender(
-      <QueryClientProvider client={client}>
-        <AdminToastProvider>
-          <SetCredentialDialog {...props} expectedRevision={"b".repeat(64)} />
-        </AdminToastProvider>
-      </QueryClientProvider>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
-    await waitFor(() => expect(calls).toHaveLength(2));
-    const [first, second] = [nth(calls, 0), nth(calls, 1)];
-    expect(JSON.parse(first.init.body as string).expectedRevision).toBe("a".repeat(64));
-    expect(second.init.body).toBe(first.init.body);
-    expect(new Headers(second.init.headers).get("Idempotency-Key")).toBe(
-      new Headers(first.init.headers).get("Idempotency-Key"),
-    );
-    expect(close).not.toHaveBeenCalled();
-  });
+        close = vi.fn();
+      const props = {
+        open: true,
+        expectedRevision: "a".repeat(64),
+        onClose: close,
+        integrationId: "demo",
+        credentialKey: "token",
+        title: "Token",
+      };
+      const { client, rerender } = mount(<SetCredentialDialog {...props} />);
+      fireEvent.change(screen.getByLabelText("Token"), { target: { value: "synthetic-private" } });
+      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await screen.findByText(/Save unavailable/);
+      rerender(
+        <QueryClientProvider client={client}>
+          <AdminToastProvider>
+            <SetCredentialDialog {...props} expectedRevision={"b".repeat(64)} />
+          </AdminToastProvider>
+        </QueryClientProvider>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await waitFor(() => expect(calls).toHaveLength(2));
+      const [first, second] = [nth(calls, 0), nth(calls, 1)];
+      expect(JSON.parse(first.init.body as string).expectedRevision).toBe("a".repeat(64));
+      expect(second.init.body).toBe(first.init.body);
+      const firstKey = new Headers(first.init.headers).get("Idempotency-Key");
+      const secondKey = new Headers(second.init.headers).get("Idempotency-Key");
+      expect(firstKey).toBeTruthy();
+      expect(secondKey).toBeTruthy();
+      if (status === 409) expect(secondKey).not.toBe(firstKey);
+      else expect(secondKey).toBe(firstKey);
+      expect(close).not.toHaveBeenCalled();
+    },
+  );
   it("shows the declared vault hint without closing or retrying a failed credential write", async () => {
     const calls = transport((url) => {
       expect(url.pathname).toBe("/api/admin/credentials/demo/token%20%2Fkey");

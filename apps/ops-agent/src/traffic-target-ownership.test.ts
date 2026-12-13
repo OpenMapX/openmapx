@@ -69,7 +69,6 @@ it.each(["succeeded", "canceled"] as const)(
       tokens: { api: "a".repeat(43), "data-manager": token },
       resourceClaimer: createProductionRegistryResourceClaimer({
         services: [{ serviceId: "valhalla", enabled: true, isBuiltIn: true }],
-        integrationIds: [],
         trustedData: denyAllTrustedOpsData,
       }),
     });

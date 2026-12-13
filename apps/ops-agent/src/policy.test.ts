@@ -27,7 +27,6 @@ describe("operation-specific authority policy", () => {
       serviceIds: ["motis"],
       retiredServiceIds: new Set(["old-svc"]),
       enabledServiceIds: () => new Set(["motis"]),
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       ownedServices: { inspectOwnedServices: async () => containers },
     });
@@ -61,14 +60,12 @@ describe("operation-specific authority policy", () => {
   it("admits a retired service the production authority reports", async () => {
     const claimer = createProductionRegistryResourceClaimer({
       services: [{ serviceId: "motis", enabled: true, isBuiltIn: true }],
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       ownedServices: { inspectOwnedServices: async () => [] },
       enabledServiceIds: () => new Set(["motis"]),
       loadAuthority: async () => ({
         revisionId: "authority",
         services: [{ serviceId: "motis", enabled: true, isBuiltIn: true }],
-        integrationIds: [],
         retiredServiceIds: ["old-svc"],
       }),
     });
@@ -86,7 +83,6 @@ describe("operation-specific authority policy", () => {
       serviceIds: ["worker"],
       serviceMetadata: [{ serviceId: "worker", isBuiltIn: false, buildable: false }],
       enabledServiceIds: () => new Set(),
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       ownedServices: { inspectOwnedServices: async () => [] },
     });
@@ -103,7 +99,6 @@ describe("operation-specific authority policy", () => {
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker", "ops-agent", "api", "traefik"],
       enabledServiceIds: () => new Set(),
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       ownedServices: {
         inspectOwnedServices: async () =>
@@ -163,7 +158,6 @@ describe("operation-specific authority policy", () => {
     const backupClaims: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["postgis"],
-      integrationIds: [],
       resourceAuthority: {
         allowBackup: async (kind, backupId) => {
           backupClaims.push(`${kind}:${backupId}`);
@@ -222,7 +216,6 @@ describe("operation-specific authority policy", () => {
     const trustedClaims: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["valhalla"],
-      integrationIds: [],
       resourceAuthority: {
         allowRegion: (_kind, regionId) => regionId === "europe/germany",
         allowCountry: (_kind, countryCode) => ["DE", "AT"].includes(countryCode),
@@ -300,7 +293,6 @@ describe("operation-specific authority policy", () => {
     const trustedClaims: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: [],
-      integrationIds: [],
       resourceAuthority: {
         allowRelease: (_kind, releaseId) => releaseId === "release-123",
         allowBackup: (_kind, backupId) => backupId === "pre-update-job-1",
@@ -329,16 +321,14 @@ describe("operation-specific authority policy", () => {
     expect(trustedClaims).toEqual([]);
   });
 
-  it("refreshes custom service and integration authority without restarting the agent", async () => {
+  it("refreshes custom service authority without restarting the agent", async () => {
     let enabled = new Set(["worker"]);
     let authority = {
       revisionId: "authority-initial",
       services: [{ serviceId: "worker", enabled: true, isBuiltIn: true }],
-      integrationIds: [] as string[],
     };
     const claimer = createProductionRegistryResourceClaimer({
       services: authority.services,
-      integrationIds: authority.integrationIds,
       loadAuthority: async () => authority,
       trustedData: {
         claim: async (operation) =>
@@ -365,7 +355,6 @@ describe("operation-specific authority policy", () => {
         { serviceId: "worker", enabled: true, isBuiltIn: true },
         { serviceId: "community-live", enabled: true, isBuiltIn: false },
       ],
-      integrationIds: ["integration-live"],
     };
     enabled = new Set(["worker", "community-live"]);
     await expect(
@@ -384,8 +373,8 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "integrationConfig.apply",
-        integrationId: "integration-live",
+        kind: "serviceConfig.apply",
+        serviceId: "community-live",
         revisionId: `cfg1_${"c".repeat(43)}`,
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       },
@@ -400,7 +389,6 @@ describe("operation-specific authority policy", () => {
     authority = {
       revisionId: "authority-removed",
       services: [{ serviceId: "worker", enabled: true, isBuiltIn: true }],
-      integrationIds: [],
     };
     enabled = new Set(["worker"]);
     await expect(
@@ -420,8 +408,8 @@ describe("operation-specific authority policy", () => {
           expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
           coordinatorMode: "require-running" as const,
           expectedCurrentRevisionId: null,
-          kind: "integrationConfig.apply",
-          integrationId: "integration-live",
+          kind: "serviceConfig.apply",
+          serviceId: "community-live",
           revisionId: `cfg1_${"e".repeat(43)}`,
           payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         },
@@ -434,11 +422,9 @@ describe("operation-specific authority policy", () => {
   it("refuses a capability that already names an authority revision", async () => {
     const claimer = createProductionRegistryResourceClaimer({
       services: [{ serviceId: "worker", enabled: true, isBuiltIn: true }],
-      integrationIds: [],
       loadAuthority: async () => ({
         revisionId: "authority-current",
         services: [{ serviceId: "worker", enabled: true, isBuiltIn: true }],
-        integrationIds: [],
       }),
       trustedData: {
         claim: async (operation) => ({
@@ -476,7 +462,6 @@ describe("operation-specific authority policy", () => {
         { serviceId: "traefik", enabled: true, isBuiltIn: true },
         { serviceId: "ops-agent", enabled: true, isBuiltIn: true },
       ],
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       enabledServiceIds: () => enabled,
     });
@@ -531,7 +516,6 @@ describe("operation-specific authority policy", () => {
         { serviceId: "worker", enabled: true, isBuiltIn: true },
         { serviceId: "motis", enabled: false, isBuiltIn: true },
       ],
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       enabledServiceIds: () => enabled,
     });
@@ -551,7 +535,6 @@ describe("operation-specific authority policy", () => {
   it("excludes every control-plane service from generic lifecycle", async () => {
     const policy = createRegistryResourcePolicy({
       serviceIds: ["worker", ...services.CONTROL_PLANE_SERVICE_IDS],
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
     });
     await expect(
@@ -584,7 +567,6 @@ describe("operation-specific authority policy", () => {
     const sourceOperation = { kind: "motis.primary.promote", preparedRunId: "prepared_1" } as const;
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["motis"],
-      integrationIds: ["routing-motis"],
       trustedData: {
         claim: async (operation) =>
           "preparedRunId" in operation && operation.preparedRunId === "prepared_1"
@@ -624,7 +606,6 @@ describe("operation-specific authority policy", () => {
     let sourceCalls = 0;
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker", "motis"],
-      integrationIds: ["routing-motis"],
       trustedData: {
         claim: async () => {
           sourceCalls += 1;
@@ -652,8 +633,8 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "integrationConfig.apply",
-        integrationId: "unregistered-integration",
+        kind: "serviceConfig.apply",
+        serviceId: "unregistered-service",
         revisionId: "revision_1",
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       },
@@ -668,7 +649,6 @@ describe("operation-specific authority policy", () => {
     const claimedKinds: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: [],
-      integrationIds: [],
       trustedData: {
         claim: async (operation) => {
           claimedKinds.push(operation.kind);
@@ -691,7 +671,6 @@ describe("operation-specific authority policy", () => {
     let sourceCalls = 0;
     const claimer = createRegistryResourceClaimer({
       serviceIds: [],
-      integrationIds: [],
       trustedData: {
         claim: async () => {
           sourceCalls += 1;

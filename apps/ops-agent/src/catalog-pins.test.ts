@@ -56,7 +56,6 @@ it("serializes the largest legal paired pins through the actual HTTP server/clie
     runtime,
     resourcePolicy: createRegistryResourcePolicy({
       serviceIds: ["motis"],
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
     }),
   });

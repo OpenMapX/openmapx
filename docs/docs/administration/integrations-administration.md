@@ -50,7 +50,7 @@ For features that append newly installed providers, moving one to the bottom sti
 
 If **Overview** asks for a binding, select which enabled service should supply that capability to this integration. The host can pick a single match automatically. Multiple candidates need a choice. A named dependency needs that particular service. Optional dependencies can stay unresolved, and only some integrations implement a fallback. [OSM queries](../guides/osm-data-queries.md#engine-order-and-public-requests) use a shared order instead.
 
-Check **Saved** against **Active**. If the old service is still active after fixing a reload problem, use **Apply saved binding**. **Refresh binding status** checks the result without repeating the change. Refresh the page after a conflict with another administrator. Disabled integrations wait for activation.
+A binding takes effect without restarting containers. OpenMapX starts the integration with the chosen service before saving the binding. If it does not start, nothing is saved and the previous service stays in use. Check **Saved** against **Active**. If the binding was saved but the old service is still active, fix the reload problem and use **Apply saved binding**. **Refresh binding status** checks the result without repeating the change. Refresh the page after a conflict with another administrator. Disabled integrations wait for activation.
 
 ## Why a setting has no effect {/* #the-config-cascade */}
 

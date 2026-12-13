@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { integrationApplyReceiptSchema, parseBusyHolder } from "@openmapx/core/api-contracts";
+import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
@@ -57,8 +57,9 @@ import {
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
-import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
+import { IntegrationBindingConflict } from "./integration-application";
 import {
+  IntegrationBindingNotApplied,
   integrationSettingsJobResult,
   restoreIntegrationSettingsResult,
 } from "./integration-settings-result";
@@ -105,6 +106,10 @@ export interface JobContext {
 // These handlers reserve every operation under the running row lock
 // before dispatch. The cancel_pending write fences any later reservation.
 function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
+  // An application settings save and cancellation serialize on this job row.
+  // The committed marker prevents cancellation after saving. No host work exists.
+  if (readAdminJobProtocol(job.protocol).immediate?.producer === "integration-settings")
+    return true;
   const action = (job.payload as { action?: unknown } | null)?.action;
   if (
     !(job.type === "service.batch.run" && (action === "stop" || action === "restart")) &&
@@ -560,7 +565,11 @@ class AdminJobRunner {
         errorCode: "CONFLICT",
       });
     options.accepted?.(job.id);
+    const cancelledSettings = () =>
+      restore({ integrationSettings: { outcome: "not_applied" } }, job.id);
     if (!(job as { _fresh?: boolean })._fresh) {
+      if (options.producer === "integration-settings" && job.status === "cancelled")
+        return cancelledSettings();
       if (job.status === "succeeded" || job.status === "failed") {
         if (checkpoint._configurationRejection)
           throw restoreConfigurationRejection(checkpoint._configurationRejection);
@@ -619,6 +628,8 @@ class AdminJobRunner {
         },
       );
       const [settled] = await db.select().from(adminJob).where(eq(adminJob.id, job.id));
+      if (options.producer === "integration-settings" && settled?.status === "cancelled")
+        return cancelledSettings();
       if (!settled || (settled.status !== "succeeded" && settled.status !== "failed"))
         throw new JobObservationPending("recovery_required");
       if (failure && !(value !== undefined && failure instanceof AdminJobFailure)) throw failure;
@@ -687,13 +698,6 @@ class AdminJobRunner {
       )
     )
       throw new AdminJobFailure("Original configuration did not apply", result);
-    if (
-      (result.integrationBinding || result.integrationApplication) &&
-      integrationApplyReceiptSchema.parse(
-        result.integrationBinding ?? result.integrationApplication,
-      ).runtime === "failed"
-    )
-      throw new AdminJobFailure("Binding provider did not activate", result);
     return result;
   }
 
@@ -960,25 +964,41 @@ class AdminJobRunner {
     );
   }
 
-  applyImmediateIntegrationBinding(options: {
-    input: import("./integration-binding-participant").IntegrationBindingInput;
+  /** Application-only like the other integration settings: the database and the
+   * integration generation, never the host. A binding that saved nothing is refused. */
+  async applyImmediateIntegrationBinding(options: {
+    input: import("./integration-application").IntegrationBindingInput;
     actorId: string;
     operationKey: string;
-    signal?: AbortSignal;
+    request: import("fastify").FastifyRequest;
   }) {
-    return this.immediate(
-      { ...options, type: "integration.binding.apply", intent: options.input },
+    const { input, actorId, operationKey, request } = options;
+    const result = await this.immediate(
+      {
+        type: "integration.binding.apply",
+        actorId,
+        operationKey,
+        producer: "integration-settings",
+        intent: input,
+      },
       async (ctx) => {
-        const { runBindingChange } = await import("./integration-application");
+        const { runIntegrationSettingsChange } = await import("./integration-settings-application");
+        const { integrationId, ...change } = input;
         try {
-          const value = await runBindingChange(ctx, options);
+          const value = await runIntegrationSettingsChange(ctx, {
+            kind: "binding",
+            integrationId,
+            ...change,
+            actorId,
+            operationKey,
+            request,
+          });
           return {
             value,
-            result: { integrationBinding: value },
-            failed: value.runtime === "failed",
+            result: integrationSettingsJobResult("binding", value),
+            failed: value.outcome !== "applied" || value.application.runtime === "failed",
           };
         } catch (error) {
-          const { IntegrationBindingConflict } = await import("./integration-binding-participant");
           if (error instanceof IntegrationBindingConflict)
             await ctx.checkpoint({
               ...ctx.checkpointResult,
@@ -989,10 +1009,12 @@ class AdminJobRunner {
       },
       (result) => {
         if (typeof result.integrationBindingConflict === "string")
-          throw new RetainedBindingConflict(result.integrationBindingConflict);
-        return integrationApplyReceiptSchema.parse(result.integrationBinding);
+          throw new IntegrationBindingConflict(result.integrationBindingConflict);
+        return restoreIntegrationSettingsResult(result);
       },
     );
+    if (result.outcome === "not_applied") throw new IntegrationBindingNotApplied();
+    return result.application;
   }
 
   /** Publish a status transition so live viewers see it without polling. */

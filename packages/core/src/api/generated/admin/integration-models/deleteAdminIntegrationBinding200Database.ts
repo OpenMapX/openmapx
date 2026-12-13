@@ -6,7 +6,4 @@ export type DeleteAdminIntegrationBinding200Database =
 
 export const DeleteAdminIntegrationBinding200Database = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

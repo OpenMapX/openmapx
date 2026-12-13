@@ -6,7 +6,4 @@ export type GetAdminIntegration200ApplicationDatabase =
 
 export const GetAdminIntegration200ApplicationDatabase = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

@@ -421,7 +421,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       isBuiltIn: s.isBuiltIn,
       selectionAuthority: s,
     })),
-    integrationIds: [],
     loadAuthority: async () => {
       const a = await loadAuthority();
       return {
@@ -432,7 +431,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
           isBuiltIn: s.isBuiltIn,
           selectionAuthority: s,
         })),
-        integrationIds: [...a.integrationSchemas.keys()],
         retiredServiceIds: (a.retiredServices ?? []).map((service) => service.serviceId),
       };
     },

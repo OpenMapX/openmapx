@@ -1,7 +1,8 @@
 /**
- * Integration credentials, configuration, the enabled switch and provider
- * order belong to the application: the database and the API's integration
- * generation are their only owners, so no host operation takes part.
+ * Integration credentials, configuration, the enabled switch, provider order
+ * and capability bindings belong to the application: the database and the
+ * API's integration generation are their only owners, so no host operation
+ * takes part.
  *
  * A change is read and validated, a generation is staged with the proposed
  * values, and the rows are saved in one transaction while that generation is
@@ -12,11 +13,10 @@
  */
 import { AsyncResource } from "node:async_hooks";
 import type { IntegrationApplyReceipt } from "@openmapx/core/api-contracts";
-import { sql } from "drizzle-orm";
+import { canonicalJson } from "@openmapx/core/ops";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import * as schema from "../db/schema";
-import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
 import {
   getAllIntegrations,
   getIntegration,
@@ -61,11 +61,27 @@ import {
   saveIntegrationConfigRow,
   saveIntegrationSecretRow,
 } from "./configuration-row-store";
-import { configurationSourceFingerprint } from "./configuration-source-fingerprint";
-import { readCurrentExtensionSettingRows } from "./extension-setting-rows";
+import {
+  configurationSourceFingerprint,
+  resolveIntegrationSnapshot,
+} from "./configuration-source-fingerprint";
 import { managedSettingTargets } from "./extension-settings";
+import {
+  assertBindingSource,
+  bindingAuditDetails,
+  IntegrationBindingConflict,
+  type IntegrationBindingInput,
+  type PreparedBinding,
+  prepareBindingChange,
+  recordBindingObservation,
+  saveBindingChange,
+  savedBindingExpectation,
+} from "./integration-application";
 import { integrationConfigRevision } from "./integration-runtime-evidence";
 import {
+  INTEGRATION_BINDING_NOT_ACTIVE,
+  INTEGRATION_BINDING_NOT_APPLIED,
+  INTEGRATION_BINDING_REPLACED,
   INTEGRATION_SETTINGS_NOT_ACTIVE,
   INTEGRATION_SETTINGS_NOT_APPLIED,
   type IntegrationSettingsResult,
@@ -86,14 +102,28 @@ export type IntegrationSettingsIntent = Identity &
     | { kind: "credential"; key: string; action: "delete"; expectedRevision: string }
     | { kind: "config"; set: Record<string, unknown> }
   );
+/** A capability binding: a service ID, or null for automatic selection. */
+export type IntegrationBindingIntent = Identity & {
+  kind: "binding";
+} & Omit<IntegrationBindingInput, "integrationId">;
+type Intent = IntegrationSettingsIntent | IntegrationBindingIntent;
 
 /** Record the saved change once. Whether it is serving is reported separately. */
-function writeSettingsAudit(tx: ConfigurationWriteTransaction, intent: IntegrationSettingsIntent) {
+function writeSettingsAudit(tx: ConfigurationWriteTransaction, intent: Intent) {
   const identity = {
     actorId: intent.actorId,
     targetId: intent.integrationId,
     request: intent.request,
   };
+  if (intent.kind === "binding")
+    return writeAuditLog(
+      {
+        ...identity,
+        action: intent.serviceId ? "integration.binding.set" : "integration.binding.remove",
+        details: bindingAuditDetails(intent, intent.operationKey),
+      },
+      tx,
+    );
   if (intent.kind === "credential")
     return writeAuditLog(
       {
@@ -123,17 +153,28 @@ function writeSettingsAudit(tx: ConfigurationWriteTransaction, intent: Integrati
 }
 
 /** The handler's own progress: `committed` is written with the rows, in their transaction. */
+const revisionSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const stagingSchema = z.strictObject({
   version: z.literal(1),
   integrationId: z.string().min(1).max(64),
-  kind: z.enum(["credential", "config"]),
+  kind: z.enum(["credential", "config", "binding"]),
   phase: z.literal("staging"),
 });
-const committedSchema = stagingSchema.extend({
-  phase: z.literal("committed"),
-  settingsDigest: z.string().regex(/^[a-f0-9]{64}$/),
-});
-const progressSchema = z.discriminatedUnion("phase", [stagingSchema, committedSchema]);
+const committedSchema = z.union([
+  stagingSchema.extend({
+    kind: z.enum(["credential", "config"]),
+    phase: z.literal("committed"),
+    settingsDigest: revisionSchema,
+  }),
+  // The binding revision its transaction saved; a later binding is another change.
+  stagingSchema.extend({
+    kind: z.literal("binding"),
+    phase: z.literal("committed"),
+    bindingRevision: revisionSchema,
+  }),
+]);
+const progressSchema = z.union([stagingSchema, committedSchema]);
+type Staging = z.infer<typeof stagingSchema>;
 type Committed = z.infer<typeof committedSchema>;
 
 const HELD_BACK = new Set(["disabled", "safe-mode", "incompatible"]);
@@ -177,8 +218,9 @@ function changedKeys(overlay: Overlay): string[] {
 function assertUnmanaged(
   integrationId: string,
   overlay: Overlay,
-  settings: Parameters<typeof managedSettingTargets>[0],
+  settings: AdministrativeConfigurationReadContext["extensionSettingRows"],
 ): void {
+  if (!settings) throw Error("Extension settings were not captured");
   const managed = managedSettingTargets(settings);
   if (changedKeys(overlay).some((key) => managed.has(`integration:${integrationId}:${key}`)))
     throw new IntegrationConfigurationConflict();
@@ -186,6 +228,9 @@ function assertUnmanaged(
 
 type Staged = {
   fingerprint: string;
+  overlay: Overlay;
+  /** Present for a binding change: what it was validated against. */
+  binding?: PreparedBinding;
   rows: Awaited<ReturnType<typeof mergeOverlay>>;
   read: Pick<AdministrativeConfigurationReadContext, "integrationRows" | "integrationSecretRows">;
   values: NonNullable<AdministrativeConfigurationReadContext["integrationReloadSnapshot"]>;
@@ -194,35 +239,27 @@ type Staged = {
 };
 
 /** Validates the change against one consistent read and resolves the values the
- * staged generation will use. Conflicts and host-owned fields refuse here. */
+ * staged generation will use. Conflicts and host-owned fields refuse here. A
+ * binding is validated against the same read its overlay is merged into. */
 async function stageSettings(
   integrationId: string,
-  overlay: Overlay,
+  change: { overlay: Overlay } | { binding: IntegrationBindingInput },
   signal: AbortSignal,
 ): Promise<Staged> {
   return withAdministrativeConfigurationRead({ signal }, async (context) => {
     const fingerprint = await configurationSourceFingerprint(context);
-    assertUnmanaged(integrationId, overlay, context.extensionSettingRows ?? []);
+    let binding: PreparedBinding | undefined, overlay: Overlay;
+    if ("binding" in change) {
+      binding = prepareBindingChange(context, change.binding);
+      overlay = binding.overlay;
+    } else overlay = change.overlay;
+    assertUnmanaged(integrationId, overlay, context.extensionSettingRows);
     const rows = await mergeOverlay(context, overlay);
     const read = openAdministrativeConfigurationRead(rows);
     let values: Staged["values"];
     try {
-      values = await withAdministrativeConfigurationReadScope(read, async () =>
-        Object.fromEntries(
-          await Promise.all(
-            read.integrations.map(
-              async (integration) =>
-                [
-                  integration.id,
-                  await resolveIntegrationConfigWithSourcesStrict(
-                    integration.manifest,
-                    integration.directory,
-                    read,
-                  ),
-                ] as const,
-            ),
-          ),
-        ),
+      values = await withAdministrativeConfigurationReadScope(read, () =>
+        resolveIntegrationSnapshot(read),
       );
     } finally {
       closeAdministrativeConfigurationRead(read);
@@ -230,6 +267,8 @@ async function stageSettings(
     freeze(values);
     return {
       fingerprint,
+      overlay,
+      ...(binding ? { binding } : {}),
       rows,
       read: {
         integrationRows: context.integrationRows,
@@ -253,62 +292,96 @@ async function stageSettings(
 async function saveStagedSettings(
   writer: AdministrativeConfigurationWriter,
   ctx: JobContext,
-  committed: Committed,
-  overlay: Overlay,
+  progress: Staging,
   staged: Staged,
   generation: StagedIntegrationGeneration,
-  intent: IntegrationSettingsIntent,
-): Promise<void> {
-  const target = generation.integrations.get(committed.integrationId);
-  const wanted = staged.values[committed.integrationId]?.enabled?.value !== false;
+  intent: Intent,
+): Promise<Committed> {
+  const { integrationId } = progress,
+    { overlay, binding } = staged;
+  const target = generation.integrations.get(integrationId);
+  const wanted = staged.values[integrationId]?.enabled?.value !== false;
   if (!target || (wanted && target.loadState === "failed"))
     throw Error("Integration did not start with the proposed settings");
-  await withConfigurationWriteTransaction(writer, async (tx, context) => {
-    // An extension setting can be saved under its own lock; close that gap for
-    // this short save and fail on contention instead of waiting.
-    await tx.execute(
-      sql`LOCK TABLE ${schema.installedExtension}, ${schema.installedExtensionComponent}, ${schema.extensionSetting} IN SHARE MODE NOWAIT`,
-    );
+  if (
+    binding?.input.serviceId &&
+    target.enabled &&
+    target.resolvedServices?.[binding.input.capability]?.serviceId !== binding.input.serviceId
+  )
+    throw new IntegrationBindingConflict("BINDING_SOURCE_CHANGED");
+  const committed = await withConfigurationWriteTransaction(writer, async (tx, context) => {
+    // A binding names the more precise conflict first: its own rows, then its
+    // integration and service, then anything else the generation was staged from.
+    if (binding) assertBindingSource(context, binding);
     if ((await configurationSourceFingerprint(context)) !== staged.fingerprint)
-      throw new IntegrationConfigurationConflict();
-    assertUnmanaged(committed.integrationId, overlay, await readCurrentExtensionSettingRows(tx));
-    try {
-      for (const change of overlay.changes) {
-        if (change.kind === "integration-config")
-          await saveIntegrationConfigRow(tx, change, staged.rows, staged.read);
-        else if (change.kind === "integration-secret")
-          await saveIntegrationSecretRow(tx, change, staged.rows, staged.read);
-        else throw Error("Unexpected integration settings change");
+      throw binding
+        ? new IntegrationBindingConflict("BINDING_SOURCE_CHANGED")
+        : new IntegrationConfigurationConflict();
+    assertUnmanaged(integrationId, overlay, context.extensionSettingRows);
+    let marker: Committed;
+    if (binding)
+      marker = {
+        ...progress,
+        kind: "binding",
+        phase: "committed",
+        bindingRevision: await saveBindingChange(tx, binding, {
+          operationId: writer.operationKey,
+          actorId: writer.actorId,
+          jobId: ctx.jobId,
+        }),
+      };
+    else if (progress.kind === "binding") throw Error("Unexpected integration settings change");
+    else {
+      try {
+        for (const change of overlay.changes) {
+          if (change.kind === "integration-config")
+            await saveIntegrationConfigRow(tx, change, staged.rows, staged.read);
+          else if (change.kind === "integration-secret")
+            await saveIntegrationSecretRow(tx, change, staged.rows, staged.read);
+          else throw Error("Unexpected integration settings change");
+        }
+      } catch (error) {
+        if (error instanceof ConfigurationRowConflict) throw new IntegrationConfigurationConflict();
+        throw error;
       }
-    } catch (error) {
-      if (error instanceof ConfigurationRowConflict) throw new IntegrationConfigurationConflict();
-      throw error;
+      marker = {
+        ...progress,
+        kind: progress.kind,
+        phase: "committed",
+        settingsDigest: apiKeyedDigest("integration-settings", staged.values[integrationId]),
+      };
     }
     await writeSettingsAudit(tx, intent);
     const [owned] = await tx
       .update(schema.adminJob)
-      .set(mergeJobCheckpoint({ _integrationSettings: committed }))
+      .set(mergeJobCheckpoint({ _integrationSettings: marker }))
       .where(jobOwnership(ctx.jobId, ctx.execution))
       .returning({ id: schema.adminJob.id });
     if (!owned) throw new JobOwnershipLost();
+    return marker;
   });
   ctx.checkpointResult = { ...ctx.checkpointResult, _integrationSettings: committed };
   ctx.protocol = {
     ...ctx.protocol,
     handler: { ...readAdminJobProtocol(ctx.protocol).handler, _integrationSettings: committed },
   };
+  return committed;
 }
 
-/** What the serving generation does with the saved settings, from a fresh read. */
+/** What the serving generation does with the saved change, from a fresh read. */
 async function observeSettings(
-  { integrationId, settingsDigest }: Committed,
+  committed: Committed,
   operationId: string,
 ): Promise<IntegrationApplyReceipt> {
+  const { integrationId } = committed;
   return withAdministrativeConfigurationRead({}, async (read) => {
     const snapshot = await integrationOwnershipSnapshot(integrationId, read);
     // The writer releases its lock when the process dies. A later change may
     // already be serving, and cannot prove that the interrupted one is active.
-    if (apiKeyedDigest("integration-settings", snapshot.resolved) !== settingsDigest)
+    let binding: ReturnType<typeof savedBindingExpectation> | undefined;
+    if (committed.kind === "binding")
+      binding = savedBindingExpectation(read, integrationId, committed.bindingRevision);
+    else if (apiKeyedDigest("integration-settings", snapshot.resolved) !== committed.settingsDigest)
       throw new IntegrationConfigurationConflict();
     const config = Object.fromEntries(
       Object.entries(snapshot.resolved).map(([key, entry]) => [key, entry.value]),
@@ -318,10 +391,18 @@ async function observeSettings(
     const base = {
       operationId,
       integrationId,
-      desiredRevision: snapshot.revision,
+      desiredRevision: binding?.desiredRevision ?? snapshot.revision,
       database: "retained" as const,
     };
-    if (live && live.configRevision === integrationConfigRevision(config))
+    // A binding is active only if every requirement is served by the provider
+    // the saved bindings resolve to now, automatic choices included.
+    if (
+      live &&
+      live.configRevision === integrationConfigRevision(config) &&
+      (!binding ||
+        (binding.explicitMatches &&
+          canonicalJson(loaded?.resolvedServices ?? {}) === canonicalJson(binding.expected)))
+    )
       return { ...base, runtime: "applied", runtimeGenerationId: live.generationId };
     if (
       loaded &&
@@ -343,9 +424,33 @@ async function observeSettings(
   });
 }
 
+/** A temporary failure after commit must leave the job open for observation.
+ * Retrying never starts another integration or repeats the save. */
+async function observeAndRecord(
+  writer: AdministrativeConfigurationWriter,
+  ctx: JobContext,
+  committed: Committed,
+): Promise<IntegrationApplyReceipt> {
+  try {
+    const application = await observeSettings(committed, writer.operationKey);
+    if (committed.kind === "binding")
+      await withConfigurationWriteTransaction(writer, (tx) =>
+        recordBindingObservation(tx, ctx.jobId, application),
+      );
+    return application;
+  } catch (error) {
+    if (
+      error instanceof IntegrationConfigurationConflict ||
+      error instanceof IntegrationBindingConflict
+    )
+      throw error;
+    throw new JobObservationPending("recovery_required");
+  }
+}
+
 async function conclude(
   ctx: JobContext,
-  kind: IntegrationSettingsIntent["kind"],
+  kind: Intent["kind"],
   result: IntegrationSettingsResult,
 ): Promise<IntegrationSettingsResult> {
   await ctx.checkpoint({ ...ctx.checkpointResult, ...integrationSettingsJobResult(kind, result) });
@@ -363,16 +468,22 @@ function reloadSummary() {
 
 export async function runIntegrationSettingsChange(
   ctx: JobContext,
-  intent: IntegrationSettingsIntent,
+  intent: Intent,
 ): Promise<IntegrationSettingsResult> {
-  let overlay: Overlay;
-  try {
-    overlay = settingsOverlay(intent);
-  } catch {
-    // A validation message can quote the value; the job keeps none of it.
-    throw Error("Invalid integration settings change");
-  }
-  const progress: z.infer<typeof stagingSchema> = {
+  let change: { overlay: Overlay } | { binding: IntegrationBindingInput };
+  if (intent.kind === "binding") {
+    const { integrationId, capability, serviceId, expectedServiceId, expectedRevision } = intent;
+    change = {
+      binding: { integrationId, capability, serviceId, expectedServiceId, expectedRevision },
+    };
+  } else
+    try {
+      change = { overlay: settingsOverlay(intent) };
+    } catch {
+      // A validation message can quote the value; the job keeps none of it.
+      throw Error("Invalid integration settings change");
+    }
+  const progress: Staging = {
     version: 1,
     integrationId: intent.integrationId,
     kind: intent.kind,
@@ -391,36 +502,30 @@ export async function runIntegrationSettingsChange(
         signal: ctx.signal,
       },
       async (writer) => {
-        const staged = await stageSettings(intent.integrationId, overlay, ctx.signal);
-        const committed: Committed = {
-          ...progress,
-          phase: "committed",
-          settingsDigest: apiKeyedDigest(
-            "integration-settings",
-            staged.values[intent.integrationId],
-          ),
-        };
+        const staged = await stageSettings(intent.integrationId, change, ctx.signal);
         const save = AsyncResource.bind((generation: StagedIntegrationGeneration) =>
-          saveStagedSettings(writer, ctx, committed, overlay, staged, generation, intent),
+          saveStagedSettings(writer, ctx, progress, staged, generation, intent),
         );
         let saving = false,
-          saved = false,
+          committed = undefined as Committed | undefined,
           reload: Awaited<ReturnType<typeof reloadIntegrations>> | undefined;
         try {
           reload = await outsideWriter(() =>
             withAdministrativeConfigurationReadScope(staged.proposed, () =>
               reloadIntegrations(staged.proposed, undefined, undefined, async (generation) => {
                 saving = true;
-                await save(generation);
-                saved = true;
+                committed = await save(generation);
               }),
             ),
           );
         } catch (error) {
-          if (!saved) {
+          if (!committed) {
+            const failure = (error as { failure?: unknown })?.failure;
+            if (error instanceof IntegrationBindingConflict) throw error;
+            if (failure instanceof IntegrationBindingConflict) throw failure;
             if (
               error instanceof IntegrationConfigurationConflict ||
-              (error as { failure?: unknown })?.failure instanceof IntegrationConfigurationConflict
+              failure instanceof IntegrationConfigurationConflict
             )
               throw new IntegrationConfigurationConflict();
             // Whether the rows were saved is read back from the job before anything is reported.
@@ -436,8 +541,9 @@ export async function runIntegrationSettingsChange(
         } finally {
           closeAdministrativeConfigurationRead(staged.proposed);
         }
+        if (!committed) throw new JobObservationPending("recovery_required");
         // A failure after the save may still have left the new generation serving.
-        const application = await observeSettings(committed, intent.operationKey);
+        const application = await observeAndRecord(writer, ctx, committed);
         return conclude(
           ctx,
           intent.kind,
@@ -476,14 +582,16 @@ export async function resumeIntegrationSettingsChange(
     result = await withAdministrativeConfigurationJob(ctx, () =>
       withAdministrativeConfigurationWriter(
         { ...identity, integrationIds: [committed.integrationId], signal: ctx.signal },
-        async () => {
-          const application = await observeSettings(committed, identity.operationKey).catch(
-            (error) => {
-              if (error instanceof IntegrationConfigurationConflict)
-                throw new AdminJobFailure(error.message, { errorCode: error.code });
-              throw error;
-            },
-          );
+        async (writer) => {
+          const application = await observeAndRecord(writer, ctx, committed).catch((error) => {
+            if (error instanceof IntegrationConfigurationConflict)
+              throw new AdminJobFailure(error.message, { errorCode: error.code });
+            if (error instanceof IntegrationBindingConflict)
+              throw new AdminJobFailure(INTEGRATION_BINDING_REPLACED, {
+                integrationBindingConflict: error.code,
+              });
+            throw error;
+          });
           return conclude(
             ctx,
             kind,
@@ -497,8 +605,14 @@ export async function resumeIntegrationSettingsChange(
   }
   const record = integrationSettingsJobResult(kind, result);
   if (result.outcome === "not_applied")
-    throw new AdminJobFailure(INTEGRATION_SETTINGS_NOT_APPLIED, record);
+    throw new AdminJobFailure(
+      kind === "binding" ? INTEGRATION_BINDING_NOT_APPLIED : INTEGRATION_SETTINGS_NOT_APPLIED,
+      record,
+    );
   if (result.outcome === "saved")
-    throw new AdminJobFailure(INTEGRATION_SETTINGS_NOT_ACTIVE, record);
+    throw new AdminJobFailure(
+      kind === "binding" ? INTEGRATION_BINDING_NOT_ACTIVE : INTEGRATION_SETTINGS_NOT_ACTIVE,
+      record,
+    );
   return record;
 }

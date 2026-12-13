@@ -6,7 +6,4 @@ export type ListAdminIntegrationBindings200LastApplicationDatabase =
 
 export const ListAdminIntegrationBindings200LastApplicationDatabase = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

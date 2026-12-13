@@ -6,26 +6,47 @@ import {
   administrativeConfigurationFileObservations,
 } from "./administrative-configuration-context";
 
-/**
- * A keyed digest of every input a configuration change was prepared from. A
- * save compares it inside its transaction: any other change since the
- * preparation makes the save a conflict. It never leaves the process.
- */
+/** Resolve once in the caller's read scope. Never store these values on the host. */
+export async function resolveIntegrationSnapshot(read: AdministrativeConfigurationReadContext) {
+  return Object.fromEntries(
+    await Promise.all(
+      read.integrations.map(
+        async (integration) =>
+          [
+            integration.id,
+            await resolveIntegrationConfigWithSourcesStrict(
+              integration.manifest,
+              integration.directory,
+              read,
+            ),
+          ] as const,
+      ),
+    ),
+  );
+}
+
+/** Only the keyed digest can travel with a prepared change. Recheck it inside the save transaction. */
 export async function configurationSourceFingerprint(
   context: AdministrativeConfigurationReadContext,
 ): Promise<string> {
-  const integrations = [];
-  for (const integration of context.integrations)
-    integrations.push({
-      id: integration.id,
-      config: await resolveIntegrationConfigWithSourcesStrict(
-        integration.manifest,
-        integration.directory,
-        context,
-      ),
-    });
+  const values = await resolveIntegrationSnapshot(context);
+  const integrations = context.integrations.map(
+    ({ id, directory, manifest, isBuiltIn, enabled }) => ({
+      id,
+      directory,
+      manifest,
+      isBuiltIn,
+      enabled,
+      config: values[id],
+    }),
+  );
   return apiKeyedDigest("configuration-source", {
-    services: context.services.map((service) => service.manifest),
+    services: context.services.map(({ manifest, enabled, isBuiltIn, extension }) => ({
+      manifest,
+      enabled,
+      isBuiltIn,
+      extensionId: extension?.id ?? null,
+    })),
     integrations,
     env: context.env,
     ...coreServices.savedOsmQuerySettings(context),

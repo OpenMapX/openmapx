@@ -12,6 +12,8 @@ export function apiKeyedDigest(
     | "immediate-configuration-intent"
     | "configuration-source"
     | "extension-settings-request"
+    | "migration-reload"
+    | "migration-overlay"
     | "integration-settings",
   value: unknown,
 ): string {

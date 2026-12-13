@@ -10,6 +10,31 @@ beforeEach(() =>
   }),
 );
 afterEach(() => vi.unstubAllGlobals());
+it("keeps host deployment evidence out of integration application receipts", () => {
+  const receipt = {
+    operationId: "settings-test",
+    integrationId: "sample",
+    desiredRevision: "a".repeat(64),
+    database: "retained",
+    runtime: "failed",
+    runtimeGenerationId: null,
+    reason: "reload_failed",
+  };
+  expect(contracts.integrationApplyReceiptSchema.parse(receipt)).toEqual(receipt);
+  expect(
+    contracts.integrationApplyReceiptSchema.safeParse({
+      ...receipt,
+      hostApply: { outcome: "unknown", reason: "transport_or_result", registryUpdateFailed: false },
+    }).success,
+  ).toBe(false);
+  expect(
+    contracts.integrationApplyReceiptSchema.safeParse({
+      ...receipt,
+      reason: "authority_unavailable",
+    }).success,
+  ).toBe(false);
+});
+
 const at = "2026-10-20T12:00:00.000Z";
 const inventory = [
   [

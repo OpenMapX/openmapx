@@ -80,12 +80,7 @@ export type FixedConfigurationMaintenancePlan = z.infer<
 type GenerationOperation = Extract<
   OpsOperation,
   {
-    kind:
-      | "stack.render"
-      | "serviceSelection.apply"
-      | "serviceConfig.apply"
-      | "integrationConfig.apply"
-      | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply" | "serviceConfig.apply" | "vault.apply";
   }
 >;
 /** The fixed execution address of the child `phase`/`ordinal` under the operation key `root`. */
@@ -156,13 +151,9 @@ function bindingConflict(
     prepare.principal !== "api" ||
     prepare.operationFingerprint !== opsOperationFingerprint(operation) ||
     (apply !== undefined &&
-      (![
-        "stack.render",
-        "serviceSelection.apply",
-        "serviceConfig.apply",
-        "integrationConfig.apply",
-        "vault.apply",
-      ].includes(apply.kind) ||
+      (!["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
+        apply.kind,
+      ) ||
         !("revisionId" in apply) ||
         !("expectedCurrentRevisionId" in apply) ||
         !("expectedSourceRevision" in apply) ||

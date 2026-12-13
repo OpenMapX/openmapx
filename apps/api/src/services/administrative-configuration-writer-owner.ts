@@ -57,7 +57,6 @@ export interface AdministrativeConfigurationWriter {
 export interface ConfigurationCommitParticipant {
   readonly [participantBrand]: true;
   readonly kind:
-    | "integration-binding"
     | "configuration-migration"
     | "credential-import"
     | "transit-credentials"
@@ -280,6 +279,20 @@ export async function withConfigurationWriteTransaction<T>(
       .where(jobOwnership(state.job.jobId, state.job.execution))
       .for("update");
     if (!job) throw new JobOwnershipLost();
+    // Extension edits use their own request lock. Acquire the shared locks
+    // before capturing any values that will authorize a generation swap.
+    // After commit the job can only record what is already serving.
+    const protocol = readAdminJobProtocol(job.protocol);
+    const progress = protocol.handler?._integrationSettings;
+    const committed =
+      progress &&
+      typeof progress === "object" &&
+      "phase" in progress &&
+      progress.phase === "committed";
+    if (protocol.immediate?.producer === "integration-settings" && !committed)
+      await tx.execute(
+        query`LOCK TABLE ${schema.installedExtension}, ${schema.installedExtensionComponent}, ${schema.extensionSetting} IN SHARE MODE NOWAIT`,
+      );
     const context = await capture(tx);
     state.transactionContext = context;
     let value: T;

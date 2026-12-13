@@ -111,7 +111,6 @@
       "catalogIntegration.settle",
       "integration.remove",
       "integration.settle",
-      "integrationConfig.apply",
       "release.finish",
       "release.images.pull",
       "release.inspect",
@@ -174,7 +173,6 @@
   "trustedDataSourceKinds": [
     "serviceSelection.apply",
     "serviceConfig.apply",
-    "integrationConfig.apply",
     "vault.apply",
     "release.images.pull",
     "backup.create",
@@ -414,7 +412,6 @@
         "configuration.inspect",
         "serviceSelection.apply",
         "serviceConfig.apply",
-        "integrationConfig.apply",
         "vault.apply",
         "configuration.sources.inspect",
         "configuration.candidate.retain",

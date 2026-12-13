@@ -334,13 +334,9 @@ export async function planConfigurationMaintenance(
     original.expectedCurrentRevisionId !== input.operation.expectedCurrentRevisionId ||
     original.expectedSourceRevision !== input.operation.expectedSourceRevision ||
     original.coordinatorMode !== input.operation.coordinatorMode ||
-    ![
-      "stack.render",
-      "serviceSelection.apply",
-      "serviceConfig.apply",
-      "integrationConfig.apply",
-      "vault.apply",
-    ].includes(original.kind)
+    !["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
+      original.kind,
+    )
   )
     throw Error("Original candidate/parent maintenance binding conflict");
   const platform = candidate.record.privatePlatformIntent;
@@ -388,7 +384,7 @@ export async function planConfigurationMaintenance(
         )
       : candidate.record.apiFollowUp === "service-apply" ||
           candidate.record.privateCoordinatorLifecycle ||
-          candidate.record.privateIntegrationReload?.stagedMigration
+          candidate.record.privateStagedMigration
         ? candidate.record.affectedServiceIds
         : [];
   if (

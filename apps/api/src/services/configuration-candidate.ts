@@ -60,9 +60,6 @@ export interface CandidateState {
   /** The desired rows to save and the rows they replace (with row versions). */
   rows: CandidateRows | null;
   sourceRows: CandidateSourceRows | null;
-  integrationReloadSnapshot: NonNullable<
-    AdministrativeConfigurationReadContext["integrationReloadSnapshot"]
-  > | null;
   phase: CandidatePhase;
   /** A rerun found the sources changed since the candidate was prepared. */
   stale?: boolean;
@@ -99,7 +96,6 @@ export function createCandidate(input: {
   preview?: ConfigurationHardlinksPreview;
   rows?: CandidateRows | null;
   sourceRows?: CandidateSourceRows | null;
-  integrationReloadSnapshot?: CandidateState["integrationReloadSnapshot"];
 }): ValidatedConfigurationCandidate {
   const operation = opsOperationSchema.parse(input.record.operation);
   freeze(input.record);
@@ -125,7 +121,6 @@ export function createCandidate(input: {
       preview: input.preview,
       rows: input.rows ?? null,
       sourceRows: input.sourceRows ?? null,
-      integrationReloadSnapshot: input.integrationReloadSnapshot ?? null,
       phase: input.phase,
     },
   });

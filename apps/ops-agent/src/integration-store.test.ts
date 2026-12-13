@@ -53,7 +53,6 @@ const allowAllResources: OpsResourcePolicy = {
   allowRelease: () => true,
   allowRegion: () => true,
   allowDataType: () => true,
-  allowIntegration: () => true,
   allowTrustedRevision: () => true,
 };
 

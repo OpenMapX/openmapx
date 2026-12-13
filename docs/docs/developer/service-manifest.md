@@ -162,6 +162,8 @@ Built-in services must declare `subjectData`. Use `storesPersonalData: false`, `
 
 A deployment generation stores service settings, service secrets and platform settings needed to render the stack. The API reads integration settings from the database, vault and configured overrides. Compose passes through declared environment overrides without copying the resolved integration settings into the generation. Restoring those settings requires the database backup and its matching secrets key. The recovery kit's `configuration.json` alone cannot restore them.
 
+The API owns the choice of which enabled service an integration uses. Changing a binding does not render a deployment or start a service. A [configuration transfer](../administration/integrations-administration.md#portable-configuration-and-protected-credentials) can also change service settings, so it still uses the deployment writer. For recovery the host keeps the affected integration IDs and keyed digests. The API resolves integration values from the committed rows and checks them against the approved change before reloading.
+
 Both CLI rendering and operations-agent apply use the same writer. Read the current revision before preparing a complete snapshot and submit it as `expectedCurrentRevisionId`. A stale revision must conflict. A committed pointer can coexist with failed follow-up or cleanup. After a lost reply, reconcile the original operation before deciding whether to retry. See [operation recovery](./build-artifacts-control.md).
 
 Run `pnpm check-service-files`, `pnpm check-ops-authority` and the relevant renderer and validator tests. Check actual connectivity, resource limits, health, persistence and uninstall behavior on a disposable instance.

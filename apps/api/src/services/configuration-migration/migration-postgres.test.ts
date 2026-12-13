@@ -51,7 +51,8 @@ vi.mock("../service-registry", async (actual) => ({
 }));
 
 import type { ConfigurationMigrationDocument } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
-import { adminJob, integrationConfig, systemSetting, user } from "../../db/schema";
+import { adminJob, integrationConfig, serviceConfig, systemSetting, user } from "../../db/schema";
+import { parseOverlay } from "../configuration-overlay";
 import { createDurableOpsKey } from "../ops-client";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
@@ -96,8 +97,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }
     beforeAll(async () => {
       state.fixture = await createMigratedPostgresFixture();
-      host = await ownedServiceHost();
-      state.loaded = host.loaded;
+      host = await ownedServiceHost({
+        extraServiceIds: ["optional"],
+        selectedRoots: ["motis"],
+        schemas: { optional: { properties: { label: { type: "string", default: "old" } } } },
+      });
+      state.loaded = host.loaded.map((service) =>
+        service.manifest.id === "optional" ? { ...service, enabled: false } : service,
+      );
       await state.fixture.db.insert(user).values({
         id: "migration-admin",
         email: "migration-admin@example.test",
@@ -251,6 +258,78 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(JSON.stringify(portable)).not.toContain("***");
       expect(JSON.stringify(portable)).not.toContain("OPENMAPX_SECRETS_KEY");
     }, 90000);
+    it.each([false, true])(
+      "saves both parts of an import or neither when using only the host copy (%s)",
+      async (hostOnly) => {
+        const { jobRunner } = await import("../job-runner");
+        const configuration = await import("../prospective-configuration");
+        const { getIntegration } = await import("../../integration-host");
+        const value = hostOnly ? "stripped-value" : "private-value";
+        const label = hostOnly ? "stripped-label" : "public-label";
+        const batch = document(value);
+        batch.serviceConfigs.push({ serviceId: "optional", config: { label } });
+        const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
+          actorId: "migration-admin",
+          operationKey: createDurableOpsKey("migration.test.mixed-preview", randomUUID()),
+          document: batch,
+        });
+        expect(preview.denials).toEqual([]);
+        const read = async () => ({
+          services: await state.fixture.db.select().from(serviceConfig),
+          integrations: await state.fixture.db
+            .select()
+            .from(integrationConfig)
+            .orderBy(integrationConfig.integrationId),
+          applied: services.readAppliedConfiguration(host.infraDir),
+          live: getIntegration("alpha")?.config.value,
+        });
+        const before = await read();
+        const persist = configuration.persistAndApplyProspectiveConfiguration;
+        const writer = vi
+          .spyOn(configuration, "persistAndApplyProspectiveConfiguration")
+          .mockImplementationOnce(async (candidate, options) => {
+            const { state: prepared } = candidate;
+            const retained = parseOverlay(prepared.record.privateOverlay);
+            expect(JSON.stringify(retained)).toContain(label);
+            expect(JSON.stringify(prepared.record)).not.toContain(value);
+            if (hostOnly) {
+              // Simulate recovery attempting to save from the filtered host record alone.
+              prepared.overlay = retained;
+              prepared.rows = null;
+              prepared.sourceRows = null;
+            }
+            return persist(candidate, options);
+          });
+        try {
+          const result = await jobRunner.runImmediateConfigurationMigration({
+            actorId: "migration-admin",
+            operationKey: createDurableOpsKey("migration.test.mixed-apply", randomUUID()),
+            previewId: preview.previewId,
+            fingerprint: preview.fingerprint,
+            kind: "migration",
+          });
+          expect(writer).toHaveBeenCalledOnce();
+          const after = await read();
+          if (hostOnly) {
+            expect(after).toEqual(before);
+            expect(result.outcome).toBe("failed");
+          } else {
+            expect(result.steps).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({ id: "alpha", status: "applied" }),
+                expect.objectContaining({ id: "optional", status: "pending" }),
+              ]),
+            );
+            expect(after.services).toMatchObject([{ serviceId: "optional", config: { label } }]);
+            expect(after.integrations.map((row) => row.config.value)).toEqual([value, value]);
+            expect(after.live).toBe(value);
+          }
+        } finally {
+          writer.mockRestore();
+        }
+      },
+      90000,
+    );
     it("recovers a migration after packet unlink using its original durable completion", async () => {
       const { jobRunner } = await import("../job-runner"),
         preview = await jobRunner.runImmediateConfigurationMigrationPreview({
@@ -269,8 +348,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
         ).unlink;
       let interrupted = false;
+      let retainedSettings: boolean | undefined;
       vi.mocked(fsPromises.unlink).mockImplementation(async (path) => {
         if (!interrupted && String(path).includes("/configuration-candidates/")) {
+          retainedSettings = (await fsPromises.readFile(path, "utf8")).includes(
+            "retirement-recovery",
+          );
           const row = (await state.fixture.db.select().from(adminJob)).find(
             (value) =>
               (value.payload as { operationKey?: string })?.operationKey === input.operationKey,
@@ -290,6 +373,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       try {
         await expect(jobRunner.runImmediateConfigurationMigration(input)).rejects.toThrow();
         expect(interrupted).toBe(true);
+        expect(retainedSettings).toBe(false);
         const rows = await state.fixture.db.select().from(adminJob),
           row = rows.find(
             (value) =>
@@ -526,7 +610,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
         ).unlink;
       let interrupted = false;
+      let retainedKey: boolean | undefined;
       vi.mocked(fsPromises.unlink).mockImplementation(async (path) => {
+        if (String(path).includes("/configuration-candidates/"))
+          retainedKey = (await fsPromises.readFile(path, "utf8")).includes(
+            "synthetic-http-vault-value",
+          );
         await originalUnlink(path);
         if (!interrupted && String(path).includes("/configuration-candidates/")) {
           interrupted = true;
@@ -541,6 +630,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         );
         expect(first.status).toBe(503);
         expect(interrupted).toBe(true);
+        expect(retainedKey).toBe(false);
         const [row] = await state.fixture.db
           .select()
           .from(adminJob)

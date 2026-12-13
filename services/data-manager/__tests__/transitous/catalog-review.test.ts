@@ -192,7 +192,6 @@ it.skipIf(!enabled)(
       runtime: createTransitousLockRuntime(createUnavailableRuntime(), { rootDir: root }),
       resourcePolicy: createRegistryResourcePolicy({
         serviceIds: ["motis"],
-        integrationIds: [],
         trustedData: denyAllTrustedOpsData,
       }),
     });

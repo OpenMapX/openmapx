@@ -15,6 +15,7 @@ import { useRef } from "react";
 import { useServicesList } from "@/hooks/useServices";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
+import { bindingOrCredentialRefused } from "@/lib/admin/integrationErrors";
 import { useServiceStatusLabel } from "../shared/ServiceStatusChip";
 import { CapabilityBindingPicker } from "./CapabilityBindingPicker";
 
@@ -186,6 +187,10 @@ export function RequiredServicesPanel({
   const setBinding = useMutation({
     mutationKey: ["integration-binding", admin.apiUrl, integrationId],
     retry: false,
+    onError: (error, input) => {
+      if (pendingIntent.current?.key === input.operationId && bindingOrCredentialRefused(error))
+        pendingIntent.current = null;
+    },
     mutationFn: async (input: {
       apiUrl: string;
       integrationId: string;
