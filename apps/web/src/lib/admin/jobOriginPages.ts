@@ -2,8 +2,6 @@ const JOB_TYPE_ORIGIN_PAGES: Readonly<Record<string, string>> = {
   "backup.": "/admin/system/backups",
   "extension.": "/admin/extensions",
   "system.update": "/admin/system/updates",
-  "system.converge": "/admin/system/updates",
-  "system.revert": "/admin/system/updates",
 };
 
 /** Return to the confirmation flow that can start a fresh operation. */

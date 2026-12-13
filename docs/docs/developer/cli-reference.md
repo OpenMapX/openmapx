@@ -31,19 +31,19 @@ In the tables, replace `<value>` with your own value. Square brackets mark optio
 
 Put deployment settings in `infra/docker/.env`. Compose interpolates that file. Exported variables take precedence for the source CLI. The launcher reads `OPENMAPX_ROOT_DIR` to locate the instance and refuses a remote Docker context. It does not forward arbitrary shell variables to the CLI container.
 
-| Variable                    | Default                 | Used by                                                                                                      |
-| --------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `DOMAIN`                    | `localhost`             | the public domain baked into renders, and the admin API origin `https://DOMAIN` that `update` and `ext` call |
-| `DATA_MANAGER_URL`          | `http://localhost:4000` | the `data` commands                                                                                          |
-| `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                  |
-| `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                    |
-| `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout        |
+| Variable                    | Default                 | Used by                                                                                                         |
+| --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `DOMAIN`                    | `localhost`             | the public domain baked into renders, and the admin API origin `https://DOMAIN` that online `ext` commands call |
+| `DATA_MANAGER_URL`          | `http://localhost:4000` | the `data` commands                                                                                             |
+| `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                     |
+| `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                       |
+| `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout           |
 
 The `data` commands authenticate to Data Manager with the token in `infra/docker/secrets/data-manager-host-cli-token`. The operations agent uses a separate token.
 
 ### Administrator session
 
-`update check`, `update apply`, `system converge`, online `system diagnostics`, `attention` and online `ext` commands require a full administrator's session. Use [a private session file](../install/upgrading.md#2-apply-the-release) with `--session-file <path>`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Remove it after use.
+Online `system diagnostics`, `attention` and online `ext` commands require a full administrator's session. Pass a private session file with `--session-file <path>`, kept in a directory only you can read, such as one made with `mkdir -m 700 update-work`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Remove the file after use.
 
 The CLI sends the cookie to `https://DOMAIN` and refuses redirects. Override this with `--api-origin` only for an origin you trust. Requests that change state also send that origin in the `Origin` header. On `403`, check the API's `CORS_ORIGIN`. For the development environment example, use `--api-origin http://127.0.0.1:3001 --allow-loopback-http`.
 
@@ -87,21 +87,23 @@ Use [installation](../install/getting-started.md) for a new instance and [update
 
 ## `update`
 
-Read [Update and roll back](../install/upgrading.md) before changing releases. Keep a verified backup and the private update receipt. The first two commands use an [administrator session](#environment). The last three work from the host even when the API fails.
+Read [Update and roll back](../install/upgrading.md) before changing releases. Keep a verified backup. Every `update` command works from the host without an administrator session, even when the API fails.
 
-| Command         | Effect                                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `update check`  | Print the available release, manifest digest and matching apply command.                                                                                                        |
-| `update apply`  | Submit the checked `--release-id` and `--digest` with a new `--receipt`. Keep the pre-update backup. Use `--resume` with the original receipt to follow an interrupted request. |
-| `update status` | Inspect an open update, its failure, held operations and available recovery commands.                                                                                           |
-| `update finish` | Resume migration and replacement of services on the target release.                                                                                                             |
-| `update revert` | Return to the previous configuration and restore the pre-update database. Changes since that backup can be lost.                                                                |
+| Command         | Effect                                                                                                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `update check`  | Check the configured release channel. Print the release, manifest digest and why it cannot be applied, or the matching apply command.                                                                                             |
+| `update apply`  | Apply the checked `--release-id` and `--digest`: download its images, take the pre-update backup (`--no-backup` prevents a revert), migrate and replace services. After an interruption, check `update status` before proceeding. |
+| `update status` | Inspect an open update, its failure, held operations and available recovery commands.                                                                                                                                             |
+| `update finish` | Resume migration and replacement on the target release, or release services still held by a launcher that stopped during preparation or after a commit.                                                                           |
+| `update revert` | Return to the previous configuration and restore the pre-update database. Changes since that backup can be lost.                                                                                                                  |
 
-An open update blocks conflicting changes. If a command reports an unresolved operation, check [the recovery procedure](../install/upgrading.md#operations-whose-outcome-is-unknown) before releasing anything.
+A successful `update check` means the check ran. Read the result before applying. An open update blocks conflicting changes. If a command reports an unresolved operation, check [the recovery procedure](../install/upgrading.md#operations-whose-outcome-is-unknown) before releasing anything.
 
 ## `system`
 
-`system converge --session-file <path>` applies the current configuration and recreates eligible containers that differ from it. It skips missing, stopped and paused services. If Data Manager is deferred, repeat after the first operation completes. An open update or competing maintenance blocks convergence.
+Run `openmapx system converge` on the host to recreate eligible containers that differ from the applied configuration. It needs no administrator session. It uses local images, applies the required data links and verifies each replacement. It leaves missing, stopped, paused or unreadable services alone and skips protected services that would change image. If Data Manager is deferred, run the command again after the other services match.
+
+An open update or competing maintenance blocks this command. If the outcome is unknown, follow [the recovery procedure](../install/upgrading.md#operations-whose-outcome-is-unknown) before retrying.
 
 `system diagnostics --session-file <path>` downloads a support report through the administrator API. Use `system diagnostics --offline` without session options if the API is down. The offline report uses container and host information and omits API-only sections. Specify `--out <file>` to write to a new private file. Review logs in the report before sharing.
 
@@ -157,7 +159,7 @@ The search-index build requires the region's PBF to be registered with the data-
 
 ## `extensions`
 
-`ext` is an alias for `extensions`. Use an [administrator session](#environment) except for offline disablement. Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
+`ext` is an alias for `extensions`. Use an [administrator session](#administrator-session) except for offline disablement. Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
 
 | Command                             | Effect                                                                                                                                                                        |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -127,7 +127,6 @@ function platformConfiguration(backupRecipients: string[]) {
   const sources = {
     domain: "host",
     acmeEmail: "host",
-    releaseSelector: "host",
     defaultRegion: "host",
     backupRetentionDays: "host",
     backupRecipients: "host",
@@ -138,7 +137,6 @@ function platformConfiguration(backupRecipients: string[]) {
     values: {
       domain: "maps.example.org",
       acmeEmail: "admin@example.org",
-      releaseSelector: "stable",
       defaultRegion: null,
       backupRetentionDays: 30,
       backupRecipients,

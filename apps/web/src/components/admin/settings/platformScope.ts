@@ -1,5 +1,5 @@
 import type { AdminPlatformPreview } from "@openmapx/core/api-contracts";
-export type PlatformScope = "deployment" | "release" | "retention";
+export type PlatformScope = "deployment" | "retention";
 export type PlatformFieldName = keyof AdminPlatformPreview["values"];
 export type PlatformConfigurationValue = AdminPlatformPreview["configuration"];
 export type PlatformDraft = Partial<
@@ -7,14 +7,12 @@ export type PlatformDraft = Partial<
 >;
 export const PLATFORM_SCOPE_FIELDS = {
   deployment: ["domain", "acmeEmail", "defaultRegion"],
-  release: ["releaseSelector"],
   retention: ["backupRetentionDays", "backupRecipients"],
 } as const satisfies Record<PlatformScope, readonly PlatformFieldName[]>;
 export const PLATFORM_SCOPE_HREF = {
   deployment: "/admin/system/deployment",
-  release: "/admin/system/updates",
   retention: "/admin/system/backups",
-} as const;
+} as const satisfies Record<PlatformScope, string>;
 export function buildPlatformCandidate(
   baseline: PlatformConfigurationValue,
   edits: PlatformDraft,
@@ -27,24 +25,32 @@ export function buildPlatformCandidate(
   return candidate;
 }
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** Every hidden ownership/value remains exactly as captured, even if the server normalizes input. */
+const keys = (...records: object[]) => new Set(records.flatMap((record) => Object.keys(record)));
+/**
+ * Every field outside the scope keeps its captured value, source and configuration, even if the
+ * server normalizes input or reports a field this page does not know. A preview that would also
+ * select a release is never in scope: release selection belongs to the host operator.
+ */
 export function platformPreviewWithinScope(
   preview: AdminPlatformPreview,
   baseline: Pick<AdminPlatformPreview, "configuration" | "values" | "sources">,
   candidate: PlatformConfigurationValue,
   scope: PlatformScope,
 ): boolean {
-  const fields: readonly PlatformFieldName[] = PLATFORM_SCOPE_FIELDS[scope];
-  for (const key of Object.keys(baseline.values) as PlatformFieldName[]) {
+  const fields: readonly string[] = PLATFORM_SCOPE_FIELDS[scope];
+  const at = (record: object, key: string) => (record as Record<string, unknown>)[key];
+  for (const key of keys(baseline.values, baseline.sources, preview.values, preview.sources)) {
     if (fields.includes(key)) continue;
     if (
-      !equal(preview.configuration[key], candidate[key]) ||
-      !equal(preview.values[key], baseline.values[key]) ||
-      !equal(preview.sources[key], baseline.sources[key])
+      !equal(at(preview.values, key), at(baseline.values, key)) ||
+      !equal(at(preview.sources, key), at(baseline.sources, key))
     )
       return false;
   }
+  for (const key of keys(candidate, preview.configuration))
+    if (!fields.includes(key) && !equal(at(preview.configuration, key), at(candidate, key)))
+      return false;
   if (scope !== "deployment" && preview.oldOrigin !== preview.newOrigin) return false;
-  if (scope !== "release" && preview.release !== undefined) return false;
+  if ((preview as { release?: unknown }).release !== undefined) return false;
   return true;
 }

@@ -7,7 +7,6 @@ const baseline = {
   values: {
     domain: "maps.example.test",
     acmeEmail: "admin@example.test",
-    releaseSelector: "main",
     defaultRegion: null,
     backupRetentionDays: 30,
     backupRecipients: [] as string[],
@@ -15,7 +14,6 @@ const baseline = {
   sources: {
     domain: "database",
     acmeEmail: "host",
-    releaseSelector: "host",
     defaultRegion: "host",
     backupRetentionDays: "host",
     backupRecipients: "host",
@@ -75,7 +73,7 @@ it("lets the retention scope change the backup recipients, and no other scope", 
   expect(withRecipients("retention")).toBe(true);
   expect(withRecipients("deployment")).toBe(false);
 });
-it("refuses an unrelated origin change or release selection in retention", () => {
+it("refuses an unrelated origin change in retention", () => {
   expect(
     platformPreviewWithinScope(
       { ...preview, newOrigin: "https://other.test" },
@@ -84,15 +82,24 @@ it("refuses an unrelated origin change or release selection in retention", () =>
       "retention",
     ),
   ).toBe(false);
-  expect(
-    platformPreviewWithinScope(
-      { ...preview, release: {} } as AdminPlatformPreview,
-      baseline,
-      candidate,
-      "retention",
-    ),
-  ).toBe(false);
 });
+it.each(["deployment", "retention"] as const)("refuses a release selection in %s", (scope) => {
+  const unchanged = { ...preview, ...baseline } as AdminPlatformPreview;
+  const same = baseline.configuration;
+  expect(platformPreviewWithinScope(unchanged, baseline, same, scope)).toBe(true);
+  const release = { ...unchanged, release: {} } as AdminPlatformPreview;
+  expect(platformPreviewWithinScope(release, baseline, same, scope)).toBe(false);
+});
+it.each(["configuration", "values", "sources"] as const)(
+  "refuses a field the preview adds to %s outside the scope",
+  (part) => {
+    const extra = structuredClone(preview);
+    Object.assign(extra[part], {
+      releaseSelector: part === "configuration" ? { source: "database", value: "main" } : "main",
+    });
+    expect(platformPreviewWithinScope(extra, baseline, candidate, "retention")).toBe(false);
+  },
+);
 it("keeps omitted fields omitted and supports explicitly returning only retention to the host", () => {
   expect(
     buildPlatformCandidate(

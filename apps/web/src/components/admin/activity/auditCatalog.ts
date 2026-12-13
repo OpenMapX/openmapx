@@ -131,10 +131,6 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     group: "system",
     actions: [
       "system.update.check",
-      "system.update",
-      "system.update.finish",
-      "system.revert",
-      "system.converge",
       "system.diagnostics.collect",
       "diagnostics.report.download",
       "safe_mode.leave",

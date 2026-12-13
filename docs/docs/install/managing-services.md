@@ -58,7 +58,7 @@ An action preset groups service IDs for a command. For example, `openmapx servic
 | Shut down the stack            | `openmapx compose down`            | Stops the web panel and removes containers, keeping volumes             |
 | Start the selection            | `openmapx compose up`              | Renders and starts the enabled stack                                    |
 
-Use [System → Updates](./upgrading.md) for a new application release. **Stage selected images** only downloads images. An update starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. Avoid `compose down --volumes` unless you intend to destroy persistent data.
+To change the application release, [review it in Admin and apply it on the host](./upgrading.md). **Stage selected images** only downloads images. An update starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. Avoid `compose down --volumes` unless you intend to destroy persistent data.
 
 In the panel, select services and review the exact targets before confirming a bulk action. Follow the job in **Activity** until it finishes. If interrupted, check which services actually ran before repeating the action. **Build All** in the panel reviews enabled buildable services. The host command `services build-all` can include unselected engines. Prefer [explicit builds](./preparing-data.md#building-prepared-artifacts).
 

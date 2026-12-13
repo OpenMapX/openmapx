@@ -5,34 +5,36 @@ import PendingIcon from "@mui/icons-material/RadioButtonUnchecked";
 import Alert, { type AlertColor } from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import Link from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import {
-  ADMIN_SYSTEM_REVERT_CONFIRMATION,
-  type AdminSystemStatus,
-  type AdminSystemUpdate,
-} from "@openmapx/core/api-contracts";
+import type { AdminSystemStatus, AdminSystemUpdate } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
-import Dialog from "@/components/ui/Dialog";
+import { type ReactNode, useId } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 
 const RELEASES_URL = "https://github.com/openmapx/openmapx/releases/tag/v";
 const COMPARE_URL = "https://github.com/openmapx/openmapx/compare/";
+const UPDATE_GUIDE_URL = "https://docs.openmapx.org/install/upgrading/";
 /** The impacts a release note may declare; any other value is shown as written. */
 const KNOWN_IMPACTS = new Set(["breaking", "migration", "security", "operator-action"]);
+/**
+ * Host commands appear only inside the catalogue's fixed `<code>` text; no
+ * command is ever built from a status value, which is shown as `<samp>` data.
+ */
 const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
 type Release = AdminSystemStatus["release"];
+
+/** Whether the checked candidate is offered as an update; a promoted or older one brings nothing. */
+export function offersUpdate(release: Release): boolean {
+  return (
+    release.relation === undefined || release.relation === "newer" || release.relation === "rebuild"
+  );
+}
 
 const OUTCOME_SEVERITY: Record<NonNullable<AdminSystemUpdate["outcome"]>, AlertColor> = {
   committed: "success",
@@ -54,6 +56,7 @@ export function UpdateOutcomeBanner({ update }: { update: AdminSystemUpdate }) {
   const from = update.fromRelease;
   const backup = update.backup;
   const text = (() => {
+    if (update.open && update.revertRequired) return t("outcomeRevertInterrupted", { from });
     switch (outcome) {
       case "committed":
         return t("outcomeCommitted", { to: update.toRelease });
@@ -240,10 +243,7 @@ export function CandidateDetails({
   const current = release.currentVersion ?? release.currentReleaseId ?? "";
   const channel = release.checkedSelector ?? release.configuredSelector ?? "";
   // Impacts and notes describe what an update brings; a candidate not offered as one brings nothing.
-  const offered =
-    release.relation === undefined ||
-    release.relation === "newer" ||
-    release.relation === "rebuild";
+  const offered = offersUpdate(release);
   const impacts = offered ? (release.availableImpacts ?? []) : [];
   const developmentBuild =
     offered && channel === "main" && release.availableSourceRevision
@@ -369,57 +369,114 @@ export function EngineHolds({ holds }: { holds: NonNullable<AdminSystemStatus["e
   );
 }
 
+function UpdateGuideLink() {
+  const t = useTranslations("adminSystem.maintenance");
+  return (
+    <Link
+      href={UPDATE_GUIDE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="body2"
+      sx={{ alignSelf: "flex-start" }}
+    >
+      {t("updateGuide")}
+    </Link>
+  );
+}
+
 /**
- * While an update is open: only its outcome, **Finish update**, which asks
- * for confirmation, and **Return to <previous release>**, which asks for the
- * typed confirmation.
+ * How the host operator applies the checked release. The release ID and
+ * digest are data to compare with what `openmapx update check` prints on the
+ * host; the operator runs the apply command that check prints, never one
+ * built here.
+ */
+export function HostApplySteps({ releaseId, digest }: { releaseId: string; digest: string }) {
+  const t = useTranslations("adminSystem.maintenance");
+  const titleId = useId();
+  return (
+    <Paper
+      component="section"
+      variant="outlined"
+      aria-labelledby={titleId}
+      sx={{ p: 2, overflowWrap: "anywhere" }}
+    >
+      <Stack sx={{ gap: 1.5 }}>
+        <Typography id={titleId} component="h2" variant="subtitle1">
+          {t("hostApplyTitle", { release: releaseId })}
+        </Typography>
+        <Typography variant="body2">{t("hostApplyIntro")}</Typography>
+        <Stack component="ol" sx={{ gap: 1, m: 0, pl: 3, listStyle: "decimal" }}>
+          <Typography component="li" variant="body2">
+            {t.rich("hostApplyCheck", { code })}
+          </Typography>
+          <Typography component="li" variant="body2">
+            {t("hostApplyConfirm")}
+            <Box
+              component="dl"
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "max-content minmax(0, 1fr)",
+                columnGap: 1.5,
+                rowGap: 0.5,
+                my: 1,
+                "& dd": { m: 0 },
+                "& samp": { fontFamily: "monospace" },
+              }}
+            >
+              <dt>{t("releaseIdLabel")}</dt>
+              <dd>
+                <samp>{releaseId}</samp>
+              </dd>
+              <dt>{t("digestLabel")}</dt>
+              <dd>
+                <samp>{digest}</samp>
+              </dd>
+            </Box>
+          </Typography>
+          <Typography component="li" variant="body2">
+            {t.rich("hostApplyRun", { code })}
+          </Typography>
+          <Typography component="li" variant="body2">
+            {t.rich("hostApplyFollow", { code })}
+          </Typography>
+        </Stack>
+        <Alert severity="warning" sx={{ minWidth: 0 }}>
+          {t("backupScope")}
+        </Alert>
+        <UpdateGuideLink />
+      </Stack>
+    </Paper>
+  );
+}
+
+/**
+ * Show only recovery commands still available for the open update, including
+ * what a return restores and loses.
  */
 export function OpenUpdatePanel({
   update,
   heldRoots,
   revertEnvironmentChanged,
   revertVariableNames,
-  disabled,
-  onFinish,
-  finishDialogOpen,
-  onFinishDialogChange,
-  finishPending,
-  finishRejection,
-  onRevert,
-  revertDialogOpen,
-  onRevertDialogChange,
-  revertPending,
-  revertRejection,
 }: {
   update: AdminSystemUpdate;
   heldRoots: number;
   /** Whether `.env` differs from what the configuration the return restores recorded; null when unknown. */
   revertEnvironmentChanged: boolean | null;
   revertVariableNames?: AdminSystemStatus["revertVariableNames"];
-  disabled: boolean;
-  onFinish: () => void;
-  /** Each confirmation dialog stays open until its action is accepted or cancelled. */
-  finishDialogOpen: boolean;
-  onFinishDialogChange: (open: boolean) => void;
-  finishPending: boolean;
-  finishRejection?: ReactNode;
-  onRevert: () => void;
-  revertDialogOpen: boolean;
-  onRevertDialogChange: (open: boolean) => void;
-  revertPending: boolean;
-  revertRejection?: ReactNode;
 }) {
   const t = useTranslations("adminSystem.maintenance");
-  const tCommon = useTranslations("common");
-  const [confirmation, setConfirmation] = useState("");
-  const setDialogOpen = onRevertDialogChange;
+  const titleId = useId();
   const backup = update.backup;
-  const returnLabel = t("returnTo", { release: update.fromRelease });
-  const finishLabel = t("finishUpdate");
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2, overflowWrap: "anywhere" }}>
+    <Paper
+      component="section"
+      variant="outlined"
+      aria-labelledby={titleId}
+      sx={{ p: 2, overflowWrap: "anywhere" }}
+    >
       <Stack sx={{ gap: 1.5 }}>
-        <Typography component="h2" variant="subtitle1">
+        <Typography id={titleId} component="h2" variant="subtitle1">
           {t("openUpdateTitle", { from: update.fromRelease, to: update.toRelease })}
         </Typography>
         <UpdateOutcomeBanner update={update} />
@@ -428,78 +485,32 @@ export function OpenUpdatePanel({
             {t.rich("heldRoots", { count: heldRoots, code })}
           </Alert>
         )}
-        {!backup && (
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {t("noRevertBackup")}
-          </Typography>
+        <Typography variant="body2">{t.rich("openUpdateHost", { code })}</Typography>
+        {!update.revertRequired && (
+          <>
+            <Typography component="h3" variant="subtitle2">
+              {t("finishUpdate")}
+            </Typography>
+            <Typography variant="body2">
+              {t.rich("finishOnHost", { to: update.toRelease, code })}
+            </Typography>
+          </>
         )}
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          sx={{ gap: 1, "& .MuiButton-root": { whiteSpace: "nowrap" } }}
-        >
-          <Button
-            variant="contained"
-            disabled={disabled}
-            onClick={() => onFinishDialogChange(true)}
-          >
-            {finishLabel}
-          </Button>
-          <Button
-            variant="outlined"
-            color="error"
-            disabled={disabled || !backup}
-            onClick={() => {
-              setConfirmation("");
-              setDialogOpen(true);
-            }}
-          >
-            {returnLabel}
-          </Button>
-        </Stack>
-      </Stack>
-      <Dialog
-        open={finishDialogOpen}
-        onClose={finishPending ? undefined : () => onFinishDialogChange(false)}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>{finishLabel}</DialogTitle>
-        <DialogContent>
-          <Stack sx={{ gap: 2, pt: 0.5, overflowWrap: "anywhere" }}>
-            <Typography variant="body2">
-              {t("finishConfirmation", { to: update.toRelease })}
+        {backup ? (
+          <>
+            <Typography component="h3" variant="subtitle2">
+              {t("returnTo", { release: update.fromRelease })}
             </Typography>
-            {finishRejection}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={finishPending} onClick={() => onFinishDialogChange(false)}>
-            {tCommon("cancel")}
-          </Button>
-          <Button variant="contained" disabled={finishPending} onClick={onFinish}>
-            {finishLabel}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog
-        open={revertDialogOpen}
-        onClose={revertPending ? undefined : () => setDialogOpen(false)}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>{returnLabel}</DialogTitle>
-        <DialogContent>
-          <Stack sx={{ gap: 2, pt: 0.5, overflowWrap: "anywhere" }}>
-            {backup && (
+            <Alert severity="warning" sx={{ minWidth: 0 }}>
               <Typography variant="body2">{t("revertBackup", { backup: backup.name })}</Typography>
-            )}
-            <Typography variant="body2">
-              {backup?.createdAt
-                ? t("revertConfirmation", { createdAt: backup.createdAt })
-                : t("revertConfirmationNoTime", { backup: backup?.name ?? "" })}
-            </Typography>
+              <Typography variant="body2">
+                {backup.createdAt
+                  ? t("revertConfirmation", { createdAt: backup.createdAt })
+                  : t("revertConfirmationNoTime", { backup: backup.name })}
+              </Typography>
+            </Alert>
             {revertEnvironmentChanged === true && (
-              <Alert severity="warning">
+              <Alert severity="warning" sx={{ minWidth: 0 }}>
                 <AlertTitle>{t("revertEnvironmentTitle")}</AlertTitle>
                 {t("revertEnvironment")}
                 {!!revertVariableNames?.added.length && (
@@ -515,36 +526,21 @@ export function OpenUpdatePanel({
               </Alert>
             )}
             {revertEnvironmentChanged === null && (
-              <Alert severity="warning">
+              <Alert severity="warning" sx={{ minWidth: 0 }}>
                 <AlertTitle>{t("revertEnvironmentUnknownTitle")}</AlertTitle>
                 {t("revertEnvironmentUnknown")}
               </Alert>
             )}
-            {revertRejection}
-            <TextField
-              autoFocus
-              label={t("typeToContinue", { phrase: ADMIN_SYSTEM_REVERT_CONFIRMATION })}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-              autoComplete="off"
-              fullWidth
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={revertPending} onClick={() => setDialogOpen(false)}>
-            {tCommon("cancel")}
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            disabled={revertPending || confirmation !== ADMIN_SYSTEM_REVERT_CONFIRMATION}
-            onClick={onRevert}
-          >
-            {returnLabel}
-          </Button>
-        </DialogActions>
-      </Dialog>
+            <Typography variant="body2">{t.rich("revertOnHost", { code })}</Typography>
+          </>
+        ) : !update.revertRequired ? (
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {t("noRevertBackup")}
+          </Typography>
+        ) : null}
+        <Typography variant="body2">{t.rich("dataLinkHint", { code })}</Typography>
+        <UpdateGuideLink />
+      </Stack>
     </Paper>
   );
 }

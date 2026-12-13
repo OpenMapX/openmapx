@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AdminDraftContext, AdminDraftProvider } from "@/lib/admin/AdminDraftProvider";
 import { cleanup, createTestQueryClient, fireEvent, nth, render, screen, waitFor } from "@/test";
 import { PlatformConfiguration } from "./PlatformConfiguration";
-import { PlatformPreviewLifecycle } from "./PlatformPreviewLifecycle";
+import { PlatformPreviewLifecycle, platformPreviewStorageKey } from "./PlatformPreviewLifecycle";
 import type { PlatformScope } from "./platformScope";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -38,7 +38,6 @@ vi.mock("../activity/JobDetail", () => ({
 const values = {
   domain: "maps.example.test",
   acmeEmail: "admin@example.test",
-  releaseSelector: "main",
   defaultRegion: null,
   backupRetentionDays: 30,
   backupRecipients: [],
@@ -46,7 +45,6 @@ const values = {
 const sources = {
   domain: "host",
   acmeEmail: "host",
-  releaseSelector: "host",
   defaultRegion: "host",
   backupRetentionDays: "host",
   backupRecipients: "host",
@@ -168,7 +166,6 @@ it("exposes only the fields owned by retention and refuses a hidden domain chang
   mount("retention");
   await screen.findByLabelText("Backup retention (days)");
   expect(screen.queryByLabelText("Domain")).toBeNull();
-  expect(screen.queryByLabelText("Release channel")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText(/Preview unavailable/);
   expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
@@ -256,52 +253,36 @@ it("keeps an adopted list of a kind it cannot write while another field changes,
     },
   });
 });
-it("offers stable, preview, main and an exact selector", async () => {
-  const user = userEvent.setup();
-  mount("release");
-  await user.click(await screen.findByRole("button", { name: "Manage Release channel in UI" }));
-  await user.click(screen.getByRole("combobox", { name: "Release channel" }));
-  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "stable",
-    "preview",
-    "main",
-    "Exact version or digest",
-  ]);
-  await user.click(screen.getByRole("option", { name: "stable" }));
-  expect(screen.getByRole("combobox", { name: "Release channel" })).toHaveTextContent("stable");
-  expect(screen.queryByLabelText("Version or digest")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
-  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
-    changes: { releaseSelector: { source: "database", value: "stable" } },
-  });
+it("exposes only deployment fields, with no release selection", async () => {
+  mount();
+  await screen.findByLabelText("Domain");
+  expect(screen.getByLabelText("ACME contact email")).toBeDisabled();
+  expect(screen.getByLabelText("Default region")).toBeDisabled();
+  expect(screen.queryByLabelText("Backup retention (days)")).toBeNull();
+  expect(screen.queryByText(/release/i)).toBeNull();
+  expect(
+    screen.queryAllByRole("link").filter((link) => link.getAttribute("href")?.includes("updates")),
+  ).toEqual([]);
 });
-it("opens a text field for an exact version or digest, and shows one already saved", async () => {
-  const user = userEvent.setup();
-  mocks.get.mockResolvedValue({
-    status: 200,
-    data: {
-      ...initial,
-      values: { ...values, releaseSelector: "v1.4.0" },
-      pending: [],
-    },
-  });
-  mount("release");
-  expect(await screen.findByRole("combobox", { name: "Release channel" })).toHaveTextContent(
-    "Exact version or digest",
-  );
-  expect(screen.getByLabelText("Version or digest")).toHaveValue("v1.4.0");
-  expect(screen.getByLabelText("Version or digest")).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "Manage Release channel in UI" }));
-  const exact = screen.getByLabelText("Version or digest");
-  await user.clear(exact);
-  await user.type(exact, "v1.5.0");
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
-  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
-    changes: { releaseSelector: { source: "database", value: "v1.5.0" } },
-  });
-});
+it.each(["deployment", "retention"] as const)(
+  "refuses a %s preview that would also select a release",
+  async (scope) => {
+    mocks.preview.mockResolvedValue({
+      status: 200,
+      data: {
+        preview: { ...preview, release: { selector: "stable" } },
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      },
+    });
+    mount(scope);
+    fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
+    await screen.findByText(/Preview unavailable/);
+    expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
+    expect(
+      sessionStorage.getItem(platformPreviewStorageKey("http://admin.test", "admin-a", scope)),
+    ).toBeNull();
+  },
+);
 it("does not preview an empty adopted default region", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Manage Default region in UI" }));
