@@ -54,7 +54,6 @@ it.each([true, false])(
           selectedRoots: enable ? ["api", "overpass", "community"] : ["api"],
           serviceConfigs: [],
           serviceSecrets: [],
-          integrationConfigs: [],
         },
       });
       const boot = await restart(

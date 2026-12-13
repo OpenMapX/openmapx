@@ -62,7 +62,6 @@ async function recordGeneration(images: Record<string, string>) {
       domain: "maps.example.test",
       selectedRoots: ["ops-agent"],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     imageIds: async () => images,

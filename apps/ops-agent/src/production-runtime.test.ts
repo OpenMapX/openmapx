@@ -768,7 +768,6 @@ describe("assembled production service authority", () => {
           domain: "example.test",
           selectedRoots: [],
           serviceConfigs: [],
-          integrationConfigs: [],
           serviceSecrets: [],
         },
       });
@@ -924,7 +923,6 @@ describe("assembled production service authority", () => {
         domain: "example.test",
         selectedRoots: ["motis", "old-svc", "older-svc"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       ownedServiceGenerations: [

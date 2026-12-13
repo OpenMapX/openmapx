@@ -114,7 +114,6 @@ describe("engine-holds.json, version 1", () => {
         domain: "maps.example.org",
         selectedRoots: ["postgis"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       release: null,

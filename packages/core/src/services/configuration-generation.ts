@@ -23,7 +23,7 @@ import { parseEnv } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import z from "zod/v4";
 import { isComponentId } from "../component-id";
-import { canonicalJson, configurationProjectionFingerprint, type OpsResultFor } from "../ops";
+import { canonicalJson, type OpsResultFor } from "../ops";
 import { type ConfigurationApplyResult, type EngineHold, engineHoldSchema } from "../ops/contract";
 import {
   type TrustedConfigurationPayload,
@@ -207,7 +207,7 @@ export type ConfigurationInput = Omit<TrustedConfigurationPayload, "selectedRoot
 export interface CommitConfigurationOptions {
   infraDir: string;
   services: readonly LoadedService[];
-  /** Integration schemas the stored integration config is checked against; omitted, it is carried as is. */
+  /** Integration schemas declare the environment overrides passed through to the API. */
   integrationSchemas?: ReadonlyMap<string, Record<string, unknown>>;
   input: ConfigurationInput;
   /** Tolerate selected services that are not installed (the default selection in a reduced checkout). */
@@ -546,9 +546,8 @@ function validateConfig(
   owner: string,
   values: Record<string, unknown>,
   schema: Record<string, unknown> | undefined,
-  controlledKeys: Iterable<string> = [],
 ): void {
-  if (!validateTrustedConfigurationValues(values, schema, controlledKeys)) {
+  if (!validateTrustedConfigurationValues(values, schema)) {
     throw new Error(`Configuration of ${owner} does not match its schema`);
   }
 }
@@ -610,14 +609,6 @@ function resolveInput(
     ).filter(([key]) => !envKeys.has(key));
     const values = { ...Object.fromEntries(defaults), ...entry?.values };
     if (Object.keys(values).length > 0) serviceConfigs.set(service.manifest.id, values);
-  }
-  if (integrationSchemas) {
-    for (const entry of input.integrationConfigs) {
-      const schema = integrationSchemas.get(entry.integrationId);
-      if (!schema)
-        throw new Error(`Configuration names an unknown integration: ${entry.integrationId}`);
-      validateConfig(entry.integrationId, entry.values, schema, ["enabled"]);
-    }
   }
   if (enabled.some((service) => service.manifest.id === CORE_SERVICE_ID.api)) {
     const passthroughKeys: string[] = [];
@@ -1028,14 +1019,13 @@ function readOwnGenerationFile(path: string, modes: readonly bigint[]): string {
 }
 
 /**
- * The config, integration config and secrets of the applied generation — what
- * the admin panel last applied — for a render that cannot read the database.
+ * Service settings and secrets of the applied generation for a host-side render.
  */
 export function readAppliedConfiguration(
   infraDir: string,
 ): Omit<ConfigurationInput, "domain" | "selectedRoots"> {
   const generation = appliedGenerationDirectory(infraDir);
-  if (!generation) return { serviceConfigs: [], integrationConfigs: [], serviceSecrets: [] };
+  if (!generation) return { serviceConfigs: [], serviceSecrets: [] };
   return readGenerationInputs(generation);
 }
 
@@ -1060,7 +1050,6 @@ interface ResolvedConfiguration extends SavedOsmQuerySettings {
   recoveryRelease?: z.infer<typeof recoveryReleaseSchema>;
   domain: string;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
-  integrationConfigs: ConfigurationInput["integrationConfigs"];
   platform?: PlatformConfiguration;
   transitCredentialsRevision?: string;
 }
@@ -1074,8 +1063,7 @@ function parseResolvedConfiguration(text: string): ResolvedConfiguration {
     Array.isArray(value) ||
     value.version !== RESOLVED_CONFIG_VERSION ||
     typeof value.domain !== "string" ||
-    !Array.isArray(value.serviceConfigs) ||
-    !Array.isArray(value.integrationConfigs)
+    !Array.isArray(value.serviceConfigs)
   )
     throw new Error(
       `${RESOLVED_CONFIG_FILE} is not a version ${RESOLVED_CONFIG_VERSION} resolved configuration`,
@@ -1106,7 +1094,6 @@ function readGenerationInputs(
     trustedConfigurationPayloadSchema.shape;
   return {
     serviceConfigs: resolved.serviceConfigs,
-    integrationConfigs: resolved.integrationConfigs,
     serviceSecrets,
     ...savedOsmQuerySettings({
       osmQueryPrimaryEngine: osmQueryPrimaryEngine.parse(resolved.osmQueryPrimaryEngine),
@@ -1496,26 +1483,20 @@ export function readGenerationConfiguration(
 }
 
 /** Call under writer ownership so the pointer and its projections are one observation.
- * Only the resolved integration file is read: service secrets never enter this result.
+ * Read only the non-secret deployment file. Service secrets stay on the host.
  */
 export function inspectAppliedConfiguration(
   infraDir: string,
   options: { includeServiceSelection?: boolean } = {},
 ): OpsResultFor<"configuration.inspect"> {
   const revisionId = currentConfigurationGeneration(infraDir);
-  if (revisionId === null) return { revisionId, integrationConfigDigests: [] };
+  if (revisionId === null) return { revisionId };
   const resolved = parseResolvedConfiguration(
     readOwnGenerationFile(
       join(infraDir, CONFIGURATION_GENERATIONS, revisionId, RESOLVED_CONFIG_FILE),
       [0o400n, 0o600n],
     ),
   );
-  const { integrationConfigs } = trustedConfigurationPayloadSchema.parse({
-    domain: "inspection.invalid",
-    serviceConfigs: [],
-    serviceSecrets: [],
-    integrationConfigs: resolved.integrationConfigs,
-  });
   return {
     revisionId,
     ...(options.includeServiceSelection
@@ -1524,10 +1505,6 @@ export function inspectAppliedConfiguration(
     ...(resolved.platform
       ? { platform: platformConfigurationSchema.parse(resolved.platform) }
       : {}),
-    integrationConfigDigests: integrationConfigs.map(({ integrationId, values }) => ({
-      integrationId,
-      digest: configurationProjectionFingerprint(values),
-    })),
   };
 }
 
@@ -2353,7 +2330,6 @@ async function commitOwnedConfigurationFiles(
         domain: input.domain,
         ...savedOsmQuerySettings(input),
         serviceConfigs: input.serviceConfigs,
-        integrationConfigs: input.integrationConfigs,
         ...(input.transitCredentialsRevision
           ? { transitCredentialsRevision: input.transitCredentialsRevision }
           : {}),

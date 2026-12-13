@@ -161,12 +161,11 @@ describe("admin Compose routes", () => {
   });
   it("uses read-only platform inspection for preview without allocating a source witness", async () => {
     const platform = { version: 1, domain: { source: "database", value: "adopted.example.test" } };
-    f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform });
+    f.inspect.mockResolvedValue({ revisionId: null, platform });
     f.build.mockResolvedValue({
       domain: "adopted.example.test",
       platform,
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     });
     f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
@@ -195,7 +194,7 @@ describe("admin Compose routes", () => {
     vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.99.0.0/24");
     vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
     vi.stubEnv("OSM_QUERY_PRIMARY_ENGINE", "overpass");
-    f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform: null });
+    f.inspect.mockResolvedValue({ revisionId: null, platform: null });
     f.build.mockResolvedValue({ domain: "example.test", serviceConfigs: [] });
     f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
     const a = await app();

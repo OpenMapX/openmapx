@@ -1325,6 +1325,52 @@ describe("initIntegrations — loader", () => {
       expect((await app.inject("/api/integrations/demo/owned")).statusCode).toBe(200);
     });
 
+    it("prepares a staged generation before any request sees it and keeps the current one on refusal", async () => {
+      writeBuiltIn(
+        "staged",
+        [
+          "// prepares a staged generation before any request sees it",
+          "export function setup(ctx) {",
+          "  const label = globalThis.__omxInstalledStagedLabel ?? 'old';",
+          '  if (label === "broken") throw new Error("synthetic setup failure");',
+          '  ctx.registerRoute("GET", "/label", (_request, reply) => reply.send({ label }));',
+          "}",
+        ].join("\n"),
+      );
+      const app = makeApp();
+      await initIntegrations(app, [builtIn()]);
+      const current = getIntegration("staged");
+      const label = async () => (await app.inject("/api/integrations/staged/label")).json().label;
+      const prepare = vi.fn(async () => {});
+
+      g.__omxInstalledStagedLabel = "broken";
+      await expect(reloadIntegrations(undefined, undefined, undefined, prepare)).rejects.toThrow(
+        "synthetic setup failure",
+      );
+      expect(prepare).not.toHaveBeenCalled();
+
+      g.__omxInstalledStagedLabel = "refused";
+      await expect(
+        reloadIntegrations(undefined, undefined, undefined, async (staged) => {
+          expect(staged.integrations.get("staged")?.loadState).toBe("loaded");
+          expect(staged.integrations.get("staged")).not.toBe(current);
+          expect(await label()).toBe("old");
+          throw new Error("synthetic commit refusal");
+        }),
+      ).rejects.toThrow("synthetic commit refusal");
+      expect(getIntegration("staged")).toBe(current);
+      expect(await label()).toBe("old");
+
+      g.__omxInstalledStagedLabel = "new";
+      let served: string | undefined;
+      await reloadIntegrations(undefined, undefined, undefined, async (staged) => {
+        served = await label();
+        expect(staged.generationId).toEqual(expect.any(String));
+      });
+      expect(served).toBe("old");
+      expect(await label()).toBe("new");
+    });
+
     it("neither sets up nor fails on a built-in that is off by default when a configuration applies", async () => {
       writeBuiltIn(
         "dormant",
@@ -1462,6 +1508,17 @@ describe("initIntegrations — loader", () => {
       expect(g.__omxInstalledHangs).toBe(1);
       await shutdownIntegrations();
       expect(g.__omxInstalledHangs).toBe(1);
+    });
+
+    it("keeps credentials out of setup diagnostics for a flat configuration schema", async () => {
+      writeBuiltIn("flat-secret", 'export function setup() { throw Error("synthetic-key"); }', {
+        configSchema: { token: { type: "string", "x-openmapx-secret": true } },
+      });
+      await initIntegrations(makeApp(), [builtIn()]);
+      expect(getIntegration("flat-secret")?.loadError).toMatchObject({
+        phase: "setup",
+        message: expect.stringContaining("Check its settings and credentials"),
+      });
     });
 
     it("reports a built-in whose setup throws a proxy with an error that describes it", async () => {

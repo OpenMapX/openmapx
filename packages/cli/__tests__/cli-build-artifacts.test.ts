@@ -144,7 +144,6 @@ describe("build provenance", () => {
         domain: "maps.example.test",
         selectedRoots: [],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       release,

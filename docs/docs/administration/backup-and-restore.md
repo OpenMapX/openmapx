@@ -54,7 +54,7 @@ The test loads the OpenMapX database into an isolated temporary PostGIS containe
 
 Check `infra/docker/backups/weekly/manifest.json` for actual targets, versions, creation time, expiry and component checksums. An update's automatic pre-update backup covers the OpenMapX database only. Take a separate instance backup to protect other services.
 
-The recovery kit includes `.env`, the secrets key, erasure key and journal, offline-package key, applied settings and service secrets. Keep independent protected copies of current configuration, external secrets, private data sources and any files you cannot regenerate. Keep required release and extension images available. A registry can remove a digest.
+The recovery kit includes `.env`, the secrets key, erasure key and journal, offline-package key, applied service settings and service secrets. To recover integration settings and credentials, restore the OpenMapX database and its matching secrets key. Keep independent protected copies of current configuration, external secrets, private data sources and any files you cannot regenerate. Keep required release and extension images available. A registry can remove a digest.
 
 ### Backups during data publications
 

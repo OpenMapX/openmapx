@@ -231,7 +231,6 @@ async function infraWithKeysJournalAndGeneration(
         domain: "maps.example.test",
         selectedRoots: ["alpha"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
         platform: options.platform,
       } as never,
@@ -348,7 +347,6 @@ describe("the recovery kit", () => {
         domain: "maps.example.test",
         selectedRoots: ["ingest"],
         serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
-        integrationConfigs: [],
         serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
         transitCredentialsRevision: "c".repeat(64),
         osmQueryPrimaryEngine: "overpass",
@@ -362,7 +360,6 @@ describe("the recovery kit", () => {
     expect(kit.unknownPaths).toEqual([]);
     expect(parseRecoveryKitConfiguration(entry?.bytes ?? Buffer.alloc(0))).toEqual({
       serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
-      integrationConfigs: [],
       serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
       transitCredentialsRevision: "c".repeat(64),
       osmQueryPrimaryEngine: "overpass",
@@ -383,7 +380,6 @@ describe("the recovery kit", () => {
         domain: "maps.example.test",
         selectedRoots: ["ingest"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [
           { serviceId: "ingest", values: { SECRETS_KEY: "private-secret".repeat(6_000) } },
         ],
@@ -409,7 +405,6 @@ describe("the recovery kit", () => {
     const configuration = {
       version: 1,
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
     };
     expect(

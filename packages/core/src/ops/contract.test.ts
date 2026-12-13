@@ -51,7 +51,6 @@ import {
 } from "./contract";
 import { controlTerminalReceiptDigest } from "./control-terminal-receipt";
 import { opsExecutionBudget } from "./execution-identity";
-import { configurationProjectionFingerprint } from "./fingerprint";
 import {
   opsFailureResultSchema,
   processDiagnosticsSchema,
@@ -150,7 +149,6 @@ const transferClaim = {
 const candidatePayload = {
   domain: "maps.example.test",
   serviceConfigs: [],
-  integrationConfigs: [],
   serviceSecrets: [],
 };
 const preparedCandidate = prepareConfigurationCandidate({
@@ -646,22 +644,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     action: { action: "release" },
   },
 };
-
-it("compares projections independent of object ordering while preserving array and value identity", () => {
-  const digest = configurationProjectionFingerprint({
-    label: "before",
-    nested: { a: 1, b: [true, false] },
-  });
-  expect(
-    configurationProjectionFingerprint({ nested: { b: [true, false], a: 1 }, label: "before" }),
-  ).toBe(digest);
-  expect(
-    configurationProjectionFingerprint({ label: "after", nested: { a: 1, b: [true, false] } }),
-  ).not.toBe(digest);
-  expect(
-    configurationProjectionFingerprint({ label: "before", nested: { a: 1, b: [false, true] } }),
-  ).not.toBe(digest);
-});
 
 describe("ops contract", () => {
   it("carries Docker's health of an inspected service, and only Docker's four values", () => {

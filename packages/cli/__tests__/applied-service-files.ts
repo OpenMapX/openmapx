@@ -29,7 +29,6 @@ export async function applyServiceFile(root: string, id: string, path: string): 
       domain: "maps.example.test",
       selectedRoots: [id],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
   });

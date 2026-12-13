@@ -172,7 +172,6 @@ async function commitWithServices(
       domain: "localhost",
       selectedRoots: [...selected],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release,
@@ -2438,7 +2437,6 @@ async function appliedInspectionFixture(rootDir: string) {
       domain: "localhost",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
   });
@@ -2885,7 +2883,6 @@ describe("administrative release runtime", () => {
         domain: "localhost",
         selectedRoots: [],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       release: makeRelease("1.4.0-rc.2", "2026-12-01T00:00:00.000Z"),

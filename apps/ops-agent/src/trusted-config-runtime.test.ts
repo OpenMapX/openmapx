@@ -81,7 +81,6 @@ function payload(
   return {
     domain: "maps.example.test",
     serviceConfigs: [{ serviceId: "alpha", values: { PUBLIC_SETTING: "enabled" } }],
-    integrationConfigs: [{ integrationId: "routing", values: { enabled: true } }],
     serviceSecrets: [],
     ...overrides,
   };
@@ -156,7 +155,6 @@ async function installSentinelGeneration(paths: ReturnType<typeof fixture>): Pro
       version: 1,
       domain: "old.example.test",
       serviceConfigs: [],
-      integrationConfigs: [],
     }),
     { mode: 0o600 },
   );
@@ -337,10 +335,6 @@ describe("ops-agent trusted configuration runtime", () => {
       }),
     ],
     ["selection outside a selection apply", payload({ selectedRoots: ["beta"] })],
-    [
-      "mismatched integration",
-      payload({ integrationConfigs: [{ integrationId: "missing", values: {} }] }),
-    ],
   ] as const)("rejects %s before any host mutation", async (_label, invalidPayload) => {
     const paths = fixture();
     await installSentinelGeneration(paths);
@@ -409,7 +403,6 @@ describe("ops-agent trusted configuration runtime", () => {
           operation,
           payload({
             serviceConfigs: [{ serviceId: "api", values: { DOCKER_CONFIG: "/attacker/control" } }],
-            integrationConfigs: [],
           }),
         ),
       }),
@@ -444,7 +437,6 @@ describe("ops-agent trusted configuration runtime", () => {
         operation,
         payload({
           serviceConfigs: [{ serviceId: "alpha", values: {} }],
-          integrationConfigs: [{ integrationId: "routing-demo", values: {} }],
         }),
       ),
     });
@@ -455,84 +447,6 @@ describe("ops-agent trusted configuration runtime", () => {
       `INTEGRATION_ROUTING_DEMO_REGION: \${INTEGRATION_ROUTING_DEMO_REGION:-}`,
     );
     expect(compose).not.toContain(`DOCKER_CONFIG: \${DOCKER_CONFIG:-}`);
-  });
-
-  it.each([
-    ["empty provider array", { providers: [] }],
-    [
-      "too many providers",
-      {
-        providers: Array.from({ length: 21 }, (_, index) => ({ id: `p${index}`, type: "keyword" })),
-      },
-    ],
-    ["missing required provider field", { providers: [{ id: "local", type: "ollama" }] }],
-    [
-      "extra nested provider field",
-      { providers: [{ id: "keyword", type: "keyword", unexpected: true }] },
-    ],
-    ["invalid nested pattern", { providers: [{ id: "INVALID", type: "keyword" }] }],
-    [
-      "non-http URL",
-      { providers: [{ id: "local", type: "ollama", model: "demo", baseURL: "file:///etc" }] },
-    ],
-    [
-      "numeric lower bound",
-      { providers: [{ id: "local", type: "ollama", model: "demo", timeoutMs: 249 }] },
-    ],
-    [
-      "conditional required object",
-      {
-        providers: [
-          {
-            id: "remote",
-            type: "openai-compatible",
-            model: "demo",
-            baseURL: "http://remote.example.test",
-            local: false,
-          },
-        ],
-      },
-    ],
-  ] as const)("rejects a real search-nlp schema bypass: %s", async (_label, values) => {
-    const paths = fixture();
-    const runtime = createUnavailableRuntime();
-    installTrustedConfigurationRuntime(runtime, {
-      services: [service("alpha")],
-      integrationSchemas: new Map([
-        ["search-nlp", checkedInSchema("integrations/search-nlp/manifest.json")],
-      ]),
-      infraDir: paths.infraDir,
-    });
-    const revisionId = `cfg1_${"v".repeat(43)}`;
-    const operation = {
-      ...(await configurationSource(runtime, paths.infraDir)),
-      expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "integrationConfig.apply" as const,
-      integrationId: "search-nlp",
-      revisionId,
-      payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    };
-    await expect(
-      dispatchOpsOperation(runtime, operation, {
-        execution: testExecution(),
-        signal: new AbortController().signal,
-        emitLog: vi.fn(),
-        claim: claim(
-          operation,
-          payload({
-            integrationConfigs: [
-              {
-                integrationId: "search-nlp",
-                values: structuredClone(
-                  values,
-                ) as TrustedConfigurationPayload["integrationConfigs"][number]["values"],
-              },
-            ],
-          }),
-        ),
-      }),
-    ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
-    expect(existsSync(paths.current)).toBe(false);
   });
 
   it("rejects read-only values using the checked-in Dawarich service schema", async () => {
@@ -569,44 +483,7 @@ describe("ops-agent trusted configuration runtime", () => {
                 values: { OPENMAPX_PROVISIONING_GENERATION: "caller-controlled" },
               },
             ],
-            integrationConfigs: [],
           }),
-        ),
-      }),
-    ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
-    expect(existsSync(paths.current)).toBe(false);
-  });
-
-  it.each([
-    ["unsupported vocabulary", { type: "string", minProperties: 1 }],
-    ["unsafe regular expression", { type: "string", pattern: "^(a+)+$" }],
-  ] as const)("rejects %s in an agent-owned schema", async (_label, definition) => {
-    const paths = fixture();
-    const runtime = createUnavailableRuntime();
-    installTrustedConfigurationRuntime(runtime, {
-      services: [service("alpha")],
-      integrationSchemas: new Map([
-        ["custom", { type: "object", properties: { value: definition } }],
-      ]),
-      infraDir: paths.infraDir,
-    });
-    const revisionId = `cfg1_${"x".repeat(43)}`;
-    const operation = {
-      ...(await configurationSource(runtime, paths.infraDir)),
-      expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "integrationConfig.apply" as const,
-      integrationId: "custom",
-      revisionId,
-      payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    };
-    await expect(
-      dispatchOpsOperation(runtime, operation, {
-        execution: testExecution(),
-        signal: new AbortController().signal,
-        emitLog: vi.fn(),
-        claim: claim(
-          operation,
-          payload({ integrationConfigs: [{ integrationId: "custom", values: { value: "aaaa" } }] }),
         ),
       }),
     ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
@@ -668,7 +545,7 @@ describe("ops-agent trusted configuration runtime", () => {
     );
   });
 
-  it("refreshes one agent-owned service/integration authority snapshot for install, schema update, and removal", async () => {
+  it("refreshes the authority snapshot when a service is installed and an integration or service is removed", async () => {
     const paths = fixture();
     const community = service("community-live");
     community.isBuiltIn = false;
@@ -714,7 +591,6 @@ describe("ops-agent trusted configuration runtime", () => {
           payload({
             selectedRoots: ["community-live"],
             serviceConfigs: [{ serviceId: "community-live", values: {} }],
-            integrationConfigs: [{ integrationId: "integration-live", values: { region: "eu" } }],
           }),
           { authorityRevision: configurationPolicyRevision(authority.revisionId) },
         ),
@@ -726,24 +602,17 @@ describe("ops-agent trusted configuration runtime", () => {
     });
     expect(readFileSync(paths.compose, "utf8")).toContain("community-live:");
 
-    authority = {
-      ...authority,
-      revisionId: "authority-schema-updated",
-      integrationSchemas: new Map([
-        ["integration-live", { type: "object", properties: { region: { enum: ["us"] } } }],
-      ]),
-    };
-    const configRevision = `cfg1_${"j".repeat(43)}`;
-    const config = {
-      ...(await configurationSource(runtime, paths.infraDir)),
-      expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "integrationConfig.apply" as const,
-      integrationId: "integration-live",
-      revisionId: configRevision,
-      payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    };
-    await expect(
-      dispatchOpsOperation(runtime, config, {
+    const applyIntegration = async (suffix: string) => {
+      const configRevision = `cfg1_${suffix.repeat(43)}`;
+      const config = {
+        ...(await configurationSource(runtime, paths.infraDir)),
+        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+        kind: "integrationConfig.apply" as const,
+        integrationId: "integration-live",
+        revisionId: configRevision,
+        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      };
+      return dispatchOpsOperation(runtime, config, {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
@@ -751,12 +620,21 @@ describe("ops-agent trusted configuration runtime", () => {
           config,
           payload({
             serviceConfigs: [{ serviceId: "community-live", values: {} }],
-            integrationConfigs: [{ integrationId: "integration-live", values: { region: "eu" } }],
           }),
           { authorityRevision: configurationPolicyRevision(authority.revisionId) },
         ),
-      }),
-    ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
+      });
+    };
+    await expect(applyIntegration("h")).resolves.toMatchObject({ outcome: "committed" });
+    authority = {
+      ...authority,
+      revisionId: "authority-integration-removed",
+      integrationSchemas: new Map(),
+    };
+    await expect(applyIntegration("j")).resolves.toMatchObject({
+      outcome: "not_committed",
+      reason: "failed",
+    });
 
     authority = {
       revisionId: "authority-removed",
@@ -781,7 +659,6 @@ describe("ops-agent trusted configuration runtime", () => {
           payload({
             selectedRoots: ["community-live"],
             serviceConfigs: [{ serviceId: "community-live", values: {} }],
-            integrationConfigs: [],
           }),
           { authorityRevision: configurationPolicyRevision(authority.revisionId) },
         ),
@@ -824,7 +701,7 @@ describe("ops-agent trusted configuration runtime", () => {
               revisionId,
               payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
             },
-            payload({ integrationConfigs: [] }),
+            payload(),
           ),
         },
       ),
@@ -869,7 +746,7 @@ describe("ops-agent trusted configuration runtime", () => {
               revisionId,
               payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
             },
-            payload({ integrationConfigs: [] }),
+            payload(),
           ),
         },
       ),
@@ -904,7 +781,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
     expect(existsSync(paths.current)).toBe(false);
@@ -923,7 +800,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({ outcome: "committed", revisionId, enabledServiceIds: ["alpha"] });
     expect(readFileSync(paths.compose, "utf8")).toContain("alpha:");
@@ -962,7 +839,7 @@ describe("ops-agent trusted configuration runtime", () => {
       execution: testExecution(),
       signal: new AbortController().signal,
       emitLog: vi.fn(),
-      claim: claim(operation, payload({ integrationConfigs: [] })),
+      claim: claim(operation, payload()),
     });
     unlinkSync(paths.current);
 
@@ -976,7 +853,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({ outcome: "committed", revisionId, enabledServiceIds: ["alpha"] });
     expect(readFileSync(paths.compose, "utf8")).toContain("alpha:");
@@ -1007,7 +884,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({ outcome: "committed", followUp: "failed" });
     const retry = createUnavailableRuntime();
@@ -1021,7 +898,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({
       outcome: "not_committed",
@@ -1054,7 +931,6 @@ describe("ops-agent trusted configuration runtime", () => {
       claim: claim(
         first,
         payload({
-          integrationConfigs: [],
           serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: "fixture" } }],
         }),
       ),
@@ -1079,7 +955,6 @@ describe("ops-agent trusted configuration runtime", () => {
       claim: claim(
         second,
         payload({
-          integrationConfigs: [],
           serviceSecrets: [{ serviceId: "alpha", values: {} }],
         }),
       ),
@@ -1107,7 +982,6 @@ describe("ops-agent trusted configuration runtime", () => {
         domain: "example.test",
         selectedRoots: ["alpha"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       ownedServiceGenerations: [],
@@ -1140,7 +1014,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ integrationConfigs: [] })),
+        claim: claim(operation, payload()),
       }),
     ).resolves.toMatchObject({
       outcome: "committed",
@@ -1163,7 +1037,7 @@ describe("ops-agent trusted configuration runtime", () => {
     await services.commitConfigurationGeneration({
       infraDir: paths.infraDir,
       services: [alpha],
-      input: { ...payload({ serviceConfigs: [], integrationConfigs: [] }), selectedRoots: [] },
+      input: { ...payload({ serviceConfigs: [] }), selectedRoots: [] },
     });
     let present = major === 19;
     const runtime = createUnavailableRuntime();
@@ -1194,7 +1068,7 @@ describe("ops-agent trusted configuration runtime", () => {
       execution: testExecution(),
       signal: new AbortController().signal,
       emitLog,
-      claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+      claim: claim(operation, payload({ serviceConfigs: [] })),
     });
     expect(
       emitLog.mock.calls.filter(([, line]) => line.includes("Pulling example/alpha:1")),
@@ -1291,7 +1165,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+        claim: claim(operation, payload({ serviceConfigs: [] })),
       });
     };
     await expect(apply("18", `cfg1_${"a".repeat(43)}`)).resolves.toMatchObject({
@@ -1407,7 +1281,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+        claim: claim(operation, payload({ serviceConfigs: [] })),
       });
     };
     await apply("18", `cfg1_${"a".repeat(43)}`);
@@ -1456,7 +1330,7 @@ describe("ops-agent trusted configuration runtime", () => {
         execution: testExecution(),
         signal: new AbortController().signal,
         emitLog: vi.fn(),
-        claim: claim(operation, payload({ selectedRoots: ["beta"], integrationConfigs: [] })),
+        claim: claim(operation, payload({ selectedRoots: ["beta"] })),
       }),
     ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
     expect(readFileSync(services.serviceSelectionPath(paths.infraDir), "utf8")).toContain("alpha");

@@ -5,22 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Inline drizzle-builder stub kept in vi.hoisted so the vi.mock factory (hoisted
 // above imports) can reference it. `selectRows` is what the next select()...
-// await resolves to; `inserted` captures rows passed to insert().values() so the
-// upsert test can inspect the ciphertext/iv/tag that were written.
+// await resolves to.
 const h = vi.hoisted(() => {
-  const state: { selectRows: unknown[]; inserted: Array<Record<string, unknown>> } = {
-    selectRows: [],
-    inserted: [],
-  };
+  const state: { selectRows: unknown[] } = { selectRows: [] };
   const chain = (resolveWith: unknown): Record<string, unknown> => {
     const c: Record<string, unknown> = {};
-    for (const m of ["from", "where", "limit", "set", "onConflictDoUpdate"]) {
+    for (const m of ["from", "where", "limit"]) {
       c[m] = () => c;
     }
-    c.values = (row: Record<string, unknown>) => {
-      state.inserted.push(row);
-      return c;
-    };
     // biome-ignore lint/suspicious/noThenProperty: drizzle builders are thenable; the stub must mirror that.
     c.then = (onF: (v: unknown) => unknown, onR?: (e: unknown) => unknown) =>
       Promise.resolve(resolveWith).then(onF, onR);
@@ -42,8 +34,6 @@ vi.mock("../../db", () => ({
       query.from = (table: unknown) => (table === managed.table ? h.chain(managed.rows) : from());
       return query;
     },
-    insert: () => h.chain(undefined),
-    delete: () => h.chain(undefined),
   },
 }));
 vi.mock("../../db/schema", () => ({
@@ -60,7 +50,6 @@ import {
   resolveVaultSecrets,
   secretAad,
   secretsKeyProblem,
-  setSecret,
 } from "../secrets.js"; // NOTE: `.js` extension — this package's TS imports use it (see sibling tests)
 
 const AAD = secretAad.integrationSecret("int", "k");
@@ -77,7 +66,6 @@ function flipByte(base64: string): string {
 
 beforeEach(() => {
   h.state.selectRows = [];
-  h.state.inserted = [];
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -369,23 +357,20 @@ describe("service layer swallow behavior", () => {
   });
 });
 
-describe("setSecret", () => {
+describe("encrypt", () => {
   beforeEach(() => {
     vi.stubEnv("OPENMAPX_SECRETS_KEY", KEY_A);
   });
 
-  it("writes a fresh IV/ciphertext per call and each row decrypts to its own value", async () => {
-    await setSecret("int", "k", "first");
-    await setSecret("int", "k", "second");
-
-    expect(h.state.inserted).toHaveLength(2);
-    const [first, second] = h.state.inserted as [Record<string, unknown>, Record<string, unknown>];
+  it("seals with a fresh IV/ciphertext per call and each value decrypts to its own value", () => {
+    const first = encrypt("first", AAD);
+    const second = encrypt("second", AAD);
 
     expect(String(first.iv)).not.toBe(String(second.iv));
     expect(String(first.ciphertext)).not.toBe(String(second.ciphertext));
 
     expect(first.keyVersion).toBe(1);
-    expect(decrypt(first as never, AAD)).toBe("first");
-    expect(decrypt(second as never, AAD)).toBe("second");
+    expect(decrypt(first, AAD)).toBe("first");
+    expect(decrypt(second, AAD)).toBe("second");
   });
 });

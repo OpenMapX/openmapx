@@ -184,7 +184,6 @@ describe("overlapping configuration writers", () => {
           domain: "fixture.example.test",
           selectedRoots: ["alpha"],
           serviceConfigs: [],
-          integrationConfigs: [],
           serviceSecrets: [],
         },
       });

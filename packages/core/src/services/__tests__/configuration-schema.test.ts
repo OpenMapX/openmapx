@@ -54,6 +54,8 @@ describe("ops-agent trusted configuration schema", () => {
     ["minimum", { minimum: "1" }],
     ["maximum", { minimum: 2, maximum: 1 }],
     ["pattern", { pattern: 1 }],
+    ["pattern", { type: "string", pattern: "^(a+)+$" }],
+    ["minProperties", { type: "string", minProperties: 1 }],
     ["format", { format: "uri" }],
     ["additionalProperties", { additionalProperties: [] }],
     ["properties", { properties: [] }],
@@ -63,7 +65,7 @@ describe("ops-agent trusted configuration schema", () => {
     // biome-ignore lint/suspicious/noThenProperty: JSON Schema uses this keyword.
     ["then", { then: {} }],
     ["else", { else: {} }],
-  ])("names the field path and rejected %s keyword", (keyword, node) => {
+  ])("names the field path and rejected %s keyword for %j", (keyword, node) => {
     expect(() => assertTrustedConfigurationSchema({ properties: { setting: node } })).toThrow(
       `configSchema.properties.setting.${keyword}`,
     );
@@ -138,6 +140,49 @@ describe("ops-agent trusted configuration schema", () => {
       }
     },
   );
+
+  it.each([
+    ["empty provider array", { providers: [] }],
+    [
+      "too many providers",
+      {
+        providers: Array.from({ length: 21 }, (_, index) => ({ id: `p${index}`, type: "keyword" })),
+      },
+    ],
+    ["missing required provider field", { providers: [{ id: "local", type: "ollama" }] }],
+    [
+      "extra nested provider field",
+      { providers: [{ id: "keyword", type: "keyword", unexpected: true }] },
+    ],
+    ["invalid nested pattern", { providers: [{ id: "INVALID", type: "keyword" }] }],
+    [
+      "non-http URL",
+      { providers: [{ id: "local", type: "ollama", model: "demo", baseURL: "file:///etc" }] },
+    ],
+    [
+      "numeric lower bound",
+      { providers: [{ id: "local", type: "ollama", model: "demo", timeoutMs: 249 }] },
+    ],
+    [
+      "conditional required object",
+      {
+        providers: [
+          {
+            id: "remote",
+            type: "openai-compatible",
+            model: "demo",
+            baseURL: "http://remote.example.test",
+            local: false,
+          },
+        ],
+      },
+    ],
+  ] as const)("rejects invalid search-nlp configuration: %s", (_label, values) => {
+    const { configSchema } = JSON.parse(
+      readFileSync(join(repositoryRoot, "integrations/search-nlp/manifest.json"), "utf8"),
+    );
+    expect(validateTrustedConfigurationValues(values, configSchema)).toBe(false);
+  });
 
   it("validates canonical hyphenated values against their shipped schemas", () => {
     const openTransportData = JSON.parse(

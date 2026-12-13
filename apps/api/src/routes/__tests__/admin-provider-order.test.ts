@@ -74,8 +74,8 @@ vi.mock("../../services/extension-settings.js", async (original) => ({
 }));
 
 const mockApply = vi.fn();
-vi.mock("../../services/trusted-config-operations.js", () => ({
-  applyTrustedConfiguration: (...args: unknown[]) => mockApply(...args),
+vi.mock("../../services/job-runner.js", () => ({
+  jobRunner: { applyImmediateIntegrationSettings: (...args: unknown[]) => mockApply(...args) },
 }));
 
 let app: FastifyInstance;
@@ -198,16 +198,16 @@ describe("PATCH /api/admin/integrations/:id/config with a provider order", () =>
   it("accepts a string array", async () => {
     hostMock.getIntegration.mockReturnValue(routingOrchestrator);
     mockApply.mockResolvedValue({
-      revisionId: "revision_1",
-      integrationReload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
+      outcome: "applied",
+      reload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
     });
     const res = await patch({ providerOrder: ["x y"] });
     expect(res.statusCode).toBe(200);
     expect(mockApply).toHaveBeenCalledWith(
       expect.objectContaining({
-        overlay: expect.objectContaining({
-          changes: [expect.objectContaining({ set: { providerOrder: ["x y"] } })],
-        }),
+        kind: "config",
+        integrationId: "routing",
+        set: { providerOrder: ["x y"] },
       }),
     );
   });

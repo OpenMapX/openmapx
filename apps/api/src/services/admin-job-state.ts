@@ -24,7 +24,7 @@ export interface AdminJobProtocol {
   candidate?: AdminJobCandidate;
   /** A job the API ran for an HTTP request: who asked, and a keyed digest of
    * the intent, so the same key with another intent is refused. */
-  immediate?: { actorId: string; intentDigest: string };
+  immediate?: { actorId: string; intentDigest: string; producer?: "integration-settings" };
   /** An update request's administrator, Idempotency-Key and body digest
    * (`system-update-request.ts`), so a replay finds the job it started. */
   updateRequest?: { actorId: string; key: string; digest: string };

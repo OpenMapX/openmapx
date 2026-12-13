@@ -190,31 +190,6 @@ export function decrypt(sealed: SealedSecret, aad: string): string {
   }
 }
 
-export async function setSecret(
-  integrationId: string,
-  key: string,
-  value: string,
-  updatedBy?: string | null,
-): Promise<void> {
-  const sealed = encrypt(value, secretAad.integrationSecret(integrationId, key));
-  await db
-    .insert(integrationSecret)
-    .values({
-      integrationId,
-      key,
-      ...sealed,
-      updatedByUserId: updatedBy ?? null,
-    })
-    .onConflictDoUpdate({
-      target: [integrationSecret.integrationId, integrationSecret.key],
-      set: {
-        ...sealed,
-        updatedAt: new Date(),
-        updatedByUserId: updatedBy ?? null,
-      },
-    });
-}
-
 /**
  * The secret an extension setting holds for `key` of the integration, or null
  * when none manages it: the `extension_setting` row whose targets contain
@@ -268,12 +243,6 @@ export async function getSecret(integrationId: string, key: string): Promise<str
     );
     return null;
   }
-}
-
-export async function deleteSecret(integrationId: string, key: string): Promise<void> {
-  await db
-    .delete(integrationSecret)
-    .where(and(eq(integrationSecret.integrationId, integrationId), eq(integrationSecret.key, key)));
 }
 
 export async function listSecrets(

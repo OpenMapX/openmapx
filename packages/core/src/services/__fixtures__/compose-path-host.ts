@@ -90,7 +90,6 @@ export async function composePathHost() {
         domain: "fixture.example.test",
         selectedRoots: ["api", "alpha"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: loaded.map((service) => ({
           serviceId: service.manifest.id,
           values: { PRIVATE_SETTING: `synthetic-public-fixture-${version}` },

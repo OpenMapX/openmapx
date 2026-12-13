@@ -345,7 +345,6 @@ describe("backup retention", () => {
             domain: "maps.example.test",
             selectedRoots: mode === "invalid-selection" ? ["missing"] : [],
             serviceConfigs: [],
-            integrationConfigs: [],
             serviceSecrets: [],
             platform: { version: 1, backupRetentionDays: { source: "database", value: 1 } },
           },
@@ -367,7 +366,6 @@ describe("backup retention", () => {
       domain: "maps.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     };
     for (const days of [60, 5, 365]) {
@@ -2200,7 +2198,6 @@ describe("restore data-protection preflight", () => {
       domain: "maps.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     };
     process.env.RETENTION_BACKUP_DAYS = "30";

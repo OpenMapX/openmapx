@@ -43,7 +43,6 @@ async function fixture(pinned = true) {
       domain: "maps.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: pinned ? before : null,

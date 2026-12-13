@@ -118,7 +118,6 @@ function fixture() {
           trustedConfiguration: {
             domain: `${letter}.example.test`,
             serviceConfigs: [{ serviceId: "alpha", values: { label: letter } }],
-            integrationConfigs: [],
             serviceSecrets: [],
           },
         },
@@ -147,7 +146,6 @@ describe("trusted configuration ownership and outcomes", () => {
       const capturedPayload = {
         domain: "a.example.test",
         serviceConfigs: [{ serviceId: "alpha", values: { label: "a" } }],
-        integrationConfigs: [{ integrationId: "demo", values: {} }],
         serviceSecrets: [{ serviceId: "alpha", values: {} }],
         ...(kind === "serviceSelection.apply" ? { selectedRoots: [] } : {}),
       };
@@ -227,8 +225,7 @@ describe("trusted configuration ownership and outcomes", () => {
         input: {
           domain: "fixture.invalid",
           selectedRoots: ["alpha"],
-          serviceConfigs: [],
-          integrationConfigs: [{ integrationId: "demo", values: { label: "previous-applied" } }],
+          serviceConfigs: [{ serviceId: "alpha", values: { label: "previous-applied" } }],
           serviceSecrets: [],
         },
       });
@@ -269,9 +266,7 @@ describe("trusted configuration ownership and outcomes", () => {
     const result = await bounded(observation);
     expect(result.revisionId).toBe(coreServices.currentConfigurationGeneration(f.infraDir));
     expect(result.serviceSelection).toEqual({ enabledServiceIds: ["alpha"], osmQueryEngines: [] });
-    expect(result.integrationConfigDigests).toEqual([
-      { integrationId: "demo", digest: expect.stringMatching(/^[a-f0-9]{64}$/) },
-    ]);
+    expect(result).not.toHaveProperty("integrationConfigDigests");
     expect(JSON.stringify(result)).not.toContain("previous-applied");
     expect(result).not.toHaveProperty("serviceConfigs");
     expect(result).not.toHaveProperty("serviceSecrets");
@@ -365,7 +360,6 @@ describe("trusted configuration ownership and outcomes", () => {
             trustedConfiguration: {
               domain: "example.test",
               serviceConfigs: [],
-              integrationConfigs: [],
               serviceSecrets: [],
             },
           },
@@ -435,7 +429,6 @@ describe("authenticated conditional configuration admission", () => {
       const payload = {
         domain: "a.example.test",
         serviceConfigs: [{ serviceId: "alpha", values: { label: "a" } }],
-        integrationConfigs: [],
         serviceSecrets: [],
       };
       const sealed = prepareConfigurationCandidate({

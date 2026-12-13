@@ -174,7 +174,6 @@ volumes:
       version: 1,
       domain: "maps.example.test",
       serviceConfigs: [],
-      integrationConfigs: [],
     }),
     { mode: 0o400 },
   );

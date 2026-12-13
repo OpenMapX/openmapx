@@ -154,7 +154,11 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
   });
 
   it("returns the managed value to an integration before its vault row", async () => {
-    await secrets.setSecret("oc", "relayToken", "vault-value");
+    const sealed = secrets.encrypt(
+      "vault-value",
+      secrets.secretAad.integrationSecret("oc", "relayToken"),
+    );
+    await fixture.sql`INSERT INTO integration_secret(integration_id, key, ciphertext, iv, tag, key_version) VALUES ('oc', 'relayToken', ${sealed.ciphertext}, ${sealed.iv}, ${sealed.tag}, ${sealed.keyVersion})`;
     expect(await secrets.getSecret("oc", "relayToken")).toBe("vault-value");
     await stage(settings.sealExtensionSettings(manifest, { relayToken: RELAY_TOKEN }));
     expect(await secrets.getSecret("oc", "relayToken")).toBe(RELAY_TOKEN);

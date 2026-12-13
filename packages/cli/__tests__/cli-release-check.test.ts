@@ -43,7 +43,6 @@ async function fixture(onCopy?: (path: string) => void) {
       domain: "maps.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: manifest("running"),

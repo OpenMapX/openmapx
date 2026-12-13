@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type BikeRoutingOptions, validBikeRoutingOptions } from "@openmapx/core";
 import {
   MAX_EXPIRES_IN_DAYS,
   MAX_SHARE_LABEL_LENGTH as MAX_LABEL_LENGTH,
@@ -17,6 +16,10 @@ import {
   sharingListSnapshotSchema,
   sharingOwnerSchema,
 } from "@openmapx/core/api-contracts";
+import {
+  type BikeRoutingOptions,
+  validBikeRoutingOptions,
+} from "@openmapx/core/routing/bicycleOptions";
 import {
   parseSavedPlaceContributors,
   type SavedPlaceFieldContributors,

@@ -582,7 +582,6 @@ describe("backup import", () => {
         domain: "maps.example.test",
         selectedRoots: [],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
         platform: { version: 1, backupRetentionDays: { source: "database", value: 30 } },
       },

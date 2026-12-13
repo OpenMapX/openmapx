@@ -8,14 +8,12 @@ import { services as coreServices } from "@openmapx/core/server";
 type PlatformConfiguration = coreServices.PlatformConfiguration;
 const { platformConfigurationSchema, resolvePlatformConfiguration } = coreServices;
 
-import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
 import { warnIgnoredConfiguration } from "./administrative-configuration-context";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
   withAdministrativeConfigurationRead,
 } from "./administrative-configuration-writer";
-import { projectIntegrationConfig } from "./integration-config-projection";
 import { decrypt, secretAad } from "./secrets";
 import { resolveAllServiceConfigsStrict } from "./service-config-resolver";
 import { resolveServiceVaultSecretsStrict } from "./service-secrets";
@@ -53,9 +51,8 @@ export async function buildConfigurationInput(
       values: await resolveServiceVaultSecretsStrict(service.manifest.id, context),
     })),
   );
-  const integrations = context.integrations;
   const serviceIds = new Set(services.map((service) => service.manifest.id));
-  const integrationIds = new Set(integrations.map((integration) => integration.id));
+  const integrationIds = new Set(context.integrations.map((integration) => integration.id));
   // Registered components validate their own rows. An uninstalled extension
   // may retain data deliberately. Check other rows before ignoring them.
   const seen = new Set<string>();
@@ -85,22 +82,6 @@ export async function buildConfigurationInput(
     }
     checkRow(service ? "service" : "integration", id, row.key);
   }
-  const integrationConfigs = await Promise.all(
-    integrations.map(async (integration) => {
-      const resolved = await resolveIntegrationConfigWithSourcesStrict(
-        integration.manifest,
-        integration.directory,
-        context,
-      );
-      return {
-        integrationId: integration.id,
-        values: projectIntegrationConfig(
-          integration.manifest.configSchema as Record<string, unknown> | undefined,
-          Object.fromEntries(Object.entries(resolved).map(([key, entry]) => [key, entry.value])),
-        ),
-      };
-    }),
-  );
   const transitRow = context.serviceSecretRows.find(
     (row) => row.serviceId === "data-manager" && row.key === "TRANSITOUS_API_KEYS",
   );
@@ -116,7 +97,6 @@ export async function buildConfigurationInput(
         ...(envKeys ? { envKeys } : {}),
       };
     }),
-    integrationConfigs,
     serviceSecrets,
     ...(transitRow &&
     serviceSecrets.some(

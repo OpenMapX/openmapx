@@ -3,8 +3,6 @@ import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { listAttention } from "../../services/attention";
-import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
-import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers.js";
 
 const {
@@ -17,20 +15,28 @@ const {
 const mockJobRunnerEnqueue = vi.fn().mockResolvedValue("job-main-123");
 const mockJobRunnerCancel = vi.fn().mockResolvedValue(true);
 // Controlled application-broker boundary, never host or durable completion proof.
-const mockImmediateCredential = vi.fn(async (intent: { integrationId: string }) => ({
-  operationId: "credential-route-fixture",
-  integrationId: intent.integrationId,
-  desiredRevision: "a".repeat(64),
-  database: "retained",
-  runtime: "applied",
-  runtimeGenerationId: "11111111-1111-4111-8111-111111111111",
-}));
+const mockImmediateSettings = vi.fn(
+  async (intent: {
+    integrationId: string;
+  }): Promise<import("../../services/integration-settings-result").IntegrationSettingsResult> => ({
+    outcome: "applied",
+    application: {
+      operationId: "settings-route-fixture",
+      integrationId: intent.integrationId,
+      desiredRevision: "a".repeat(64),
+      database: "retained",
+      runtime: "applied",
+      runtimeGenerationId: "11111111-1111-4111-8111-111111111111",
+    },
+    reload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
+  }),
+);
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
     requestCancellation: (...args: unknown[]) => mockJobRunnerCancel(...args),
-    applyImmediateIntegrationCredential: (intent: { integrationId: string }) =>
-      mockImmediateCredential(intent),
+    applyImmediateIntegrationSettings: (intent: { integrationId: string }) =>
+      mockImmediateSettings(intent),
   },
 }));
 
@@ -48,7 +54,6 @@ vi.mock("../../services/trusted-config-operations.js", () => ({
   }),
   applyTrustedConfiguration: vi.fn().mockResolvedValue({
     revisionId: "revision_1",
-    integrationReload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
   }),
 }));
 
@@ -155,16 +160,12 @@ vi.mock("../../services/integration-health.js", () => ({
 const mockIsSecretsConfigured = vi.fn().mockReturnValue(true);
 const mockListAllSecrets = vi.fn().mockResolvedValue([]);
 const mockListSecrets = vi.fn().mockResolvedValue([]);
-const mockSetSecret = vi.fn().mockResolvedValue(undefined);
-const mockDeleteSecret = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
   secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),
   listAllSecrets: (...args: unknown[]) => mockListAllSecrets(...args),
   listSecrets: (...args: unknown[]) => mockListSecrets(...args),
-  setSecret: (...args: unknown[]) => mockSetSecret(...args),
-  deleteSecret: (...args: unknown[]) => mockDeleteSecret(...args),
 }));
 
 // Route-only captured-read collaborator. Real credential projection and scope
@@ -573,49 +574,47 @@ describe("POST /admin/integrations/health/run", () => {
 });
 
 describe("POST /admin/integrations/:id/enable", () => {
-  it.each(["unknown", "committed", "not_committed"] as const)(
-    "delegates %s apply evidence to the configuration producer",
-    async (outcome) => {
-      const error = new TrustedConfigurationApplyError({
-        ...(outcome === "unknown"
-          ? { outcome, reason: "transport_or_result" as const }
-          : outcome === "committed"
-            ? {
-                outcome,
-                revisionId: `cfg1_${"a".repeat(43)}`,
-                enabledServiceIds: [],
-                followUp: "failed" as const,
-                cleanupFailed: false,
-              }
-            : { outcome, reason: "failed" as const, cleanupFailed: false }),
-        registryUpdateFailed: false,
-      });
-      vi.mocked(applyTrustedConfiguration).mockRejectedValueOnce(error);
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/integrations/geocoding-maptiler/enable",
-        headers: { "idempotency-key": "admin-route-enable-fixture-0001" },
-      });
-      expect(res.statusCode).toBe(500);
-      expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: "integrationConfig.apply",
-          overlay: expect.objectContaining({
-            changes: [
-              {
-                kind: "integration-config",
-                integrationId: "geocoding-maptiler",
-                set: { enabled: true },
-                unset: [],
-              },
-            ],
-          }),
-        }),
-      );
-      expect(mockReloadIntegrations).not.toHaveBeenCalled();
-    },
-  );
-  it("enables an integration, writes audit log, and returns reload result", async () => {
+  it.each([
+    ["not_applied", "These settings were not applied."],
+    ["saved", "The settings were saved, but the integrations could not be reloaded"],
+  ] as const)("answers 409 without an audit entry when the change is %s", async (outcome, text) => {
+    mockImmediateSettings.mockResolvedValueOnce(
+      outcome === "not_applied"
+        ? { outcome }
+        : {
+            outcome,
+            application: {
+              operationId: "settings-route-fixture",
+              integrationId: "geocoding-maptiler",
+              desiredRevision: "a".repeat(64),
+              database: "retained",
+              runtime: "failed",
+              runtimeGenerationId: null,
+              reason: "reload_failed",
+            },
+          },
+    );
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/integrations/geocoding-maptiler/enable",
+      headers: { "idempotency-key": "admin-route-enable-fixture-0001" },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toContain(text);
+    expect(mockImmediateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "config",
+        integrationId: "geocoding-maptiler",
+        set: { enabled: true },
+        actorId: fakeSession.user.id,
+      }),
+    );
+    expect(mockWriteAuditLog).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "integration.enable" }),
+    );
+    expect(mockReloadIntegrations).not.toHaveBeenCalled();
+  });
+  it("passes the audit context to the settings writer and returns the reload result", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/admin/integrations/geocoding-maptiler/enable",
@@ -624,9 +623,15 @@ describe("POST /admin/integrations/:id/enable", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().ok).toBe(true);
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "integration.enable", targetId: "geocoding-maptiler" }),
+    expect(mockImmediateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({ ip: "127.0.0.1" }),
+        integrationId: "geocoding-maptiler",
+        actorId: fakeSession.user.id,
+        set: { enabled: true },
+      }),
     );
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
     expect(res.json()).toMatchObject({ reloaded: 1, enabled: 1 });
     expect(mockReloadIntegrations).not.toHaveBeenCalled();
   });
@@ -949,7 +954,7 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
       database: "retained",
       runtime: "applied",
     });
-    expect(mockImmediateCredential).toHaveBeenCalledWith(
+    expect(mockImmediateSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         integrationId: "fuel",
         key: "apiKey",
@@ -959,7 +964,6 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
         actorId: fakeSession.user.id,
       }),
     );
-    expect(mockSetSecret).not.toHaveBeenCalled();
     expect(mockReloadIntegrations).not.toHaveBeenCalled();
   });
 
@@ -979,7 +983,7 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
     expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.anything(), {
       apiKey: "has space",
     });
-    expect(mockImmediateCredential).not.toHaveBeenCalled();
+    expect(mockImmediateSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -998,7 +1002,7 @@ describe("DELETE /admin/credentials/:integrationId/:key", () => {
       database: "retained",
       runtime: "applied",
     });
-    expect(mockImmediateCredential).toHaveBeenCalledWith(
+    expect(mockImmediateSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         integrationId: "fuel",
         key: "apiKey",
@@ -1007,7 +1011,6 @@ describe("DELETE /admin/credentials/:integrationId/:key", () => {
         actorId: fakeSession.user.id,
       }),
     );
-    expect(mockDeleteSecret).not.toHaveBeenCalled();
     expect(mockReloadIntegrations).not.toHaveBeenCalled();
   });
 });
@@ -1044,7 +1047,6 @@ describe("integration contract tightening", () => {
         })
       ).statusCode,
     ).toBe(400);
-    expect(mockSetSecret).not.toHaveBeenCalled();
   });
   it("reports the resolved winning source independently of stored vault audit", async () => {
     mockGetSecretFields.mockReturnValueOnce([{ key: "key", title: "Key" }]);

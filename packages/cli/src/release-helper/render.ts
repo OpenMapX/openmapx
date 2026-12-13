@@ -165,9 +165,6 @@ export async function renderCandidate(input: {
         : {}),
       selectedRoots: applied.requestedIds,
       serviceConfigs: saved.serviceConfigs.filter((entry) => known.has(entry.serviceId)),
-      integrationConfigs: saved.integrationConfigs.filter((entry) =>
-        integrationSchemas.has(entry.integrationId),
-      ),
       serviceSecrets: saved.serviceSecrets.filter((entry) => known.has(entry.serviceId)),
     },
     allowMissingSelected: applied.source === "default",

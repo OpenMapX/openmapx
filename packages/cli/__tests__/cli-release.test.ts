@@ -91,7 +91,6 @@ async function pinnedInfra(release: services.ReleaseManifest | null) {
       domain: "maps.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release,
@@ -239,7 +238,6 @@ it("uses the applied UI selector on each invocation without changing process env
     domain: "maps.example.test",
     selectedRoots: [],
     serviceConfigs: [],
-    integrationConfigs: [],
     serviceSecrets: [],
   };
   vi.stubEnv("OPENMAPX_ROOT_DIR", temp);

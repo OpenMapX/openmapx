@@ -61,7 +61,6 @@ function agentRender(root: string) {
         domain: "maps.example.test",
         selectedRoots: ["martin", "postgis"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
     });

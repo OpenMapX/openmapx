@@ -239,7 +239,6 @@ it("rechecks the original configuration revision inside the publication writer",
       domain: "changed.example.test",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
   });

@@ -106,7 +106,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       domain: "example.test",
       selectedRoots: options.selectedRoots ?? [...(withCoordinator ? ["data-manager", "motis"] : ["motis"]),...(options.extraServiceIds??[])],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     ownedServiceGenerations: [],
@@ -480,7 +479,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       domain: "example.test",
       selectedRoots,
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     };
     const sealed = prepareConfigurationCandidate({

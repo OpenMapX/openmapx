@@ -279,7 +279,6 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
       const payload = {
         domain: `${name}.example.test`,
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       };
       const sealed = prepareConfigurationCandidate({

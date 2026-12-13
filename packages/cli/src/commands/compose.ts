@@ -461,9 +461,6 @@ export async function renderComposeWithWriter(
         : {}),
       selectedRoots,
       serviceConfigs,
-      integrationConfigs: saved.integrationConfigs.filter((entry) =>
-        integrationSchemas.has(entry.integrationId),
-      ),
       serviceSecrets: saved.serviceSecrets.filter((entry) => known.has(entry.serviceId)),
     },
     allowMissingSelected: applied.source === "default",

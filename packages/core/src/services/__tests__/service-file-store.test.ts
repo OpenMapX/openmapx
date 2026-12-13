@@ -72,7 +72,6 @@ function input(selectedRoots: string[] = SELECTED): ConfigurationInput {
     domain: "maps.example.test",
     selectedRoots,
     serviceConfigs: [],
-    integrationConfigs: [],
     serviceSecrets: [],
   };
 }

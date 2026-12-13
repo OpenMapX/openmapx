@@ -212,7 +212,6 @@ it("issues no maintenance step from a bare terminal summary without the maintena
         domain: "example.test",
         selectedRoots: [],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       ownedServiceGenerations: [],

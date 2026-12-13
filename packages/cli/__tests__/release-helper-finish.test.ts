@@ -232,7 +232,6 @@ it.each([true, false])(
           domain: "maps.example.org",
           selectedRoots: [...coreServices.DEFAULT_SELECTED_SERVICE_IDS],
           serviceConfigs: [],
-          integrationConfigs: [],
           serviceSecrets: [],
         },
         release: matches ? next : current,

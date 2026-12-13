@@ -213,6 +213,12 @@ async function commitGeneration(
           throw new Error(FAILED);
         }
         const services = authority?.services ?? options.services;
+        const integrationSchemas = authority?.integrationSchemas ?? options.integrationSchemas;
+        if (
+          operation.kind === "integrationConfig.apply" &&
+          !integrationSchemas.has(operation.integrationId)
+        )
+          throw new Error(FAILED);
         const installation = openControlInstallation({
           infraDir: options.infraDir,
           role: "ops-agent",
@@ -324,7 +330,6 @@ async function commitGeneration(
           }
         }
         const docker = options.execFile ?? runContainedProcess;
-        const integrationSchemas = authority?.integrationSchemas ?? options.integrationSchemas;
         const input = { ...payload, selectedRoots };
         // A service whose new image would start an empty cluster beside its
         // volume's keeps the image the current generation pins.
@@ -729,23 +734,16 @@ export function installTrustedConfigurationRuntime(
       context,
     );
   };
-  runtime["integrationConfig.apply"] = async (operation, context) => {
-    const payload = trustedPayload(operation, context);
-    if (
-      !payload.integrationConfigs.some((entry) => entry.integrationId === operation.integrationId)
-    ) {
-      throw new Error(FAILED);
-    }
-    return commitGeneration(
+  runtime["integrationConfig.apply"] = (operation, context) =>
+    commitGeneration(
       options,
       operation,
-      payload,
+      trustedPayload(operation, context),
       context.claim,
       context.signal,
       failures,
       context,
     );
-  };
   runtime["vault.apply"] = async (operation, context) => {
     const payload = trustedPayload(operation, context);
     if (!payload.serviceSecrets.some((entry) => entry.serviceId === operation.serviceId))

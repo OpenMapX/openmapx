@@ -85,7 +85,6 @@ async function preparedStack(
       domain: "fixture.invalid",
       selectedRoots: loaded.map((s) => s.manifest.id),
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
   });

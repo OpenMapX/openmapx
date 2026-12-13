@@ -317,7 +317,7 @@ const execute = vi.fn(
       return {
         execution: "sync",
         kind: operation.kind,
-        value: { revisionId: null, integrationConfigDigests: [] },
+        value: { revisionId: null },
       };
     if (operation.kind === "data.inspect")
       return { execution: "sync", kind: operation.kind, value: serviceDataFixture };

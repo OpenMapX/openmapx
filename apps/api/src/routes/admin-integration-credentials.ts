@@ -18,9 +18,9 @@ import {
   latestIntegrationApplication,
 } from "../services/integration-credential-status";
 import { executeIntegrationHealthCheck } from "../services/integration-health";
+import { INTEGRATION_SETTINGS_NOT_APPLIED } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
 import { isSecretsConfigured, listSecrets, secretsKeyProblem } from "../services/secrets";
-import { writeAuditLog } from "../utils/audit-log";
 import { getAdminSession } from "../utils/require-admin";
 import { getSecretFields } from "../utils/validate-config-body";
 import { registerIntegrationAdminRoute } from "./admin-integration-contract";
@@ -105,7 +105,9 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     const refusal = await builtInConfigRefusal(integration, { [key]: value });
     if (refusal !== null) return reply.status(400).send({ error: refusal });
 
-    const applied = await jobRunner.applyImmediateIntegrationCredential({
+    const settings = await jobRunner.applyImmediateIntegrationSettings({
+      kind: "credential",
+      request,
       integrationId,
       key,
       action: "set",
@@ -117,16 +119,9 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
         parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       ),
     });
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: integrationId,
-      action: "integration.credential.set",
-      details: { key, database: applied.database, runtime: applied.runtime },
-      request,
-    });
-
-    return applied;
+    if (settings.outcome === "not_applied")
+      return reply.status(409).send({ error: INTEGRATION_SETTINGS_NOT_APPLIED });
+    return settings.application;
   });
 
   // DELETE /admin/credentials/:integrationId/:key
@@ -141,7 +136,9 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
 
     const adminSession = getAdminSession(request);
 
-    const applied = await jobRunner.applyImmediateIntegrationCredential({
+    const settings = await jobRunner.applyImmediateIntegrationSettings({
+      kind: "credential",
+      request,
       integrationId,
       key,
       action: "delete",
@@ -152,16 +149,9 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
         parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       ),
     });
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: integrationId,
-      action: "integration.credential.delete",
-      details: { key, database: applied.database, runtime: applied.runtime },
-      request,
-    });
-
-    return applied;
+    if (settings.outcome === "not_applied")
+      return reply.status(409).send({ error: INTEGRATION_SETTINGS_NOT_APPLIED });
+    return settings.application;
   });
 
   // POST /admin/credentials/:integrationId/test — test credentials via health check
