@@ -1462,6 +1462,8 @@ export const OPS_RESULT_SCHEMAS = {
     version: z.string().max(128).optional(),
   }),
   "services.inspect": z.strictObject({
+    /** When a live restore or release command took the services for maintenance. */
+    monitoringPausedSince: timestampSchema.optional(),
     services: z
       .array(
         z.strictObject({

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { BACKUP_ATTENTION_KEYS } from "../backup-attention";
-import { monitoringPauseOf } from "../monitoring-pause";
 import {
   DuplicateReadingError,
+  monitoringPauseOf,
   OPERATIONS_PROBES,
   OPERATIONS_SWEEP_TASK,
   registerOperationsSweep,
@@ -356,45 +356,30 @@ describe("operations probe prefixes", () => {
 });
 
 describe("monitoringPauseOf", () => {
-  const job = (overrides: Record<string, unknown>) => ({
-    type: "backup.operation.run",
-    status: "running",
-    payload: { operation: "restore" },
-    result: null,
-    startedAt: new Date("2026-12-01T10:00:00.000Z"),
-    createdAt: new Date("2026-12-01T09:00:00.000Z"),
-    ...overrides,
-  });
-
-  it("pauses for the jobs pausesMonitoring accepts, since the earliest start", () => {
+  it("uses the time the host acquired its lease, independently of Admin jobs", () => {
+    const since = "2026-12-01T10:00:00.000Z";
     expect(
-      monitoringPauseOf([
-        job({ startedAt: new Date("2026-12-01T11:00:00.000Z") }),
-        job({ status: "cancel_pending", startedAt: new Date("2026-12-01T10:30:00.000Z") }),
-        job({
-          type: "backup.operation.run",
-          payload: { operation: "create" },
-          startedAt: new Date("2026-12-01T08:00:00.000Z"),
-        }),
-      ]),
-    ).toEqual({ paused: true, since: new Date("2026-12-01T10:30:00.000Z") });
+      monitoringPauseOf({
+        ok: true,
+        at: Date.now(),
+        result: { services: [], monitoringPausedSince: since },
+      }),
+    ).toEqual({ paused: true, since: new Date(since) });
   });
 
-  it("does not pause for checks, queued jobs or jobs that need recovery", () => {
-    expect(
-      monitoringPauseOf([
-        job({ type: "system.update", payload: { operation: "check" } }),
-        job({ status: "queued" }),
-        job({ result: { observation: { reason: "recovery_required" } } }),
-      ]),
-    ).toEqual({ paused: false, since: null });
-  });
-
-  it("falls back to the creation time of a job without a start", () => {
-    expect(monitoringPauseOf([job({ startedAt: null })])).toEqual({
-      paused: true,
-      since: new Date("2026-12-01T09:00:00.000Z"),
+  it("leaves monitoring on when the lease ends or the agent stops answering", () => {
+    expect(monitoringPauseOf({ ok: true, at: Date.now(), result: { services: [] } })).toEqual({
+      paused: false,
+      since: null,
     });
+    expect(
+      monitoringPauseOf({
+        ok: false,
+        failure: "unreachable",
+        errorClass: "network",
+        at: Date.now(),
+      }),
+    ).toEqual({ paused: false, since: null });
   });
 });
 

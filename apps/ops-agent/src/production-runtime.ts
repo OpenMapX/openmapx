@@ -437,8 +437,26 @@ export async function createProductionOpsRuntime(
   runtime["services.inspect"] = async (_operation, context) => {
     const authority = serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
     let leasedUntil: Map<string, string>;
+    let monitoringPausedSince: string | undefined;
     try {
-      leasedUntil = leasedUntilByService(options.leases?.list() ?? []);
+      const leases = options.leases?.list() ?? [];
+      leasedUntil = leasedUntilByService(leases);
+      // A stranded restore or update lease still blocks restarts of its
+      // targets, but must not silence monitoring past its deadline.
+      const now = Date.now();
+      const maintenance = leases.find(
+        (lease) =>
+          lease.owner.executor === "host-cli" &&
+          lease.owner.principal === "host-cli" &&
+          (lease.state === "held" || lease.state === "cancel_pending") &&
+          lease.owner.deadlineAt > now &&
+          (lease.ownerKind === "backup.restore" ||
+            lease.ownerKind === "backup.restore-instance" ||
+            lease.ownerKind === "release.apply" ||
+            lease.ownerKind === "release.finish" ||
+            lease.ownerKind === "release.revert"),
+      );
+      if (maintenance) monitoringPausedSince = new Date(maintenance.createdAt).toISOString();
     } catch (cause) {
       throw Object.assign(new OpsExecutionFailure("recovery_required", {}), { cause });
     }
@@ -467,6 +485,7 @@ export async function createProductionOpsRuntime(
       drift = {};
     }
     return {
+      ...(monitoringPausedSince ? { monitoringPausedSince } : {}),
       services: authority.services.map((service) => {
         const snapshot = inventory.services.find((entry) => entry.serviceId === service.serviceId);
         const scoped = { ...authority, services: [service] };

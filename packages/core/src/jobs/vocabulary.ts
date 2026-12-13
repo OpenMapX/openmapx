@@ -158,32 +158,3 @@ export const JOB_TYPES_WITH_OWN_ATTENTION = [
   "system.update",
   ...BACKUP_JOB_TYPES,
 ] as const satisfies readonly AdminJobType[];
-
-/**
- * Administrative job types that pause host monitoring while active: a restore.
- * An update check only reads, and host updates run outside the API.
- */
-export const MONITORING_PAUSE_JOB_TYPES = [
-  "backup.operation.run",
-] as const satisfies readonly AdminJobType[];
-
-export interface MonitoringPauseCandidate {
-  type: string;
-  status: string;
-  payload: unknown;
-  result: unknown;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  return value as Record<string, unknown>;
-}
-
-/** Whether an administrative job pauses host monitoring while active. */
-export function pausesMonitoring(job: MonitoringPauseCandidate): boolean {
-  if (job.status !== "running" && job.status !== "cancel_pending") return false;
-  if (!(MONITORING_PAUSE_JOB_TYPES as readonly string[]).includes(job.type)) return false;
-  const observation = asRecord(asRecord(job.result)?.observation);
-  if (observation?.reason === "recovery_required") return false;
-  return asRecord(job.payload)?.operation === "restore";
-}

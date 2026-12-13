@@ -146,6 +146,15 @@ describe("refusedAsBusy", () => {
 describe("defaultHostBusy", () => {
   const quiet = async () => false;
 
+  it("waits while an update prepares or has closed but still holds its lease", async () => {
+    expect(
+      await defaultHostBusy({
+        maintenance: quiet,
+        releaseStatus: async () => ({ open: false, releaseLeaseHeld: true }),
+      }),
+    ).toBe(true);
+  });
+
   it("is busy while an update is open, the agent cannot tell, or a maintenance job is active", async () => {
     expect(
       await defaultHostBusy({ maintenance: quiet, releaseStatus: async () => ({ open: true }) }),
@@ -202,7 +211,6 @@ describe("watchdogRestartStillWanted", () => {
   const job = { payload: { containerId: "c1" } };
   const deps = {
     settingOn: async () => true,
-    paused: async () => false,
     hostBusy: async () => false,
     services: async () => [{ id: "photon", enabled: true, dependsOn: ["db"] }],
   };
@@ -211,6 +219,14 @@ describe("watchdogRestartStillWanted", () => {
       ({ ok: true, result: { services }, at: 1 }) as InspectRead;
     const fresh = inspect(entries("photon", "c1", "unhealthy"));
     for (const read of [
+      async (): Promise<InspectRead> => ({
+        ok: true,
+        at: Date.now(),
+        result: {
+          services: entries("photon", "c1", "unhealthy"),
+          monitoringPausedSince: "2026-12-01T10:00:00.000Z",
+        },
+      }),
       inspect(entries("photon", "c2", "unhealthy")),
       inspect(entries("photon", "c1", "healthy")),
       inspect(entries("photon", "c1", "unhealthy", { leasedUntil: "2038-01-01" })),
@@ -222,11 +238,7 @@ describe("watchdogRestartStillWanted", () => {
     }
     expect(await watchdogRestartStillWanted("photon", job, fresh, deps)).toBe(true);
     expect(await watchdogRestartStillWanted("photon", {}, fresh, deps)).toBe(false);
-    for (const override of [
-      { paused: async () => true },
-      { settingOn: async () => false },
-      { hostBusy: async () => true },
-    ])
+    for (const override of [{ settingOn: async () => false }, { hostBusy: async () => true }])
       expect(await watchdogRestartStillWanted("photon", job, fresh, { ...deps, ...override })).toBe(
         false,
       );

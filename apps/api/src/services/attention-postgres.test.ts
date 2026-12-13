@@ -23,7 +23,6 @@ import {
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
-import { readMonitoringPause } from "./monitoring-pause";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
 import {
@@ -571,7 +570,7 @@ dbDescribe("stored attention list", () => {
     ).rejects.toThrow();
   });
 
-  describe("observations and the monitoring pause", () => {
+  describe("observations", () => {
     beforeEach(async () => {
       await fixture.sql`DELETE FROM attention_observation`;
       await fixture.sql`DELETE FROM admin_job`;
@@ -593,42 +592,6 @@ dbDescribe("stored attention list", () => {
       if (!row) throw new Error("no job");
       return row.id;
     }
-
-    it("reads the pause from running and cancel_pending jobs only", async () => {
-      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
-      const paused = async () => (await readMonitoringPause(fixture.db)).paused;
-      const update = await insertJob({
-        type: "system.update",
-        status: "queued",
-        payload: { operation: "check" },
-      });
-      expect(await paused()).toBe(false);
-      await fixture.sql`UPDATE admin_job SET status = 'running', started_at = now() WHERE id = ${update}`;
-      expect(await paused()).toBe(false);
-      await insertJob({
-        type: "backup.operation.run",
-        status: "running",
-        payload: { operation: "create" },
-      });
-      expect(await paused()).toBe(false);
-      const restore = await insertJob({
-        type: "backup.operation.run",
-        status: "running",
-        payload: { operation: "restore" },
-        result: { observation: { reason: "recovery_required" } },
-        startedAt: twoHoursAgo,
-      });
-      expect(await paused()).toBe(false);
-      await fixture.sql`
-        UPDATE admin_job SET result = ${JSON.stringify({ observation: { reason: "transport" } })}::jsonb
-        WHERE id = ${restore}`;
-      expect(await readMonitoringPause(fixture.db)).toEqual({ paused: true, since: twoHoursAgo });
-      await fixture.sql`UPDATE admin_job SET status = 'cancel_pending' WHERE id = ${restore}`;
-      expect(await paused()).toBe(true);
-      await fixture.sql`
-        UPDATE admin_job SET status = 'failed', finished_at = now() WHERE id = ${restore}`;
-      expect(await paused()).toBe(false);
-    });
 
     it("stores, reads by prefix and removes observations, and lists item keys by prefix", async () => {
       const store = createDatabaseObservationStore(fixture.db);
