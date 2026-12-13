@@ -15,6 +15,12 @@ vi.mock("next-intl", () => ({
   useLocale: () => "en",
 }));
 
+// The detail and its saved-place hooks share this signed-out session.
+// Better Auth's delayed listener cleanup can otherwise outlive jsdom.
+vi.mock("../../../../../../packages/core/src/auth/useSession", () => ({
+  useSession: () => ({ data: null, isPending: false, error: null }),
+}));
+
 const aggregateState = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("@openmapx/mangrove-react", () => ({
   useReviewAggregate: () => ({ data: aggregateState.data, isLoading: false }),
