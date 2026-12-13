@@ -22,6 +22,7 @@ import {
   createControlRootOperationKey,
   type OpsOperation,
   parseOpsResult,
+  parseReceivedOpsResult,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -435,25 +436,25 @@ describe("assembled production service authority", () => {
     expect(withoutContainer).not.toHaveProperty("restartCount");
     expect(withoutContainer).not.toHaveProperty("leasedUntil");
   });
+  const heldLease = (targets: string[], deadlineAt: number): LeaseRecord => ({
+    leaseId: randomUUID(),
+    owner: {
+      executor: "ops-agent",
+      principal: "api",
+      executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+      operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+      operationFingerprint: "a".repeat(64),
+      fingerprint: "b".repeat(64),
+      deadlineAt,
+    },
+    ownerKind: "service.restart",
+    targets,
+    state: "held",
+    children: [],
+    createdAt: deadlineAt - 60_000,
+  });
   it("reports restart count, start time, container id and the lease deadline", async () => {
     const deadline = Date.parse("2026-11-25T12:00:00.000Z");
-    const heldLease = (targets: string[], deadlineAt: number): LeaseRecord => ({
-      leaseId: randomUUID(),
-      owner: {
-        executor: "ops-agent",
-        principal: "api",
-        executionId: `job1_${randomUUID().replaceAll("-", "")}`,
-        operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
-        operationFingerprint: "a".repeat(64),
-        fingerprint: "b".repeat(64),
-        deadlineAt,
-      },
-      ownerKind: "service.restart",
-      targets,
-      state: "held",
-      children: [],
-      createdAt: deadlineAt - 60_000,
-    });
     const host = await fixture({ leases: { list: () => [heldLease(["motis"], deadline)] } });
     host.row.RestartCount = 4;
     host.row.StartedAt = "2026-11-25T09:00:00.123456789Z";
@@ -468,6 +469,45 @@ describe("assembled production service authority", () => {
       leasedUntil: "2026-11-25T12:00:00.000Z",
     });
     expect(motis).not.toHaveProperty("drift");
+    expect(result).not.toHaveProperty("monitoringPausedSince");
+  });
+  it.each([
+    "backup.restore",
+    "backup.restore-instance",
+    "release.apply",
+    "release.finish",
+    "release.revert",
+  ])("reports a monitoring pause only while the host holds %s", async (ownerKind) => {
+    const lease = heldLease(["motis"], Date.now() + 60_000);
+    const hostLease: LeaseRecord = {
+      ...lease,
+      ownerKind,
+      owner: { ...lease.owner, principal: "host-cli", executor: "host-cli" },
+    };
+    let active = [hostLease];
+    const host = await fixture({ leases: { list: () => active } });
+    const inspect = { kind: "services.inspect" } as const;
+    const read = async () => {
+      const result = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
+      return parseReceivedOpsResult("services.inspect", parseOpsResult("services.inspect", result));
+    };
+    expect(await read()).toMatchObject({
+      monitoringPausedSince: new Date(lease.createdAt).toISOString(),
+    });
+    active = [{ ...hostLease, state: "cancel_pending" }];
+    expect(await read()).toHaveProperty("monitoringPausedSince");
+    active = [{ ...hostLease, state: "recovery_required" }];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
+    active = [{ ...hostLease, owner: { ...hostLease.owner, deadlineAt: Date.now() - 1 } }];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
+    active = [{ ...hostLease, state: "settled" }];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
+    active = [{ ...hostLease, owner: lease.owner }];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
+    active = [{ ...hostLease, ownerKind: "backup.create" }];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
+    active = [];
+    expect(await read()).not.toHaveProperty("monitoringPausedSince");
   });
   describe("drift in services.inspect", () => {
     const genHash = "c".repeat(64);

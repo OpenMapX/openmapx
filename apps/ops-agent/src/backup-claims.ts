@@ -6,7 +6,7 @@
 import { BACKUP_STREAM_CAPABILITY_MAX_LIFETIME_MS } from "@openmapx/core/ops";
 
 export type BackupClaimKind = "export" | "verify" | "restore-test";
-export type BackupClaimCancelReason = "restore" | "deletion" | "update";
+export type BackupClaimCancelReason = "deletion" | "update";
 
 /** How long a manual or count-retention delete waits for a backup's readers. */
 export const BACKUP_DELETE_CLAIM_WAIT_MS = 60_000;
@@ -46,7 +46,7 @@ export class BackupClaims {
     return (this.#claims.get(backupId)?.size ?? 0) > 0;
   }
 
-  /** Restore, ceiling deletion and a release-mode prepare: cancel and proceed. */
+  /** Ceiling deletion and a release-mode prepare: cancel and proceed. */
   cancel(backupIds: readonly string[] | "all", reason: BackupClaimCancelReason): void {
     const ids = backupIds === "all" ? [...this.#claims.keys()] : [...new Set(backupIds)];
     for (const backupId of ids) {

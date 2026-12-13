@@ -40,7 +40,7 @@ Use **Test restore now** on an instance backup, or run the following command.
 openmapx backup verify weekly --restore-test
 ```
 
-The test loads the OpenMapX database into an isolated temporary PostGIS container and removes it and its volume. Allow time for a full database restore and disk headroom for three times the dump size. Check **Checks** for the result. To test the keys, extensions, erasure replay and other services too, rehearse a [full rebuild](#rebuild-on-a-new-host) in a separate environment.
+The test loads the OpenMapX database into an isolated temporary PostGIS container and removes it and its volume. It leaves the live database untouched. A test and a live `backup restore` cannot run at the same time. If either is busy, [check the restore lock](#if-a-restore-lock-remains). Allow time for a full database restore and disk headroom for three times the dump size. Check **Checks** for the result. To test the keys, extensions, erasure replay and other services too, rehearse a [full rebuild](#rebuild-on-a-new-host) in a separate environment.
 
 ### What gets backed up
 
@@ -80,8 +80,19 @@ Use `openmapx backup list --json` for inventory. Investigate **Needs attention**
 
 - **Busy or insufficient space**. Wait for the named job and check free space. Creation reserves roughly 1.2 times the latest backup of the same scope above the critical reserve. The store refuses new backups at 512 snapshots or more than 530 total entries. Check for manual backups and import leftovers.
 - **Interrupted creation**. Inspect service status and the backup list before retrying. A complete backup can survive a failed restart. A partial directory can remain if cleanup failed. Check that the helper bearing the `openmapx.backup-writer` label has stopped before removing partial files. Preserve the source volume.
-- **Corrupt**. Check the manifest, missing files and permissions. Never restore an unverified replacement. If a restore test was killed, confirm no test is running with `openmapx control status` before using `openmapx control clear --lock restore-test`.
+- **Corrupt**. Check the manifest, missing files and permissions. Never restore an unverified replacement.
 - **Foreign or incompatible keys**. Check the originating instance ID, host key files and their permissions. Such imports still expire, but do not count toward local backup health, replacements or weekly tests. You can test them manually. Managed off-host copying requires a matching identity and both readable matching keys.
+
+### If a restore lock remains
+
+A live `openmapx backup restore` and a restore test share the `restore-test` lock. If either command stops unexpectedly, its helpers can keep writing. Check them even if OpenMapX has already reclaimed the lock.
+
+1. Run `openmapx control status` on the host. Look for `backup-restore` or `backup-restore-test`, the process ID and the time it took the lock. If a container ID is shown, the process ID belongs to that container. Check the command in that container with `docker top CONTAINER_ID`. The same process ID on the host can belong to another command. For a test started in Admin, also check **Activity**.
+2. Check each affected database container, including `postgis` for the OpenMapX database. Use `docker top CONTAINER_ID` to look for `pg_restore` and `psql` processes. List volume restore helpers with `docker ps --filter label=openmapx.backup-restore` and restore tests with `docker ps --filter label=openmapx.backup-verify`. Use `docker inspect CONTAINER_ID` to match their mounts to the affected backup or volume.
+3. Wait for the holder and its helpers to finish. If you cannot confirm they have stopped, leave any lock and lease in place. Keep services stopped if a live restore was interrupted. Only after confirming they have stopped, run `openmapx control clear --lock restore-test` if the lock remains. This removes the lock. It cannot stop a restore, undo changes or release a separate service lease.
+4. After an interrupted live restore, [check each target](#restoring) and [resolve any operation with an unknown outcome](../install/upgrading.md#operations-whose-outcome-is-unknown) before retrying or restarting services. Keep the API and Data Manager stopped if [erasure replay is pending](#if-erasure-replay-stops).
+
+Service alerts can resume two hours after `backup restore` takes its lease, even during a long restore. The lease still blocks conflicting restarts. An alert does not mean the restore has finished.
 
 ## Off-host copies and encryption
 
@@ -139,6 +150,8 @@ Check the output for encryption warnings. The filename alone does not establish 
 
 ## Restoring
 
+**Do not restore a pre-beta backup into beta.** This applies to individual services and full instance rebuilds. [Install beta from scratch](../install/getting-started.md).
+
 :::danger[Restore replaces live data]
 
 Changes since the backup will be lost on the selected targets. Restoring the OpenMapX database signs everyone out. Schedule downtime, take a fresh safety backup and avoid snapshots made during configuration changes. For a lost host or a different key set, use [Rebuild on a new host](#rebuild-on-a-new-host).
@@ -147,7 +160,8 @@ Changes since the backup will be lost on the selected targets. Restoring the Ope
 
 1. Check **Activity** and `openmapx control status` for running operations. Wait for updates and configuration changes to finish. List and verify the backup. Check that service IDs, volume names and the schema match the intended deployment. An older release can refuse a newer migration. Use the original release for unsupported backup formats.
 2. Confirm you have the **current** erasure journal and its matching key, as well as the original secrets key. Keep PostgreSQL running. Start `postgis` first on an empty volume. Reinstall any missing extension whose role owns data in the dump. Allow space for a second database and at least three times the dump size above the disk reserve.
-3. In **System → Backups**, choose restore on the verified row, select services and review the option to stop running targets. Confirm and follow **Activity**. Alternatively, from the instance directory, run the command below **only when ready to overwrite all targets in `weekly`**. Add `--services postgis` to limit it to the OpenMapX database.
+3. In **System → Backups**, choose **Restore on the host** on the verified row to review the services, any targets that must be restored together and what the backup leaves out. Opening the preview makes no changes.
+4. From the instance directory on the host, run the command below **only when ready to overwrite all targets in `weekly`**. Replace `weekly` with the verified backup name. Add `--services postgis` to limit the restore to the OpenMapX database.
 
 ```bash
 openmapx backup restore weekly --stop-running
@@ -170,7 +184,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 ## Rebuild on a new host
 
-Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state.
+Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups.
 

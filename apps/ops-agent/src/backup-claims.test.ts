@@ -59,12 +59,15 @@ describe("backup read claims", () => {
     expect(claims.isClaimed("b1")).toBe(true);
   });
 
-  it("cancels claims for a restore", () => {
+  it("cancels every claim for a prepared update", () => {
     const cancel = vi.fn();
     claims.claim("b1", "restore-test", cancel);
-    claims.cancel("all", "restore");
-    expect(cancel).toHaveBeenCalledWith("restore");
+    claims.claim("b2", "export", cancel);
+    claims.cancel("all", "update");
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledWith("update");
     expect(claims.isClaimed("b1")).toBe(false);
+    expect(claims.isClaimed("b2")).toBe(false);
   });
 
   it("cancels only the claims on the backups a deletion removes", () => {

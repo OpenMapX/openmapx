@@ -17,7 +17,6 @@ import {
   type ObservationStore,
   type StoredObservation,
 } from "./attention-observations";
-import { readMonitoringPause } from "./monitoring-pause";
 import { OPERATIONS_ITEM_TEXT } from "./operations-probes/item-text";
 import { suppressedServiceIds } from "./operations-probes/service-probes";
 import type { ProbeOutput, SweepContext, SweepHooks, SweepState } from "./operations-sweep";
@@ -269,7 +268,9 @@ export function databaseWatchdogDeps(
 export async function defaultHostBusy(
   sources: {
     maintenance?: () => Promise<boolean>;
-    releaseStatus?: () => Promise<{ open: boolean } | { unavailable: true }>;
+    releaseStatus?: () => Promise<
+      { open: boolean; releaseLeaseHeld?: boolean } | { unavailable: true }
+    >;
   } = {},
 ): Promise<boolean> {
   if (await (sources.maintenance ?? (() => hasActiveMaintenance()))()) return true;
@@ -277,7 +278,7 @@ export async function defaultHostBusy(
     const status = await (
       sources.releaseStatus ?? (async () => (await import("./release-status")).readReleaseStatus())
     )();
-    return "unavailable" in status || status.open;
+    return "unavailable" in status || status.open || status.releaseLeaseHeld === true;
   } catch {
     return true;
   }
@@ -292,23 +293,18 @@ export async function watchdogRestartStillWanted(
     payload?: Record<string, unknown>;
   },
   inspect: () => Promise<InspectRead> = readServicesInspect,
-  deps: Pick<WatchdogDeps, "settingOn" | "hostBusy" | "services"> & {
-    paused(): Promise<boolean>;
-  } = {
-    ...defaultDeps(),
-    paused: async () => (await readMonitoringPause()).paused,
-  },
+  deps: Pick<WatchdogDeps, "settingOn" | "hostBusy" | "services"> = defaultDeps(),
 ): Promise<boolean> {
   if (job.observationOnly) return true;
   try {
     if (Object.keys(readProjection(job.protocol).operations).length > 0) return true;
     const id = job.payload?.containerId;
     if (typeof id !== "string" || !id || EXCLUDED.has(serviceId)) return false;
-    if (!(await deps.settingOn()) || (await deps.paused()) || (await deps.hostBusy())) return false;
+    if (!(await deps.settingOn()) || (await deps.hostBusy())) return false;
     const services = await deps.services();
     if (!services.some((service) => service.id === serviceId && service.enabled)) return false;
     const read = await inspect();
-    if (!read.ok) return false;
+    if (!read.ok || read.result.monitoringPausedSince !== undefined) return false;
     const entries = read.result.services;
     const entry = entries.find((item) => item.serviceId === serviceId);
     return (

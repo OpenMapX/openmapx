@@ -1,5 +1,6 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { processLogger } from "../process-logger";
+import { type InspectRead, readCachedServicesInspect } from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
   createDatabaseObservationStore,
@@ -9,7 +10,6 @@ import {
   stepObservation,
 } from "./attention-observations";
 import { isSelfHostedDeployment } from "./deployment-mode";
-import { readMonitoringPause } from "./monitoring-pause";
 import { createCertificateProbe } from "./operations-probes/certificate-probes";
 import { createIntegrationProbe } from "./operations-probes/integration-probes";
 import { createJobProbe } from "./operations-probes/job-probes";
@@ -24,8 +24,14 @@ const OPERATIONS_SWEEP_INTERVAL_MS = 60_000;
 
 export interface MonitoringPause {
   paused: boolean;
-  /** The earliest start of the jobs that pause monitoring. */
+  /** When the host took its restore or update lease. */
   since: Date | null;
+}
+
+/** Keep the agent probe active when the agent cannot be reached. */
+export function monitoringPauseOf(read: InspectRead | null): MonitoringPause {
+  const since = read?.ok ? read.result.monitoringPausedSince : undefined;
+  return { paused: since !== undefined, since: since ? new Date(since) : null };
 }
 
 export interface SweepContext {
@@ -244,16 +250,18 @@ export function registerOperationsSweep(): void {
   registerPeriodicTask({
     name: OPERATIONS_SWEEP_TASK,
     intervalMs: OPERATIONS_SWEEP_INTERVAL_MS,
-    run: async ({ signal }) =>
-      runOperationsSweep({
+    run: async ({ signal }) => {
+      const selfHosted = isSelfHostedDeployment();
+      return runOperationsSweep({
         probes: OPERATIONS_PROBES,
         store: createDatabaseObservationStore(),
         attention: { raise: raiseAttention, resolve: resolveAttention },
-        pause: await readMonitoringPause(),
-        selfHosted: isSelfHostedDeployment(),
+        pause: monitoringPauseOf(selfHosted ? await readCachedServicesInspect() : null),
+        selfHosted,
         now: new Date(),
         signal,
         hooks,
-      }),
+      });
+    },
   });
 }

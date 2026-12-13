@@ -74,7 +74,6 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     group: "backups",
     actions: [
       "backup.create",
-      "backup.restore",
       "backup.restored",
       "backup.delete",
       "backup.prune",

@@ -13,9 +13,6 @@ export const INTERRUPTED_BY_UPDATE = "interrupted by update";
 /** A backup copy whose stream was refused or cut while a configuration handoff replaced the agent. */
 export const INTERRUPTED_BY_HANDOFF = "interrupted by handoff";
 
-/** A backup copy whose stream was cut while a restore was active, which ends every read of a backup. */
-export const INTERRUPTED_BY_RESTORE = "interrupted by restore";
-
 /** A backup copy whose stream was cut because its backup was deleted meanwhile. */
 export const INTERRUPTED_BY_DELETION = "interrupted by deletion";
 
@@ -27,7 +24,6 @@ export const INTERRUPTED_JOB_ERRORS = [
   INTERRUPTED_BY_RESTART_ERROR,
   INTERRUPTED_BY_UPDATE,
   INTERRUPTED_BY_HANDOFF,
-  INTERRUPTED_BY_RESTORE,
   INTERRUPTED_BY_DELETION,
 ] as const;
 

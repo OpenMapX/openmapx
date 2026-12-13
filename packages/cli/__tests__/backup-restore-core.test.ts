@@ -449,11 +449,13 @@ describe("restoreBackup core", () => {
       HELPER_IMAGE,
     ]);
     expect(docker.some((args) => args[0] === "image" && args[1] === "pull")).toBe(false);
-    expect(runs[0]?.slice(0, 15)).toEqual([
+    expect(runs[0]?.slice(0, 17)).toEqual([
       "run",
       "--pull=never",
       "--rm",
       "--init",
+      "--label",
+      "openmapx.backup-restore=true",
       "--user",
       "0:0",
       "--network",
@@ -466,12 +468,12 @@ describe("restoreBackup core", () => {
       `${join(infraDir, "backups", "with-volume")}:/backup:ro`,
       HELPER_IMAGE,
     ]);
-    expect(runs[0]?.[15]).toBe("-c");
-    expect(runs[0]?.[16]).toBe(
+    expect(runs[0]?.[17]).toBe("-c");
+    expect(runs[0]?.[18]).toBe(
       "cd /target && find . -mindepth 1 -delete && " +
         "tar --numeric-owner -xzf /backup/'timeline__openmapx-files.tar.gz' -C /target",
     );
-    expect(runs[0]).toHaveLength(17);
+    expect(runs[0]).toHaveLength(19);
     expect(runs[0]).not.toContain("alpine");
   });
 

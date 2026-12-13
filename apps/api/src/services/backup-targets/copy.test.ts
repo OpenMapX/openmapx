@@ -134,12 +134,8 @@ vi.mock("../backup-streams", () => ({
   },
 }));
 
-const {
-  handleBackupCopyJob,
-  INTERRUPTED_BY_DELETION,
-  INTERRUPTED_BY_RESTORE,
-  INTERRUPTED_BY_UPDATE,
-} = await import("./copy");
+const copyModule = await import("./copy");
+const { handleBackupCopyJob, INTERRUPTED_BY_DELETION, INTERRUPTED_BY_UPDATE } = copyModule;
 const { interruptedJobError } = await import("../job-interruption");
 const { invalidateTargetListing, readTargetListing } = await import("./listing");
 
@@ -368,15 +364,9 @@ describe("handleBackupCopyJob", () => {
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 503/);
   });
 
-  it("ends a stream cut by a restore as interrupted by restore, which does not count", async () => {
-    agentStreamEndsEarly(100);
-    state.cut = true;
-    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "restore" } }];
-    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
-      /^interrupted by restore$/,
-    );
-    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
-    expect(interruptedJobError(INTERRUPTED_BY_RESTORE)).toBe(true);
+  it("has no restore interruption, since no API job restores a backup", () => {
+    expect(copyModule).not.toHaveProperty("INTERRUPTED_BY_RESTORE");
+    expect(interruptedJobError("interrupted by restore")).toBe(false);
   });
 
   it("ends a stream cut by the deletion of its backup as interrupted by deletion, which does not count", async () => {
@@ -387,16 +377,10 @@ describe("handleBackupCopyJob", () => {
       /^interrupted by deletion$/,
     );
     expect(interruptedJobError(INTERRUPTED_BY_DELETION)).toBe(true);
-    // A delete job that is not a restore does not make the cut a restore's.
+    // A delete job of another backup does not make the cut a deletion's.
     state.local = ["b1", "b2"];
     state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "delete" } }];
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
-  });
-
-  it("keeps an upload failure as the copy's own while a restore runs", async () => {
-    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "restore" } }];
-    target().failing("put", new Error("Access denied"));
-    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Access denied$/);
   });
 
   it("forgets a checked expiry rule once a check fails, and names no refusal for a network error", async () => {

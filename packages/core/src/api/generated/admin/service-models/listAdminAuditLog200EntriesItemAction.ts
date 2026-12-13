@@ -18,7 +18,6 @@ export const ListAdminAuditLog200EntriesItemAction = {
   backupdelete: "backup.delete",
   backupdownload: "backup.download",
   backupprune: "backup.prune",
-  backuprestore: "backup.restore",
   backuprestored: "backup.restored",
   backupverify: "backup.verify",
   cacheclear: "cache.clear",

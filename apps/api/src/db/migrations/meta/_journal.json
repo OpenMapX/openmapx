@@ -57,6 +57,13 @@
       "when": 1797167616758,
       "tag": "0007_retire_host_update_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797174336434,
+      "tag": "0008_retire_admin_restore",
+      "breakpoints": true
     }
   ]
 }

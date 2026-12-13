@@ -529,6 +529,7 @@ export {
   clearRecoverableLock,
   dockerContainerRunning,
   LockBusyError,
+  lockHolderDetails,
   readLockHolder,
   recoverableLockHeld,
   withRecoverableLock,

@@ -26,12 +26,7 @@ privacy page names the provider and says whether copies are encrypted. The
 attention items **Copying backups off-host failed**
 (`backup-copy-failed:<target id>`) and **Off-host copies are not encrypted**
 (`backup-offhost-unencrypted`) report a failed copy or retention run and a
-target without recipients. A copy cut short by an API restart, an update or a
-configuration change ends `interrupted by restart`, `interrupted by update` or
-`interrupted by handoff`, raises nothing and is copied again; one cut short by
-a restore or by the deletion of its backup ends `interrupted by restore` or
-`interrupted by deletion` and raises nothing either. A copy must finish within
-24 hours, after which the bucket rule and the target's retention abort it.
+target without recipients. An API restart, an update or a configuration change can interrupt a copy. The job reports `interrupted by restart`, `interrupted by update` or `interrupted by handoff` and the scheduler tries again later. Deleting a backup during a copy ends the job with `interrupted by deletion`. These interruptions do not raise a failure alert. A copy must finish within 24 hours, after which the bucket rule and the target's retention abort it.
 
 **Encryption.** The platform configuration field `backupRecipients`, or
 `BACKUP_RECIPIENTS` in `infra/docker/.env`, takes up to eight age public keys
@@ -51,14 +46,7 @@ same bytes and holds the backup-store lock throughout, so a scheduled backup
 that starts meanwhile fails as busy; `openmapx backup import <file>
 [--identity <age key file>]` adds a portable file to the store.
 
-**Restore test.** With `backups.verifyWeekly` on (the default), the API
-test-restores the newest instance backup's platform database into a throwaway
-container without network once per ISO week, and **Test restore now** runs one
-on demand. `openmapx backup verify <name> --restore-test` does the same on the
-host under its own restore-test lock, which `openmapx control status` lists and
-`openmapx control clear --lock restore-test` removes. Failures raise
-`backup-verify-failed`, critical, with a reason. One copy or restore test runs
-at a time, beside the scheduled backup.
+**Restore test.** With `backups.verifyWeekly` on (the default), the API tests the newest instance backup's platform database in a disposable container without network access once per ISO week. **Test restore now** and `openmapx backup verify <name> --restore-test` run the same check on demand. A live `openmapx backup restore` and a test share the restore-test lock. If a command stops unexpectedly, [check the lock holder](../docs/docs/administration/backup-and-restore.md#if-a-restore-lock-remains) before intervening. Failures raise the critical `backup-verify-failed` item with a reason. The scheduler runs one copy or restore test at a time alongside the scheduled backup.
 
 **Restore safety.** A restore now writes a replay marker into the restored
 database, and the API, data-manager and the one-off migration of

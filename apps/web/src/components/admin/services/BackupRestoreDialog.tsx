@@ -1,32 +1,19 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import FormControl from "@mui/material/FormControl";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import FormGroup from "@mui/material/FormGroup";
-import FormHelperText from "@mui/material/FormHelperText";
-import FormLabel from "@mui/material/FormLabel";
+import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
-import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
-import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { AdminServiceBackup } from "@openmapx/core/api-contracts";
-import { useMutation } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
-import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
-import { useAdminMutationKey, useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
-import { useActivityClient } from "../activity/activityQueries";
-import { useAdminToast } from "../shared/AdminToast";
 
 interface RestorableService {
   serviceId: string;
@@ -61,9 +48,9 @@ const KNOWN_KINDS = new Set(["database", "volume", "recovery-kit", "extension-st
 const KNOWN_SCOPES = new Set(["instance", "services"]);
 
 /**
- * What a backup holds besides the services the dialog offers, and why the
+ * What a backup holds besides the services a host restore covers, and why the
  * whole backup cannot be restored: the component kinds and the scope this
- * release does not know, the only causes the operations agent reports.
+ * release does not know.
  */
 export function backupRestoreLimits(backup: AdminServiceBackup) {
   const kinds = new Set((backup.components ?? []).map((component) => component.kind));
@@ -78,8 +65,54 @@ export function backupRestoreLimits(backup: AdminServiceBackup) {
 }
 
 /**
- * Restores the services the administrator ticks from one backup. The dialog
- * sends exactly the ticked services' ids; every service starts ticked.
+ * The host commands that verify and restore a backup, as `openmapx backup`
+ * defines them. They are fixed text with placeholders: no backup name,
+ * service ID or other server value is ever put into a command, so nothing a
+ * backup is called can change what an operator copies.
+ */
+export const HOST_RESTORE_COMMANDS = {
+  verify: "openmapx backup verify <name>",
+  restore: "openmapx backup restore <name> --stop-running",
+  restoreServices: "openmapx backup restore <name> --services <service> --stop-running",
+} as const;
+
+const code = (chunks: ReactNode) => <code style={{ whiteSpace: "nowrap" }}>{chunks}</code>;
+/** Server values appear only as `<samp>` data, apart from the commands. */
+const samp = (chunks: ReactNode) => <samp>{chunks}</samp>;
+
+function HostCommand({ command }: { command: string }) {
+  return (
+    <Box
+      component="pre"
+      sx={{
+        m: 0,
+        p: 1.25,
+        fontSize: "0.8rem",
+        bgcolor: "action.hover",
+        borderRadius: 1,
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+      }}
+    >
+      <code>
+        {command.split(/(--[\w-]+)/).map((part) =>
+          part.startsWith("--") ? (
+            <span key={part} style={{ whiteSpace: "nowrap" }}>
+              {part}
+            </span>
+          ) : (
+            part
+          ),
+        )}
+      </code>
+    </Box>
+  );
+}
+
+/**
+ * Previews what a host restore of one backup covers and how to run it. A
+ * restore replaces live data, so it runs only on the host; this dialog sends
+ * no request.
  */
 export function BackupRestoreDialog({
   backup,
@@ -91,178 +124,126 @@ export function BackupRestoreDialog({
   onClose: () => void;
 }) {
   const t = useTranslations("adminServices");
+  const tRestore = useTranslations("adminServices.backupsPage.restore");
   const tCommon = useTranslations("common");
   const format = useAdminFormat();
-  const { client, apiUrl } = useActivityClient();
-  const register = useServiceJobRegistration();
-  const showToast = useAdminToast();
-  const intent = useAdminMutationKey(client);
   const services = useMemo(() => restorableServices(backup), [backup]);
-  const [selected, setSelected] = useState<readonly string[]>(() =>
-    services.map((service) => service.serviceId),
-  );
-  const [stopRunning, setStopRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const serviceIds = services
-    .map((service) => service.serviceId)
-    .filter((serviceId) => selected.includes(serviceId));
-  const owner = useAdminMutationOwner(
-    client,
-    JSON.stringify([backup.name, serviceIds, stopRunning]),
-  );
   const locale = useLocale();
   const limits = useMemo(() => backupRestoreLimits(backup), [backup]);
   const listFormat = useMemo(
     () => new Intl.ListFormat(locale, { style: "long", type: "conjunction" }),
     [locale],
   );
-
-  const restore = useMutation({
-    retry: false,
-    mutationFn: async (payload: { serviceIds: string[]; stopRunning: boolean }) => {
-      const execution = owner;
-      const key = intent.forIntent(JSON.stringify([backup.name, payload]));
-      if (execution.active) setError(null);
-      try {
-        const result = await serviceOrThrow(
-          sdk.restoreAdminServiceBackup(
-            backup.name,
-            { "idempotency-key": key },
-            { serviceIds: payload.serviceIds, stopRunning: payload.stopRunning },
-            { client },
-          ),
-        );
-        register({ client, apiUrl, jobId: result.jobId, effect: { kind: "backups" } });
-        if (execution.active) {
-          showToast(t("restoreQueued", { name: backup.name, jobId: result.jobId }));
-          onClose();
-        }
-        intent.complete(key);
-      } catch (failure) {
-        if (execution.active) {
-          const message = adminErrorText(failure, t("restoreFailed"));
-          setError(message);
-          showToast(message, "error");
-        }
-        throw failure;
-      }
-    },
-  });
-
-  const toggle = (serviceId: string, checked: boolean) =>
-    setSelected((current) =>
-      checked ? [...current, serviceId] : current.filter((id) => id !== serviceId),
-    );
+  const servicesHeadingId = useId();
+  const wholeBackup =
+    backup.restorable !== false && !limits.unknownScope && limits.unknownKinds.length === 0;
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t("restoreBackupTitle")}</DialogTitle>
       <DialogContent>
-        <Stack sx={{ gap: 2, pt: 0.5 }}>
-          <Alert severity="warning">{t("restoringOverwritesCurrentServiceData")}</Alert>
+        <Stack sx={{ gap: 2, pt: 0.5, overflowWrap: "anywhere" }}>
+          <Alert severity="warning">
+            <Typography variant="body2">{t("restoringOverwritesCurrentServiceData")}</Typography>
+            <Typography variant="body2">{tRestore("erasures")}</Typography>
+          </Alert>
           <Typography variant="body2">
-            {t.rich("restoreTarget", {
-              name: backup.name,
-              strong: (chunks) => <strong>{chunks}</strong>,
-            })}
+            {t.rich("restoreTarget", { name: backup.name, samp })}
           </Typography>
-          {backup.restorable === false && (
+          {!wholeBackup && (
             <Alert severity="info">
-              <Typography variant="body2">{t("backupsPage.restore.notRestorable")}</Typography>
+              <Typography variant="body2">{tRestore("notRestorable")}</Typography>
               {limits.unknownKinds.length > 0 && (
                 <Typography variant="body2">
-                  {t("backupsPage.restore.unknownKinds", {
+                  {tRestore("unknownKinds", {
                     kinds: listFormat.format(limits.unknownKinds),
                   })}
                 </Typography>
               )}
               {limits.unknownScope && (
                 <Typography variant="body2">
-                  {t("backupsPage.restore.unknownScope", { scope: limits.unknownScope })}
+                  {tRestore("unknownScope", { scope: limits.unknownScope })}
                 </Typography>
               )}
             </Alert>
           )}
           {services.length === 0 ? (
-            <Alert severity="info">{t("backupsPage.restore.noComponents")}</Alert>
+            <Alert severity="info">{tRestore("noComponents")}</Alert>
           ) : (
-            <FormControl component="fieldset" variant="standard" error={serviceIds.length === 0}>
-              <FormLabel component="legend">{t("backupsPage.restore.components")}</FormLabel>
-              <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                {t("backupsPage.restore.together")}
+            <Box>
+              <Typography id={servicesHeadingId} variant="subtitle2">
+                {tRestore("components")}
               </Typography>
-              <FormGroup>
+              <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                {tRestore("together")}
+              </Typography>
+              <Box component="ul" aria-labelledby={servicesHeadingId} sx={{ m: 0, mt: 1, pl: 2.5 }}>
                 {services.map((service) => (
-                  <FormControlLabel
-                    key={service.serviceId}
-                    control={
-                      <Checkbox
-                        checked={selected.includes(service.serviceId)}
-                        onChange={(event) => toggle(service.serviceId, event.target.checked)}
-                      />
-                    }
-                    label={
-                      <span>
-                        <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
-                          {service.serviceId}
-                        </Typography>
-                        <Typography
-                          component="span"
-                          variant="caption"
-                          sx={{ display: "block", color: "text.secondary" }}
-                        >
-                          {service.parts
-                            .map((part) =>
-                              t("backupsPage.restore.part", {
-                                kind: part.kind,
-                                volume: part.volumeId ?? "",
-                                size: format.bytes(part.sizeBytes),
-                              }),
-                            )
-                            .join(" · ")}
-                        </Typography>
-                      </span>
-                    }
-                  />
+                  <li key={service.serviceId}>
+                    <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
+                      {service.serviceId}
+                    </Typography>
+                    <Typography
+                      component="span"
+                      variant="caption"
+                      sx={{ display: "block", color: "text.secondary" }}
+                    >
+                      {service.parts
+                        .map((part) =>
+                          tRestore("part", {
+                            kind: part.kind,
+                            volume: part.volumeId ?? "",
+                            size: format.bytes(part.sizeBytes),
+                          }),
+                        )
+                        .join(" · ")}
+                    </Typography>
+                  </li>
                 ))}
-              </FormGroup>
-              {serviceIds.length === 0 && (
-                <FormHelperText>{t("backupsPage.restore.noneSelected")}</FormHelperText>
-              )}
-            </FormControl>
+              </Box>
+            </Box>
           )}
           {limits.notOffered.length > 0 && (
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {t("backupsPage.restore.notOffered", {
+              {tRestore("notOffered", {
                 parts: listFormat.format(
-                  limits.notOffered.map((part) =>
-                    t("backupsPage.restore.notOfferedPart", { part }),
-                  ),
+                  limits.notOffered.map((part) => tRestore("notOfferedPart", { part })),
                 ),
               })}
             </Typography>
           )}
-          <FormControlLabel
-            control={
-              <Switch checked={stopRunning} onChange={(e) => setStopRunning(e.target.checked)} />
-            }
-            label={t("stopCurrentlyRunningTargetServices")}
-          />
-          {error && <Alert severity="error">{error}</Alert>}
+          <Stack sx={{ gap: 1 }}>
+            <Typography variant="subtitle2">{tRestore("hostTitle")}</Typography>
+            <Typography variant="body2">{tRestore("hostIntro")}</Typography>
+            <HostCommand command={HOST_RESTORE_COMMANDS.verify} />
+            {services.length > 0 && (
+              <>
+                <Typography variant="body2">{tRestore.rich("hostStop", { code })}</Typography>
+                {wholeBackup && (
+                  <>
+                    <Typography variant="body2">{tRestore("hostRestore")}</Typography>
+                    <HostCommand command={HOST_RESTORE_COMMANDS.restore} />
+                  </>
+                )}
+                <Typography variant="body2">
+                  {tRestore.rich("hostRestoreServices", { code })}
+                </Typography>
+                <HostCommand command={HOST_RESTORE_COMMANDS.restoreServices} />
+              </>
+            )}
+            <Link
+              href="https://docs.openmapx.org/administration/backup-and-restore/#restoring"
+              target="_blank"
+              rel="noopener"
+              variant="body2"
+            >
+              {tRestore("guide")}
+            </Link>
+          </Stack>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={restore.isPending}>
-          {tCommon("cancel")}
-        </Button>
-        <Button
-          variant="contained"
-          color="warning"
-          disabled={restore.isPending || serviceIds.length === 0}
-          onClick={() => restore.mutate({ serviceIds, stopRunning })}
-        >
-          {restore.isPending ? t("queueing") : t("restore")}
-        </Button>
+        <Button onClick={onClose}>{tCommon("close")}</Button>
       </DialogActions>
     </Dialog>
   );

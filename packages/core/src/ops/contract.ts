@@ -212,7 +212,6 @@ export const OPS_OPERATION_KINDS = [
   "release.status",
   "backup.list",
   "backup.create",
-  "backup.restore",
   "backup.delete",
   "backup.prune.preview",
   "backup.prune",
@@ -376,9 +375,9 @@ export const OPS_KIND_POLICIES = {
   "release.status": sync("api", 15_000, 256 * 1024),
   // A full store of backups with their components and labels; never lowered.
   "backup.list": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
-  // A large instance's dump and archives take hours, its restore as long.
+  // A large instance's dump and archives take hours. Only the host operator's
+  // CLI restores a backup; the agent never does.
   "backup.create": asyncEffect("api", 12 * 3600_000),
-  "backup.restore": asyncEffect("api", 12 * 3600_000),
   "backup.delete": asyncEffect("api", 5 * 60_000),
   // Both hold a full store of backups with the longest names; never lowered.
   "backup.prune.preview": sync("api", 30_000, 256 * 1024),
@@ -688,13 +687,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     backupId: backupIdSchema,
     scope: z.strictObject({ serviceIds: z.array(serviceIdSchema).min(1).max(64) }).optional(),
     labels: backupLabelsSchema.optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("backup.restore"),
-    backupId: backupIdSchema,
-    serviceIds: z.array(serviceIdSchema).max(64).optional(),
-    stopRunning: z.boolean().optional(),
-    leaveStopped: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
   z.strictObject({ kind: z.literal("backup.prune.preview") }),
@@ -1020,12 +1012,7 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (
-    kind:
-      | "backup.create"
-      | "backup.restore"
-      | "backup.delete"
-      | "backup.verify"
-      | "backup.export.open",
+    kind: "backup.create" | "backup.delete" | "backup.verify" | "backup.export.open",
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
@@ -1057,14 +1044,6 @@ export async function authorizeOpsResources(
     )
       return false;
   }
-  if (operation.kind === "backup.restore") {
-    for (const serviceId of operation.serviceIds ?? [])
-      if (
-        NEVER_MANAGE.has(serviceId) ||
-        !(await allowed(policy.allowService?.(operation.kind, serviceId)))
-      )
-        return false;
-  }
   if (operation.kind === "backup.create") {
     for (const serviceId of operation.scope?.serviceIds ?? [])
       if (
@@ -1082,10 +1061,6 @@ export async function authorizeOpsResources(
     case "backup.verify":
     case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
-    case "backup.restore":
-      return allowed(
-        policy.allowBackup?.(operation.kind, operation.backupId, operation.serviceIds),
-      );
     case "motis.primary.promote":
       return allowed(policy.allowPreparedRun?.(operation.preparedRunId));
     case "feedProxy.validateAndReload":
@@ -1487,6 +1462,8 @@ export const OPS_RESULT_SCHEMAS = {
     version: z.string().max(128).optional(),
   }),
   "services.inspect": z.strictObject({
+    /** When a host CLI restore or release command took its active lease. */
+    monitoringPausedSince: timestampSchema.optional(),
     services: z
       .array(
         z.strictObject({
@@ -1759,12 +1736,11 @@ export const OPS_RESULT_SCHEMAS = {
       .nullable(),
   }),
   "backup.create": backup,
-  "backup.restore": backup,
   "backup.delete": backup,
   "backup.prune.preview": backupPrunePreviewSchema,
   "backup.prune": backupPruneResultSchema,
   /**
-   * A restore-level verification checks integrity first. When a restore,
+   * A restore-level verification checks integrity first. When the backup's
    * deletion, replacement or a prepared update cancels its restore test, it
    * records no test and names the reason in `restoreTestCancelled`;
    * `integrity` is then the check it completed, else the last one recorded,
@@ -1776,7 +1752,7 @@ export const OPS_RESULT_SCHEMAS = {
     .strictObject({
       integrity: backupIntegrityCheck.nullable(),
       restoreTest: backupRestoreTestCheck.optional(),
-      restoreTestCancelled: z.enum(["update", "restore", "deletion", "replacement"]).optional(),
+      restoreTestCancelled: z.enum(["update", "deletion", "replacement"]).optional(),
     })
     .refine(
       (result) =>

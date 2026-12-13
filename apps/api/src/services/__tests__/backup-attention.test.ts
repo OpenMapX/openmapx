@@ -121,7 +121,6 @@ function evaluate(overrides: Overrides = {}) {
     scheduledRuns: overrides.scheduledRuns ?? [succeeded()],
     operationRuns: {
       create: null,
-      restore: null,
       delete: null,
       prune: null,
       ...overrides.operationRuns,
@@ -150,7 +149,6 @@ function everythingFailing(): Overrides {
     scheduledRuns: [failed(hoursAgo(1), "0193a1b2-0000-7000-8000-000000000001"), failed()],
     operationRuns: {
       create: { failed: true, at: hoursAgo(1), jobId: "0193a1b2-0000-7000-8000-000000000002" },
-      restore: { failed: true, at: hoursAgo(1) },
       delete: { failed: true, at: hoursAgo(1) },
       prune: { failed: true, at: hoursAgo(1) },
     },
@@ -589,7 +587,7 @@ describe("evaluateBackupAttention", () => {
     expect(result.resolve).not.toContain("backup-failed:scheduled");
   });
 
-  it.each(["create", "restore", "delete", "prune"] as const)(
+  it.each(["create", "delete", "prune"] as const)(
     "raises a failed %s and resolves it once its newest run succeeded",
     (operation) => {
       const key = `backup-operation-failed:${operation}`;
@@ -660,7 +658,7 @@ describe("evaluateBackupAttention", () => {
         inventory: { backups: [], lastPrune: null, retentionDays: 30 },
         scheduledRuns: [],
         staleFallbackSince: since,
-        operationRuns: { create: null, restore: null, delete: null, prune: null },
+        operationRuns: { create: null, delete: null, prune: null },
       });
     expect(raised(fallback(hoursAgo(8 * 24)), "backup-stale").severity).toBe("critical");
     expect(raisedKeys(fallback(hoursAgo(12)))).not.toContain("backup-stale");
@@ -674,7 +672,7 @@ describe("evaluateBackupAttention", () => {
       inventory: { backups: [], lastPrune: null, retentionDays: 30 },
       scheduledRuns: [failed(hoursAgo(1))],
       staleFallbackSince: hoursAgo(30 * 24),
-      operationRuns: { create: null, restore: null, delete: null, prune: null },
+      operationRuns: { create: null, delete: null, prune: null },
     });
     expect(raisedKeys(result)).not.toContain("backup-stale");
   });
@@ -784,7 +782,6 @@ describe("evaluateBackupAttention", () => {
       "backup-operation-failed:create",
       "backup-operation-failed:delete",
       "backup-operation-failed:prune",
-      "backup-operation-failed:restore",
       "backup-prune-failed",
       "backup-stale",
     ]);

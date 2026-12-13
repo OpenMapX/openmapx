@@ -4,6 +4,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import MuiLink from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -62,12 +63,6 @@ type RestoreTest = NonNullable<AdminBackupStatus["lastRestoreTest"]>;
 
 /** A failed test recorded without a reason gets the headline that claims no cause. */
 const UNKNOWN_RESTORE_TEST_REASON = "other" satisfies NonNullable<RestoreTest["reason"]>;
-/** The host commands that show and clear a restore-test lock left behind; commands are not translated. */
-const STALE_LOCK_COMMANDS = {
-  statusCommand: "openmapx control status",
-  clearCommand: "openmapx control clear --lock restore-test",
-} as const;
-
 /** How a recorded restore test ended: it loaded, it failed, or it did not run for lack of space. */
 export function restoreTestOutcome(test: Pick<RestoreTest, "ok" | "skipped">) {
   if (test.skipped) return "skipped" as const;
@@ -345,9 +340,15 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
       {status.verifying === true && !restoreTestJob && holder?.type !== "backup.verify.run" && (
         <Alert severity="info">
           {t("backupsPage.status.verifying")}
-          <Typography variant="body2">
-            {t("backupsPage.status.verifyingStaleLock", STALE_LOCK_COMMANDS)}
-          </Typography>
+          <Typography variant="body2">{t("backupsPage.status.restoreLockHelp")}</Typography>
+          <MuiLink
+            href="https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains"
+            target="_blank"
+            rel="noopener"
+            variant="body2"
+          >
+            {t("backupsPage.status.restoreLockGuide")}
+          </MuiLink>
         </Alert>
       )}
       {lastRestoreTest && restoreTestOutcomeNow === "failed" && (

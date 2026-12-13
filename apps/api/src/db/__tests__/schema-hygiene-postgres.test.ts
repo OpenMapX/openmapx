@@ -506,6 +506,15 @@ integration("schema hygiene", () => {
     expect(unindexed).toEqual([]);
   });
 
+  it("records completed host restores but refuses the retired Admin restore action", async () => {
+    await expect(
+      fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES ('backup.restore', 'backup')`,
+    ).rejects.toMatchObject({ constraint_name: "admin_audit_log_action_check" });
+    const [row] = await fixture.sql`INSERT INTO admin_audit_log (action, target_type)
+      VALUES ('backup.restored', 'system') RETURNING action`;
+    expect(row?.action).toBe("backup.restored");
+  });
+
   it("the named CHECKs hold exactly each closed value set", async () => {
     const checks = await fixture.sql<{ name: string; table: string; definition: string }[]>`
       SELECT c.conname AS name, r.relname AS table, pg_get_constraintdef(c.oid) AS definition

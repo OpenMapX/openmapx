@@ -48,7 +48,6 @@ export const AUDIT_ACTIONS = {
   "backup.delete": target("backup"),
   "backup.download": target("backup"),
   "backup.prune": target("backup"),
-  "backup.restore": target("backup"),
   // Written by a restore's final transaction, from the host CLI or the agent,
   // with no actor; later releases' restores write it into earlier databases.
   "backup.restored": target("system"),

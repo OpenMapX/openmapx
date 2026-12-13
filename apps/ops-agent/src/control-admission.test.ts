@@ -66,7 +66,7 @@ it("refuses paired approval as a bearer-only root before reserving a worker", as
   }
 });
 
-it("admits a backup create without a lease and leases every service for a restore", async () => {
+it("admits a backup create without a lease and leases every service for a stack stop", async () => {
   const root = mkdtempSync(join(tmpdir(), "omx-backup-admission-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await control.provisionControlDirectories(root);
@@ -92,7 +92,9 @@ it("admits a backup create without a lease and leases every service for a restor
         operation.kind,
         [...new Set(leaseStore.list().flatMap((lease) => lease.targets))].sort(),
       );
-      return { backupId: (operation as { backupId: string }).backupId };
+      return operation.kind === "stack.stop"
+        ? { changed: true }
+        : { backupId: (operation as { backupId: string }).backupId };
     },
   });
   const submit = (operation: Record<string, unknown>) => {
@@ -122,10 +124,10 @@ it("admits a backup create without a lease and leases every service for a restor
     expect(heldWhileRunning.get("backup.create")).toEqual([]);
     await expect.poll(() => leaseStore.list()).toEqual([]);
 
-    const restored = await submit({ kind: "backup.restore", backupId: "backup-create" });
-    expect(restored.statusCode, restored.body).toBe(202);
-    await expect.poll(() => heldWhileRunning.has("backup.restore")).toBe(true);
-    expect(heldWhileRunning.get("backup.restore")).toEqual(["postgis", "traefik"]);
+    const stopped = await submit({ kind: "stack.stop" });
+    expect(stopped.statusCode, stopped.body).toBe(202);
+    await expect.poll(() => heldWhileRunning.has("stack.stop")).toBe(true);
+    expect(heldWhileRunning.get("stack.stop")).toEqual(["postgis", "traefik"]);
   } finally {
     await app.close();
     control.closeControlInstallation(installation);

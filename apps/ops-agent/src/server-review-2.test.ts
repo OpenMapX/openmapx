@@ -131,16 +131,16 @@ describe("reviewed durable admission boundary", () => {
       records: () => [],
       foreignRecords: () => [],
       replace: async (records) => {
-        if (sourceReference?.kind === "backup.restore") {
+        if (sourceReference?.kind === "backup.create") {
           try {
-            sourceReference.serviceIds?.splice(0, 1, "traefik");
+            sourceReference.scope?.serviceIds.splice(0, 1, "traefik");
           } catch {
             // A server-owned frozen operation is intentionally immutable.
           }
         }
         const operation = records[0]?.operation;
-        if (operation?.kind === "backup.restore") {
-          persistedServiceIds = structuredClone(operation.serviceIds);
+        if (operation?.kind === "backup.create") {
+          persistedServiceIds = structuredClone(operation.scope?.serviceIds);
         }
       },
     };
@@ -161,8 +161,8 @@ describe("reviewed durable admission boundary", () => {
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation) => {
-        if (operation.kind === "backup.restore") {
-          dispatched.push([...(operation.serviceIds ?? [])]);
+        if (operation.kind === "backup.create") {
+          dispatched.push([...(operation.scope?.serviceIds ?? [])]);
           return { backupId: operation.backupId };
         }
         throw new Error("unexpected operation");
@@ -174,10 +174,9 @@ describe("reviewed durable admission boundary", () => {
       headers: auth(),
       payload: request(
         {
-          kind: "backup.restore",
+          kind: "backup.create",
           backupId: "backup_1",
-          serviceIds: ["redis"],
-          stopRunning: true,
+          scope: { serviceIds: ["redis"] },
         },
         "ops1_ownedSnapshot000",
         key("opk1_ownedSnapshot000"),

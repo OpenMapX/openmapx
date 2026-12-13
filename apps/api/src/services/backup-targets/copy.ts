@@ -10,10 +10,9 @@
  * exactly `interrupted by update`. A copy whose stream answers 503, or is cut,
  * while a `platform.apply` job is active (a configuration handoff replaces the
  * agent and its stream route refuses meanwhile) fails with exactly
- * `interrupted by handoff`. A stream that fails while a restore job is active
- * fails with `interrupted by restore`, and one whose backup is no longer in
- * the agent's inventory with `interrupted by deletion`: a restore ends every
- * read and a prune the reads of the backups it deletes. The tick neither
+ * `interrupted by handoff`. A stream that fails because its backup is no
+ * longer in the agent's inventory fails with `interrupted by deletion`: a
+ * prune ends the reads of the backups it deletes. The tick neither
  * counts these nor raises an item for them, and copies the newest backup again
  * on a later run. A cut stream without any of them is the copy's own failure
  * and counts.
@@ -29,7 +28,6 @@ import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
 import {
   INTERRUPTED_BY_DELETION,
   INTERRUPTED_BY_HANDOFF,
-  INTERRUPTED_BY_RESTORE,
   INTERRUPTED_BY_UPDATE,
 } from "../job-interruption";
 import type { JobContext } from "../job-runner";
@@ -47,7 +45,6 @@ import { applyTargetRetention, targetNaming } from "./retention";
 export {
   INTERRUPTED_BY_DELETION,
   INTERRUPTED_BY_HANDOFF,
-  INTERRUPTED_BY_RESTORE,
   INTERRUPTED_BY_UPDATE,
   NO_BACKUP_TARGET_MESSAGE,
 };
@@ -238,10 +235,9 @@ async function upload(
       sourceFailed ||
       (error instanceof IncompleteCopy && received < opened.contentLength);
     if (interruption === "handoff" && streamFailed) throw new Error(INTERRUPTED_BY_HANDOFF);
-    // A restore ends every read of a backup and a prune ends the reads of
-    // the backups it deletes; neither is the copy's failure.
+    // A prune ends the reads of the backups it deletes; that is not the
+    // copy's failure.
     const cut = streamFailed ? await backupStreamCutBy(name) : null;
-    if (cut === "restore") throw new Error(INTERRUPTED_BY_RESTORE);
     if (cut === "deletion") throw new Error(INTERRUPTED_BY_DELETION);
     // A plain error: the runner reads an AbortError or TimeoutError name as
     // its own deadline, and this failure is the copy's.

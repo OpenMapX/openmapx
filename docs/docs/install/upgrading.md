@@ -5,6 +5,8 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 # Update and roll back
 
+**Moving from pre-beta to beta requires a [fresh installation](./getting-started.md).** Start with an empty database and new instance storage. There is no upgrade or data migration path from pre-beta. Keep the old instance separate.
+
 Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager, operations agent and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
 
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.

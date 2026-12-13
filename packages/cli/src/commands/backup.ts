@@ -56,7 +56,10 @@ import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release"
 import { restoreBackup } from "../lib/backup-restore";
 import {
   defaultRestoreTestDocker,
+  RESTORE_LOCK_PURPOSE,
+  RESTORE_LOCK_RECOVERY,
   RESTORE_TEST_BUSY_EXIT_CODE,
+  RESTORE_TEST_LOCK_NAME,
   RestoreTestBusyError,
   removeRestoreTestLeftovers,
   runRestoreTest,
@@ -65,6 +68,7 @@ import {
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
+import { hostOnlyRefusal } from "../lib/host-only";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { formatBytes, log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
@@ -1272,8 +1276,9 @@ export function deleteBackup(opts: DeleteBackupOptions): void {
  * The flag counts only inside the agent's image. An agent run from source
  * (`pnpm dev` in `apps/ops-agent`) runs this CLI under tsx, where it is
  * ignored: the command then waits a minute for the lock its own agent holds
- * and fails busy, so such an agent cannot create, restore, delete or prune
- * backups. The bundled agent of a deployment is unaffected.
+ * and fails busy, so such an agent cannot create, delete or prune backups.
+ * The bundled agent of a deployment is unaffected. No agent restores a
+ * backup: `backup restore` refuses inside the agent.
  */
 function storeLockHeldByAgent(): boolean {
   const flagged = process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD === "1";
@@ -1304,11 +1309,54 @@ function refuseUnderLockWhileUpdateOpen(action: string): void {
   if (refusal) throw new Error(refusal);
 }
 
+/** Throws when `command` runs inside the operations agent, before it changes or reads anything. */
+function assertRunsOnHost(command: string): void {
+  const refusal = hostOnlyRefusal(command);
+  if (refusal) throw new Error(refusal);
+}
+
+function restoreTestBusyRefusal(holder: coreServices.LockBusyError["holder"]): string {
+  const holding =
+    holder === undefined
+      ? "the restore-test lock is held"
+      : `${holder.purpose === RESTORE_LOCK_PURPOSE ? "another backup restore" : "a restore test"} is running (${coreServices.lockHolderDetails(holder)})`;
+  return `openmapx backup restore is refused: ${holding}. Nothing was stopped or changed. Wait until it ends, check with openmapx control status, then run openmapx backup restore again. ${RESTORE_LOCK_RECOVERY}`;
+}
+
+/**
+ * Runs a backup restore holding the restore-test lock, from before its lease
+ * until the restore ends. A restore test, the host CLI's or the agent's,
+ * loads a dump into a throwaway database and competes with the restore for
+ * disk. Both take this lock without waiting, so neither starts while the
+ * other runs. Since no holder ever waits for it, taking it first adds no
+ * cycle with the leases and the store lock a restore waits for next. A busy
+ * lock is refused as it is: the restore never stops a test or clears its lock.
+ */
+async function withRestoreTestsExcluded<T>(infraDir: string, run: () => Promise<T>): Promise<T> {
+  const path = join(infraDir, coreServices.BACKUP_RESTORE_TEST_LOCK_FILE);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  let admitted = false;
+  try {
+    return await coreServices.withRecoverableLock(
+      path,
+      { purpose: RESTORE_LOCK_PURPOSE, name: RESTORE_TEST_LOCK_NAME, waitMs: 0 },
+      () => {
+        admitted = true;
+        return run();
+      },
+    );
+  } catch (error) {
+    if (!admitted && error instanceof coreServices.LockBusyError)
+      throw new Error(restoreTestBusyRefusal(error.holder));
+    throw error;
+  }
+}
+
 /**
  * `backup verify <name> --restore-test`: the restore test, holding its own
  * lock and never the store lock. An interrupt removes the throwaway
  * container and volume and records nothing. Exits 0 when the dump loaded,
- * 1 when it did not or the test was skipped, 75 when another test runs and
+ * 1 when it did not or the test was skipped, 75 when a restore or another test runs and
  * 130 when interrupted.
  */
 async function restoreTestCommand(name: string): Promise<void> {
@@ -1469,6 +1517,7 @@ export function registerBackupCommands(program: Command): void {
         options: { services?: string[]; stopRunning?: boolean; leaveStopped?: boolean },
       ) => {
         try {
+          assertRunsOnHost("backup restore");
           const infraDir = repoPaths().infraDir;
           const run = () =>
             restoreBackup(infraDir, {
@@ -1477,13 +1526,15 @@ export function registerBackupCommands(program: Command): void {
               stopRunning: Boolean(options.stopRunning),
               leaveStopped: Boolean(options.leaveStopped),
             });
-          // Services first, then the store: a restore that waits for a create
-          // fails busy after the store lock's wait.
-          await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
-            withStoreLock(() => {
-              refuseUnderLockWhileUpdateOpen("backup restore");
-              return run();
-            }),
+          // Restore tests out first, then services, then the store: a restore
+          // that waits for a create fails busy after the store lock's wait.
+          await withRestoreTestsExcluded(infraDir, () =>
+            withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
+              withStoreLock(() => {
+                refuseUnderLockWhileUpdateOpen("backup restore");
+                return run();
+              }),
+            ),
           );
         } catch (err) {
           log.err((err as Error).message);
@@ -1499,6 +1550,7 @@ export function registerBackupCommands(program: Command): void {
     )
     .action(async () => {
       try {
+        assertRunsOnHost("backup replay-erasures");
         await replayErasuresCommand();
       } catch (err) {
         log.err((err as Error).message);

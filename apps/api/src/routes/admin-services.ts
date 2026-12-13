@@ -155,12 +155,9 @@ const RESTORE_TEST_NEEDS_INSTANCE_BACKUP =
   "Only an instance backup holds the platform database a restore test loads";
 /** Why a restore test is refused while an update is active: its maintenance needs the disk. */
 const RESTORE_TEST_WAITS_FOR_UPDATE = "A restore test waits until the update has ended";
-/**
- * Why a restore test is refused while a host command's test holds the lock.
- * The lock outlives a holder it cannot prove gone, so the way to clear it is named.
- */
+/** Both a live restore and a disposable restore test use this lock. */
 const HOST_RESTORE_TEST_LOCK_HELD =
-  "A restore test started from the host command line holds the restore-test lock. If no such command is running, 'openmapx control status' shows the lock and 'openmapx control clear --lock restore-test' removes it";
+  "A restore or restore test holds the restore-test lock. Run openmapx control status on the host. Wait for any running operation to finish. If the holder has stopped, see https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains";
 
 /** The 409 body while a copy or a restore test is queued or running: one long job at a time. */
 async function longBackupJobConflict(): Promise<{ error: string; jobId: string } | null> {
@@ -1028,74 +1025,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return { ok: true, jobId };
   });
 
-  // POST /admin/services/backups/:name/restore — restore backup job
-  registerServiceAdminRoute(app, "restoreAdminServiceBackup", async (req, reply) => {
-    if (!hasOnlyBodyKeys(req.body, new Set(["serviceIds", "stopRunning"]))) {
-      reply.status(400);
-      return { error: "Request contains unsupported fields" };
-    }
-    const name = req.params.name.trim();
-    try {
-      assertValidBackupName(name);
-    } catch (err) {
-      reply.status(400);
-      return { error: (err as Error).message };
-    }
-
-    const serviceIds = [...new Set(req.body?.serviceIds ?? [])],
-      adminSession = getAdminSession(req),
-      payload = {
-        operation: "restore",
-        name,
-        serviceIds,
-        stopRunning: req.body?.stopRunning === true,
-      },
-      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      retained = await lookupMaintenanceJob(
-        "backup.operation.run",
-        payload,
-        adminSession.user.id,
-        key,
-      );
-    if (retained) return { ok: true, jobId: retained };
-    const busy = await backupStoreConflict(reply);
-    if (busy) return busy;
-
-    const inventory = await readBackupInventory({ maxAgeMs: 0 });
-    const target = inventory.backups.find((backup) => backup.backupId === name);
-    if (!target) {
-      reply.status(404);
-      return { error: `Backup not found: ${name}` };
-    }
-    if (target.corrupt) {
-      reply.status(409);
-      return {
-        error: `Backup '${name}' is corrupt and cannot be restored: ${target.corruptReason ?? "unknown reason"}`,
-      };
-    }
-
-    let jobId: string;
-    try {
-      await refuseWhileUpdateOpen("backup.operation.run", adminSession.user.id);
-      jobId = await jobRunner.enqueueMaintenance(
-        "backup.operation.run",
-        payload,
-        adminSession.user.id,
-        key,
-      );
-    } finally {
-      invalidateBackupInventory();
-    }
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: name,
-      action: "backup.restore",
-      details: { serviceIds, stopRunning: req.body?.stopRunning === true, jobId },
-      request: req,
-    });
-    return { ok: true, jobId };
-  });
-
   // DELETE /admin/services/backups/:name — delete backup job
   registerServiceAdminRoute(app, "deleteAdminServiceBackup", async (req, reply) => {
     if (!hasOnlyBodyKeys(req.body, new Set(["locations"]))) {
@@ -1306,7 +1235,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(409);
         return { error: RESTORE_TEST_NEEDS_INSTANCE_BACKUP };
       }
-      // A host command's test, which the job table does not show; its lock may be stale.
+      // The job table cannot see host restores or tests. Their lock can outlive the holder.
       if (inventory.verifying) {
         reply.status(409);
         return { error: HOST_RESTORE_TEST_LOCK_HELD };

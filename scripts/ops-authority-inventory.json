@@ -59,7 +59,6 @@
       "backup.list",
       "backup.prune",
       "backup.prune.preview",
-      "backup.restore",
       "backup.verify",
       "catalogPins.inspect",
       "communityServices.inspect",
@@ -172,7 +171,6 @@
     "serviceConfig.apply",
     "vault.apply",
     "backup.create",
-    "backup.restore",
     "backup.delete",
     "backup.verify",
     "backup.export.open",
@@ -196,7 +194,7 @@
       "overture-ingest",
       "overture-extract"
     ],
-    "apps/api/src/services/admin-job-handlers.ts#BackupOperation": ["create", "restore", "delete"],
+    "apps/api/src/services/admin-job-handlers.ts#BackupOperation": ["create", "delete"],
     "apps/api/src/services/admin-job-handlers.ts#BulkServiceAction": [
       "start",
       "stop",
@@ -250,7 +248,7 @@
         "apps/api/src/services/admin-job-handlers.ts#handleBackupScheduleJob",
         "apps/api/src/services/extension-installer.ts#installExtension"
       ],
-      "typedKinds": ["backup.create", "backup.restore", "backup.delete", "backup.list"]
+      "typedKinds": ["backup.create", "backup.delete", "backup.list"]
     },
     {
       "id": "api.admin-cli.bulk-service",

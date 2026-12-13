@@ -38,7 +38,7 @@ import {
   updatePreparedService,
 } from "./service-preparation";
 
-type BackupOperation = "create" | "restore" | "delete";
+type BackupOperation = "create" | "delete";
 type BulkServiceAction = "start" | "stop" | "restart" | "update" | "build";
 
 /** Payload the operations route enqueues for `data.operation` jobs. */
@@ -203,7 +203,7 @@ async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<stri
 }
 
 /**
- * A `backup.operation.run` job: a manual create, a restore, or a delete,
+ * A `backup.operation.run` job: a manual create or a delete,
  * manual or for count retention. Whatever its outcome, it drops the cached
  * backup inventory when it settles.
  */
@@ -220,9 +220,6 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
     operation?: BackupOperation;
     name?: string;
     scope?: { serviceIds?: unknown };
-    serviceIds?: string[];
-    stopRunning?: boolean;
-    leaveStopped?: boolean;
     reason?: unknown;
     copyOffHost?: unknown;
     locations?: unknown;
@@ -256,25 +253,6 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
         backupId: result.backupId,
         ...(copyJobId === null ? {} : { copyJobId }),
       };
-    }
-    case "restore": {
-      const backupId = nonEmptyString(payload.name);
-      if (!backupId) throw new Error("restore operation requires name");
-      assertValidBackupName(backupId);
-      const serviceIds = toIdList(payload.serviceIds);
-      if (serviceIds.length > 0) assertKnownServiceIds(serviceIds);
-      const result = await executeAdminJobOperation(
-        ctx,
-        {
-          kind: "backup.restore",
-          backupId,
-          ...(serviceIds.length > 0 ? { serviceIds } : {}),
-          ...(payload.stopRunning === true ? { stopRunning: true } : {}),
-          ...(payload.leaveStopped === true ? { leaveStopped: true } : {}),
-        },
-        "admin-job.backup.restore",
-      );
-      return { operation: op, backupId: result.backupId };
     }
     case "delete": {
       const backupId = nonEmptyString(payload.name);
@@ -405,18 +383,13 @@ function settlesLater(error: unknown, signal: AbortSignal): boolean {
   );
 }
 
-const VERIFY_CANCELLATION_CAUSE = {
-  restore: "a restore",
-  deletion: "the backup's deletion",
-} as const;
-
 /**
  * A `backup.verify.run` job: one `backup.verify` of the named backup. The
  * agent reads the backup under a read claim, not the store lock, so backups
  * are created meanwhile; the job is one of the long backup jobs admitted one
  * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
- * pass; the agent has recorded the check either way. A run a restore or the
- * backup's deletion cancelled fails too: it proved nothing. A run an update
+ * pass. The agent records the result either way. Deleting the backup during
+ * verification also fails the job because the check never finished. A run an update
  * cancelled ends `interrupted by update`, which counts as no failure, and so
  * does a restore test that ends without a result while an update is active
  * (the agent refuses one during release maintenance).
@@ -473,9 +446,9 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
       throw new AdminJobFailure(INTERRUPTED_BY_REPLACEMENT, outcome);
     if (result.restoreTestCancelled === "update")
       throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, outcome);
-    if (result.restoreTestCancelled)
+    if (result.restoreTestCancelled === "deletion")
       throw new AdminJobFailure(
-        `The verification of backup ${backupId} was cancelled by ${VERIFY_CANCELLATION_CAUSE[result.restoreTestCancelled]}`,
+        `The verification of backup ${backupId} was cancelled by the backup's deletion`,
         outcome,
       );
     if (!result.integrity)

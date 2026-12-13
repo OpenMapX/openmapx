@@ -346,8 +346,7 @@ async function main(): Promise<void> {
             configurationPayloadSource,
           ),
           resourceAuthority: {
-            allowBackup: (kind, backupId, serviceIds) =>
-              inspectBackupAuthority(config.rootDir, kind, backupId, serviceIds),
+            allowBackup: (kind, backupId) => inspectBackupAuthority(config.rootDir, kind, backupId),
             allowRegion: (_kind, regionId) =>
               loadConfiguredResourceAuthority().regions.has(regionId),
             allowCountry: (_kind, countryCode) =>

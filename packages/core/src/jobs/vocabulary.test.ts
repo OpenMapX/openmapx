@@ -7,91 +7,15 @@ import {
   BACKUP_MAINTENANCE_JOB_TYPES,
   BACKUP_STORE_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
-  MONITORING_PAUSE_JOB_TYPES,
-  type MonitoringPauseCandidate,
-  pausesMonitoring,
   SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "./vocabulary";
 
-const job = (
-  type: string,
-  payload: unknown,
-  extra: Partial<MonitoringPauseCandidate> = {},
-): MonitoringPauseCandidate => ({ type, status: "running", payload, result: {}, ...extra });
-const restore = { operation: "restore" };
-
 describe("administrative job vocabulary", () => {
-  it.each([
-    {
-      label: "an update check",
-      candidate: job("system.update", { operation: "check" }),
-      expected: false,
-    },
-    {
-      label: "an update without a readable operation",
-      candidate: job("system.update", null),
-      expected: false,
-    },
-    { label: "a restore", candidate: job("backup.operation.run", restore), expected: true },
-    {
-      label: "a backup create",
-      candidate: job("backup.operation.run", { operation: "create" }),
-      expected: false,
-    },
-    {
-      label: "a backup delete",
-      candidate: job("backup.operation.run", { operation: "delete" }),
-      expected: false,
-    },
-    {
-      label: "a backup operation without a readable operation",
-      candidate: job("backup.operation.run", null),
-      expected: false,
-    },
-    {
-      label: "a service restart",
-      candidate: job("service.restart", { service: "valhalla" }),
-      expected: false,
-    },
-    {
-      label: "a queued restore",
-      candidate: job("backup.operation.run", restore, { status: "queued" }),
-      expected: false,
-    },
-    {
-      label: "a restore being cancelled",
-      candidate: job("backup.operation.run", restore, { status: "cancel_pending" }),
-      expected: true,
-    },
-    {
-      label: "a finished restore",
-      candidate: job("backup.operation.run", restore, { status: "failed" }),
-      expected: false,
-    },
-    {
-      label: "a restore resumed after an API restart",
-      candidate: job("backup.operation.run", restore, {
-        result: { observation: { state: "unknown", reason: "transport" } },
-      }),
-      expected: true,
-    },
-    {
-      label: "a restore parked for recovery",
-      candidate: job("backup.operation.run", restore, {
-        result: { observation: { state: "unknown", reason: "recovery_required" } },
-      }),
-      expected: false,
-    },
-  ])("$label pauses monitoring: $expected", ({ candidate, expected }) => {
-    expect(pausesMonitoring(candidate)).toBe(expected);
-  });
-
   it("lists only administrative job types", () => {
     expect(JOB_TYPES_WITH_OWN_ATTENTION).toEqual(
       expect.arrayContaining(["system.update", "backup.operation.run", "backup.prune"]),
     );
-    expect(MONITORING_PAUSE_JOB_TYPES).toEqual(["backup.operation.run"]);
-    for (const type of [...JOB_TYPES_WITH_OWN_ATTENTION, ...MONITORING_PAUSE_JOB_TYPES]) {
+    for (const type of JOB_TYPES_WITH_OWN_ATTENTION) {
       expect(ADMIN_JOB_TYPES, type).toContain(type);
     }
   });
@@ -118,7 +42,6 @@ describe("administrative job vocabulary", () => {
       ADMIN_JOB_TYPES,
       SYSTEM_MAINTENANCE_JOB_TYPES,
       JOB_TYPES_WITH_OWN_ATTENTION,
-      MONITORING_PAUSE_JOB_TYPES,
     ])
       for (const type of ["system.converge", "system.revert"])
         expect(list as readonly string[]).not.toContain(type);

@@ -1152,13 +1152,6 @@ export async function resolvePrivacyAdminTaskRequest<T>(
 ): Promise<T> {
   return resolvePrivacyAdminTaskBound<T>(url, options);
 }
-const restoreAdminServiceBackupBound = bindAdminOperation("restoreAdminServiceBackup");
-export async function restoreAdminServiceBackupRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return restoreAdminServiceBackupBound<T>(url, options);
-}
 const retryAdminActivityJobRecoveryBound = bindAdminOperation("retryAdminActivityJobRecovery");
 export async function retryAdminActivityJobRecoveryRequest<T>(
   url: string,
