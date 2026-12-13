@@ -1,30 +1,51 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// Two admissions race; exactly one proceeds.
+// Two operators apply the same update at once; exactly one proceeds.
 crashScenario({
-  title: "concurrent update admissions",
-  name: "admits one of two simultaneous update requests and refuses the other as busy",
+  title: "concurrent host update applies",
+  name: "lets one apply take the host lease and refuses the other as busy before any record or backup, then admits the next",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
-    const start = host.mark();
-    // The winner parks on its first image download.
-    const download = host.blockDocker({ command: "pull", caller: "agent" });
-    const [first, second] = await Promise.all([host.submitUpdate(), host.submitUpdate()]);
-    const statuses = [first.status, second.status].sort();
-    expect(statuses).toEqual([200, 409]);
-    const winner = first.status === 200 ? first : second;
-    await download.entered;
-    // The loser started nothing: the only download in flight is the winner's.
-    expect(host.dockerEffects({ command: "pull", caller: "agent", since: start })).toHaveLength(1);
+    await host.checkUpdate();
+    // The winner parks on its pre-update backup's dump, which runs under its lease.
+    const dump = host.blockDocker({ command: "any", caller: "operator", contains: "pg_dump" });
+    const winner = await host.startApply({ backup: true });
+    await dump.entered;
+    const [lease] = host.hostReleaseLeases();
+    expect(lease).toMatchObject({ ownerKind: "release.apply", state: "held" });
+    const backupsBefore = host.backupNames();
+    const directoriesBefore = host.updateDirectories();
 
-    download.fail("Error response from daemon: connection reset");
-    const job = await host.waitForJob(winner.jobId as string);
-    expect(job.status).toBe("failed");
+    const loser = await host.applyUpdate({ backup: true });
+    expect(loser.code, `${loser.stdout}\n${loser.stderr}`).not.toBe(0);
+    expect(`${loser.stdout}\n${loser.stderr}`).toMatch(/release\.apply/);
+    // The loser recorded nothing, took no backup and left the winner's lease alone.
+    expect(loser.updateId).toBeNull();
+    expect(host.updateDirectories()).toEqual(directoriesBefore);
+    expect(host.backupNames()).toEqual(backupsBefore);
+    expect(host.hostReleaseLeases().map((held) => held.leaseId)).toEqual([lease?.leaseId]);
 
-    const retry = await host.submitUpdate();
-    expect(retry.status).toBe(200);
-    expect(retry.jobId).not.toBe(winner.jobId);
+    // The winner's dump fails: it ends before its records, and its lease goes.
+    dump.fail("pg_dump: error: connection to server was lost");
+    const failed = await winner.done;
+    expect(failed.code, `${failed.stdout}\n${failed.stderr}`).toBe(1);
+    expect(`${failed.stdout}\n${failed.stderr}`).toContain(
+      "The pre-update backup failed, so the update did not start",
+    );
+    expect(host.update()).toBeNull();
+    expect(host.hostReleaseLeases()).toEqual([]);
+
+    // The next apply is admitted: it takes a lease of its own and reaches its backup.
+    const again = host.blockDocker({ command: "any", caller: "operator", contains: "pg_dump" });
+    const retry = await host.startApply({ backup: true });
+    await again.entered;
+    const [retried] = host.hostReleaseLeases();
+    expect(retried).toMatchObject({ ownerKind: "release.apply", state: "held" });
+    expect(retried?.leaseId).not.toBe(lease?.leaseId);
+    again.fail("pg_dump: error: connection to server was lost");
+    expect((await retry.done).code).toBe(1);
+    expect(host.hostReleaseLeases()).toEqual([]);
   },
 });

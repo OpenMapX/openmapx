@@ -49,6 +49,9 @@ const body = JSON.stringify({
   cwd: process.cwd(),
   pid: process.pid,
   caller: process.env.OPENMAPX_CRASH_ROLE ?? config.role ?? "unknown",
+  // The operator command a shim on its PATH was written for, which reaches
+  // the engine whatever environment the call keeps.
+  ...(typeof config.commandId === "string" ? { commandId: config.commandId } : {}),
   // `docker run --env NAME` copies NAME from the client's own environment, so a
   // run carries all of it; other commands only what Compose interpolation reads.
   env: Object.fromEntries(

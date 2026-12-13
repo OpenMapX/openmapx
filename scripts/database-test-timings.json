@@ -82,6 +82,7 @@
   "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed-during-migration-rolled-back.test.ts": 300,
   "apps/api/src/services/__tests__/crash-points/scenarios/host-restart-during-replace.test.ts": 360,
   "apps/api/src/services/__tests__/crash-points/scenarios/migration-fails.test.ts": 240,
+  "apps/api/src/services/__tests__/crash-points/scenarios/operator-killed-during-backup.test.ts": 240,
   "apps/api/src/services/__tests__/crash-points/scenarios/revert-image-removed.test.ts": 540,
   "apps/api/src/services/__tests__/crash-points/scenarios/rollback-fails.test.ts": 540,
   "apps/api/src/services/__tests__/crash-points/scenarios/soak-probe-failure.test.ts": 300,

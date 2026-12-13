@@ -13,6 +13,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join, posix } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
 import { parseGoTemplate, renderGoTemplate } from "./go-template";
+import { releaseFenceCommand } from "./release-fence";
 
 export interface Invocation {
   seq: number;
@@ -23,6 +24,12 @@ export interface Invocation {
   code?: number;
   /** Set once the engine applied the invocation's effect (or answered it). */
   done: boolean;
+  /** Set when the engine refused it as a command it does not model. */
+  unsupported?: boolean;
+  /** The operator command the call was made for, through either launcher level. */
+  commandId?: string;
+  /** The container a `docker run` created. */
+  containerId?: string;
 }
 
 interface Request {
@@ -30,6 +37,8 @@ interface Request {
   cwd: string;
   pid: number;
   caller: string;
+  /** The operator command the caller's shim names, if it runs for one. */
+  commandId?: string;
   env: Record<string, string>;
   stdin: string;
 }
@@ -38,6 +47,8 @@ interface Answer {
   stdout?: string;
   stderr?: string;
   code: number;
+  /** The engine does not model the command (`unsupportedAnswer`). */
+  unsupported?: boolean;
 }
 
 export interface FaultRule {
@@ -87,6 +98,8 @@ export interface ContainerRecord {
     Hostname: string;
     Cmd: string[];
     Entrypoint: string[] | null;
+    /** `docker run -w`; absent for a container of the image's own directory. */
+    WorkingDir?: string;
   };
   State: {
     Status: string;
@@ -142,6 +155,8 @@ export interface EngineHooks {
    * text output, null for NULL.
    */
   queryDatabase(sql: string, options: { timeZone?: string }): Promise<(string | null)[][]>;
+  /** A validated host release fence command on its own PostgreSQL connection. */
+  runReleaseFence?(statements: string[]): Promise<string>;
   /** `docker compose run` of a one-off container, such as the API's migration.
    * Without it, the engine refuses `compose run`. */
   runOneOff?(
@@ -318,6 +333,23 @@ export class FakeDockerEngine {
     if (answer.code !== 0) throw new Error(answer.stderr ?? `docker stop ${reference} failed`);
   }
 
+  /**
+   * Signals a container as `docker kill --signal` does, outside any caller's
+   * trace: SIGKILL ends its command and resolves once it ended; SIGTERM is
+   * only delivered, with no SIGKILL after it.
+   */
+  async kill(reference: string, signal: "SIGTERM" | "SIGKILL"): Promise<void> {
+    const name = signal === "SIGKILL" ? "KILL" : "TERM";
+    const answer = await this.stopContainers(["--signal", name, reference], "kill");
+    if (answer.code !== 0) throw new Error(answer.stderr ?? `docker kill ${reference} failed`);
+  }
+
+  /** Whether a container `docker run` started still runs its command. */
+  running(reference: string): boolean {
+    const container = this.findContainer(reference);
+    return container !== undefined && this.processes.has(container.Id);
+  }
+
   /** The container a Compose service runs in, as `docker inspect` reports it now. */
   serviceContainer(service: string): ContainerRecord | undefined {
     return this.composeContainers(PROJECT, service)[0];
@@ -390,6 +422,7 @@ export class FakeDockerEngine {
       cwd: parsed.cwd,
       at: Date.now(),
       done: false,
+      ...(typeof parsed.commandId === "string" ? { commandId: parsed.commandId } : {}),
     };
     this.trace.push(invocation);
     let answer: Answer;
@@ -400,6 +433,7 @@ export class FakeDockerEngine {
     }
     invocation.code = answer.code;
     invocation.done = true;
+    if (answer.unsupported) invocation.unsupported = true;
     // A call answered while the host is being removed has nowhere to be logged.
     if (this.traceFile && !this.closed)
       try {
@@ -440,10 +474,14 @@ export class FakeDockerEngine {
   private unsupportedAnswer(args: string[]): Answer {
     const line = args.join(" ");
     this.unsupported.push(line);
-    return { code: 125, stderr: `crash-point engine: unsupported docker invocation: ${line}\n` };
+    return {
+      code: 125,
+      stderr: `crash-point engine: unsupported docker invocation: ${line}\n`,
+      unsupported: true,
+    };
   }
 
-  private async execute(request: Request, _invocation: Invocation): Promise<Answer> {
+  private async execute(request: Request, invocation: Invocation): Promise<Answer> {
     const args = [...request.args];
     while (args[0]?.startsWith("--") && args[0] !== "--version") {
       // Global client flags such as --log-level.
@@ -461,7 +499,7 @@ export class FakeDockerEngine {
       case "ps":
         return this.list(rest);
       case "container":
-        return this.container(rest, request);
+        return this.container(rest, request, invocation);
       case "image":
         return this.image(rest);
       case "inspect":
@@ -478,7 +516,7 @@ export class FakeDockerEngine {
       case "rm":
         return this.remove(rest);
       case "run":
-        return this.run(rest, request);
+        return this.run(rest, request, invocation);
       case "wait":
         return this.wait(rest);
       case "logs":
@@ -514,7 +552,11 @@ export class FakeDockerEngine {
     };
   }
 
-  private container(args: string[], request: Request): Promise<Answer> | Answer {
+  private container(
+    args: string[],
+    request: Request,
+    invocation?: Invocation,
+  ): Promise<Answer> | Answer {
     const [sub, ...rest] = args;
     switch (sub) {
       case "ls":
@@ -537,7 +579,7 @@ export class FakeDockerEngine {
       case "create":
         return this.createPlain(rest);
       case "run":
-        return this.run(rest, request);
+        return this.run(rest, request, invocation);
       default:
         return this.unsupportedAnswer(request.args);
     }
@@ -1030,7 +1072,7 @@ export class FakeDockerEngine {
 
   private readonly helpers = new Map<string, Promise<number>>();
 
-  private run(args: string[], request: Request): Answer | Promise<Answer> {
+  private run(args: string[], request: Request, invocation?: Invocation): Answer | Promise<Answer> {
     const valueFlags = [
       "--name",
       "--label",
@@ -1172,6 +1214,9 @@ export class FakeDockerEngine {
       cmd,
     });
     if (values["--entrypoint"]?.[0]) container.Config.Entrypoint = [values["--entrypoint"][0]];
+    const workdir = values["--workdir"]?.[0] ?? values["-w"]?.[0];
+    if (workdir !== undefined) container.Config.WorkingDir = workdir;
+    if (invocation) invocation.containerId = container.Id;
     this.markRunning(container);
     const { exited, kill } = this.hooks.runContainer(container, request);
     const finished = exited.then((result) => {
@@ -1350,8 +1395,8 @@ export class FakeDockerEngine {
 
   /**
    * `compose exec` into the running PostgreSQL service, the only service a
-   * role execs into. `psql -c` is answered from the host's database in a
-   * read-only transaction. A backup's `pg_dump` and a restore's commands are
+   * role execs into. Ordinary queries are read-only. Complete, validated host
+   * fence commands run in their own session. Dumps and restores are
    * modelled on the migration ledger alone: the dump holds the ledger's rows
    * and the restore's swap puts them back, which is what the database
    * fingerprint reads. Any other service or command is refused as unsupported.
@@ -1384,8 +1429,27 @@ export class FakeDockerEngine {
     const stdin = request.stdin ? Buffer.from(request.stdin, "base64").toString("utf8") : "";
     const rest = command.slice(1);
     switch (command[0]) {
-      case "psql":
+      case "psql": {
+        if (rest.includes("-w")) {
+          if (
+            stdin ||
+            !this.hooks.runReleaseFence ||
+            !["launcher", "host-cli"].includes(request.caller)
+          )
+            return unsupported();
+          const fence = releaseFenceCommand(rest);
+          if (!fence) return unsupported();
+          try {
+            return { code: 0, stdout: `${await this.hooks.runReleaseFence(fence.statements)}\n` };
+          } catch (error) {
+            return {
+              code: 1,
+              stderr: `ERROR:  ${error instanceof Error ? error.message : String(error)}\n`,
+            };
+          }
+        }
         return this.psql(rest, env, stdin, () => unsupported());
+      }
       case "pg_isready":
         return { code: 0, stdout: "/var/run/postgresql:5432 - accepting connections\n" };
       case "pg_restore":

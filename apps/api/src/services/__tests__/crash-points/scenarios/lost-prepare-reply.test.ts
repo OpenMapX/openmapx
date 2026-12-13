@@ -2,6 +2,8 @@ import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
 // The agent's answer to the maintenance prepare is lost and the API dies.
+// Re-targeted (W04): updates no longer run through the API; the Admin
+// platform configuration change still prepares a configuration maintenance.
 crashScenario({
   title: "a lost maintenance-prepare reply followed by an API restart",
   name: "returns the original operation and prepares one data fence",
@@ -13,8 +15,8 @@ crashScenario({
       path: /^\/v1\/operations$/,
       kind: "configurationMaintenance.prepare",
     });
-    const submitted = await host.submitUpdate();
-    expect(submitted.status).toBe(200);
+    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     await lost;
     await host.kill("api");
     await host.restart("api");

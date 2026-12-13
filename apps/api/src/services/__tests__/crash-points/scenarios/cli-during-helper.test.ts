@@ -1,34 +1,35 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// An operator runs host lifecycle commands while the release helper replaces services.
+// An operator runs host lifecycle commands while their own update's release
+// helper replaces services.
 crashScenario({
-  title: "host lifecycle commands while the helper runs",
-  name: "exit busy without a Compose effect while the helper's lease child is held and succeed after the update",
+  title: "host lifecycle commands while a host update replaces services",
+  name: "exit non-zero without a Docker effect while the update holds its lease and succeed after it",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
+    await host.checkUpdate();
     const apiRecreate = host.blockDocker({
       command: "compose up",
-      caller: "helper",
+      caller: "operator",
       service: "api",
     });
-    const submitted = await host.submitUpdate();
-    expect(submitted.status).toBe(200);
+    const apply = await host.startApply();
     await apiRecreate.entered;
     for (const action of ["start", "restart"]) {
       const before = host.mark();
-      const cli = await host.cli(["services", action, "web"]);
+      const cli = await host.operator(["services", action, "web"]);
       expect(cli.code, `services ${action}: ${cli.stderr}`).not.toBe(0);
-      expect(host.dockerEffects({ caller: "host-cli", since: before })).toEqual([]);
+      expect(host.dockerEffects({ caller: "operator", since: before })).toEqual([]);
     }
     apiRecreate.release();
-    const job = await host.waitForJob(submitted.jobId as string);
-    expect(job.status).toBe("succeeded");
-    expect(job.outcome).toBe("committed");
+    const applied = await apply.done;
+    expect(applied.code, `${applied.stdout}\n${applied.stderr}`).toBe(0);
+    expect(applied.outcome).toBe("committed");
     for (const action of ["start", "restart"]) {
-      const cli = await host.cli(["services", action, "web"]);
-      expect(cli.code, `services ${action}: ${cli.stderr}`).toBe(0);
+      const cli = await host.operator(["services", action, "web"]);
+      expect(cli.code, `services ${action}: ${cli.stdout}\n${cli.stderr}`).toBe(0);
     }
   },
 });

@@ -5,64 +5,85 @@
 #   scripts/ci/update-smoke.sh
 #
 # Release N is built from this checkout and pushed to a registry:2 container at
-# localhost:5000/openmapx. The operations agent inspects release manifests with
-# its own Docker CLI, inside its container, so before each update the agent is
-# given what a production registry has without help:
-#   - TLS: `docker manifest inspect` never falls back to plain HTTP, not even for
-#     localhost. The registry serves a throwaway certificate, which the agent's
-#     CLI trusts through /etc/docker/certs.d; the Docker daemon accepts it for
-#     localhost without that.
-#   - an address: localhost is the agent's container, so a forwarder in its
-#     network namespace passes localhost:5000 on to the registry, which listens
-#     on the host's network.
-# The agent then inspects the candidate's image exactly as the update does, and
-# the case fails at once, with the CLI's error, if it cannot.
+# localhost:5000/openmapx, with a throwaway certificate. Every update is checked
+# and applied from the host as an operator does it: the launcher the installed
+# release's ops-agent image prints runs `openmapx update check` and then
+# `openmapx update apply`, without an administrator session, a receipt or the
+# API. The apply runs itself again in the candidate's release, whose CLI runs
+# the release helper in its own process; its images and its manifest are
+# pulled through the host's Docker daemon, which accepts the certificate for
+# localhost. Each apply must name the checked release by its manifest digest
+# and by the registry digest its manifest was pushed under, run in a launcher
+# container of the candidate's ops-agent image, write the host's control audit
+# and leave the API and the operations agent without part in it: no API job,
+# no maintenance and no agent-launched release helper. Each apply must end with
+# the exit status, the reported end, the terminal message and the audited end
+# of the outcome its case expects; a stall fails the case. Every launcher
+# container of an apply is followed into its own log, so the candidate's output
+# survives its container. Only launcher containers of this instance, running
+# the apply's command on its images and started while this run watched, are
+# followed or ever stopped: one that already runs refuses the apply, and
+# another instance's on the same daemon is left alone.
 #
 # Each later release is the previous release's images with one more label (a
 # new digest each), plus a release manifest. Every case starts from a fresh
-# installation of N, selected through the release channel
-# exactly as an operator's installation is:
+# installation of N, selected through the release channel exactly as an
+# operator's installation is. Scheduled backups are off, as the notable-places
+# refresh is: the host apply leases every service, and a scheduled backup
+# running meanwhile would refuse it. Cases that do not depend on the API
+# running stop it before the check, so the check and the apply run while it is
+# down:
 #
-#   happy      an authenticated `update apply` to N+1 succeeds, every role runs
-#              the N+1 image and the operations agent is recreated last. The
-#              agent's journal also holds two rows in an operation shape no
+#   happy      with the API stopped, `update apply` to N+1 succeeds, every role
+#              runs the N+1 image and the operations agent is recreated last.
+#              The agent's journal also holds two rows in an operation shape no
 #              release accepts, as rows of a release with another operation
 #              schema are: one finished configuration apply with the
 #              settlement every release reads, one the agent was stopped in.
 #              Both agents start on them, the finished row is kept as written
 #              and the other fails as needing recovery
-#   unhealthy  N+1's API image fails its health check: the update does not
-#              succeed, nothing after the API and not the agent is recreated,
-#              `openmapx update status` reports rolled_back, and agent N,
-#              started again, leaves `openmapx control status` settled
+#   unhealthy  with the API stopped, N+1's API image fails its health check:
+#              the update does not succeed, nothing after the API and not the
+#              agent is recreated, `openmapx update status` reports
+#              rolled_back, and agent N, started again, leaves `openmapx
+#              control status` settled
 #
 # UPDATE_SMOKE_LIFECYCLE=1 adds these cases, which take long enough that only
 # the nightly and manually dispatched runs set it:
 #
-#   migration                  N+1's API image carries one more migration; the
-#                              helper applies it and N+1 runs at its head
+#   migration                  with the API stopped, N+1's API image carries one
+#                              more migration; the helper applies it, the
+#                              apply is killed while the candidate soaks the
+#                              replaced services, and `openmapx update finish`
+#                              through the launcher takes over its lease and
+#                              commits: N+1 runs at its head
 #   failing_migration          the extra migration raises: the update ends
 #                              contained, API N runs again, nothing else was
 #                              replaced and the original generation is current
-#   slow_migration             the migration takes six minutes, longer than the
-#                              API's health window; the update succeeds
+#   slow_migration             with the API stopped, the migration takes six
+#                              minutes, longer than the API's health window;
+#                              the update succeeds
 #   unhealthy_after_migration  with the pre-update backup, the migration commits
-#                              and API N+1 is unhealthy: the update ends partial,
-#                              the web app's /update-status reports the failure,
-#                              and `openmapx update revert --yes` brings back
-#                              API N on N's schema while the API is down
-#   definition_change          N+1 changes a release-pinned service's definition
-#                              and an engine's image pin: both run afterwards and
+#                              and API N+1 is unhealthy: the apply ends partial
+#                              by itself and leaves the update open, the web
+#                              app's /update-status reports the failure, and
+#                              `openmapx update revert --yes` brings back API N
+#                              on N's schema while the API is down
+#   definition_change          with the API stopped, N+1 changes a
+#                              release-pinned service's definition and an
+#                              engine's image pin: both run afterwards and
 #                              nothing is drifted; `openmapx update status`,
 #                              run through the launcher N+1's ops-agent image
 #                              prints, reports the update committed
-#   postgres_major             N+1 pins a PostGIS image of the next PostgreSQL
-#                              major against the 18 volume: the service is held
-#                              on its image and its container kept,
-#                              engine-data-format:postgis is raised, and only
-#                              the guard's probe ever starts the new image
+#   postgres_major             with the API stopped, N+1 pins a PostGIS image of
+#                              the next PostgreSQL major against the 18 volume:
+#                              the service is held on its image and its
+#                              container kept, engine-data-format:postgis is
+#                              raised, and only the guard's probe ever starts
+#                              the new image
 #   real_previous_release      N is the published stable release from GHCR and
-#                              N+1 this checkout's build; skipped only while
+#                              N+1 this checkout's build, applied through the
+#                              stable release's launcher; skipped only while
 #                              UPDATE_SMOKE_PRELAUNCH=1 and the registry
 #                              reports release-manifest:stable as unknown
 #
@@ -77,11 +98,20 @@
 # it removes the compose project "openmapx", the registry containers and every
 # ignored file under infra/docker. Run it on a Linux host with Docker Engine.
 #
+# An administrator session is still created on N: only the checks after an
+# update read the API (attention items, drift, extensions) and the diagnostics.
+#
+# The restore rehearsal sources this file. Its agent operations read release
+# manifests with the agent's own Docker CLI, inside the agent's container, so
+# prepare_agent_registry_access gives the agent what a production registry
+# has without help (see there); no case of this file needs it any more.
+#
 # UPDATE_SMOKE_CASES selects cases (default: happy and unhealthy, followed by
 # the lifecycle cases when UPDATE_SMOKE_LIFECYCLE=1, in the order above).
 # UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names an extension for one more case, run
 # after the selected ones: it is installed on N, made one that N+1 cannot run,
-# and must be disabled, not deleted, by the update; empty or unset skips it.
+# and must be disabled, not deleted, by the update, whose apply says it could
+# not check the extension in advance; empty or unset skips it.
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name them.
 set -euo pipefail
 
@@ -185,7 +215,6 @@ engine_id=""
 derive_engine_image() {
   local service="$1" lines="$2" pinned pushed
   step "Derive an image of $service for the next release"
-  stop_registry_forwarder
   reset_project
   start_loopback_registry
   pinned="$(manifest_image "$service")"
@@ -198,20 +227,22 @@ derive_engine_image() {
     fail "the derived image of $service is not on the host by its digest"
 }
 
-# The operations agent's container as it runs now; the self-update replaces it.
+# The operations agent's container as it runs now; an update replaces it.
 agent_container() {
   docker ps --quiet --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=ops-agent" | head -1
 }
 
 # Gives the running operations agent what it needs to reach the registry as it
-# reaches a production one, then checks it does with the candidate's image:
+# reaches a production one, for the restore rehearsal's agent operations that
+# read release manifests (an update applied from the host does not), then
+# checks it does with the release's image:
 #   - the registry's certificate in /etc/docker/certs.d/localhost:5000, which
 #     its Docker CLI trusts;
 #   - a forwarder on localhost:5000 in its network namespace, to the registry
 #     on the host through the agent network's gateway. It runs on the agent's
 #     own image, which has Node.
-# Called before every update, so a recreated agent gets both again.
+# Called before each such operation, so a recreated agent gets both again.
 prepare_agent_registry_access() {
   local release="$1" agent image gateway reference output
   stop_registry_forwarder
@@ -241,8 +272,8 @@ prepare_agent_registry_access() {
         })
         .listen(Number(port), address);
   ' "$gateway" 5000 >/dev/null || fail "could not start the registry forwarder for the operations agent"
-  # While the registry is up (not in the outage case), the agent's own Docker
-  # CLI must read the candidate's image from it, as the update's download does.
+  # While the registry is up, the agent's own Docker CLI must read the
+  # release's image from it, as the agent's own downloads do.
   registry_up || return 0
   reference="$registry/ops-agent:$release"
   local deadline=$((SECONDS + 30))
@@ -327,7 +358,12 @@ publish_release() {
   ' >"$work/manifest-$release/release-manifest.json"
   printf 'FROM scratch\nCOPY release-manifest.json /release-manifest.json\n' >"$work/manifest-$release/Dockerfile"
   docker build --quiet --tag "$registry/release-manifest:$release" "$work/manifest-$release" >/dev/null
-  docker push --quiet "$registry/release-manifest:$release" >/dev/null
+  # The registry digest the manifest is pushed under, which the update must
+  # name: the release the check resolved and the launcher runs again in.
+  local pushed
+  pushed="$(push_image "$registry/release-manifest:$release" release-manifest "$release")" ||
+    fail "could not push the release manifest of $release"
+  echo "${pushed#*@}" >"$work/manifest-oci-$release"
   docker tag "$registry/release-manifest:$release" "$registry/release-manifest:main"
   docker push --quiet "$registry/release-manifest:main" >/dev/null
   echo "$release" >"$work/current-release"
@@ -444,15 +480,11 @@ image_id_of() {
 expected_image_id() { docker image inspect --format '{{.Id}}' "$registry/$1:$2"; }
 
 install_release_one() {
-  stop_registry_forwarder
   reset_project
   configure_environment
   set_env OPENMAPX_RELEASE main
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY "$registry/release-manifest"
-  # The first notable-places build starts right after the installation, runs
-  # for minutes and holds the data-manager target: an update meanwhile is
-  # refused (reported as a generic runtime failure). Each case tests the update.
-  set_env NOTABLE_PLACES_REFRESH_CRON off
+  disable_background_maintenance
   release_counter=0
   publish_release
   step "Install release N"
@@ -465,9 +497,24 @@ install_release_one() {
   [[ "$(image_id_of api)" == "$(expected_image_id api update-smoke-r1)" ]] ||
     fail "the API does not run release N"
   create_admin_session
+  install_operator_launcher
+}
+
+# Work that would hold services while a case updates, off before the first
+# render. The first notable-places build starts right after the installation,
+# runs for minutes and holds the data-manager target. A scheduled backup, at
+# the instance's daily slot, leases services one at a time. The host apply
+# leases every service and is refused while another operation holds one, and
+# it does not wait for the API's maintenance slot, so neither may run
+# meanwhile. Each case tests the update.
+disable_background_maintenance() {
+  set_env NOTABLE_PLACES_REFRESH_CRON off
+  set_env BACKUPS_SCHEDULE_ENABLED false
 }
 
 # Checks the published release and prints "<release id> <manifest digest>".
+# The restore rehearsal checks its installed release with it; the cases of
+# this file check through `openmapx update check` (check_update).
 check_release() {
   local output release digest
   output="$(openmapx compose release --check 2>&1)" || fail "compose release --check failed: $output"
@@ -477,112 +524,427 @@ check_release() {
   echo "$release $digest"
 }
 
-# Runs the authenticated update to the checked release. Returns its status.
-#   update_apply <name> <release> <digest> [backup]
-# Only with "backup" does the update take the pre-update backup. A case that
-# crosses the instance's daily backup slot can meet the scheduled backup: when
-# the API refused the update for a running backup job, the update waits for
-# that job and is applied once more. Every other refusal fails as it is.
+# The host's own records are owned by the owner of infra/docker/state, which
+# the launcher runs the CLI as. A smoke run as another user reads them, and
+# runs the launcher, through sudo.
+state_runner=()
+set_state_runner() {
+  state_runner=()
+  [[ "$(stat -c %u "$root/$infra/state")" == "$(id -u)" ]] || state_runner=(sudo -n)
+}
+
+# Prints a file under infra/docker/state, read as its owner:
+#   state_cat <path below infra/docker/state>
+state_cat() { ${state_runner[@]+"${state_runner[@]}"} cat "$root/$infra/state/$1"; }
+
+# The ops-agent image the current configuration generation names for the CLI,
+# as the launcher reads it.
+current_cli_image() {
+  local image
+  image="$(state_cat ops-agent/configuration/current/cli-image)" ||
+    fail "the current configuration generation names no CLI image"
+  [[ "$image" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]] ||
+    fail "the current configuration generation names no release image for the CLI: $image"
+  echo "$image"
+}
+
+# Writes the launcher an ops-agent image prints for itself, as an operator
+# installs a release's launcher asset, and makes it executable:
+#   print_launcher <ops-agent image by digest> <path>
+print_launcher() {
+  local image="$1" path="$2"
+  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+    launcher print --image "$image" >"$path" || fail "$image printed no launcher"
+  grep -qxF "BOOTSTRAP_IMAGE='$image'" "$path" || fail "the launcher $image printed does not bootstrap it"
+  chmod 755 "$path"
+}
+
+# The launcher of the installed release, as an operator installs it, and the
+# command that runs it: as the owner of the instance's state, with
+# OPENMAPX_ROOT_DIR naming the instance, from the instance directory. It runs
+# the CLI of whichever release the current configuration generation names, so
+# it serves every later release too.
+operator_launcher=""
+launcher_argv=()
+install_operator_launcher() {
+  step "Install the launcher of the installed release"
+  set_state_runner
+  operator_launcher="$work/openmapx"
+  print_launcher "$(current_cli_image)" "$operator_launcher"
+  launcher_argv=(${state_runner[@]+"${state_runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$operator_launcher")
+}
+
+# Runs `openmapx <arguments>` through the installed launcher, as an operator
+# on the host does: no administrator session and no API.
+launcher_cli() { (cd "$root" && timeout --kill-after=30 "$update_timeout_seconds" "${launcher_argv[@]}" "$@"); }
+
+# Stops the API, so the update is checked and applied while it is down, as an
+# operator does when the API fails. The update recreates it.
+stop_api() {
+  step "Stop the API"
+  local container
+  container="$(service_containers api | head -1)"
+  [[ -n "$container" ]] || fail "no API container runs to stop"
+  docker stop --time 30 "$container" >/dev/null || fail "could not stop the API"
+  ! api_answers || fail "the API still answers after it was stopped"
+}
+
+# Checks the configured channel from the host, as an operator does before an
+# update, and prints "<release id> <manifest digest>". The check must offer
+# the apply command for exactly that release: a check that refuses the
+# release, finds it running or finds an update open prints none, whatever its
+# exit status.
+check_update() {
+  local output release digest offered
+  output="$(launcher_cli update check 2>&1)" || fail "openmapx update check failed: $output"
+  release="$(sed -nE 's/^.*Checked release: ([A-Za-z0-9._-]+).*$/\1/p' <<<"$output" | head -1)"
+  digest="$(sed -nE 's/^.*Manifest digest: (sha256:)?([a-f0-9]{64}).*$/\2/p' <<<"$output" | head -1)"
+  [[ -n "$release" && -n "$digest" ]] || fail "could not read the checked release from: $output"
+  offered="$(sed -nE 's/^.*Apply it: openmapx update apply --release-id ([A-Za-z0-9._-]+) --digest (sha256:)?([a-f0-9]{64})$/\1 \3/p' \
+    <<<"$output" | tail -1)"
+  [[ "$offered" == "$release $digest" ]] ||
+    fail "openmapx update check did not offer to apply $release: $output"
+  echo "$release $digest"
+}
+
+# Applies the checked release from the host, as an operator does: the
+# installed launcher runs `openmapx update apply` without an administrator
+# session, a receipt or the API, and the CLI runs itself again in the
+# candidate's release. The apply must end as <expected> says: "committed"
+# (status 0), "contained", "rolled_back" or "partial" (status 1), or "killed"
+# (status 137: its candidate's launcher container was killed before it ended).
+# Anything else fails the case, a stall included.
+#   update_apply <name> <release> <digest> <expected> [backup]
+# Only with "backup" does the update take the pre-update backup. The CLI's
+# output is kept in $work/update-<name>.log, and each launcher container of
+# the apply in $work/launcher-<name>-<id>.log (launcher_attempt). The apply
+# must have recorded an update, whose records are checked
+# (assert_host_update_records).
 update_apply() {
-  local name="$1" release="$2" digest="$3" status=0 follower backup_job options=(--no-backup)
-  [[ "${4:-}" != backup ]] || options=()
-  prepare_agent_registry_access "$release"
-  follow_helpers "$name" &
-  follower=$!
-  update_apply_once "$name" "$release" "$digest" ${options[@]+"${options[@]}"} || status=$?
-  if ((status != 0 && status != 124)) && backup_job="$(update_refused_by_backup_job "$name")"; then
-    echo "The update was refused while backup job $backup_job runs; applying it again after that job"
-    wait_for_backup_job "$backup_job"
-    status=0
-    update_apply_once "$name" "$release" "$digest" ${options[@]+"${options[@]}"} || status=$?
-  fi
-  kill "$follower" 2>/dev/null || true
-  wait "$follower" 2>/dev/null || true
-  return "$status"
+  local name="$1" release="$2" digest="$3" expected="$4" backup="${5:-}" code since update_id
+  local options=(--no-backup) cli_image outer candidate
+  case "$expected" in
+    committed) code=0 ;;
+    contained | rolled_back | partial) code=1 ;;
+    killed) code=137 ;;
+    *) fail "update_apply cannot expect an apply that ends '$expected'" ;;
+  esac
+  [[ "$backup" != backup ]] || options=()
+  # The installed release's image, which the launcher runs, and the
+  # candidate's, which the apply runs itself again in.
+  cli_image="$(current_cli_image)" || fail "the current configuration generation names no CLI image"
+  outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
+    fail "the image $cli_image the launcher runs is not on the host"
+  candidate="$(expected_image_id ops-agent "$release")" ||
+    fail "the operations-agent image of $release is not on the host"
+  since="$(date +%s)"
+  launcher_attempt "update-$name" "$name" "$outer $candidate" \
+    update apply --release-id "$release" --digest "$digest" ${options[@]+"${options[@]}"}
+  ((launcher_status == code)) ||
+    fail "openmapx update apply to $release exited $launcher_status, not $code, the status of an apply that ends $expected: $(tail -5 "$work/update-$name.log" | tr '\n' ' ')"
+  update_id="$(sed -nE "s/^.*Applying $release as update ([0-9a-f-]{36})$/\1/p" "$work/update-$name.log" | tail -1)"
+  [[ -n "$update_id" ]] || fail "the apply to $release recorded no update"
+  assert_host_update_records "$name" "$update_id" "$release" "$digest" "$since" "$expected" "$backup"
 }
 
-# One `update apply` with a fresh receipt; the CLI's output is kept in
-# $work/update-<name>.log. Returns its status.
-#   update_apply_once <name> <release> <digest> [<option>...]
-update_apply_once() {
-  local name="$1" release="$2" digest="$3" status=0
+# Runs `openmapx <arguments>` through the installed launcher, as an operator
+# on the host does, with its output in $work/<log>.log, and follows each
+# launcher container of this instance that runs `openmapx <arguments>` on one
+# of the image IDs given into $work/launcher-<name>-<id>.log: the output of a
+# container the CLI starts then survives it. Each such container is recorded
+# in $work/launchers-<name> as launcher_containers prints it, and in
+# $work/launcher-ledger, the only containers this run ever stops.
+#   launcher_attempt <log> <name> <image ids> <arguments>...
+# A launcher container of this instance that already runs is refused and left
+# running: this run could not tell it from its own. A command still running
+# after update_timeout_seconds has stalled: the containers it started are
+# stopped and the case fails, as it does when one of them still runs a minute
+# after the command returned. Sets launcher_status to the command's status.
+launcher_status=0
+launcher_follower=""
+launcher_attempt() {
+  local log="$1" name="$2" images="$3" running started status=0 left
   shift 3
-  rm -f "$work/receipt-$name"
-  # The CLI observes an update for up to an hour. One that has not finished
-  # after update_timeout_seconds has stalled; the case fails then, with the
-  # diagnostics of the stall.
-  NODE_TLS_REJECT_UNAUTHORIZED=0 logged "update-$name" timeout "$update_timeout_seconds" \
-    pnpm --silent openmapx update apply \
-    --release-id "$release" --digest "$digest" --session-file "$cookie_file" \
-    --receipt "$work/receipt-$name" --api-origin https://localhost "$@" || status=$?
-  if ((status == 124)); then
-    echo "✗ the update to $release did not finish within ${update_timeout_seconds}s" >&2
+  running="$(launcher_containers any)" || fail "could not list this instance's launcher containers before openmapx $*"
+  [[ -z "$running" ]] ||
+    fail "launcher containers of this instance already run, so openmapx $* could not be told from them; they were left running: $(cut -d' ' -f1 <<<"$running" | tr '\n' ' ')"
+  : >"$work/launchers-$name"
+  started="$(date +%s)"
+  follow_launchers "$name" "$images" "$started" "$@" &
+  launcher_follower=$!
+  (cd "$root" && logged "$log" timeout --kill-after=60 "$update_timeout_seconds" \
+    "${launcher_argv[@]}" "$@") || status=$?
+  launcher_status=$status
+  # timeout ends a stalled command with 124, or 137 once it had to kill it; a
+  # command killed before its deadline returns 137 as well.
+  if ((status == 124 || status == 137)) && (($(date +%s) - started >= update_timeout_seconds)); then
+    echo "✗ openmapx $* did not finish within ${update_timeout_seconds}s" >&2
+    stop_followed_launchers "$name"
+    stop_follower
+    fail "openmapx $* did not finish within ${update_timeout_seconds}s; the launcher containers it started were stopped"
   fi
-  return "$status"
+  if ! left="$(await_launchers_gone "$images" "$@")"; then
+    stop_followed_launchers "$name"
+    stop_follower
+    fail "launcher containers of openmapx $* still ran a minute after it returned and were stopped: $(tr '\n' ' ' <<<"$left")"
+  fi
+  stop_follower
 }
 
-# Prints the active backup job and succeeds when the update's CLI reported
-# HTTP 409 while one runs. The API answers an update with 409 naming the job
-# that holds the maintenance slot, a backup job among them, but the CLI prints
-# only the status, so the job is read from Activity.
-#   update_refused_by_backup_job <name>
-update_refused_by_backup_job() {
-  local name="$1" jobs id
-  grep -qF "Administrative API returned HTTP 409" "$work/update-$name.log" || return 1
-  jobs="$(admin_api GET "/api/admin/jobs?status=active&limit=200" 2>/dev/null)" || return 1
-  id="$(node -e '
-    const fs = require("node:fs");
-    const { jobs } = JSON.parse(fs.readFileSync(0, "utf8"));
-    const job = (Array.isArray(jobs) ? jobs : []).find(
-      (entry) => typeof entry?.type === "string" && entry.type.startsWith("backup.") &&
-        entry.source === "application" && typeof entry.id === "string",
-    );
-    if (job) console.log(job.id);
-  ' <<<"$jobs" 2>/dev/null)" || return 1
-  [[ -n "$id" ]] || return 1
-  echo "$id"
+# The running launcher containers of this instance that run `openmapx
+# <words>` (any command without words): the CLI of an ops-agent image the
+# launcher started, with the launcher's interface variable, outside any
+# Compose project, with this instance as its working directory and in
+# OPENMAPX_ROOT_DIR, as the launcher resolves it. <images> is "any" or the
+# image IDs, separated by spaces, one of which a container must run. Prints
+# "<id> <image id> <release> <started>" for each: the release the launcher
+# named in OPENMAPX_LAUNCHER_RELEASE ("-" for none) and when it started, in
+# seconds since the epoch. Another instance's launcher containers on the same
+# daemon are never listed.
+#   launcher_containers <images|any> [words...]
+launcher_containers() {
+  local images="$1" ids instance
+  shift
+  instance="$(cd "$root" && pwd -P)" || return 1
+  ids="$(docker ps --quiet --no-trunc 2>/dev/null)" || return 1
+  [[ -n "$ids" ]] || return 0
+  # An incomplete inventory cannot establish that the launcher has exited.
+  # shellcheck disable=SC2086
+  docker inspect $ids 2>/dev/null | LISTED="$ids" INSTANCE="$instance" IMAGES="$images" node -e '
+    const { INSTANCE: instance, IMAGES: images } = process.env;
+    const words = process.argv.slice(1);
+    const cli = ["--", "node", "/app/apps/ops-agent/dist/cli.mjs"];
+    const containers = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const listed = new Set(process.env.LISTED.split(/\s+/));
+    if (!Array.isArray(containers) || containers.length !== listed.size ||
+        !containers.every(c => listed.delete(c?.Id) && typeof c?.State?.Running === "boolean"))
+      throw Error("Incomplete launcher inventory");
+    for (const container of containers) {
+      const config = container?.Config ?? {};
+      const env = new Map((config.Env ?? []).map((entry) => {
+        const at = entry.indexOf("=");
+        return [entry.slice(0, at), entry.slice(at + 1)];
+      }));
+      const cmd = config.Cmd ?? [];
+      const started = Math.floor(Date.parse(container.State?.StartedAt ?? "") / 1000);
+      if (
+        !/^[a-f0-9]{64}$/.test(container.Id ?? "") ||
+        container.State?.Running !== true ||
+        env.get("OPENMAPX_LAUNCHER_VERSION") !== "1" ||
+        (config.Labels ?? {})["com.docker.compose.project"] ||
+        config.WorkingDir !== instance ||
+        env.get("OPENMAPX_ROOT_DIR") !== instance ||
+        JSON.stringify(config.Entrypoint) !== JSON.stringify(["/sbin/tini"]) ||
+        !cli.every((part, index) => cmd[index] === part) ||
+        !words.every((word, index) => cmd[cli.length + index] === word) ||
+        (images !== "any" && !images.split(" ").includes(container.Image)) ||
+        !Number.isFinite(started)
+      )
+        continue;
+      const release = env.get("OPENMAPX_LAUNCHER_RELEASE") || "-";
+      console.log([container.Id, container.Image, release, started].join(" "));
+    }
+  ' "$@"
 }
 
-# Waits until a backup job has ended, however it ended, and fails when it is
-# still queued or running after the timeout (default 15 minutes). A request
-# that fails counts as not ended yet.
-#   wait_for_backup_job <job id> [<timeout seconds>]
-wait_for_backup_job() {
-  local id="$1" deadline=$((SECONDS + ${2:-900})) body status="unanswered"
-  while true; do
-    if body="$(admin_api GET "/api/admin/jobs/$id?source=application" 2>/dev/null)"; then
-      status="$(node -e '
-        const fs = require("node:fs");
-        const job = JSON.parse(fs.readFileSync(0, "utf8"));
-        console.log(typeof job.status === "string" ? job.status : "unknown");
-      ' <<<"$body" 2>/dev/null)" || status="unknown"
-    fi
-    case "$status" in
-      succeeded | failed | cancelled) return 0 ;;
-    esac
-    ((SECONDS < deadline)) || fail "backup job $id has not ended within the wait (last status: $status)"
-    sleep $((deadline - SECONDS < 5 ? deadline - SECONDS : 5))
-  done
-}
-
-# The agent starts configuration and release helpers with --rm, so their output
-# is kept by following each one as it appears.
-follow_helpers() {
-  local name="$1" seen=" " helper
-  while true; do
-    for helper in $(
-      docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"
-      docker ps --all --quiet --filter "name=openmapx-release-helper-"
-    ); do
-      [[ "$seen" == *" $helper "* ]] && continue
-      seen+="$helper "
-      docker logs --follow "$helper" >"$work/helper-$name-$helper.log" 2>&1 &
-    done
+# Follows each launcher container of this instance that runs `openmapx
+# <words>` on one of the images into its own log as it appears, and records it
+# in $work/launchers-<name> and $work/launcher-ledger (see launcher_attempt).
+# It stops by itself once the smoke has ended.
+#   follow_launchers <name> <image ids> <since> <words>...
+follow_launchers() {
+  local name="$1" images="$2" since="$3" seen=" " id line
+  shift 3
+  while kill -0 "$$" 2>/dev/null; do
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      ((${line##* } >= since)) || continue
+      id="${line%% *}"
+      [[ "$seen" == *" $id "* ]] && continue
+      seen+="$id "
+      echo "$line" >>"$work/launchers-$name"
+      echo "$id" >>"$work/launcher-ledger"
+      docker logs --follow "$id" >"$work/launcher-$name-${id:0:12}.log" 2>&1 &
+    done < <(launcher_containers "$images" "$@")
     sleep 1
   done
 }
 
-# Order in which helper containers recreated services, from Compose's events.
+# Stops the follower launcher_attempt started, if it runs.
+stop_follower() {
+  [[ -n "$launcher_follower" ]] || return 0
+  kill "$launcher_follower" 2>/dev/null || true
+  wait "$launcher_follower" 2>/dev/null || true
+  launcher_follower=""
+}
+
+# Stops those of the given containers that still run as launcher containers
+# of this instance: each gets SIGTERM, which an apply takes as an
+# interruption, then SIGKILL. Any other container is left alone.
+#   stop_launchers <id>...
+stop_launchers() {
+  local running id targets=()
+  (($# > 0)) || return 0
+  running=" $(launcher_containers any | cut -d' ' -f1 | tr '\n' ' ') " || {
+    echo "Could not verify launcher ownership. No containers were stopped." >&2
+    return 0
+  }
+  for id in "$@"; do
+    [[ "$running" == *" $id "* ]] && targets+=("$id")
+  done
+  ((${#targets[@]} > 0)) || return 0
+  echo "Stopping launcher containers: ${targets[*]}" >&2
+  docker stop --time 120 "${targets[@]}" >/dev/null 2>&1 || true
+}
+
+# Stops the launcher containers launcher_attempt followed as <name> that still run.
+stop_followed_launchers() {
+  [[ -s "$work/launchers-$1" ]] || return 0
+  # shellcheck disable=SC2046 # One container id per word.
+  stop_launchers $(cut -d' ' -f1 "$work/launchers-$1")
+}
+
+# Stops every launcher container this run followed that still runs as a
+# launcher container of this instance, as the smoke exits.
+stop_own_launchers() {
+  [[ -n "${work:-}" && -s "$work/launcher-ledger" ]] || return 0
+  # shellcheck disable=SC2046 # One container id per word.
+  stop_launchers $(sort -u "$work/launcher-ledger")
+}
+
+# Waits until no launcher container of this instance runs `openmapx <words>`
+# on one of the images; they remove themselves when the CLI ends. Prints
+# those still running a minute later, which run on without the command, and
+# returns 1.
+#   await_launchers_gone <image ids> <words>...
+await_launchers_gone() {
+  local deadline=$((SECONDS + 60)) left
+  while true; do
+    if left="$(launcher_containers "$@" | cut -d' ' -f1)"; then
+      [[ -n "$left" ]] || return 0
+    else
+      left="launcher inventory unavailable"
+    fi
+    if ((SECONDS >= deadline)); then
+      echo "$left"
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+# Bound a database restore to the same launcher and instance as the apply.
+revert_after_migration() {
+  local release="$1" cli_image outer candidate
+  cli_image="$(current_cli_image)" || fail "the current generation names no CLI image"
+  outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
+    fail "the launcher image $cli_image is unavailable"
+  candidate="$(expected_image_id ops-agent "$release")" ||
+    fail "the operations-agent image of $release is unavailable"
+  launcher_attempt revert-after-migration revert-after-migration "$outer $candidate" update revert --yes
+  ((launcher_status == 0)) || fail "openmapx update revert exited $launcher_status"
+}
+
+# The registry digest publish_release pushed a release's manifest under.
+release_oci_digest() { cat "$work/manifest-oci-$1"; }
+
+# Checks the records of an update applied from the host: the update names the
+# checked release by its manifest digest and by the registry digest its
+# manifest was pushed under, and the candidate's operations-agent image as its
+# helper; it has no API job and no maintenance; its first attempt was launched
+# by the host CLI in the candidate's launcher container this apply started and
+# followed (the candidate's image, naming the checked release, started since
+# <since>); the CLI ran itself again in the candidate's release; and the
+# operations agent launched no release helper since the apply started. An
+# apply that ended <expected> printed that end once with its terminal message,
+# and the control audit holds its start and that end, once each. A killed
+# apply printed no end and the audit holds only its start.
+#   assert_host_update_records <name> <update id> <release> <digest> <since> <expected> [backup]
+assert_host_update_records() {
+  local name="$1" id="$2" release="$3" digest="$4" since="$5" expected="$6" backup="${7:-}" log
+  local update attempt audit helpers
+  log="$work/update-$name.log"
+  grep -qF "Running the update in release $release." "$log" ||
+    fail "the apply did not run itself again in the release $release"
+  update="$(state_cat "ops-agent/release-updates/$id/update.json")" ||
+    fail "the update $id has no readable update record"
+  attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+    fail "the update $id has no readable first attempt"
+  audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
+  UPDATE="$update" ATTEMPT="$attempt" AUDIT="$audit" ID="$id" RELEASE="$release" DIGEST="$digest" \
+    OCI="$(release_oci_digest "$release")" HELPER="$(expected_image_id ops-agent "$release")" \
+    BACKUP="$backup" EXPECTED="$expected" SINCE="$since" LOG="$log" \
+    OBSERVED="$work/launchers-$name" node -e '
+    const fs = require("node:fs");
+    const env = process.env;
+    const hex = (value) => (typeof value === "string" ? value.replace(/^sha256:/, "") : value);
+    const update = JSON.parse(env.UPDATE);
+    const attempt = JSON.parse(env.ATTEMPT);
+    const problems = [];
+    if (update.updateId !== env.ID) problems.push(`the record names the update ${update.updateId}`);
+    if (update.to?.releaseId !== env.RELEASE) problems.push(`it applies ${update.to?.releaseId}`);
+    if (hex(update.to?.manifestDigest) !== hex(env.DIGEST))
+      problems.push(`its manifest digest is ${update.to?.manifestDigest}, not the checked ${env.DIGEST}`);
+    if (!hex(env.OCI) || hex(update.to?.ociDigest) !== hex(env.OCI))
+      problems.push(`its registry digest is ${update.to?.ociDigest}, not the pushed ${env.OCI}`);
+    if (update.to?.helperImageId !== env.HELPER)
+      problems.push(`its helper image is ${update.to?.helperImageId}, not the candidate ops-agent ${env.HELPER}`);
+    if (update.apiJobId !== null) problems.push(`it names the API job ${update.apiJobId}`);
+    if (update.maintenanceId !== null) problems.push(`it names the maintenance ${update.maintenanceId}`);
+    if ((update.backupId !== null) !== (env.BACKUP === "backup"))
+      problems.push(`its pre-update backup is ${update.backupId}`);
+    if (attempt.updateId !== env.ID || attempt.mode !== "apply" || attempt.launchedBy !== "host-cli")
+      problems.push(`its first attempt is ${attempt.mode} launched by ${attempt.launchedBy}`);
+    // The launcher container the first attempt names is the candidate one
+    // this apply started and followed.
+    const observed = fs.readFileSync(env.OBSERVED, "utf8").split("\n").filter(Boolean).map((line) => {
+      const [id, image, release, started] = line.split(" ");
+      return { id, image, release, started: Number(started) };
+    });
+    const launcher = observed.find((entry) => entry.id === attempt.launcherContainerId);
+    if (!launcher || launcher.image !== env.HELPER || launcher.release !== `sha256:${hex(env.DIGEST)}` ||
+        !(launcher.started >= Number(env.SINCE)))
+      problems.push(`its first attempt names the launcher container ${attempt.launcherContainerId}, not the candidate one this apply started: ${JSON.stringify(launcher ?? null)}`);
+    const entries = env.AUDIT.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const starts = entries.filter((entry) => entry.action === "update.apply" && entry.updateId === env.ID);
+    const started = starts[0];
+    if (starts.length !== 1 || started.to !== env.RELEASE || hex(started.manifestDigest) !== hex(env.DIGEST) ||
+        started.from !== update.from?.releaseId || started.backupId !== update.backupId)
+      problems.push(`the control audit does not hold its start once: ${JSON.stringify(starts)}`);
+    const ends = entries.filter((entry) => entry.action === "update.apply.ended" && entry.updateId === env.ID);
+    const lines = fs.readFileSync(env.LOG, "utf8").split(/\r?\n/);
+    const reported = lines.filter((line) => line.includes(`The update ${env.ID} to ${env.RELEASE} ended `));
+    if (env.EXPECTED === "killed") {
+      if (reported.length > 0) problems.push(`the killed apply reported an end: ${reported.join(" | ")}`);
+      if (ends.length > 0) problems.push(`the control audit holds an end of the killed apply: ${JSON.stringify(ends)}`);
+    } else {
+      if (reported.length !== 1 || !reported[0].endsWith(` ended ${env.EXPECTED}.`))
+        problems.push(`its CLI did not report the end ${env.EXPECTED} once: ${reported.join(" | ") || "no end"}`);
+      const terminal = {
+        committed: "Verify the running container image digests and service health before declaring the update complete.",
+        contained: `${update.from?.releaseId} still runs. Fix the reported cause, then run openmapx update check again.`,
+        rolled_back: `${update.from?.releaseId} still runs. Fix the reported cause, then run openmapx update check again.`,
+        partial: "The update is still open: run openmapx update status, then openmapx update finish or openmapx update revert.",
+      }[env.EXPECTED];
+      if (!terminal || !lines.some((line) => line.includes(terminal)))
+        problems.push(`its CLI did not end with: ${terminal}`);
+      if (ends.length !== 1 || ends[0].outcome !== env.EXPECTED)
+        problems.push(`the control audit does not hold its end ${env.EXPECTED} once: ${JSON.stringify(ends)}`);
+    }
+    if (problems.length > 0) {
+      console.error(problems.join("\n"));
+      process.exit(1);
+    }
+  ' || fail "the records of the update $id to $release are not those of a host apply"
+  helpers="$(docker events --since "$since" --until "$(date +%s)" --filter type=container \
+    --filter event=start --format '{{.Actor.Attributes.name}}')" ||
+    fail "could not read the container start events of the update $id"
+  helpers="$(grep '^openmapx-release-helper-' <<<"$helpers" || true)"
+  [[ -z "$helpers" ]] ||
+    fail "the operations agent launched a release helper during the host apply: $(tr '\n' ' ' <<<"$helpers")"
+}
+
+# Order in which the update recreated services, from Compose's events.
 recreate_order() {
   docker events --since "$1" --until "$(date +%s)" --filter "type=container" --filter "event=start" \
     --filter "label=com.docker.compose.project=$project" \
@@ -689,10 +1051,11 @@ case_happy() {
   install_release_one
   add_foreign_journal_rows
   publish_release
-  read -r release digest < <(check_release)
+  stop_api
+  read -r release digest < <(check_update)
   local since
   since="$(date +%s)"
-  update_apply happy "$release" "$digest" || fail "the update to $release failed"
+  update_apply happy "$release" "$digest" committed
   assert_stack_healthy
   local name
   for name in api data-manager ops-agent web transitous-runner; do
@@ -710,14 +1073,14 @@ case_unhealthy() {
   # The service's own healthcheck (HTTP on the API's port) overrides any image
   # HEALTHCHECK, so N+1's API starts a process that never answers it.
   EXTRA_api=$'ENTRYPOINT ["node", "-e", "setInterval(() => {}, 1e9)"]\nCMD []' publish_release
-  read -r release digest < <(check_release)
+  stop_api
+  read -r release digest < <(check_update)
   local agent_before
   agent_before="$(image_id_of ops-agent)"
-  # An update that cannot finish is held for the operator; ten minutes cover
-  # the helper's wait for the API's health.
-  if update_timeout_seconds=600 update_apply unhealthy "$release" "$digest"; then
-    fail "the update succeeded although the API is unhealthy"
-  fi
+  # Ten minutes cover the helper's wait for the API's health. The rollback
+  # recreates the replaced services from the original generation, API N among
+  # them, although it was stopped before the update.
+  update_timeout_seconds=600 update_apply unhealthy "$release" "$digest" rolled_back
   # The agent is the only release service recreated after the API.
   [[ "$(image_id_of ops-agent)" == "$agent_before" ]] || fail "the agent was replaced"
   assert_last_update_outcome rolled_back
@@ -730,7 +1093,7 @@ case_unhealthy() {
   docker restart --time 30 "$(agent_container)" >/dev/null || fail "could not restart the operations agent"
   assert_stack_healthy
   local deadline=$((SECONDS + 120)) control
-  until control="$(openmapx control status 2>&1)" &&
+  until control="$(launcher_cli control status 2>&1)" &&
     grep -qF "No leases are held." <<<"$control" &&
     ! grep -qE "is open: run openmapx update status|records cannot be read|^Lock |without a final outcome" <<<"$control"; do
     ((SECONDS < deadline)) || fail "openmapx control status is not settled after the rolled_back update: $control"
@@ -748,39 +1111,24 @@ assert_release_images() {
 }
 
 # The newest update is closed and ended with the outcome, as the host CLI
-# reports it without the API.
+# reports it through the launcher without the API.
 assert_last_update_outcome() {
   local outcome="$1" output
-  output="$(openmapx update status 2>&1)" || fail "openmapx update status failed: $output"
+  output="$(launcher_cli update status 2>&1)" || fail "openmapx update status failed: $output"
   if ! grep -qF "No update is open." <<<"$output" || ! grep -qF ", ended $outcome." <<<"$output"; then
     fail "the update did not end $outcome: $output"
   fi
 }
 
-# Waits until the open update records the outcome and no helper of it runs:
-#   await_open_update_outcome <outcome> <seconds> [<pid of the update CLI>]
-# It fails at once when the update closed with another outcome, or when the
-# update CLI given has ended while no update was ever recorded.
-await_open_update_outcome() {
-  local outcome="$1" deadline=$((SECONDS + $2)) cli="${3:-}" output="" cli_ended
-  while true; do
-    cli_ended=""
-    if [[ -n "$cli" ]] && ! kill -0 "$cli" 2>/dev/null; then cli_ended=1; fi
-    if output="$(openmapx update status 2>&1)"; then
-      if grep -qF "Outcome: $outcome" <<<"$output" &&
-        ! grep -qF "A release helper of this update runs." <<<"$output"; then
-        return 0
-      fi
-      if grep -qF "No update is open." <<<"$output"; then
-        grep -qF ", ended $outcome." <<<"$output" && return 0
-        grep -qF ", ended " <<<"$output" && fail "the update closed without ending $outcome: $output"
-        [[ -z "$cli_ended" ]] ||
-          fail "the update CLI ended before any update was recorded: $(tail -5 "$work"/update-*.log 2>/dev/null)"
-      fi
-    fi
-    ((SECONDS < deadline)) || fail "the update did not end $outcome within $2 s: $output"
-    sleep 10
-  done
+# The newest update is still open with the outcome, as the host CLI reports it
+# through the launcher without the API, and no release helper of it runs.
+assert_open_update_outcome() {
+  local outcome="$1" output
+  output="$(launcher_cli update status 2>&1)" || fail "openmapx update status failed: $output"
+  if grep -qF "No update is open." <<<"$output" || ! grep -qF "Outcome: $outcome" <<<"$output" ||
+    grep -qF "A release helper of this update runs." <<<"$output"; then
+    fail "the update is not open with the outcome $outcome: $output"
+  fi
 }
 
 # The attention list holds an item with the key, read with the administrator
@@ -795,15 +1143,215 @@ api_answers() {
   curl --silent --insecure --fail --max-time 10 https://localhost/api/status >/dev/null
 }
 
+# Where the update's first attempt stands, from its progress and attempt
+# records: "soaking <launcher container id>" while the candidate soaks the
+# replaced services with no outcome, "ended <outcome>" once it has one,
+# "invalid <reason>" when the first attempt is not a host apply's, and
+# "waiting <phase>" otherwise, also while the records cannot be read yet.
+#   apply_soak_state <update id>
+apply_soak_state() {
+  local id="$1" progress attempt
+  if ! progress="$(state_cat "ops-agent/release-updates/$id/progress.json" 2>/dev/null)" ||
+    ! attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json" 2>/dev/null)"; then
+    echo "waiting for its records"
+    return 0
+  fi
+  PROGRESS="$progress" ATTEMPT="$attempt" ID="$id" node -e '
+    const { PROGRESS, ATTEMPT, ID } = process.env;
+    let progress, attempt;
+    try {
+      progress = JSON.parse(PROGRESS);
+      attempt = JSON.parse(ATTEMPT);
+    } catch {
+      console.log("waiting for readable records");
+      process.exit(0);
+    }
+    if (attempt.updateId !== ID || attempt.mode !== "apply" || attempt.launchedBy !== "host-cli" ||
+        !/^[a-f0-9]{64}$/.test(attempt.launcherContainerId ?? ""))
+      console.log(`invalid ${JSON.stringify(attempt)} is not the first attempt of a host apply`);
+    else if (progress.updateId !== ID || progress.attemptId !== attempt.attemptId)
+      console.log("waiting for the progress of its first attempt");
+    else if (progress.outcome !== null) console.log(`ended ${progress.outcome}`);
+    else if (progress.phase === "soaking") console.log(`soaking ${attempt.launcherContainerId}`);
+    else console.log(`waiting ${progress.phase}`);
+  '
+}
+
+# Kills the apply of <release> that runs in the background as <pid> while its
+# candidate soaks the replaced services, as a host that loses the process
+# mid-update would. Waits for the update the apply logged and for its soak,
+# no longer than update_timeout_seconds, and fails when the apply ends
+# first. Only the launcher container the update's first attempt names is
+# killed, and only once it is proven to be this run's: a running launcher
+# container of this instance, on the candidate's operations-agent image and
+# naming the checked release, running `openmapx update apply` of that release,
+# started since <since> and followed by this apply. It removes itself. Sets
+# killed_update_id.
+#   kill_apply_while_soaking <name> <release> <digest> <since> <pid>
+killed_update_id=""
+kill_apply_while_soaking() {
+  local name="$1" release="$2" digest="$3" since="$4" apply="$5" log="$work/update-$1.log"
+  local deadline=$((SECONDS + update_timeout_seconds)) id="" state="waiting for the update" status
+  local candidate container line image named started
+  step "Kill the apply of $release while it soaks"
+  candidate="$(expected_image_id ops-agent "$release")" ||
+    fail "the operations-agent image of $release is not on the host"
+  while true; do
+    [[ -n "$id" ]] ||
+      id="$(sed -nE "s/^.*Applying $release as update ([0-9a-f-]{36})$/\1/p" "$log" 2>/dev/null | tail -1)"
+    [[ -z "$id" ]] || state="$(apply_soak_state "$id")"
+    case "$state" in
+      soaking\ *) break ;;
+      ended\ *) fail "the update $id to $release ${state} before it could be killed" ;;
+      invalid\ *) fail "the update $id to $release: ${state#invalid }" ;;
+    esac
+    if ! kill -0 "$apply" 2>/dev/null; then
+      status=0
+      wait "$apply" || status=$?
+      fail "the apply of $release ended with status $status before its soak (${state})"
+    fi
+    ((SECONDS < deadline)) ||
+      fail "the apply of $release did not reach its soak within ${update_timeout_seconds}s (${state})"
+    sleep 2
+  done
+  container="${state#soaking }"
+  line="$(launcher_containers "$candidate" update apply --release-id "$release" --digest "$digest" |
+    awk -v id="$container" '$1 == id')"
+  [[ -n "$line" ]] ||
+    fail "the first attempt of $id names $container, which is no running launcher container of this instance running the apply of $release on its candidate's image"
+  read -r _ image named started <<<"$line"
+  [[ "$named" == "sha256:$digest" ]] ||
+    fail "launcher container $container runs release $named, not the checked sha256:$digest"
+  ((started >= since)) || fail "launcher container $container started before this apply"
+  grep -q "^$container $image " "$work/launchers-$name" ||
+    fail "launcher container $container was not followed by this apply"
+  # Still in its soak right before the kill: an apply that ended meanwhile is
+  # left as it is.
+  state="$(apply_soak_state "$id")"
+  [[ "$state" == "soaking $container" ]] ||
+    fail "the update $id to $release left its soak before it could be killed: $state"
+  echo "Killing launcher container $container of the update $id" >&2
+  docker kill --signal KILL "$container" >/dev/null || fail "could not kill launcher container $container"
+  deadline=$((SECONDS + 60))
+  while docker container inspect "$container" >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || fail "the killed launcher container $container is still there"
+    sleep 1
+  done
+  killed_update_id="$id"
+}
+
+# The update the killed apply recorded is still open without an outcome, in
+# its soak, and its first attempt's host lease is held. Sets
+# killed_operation_key to the operation the lease belongs to.
+#   assert_killed_apply_held <update id>
+killed_operation_key=""
+assert_killed_apply_held() {
+  local id="$1" status attempt leases
+  step "Check that the killed update $id is open and holds its lease"
+  status="$(launcher_cli update status 2>&1)" || fail "openmapx update status failed: $status"
+  if ! grep -qF "Update $id: " <<<"$status" ||
+    ! grep -qF "Outcome: none recorded, phase soaking" <<<"$status"; then
+    fail "the killed update $id is not open in its soak without an outcome: $status"
+  fi
+  attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+    fail "the update $id has no readable first attempt"
+  leases="$(state_cat ops-agent/leases.json)" || fail "the lease store cannot be read"
+  killed_operation_key="$(ATTEMPT="$attempt" LEASES="$leases" node -e '
+    const attempt = JSON.parse(process.env.ATTEMPT);
+    const { leases } = JSON.parse(process.env.LEASES);
+    const lease = leases.find((entry) => entry.leaseId === attempt.leaseId);
+    if (!lease || lease.state !== "held" || lease.ownerKind !== "release.apply" ||
+        lease.owner?.executor !== "host-cli" || !lease.owner?.operationKey) {
+      console.error(`lease ${attempt.leaseId}: ${JSON.stringify(lease ?? null)}`);
+      process.exit(1);
+    }
+    console.log(lease.owner.operationKey);
+  ')" || fail "the host lease of the killed apply of $id is not held"
+}
+
+# Finishes the killed update through the installed launcher, which now runs
+# the candidate's CLI, and checks what the finish did: it took over the
+# killed attempt's lease, recorded a second attempt of its own, launched by
+# the host CLI in the launcher container it ran in, committed the update and
+# left no lease of either attempt. The control audit still holds the apply's
+# start and no end of it.
+#   finish_killed_apply <name> <release> <update id>
+finish_killed_apply() {
+  local name="$1" release="$2" id="$3" log="$work/finish-$1.log" cli_image outer candidate
+  local first second leases audit
+  step "Finish the killed update $id from the host"
+  cli_image="$(current_cli_image)" || fail "the current configuration generation names no CLI image"
+  outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
+    fail "the image $cli_image the launcher runs is not on the host"
+  candidate="$(expected_image_id ops-agent "$release")" ||
+    fail "the operations-agent image of $release is not on the host"
+  first="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+    fail "the update $id has no readable first attempt"
+  launcher_attempt "finish-$name" "finish-$name" "$outer $candidate" update finish
+  ((launcher_status == 0)) ||
+    fail "openmapx update finish of the killed update $id exited $launcher_status: $(tail -5 "$log" | tr '\n' ' ')"
+  grep -qF "Took over the lease of the interrupted attempt $killed_operation_key" "$log" ||
+    fail "the finish did not take over the lease of the killed attempt $killed_operation_key"
+  grep -qF "The finish of update $id ended committed." "$log" ||
+    fail "the finish did not commit the update $id: $(tail -5 "$log" | tr '\n' ' ')"
+  second="$(state_cat "ops-agent/release-updates/$id/attempt-2.json")" ||
+    fail "the finish of $id recorded no second attempt"
+  ! state_cat "ops-agent/release-updates/$id/attempt-3.json" >/dev/null 2>&1 ||
+    fail "the finish of $id recorded more than one attempt"
+  leases="$(state_cat ops-agent/leases.json)" || fail "the lease store cannot be read"
+  audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
+  FIRST="$first" SECOND="$second" LEASES="$leases" AUDIT="$audit" ID="$id" HELPER="$candidate" \
+    OBSERVED="$work/launchers-finish-$name" node -e '
+    const env = process.env;
+    const first = JSON.parse(env.FIRST);
+    const second = JSON.parse(env.SECOND);
+    const problems = [];
+    if (second.updateId !== env.ID || second.mode !== "finish" || second.launchedBy !== "host-cli")
+      problems.push(`its second attempt is ${second.mode} of ${second.updateId} launched by ${second.launchedBy}`);
+    const observed = require("node:fs").readFileSync(env.OBSERVED, "utf8").split("\n").filter(Boolean)
+      .map((line) => line.split(" "));
+    if (second.launcherContainerId === first.launcherContainerId ||
+        !observed.some(([id, image]) => id === second.launcherContainerId && image === env.HELPER))
+      problems.push(`its second attempt names the launcher container ${second.launcherContainerId}, not the candidate one the finish ran in`);
+    if (second.leaseId === first.leaseId || second.attemptId === first.attemptId)
+      problems.push("its second attempt reuses the lease or the identity of the killed attempt");
+    const { leases } = JSON.parse(env.LEASES);
+    const left = leases.filter((lease) => [first.leaseId, second.leaseId].includes(lease.leaseId) ||
+      lease.owner?.executor === "host-cli");
+    if (left.length > 0) problems.push(`host leases are left: ${JSON.stringify(left)}`);
+    const entries = env.AUDIT.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const of = (action) => entries.filter((entry) => entry.action === action && entry.updateId === env.ID);
+    if (of("update.apply").length !== 1 || of("update.apply.ended").length !== 0)
+      problems.push(`the control audit does not hold the start alone of the killed apply: ${JSON.stringify(entries)}`);
+    if (problems.length > 0) {
+      console.error(problems.join("\n"));
+      process.exit(1);
+    }
+  ' || fail "the finish of the killed update $id is not that of a host finish taking over a killed apply"
+}
+
 # Applies a release whose API image carries one more migration, applied by the
-# release helper before it replaces any service.
+# release helper before it replaces any service, with the API stopped. The
+# apply is killed while the candidate soaks the replaced services, and
+# `openmapx update finish` through the launcher takes over the killed
+# attempt's lease and commits the update.
 case_migration() {
-  step "Case: the next release migrates the database"
+  step "Case: the next release migrates the database, and its apply is killed in its soak"
   install_release_one
   make_release_with_migration migration \
     'CREATE TABLE "update_smoke_migration" ("id" integer PRIMARY KEY);'
-  read -r release digest < <(check_release)
-  update_apply migration "$release" "$digest" || fail "the update to $release failed"
+  stop_api
+  read -r release digest < <(check_update)
+  local since apply
+  since="$(date +%s)"
+  # The observer reads the log before the launcher has finished its preflight.
+  : >"$work/update-migration.log"
+  update_apply migration "$release" "$digest" killed &
+  apply=$!
+  kill_apply_while_soaking migration "$release" "$digest" "$since" "$apply"
+  wait "$apply" || fail "the killed apply of $release did not leave the records of a killed host apply"
+  assert_killed_apply_held "$killed_update_id"
+  finish_killed_apply migration "$release" "$killed_update_id"
   assert_stack_healthy
   assert_release_images "$release"
   assert_last_update_outcome committed
@@ -822,17 +1370,19 @@ case_failing_migration() {
   generation_before="$(current_generation)"
   make_release_with_migration failing-migration \
     "DO \$\$ BEGIN RAISE EXCEPTION 'update smoke: this migration fails'; END \$\$;"
-  read -r release digest < <(check_release)
-  if update_apply failing-migration "$release" "$digest"; then
-    fail "the update succeeded although its migration fails"
-  fi
+  # The API keeps running: the helper starts again only the API it stopped for
+  # the migration, and API N must run again afterwards.
+  read -r release digest < <(check_update)
+  update_apply failing-migration "$release" "$digest" contained
   # A render or verify failure before the migration is contained the same way;
   # only the migrator's own lines show that it applied this migration and that
   # it failed (the migrator reports the failure, not the SQL error text). The
-  # helper's log is still being followed for a moment after the CLI returns.
+  # helper runs in the candidate's launcher container and the migration's
+  # output reaches that container's log, which may be followed for a moment
+  # after the CLI returns.
   local deadline=$((SECONDS + 60))
-  until grep -qsF "9000_update_smoke_failing_migration" "$work"/helper-failing-migration-*.log &&
-    grep -qsF "Database migration failed" "$work"/helper-failing-migration-*.log; do
+  until grep -qsF "9000_update_smoke_failing_migration" "$work"/launcher-failing-migration-*.log &&
+    grep -qsF "Database migration failed" "$work"/launcher-failing-migration-*.log; do
     ((SECONDS < deadline)) || fail "the update was contained before its migration ran"
     sleep 2
   done
@@ -853,9 +1403,9 @@ case_slow_migration() {
   make_release_with_migration slow-migration \
     'SET LOCAL statement_timeout = 0;--> statement-breakpoint
 SELECT pg_sleep(360);'
-  read -r release digest < <(check_release)
-  update_timeout_seconds=1800 update_apply slow-migration "$release" "$digest" ||
-    fail "the update to $release failed"
+  stop_api
+  read -r release digest < <(check_update)
+  update_timeout_seconds=1800 update_apply slow-migration "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"
   assert_last_update_outcome committed
@@ -864,8 +1414,11 @@ SELECT pg_sleep(360);'
 }
 
 # The migration commits and API N+1 never becomes healthy, so the update ends
-# partial and the API stays down. The web app reports the failed update, and the
-# host CLI reverts to N from the pre-update backup without the API.
+# partial and the API stays down. The apply runs the helper in its own process,
+# so it ends by itself once the update is partial and leaves the update open.
+# The web app reports the failed update, and the host CLI reverts to N from the
+# pre-update backup without the API. The API runs when the update starts: the
+# migration stops it, as an update from a running instance does.
 case_unhealthy_after_migration() {
   step "Case: the new API image is unhealthy after its migration"
   install_release_one
@@ -873,16 +1426,13 @@ case_unhealthy_after_migration() {
   # passes its own command and still runs.
   EXTRA_api='CMD ["node", "-e", "setInterval(() => {}, 1e9)"]' make_release_with_migration \
     unhealthy-after-migration 'CREATE TABLE "update_smoke_reverted" ("id" integer PRIMARY KEY);'
-  read -r release digest < <(check_release)
+  read -r release digest < <(check_update)
 
-  # The CLI follows the update through the API, which stays down: it is
-  # stopped once the update has its outcome.
-  local apply
-  update_apply after-migration "$release" "$digest" backup &
-  apply=$!
-  await_open_update_outcome partial 1500 "$apply"
-  pkill -f -- "--receipt $work/receipt-after-migration" 2>/dev/null || true
-  wait "$apply" 2>/dev/null || true
+  # Twenty-five minutes cover the backup, the migration and the helper's wait
+  # for the API's health. The apply must end partial, say that the update is
+  # still open and audit that end.
+  update_timeout_seconds=1500 update_apply after-migration "$release" "$digest" partial backup
+  assert_open_update_outcome partial
   [[ "$(database_migration_head)" == "$migration_head_when" ]] ||
     fail "the migration of $release did not commit"
   ! api_answers || fail "the API answers although API N+1 is unhealthy"
@@ -898,7 +1448,7 @@ case_unhealthy_after_migration() {
   ' || fail "the maintenance page does not report the failed update to $release"
 
   step "Revert to release N from the host"
-  logged revert-after-migration openmapx update revert --yes || fail "openmapx update revert failed"
+  revert_after_migration "$release"
   assert_stack_healthy
   api_answers || fail "API N does not answer after the revert"
   assert_release_images update-smoke-r1
@@ -929,8 +1479,9 @@ case_definition_change() {
     }));
   ')"
   publish_release_with_services "$patches"
-  read -r release digest < <(check_release)
-  update_apply definition-change "$release" "$digest" || fail "the update to $release failed"
+  stop_api
+  read -r release digest < <(check_update)
+  update_apply definition-change "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"
   local web_env
@@ -952,23 +1503,18 @@ case_definition_change() {
 }
 
 # Prints the launcher from the ops-agent image the current generation names for
-# the CLI, as an operator installs it, and runs `openmapx update status` through
-# it: the CLI then runs in that image, not from the checkout. The newest update
-# must have ended with the outcome. The launcher runs as the state's owner, so
-# it is started with sudo when that is not this user.
+# the CLI, now the updated release's, as an operator installs a new release's
+# launcher, and runs `openmapx update status` through it: the CLI then runs in
+# that image, not from the checkout. The newest update must have ended with the
+# outcome. The launcher runs as the state's owner, so it is started with sudo
+# when that is not this user.
 assert_launcher_update_status() {
-  local outcome="$1" image launcher="$work/openmapx-launcher" output runner=()
-  step "Read the update status through the installed release's launcher"
-  [[ "$(stat -c %u "$root/$infra/state")" == "$(id -u)" ]] || runner=(sudo -n)
-  image="$(${runner[@]+"${runner[@]}"} cat "$root/$infra/state/ops-agent/configuration/current/cli-image")" ||
-    fail "the current configuration generation names no CLI image"
-  [[ "$image" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]] ||
-    fail "the current configuration generation names no release image for the CLI: $image"
-  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
-    launcher print --image "$image" >"$launcher" || fail "$image printed no launcher"
-  grep -qxF "BOOTSTRAP_IMAGE='$image'" "$launcher" || fail "the launcher $image printed does not bootstrap it"
-  chmod 755 "$launcher"
-  output="$(cd "$root" && ${runner[@]+"${runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$launcher" update status 2>&1)" ||
+  local outcome="$1" image launcher="$work/openmapx-launcher" output
+  step "Read the update status through the updated release's launcher"
+  set_state_runner
+  image="$(current_cli_image)"
+  print_launcher "$image" "$launcher"
+  output="$(cd "$root" && ${state_runner[@]+"${state_runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$launcher" update status 2>&1)" ||
     fail "openmapx update status through the launcher failed: $output"
   if ! grep -qF "No update is open." <<<"$output" || ! grep -qF ", ended $outcome." <<<"$output"; then
     fail "the launcher's CLI does not report the update as ended $outcome: $output"
@@ -1010,9 +1556,10 @@ case_postgres_major() {
     }));
   ')"
   publish_release_with_services "$patches"
-  read -r release digest < <(check_release)
+  stop_api
+  read -r release digest < <(check_update)
   since="$(date +%s)"
-  update_apply postgres-major "$release" "$digest" || fail "the update to $release failed"
+  update_apply postgres-major "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"
   [[ "$(image_id_of postgis)" == "$postgis_before" ]] || fail "postgis was not held on its image"
@@ -1035,8 +1582,9 @@ case_postgres_major() {
 }
 
 # Installs N from the published stable release and updates it to this
-# checkout's build, so the first real upgrade is rehearsed every night once a
-# stable release exists.
+# checkout's build through the stable release's launcher, so the first real
+# upgrade is rehearsed every night once a stable release exists. The API keeps
+# running, as on an instance updated in the ordinary way.
 case_real_previous_release() {
   step "Case: update from the published stable release"
   local stable="ghcr.io/openmapx/release-manifest:stable" container manifest_dir sequence inspect_error
@@ -1065,12 +1613,11 @@ case_real_previous_release() {
   ' "$manifest_dir/release-manifest.json")" || fail "could not read the stable release's sourceSequence"
 
   step "Install the stable release"
-  stop_registry_forwarder
   reset_project
   configure_environment
   set_env OPENMAPX_RELEASE stable
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
-  set_env NOTABLE_PLACES_REFRESH_CRON off
+  disable_background_maintenance
   logged release-stable openmapx compose release || fail "compose release of $stable failed"
   logged render-stable openmapx compose render || fail "compose render failed"
   logged start-stable openmapx services start postgis redis traefik api data-manager ||
@@ -1078,6 +1625,7 @@ case_real_previous_release() {
   logged up-stable openmapx compose up || fail "compose up failed"
   assert_stack_healthy
   create_admin_session
+  install_operator_launcher
 
   # This checkout's build, newer than the stable release, on the main channel
   # of the local registry.
@@ -1087,8 +1635,8 @@ case_real_previous_release() {
   release_sequence_base="$sequence"
   publish_release
   release_sequence_base=1000
-  read -r release digest < <(check_release)
-  update_apply real-previous "$release" "$digest" || fail "the update from $stable to $release failed"
+  read -r release digest < <(check_update)
+  update_apply real-previous "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"
   assert_last_update_outcome committed
@@ -1101,8 +1649,8 @@ case_real_previous_release() {
 # built from one source and provide the same protocol, so both retire the
 # service. Release N's agent is stopped around the rewrite and started again so
 # it sets the repository aside and drops the retired service from
-# service-selection.json at start; otherwise N's update maintenance render
-# would fail against the stale selection. This case therefore covers N+1's side
+# service-selection.json at start; otherwise the update's render of N+1's
+# configuration would fail against the stale selection. This case therefore covers N+1's side
 # (starting on a set-aside record with a container left running, completing an
 # unblocked update, reconciling after the update, removing the container by id,
 # and uninstalling while disabled), not the transition where N runs the service
@@ -1149,9 +1697,12 @@ retire_extension_services() {
 
 # An installed extension the new release cannot run does not stop the update:
 # the release disables it, says so under attention and leaves its data, and it
-# can be uninstalled with its data while it is disabled. The extension is the
-# one UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names: a catalogue id or the HTTPS
-# URL of an extension.json with at least one service that has a named volume.
+# can be uninstalled with its data while it is disabled. The releases of this
+# smoke are channel builds, which publish no extension protocol, so the apply
+# says before it changes anything that it could not check the installed
+# extensions, and goes on. The extension is the one
+# UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names: a catalogue id or the HTTPS URL of
+# an extension.json with at least one service that has a named volume.
 case_upgrade_with_incompatible_extension() {
   step "Case: update with an extension the new release cannot run"
   local release digest deadline item
@@ -1160,8 +1711,10 @@ case_upgrade_with_incompatible_extension() {
   item="extension-incompatible:$extension_id"
   retire_extension_services
   publish_release
-  read -r release digest < <(check_release)
-  update_apply incompatible "$release" "$digest" || fail "the update to $release failed"
+  read -r release digest < <(check_update)
+  update_apply incompatible "$release" "$digest" committed
+  grep -qF "cannot check your installed extensions in advance" "$work/update-incompatible.log" ||
+    fail "the apply did not say that it could not check the installed extensions"
   assert_stack_healthy
   [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
     fail "the operations agent does not run $release"
@@ -1189,17 +1742,17 @@ case_upgrade_with_incompatible_extension() {
   [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
 }
 
-# Removes the registry, then runs the install smoke's cleanup with the
-# original exit status.
 diagnostics_dir="${UPDATE_SMOKE_DIAGNOSTICS_DIR:-}"
 
 # Writes what explains a failed case into $diagnostics_dir, before the install
 # smoke's cleanup removes the containers: the latest administrative jobs as the
 # API reports them (status, error and result, and each unfinished job alone with
-# its observation), the agent's operations and the states its operation route
-# reports, the CLI receipts, every container's state, and the logs of the
-# roles and of every configuration and release helper, including exited ones. Secrets and environment files are not copied;
-# the session cookie is only read by curl.
+# its observation), the CLI's and each followed launcher container's output,
+# the host's update records and control audit, the update status as the host
+# CLI reads it, every container's state, and the logs of the roles, of every
+# launcher container of this instance still running and of every configuration
+# and release helper, including exited ones. Secrets and environment files are
+# not copied; the session cookie is only read by curl.
 dump_diagnostics() {
   [[ -n "$diagnostics_dir" ]] || return 0
   mkdir -p "$diagnostics_dir"
@@ -1227,13 +1780,20 @@ dump_diagnostics() {
         "https://localhost/api/admin/jobs/$job_id" >"$diagnostics_dir/admin-job-$job_id.json" 2>&1 || true
     done <"$diagnostics_dir/admin-jobs.tsv"
   fi
-  local receipt
-  for receipt in "$work"/receipt-*; do
-    if [[ -f "$receipt" ]]; then cp "$receipt" "$diagnostics_dir/" 2>/dev/null || true; fi
-  done
-  cp "$work"/*.log "$diagnostics_dir/" 2>/dev/null || true
-  # The open or last update as the host CLI reads it, without the API.
-  if [[ -f "$env_file" ]]; then
+  # The CLI's output, each followed launcher container's and which ones were followed.
+  cp "$work"/*.log "$work"/launchers-* "$work"/launcher-ledger "$diagnostics_dir/" 2>/dev/null || true
+  # The host's records of each update (release, phase, outcome, attempts; no
+  # secret) and the control audit, read as the state's owner.
+  if [[ -d "$root/$infra/state/ops-agent" ]]; then
+    ${state_runner[@]+"${state_runner[@]}"} tar -C "$root/$infra/state/ops-agent" -cf - release-updates \
+      control-audit.jsonl 2>/dev/null | tar -C "$diagnostics_dir" -xf - 2>/dev/null || true
+  fi
+  # The open or last update as the host CLI reads it, without the API: through
+  # the installed launcher once a case installed one.
+  if ((${#launcher_argv[@]} > 0)); then
+    (cd "$root" && timeout --kill-after=10 60 "${launcher_argv[@]}" update status) \
+      >"$diagnostics_dir/update-status.txt" 2>&1 || true
+  elif [[ -f "$env_file" ]]; then
     timeout 60 pnpm --silent openmapx update status >"$diagnostics_dir/update-status.txt" 2>&1 || true
   fi
   docker ps --all --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' \
@@ -1242,8 +1802,9 @@ dump_diagnostics() {
   agent="$(agent_container)"
   if [[ -n "$agent" ]] && ((release_counter > 0)); then
     # Whether the agent's own Docker CLI reads the newest release's image, as
-    # an update's download does. A self-update replaces the agent, and the new
-    # one has no certificate or forwarder until the next update.
+    # the agent's own downloads do. A recreated agent has no certificate or
+    # forwarder until prepare_agent_registry_access runs again, and an update
+    # applied from the host never gives it them.
     reference="$registry/ops-agent:update-smoke-r$release_counter"
     {
       echo "registry from the agent ($reference):"
@@ -1265,13 +1826,21 @@ dump_diagnostics() {
       --filter "label=com.docker.compose.service=data-manager"
     docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"
     docker ps --all --quiet --filter "name=openmapx-release-helper-"
+    launcher_containers any | cut -d" " -f1
   )
 }
 
+# Writes the diagnostics of a failure, stops the follower and every launcher
+# container this run followed that still runs as one of this instance's (an
+# apply that outlived its CLI would go on changing the stack being removed;
+# another instance's and one this run did not start are left alone), removes
+# the registries, then runs the install smoke's cleanup with the original exit
+# status.
 update_exit() {
   local status=$?
   if ((status != 0)); then dump_diagnostics || true; fi
-  stop_registry_forwarder
+  stop_follower
+  stop_own_launchers
   stop_loopback_registry
   docker rm --force "$registry_name" >/dev/null 2>&1 || true
   on_exit "$status"
@@ -1280,7 +1849,7 @@ update_exit() {
 update_main() {
   step "Check preconditions"
   local tool
-  for tool in docker node openssl pnpm curl awk git pkill readlink; do
+  for tool in docker node openssl pnpm curl awk git readlink stat tar timeout; do
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"

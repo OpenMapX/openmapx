@@ -287,7 +287,7 @@ describe("required database test gate", () => {
       );
   });
 
-  it("lists the eleven nightly crash-point scenarios, each on disk", () => {
+  it("lists the twelve nightly crash-point scenarios, each on disk", () => {
     const scenarios = "apps/api/src/services/__tests__/crash-points/scenarios";
     expect(nightlyScenarioFiles()).toEqual(
       [
@@ -296,6 +296,7 @@ describe("required database test gate", () => {
         "helper-killed-during-migration-rolled-back",
         "host-restart-during-replace",
         "migration-fails",
+        "operator-killed-during-backup",
         "revert-image-removed",
         "rollback-fails",
         "soak-probe-failure",
