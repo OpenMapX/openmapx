@@ -74,8 +74,8 @@ export interface IntegrationPending {
   transactionId: string;
   /**
    * `prepared`: the record was written, the files may or may not have been
-   * swapped. `published`: the new files are in place and the previous copy
-   * waits for the transaction to settle.
+   * swapped. Only packages reach `published`, while the previous copy
+   * waits for the API to settle the transaction.
    */
   phase: "prepared" | "published";
   /**

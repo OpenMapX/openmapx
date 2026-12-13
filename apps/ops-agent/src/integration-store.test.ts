@@ -30,13 +30,14 @@ import { buildOpsAgentServer } from "./server";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
-  return { ...actual, fsyncSync: vi.fn(actual.fsyncSync) };
+  return { ...actual, fsyncSync: vi.fn(actual.fsyncSync), rmSync: vi.fn(actual.rmSync) };
 });
 const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");
 
 const roots: string[] = [];
 afterEach(() => {
   vi.mocked(fsyncSync).mockImplementation(realFs.fsyncSync);
+  vi.mocked(rmSync).mockImplementation(realFs.rmSync);
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -291,7 +292,7 @@ describe("integration store", () => {
     );
 
     expect(f.downloads).toEqual([source.url]);
-    expect(record(f, "weather-radar")?.pending?.next.source).toEqual({
+    expect(record(f, "weather-radar")?.source).toEqual({
       kind: "artifact",
       url: source.url,
       sha256: source.sha256,
@@ -536,11 +537,154 @@ describe("integration store", () => {
     ).toEqual(["weather-radar"]);
   });
 
+  it("installs through the fixed CLI despite a lost publish reply and removes through the same store", async () => {
+    const { installThroughLocalAgent, removeThroughLocalAgent, IntegrationInspectionRefused } =
+      await import("../../../packages/cli/src/lib/agent-integrations");
+    const f = fixture();
+    const source = await artifact(f, "weather-radar");
+    const infraDir = join(f.root, "infra/docker");
+    mkdirSync(join(infraDir, "data"), { recursive: true, mode: 0o700 });
+    await provisionControlDirectories(infraDir);
+    const installation = openControlInstallation({
+      infraDir,
+      role: "ops-agent",
+      serviceIds: ["ops-agent"],
+    });
+    const journal = await openOpsJobJournal(services.agentStatePaths(infraDir).journal);
+    const runtime = createUnavailableRuntime();
+    installIntegrationRuntime(runtime, f.store);
+    const app = buildOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": Buffer.alloc(32, 32).toString("base64url") },
+      resourcePolicy: allowAllResources,
+      journal,
+      controlInstallation: installation,
+      runtime,
+    });
+    try {
+      const url = await app.listen({ host: "127.0.0.1", port: 0 });
+      const tokenFile = join(f.root, "fixed-token");
+      writeFileSync(tokenFile, apiToken, { mode: 0o600 });
+      vi.stubEnv("OPS_AGENT_API_TOKEN_FILE", tokenFile);
+      vi.stubEnv("PORT", new URL(url).port);
+      const send = globalThis.fetch;
+      let lost = false;
+      vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+        if (!input.startsWith(url + "/")) throw new Error("unexpected host");
+        const response = await send(input, init);
+        if (
+          !lost &&
+          response.ok &&
+          init.method === "POST" &&
+          JSON.parse(String(init.body)).operation.kind === "catalogIntegration.publish"
+        ) {
+          lost = true;
+          await response.body?.cancel();
+          throw new Error("operator lost the acknowledgement");
+        }
+        return response;
+      });
+      await expect(
+        installThroughLocalAgent({ ...source, sha256: "0".repeat(64) }),
+      ).rejects.toBeInstanceOf(IntegrationInspectionRefused);
+      expect(journal.records().map((row) => row.operation.kind)).toEqual([
+        "catalogIntegration.inspect",
+      ]);
+      expect(loads(f)).toEqual([]);
+      await expect(installThroughLocalAgent(source)).resolves.toBe("weather-radar");
+      expect(lost).toBe(true);
+      expect(record(f, "weather-radar")).toMatchObject({ pending: null, extensionId: null });
+      await f.store.recover();
+      expect(loads(f)).toEqual(["weather-radar"]);
+      await expect(removeThroughLocalAgent("weather-radar")).resolves.toBe(true);
+      expect(loads(f)).toEqual([]);
+      expect(journal.records().map((row) => row.operation.kind)).toEqual([
+        "catalogIntegration.inspect",
+        "catalogIntegration.inspect",
+        "catalogIntegration.publish",
+        "catalogIntegration.remove",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await app.close();
+      closeControlInstallation(installation);
+    }
+  }, 15000);
+
+  it("keeps a committed host update successful if cleanup has to wait for recovery", async () => {
+    const f = fixture();
+    const publish = async (region: string) =>
+      f.store.publish(
+        {
+          kind: "catalogIntegration.publish",
+          integrationId: "weather-radar",
+          source: await artifact(f, "weather-radar", { region }),
+        },
+        signal,
+      );
+    await publish("eu");
+    let deferred = "";
+    vi.mocked(rmSync).mockImplementation((path, options) => {
+      if (String(path).includes("/.agent-backup-")) {
+        deferred = String(path);
+        throw new Error("storage busy");
+      }
+      realFs.rmSync(path, options);
+    });
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    try {
+      await expect(publish("us")).resolves.toMatchObject({ integrationId: "weather-radar" });
+      expect(warning).toHaveBeenCalledWith(expect.stringMatching(/cleanup/i));
+      expect(deferred).toBeTruthy();
+      expect(existsSync(deferred)).toBe(true);
+      expect(record(f, "weather-radar")?.pending).toBeNull();
+      expect(loads(f)).toEqual(["weather-radar"]);
+    } finally {
+      warning.mockRestore();
+      vi.mocked(rmSync).mockImplementation(realFs.rmSync);
+    }
+    await f.store.recover();
+    expect(existsSync(deferred)).toBe(false);
+    expect(loads(f)).toEqual(["weather-radar"]);
+  });
+
+  it("finishes an operator install without a second command, even when the reply is lost", async () => {
+    const f = fixture();
+    const first = await artifact(f, "weather-radar", { region: "eu" });
+    const second = await artifact(f, "weather-radar", { region: "us" });
+    for (const source of [first, second]) {
+      // The launcher receives neither reply and never sends a settlement.
+      await f.store.publish(
+        { kind: "catalogIntegration.publish", integrationId: "weather-radar", source },
+        signal,
+      );
+      expect(record(f, "weather-radar")).toMatchObject({
+        extensionId: null,
+        pending: null,
+        source,
+      });
+      await f.store.recover();
+      expect(record(f, "weather-radar")).toMatchObject({ pending: null, source });
+      expect(loads(f)).toEqual(["weather-radar"]);
+      expect(
+        readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
+      ).toEqual(["weather-radar"]);
+    }
+    await expect(
+      f.store.remove({ kind: "catalogIntegration.remove", integrationId: "weather-radar" }),
+    ).resolves.toMatchObject({ removed: true });
+  });
+
   it("removes a fresh install on rollback, leaving no record", async () => {
     const f = fixture();
     const source = await artifact(f, "weather-radar");
     const published = await f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: "weather-radar", source },
+      {
+        kind: "catalogIntegration.publish",
+        extensionId: "radar-bundle",
+        integrationId: "weather-radar",
+        source,
+      },
       signal,
     );
     await f.store.settle({
@@ -840,7 +984,7 @@ describe("integration store", () => {
       JSON.stringify(manifest("weather-radar")),
     );
     await expect(publish("radar-bundle")).rejects.toThrow("another owner");
-    await settle((await publish()).transactionId);
+    await publish();
     expect(record(f, "weather-radar")?.extensionId).toBeNull();
     expect(loads(f)).toEqual(["weather-radar"]);
   });
@@ -905,7 +1049,12 @@ describe("integration store", () => {
     const first = await artifact(f, "weather-radar", { region: "eu" });
     const second = await artifact(f, "weather-radar", { region: "us" });
     const published = await f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: "weather-radar", source: first },
+      {
+        kind: "catalogIntegration.publish",
+        extensionId: "radar-bundle",
+        integrationId: "weather-radar",
+        source: first,
+      },
       signal,
     );
     await f.store.settle({
@@ -916,7 +1065,12 @@ describe("integration store", () => {
     });
     // Interrupted after the new copy was moved in, before the record said so.
     const update = await f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: "weather-radar", source: second },
+      {
+        kind: "catalogIntegration.publish",
+        extensionId: "radar-bundle",
+        integrationId: "weather-radar",
+        source: second,
+      },
       signal,
     );
     const path = services.integrationRecordPath(join(f.root, "infra", "docker"), "weather-radar");

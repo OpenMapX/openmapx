@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isComponentId } from "@openmapx/core/component-id";
 import {
   createControlRootOperationKey,
   OpsClient,
@@ -12,8 +13,17 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices, gitShallowClone } from "@openmapx/core/server";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
+import { execa } from "execa";
+import { appendControlAudit } from "./control-audit";
 import { dockerCompose } from "./docker";
+import { cliProcessOptions } from "./execution-deadline";
+import {
+  installedCommandContainer,
+  withInstalledCommandSignals,
+} from "./installed-command-container";
+import { log } from "./output";
 import { repoPaths, resolveInvocationPath } from "./paths";
+import { sha256File } from "./sha256-file";
 
 /**
  * Installed integrations belong to the operations agent: it alone writes
@@ -49,7 +59,6 @@ function localAgentClient(): OpsClient {
 const CATALOG_KINDS = new Set([
   "catalogIntegration.inspect",
   "catalogIntegration.publish",
-  "catalogIntegration.settle",
   "catalogIntegration.remove",
 ]);
 async function run<K extends OpsOperationKind>(
@@ -73,18 +82,18 @@ async function run<K extends OpsOperationKind>(
     // exact original body/key, including when the agent is still unreachable.
     for (;;) {
       if (Date.now() >= requestedDeadlineAt) throw error;
-      try {
-        const status = await client.lookup(operation, operationKey, { execution });
-        if (status.state === "succeeded") return status.result as OpsResultFor<K>;
-        if (!["queued", "running", "termination_pending"].includes(status.state))
-          throw new Error(
-            `The operations agent could not complete ${operation.kind} (${status.state})`,
-          );
-        submitted = { execution: "async", operationId: status.operationId } as typeof submitted;
-        break;
-      } catch {
+      const status = await client.lookup(operation, operationKey, { execution }).catch(() => null);
+      if (!status) {
         await new Promise((done) => setTimeout(done, 500));
+        continue;
       }
+      if (status.state === "succeeded") return status.result as OpsResultFor<K>;
+      if (!["queued", "running", "termination_pending"].includes(status.state))
+        throw new Error(
+          `The operations agent could not complete ${operation.kind} (${status.state})`,
+        );
+      submitted = { execution: "async", operationId: status.operationId } as typeof submitted;
+      break;
     }
   }
   if (submitted.execution === "sync") return submitted.value as OpsResultFor<K>;
@@ -104,25 +113,29 @@ async function run<K extends OpsOperationKind>(
   }
 }
 
+/** Only the fixed CLI returns these two definite no-change results. */
+export const INTEGRATION_COMMAND_EXIT = { inspectionRefused: 3, alreadyAbsent: 4 } as const;
+
+export class IntegrationInspectionRefused extends Error {
+  constructor() {
+    super("Nothing was installed. Check the archive, its SHA-256 and the integration manifest.");
+  }
+}
+
 /** Install `source` as an operator integration through the local agent. */
 export async function installThroughLocalAgent(source: IntegrationSource): Promise<string> {
   const client = localAgentClient();
   const inspected = await run(client, { kind: "catalogIntegration.inspect", source });
   if (!inspected.valid || !inspected.integrationId) {
-    throw new Error(inspected.problems.join("; ") || "The integration archive is not valid");
+    throw new IntegrationInspectionRefused();
   }
   const published = await run(client, {
     kind: "catalogIntegration.publish",
     integrationId: inspected.integrationId,
     source,
   });
-  // The operator's install is complete once published; nothing else depends on it.
-  await run(client, {
-    kind: "catalogIntegration.settle",
-    integrationId: published.integrationId,
-    transactionId: published.transactionId,
-    outcome: "commit",
-  });
+  // Publication commits a standalone install. Only extension packages
+  // have a database transaction to settle after they publish.
   return published.integrationId;
 }
 
@@ -137,14 +150,66 @@ export async function agentContainerRunning(): Promise<boolean> {
   return result.exitCode === 0 && result.stdout.split("\n").includes("ops-agent");
 }
 
-/** Run the fixed CLI in the agent's container, passing its output through. */
-async function fixedCli(args: string[]): Promise<void> {
-  const result = await dockerCompose(["exec", "-T", "ops-agent", "node", "dist/cli.mjs", ...args]);
-  if (result.stdout) process.stdout.write(`${result.stdout}\n`);
-  if (result.stderr) process.stderr.write(`${result.stderr}\n`);
-  if (result.exitCode !== 0) {
-    throw new Error("The operations agent did not complete the change; see its output above");
+/** Resolve once and address the verified container directly. Keep URLs and
+ * arbitrary child diagnostics out of the host audit and the terminal. */
+async function fixedCli(
+  args: string[],
+  change:
+    | { action: "integration.install"; sha256: string }
+    | { action: "integration.remove"; integrationId: string },
+): Promise<void> {
+  const { infraDir } = repoPaths();
+  const id = await installedCommandContainer(infraDir, "ops-agent");
+  if (!id)
+    throw new Error("Cannot verify a single healthy operations agent for this installation.");
+  if (coreServices.openReleaseUpdate(infraDir))
+    throw new Error("An update is open. Run openmapx update status.");
+  const options = cliProcessOptions();
+  appendControlAudit(infraDir, { ...change, phase: "requested" });
+  let phase: "committed" | "unconfirmed" | "refused" | "unchanged" = "unconfirmed";
+  let output: string;
+  try {
+    const result = await withInstalledCommandSignals(options.cancelSignal, (cancelSignal) =>
+      execa("docker", ["exec", id, "node", "dist/cli.mjs", ...args], {
+        ...options,
+        cancelSignal,
+        env: coreServices.composeEnvironment(),
+        extendEnv: false,
+        stderr: "ignore",
+        reject: false,
+      }),
+    );
+    if (
+      change.action === "integration.install" &&
+      result.exitCode === INTEGRATION_COMMAND_EXIT.inspectionRefused
+    ) {
+      phase = "refused";
+      throw new IntegrationInspectionRefused();
+    }
+    if (
+      change.action === "integration.remove" &&
+      result.exitCode === INTEGRATION_COMMAND_EXIT.alreadyAbsent
+    ) {
+      phase = "unchanged";
+      log.info(`${change.integrationId} was not installed.`);
+      return;
+    }
+    if (result.exitCode !== 0 || typeof result.stdout !== "string") throw new Error();
+    output = result.stdout;
+    phase = "committed";
+  } catch (error) {
+    if (error instanceof IntegrationInspectionRefused) throw error;
+    throw new Error(
+      "The operations agent did not confirm the change. Check Local integrations on the Extensions page before retrying.",
+    );
+  } finally {
+    try {
+      appendControlAudit(infraDir, { ...change, phase });
+    } catch {
+      log.warn("The host control audit could not record the result.");
+    }
   }
+  if (output) process.stdout.write(`${output}\n`);
 }
 
 export interface HostInstallOptions {
@@ -162,16 +227,20 @@ export interface HostInstallOptions {
  * write; the agent records its SHA-256.
  */
 export async function installThroughAgentContainer(options: HostInstallOptions): Promise<void> {
-  if (/^https:\/\//.test(options.source) && options.artifact) {
-    if (!options.sha256) throw new Error("An https artifact needs --sha256");
-    await fixedCli([
-      "integrations",
-      "install",
-      options.source,
-      "--artifact",
-      "--sha256",
-      options.sha256,
-    ]);
+  if (options.artifact && !/^[a-f0-9]{64}$/i.test(options.sha256 ?? ""))
+    throw new Error("Check the archive and supply its SHA-256 with --sha256.");
+  if (/^https:\/\//.test(options.source) && options.artifact && options.sha256) {
+    await fixedCli(
+      [
+        "integrations",
+        "install",
+        coreServices.canonicalExtensionLocator(options.source),
+        "--artifact",
+        "--sha256",
+        options.sha256,
+      ],
+      { action: "integration.install", sha256: options.sha256.toLowerCase() },
+    );
     return;
   }
   const work = mkdtempSync(join(tmpdir(), "openmapx-integration-upload-"));
@@ -193,7 +262,7 @@ export async function installThroughAgentContainer(options: HostInstallOptions):
       archive = join(work, "integration.tar.gz");
       await packageIntegration({ rootDir: repoPaths().root, source: directory, outFile: archive });
     }
-    const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    const sha256 = await sha256File(archive);
     if (options.sha256 && options.sha256.toLowerCase() !== sha256) {
       throw new Error(`Artifact sha256 mismatch: expected ${options.sha256}, got ${sha256}`);
     }
@@ -202,7 +271,10 @@ export async function installThroughAgentContainer(options: HostInstallOptions):
     const upload = join(uploads, `${sha256}.tar.gz`);
     copyFileSync(archive, upload);
     try {
-      await fixedCli(["integrations", "install", "--upload", sha256]);
+      await fixedCli(["integrations", "install", "--upload", sha256], {
+        action: "integration.install",
+        sha256,
+      });
     } finally {
       rmSync(upload, { force: true });
     }
@@ -212,5 +284,9 @@ export async function installThroughAgentContainer(options: HostInstallOptions):
 }
 
 export async function removeThroughAgentContainer(integrationId: string): Promise<void> {
-  await fixedCli(["integrations", "remove", integrationId]);
+  if (!isComponentId(integrationId)) throw new Error("Invalid integration ID.");
+  await fixedCli(["integrations", "remove", integrationId], {
+    action: "integration.remove",
+    integrationId,
+  });
 }
