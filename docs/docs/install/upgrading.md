@@ -5,18 +5,20 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 # Update and roll back
 
-Use **Admin → System → Updates** for an installed instance. An application update coordinates the API, web app, Data Manager, operations agent and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
+Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager, operations agent and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
 
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.
 
 ## 1. Check the release
 
-Choose **Check now**. Compare the candidate with the running version, read the intervening release notes and check the reported effects on extensions and the database. A check downloads release metadata and leaves containers running. From the host you can also inspect the applied release and check the configured candidate.
+In Admin, choose **Check now**. Compare the candidate with the running version, read the intervening release notes and check the reported effects on extensions and the database. A check downloads release metadata and leaves containers running. From the host you can also inspect the applied release and check the configured candidate. `openmapx update check` works while the API is down and needs no administrator session.
 
 ```bash
 openmapx compose release --status
-openmapx compose release --check
+openmapx update check
 ```
+
+`update check` prints the checked release, its manifest digest and the running release. If the release cannot be applied, it says why. Otherwise it prints the matching `update apply` command and names anything it could not compare, such as the database schema while PostgreSQL is stopped. The update repeats these checks before it changes anything. If an update is open, it shows how to finish or revert it instead.
 
 The checked release ID and manifest digest identify the candidate. A single image can be shared by multiple releases. The [release selector](./configuration.md#changing-release-selection) controls which candidate the check finds. Changing it leaves the applied images pinned until you update.
 
@@ -44,32 +46,24 @@ Keep the pre-update backup enabled. It covers **only the OpenMapX database**. A 
 
 :::
 
-Apply the checked candidate under **System → Updates**. Follow the original job in **Activity**. OpenMapX downloads and verifies images before maintenance, then applies pending database migrations and replaces affected containers. The web app can display a maintenance page while the API is down. Check `openmapx update status` on the host if the browser disconnects.
+OpenMapX downloads and verifies the images, applies pending database migrations and replaces affected containers. The web app can display a maintenance page while the API is down. Follow the command output or run `openmapx update status` on the host.
 
 Avoid `compose release` or updating individual containers as shortcuts. They cannot coordinate a new application release. `compose pull` and `compose up` keep existing release pins.
 
-### Apply from a shell
+### Apply from the host
 
-Use this route if the admin panel is unavailable but the API works. Start in the instance directory as its owner. Keep credentials and the resumable receipt in a private directory visible to the launcher.
-
-```bash
-mkdir -m 700 update-work
-```
-
-Create `update-work/admin-session` with mode `0600` and one link, owned by this user. Supply only your signed-in administrator's `better-auth.session_token=…` cookie or its `__Secure-` variant. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Requests use the exact `https://DOMAIN` origin or an explicit `--api-origin` and refuse redirects.
+In the instance directory, run `openmapx update check`. Compare the release ID and manifest digest with the release you reviewed. If both match, run the exact apply command it prints. Neither command needs the API or an administrator session.
 
 ```bash
-openmapx update check --session-file update-work/admin-session
+openmapx update check
+openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256
 ```
 
-Use the ID and digest printed by the check. Choose a new receipt path for each update.
+PostgreSQL must be running. The command checks the release against the configured channel and the database schema again. If the channel or its checked release changed, run `openmapx update check` again and review the new result. OpenMapX checks free space, downloads the pinned release images and verifies their repository digests and platform. Under the launcher, the command continues in the candidate release.
 
-```bash
-openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256 \
-  --session-file update-work/admin-session --receipt update-work/update.json
-```
+Review any compatibility warnings against **Extensions → Installed**. The host can inspect installed files, but may lack information stored by the API. OpenMapX plans the replacement, takes the pre-update backup and applies the release. Wait for active data jobs and offline package builds to finish before applying. OpenMapX pauses new data jobs during preparation. They stay paused until the update ends and the host releases the services. A configuration change during preparation can also stop it. If that happens after a backup, the output names the backup it kept.
 
-If the response is lost, repeat that exact command with `--resume` and the same receipt. A fresh session for the same administrator works if the first expires. Keep the same backup choice. `--no-backup` prevents an update revert. Preserve the receipt until you verify the outcome, then remove the session file.
+`--no-backup` skips the pre-update backup and prevents a revert. If the apply ends `contained` or `rolled_back`, fix the reported cause and check again. For an interruption, `partial` or `unknown`, follow [the recovery steps](#when-an-update-did-not-complete). If the output says data links were not applied, run `openmapx data link` once Data Manager answers. Host update attempts are logged in `infra/docker/state/ops-agent/control-audit.jsonl`.
 
 ### Database migrations apply automatically
 
@@ -97,18 +91,26 @@ Keep previous images, configuration and backups until the rollback window closes
 
 ## When an update did not complete
 
-Run `openmapx update status`. It works without the API and shows the release, phase, failed service, recovery choices and backup time. Check the original job and correct the reported cause. A disconnected browser, a prepared directory or unchanged pins cannot tell you whether the update applied.
+Run `openmapx update status`. It works without the API and shows the release, phase, failed service and backup time. It withholds recovery commands while the launcher is running or Docker cannot confirm it stopped. If the attempt recorded a new outcome during that check, read the status again and follow the choices it now offers. Correct the reported cause before continuing. A disconnected terminal or unchanged pins cannot tell you whether the update applied.
 
-| Situation                                                | Action                                                                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| The update is still running                              | Observe the original job. If you lost a CLI response, resume the same receipt.                                                     |
-| It stopped before applying and ended with no open update | Fix the reported problem and start a fresh check.                                                                                  |
-| An update is open and you want to proceed                | Choose **Finish update** or run `openmapx update finish`. This can interrupt data jobs, migrate the database and replace services. |
-| An update is open and you need the previous release      | Review **Return to** or run `openmapx update revert`. Check the backup time and any changes to `.env` before confirming.           |
-| A revert has already started                             | Continue that revert. Once database recovery is recorded, retrying continues without restoring the same dump again.                |
-| The state is unreadable or an operation is held          | Restore access to the agent, Docker and database, then [inspect the operation](#operations-whose-outcome-is-unknown).              |
+| Situation                                                | Action                                                                                                                |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| The update is still running                              | Follow the `update apply` output. `openmapx update status` shows its phase.                                           |
+| It stopped before applying and ended with no open update | If the launcher still holds the services, follow the takeover steps below. Then check the release again.              |
+| An update is open and you want to proceed                | Run `openmapx update finish`. This can migrate the database and replace services.                                     |
+| An update is open and you need the previous release      | Run `openmapx update revert`. Check the backup time and any changes to `.env` before confirming.                      |
+| A revert has already started                             | Run `openmapx update revert` again. Once database recovery is recorded, retrying skips the restore.                   |
+| The state is unreadable or an operation is held          | Restore access to the agent, Docker and database, then [inspect the operation](#operations-whose-outcome-is-unknown). |
 
-An open update blocks unrelated configuration changes. If you skipped the pre-update backup, recover with **Finish update**. A revert requires that backup and matching erasure history. During interrupted recovery, the protected pre-update backup can remain available beyond normal expiry. Resume promptly.
+Recovery can begin with both the API and operations agent down. If an update is open, choose how to proceed from the table above. Both recovery commands can take over from a stopped launcher. Finishing an open update can commit the new release and rule out a revert.
+
+If `update status` says **no update is open** and a stopped launcher still holds the services, run `openmapx update finish`. If preparation or backup stopped before the update began, this releases the services and reports any backup left behind. Review that backup before starting a new update. If the release was already committed, the command releases the services and tells you whether to run `openmapx data link`. If Docker cannot confirm the launcher stopped, restore Docker access and check again. Never release a running operation.
+
+If a command stopped before recording its launcher or ran outside the launcher, the services can remain locked with no automatic takeover. Run `openmapx control status` and [verify the outcome](#operations-whose-outcome-is-unknown) before resolving the operation.
+
+Recovery needs the original PostGIS database to verify that data jobs are still paused for this update. If replacing PostGIS was interrupted, `update finish` and `update revert` can create a missing PostGIS container from the current configuration or start an existing stopped container without replacing it. They leave a running container alone. If several containers claim the database, check their Compose project, configuration paths and data volumes before intervening. If PostGIS stopped for a different reason, fix the cause and restart the verified container with `docker start CONTAINER_ID`. Check `openmapx update status` again. Never create an empty database or change the data admission record to bypass a refusal.
+
+An open update blocks other host changes. If you skipped the pre-update backup, recover with `openmapx update finish`. A revert requires that backup and matching erasure history. During interrupted recovery, the protected pre-update backup can remain available beyond normal expiry. Resume promptly.
 
 ### Operations whose outcome is unknown
 
@@ -116,7 +118,7 @@ Run `openmapx control status` to identify the operation holding a service. Check
 
 For a stopped operation whose effect you have verified, record the actual outcome against the **owning** operation key. Use `openmapx control resolve --op OPERATION_KEY --as committed` if it completed or `--as failed` if it did not. Resolving a configuration operation also releases Data Manager's block on new work. If the result is still uncertain, preserve the records and investigate.
 
-Use `openmapx control clear --op OPERATION_KEY` or `openmapx control clear --lock NAME` only after proving the holder is gone. Clearing drops ownership without settling a configuration change. Data Manager owns its jobs and refuses manual resolution. Follow the specific recovery message if it cannot settle them. Never edit locks or database flags by hand.
+Use `openmapx control clear --op OPERATION_KEY` or `openmapx control clear --lock NAME` only after proving the holder is gone. Clearing drops ownership without settling a configuration change. Release operations refuse `control clear`. Use the update recovery commands or follow the `control resolve` instructions for the stopped operation. Data Manager owns its jobs and refuses manual resolution. Follow the specific recovery message if it cannot settle them. Never edit locks or database flags by hand.
 
 ## Rolling back
 

@@ -7,10 +7,10 @@ description: Find the setting that controls a deployment, apply host overrides a
 
 For a new instance, follow [Install OpenMapX](./getting-started.md). To change an existing instance, first check where the value comes from.
 
-| To change                                     | Start in Admin                                                                      |
+| To change                                     | Where to start                                                                      |
 | --------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Domain, certificate contact or default region | **System → Deployment**                                                             |
-| Release selector                              | **System → Updates**                                                                |
+| Release selector                              | [`OPENMAPX_RELEASE` on the host](#changing-release-selection)                       |
 | Backup age, recipients or schedule            | **System → Backups**                                                                |
 | Memory, CPU or a service-specific option      | [System → Services](./managing-services.md#configuring-a-service)                   |
 | Provider order, endpoint or API key           | [Integrations](../administration/integrations-administration.md#the-config-cascade) |
@@ -56,9 +56,9 @@ If the browser disconnects, look up the original job. Check `openmapx control st
 
 ### Changing release selection
 
-`OPENMAPX_RELEASE` accepts `stable` (default), `preview` for named prereleases, `main` for development builds, an exact version including `v`, a release manifest digest (`sha256:` and 64 hex digits) or `local` for local builds. An empty channel fails without switching tracks. **Exact version or digest** accepts the exact choices and `local`. The trusted manifest repository is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, normally `ghcr.io/openmapx/release-manifest`.
+Set `OPENMAPX_RELEASE` in `infra/docker/.env` on the host. It accepts `stable` (default), `preview` for named prereleases, `main` for development builds, an exact version including `v`, a release manifest digest (`sha256:` and 64 hex digits) or `local` for local builds. An empty channel fails without switching tracks. The trusted manifest repository is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, normally `ghcr.io/openmapx/release-manifest`.
 
-Run `openmapx compose release --status` to see the applied pins. Changing the selector leaves those images in place until you [apply an update](./upgrading.md). Selecting a channel behind your version waits for a newer release. Set `UPDATES_AUTOMATIC_CHECK` to `false` to disable the daily registry request. **Check now** still works.
+Run `openmapx compose release --status` to see the applied pins and `openmapx update check` to check the new selection. The operations agent reads its environment when its container starts. Recreate it with `openmapx compose up` for Admin and scheduled checks to use the new selection. Changing the selector leaves those images in place until you [apply an update](./upgrading.md). Selecting a channel behind your version waits for a newer release. Set `UPDATES_AUTOMATIC_CHECK` to `false` to disable the daily registry request. **Check now** still works.
 
 #### Clear the release pin
 

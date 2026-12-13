@@ -18,7 +18,7 @@ import { appendErasureRequest } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import type { measureStorage } from "@openmapx/core/storage";
 import { execa } from "execa";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import {
   assertBackupPreflight,
@@ -35,6 +35,7 @@ import {
 } from "../src/commands/backup-processes";
 import { readBackupManifest } from "../src/lib/backup-common";
 import { databaseClientExec } from "../src/lib/database-session";
+import { currentHostLease, withHostTargets } from "../src/lib/host-effect";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
@@ -1078,6 +1079,224 @@ it("reads the database's state in the one read-only query it already makes befor
     ],
   ]);
   expect(steps[0]).toBe("dump:postgis[]");
+});
+
+describe("the pre-update backup of a host update", () => {
+  const UPDATE = "5b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+  const OTHER = "6c2f3d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+  const NAME = `pre-update-${UPDATE}`;
+  const LABELS = {
+    "openmapx.purpose": "pre-update",
+    "openmapx.job": UPDATE,
+    "openmapx.targetRelease": "v1.0.2",
+  };
+  type Fence = Record<"maintenanceId" | "candidateId" | "fenceId" | "operationKey", string> &
+    Record<"executor" | "principal", string | null>;
+  let reads: string[];
+
+  /** The fence the update prepared under the host lease the read runs in. */
+  function ownFence(): Fence {
+    const held = currentHostLease();
+    if (!held) throw Error("The database state was read outside a host lease");
+    return {
+      maintenanceId: UPDATE,
+      candidateId: UPDATE,
+      fenceId: held.owner.executionId,
+      operationKey: held.owner.operationKey,
+      executor: "host-cli",
+      principal: "host-cli",
+    };
+  }
+
+  /**
+   * The platform database, dumped, with `fences` prepared: the host update's
+   * read lists them as hex of a JSON array, and nothing when there are none.
+   */
+  function preparedFences(
+    fences: () => Fence[],
+    state: { fenceHeld?: boolean; replayPending?: boolean; listing?: string } = {},
+  ) {
+    service("postgis", {
+      backupMode: "pg_dump",
+      environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+    });
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("Missing Docker fixture");
+    const flag = (value: boolean) => (value ? "t" : "f");
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+      if (
+        command === "docker" &&
+        args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+      ) {
+        const sql = args.at(-1) ?? "";
+        reads.push(sql);
+        const listed = fences();
+        const head = `2000|${flag(state.fenceHeld ?? listed.length > 0)}|${flag(state.replayPending ?? false)}|`;
+        const listing =
+          state.listing ??
+          (listed.length === 0 ? "" : Buffer.from(JSON.stringify(listed)).toString("hex"));
+        return Promise.resolve({
+          exitCode: 0,
+          stdout:
+            sql === coreServices.HOST_UPDATE_BACKUP_DATABASE_STATE_SQL
+              ? `${head}|${listing}\n`
+              : `${head}\n`,
+          stderr: "",
+        });
+      }
+      return Reflect.apply(normal, undefined, [command, args, options]);
+    }) as never);
+  }
+
+  /** `createBackup` as the host apply calls it, under its host lease on every service. */
+  const underHostLease = (options: Partial<Parameters<typeof createBackup>[0]> = {}) =>
+    withHostTargets({ kind: "release.apply", targets: ["postgis"] }, () =>
+      createBackup({
+        rootDir: root,
+        name: NAME,
+        serviceIds: ["postgis"],
+        labels: LABELS,
+        hostUpdateId: UPDATE,
+        ...options,
+      }),
+    );
+
+  async function refusedBeforeAnything(refusal: Promise<unknown>, message: string | RegExp) {
+    await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(refusal).rejects.toThrow(message);
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(existsSync(join(backupsRoot(), NAME))).toBe(false);
+    expect(held()).toEqual([]);
+  }
+
+  beforeEach(() => {
+    reads = [];
+  });
+
+  it("is taken under the update's own prepared fence, read with the fence's identity", async () => {
+    preparedFences(() => [ownFence()]);
+    const { manifest } = await underHostLease();
+    expect(reads).toEqual([coreServices.HOST_UPDATE_BACKUP_DATABASE_STATE_SQL]);
+    expect(
+      coreServices.HOST_UPDATE_BACKUP_DATABASE_STATE_SQL.startsWith(
+        coreServices.BACKUP_DATABASE_STATE_SQL,
+      ),
+    ).toBe(true);
+    expect(pgDumpToFile).toHaveBeenCalledOnce();
+    expect(manifest.labels).toEqual(LABELS);
+    expect(existsSync(join(backupsRoot(), NAME, "manifest.json"))).toBe(true);
+    expect(held()).toEqual([]);
+  });
+
+  it("requires the update's fence to be prepared", async () => {
+    preparedFences(() => []);
+    await refusedBeforeAnything(
+      underHostLease(),
+      `Update ${UPDATE} holds no prepared data-manager fence; its pre-update backup is taken only under that fence`,
+    );
+  });
+
+  it("requires the fence the read lists to be the one it found held", async () => {
+    preparedFences(() => [ownFence()], { fenceHeld: false });
+    await refusedBeforeAnything(underHostLease(), `Update ${UPDATE} holds no prepared`);
+  });
+
+  it.each<[string, (own: Fence) => Fence[]]>([
+    ["another maintenance's", (own) => [{ ...own, maintenanceId: OTHER }]],
+    ["another candidate's", (own) => [{ ...own, candidateId: OTHER }]],
+    ["another fence id's", (own) => [{ ...own, fenceId: OTHER }]],
+    ["another operation's", (own) => [{ ...own, operationKey: `opk1_${"x".repeat(24)}` }]],
+    ["the agent's", (own) => [{ ...own, executor: "ops-agent" }]],
+    ["the API principal's", (own) => [{ ...own, principal: "api" }]],
+    ["an ownerless", (own) => [{ ...own, executor: null, principal: null }]],
+    ["a second fence beside its own and", (own) => [own, { ...own, maintenanceId: OTHER }]],
+  ])("refuses %s fence before anything is written", async (_name, fences) => {
+    preparedFences(() => fences(ownFence()));
+    await refusedBeforeAnything(
+      underHostLease(),
+      "A configuration maintenance holds the data-manager fence; take the backup after it settles",
+    );
+  });
+
+  it("still refuses a restored database that waits for its replay", async () => {
+    preparedFences(() => [ownFence()], { replayPending: true });
+    await refusedBeforeAnything(
+      underHostLease(),
+      "A restored database is waiting for its erasures to be replayed",
+    );
+  });
+
+  it.each([
+    ["not hex", "zz"],
+    ["not JSON", Buffer.from("{").toString("hex")],
+    ["not a list of fences", Buffer.from('[{"maintenanceId":1}]').toString("hex")],
+  ])("refuses a fence listing that is %s", async (_name, listing) => {
+    preparedFences(() => [ownFence()], { listing });
+    const refusal = underHostLease();
+    await expect(refusal).rejects.toThrow("Database state unavailable");
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(existsSync(join(backupsRoot(), NAME))).toBe(false);
+  });
+
+  it("refuses outside the update's host lease", async () => {
+    preparedFences(() => []);
+    await refusedBeforeAnything(
+      createBackup({
+        rootDir: root,
+        name: NAME,
+        serviceIds: ["postgis"],
+        labels: LABELS,
+        hostUpdateId: UPDATE,
+      }),
+      "A host update's pre-update backup is taken under the update's host lease",
+    );
+    expect(reads).toEqual([]);
+  });
+
+  it.each<[string, Partial<Parameters<typeof createBackup>[0]>, string]>([
+    [
+      "another name",
+      { name: "pre-update-elsewhere" },
+      `is not the pre-update backup of update ${UPDATE}`,
+    ],
+    [
+      "no pre-update purpose",
+      { labels: { ...LABELS, "openmapx.purpose": "manual" } },
+      `is not the pre-update backup of update ${UPDATE}`,
+    ],
+    [
+      "another update's job",
+      { labels: { ...LABELS, "openmapx.job": OTHER } },
+      `is not the pre-update backup of update ${UPDATE}`,
+    ],
+    ["no labels", { labels: undefined }, `is not the pre-update backup of update ${UPDATE}`],
+    [
+      "an update id that is not a lowercase UUID",
+      { hostUpdateId: UPDATE.toUpperCase(), name: `pre-update-${UPDATE.toUpperCase()}` },
+      "The host update id must be a lowercase UUID",
+    ],
+  ])("refuses %s before reading the database", async (_name, options, message) => {
+    preparedFences(() => [ownFence()]);
+    await refusedBeforeAnything(underHostLease(options), message);
+    expect(reads).toEqual([]);
+  });
+
+  it("refuses when it would dump no platform database", async () => {
+    await refusedBeforeAnything(
+      underHostLease(),
+      "A host update's pre-update backup dumps the platform database",
+    );
+    expect(reads).toEqual([]);
+  });
+
+  it("leaves every other backup refusing a prepared fence, even the update's own under its lease", async () => {
+    preparedFences(() => [ownFence()]);
+    await refusedBeforeAnything(
+      underHostLease({ hostUpdateId: undefined }),
+      "A configuration maintenance holds the data-manager fence; take the backup after it settles",
+    );
+    expect(reads).toEqual([coreServices.BACKUP_DATABASE_STATE_SQL]);
+  });
 });
 
 it("reads no database state for a backup that dumps no platform database", async () => {

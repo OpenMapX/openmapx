@@ -53,6 +53,7 @@ import {
 } from "./artifact-transfer/import-runtime";
 import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import { prepareDataUpdateAdmission, resolveDataDefaultRegion } from "./data-workflow-runtime";
+import { releaseRootHeld } from "./host-release-admission";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { JOURNAL_EXECUTION_VERSION, type OpsJobJournal } from "./journal";
@@ -62,7 +63,6 @@ import type { MaintenanceRuntime } from "./maintenance-runtime";
 import { planConfigurationMaintenance } from "./maintenance-source";
 import type { OpsResourceClaimer } from "./policy";
 import { productionRegisteredServiceIds } from "./production-runtime";
-import { agentReleaseRootHeld } from "./release-recovery-runtime";
 import {
   OpsAgentBusyError,
   type OpsExecutionContext,
@@ -125,8 +125,7 @@ export const OPERATION_ID_PATTERN = /^job1_[A-Za-z0-9_-]{16,64}$/;
 /**
  * The operations a helper that may replace the agent waits for: every queued
  * or running job of the admission table except a maintenance's own apply and
- * settle and the finish or revert that launches it, and every open byte
- * stream. The helper launches once it is zero.
+ * settle, and every open byte stream. The helper launches once it is zero.
  */
 export function otherActiveOperations(
   table: Pick<JobTable, "count">,
@@ -137,8 +136,6 @@ export function otherActiveOperations(
       (job) =>
         job.operation.kind !== "configurationMaintenance.apply" &&
         job.operation.kind !== "configurationMaintenance.settle" &&
-        job.operation.kind !== "release.finish" &&
-        job.operation.kind !== "release.revert" &&
         configurationHandoffBlocksReplacement(job.operation.kind, job.state),
     ) + activeStreams()
   );
@@ -530,12 +527,12 @@ export function createAdmission(options: {
         )
       )
         throw new RequestGuardError("busy", 409);
-      // An attempt launched by a finish or revert may replace the agent and
-      // the services it runs: only recovery reads are admitted meanwhile.
+      // A host release attempt may replace the agent
+      // and the services it runs: only recovery reads are admitted meanwhile.
       if (
         options.leaseStore &&
         !RELEASE_RECOVERY_READ_KINDS.has(kind) &&
-        agentReleaseRootHeld(options.leaseStore)
+        releaseRootHeld(options.leaseStore)
       )
         throw new RequestGuardError("busy", 409);
       // The agent keeps a bounded number of maintenance records: a new

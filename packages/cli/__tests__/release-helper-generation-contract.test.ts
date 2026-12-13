@@ -20,6 +20,32 @@ afterEach(() => {
 });
 
 describe("generation files, version 1", () => {
+  it("discards a stored channel without relaxing validation of other platform fields", async () => {
+    const rootDir = instanceFrom(GENERATION_FIXTURE);
+    roots.push(rootDir);
+    const infraDir = join(rootDir, "infra", "docker");
+    const file = coreServices.currentConfigurationFile(infraDir, "resolved-config.generated.json");
+    const generation = JSON.parse(readFileSync(file, "utf8"));
+    generation.platform.releaseSelector = { source: "database", value: "main" };
+    writeFileSync(file, JSON.stringify(generation));
+    expect(coreServices.readAppliedPlatformConfiguration(infraDir)).not.toHaveProperty(
+      "releaseSelector",
+    );
+    const render = await renderCandidate({
+      rootDir,
+      update: { to: candidateOf(releaseWith({})) },
+      commit: false,
+    });
+    roots.push(dirname(render.composeFile));
+    const compose = parseYaml(readFileSync(render.composeFile, "utf8"));
+    expect(compose.services["ops-agent"].environment.OPENMAPX_RELEASE).toBe(
+      "${OPENMAPX_RELEASE:-stable}",
+    );
+    generation.platform.unrecognized = { source: "host" };
+    writeFileSync(file, JSON.stringify(generation));
+    expect(() => coreServices.readAppliedPlatformConfiguration(infraDir)).toThrow(/unrecognized/i);
+  });
+
   it("renderCandidate renders from the version-1 generation fixture", async () => {
     // Frozen once released: a later release's helper renders from what this release committed.
     expect(sha256SumsOf(GENERATION_FIXTURE)).toBe(

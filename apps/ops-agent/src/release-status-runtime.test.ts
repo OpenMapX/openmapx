@@ -46,6 +46,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const deps = (): ReleaseStatusDeps => ({
   infraDir,
+  hostLease: () => undefined,
+  releaseLeaseHeld: () => false,
+  launcherRunning: async () => {
+    throw Error("unexpected lookup");
+  },
   runningHelperAttempts: async () => {
     if (dockerFails) throw Error("docker is unavailable");
     return running;
@@ -121,6 +126,176 @@ function maintenanceRelease(value: { hardlinks: "unchanged" | "applied" | "faile
 }
 
 describe("release.status", () => {
+  it.each([false, true])(
+    "reports a held release lease before publication (previous update %s)",
+    async (previous) => {
+      if (previous) writeUpdate(u1, progress("committed"));
+      const result = await releaseStatus(
+        { ...deps(), releaseLeaseHeld: () => true },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      );
+      expect(
+        parseReceivedOpsResult("release.status", parseOpsResult("release.status", result)),
+      ).toMatchObject({
+        open: false,
+        releaseLeaseHeld: true,
+      });
+      expect(result.update?.updateId ?? null).toBe(previous ? u1 : null);
+      expect(result).not.toHaveProperty("hostAttempt");
+    },
+  );
+
+  it("fails closed if the release lease cannot be read", async () => {
+    await expect(
+      releaseStatus(
+        {
+          ...deps(),
+          releaseLeaseHeld: () => {
+            throw Error("unreadable lease");
+          },
+        },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      ),
+    ).rejects.toMatchObject({ errorClass: "recovery_required" });
+  });
+
+  it.each([
+    [true, null, "running"],
+    [false, null, "stopped"],
+    [true, "committed", "running"],
+    [false, "committed", "stopped"],
+    [undefined, "committed", "unverified"],
+  ] as const)(
+    "checks the host launcher (%s) even after outcome %s",
+    async (live, outcome, expected) => {
+      writeUpdate(u1, progress(outcome));
+      const host = {
+        ...fixture("attempt-apply.json"),
+        attemptId: a1,
+        updateId: u1,
+        leaseChild: null,
+        launchedBy: "host-cli",
+        launcherContainerId: "a".repeat(64),
+      };
+      services.writeReleaseRecordAtomically(file(u1, "attempt-1.json"), host);
+      const result = await releaseStatus(
+        {
+          ...deps(),
+          hostLease: (id) => {
+            expect(id).toBe(host.leaseId);
+            return {
+              ownerKind: "release.apply",
+              owner: {
+                executor: "host-cli",
+                principal: "host-cli",
+                deadlineAt: Date.parse(host.deadlineAt),
+              },
+            };
+          },
+          launcherRunning: async (id) => {
+            expect(id).toBe(host.launcherContainerId);
+            return live;
+          },
+        },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      );
+      // Keep the open guard for other operations even while Admin displays progress.
+      expect(
+        parseReceivedOpsResult("release.status", parseOpsResult("release.status", result)),
+      ).toMatchObject({
+        open: outcome === null,
+        hostAttempt: expected,
+      });
+    },
+  );
+  it.each(["wrong lease", "wrong deadline", "other owner", "released", "outside launcher"])(
+    "does not mistake %s for a running host attempt",
+    async (reason) => {
+      writeUpdate(u1, progress(null));
+      const host = {
+        ...fixture("attempt-apply.json"),
+        attemptId: a1,
+        updateId: u1,
+        leaseChild: null,
+        launchedBy: "host-cli",
+        launcherContainerId: reason === "outside launcher" ? null : "b".repeat(64),
+      };
+      services.writeReleaseRecordAtomically(file(u1, "attempt-1.json"), host);
+      const result = await releaseStatus(
+        {
+          ...deps(),
+          hostLease: () =>
+            reason === "released"
+              ? undefined
+              : {
+                  ownerKind: reason === "wrong lease" ? "release.revert" : "release.apply",
+                  owner: {
+                    executor: reason === "other owner" ? "ops-agent" : "host-cli",
+                    principal: "host-cli",
+                    deadlineAt: Date.parse(host.deadlineAt) + (reason === "wrong deadline" ? 1 : 0),
+                  },
+                },
+          launcherRunning: async () => {
+            throw Error("unexpected lookup");
+          },
+        },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      );
+      expect(result.open).toBe(true);
+      expect(result.hostAttempt).toBe(reason === "outside launcher" ? "unverified" : undefined);
+    },
+  );
+
+  it.each([false, true])(
+    "rechecks the host lease and newest open update after a launcher exits (new update %s)",
+    async (next) => {
+      writeUpdate(u1, progress("committed"));
+      const host = {
+        ...fixture("attempt-apply.json"),
+        attemptId: a1,
+        updateId: u1,
+        leaseChild: null,
+        launchedBy: "host-cli",
+        launcherContainerId: "a".repeat(64),
+      };
+      services.writeReleaseRecordAtomically(file(u1, "attempt-1.json"), host);
+      let held = true;
+      const result = await releaseStatus(
+        {
+          ...deps(),
+          hostLease: () =>
+            held
+              ? {
+                  ownerKind: "release.apply",
+                  owner: {
+                    executor: "host-cli",
+                    principal: "host-cli",
+                    deadlineAt: Date.parse(host.deadlineAt),
+                  },
+                }
+              : undefined,
+          launcherRunning: async () => {
+            held = false;
+            if (next) writeUpdate(u2, progress("partial"), "2026-12-03T05:00:00.000Z");
+            return false;
+          },
+        },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      );
+      expect(result).not.toHaveProperty("hostAttempt");
+      expect(result).toMatchObject({
+        open: next,
+        update: { updateId: next ? u2 : u1 },
+        progress: { outcome: next ? "partial" : "committed" },
+      });
+    },
+  );
+
   it("reports when only continuing the revert is allowed", async () => {
     writeUpdate(u1, { ...progress("unknown"), phase: "revert-restored" });
     const result = await status();

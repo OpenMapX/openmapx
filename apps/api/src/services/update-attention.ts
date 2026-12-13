@@ -1,17 +1,16 @@
 /**
  * The attention items of the update, derived on every run of the update check
- * from `release.status`, the check's own record, the newest converge job and
- * the update jobs the runner could not observe. {@link planUpdateAttention}
- * decides from that state alone; {@link applyUpdateAttention} writes the plan.
- * Every item has `source: "updates"`; titles and details are stored English
- * server text, built from bounded, sanitized values only.
+ * from `release.status`, which reads the host's update records, and the
+ * check's own record. Only the host operator's `openmapx update` commands
+ * apply, finish and revert an update, so the items point to them.
+ * {@link planUpdateAttention} decides from that state alone;
+ * {@link applyUpdateAttention} writes the plan. Every item has
+ * `source: "updates"`; titles and details are stored English server text,
+ * built from bounded, sanitized values only.
  */
 import { createHash } from "node:crypto";
 import type { AttentionAction, AttentionInput } from "@openmapx/core/api-contracts";
-import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import type { ReceivedOpsResultFor, ReleaseRootHoldReason } from "@openmapx/core/ops";
-import { services } from "@openmapx/core/server";
-import { z } from "zod";
 import { sanitizeLogString } from "../utils/safe-log-fields";
 import { listAttentionKeys, raiseAttention, resolveAttention } from "./attention";
 import type { ReleaseStatus, ReleaseStatusUnavailable } from "./release-status";
@@ -23,6 +22,8 @@ const SERVICES_ACTION: AttentionAction = {
   label: "Open Services",
   href: "/admin/system/services",
 };
+const APPLY_COMMAND =
+  "To apply it, run `openmapx update check` on the host, then the `openmapx update apply` command it prints.";
 const CHECK_FAILING_AFTER_MS = 7 * 86_400_000;
 /**
  * How old the latest attempt may be and still speak for the check. A running
@@ -30,25 +31,6 @@ const CHECK_FAILING_AFTER_MS = 7 * 86_400_000;
  * A longer gap can mean a pause or a maintenance job blocking a new attempt.
  */
 const CHECK_ATTEMPT_CURRENT_MS = 26 * 3_600_000;
-/**
- * How long after the helper wrote `committed` the data links may stay
- * unrecorded before they count as owed: enough for the maintenance to settle
- * and apply them in their ten-minute budget. It never delays a recorded
- * failure, which raises at once.
- */
-const LINKS_SETTLE_GRACE_MS = 30 * 60_000;
-const NOTE_REASON = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const CONVERGE_NOTE_REASONS = {
-  "no-container": true,
-  stopped: true,
-  paused: true,
-  "state-unknown": true,
-  "not-running": true,
-  unread: true,
-  coordinator: true,
-} satisfies Record<services.ConvergeNoteReason, true>;
-const CONVERGE_COMMAND =
-  "Run **Apply** on the Updates page, or `openmapx system converge` on the host";
 
 export const UPDATE_ATTENTION_KEYS = {
   availablePrefix: "platform-update-available:",
@@ -57,61 +39,12 @@ export const UPDATE_ATTENTION_KEYS = {
   rolledBack: "platform-update-rolled-back",
   partial: "platform-update-partial",
   recovery: "platform-update-recovery",
+  hostHeld: "platform-update-host-held",
   unreadable: "platform-update-unreadable",
-  linksOwed: "platform-update-links-owed",
   rootHeldPrefix: "platform-update-root-held:",
-  convergeFailed: "platform-converge-failed",
-  convergeIncomplete: "platform-converge-incomplete",
   engineHoldPrefix: "engine-data-format:",
 } as const;
 const K = UPDATE_ATTENTION_KEYS;
-
-export type RecoveryJobType = "system.update" | "system.converge" | "system.revert";
-
-/** A note of the newest converge on a service it did not recreate; `reason` as the job wrote it. */
-export interface UpdateConvergeNote {
-  id: string;
-  reason: string;
-}
-
-/** The newest `system.converge` job that succeeded or failed. */
-export interface LastConverge {
-  jobId: string;
-  failed: boolean;
-  /** What became of the owed data links, as the job's output reports it; null when it reports none. */
-  links: "unchanged" | "applied" | "failed" | "unknown" | null;
-  /** The services it left for a later converge or alone (`deferred` and `leftAlone`). */
-  notes: UpdateConvergeNote[];
-}
-
-const convergeNoteSchema = z.object({
-  id: z.string().regex(COMPONENT_ID_PATTERN),
-  reason: z.string().min(1).max(64),
-});
-const notesField = z.array(z.unknown()).max(256).optional().catch(undefined);
-const convergeOutputSchema = z.object({
-  links: z.enum(["unchanged", "applied", "failed", "unknown"]).optional().catch(undefined),
-  deferred: notesField,
-  leftAlone: notesField,
-});
-
-/**
- * A converge job's row as {@link LastConverge}: an output field that does not
- * parse reads as absent, and a note that does not parse is left out.
- */
-export function lastConvergeFromJob(job: {
-  id: string;
-  status: string;
-  result: unknown;
-}): LastConverge {
-  const parsed = convergeOutputSchema.safeParse(job.result ?? {});
-  const output = parsed.success ? parsed.data : {};
-  const notes = [...(output.deferred ?? []), ...(output.leftAlone ?? [])].flatMap((entry) => {
-    const note = convergeNoteSchema.safeParse(entry);
-    return note.success ? [note.data] : [];
-  });
-  return { jobId: job.id, failed: job.status === "failed", links: output.links ?? null, notes };
-}
 
 export interface UpdateAttentionInput {
   /**
@@ -134,14 +67,6 @@ export interface UpdateAttentionInput {
     /** `updates.automaticCheck`: without it no check runs, so none can fail. */
     automaticCheck: boolean;
   };
-  /** Running update, converge and revert jobs whose observation is `recovery_required`. */
-  recoveryJobs: Array<{ id: string; type: RecoveryJobType }>;
-  /**
-   * The newest converge job left in Activity; null when there is none, also
-   * once activity retention pruned it, so the converge items it raised stay
-   * until a converge succeeds.
-   */
-  lastConverge: LastConverge | null;
   now: Date;
 }
 
@@ -160,12 +85,6 @@ const ROOT_HOLD_TEXT: Record<ReleaseRootHoldReason, string> = {
   attempts_unreadable: "The update's attempt files cannot be read.",
   row_unreadable: "The operation's own record cannot be read.",
   maintenance_unreadable: "The update's maintenance record cannot be read.",
-};
-
-const RECOVERY_JOB_TITLE: Record<RecoveryJobType, string> = {
-  "system.update": "The outcome of an update job is unknown",
-  "system.converge": "The outcome of applying the configuration is unknown",
-  "system.revert": "The outcome of the update's revert is unknown",
 };
 
 function item(
@@ -193,15 +112,6 @@ function shortDigest(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-function noteLine(note: UpdateConvergeNote): string {
-  const text = Object.hasOwn(CONVERGE_NOTE_REASONS, note.reason)
-    ? services.convergeNoteText(note.reason as services.ConvergeNoteReason)
-    : NOTE_REASON.test(note.reason)
-      ? note.reason
-      : "not recreated";
-  return `${note.id}: ${text}`;
-}
-
 function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): AttentionInput | null {
   const { relation, availableDigest } = inspection;
   if ((relation !== "newer" && relation !== "rebuild") || !availableDigest) return null;
@@ -211,9 +121,7 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
     `${K.availablePrefix}${availableDigest}`,
     security ? "warning" : "info",
     version ? `OpenMapX ${version} is available` : "A new OpenMapX release is available",
-    security
-      ? "It includes security fixes. Open Updates to read its release notes and apply it."
-      : "Open Updates to read its release notes and apply it.",
+    `${security ? "It includes security fixes. " : ""}Open Updates to read its release notes. ${APPLY_COMMAND}`,
     { params: { kind: version ? "version" : "release", version: version ?? "" } },
   );
 }
@@ -250,53 +158,6 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
   );
 }
 
-/** Whether the newest converge failed, or could not say what became of the owed links. */
-function convergeFailure(
-  status: ReleaseStatus,
-  converge: LastConverge | null,
-): AttentionInput | null {
-  const to = status.update?.to.releaseId;
-  if (converge?.failed)
-    return item(
-      K.convergeFailed,
-      "warning",
-      "Applying the configuration failed",
-      `The last converge did not complete; its log in Activity says why. ${CONVERGE_COMMAND} to try again.`,
-      { occurrenceRef: converge.jobId },
-    );
-  if (status.hardlinks === "failed")
-    return item(
-      K.convergeFailed,
-      "warning",
-      "Applying the configuration failed",
-      `The data links of the update${to ? ` to ${to}` : ""} could not be applied. ${CONVERGE_COMMAND} to apply them.`,
-      status.update ? { occurrenceRef: status.update.updateId } : {},
-    );
-  if (converge && (converge.links === "failed" || converge.links === "unknown"))
-    return item(
-      K.convergeFailed,
-      "warning",
-      "Applying the configuration failed",
-      `The last converge could not tell whether the newest update's data links were applied. ${CONVERGE_COMMAND} to try again.`,
-      { occurrenceRef: converge.jobId },
-    );
-  return null;
-}
-
-/**
- * Whether the newest update's data links are owed although nothing failed:
- * none recorded long after an outcome that committed, as a host finish of a
- * partial or unknown update leaves them.
- */
-function linksOwed(status: ReleaseStatus, now: Date): boolean {
-  if (!status.update || status.open || status.hardlinks !== null) return false;
-  const progress = status.progress;
-  return (
-    progress?.outcome === "committed" &&
-    now.getTime() - Date.parse(progress.updatedAt) > LINKS_SETTLE_GRACE_MS
-  );
-}
-
 /** See {@link UpdateAttentionInput}; pure. */
 export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentionPlan {
   const plan: UpdateAttentionPlan = {
@@ -322,7 +183,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           K.unreadable,
           "critical",
           "The update's state cannot be read",
-          "The operations agent cannot read the update's state (its files, or whether an update helper runs), so it refuses updates and configuration changes until it can. Run `openmapx update status` on the host.",
+          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
         ),
       );
     return plan;
@@ -330,6 +191,9 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
   plan.resolve.push(K.unreadable);
 
   const { update, open } = status;
+  const running = status.hostAttempt === "running";
+  const unverified = status.hostAttempt === "unverified";
+  const heldAfterClose = !open && (status.hostAttempt === "stopped" || unverified);
   const progress =
     status.progress && update && status.progress.updateId === update.updateId
       ? status.progress
@@ -345,6 +209,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           reason: progress?.message ? sanitizeLogString(progress.message) : null,
           backupName: update.backupId,
           backupCreatedAt: null,
+          revertRequired: status.revertRequired === true,
         })
       : null;
   const to = update?.to.releaseId ?? "";
@@ -376,7 +241,8 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
   }
   if (outcome === "committed") plan.resolve.push(K.failed, K.rolledBack);
 
-  if (update && outcome === "partial")
+  // A transient Docker inspection failure cannot establish or clear an interruption.
+  if (update && !running && !unverified && outcome === "partial")
     plan.raise.push(
       item(
         K.partial,
@@ -386,64 +252,34 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         { occurrenceRef: update.updateId, params: { to } },
       ),
     );
-  else if (!update || outcome === "committed" || outcome === "reverted")
+  else if (running || !update || outcome === "committed" || outcome === "reverted")
     plan.resolve.push(K.partial);
 
-  if (update && open && outcome !== "partial")
+  if (update && !running && !unverified && open && outcome !== "partial")
     plan.raise.push(
       item(
         K.recovery,
         "critical",
         `The outcome of the update to ${to} is unknown`,
         banner("unknown"),
-        { occurrenceRef: update.updateId, params: { kind: "release", to } },
-      ),
-    );
-  else if (input.recoveryJobs.length > 0) {
-    const job = input.recoveryJobs[0];
-    if (job)
-      plan.raise.push(
-        item(
-          K.recovery,
-          "critical",
-          RECOVERY_JOB_TITLE[job.type],
-          "The job lost track of what the operations agent did. Run `openmapx update status` and `openmapx control status` on the host to see what it left behind.",
-          { occurrenceRef: job.id, params: { kind: job.type.slice("system.".length) } },
-        ),
-      );
-  } else if (!open) plan.resolve.push(K.recovery);
-
-  const failure = convergeFailure(status, input.lastConverge);
-  // The converge items resolve only on a converge that succeeded, never because
-  // retention removed the job that raised them.
-  if (failure) plan.raise.push(failure);
-  else if (input.lastConverge) plan.resolve.push(K.convergeFailed);
-
-  if (update && linksOwed(status, input.now))
-    plan.raise.push(
-      item(
-        K.linksOwed,
-        "warning",
-        `The data links of the update to ${to} are not applied`,
-        `${CONVERGE_COMMAND} to apply them.`,
         { occurrenceRef: update.updateId, params: { to } },
       ),
     );
-  else plan.resolve.push(K.linksOwed);
+  else if (!open || running) plan.resolve.push(K.recovery);
 
-  const notes = input.lastConverge?.notes ?? [];
-  if (input.lastConverge && notes.length > 0)
+  if (update && heldAfterClose)
     plan.raise.push(
       item(
-        K.convergeIncomplete,
-        "info",
-        "Applying the configuration left some services as they were",
-        notes.map(noteLine).join("\n"),
-        { occurrenceRef: input.lastConverge.jobId },
+        K.hostHeld,
+        "critical",
+        `The update to ${to} still holds the services`,
+        unverified
+          ? "Data jobs may still be paused. Run `openmapx update status` on the host. Check that the command has stopped before releasing the services."
+          : "The update closed, but data jobs may still be paused. Run `openmapx update status` on the host. If no update is open and the launcher has stopped, run `openmapx update finish` to release the services.",
+        { occurrenceRef: update.updateId, params: { to } },
       ),
     );
-  else if (input.lastConverge && !input.lastConverge.failed)
-    plan.resolve.push(K.convergeIncomplete);
+  else plan.resolve.push(K.hostHeld);
 
   for (const hold of status.heldRoots ?? [])
     plan.raise.push(

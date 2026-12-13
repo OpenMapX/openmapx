@@ -254,77 +254,44 @@ it.each([
     expect(result.json()).toEqual({ error: sentence });
   },
 );
-it("transports a checked-release preview identity without accepting caller image or path authority", async () => {
-  const release = { releaseId: "checked-release-01", manifestDigest: "b".repeat(64) };
-  mocks.preview.mockResolvedValueOnce({
-    preview: { ...preview, release },
-    expiresAt: new Date(Date.now() + 600000).toISOString(),
-  });
-  const result = unwrapAdminResponse(
-    await previewAdminPlatformConfiguration(
-      { ...request, release },
-      { "idempotency-key": "platform-release-preview-01" },
-      { client },
-    ),
-  );
-  expect(result.preview).toHaveProperty("release", release);
-  expect(mocks.preview).toHaveBeenCalledWith(
-    expect.objectContaining({ actorId: "test-admin-id", release }),
-  );
-  mocks.preview.mockClear();
-  const invalid = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/preview",
-    headers: { "idempotency-key": "platform-release-preview-02" },
-    payload: {
-      ...request,
-      release: { ...release, images: { "ops-agent": "foreign:latest" }, path: "/host/file" },
-    },
-  });
-  expect(invalid.statusCode).toBe(400);
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-
-it("accepts the CLI's real-session release-only headers and bodies on the public routes", async () => {
-  const address = app.server.address();
-  if (!address || typeof address === "string") throw Error("Fixture address unavailable");
-  const base = `http://127.0.0.1:${address.port}`;
-  const headers = {
-    cookie: "__Secure-better-auth.session_token=synthetic.signed",
-    origin: "https://maps.example.test",
-    "content-type": "application/json",
-    "idempotency-key": "update:synthetic-cli-preview-01",
-  };
-  const body = {
-    ...request,
-    release: { releaseId: "checked-release", manifestDigest: "a".repeat(64) },
-  };
-  const reviewed = await fetch(`${base}/api/admin/platform/configuration/preview`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-  expect(reviewed.status).toBe(200);
-  expect(mocks.preview).toHaveBeenLastCalledWith({
-    ...body,
-    actorId: "test-admin-id",
-    operationKey: expect.stringMatching(/^opk1_/),
-  });
-  const applied = await fetch(`${base}/api/admin/platform/configuration/apply`, {
-    method: "POST",
-    headers: { ...headers, "idempotency-key": "update:synthetic-cli-apply-0001" },
-    body: JSON.stringify({
-      expectedCurrentRevisionId: null,
-      previewFingerprint: preview.previewFingerprint,
-      confirmations: preview.requiredConfirmation,
-    }),
-  });
-  expect(applied.status).toBe(202);
-  expect(mocks.apply).toHaveBeenLastCalledWith({
-    actorId: "test-admin-id",
-    operationKey: expect.stringMatching(/^opk1_/),
-    expectedCurrentRevisionId: null,
-    previewFingerprint: preview.previewFingerprint,
-    confirmations: preview.requiredConfirmation,
-  });
-});
+it.each([
+  { releaseId: "checked-release-01", manifestDigest: "b".repeat(64) },
+  {
+    releaseId: "checked-release-01",
+    manifestDigest: "b".repeat(64),
+    images: { "ops-agent": "foreign:latest" },
+    path: "/host/file",
+  },
+])(
+  "refuses platform release fields before preview or apply with a session cookie (%j)",
+  async (release) => {
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw Error("Fixture address unavailable");
+    const base = `http://127.0.0.1:${address.port}`;
+    for (const [action, input] of [
+      ["preview", request],
+      [
+        "apply",
+        {
+          expectedCurrentRevisionId: null,
+          previewFingerprint: preview.previewFingerprint,
+          confirmations: preview.requiredConfirmation,
+        },
+      ],
+    ] as const) {
+      const response = await fetch(`${base}/api/admin/platform/configuration/${action}`, {
+        method: "POST",
+        headers: {
+          cookie: "__Secure-better-auth.session_token=synthetic.signed",
+          origin: "https://maps.example.test",
+          "content-type": "application/json",
+          "idempotency-key": `update:synthetic-cli-${action}-0001`,
+        },
+        body: JSON.stringify({ ...input, release }),
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
+  },
+);

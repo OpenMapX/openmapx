@@ -600,14 +600,10 @@ dbDescribe("stored attention list", () => {
       const update = await insertJob({
         type: "system.update",
         status: "queued",
-        payload: { operation: "apply" },
+        payload: { operation: "check" },
       });
       expect(await paused()).toBe(false);
-      // One update job at a time: the queued one becomes a running check.
-      await fixture.sql`
-        UPDATE admin_job SET status = 'running', started_at = now(),
-          payload = ${JSON.stringify({ operation: "check" })}::jsonb
-        WHERE id = ${update}`;
+      await fixture.sql`UPDATE admin_job SET status = 'running', started_at = now() WHERE id = ${update}`;
       expect(await paused()).toBe(false);
       await insertJob({
         type: "backup.operation.run",

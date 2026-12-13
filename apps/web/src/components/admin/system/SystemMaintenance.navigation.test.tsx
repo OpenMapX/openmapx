@@ -29,18 +29,14 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-it("retains the rejected release digest when Activity disposes the System route", async () => {
+it("keeps following a check when Activity disposes the System route, and shows its result on return", async () => {
   adminTestHistory.reset("/admin/system/updates");
-  let failed = false;
+  let finished = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === "POST") return Response.json({ ok: true, jobId: "apply-job" });
+    if (init?.method === "POST") return Response.json({ ok: true, jobId: "check-job" });
     if (String(input).includes("/jobs/"))
       return Response.json(
-        job({
-          id: "apply-job",
-          status: failed ? "failed" : "running",
-          result: failed ? { errorCode: "HOST_UPDATE_REQUIRED" } : null,
-        }),
+        job({ id: "check-job", status: finished ? "succeeded" : "running", error: null }),
       );
     return Response.json({
       deployment: {
@@ -49,24 +45,14 @@ it("retains the rejected release digest when Activity disposes the System route"
         hostControlConfigured: true,
         maintenanceReady: true,
       },
-      release: {
-        currentReleaseId: "old",
-        availableReleaseId: "release",
-        availableDigest: "a".repeat(64),
-      },
-      images: [
-        {
-          id: "ops-agent",
-          name: "Agent",
-          image: "agent",
-          containerState: "running",
-          runningImageId: "a",
-          localImageId: "a",
-          updateAvailable: false,
-          releaseMember: true,
-          status: "up-to-date",
-        },
-      ],
+      release: finished
+        ? {
+            currentReleaseId: "old",
+            availableReleaseId: "release",
+            availableDigest: "a".repeat(64),
+          }
+        : { currentReleaseId: "old" },
+      images: [],
     });
   });
   function Harness() {
@@ -79,7 +65,7 @@ it("retains the rejected release digest when Activity disposes the System route"
         >
           {path.startsWith("/admin/system") ? (
             <SystemLayout>
-              <SystemMaintenance section="updates" />
+              <SystemMaintenance />
             </SystemLayout>
           ) : (
             <div>Activity</div>
@@ -90,22 +76,20 @@ it("retains the rejected release digest when Activity disposes the System route"
   }
   const client = createTestQueryClient();
   render(<Harness />, { wrapper: createQueryWrapper(client) });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Update OpenMapX" })).not.toBeDisabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Update OpenMapX" }));
-  fireEvent.change(screen.getByRole("textbox", { name: /Type UPDATE OPENMAPX/ }), {
-    target: { value: "UPDATE OPENMAPX" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Update application" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: "Check now" }));
   await screen.findByText("running");
   act(() => adminTestHistory.push("/admin/activity"));
-  failed = true;
-  await act(() => client.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));
   act(() => adminTestHistory.push("/admin/system/updates"));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Update OpenMapX" })).toBeDisabled(),
+  // The check is still followed after the route came back.
+  expect(await screen.findByRole("button", { name: "Check now" })).toBeDisabled();
+  expect(screen.getByRole("link", { name: /View job/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining("job=check-job"),
   );
-  expect(screen.getByText("Host update required")).toBeInTheDocument();
+  finished = true;
+  await act(() => client.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).not.toBeDisabled());
+  expect(await screen.findByRole("region", { name: "Apply release on the host" })).toBeVisible();
   client.clear();
 });

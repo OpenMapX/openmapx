@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnvProvider } from "@/integration-api/runtime/EnvProvider";
@@ -358,8 +358,10 @@ describe("UpdateMaintenanceGate", () => {
     );
     screen.getByRole("button").focus();
     const heading = await screen.findByRole("heading", { level: 1 });
-    expect(document.title).toBe(FAILED);
-    expect(heading).toHaveFocus();
+    await waitFor(() => {
+      expect(document.title).toBe(FAILED);
+      expect(heading).toHaveFocus();
+    });
   });
 });
 

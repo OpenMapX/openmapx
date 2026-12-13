@@ -28,7 +28,6 @@ const selection = vi.hoisted(() => ({
   roots: [] as string[],
   dependencies: [] as string[],
 }));
-const activeJobList = vi.hoisted(() => [] as Array<{ type: string; status: string }>);
 const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
 const feedState = vi.hoisted(() => ({ unverified: false }));
 const readCommunityServices = vi.hoisted(() => vi.fn());
@@ -118,7 +117,6 @@ function resetState(): void {
   selection.source = "file";
   selection.roots = [];
   selection.dependencies = [];
-  activeJobList.splice(0, activeJobList.length);
   feedCritical.splice(0, feedCritical.length);
   feedState.unverified = false;
   for (const mock of [
@@ -137,10 +135,6 @@ function resetState(): void {
   raiseAttention.mockResolvedValue("inserted");
   resolveAttention.mockResolvedValue(undefined);
   enqueue.mockResolvedValue("job-1");
-  findActive.mockImplementation(async (type: string) => {
-    const job = activeJobList.find((entry) => entry.type === type);
-    return job ? { id: "job-0", status: job.status } : null;
-  });
 }
 resetState();
 
@@ -188,10 +182,6 @@ function requirements(id: string, entries: ComponentRequirement[]): void {
       });
     }
   }
-}
-
-function activeJobs(jobs: Array<{ type: string; status: string }>): void {
-  activeJobList.push(...jobs);
 }
 
 function selectionRoots(roots: string[], source: "env" | "file" = "file"): void {
@@ -535,33 +525,17 @@ describe("reconcileExtensionState", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("waits while a system update is active", async () => {
+  it("can disable an incompatible extension while the administrator checks for updates", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
     requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-    activeJobs([{ type: "system.update", status: "running" }]);
-    await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
-      retry: true,
+    findActive.mockResolvedValue({ id: "job-0", type: "system.update", status: "running" });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({
+      disabled: ["maps"],
+      retry: false,
     });
-    expect(findActive).toHaveBeenCalledWith("system.update");
-    expect(readCommunityServices).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(raiseAttention).not.toHaveBeenCalled();
+    expect(readReleaseStatus).toHaveBeenCalled();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
-
-  it.each(["queued", "running"])(
-    "waits while a return to the previous release is %s",
-    async (status) => {
-      installed([{ id: "maps", name: "Maps", enabled: true }]);
-      requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-      activeJobs([{ type: "system.revert", status }]);
-      await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
-      expect(findActive).toHaveBeenCalledWith("system.revert");
-      expect(readCommunityServices).not.toHaveBeenCalled();
-      expect(enqueue).not.toHaveBeenCalled();
-    },
-  );
 
   it("waits while release.status reports an open update", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);

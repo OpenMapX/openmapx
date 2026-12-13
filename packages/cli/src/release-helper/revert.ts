@@ -3,7 +3,13 @@
  * the database of the backup taken before it. Every refusal is checked before
  * any effect. The six steps each check whether they are done before acting,
  * so a revert run again after `unknown`, or a `resolve` of an interrupted
- * one, continues where it stopped:
+ * one, continues where it stopped. Compose acts on a service's container by
+ * its labels alone, so every run, and each step that acts on containers,
+ * first reads the stack's containers (`stackContainers`), which refuses one
+ * another installation created. Before its first effect, every run stops
+ * the migration container the update started, which a killed attempt's
+ * `compose run` leaves running and the restore does not stop
+ * (`stopUpdateMigration`):
  *
  * 1. `reverting`: the original generation becomes current.
  * 2. `revert-engines`: services outside the release that the update replaced
@@ -42,6 +48,7 @@ import { restoreBackup } from "../lib/backup-restore";
 import { readInfraEnv } from "../lib/infra-env";
 import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
 import { type HelperClock, systemClock } from "./attempt";
+import { stopUpdateMigration } from "./migrate";
 import { stackContainers } from "./plan";
 import { helperDocker, inspectListedContainers } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
@@ -298,13 +305,15 @@ async function runningServiceIds(): Promise<Set<string>> {
 /**
  * The services outside the release that the update replaced and that still
  * need the original generation: one it defines whose container it did not
- * create, or one it does not define that still has a container.
+ * create, or one it does not define that still has a container. Reads the
+ * stack's containers even when the update replaced none.
  */
 async function pendingEngines(
   infraDir: string,
   revisionId: string,
   services: readonly { id: string; phase: string }[],
 ): Promise<string[]> {
+  const containers = await stackContainers(infraDir);
   const pinned = new Set(PINNED);
   const replaced = [
     ...new Set(
@@ -315,7 +324,6 @@ async function pendingEngines(
   ];
   if (replaced.length === 0) return [];
   const original = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
-  const containers = await stackContainers();
   return replaced.filter((id) => {
     const own = containers.filter((container) => container.serviceId === id);
     return original.has(id)
@@ -328,7 +336,7 @@ async function pendingEngines(
 async function pendingReleaseServices(infraDir: string, revisionId: string): Promise<string[]> {
   const original = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
   const images = coreServices.readGenerationImageIds(infraDir, revisionId);
-  const containers = await stackContainers();
+  const containers = await stackContainers(infraDir);
   return PINNED.filter((id) => original.has(id)).filter((id) => {
     const own = containers.filter((container) => container.serviceId === id);
     const container = own.length === 1 ? own[0] : undefined;
@@ -345,9 +353,11 @@ function observe(run: AttemptRun, serviceIds: readonly string[]): void {
 
 /**
  * Runs the revert from `fromStep`, each step checking first whether it is
- * done. Every effect is a restoring one, permitted while the attempt's lease
- * covers the services; a cancel stops it between steps. A failed step ends
- * `unknown` naming the phase it failed in.
+ * done, after stopping the update's own migration container. Every effect
+ * is a restoring one, permitted while the attempt's lease covers the
+ * services; a cancel stops it between steps. A failed step ends `unknown`
+ * naming the phase it failed in; a migration container that refuses or
+ * cannot be proved stopped ends it `unknown` before any step.
  */
 export async function continueRevert(
   run: AttemptRun,
@@ -356,6 +366,11 @@ export async function continueRevert(
   const { infraDir, update, lease, progress, clock } = run;
   const originalRevisionId = update.from.revisionId;
   run.restoreOnFailure = false;
+  try {
+    await stopUpdateMigration({ infraDir, update, lease });
+  } catch (error) {
+    return endAttempt(run, "unknown", messageOf(error));
+  }
   let phase = "reverting";
   const enter = (next: string) => {
     if (run.signal.aborted) throw Error("The revert was stopped");
@@ -392,10 +407,13 @@ export async function continueRevert(
       const backupId = update.backupId;
       if (backupId === null) throw Error("The update has no pre-update backup");
       enter("revert-restore");
+      // The restore stops and restores the database's container by its service.
+      await stackContainers(infraDir);
       lease.restoring();
       await coreServices.withBackupStoreLock(infraDir, () =>
         restoreBackup(infraDir, {
           backupId,
+          ...(update.maintenanceId === null ? { hostRevertUpdateId: update.updateId } : {}),
           ...(fromStep > 1 ? { resumingRevert: true } : {}),
           serviceIds: [POSTGIS],
           stopRunning: true,
@@ -422,6 +440,7 @@ export async function continueRevert(
     const enabled = coreServices.readAppliedComposeServiceIds(infraDir, originalRevisionId);
     // A service started before an interrupted soak may have stopped again.
     enter("revert-start");
+    await stackContainers(infraDir);
     const running = await runningServiceIds();
     const stopped = enabled.filter((id) => !running.has(id));
     if (stopped.length > 0) {
@@ -510,7 +529,8 @@ export async function runRevertMode(input: {
 /**
  * The checks before a revert's first effect, for a revert and for a
  * `resolve` of one: the original generation's images on the host, the
- * storage the helper measures itself, every refusal, then the lease. From
+ * storage the helper measures itself, every refusal, the stack's containers
+ * (none another installation created), then the lease. From
  * step 4 the restore is done, so only the original generation and its images
  * still apply. Ends the attempt and returns its outcome when the revert may
  * not continue; null when it may.
@@ -548,6 +568,8 @@ export async function revertPreflight(
   if (fromStep <= 3 && !("unavailable" in storage) && !filesystemFor(storage, "docker"))
     run.progress.record({ message: NOT_MEASURED });
   try {
+    // Whichever step it resumes at, no effect precedes this reading.
+    await stackContainers(infraDir);
     // Every revert effect, the pointer moving back included, is a restoring one.
     run.lease.restoring();
     run.signal.throwIfAborted();

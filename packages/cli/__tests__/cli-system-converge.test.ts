@@ -1,189 +1,99 @@
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerSystemCommands } from "../src/commands/system";
-import { runSystemConverge } from "../src/lib/system-update";
+import { runHostConverge } from "../src/lib/host-converge";
 
-const cleanup: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const fn of cleanup.splice(0).reverse()) await fn();
+vi.mock("../src/lib/host-converge", async (original) => ({
+  ...(await original<typeof import("../src/lib/host-converge")>()),
+  runHostConverge: vi.fn(async () => 0),
+}));
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "openmapx-system-converge-"));
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
+  mkdirSync(join(root, "infra", "docker"), { recursive: true });
+  vi.stubEnv("OPENMAPX_ROOT_DIR", root);
+  vi.mocked(runHostConverge).mockClear();
+});
+afterEach(() => {
+  process.exitCode = undefined;
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(root, { recursive: true, force: true });
 });
 
-/** The administrative API as the converge command sees it, ending the job as `job` says. */
-async function api(job: { status: "succeeded" | "failed"; result: unknown; error?: string }) {
-  const root = mkdtempSync(join(tmpdir(), "openmapx-converge-client-"));
-  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
-  const sessionFile = join(root, "session");
-  writeFileSync(sessionFile, "better-auth.session_token=synthetic.signed", { mode: 0o600 });
-  const jobId = randomUUID();
-  const posts: Array<{ url: string; body: unknown }> = [];
-  const server = createServer(async (req, res) => {
-    let raw = "";
-    for await (const chunk of req) raw += String(chunk);
-    const { method, url } = req;
-    assert.isDefined(url);
-    res.setHeader("content-type", "application/json");
-    const send = (value: unknown, status = 200) => {
-      res.statusCode = status;
-      res.end(JSON.stringify(value));
-    };
-    if (url === "/api/me")
-      return send({
-        user: {
-          id: "admin",
-          name: "Admin",
-          email: "admin@example.test",
-          emailVerified: true,
-          image: null,
-          role: "admin",
-        },
-        session: { expiresAt: new Date(Date.now() + 3600000).toISOString() },
-      });
-    if (method === "POST" && url === "/api/admin/system/converge") {
-      posts.push({ url, body: raw ? JSON.parse(raw) : undefined });
-      return send({ ok: true, jobId });
-    }
-    if (url.startsWith(`/api/admin/jobs/${jobId}`))
-      return send({
-        id: jobId,
-        type: "system.converge",
-        payload: { actorId: "admin" },
-        error: job.error ?? null,
-        progress: 100,
-        createdBy: "admin",
-        actorLabel: "Admin",
-        createdAt: new Date().toISOString(),
-        startedAt: null,
-        finishedAt: new Date().toISOString(),
-        cancelable: false,
-        source: "application",
-        initiator: null,
-        status: job.status,
-        result: job.result,
-        logs: [],
-        stages: [],
-      });
-    return send({ error: "unexpected" }, 400);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanup.push(
-    () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((err) => (err ? reject(err) : resolve())),
-      ),
-  );
-  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return {
-    jobId,
-    posts,
-    options: { apiOrigin: origin, sessionFile, allowLoopbackHttp: true, pollMs: 2 },
-  };
+function program() {
+  const errors: string[] = [];
+  const value = new Command()
+    .exitOverride()
+    .configureOutput({ writeErr: (text) => errors.push(text), writeOut: () => undefined });
+  registerSystemCommands(value);
+  return { value, errors };
 }
+const commandOf = (value: Command, name: string) =>
+  value.commands
+    .find((command) => command.name() === "system")
+    ?.commands.find((c) => c.name() === name);
 
 describe("openmapx system converge", () => {
-  it("starts the converge job through the administrative API and prints what it recreated", async () => {
-    const f = await api({
-      status: "succeeded",
-      result: { converged: ["api", "martin"], links: "applied" },
-    });
-    const printed: string[] = [];
-    const result = await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(result.jobId).toBe(f.jobId);
-    expect(f.posts).toEqual([{ url: "/api/admin/system/converge", body: {} }]);
-    expect(printed).toEqual([
-      "Recreated the drifted services: api, martin",
-      "Applied the data links the last update still owed.",
-    ]);
-  });
-
-  it("says so when nothing was drifted", async () => {
-    const f = await api({ status: "succeeded", result: { converged: [] } });
-    const printed: string[] = [];
-    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(printed).toEqual(["No service had drifted; nothing was recreated."]);
-  });
-
-  it("reads a result whose fields a later release changed as nothing recreated", async () => {
-    const f = await api({ status: "succeeded", result: { converged: "all", extra: true } });
-    const printed: string[] = [];
-    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(printed).toEqual(["No service had drifted; nothing was recreated."]);
-  });
-
-  it("names what it deferred and left alone, and does not claim nothing drifted", async () => {
-    const f = await api({
-      status: "succeeded",
-      result: {
-        converged: ["martin"],
-        deferred: [{ id: "data-manager", reason: "coordinator" }],
-        leftAlone: [
-          { id: "pelias", reason: "no-container" },
-          { id: "valhalla", reason: "stopped" },
-          { id: "api", reason: "not-running" },
-          { id: "osrm", reason: "unread" },
-          { id: "photon", reason: "a-later-reason" },
-          { id: 7, reason: "stopped" },
-        ],
-      },
-    });
-    const printed: string[] = [];
-    const result = await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(printed).toEqual([
-      "Recreated the drifted services: martin",
-      "Deferred, data-manager: recreated by a later converge, once no other service drifts",
-      "Run `openmapx system converge` again to recreate it.",
-      "Left alone, pelias: not started, because it has no container",
-      "Left alone, valhalla: not started, because its container is stopped",
-      "Left alone, api: not recreated, because it is replaced only while its container runs",
-      "Left alone, osrm: not recreated, because its drift could not be read",
-      "Left alone, photon: a-later-reason",
-    ]);
-    expect(result.leftAlone).toHaveLength(5);
-  });
-
-  it("says no drifted service was recreated when every drifted service was left alone", async () => {
-    const f = await api({
-      status: "succeeded",
-      result: { converged: [], leftAlone: [{ id: "valhalla", reason: "stopped" }] },
-    });
-    const printed: string[] = [];
-    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(printed).toEqual([
-      "No drifted service was recreated.",
-      "Left alone, valhalla: not started, because its container is stopped",
-    ]);
-  });
-
-  it("says when whether the owed data links are applied could not be read", async () => {
-    const f = await api({ status: "succeeded", result: { converged: [], links: "unknown" } });
-    const printed: string[] = [];
-    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
-    expect(printed).toContain(
-      "Whether the last update's data links are applied could not be read; see the job log.",
+  it("is an operator command on the host: it takes no administrator session, origin or loopback option", () => {
+    const { value } = program();
+    const converge = commandOf(value, "converge");
+    expect(converge?.options.map((option) => option.long)).toEqual([]);
+    // Diagnostics keeps its online and offline forms.
+    expect(commandOf(value, "diagnostics")?.options.map((option) => option.long)).toEqual(
+      expect.arrayContaining(["--out", "--offline", "--session-file", "--api-origin"]),
     );
   });
 
-  it("fails with the job's error, pointing to Activity before converging again", async () => {
-    const f = await api({
-      status: "failed",
-      result: { converged: [], links: "failed" },
-      error: "The update's data links could not be applied",
+  it("refuses a session file instead of sending it anywhere", async () => {
+    const { value, errors } = program();
+    await expect(
+      value.parseAsync(["system", "converge", "--session-file", join(root, "session")], {
+        from: "user",
+      }),
+    ).rejects.toThrow(/unknown option '--session-file'/);
+    expect(errors.join("")).toContain("unknown option '--session-file'");
+    expect(runHostConverge).not.toHaveBeenCalled();
+  });
+
+  it("runs the host converge of this instance with a stop signal, without the administrative API", async () => {
+    const fetch = vi.fn(async () => {
+      throw Error("The administrative API was called");
     });
-    const failure = await runSystemConverge(f.options).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("The update's data links could not be applied");
-    expect((failure as Error).message).toContain("inspect Activity before converging again");
-    expect((failure as Error).message).not.toContain("another update");
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(runHostConverge).mockResolvedValueOnce(0);
+    const { value } = program();
+    await value.parseAsync(["system", "converge"], { from: "user" });
+    expect(runHostConverge).toHaveBeenCalledTimes(1);
+    const [input] = vi.mocked(runHostConverge).mock.calls[0] ?? [];
+    expect(input?.infraDir).toBe(join(root, "infra", "docker"));
+    expect(input?.signal).toBeInstanceOf(AbortSignal);
+    expect(input?.signal.aborted).toBe(false);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("exits 1 when the converge did not complete", async () => {
+    vi.mocked(runHostConverge).mockResolvedValueOnce(1);
+    const { value } = program();
+    await value.parseAsync(["system", "converge"], { from: "user" });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("no longer drives the administrator's converge job through the API", async () => {
+    const module = await import("../src/lib/system-update");
+    expect(module).not.toHaveProperty("runSystemConverge");
+    expect(module).toHaveProperty("runUpdateCheck");
   });
 
   it("is the command the owed-links notice names", () => {
-    const program = new Command();
-    registerSystemCommands(program);
-    const system = program.commands.find((command) => command.name() === "system");
+    const { value } = program();
+    const system = value.commands.find((command) => command.name() === "system");
     expect(system?.commands.map((command) => command.name())).toEqual(["converge", "diagnostics"]);
     const notice = readFileSync(
       join(import.meta.dirname, "../src/lib/host-release-attempt.ts"),

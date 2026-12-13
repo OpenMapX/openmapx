@@ -33,7 +33,7 @@ import {
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { leaseStoreRecordSchema } from "../../core/src/ops/lease-records";
-import { runApplyMode } from "../src/release-helper/apply";
+import { pendingServices, runApplyMode } from "../src/release-helper/apply";
 import { commitRevisionId, HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
@@ -146,7 +146,8 @@ beforeEach(async () => {
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
   G0 = await commitGeneration(rootDir, current);
-  const g0File = coreServices.configurationGenerationComposeFile(infraDir, G0);
+  // Compose labels a container with the canonical compose file a stack command names.
+  const g0File = realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0));
   docker.containers = coreServices.RELEASE_PINNED_SERVICE_IDS.map((id) =>
     serviceContainer(id, g0File),
   );
@@ -164,8 +165,8 @@ beforeEach(async () => {
   update = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
+    apiJobId: "test-agent-job",
+    maintenanceId: U,
     from: {
       releaseId: current.release,
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
@@ -613,6 +614,34 @@ it("adopts its child before any other effect", async () => {
   await expect(runApply()).rejects.toThrow();
   expect(docker.calls).toEqual([]);
   expect(() => statSync(statusFile())).toThrow();
+});
+
+it("uses the host update's own plan even when a preview for the same release disappears", async () => {
+  await store.update((leases) => {
+    leases.splice(0);
+  });
+  await recordLease("host-cli");
+  update = { ...update, apiJobId: null, maintenanceId: null };
+  const shared = join(
+    coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest),
+    "plan.json",
+  );
+  coreServices.writeReleaseRecordAtomically(
+    join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
+    coreServices.readReleaseRecord(shared),
+  );
+  rmSync(shared);
+  await expect(runApply()).resolves.toBe("committed");
+});
+
+it("refuses a host update without its own plan even when a shared preview exists", async () => {
+  await store.update((leases) => {
+    leases.splice(0);
+  });
+  await recordLease("host-cli");
+  update = { ...update, apiJobId: null, maintenanceId: null };
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G0);
 });
 
 it("a host-CLI attempt checks its root and leaves the root to its launcher", async () => {
@@ -1063,3 +1092,21 @@ function readProgressIfAny(): Record<string, unknown> | undefined {
     return undefined;
   }
 }
+
+it("never counts a service as replaced by a container another installation created from the same generation", async () => {
+  installed();
+  const web = docker.containers.find((container) => container.serviceId === "web");
+  if (!web) throw Error("no web container");
+  const other = "/srv/other/infra/docker";
+  web.labels["com.docker.compose.project.config_files"] = join(
+    other,
+    coreServices.CONFIGURATION_GENERATIONS,
+    G0,
+    coreServices.GENERATED_COMPOSE_FILE,
+  );
+  web.labels["com.docker.compose.project.working_dir"] =
+    coreServices.configurationGenerationBasePath(other, G0);
+  await expect(pendingServices(infraDir, G0, [{ id: "web", phase: "verified" }])).rejects.toThrow(
+    /the service web but was not created from this installation's configuration/,
+  );
+});

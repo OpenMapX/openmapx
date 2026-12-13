@@ -5,7 +5,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commitRevisionId } from "../src/release-helper/attempt";
 import { runFinishMode } from "../src/release-helper/finish";
-import { docker, testClock } from "./helpers/release-helper-docker";
+import { containerIdOf, docker, testClock } from "./helpers/release-helper-docker";
 import {
   atCandidateHead,
   before,
@@ -120,6 +120,54 @@ it("ends partial again when the API stays unhealthy", async () => {
   unhealthy("api");
   await expect(finish()).resolves.toBe("partial");
   expect(readProgress()).toMatchObject({ outcome: "partial", failedService: "api" });
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+});
+
+/** Once the API's recreate begins, another installation's healthy container takes over web. */
+function foreignWebDuringApi(): void {
+  docker.onCall = (args) => {
+    if (args[0] !== "compose" || !args.includes("--force-recreate") || args.at(-1) !== "api")
+      return;
+    docker.onCall = undefined;
+    const web = docker.containers.find(
+      (container) =>
+        container.serviceId === "web" && container.labels["com.docker.compose.oneoff"] === "False",
+    );
+    if (!web) throw Error("no web container");
+    const other = "/srv/other/infra/docker";
+    web.id = containerIdOf("web@other");
+    web.labels["com.docker.compose.project.config_files"] = join(
+      other,
+      coreServices.CONFIGURATION_GENERATIONS,
+      open.G1,
+      coreServices.GENERATED_COMPOSE_FILE,
+    );
+    web.labels["com.docker.compose.project.working_dir"] =
+      coreServices.configurationGenerationBasePath(other, open.G1);
+  };
+}
+
+it("never ends committed when another installation's container replaced a verified service before the soak", async () => {
+  await state({ outcome: "partial", pointer: "G1" });
+  foreignWebDuringApi();
+  await expect(finish()).resolves.toBe("partial");
+  expect(readProgress().message).toMatch(
+    /the service web but was not created from this installation's configuration/,
+  );
+  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+});
+
+it("never ends committed when the original generation replaced a verified service before the soak", async () => {
+  await state({ outcome: "partial", pointer: "G1" });
+  docker.onCall = (args) => {
+    if (args[0] !== "compose" || !args.includes("--force-recreate") || args.at(-1) !== "api")
+      return;
+    docker.onCall = undefined;
+    createdBy(open, open.G0, ["web"]);
+  };
+  await expect(finish()).resolves.toBe("partial");
+  expect(readProgress()).toMatchObject({ outcome: "partial", failedService: "web" });
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
 });
 

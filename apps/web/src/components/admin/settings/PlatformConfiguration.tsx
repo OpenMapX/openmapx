@@ -7,7 +7,6 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -25,7 +24,6 @@ import {
   isWritableRecipientList,
 } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
@@ -58,7 +56,6 @@ type Field = keyof AdminPlatformPreview["values"];
 const FIELDS: Field[] = [
   "domain",
   "acmeEmail",
-  "releaseSelector",
   "defaultRegion",
   "backupRetentionDays",
   "backupRecipients",
@@ -70,70 +67,6 @@ const emptyConfirmations = {
   passkeys: false,
   alternateLogin: false,
 };
-
-/** The channels offered by name; any other selector is an exact version or digest. */
-const RELEASE_CHANNELS = ["stable", "preview", "main"] as const;
-const EXACT_SELECTOR = "exact";
-
-/**
- * The release selector as a channel select whose last option, "Exact version
- * or digest", opens a text field for that selector.
- */
-function ReleaseChannelField({
-  label,
-  value,
-  disabled,
-  helperText,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  disabled: boolean;
-  helperText: string;
-  onChange: (selector: string) => void;
-}) {
-  const t = useTranslations("adminSettings.platform");
-  const [exactChosen, setExactChosen] = useState(false);
-  const named = (RELEASE_CHANNELS as readonly string[]).includes(value);
-  const choice = named && !exactChosen ? value : EXACT_SELECTOR;
-  return (
-    <Stack sx={{ gap: 1.5 }}>
-      <TextField
-        select
-        label={label}
-        value={choice}
-        disabled={disabled}
-        helperText={helperText}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (next === EXACT_SELECTOR) {
-            setExactChosen(true);
-            if (named) onChange("");
-          } else {
-            setExactChosen(false);
-            onChange(next);
-          }
-        }}
-      >
-        {[...RELEASE_CHANNELS, EXACT_SELECTOR].map((channel) => (
-          <MenuItem key={channel} value={channel}>
-            {t("channelOption", { channel })}
-          </MenuItem>
-        ))}
-      </TextField>
-      {choice === EXACT_SELECTOR && (
-        <TextField
-          label={t("exactSelector")}
-          value={value}
-          disabled={disabled}
-          helperText={t("exactSelectorHelp")}
-          autoComplete="off"
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </Stack>
-  );
-}
 
 const recipientEntries = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
@@ -253,12 +186,7 @@ function PlatformForm({
   const scopeFields: readonly Field[] = PLATFORM_SCOPE_FIELDS[scope];
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (
-      !(
-        (scope === "retention" && (id === "backup-retention" || id === "backup-recipients")) ||
-        (scope === "release" && id === "release-selector")
-      )
-    )
+    if (!(scope === "retention" && (id === "backup-retention" || id === "backup-recipients")))
       return;
     const timer = setTimeout(() => {
       const field = document.getElementById(id);
@@ -480,16 +408,6 @@ function PlatformForm({
     expired = !!retained && Date.parse(retained.expiresAt) <= Date.now();
   return (
     <Stack sx={{ gap: 2, pt: 1 }}>
-      {scope === "deployment" && (
-        <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-          <Typography variant="body2">
-            {t("releaseSelector", { selector: view.values.releaseSelector ?? "" })}
-          </Typography>
-          <Button component={Link} href="/admin/system/updates#release-selector">
-            {t("manageReleaseSelection")}
-          </Button>
-        </Stack>
-      )}
       <Typography variant="body2">{t("hostOwnedHelp")}</Typography>
       {FIELDS.filter((key) => scopeFields.includes(key)).map((key) => {
         const label = t(`fields.${key}.label`);
@@ -505,9 +423,7 @@ function PlatformForm({
                 ? "backup-retention"
                 : key === "backupRecipients"
                   ? "backup-recipients"
-                  : key === "releaseSelector"
-                    ? "release-selector"
-                    : undefined
+                  : undefined
             }
             sx={{ gap: 0.75, maxWidth: 560, scrollMarginTop: 80 }}
           >
@@ -522,19 +438,6 @@ function PlatformForm({
                 })}
                 onChange={(recipients) =>
                   edit(key, { source: "database", value: recipients } as Configuration[Field])
-                }
-              />
-            ) : key === "releaseSelector" ? (
-              <ReleaseChannelField
-                label={label}
-                value={typeof value === "string" ? value : ""}
-                disabled={!managed || working || busy}
-                helperText={t("fieldHelp", {
-                  help: t(`fields.${key}.help`),
-                  source: view.sources[key],
-                })}
-                onChange={(selector) =>
-                  edit(key, { source: "database", value: selector } as Configuration[Field])
                 }
               />
             ) : (

@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import type { ExecutionRef } from "@openmapx/core/ops";
 import { fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
 import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
@@ -36,11 +37,15 @@ import {
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
+  type HostUpdateBackupDatabaseState,
+  isHostUpdateId,
   isValidBackupName,
   listRunningServices,
   manifestTotalBytes,
+  preUpdateBackupUpdateId,
   readBackupDatabaseState,
   readBackupManifest,
+  readHostUpdateBackupDatabaseState,
   readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
@@ -59,7 +64,8 @@ import {
 } from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
-import { withHostTargets, withServiceLease } from "../lib/host-effect";
+import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
+import { openUpdateRefusal } from "../lib/open-update-guard";
 import { formatBytes, log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { replayErasuresCommand } from "../lib/restore-replay";
@@ -250,6 +256,9 @@ function publishSerializedManifest(filePath: string, serialized: string): void {
 /** A backup refused before anything was written or stopped. */
 export class BackupPreflightError extends Error {}
 
+const FENCE_HELD_REFUSAL =
+  "A configuration maintenance holds the data-manager fence; take the backup after it settles";
+
 /** About how many bytes a backup of `scope` writes: 1.2 × the newest valid one of that scope, else 0. */
 function estimateBackupBytes(rootDir: string | undefined, scope: BackupScope): number {
   const newest = listBackups({ rootDir, onWarning: () => {} })
@@ -283,10 +292,7 @@ export async function assertBackupPreflight(input: {
 }): Promise<void> {
   if (input.readDatabaseState) {
     const state = await input.readDatabaseState();
-    if (state.fenceHeld)
-      throw new BackupPreflightError(
-        "A configuration maintenance holds the data-manager fence; take the backup after it settles",
-      );
+    if (state.fenceHeld) throw new BackupPreflightError(FENCE_HELD_REFUSAL);
     if (state.replayPending)
       throw new BackupPreflightError(
         "A restored database is waiting for its erasures to be replayed; run openmapx backup replay-erasures first",
@@ -319,6 +325,68 @@ export interface CreateBackupOptions {
   leasePollMs?: number;
   /** Tests only: measures the backups filesystem. */
   measureStorage?: typeof measureStorage;
+  /**
+   * Internal, for `update apply` alone: the host update this backup is taken
+   * before. That update prepared its own data-manager fence under the host
+   * lease it holds, and its fence, and no other, may be held while the backup
+   * is taken. The backup must be the update's pre-update backup by name and
+   * labels, dump the platform database and run under that lease. No command
+   * line option sets it.
+   */
+  hostUpdateId?: string;
+}
+
+/** The update a host update's pre-update backup is taken for, and the lease it runs under. */
+interface HostUpdateBackup {
+  updateId: string;
+  owner: ExecutionRef;
+}
+
+/** Checks that a backup is `updateId`'s pre-update backup, taken under a host lease. */
+function hostUpdateBackup(
+  name: string,
+  labels: Record<string, string>,
+  updateId: string,
+): HostUpdateBackup {
+  if (!isHostUpdateId(updateId))
+    throw new BackupPreflightError("The host update id must be a lowercase UUID");
+  // `update apply` names its pre-update backup `pre-update-<updateId>`.
+  if (name !== `pre-update-${updateId}` || preUpdateBackupUpdateId({ labels }) !== updateId)
+    throw new BackupPreflightError(
+      `Backup ${name} is not the pre-update backup of update ${updateId}`,
+    );
+  const held = currentHostLease();
+  if (held?.owner.executor !== "host-cli" || held.owner.principal !== "host-cli")
+    throw new BackupPreflightError(
+      "A host update's pre-update backup is taken under the update's host lease",
+    );
+  return { updateId, owner: held.owner };
+}
+
+/**
+ * Refuses unless exactly one fence is prepared and it is the update's own:
+ * prepared by the host CLI for the update as maintenance and candidate, with
+ * the fence id and operation key of the host lease the backup runs under.
+ */
+function assertHostUpdateFence(
+  state: HostUpdateBackupDatabaseState,
+  { updateId, owner }: HostUpdateBackup,
+): void {
+  const [fence, ...others] = state.preparedFences;
+  if (!state.fenceHeld || fence === undefined)
+    throw new BackupPreflightError(
+      `Update ${updateId} holds no prepared data-manager fence; its pre-update backup is taken only under that fence`,
+    );
+  if (
+    others.length > 0 ||
+    fence.maintenanceId !== updateId ||
+    fence.candidateId !== updateId ||
+    fence.fenceId !== owner.executionId ||
+    fence.operationKey !== owner.operationKey ||
+    fence.executor !== "host-cli" ||
+    fence.principal !== "host-cli"
+  )
+    throw new BackupPreflightError(FENCE_HELD_REFUSAL);
 }
 
 export interface CreateBackupResult {
@@ -392,6 +460,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const name = opts.name ?? defaultBackupName();
   assertValidBackupName(name);
   const labels = opts.labels === undefined ? {} : backupLabelsSchema.parse(opts.labels);
+  const hostUpdate =
+    opts.hostUpdateId === undefined ? null : hostUpdateBackup(name, labels, opts.hostUpdateId);
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
   const retentionDays = configuredBackupRetentionDays(opts.rootDir);
@@ -439,19 +509,31 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // compares them with the release it restores onto.
   const appliedRelease = readAppliedRelease(opts.rootDir);
   // One read-only query also tells whether the database may be dumped now.
-  const databaseState = targets.some(
+  const dumpsPlatform = targets.some(
     (service) =>
       service.id === CORE_SERVICE_ID.postgis &&
       service.volumes.some((volume) => volume.mode === "pg_dump"),
-  )
-    ? await readBackupDatabaseState(opts.rootDir)
-    : null;
+  );
+  if (hostUpdate && !dumpsPlatform)
+    throw new BackupPreflightError("A host update's pre-update backup dumps the platform database");
+  let databaseState: coreServices.BackupDatabaseState | null = null;
+  // The fence as the preflight weighs it: a host update's own, once checked, is not.
+  let fenceHeld = false;
+  if (hostUpdate) {
+    const state = await readHostUpdateBackupDatabaseState(opts.rootDir);
+    assertHostUpdateFence(state, hostUpdate);
+    databaseState = state;
+  } else if (dumpsPlatform) {
+    databaseState = await readBackupDatabaseState(opts.rootDir);
+    fenceHeld = databaseState.fenceHeld;
+  }
+  const { replayPending } = databaseState ?? { replayPending: false };
   await assertBackupPreflight({
     infraDir,
     scope,
     estimateBytes: estimateBackupBytes(opts.rootDir, scope),
     ...(opts.measureStorage ? { measure: opts.measureStorage } : {}),
-    ...(databaseState ? { readDatabaseState: async () => databaseState } : {}),
+    ...(databaseState ? { readDatabaseState: async () => ({ fenceHeld, replayPending }) } : {}),
   });
   let databaseMigration: BackupDatabaseMigration | null = null;
   if (databaseState) {
@@ -1208,6 +1290,21 @@ async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
 }
 
 /**
+ * Refuses, under the store lock, a host command that the open-update guard
+ * refuses. The guard runs before the command waits for the lock, and an update
+ * apply publishes its open update while it holds that lock, so a command that
+ * passed the guard and then waited would otherwise delete or replace what a
+ * revert restores. A restore checks under its lease on every service as well,
+ * which keeps every apply out until it ends. Records that cannot be read
+ * refuse as the guard does. The operations agent fences its own commands.
+ */
+function refuseUnderLockWhileUpdateOpen(action: string): void {
+  if (runsInAgent()) return;
+  const refusal = openUpdateRefusal(repoPaths().infraDir, action);
+  if (refusal) throw new Error(refusal);
+}
+
+/**
  * `backup verify <name> --restore-test`: the restore test, holding its own
  * lock and never the store lock. An interrupt removes the throwaway
  * container and volume and records nothing. Exits 0 when the dump loaded,
@@ -1383,7 +1480,10 @@ export function registerBackupCommands(program: Command): void {
           // Services first, then the store: a restore that waits for a create
           // fails busy after the store lock's wait.
           await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
-            withStoreLock(run),
+            withStoreLock(() => {
+              refuseUnderLockWhileUpdateOpen("backup restore");
+              return run();
+            }),
           );
         } catch (err) {
           log.err((err as Error).message);
@@ -1417,7 +1517,10 @@ export function registerBackupCommands(program: Command): void {
           options.retentionDays === undefined
             ? configuredBackupRetentionDays()
             : Number(options.retentionDays);
-        result = await withStoreLock(() => pruneExpiredBackups({ retentionDays }));
+        result = await withStoreLock(() => {
+          refuseUnderLockWhileUpdateOpen("backup prune");
+          return pruneExpiredBackups({ retentionDays });
+        });
       } catch (err) {
         log.err((err as Error).message);
         process.exit(1);
@@ -1434,7 +1537,10 @@ export function registerBackupCommands(program: Command): void {
     .description("Delete a backup directory")
     .action(async (name: string) => {
       try {
-        await withStoreLock(() => deleteBackup({ name }));
+        await withStoreLock(() => {
+          refuseUnderLockWhileUpdateOpen("backup delete");
+          deleteBackup({ name });
+        });
       } catch (err) {
         log.err((err as Error).message);
         process.exit(1);

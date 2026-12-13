@@ -140,7 +140,6 @@ export * from "./exportAdminConfigurationMigration200PlatformBackupRecipients";
 export * from "./exportAdminConfigurationMigration200PlatformBackupRetentionDays";
 export * from "./exportAdminConfigurationMigration200PlatformDefaultRegion";
 export * from "./exportAdminConfigurationMigration200PlatformDomain";
-export * from "./exportAdminConfigurationMigration200PlatformReleaseSelector";
 export * from "./exportAdminConfigurationMigration200PlatformVersion";
 export * from "./exportAdminConfigurationMigration200PrerequisitesItem";
 export * from "./exportAdminConfigurationMigration200PrerequisitesItemReason";
@@ -196,7 +195,6 @@ export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformBacku
 export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformBackupRetentionDays";
 export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformDefaultRegion";
 export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformDomain";
-export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformReleaseSelector";
 export * from "./getAdminConfigurationMigrationInventory200DocumentPlatformVersion";
 export * from "./getAdminConfigurationMigrationInventory200DocumentPrerequisitesItem";
 export * from "./getAdminConfigurationMigrationInventory200DocumentPrerequisitesItemReason";
@@ -511,11 +509,9 @@ export * from "./previewAdminConfigurationMigration200PlatformConfigurationBacku
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationBackupRetentionDays";
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationDefaultRegion";
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationDomain";
-export * from "./previewAdminConfigurationMigration200PlatformConfigurationReleaseSelector";
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationVersion";
 export * from "./previewAdminConfigurationMigration200PlatformOriginConsumers";
 export * from "./previewAdminConfigurationMigration200PlatformReconcileServiceIdsItem";
-export * from "./previewAdminConfigurationMigration200PlatformRelease";
 export * from "./previewAdminConfigurationMigration200PlatformRequiredConfirmation";
 export * from "./previewAdminConfigurationMigration200PlatformSources";
 export * from "./previewAdminConfigurationMigration200PlatformSourcesAcmeEmail";
@@ -523,7 +519,6 @@ export * from "./previewAdminConfigurationMigration200PlatformSourcesBackupRecip
 export * from "./previewAdminConfigurationMigration200PlatformSourcesBackupRetentionDays";
 export * from "./previewAdminConfigurationMigration200PlatformSourcesDefaultRegion";
 export * from "./previewAdminConfigurationMigration200PlatformSourcesDomain";
-export * from "./previewAdminConfigurationMigration200PlatformSourcesReleaseSelector";
 export * from "./previewAdminConfigurationMigration200PlatformValues";
 export * from "./previewAdminConfigurationMigration200PlatformVersion";
 export * from "./previewAdminConfigurationMigration200PrerequisitesItem";
@@ -553,7 +548,6 @@ export * from "./previewAdminConfigurationMigrationBodyPlatformBackupRecipients"
 export * from "./previewAdminConfigurationMigrationBodyPlatformBackupRetentionDays";
 export * from "./previewAdminConfigurationMigrationBodyPlatformDefaultRegion";
 export * from "./previewAdminConfigurationMigrationBodyPlatformDomain";
-export * from "./previewAdminConfigurationMigrationBodyPlatformReleaseSelector";
 export * from "./previewAdminConfigurationMigrationBodyPlatformVersion";
 export * from "./previewAdminConfigurationMigrationBodyPrerequisitesItem";
 export * from "./previewAdminConfigurationMigrationBodyPrerequisitesItemReason";

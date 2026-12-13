@@ -5,7 +5,7 @@
  * lets an entrypoint that reads `/data` or `/run/secrets/...` run unmodified
  * outside Docker. */
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface BindMount {
@@ -14,15 +14,43 @@ export interface BindMount {
   readOnly: boolean;
 }
 
+/** The user, primary group and supplementary groups a process runs as. */
+export interface ContainedIdentity {
+  uid: number;
+  gid: number;
+  groups: readonly number[];
+}
+
 export interface ContainedProcess {
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   readonly started: Promise<void>;
   readonly output: () => string;
   readonly stdout: () => string;
   readonly stderr: () => string;
+  /** The identity it was started with. */
+  readonly identity: ContainedIdentity;
   /** SIGKILL ends the whole namespace; SIGTERM goes to its first process. */
   kill(signal?: "SIGKILL" | "SIGTERM"): void;
 }
+
+/**
+ * The identity of a container's process, as Docker gives it: the container's
+ * user and group, with that group and each `--group-add` group, once, as its
+ * supplementary groups.
+ */
+export function containedIdentity(user: {
+  uid: number;
+  gid: number;
+  groups: readonly number[];
+}): ContainedIdentity {
+  return { uid: user.uid, gid: user.gid, groups: [...new Set([user.gid, ...user.groups])] };
+}
+
+/** Where a container finds the Docker daemon's socket. */
+const DOCKER_SOCKET = "/var/run/docker.sock";
+/** Directories that hold the host's Docker socket. Mounting one elsewhere, or
+ * anything over one, would bypass the socket's stand-in. */
+const SOCKET_DIRECTORIES = new Set(["/", "/var", "/var/run", "/run"]);
 
 /** Directories outside the host's own tree under which container paths live.
  * Each gets an empty tmpfs inside the namespace so nothing leaks to the host. */
@@ -75,8 +103,42 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+/** The files Docker bind-mounts into every container from the container's own
+ * directory, by their path in the container. */
+export const CONTAINER_IDENTITY_FILES = {
+  hostname: "/etc/hostname",
+  hosts: "/etc/hosts",
+  "resolv.conf": "/etc/resolv.conf",
+} as const;
+
+const OFFLINE_RESOLVER = "nameserver 127.0.0.1\noptions timeout:1 attempts:1\n";
+const OFFLINE_HOSTS = "127.0.0.1 localhost\n::1 localhost\n";
+
+/**
+ * A container's identity files, as Docker keeps them in
+ * `…/containers/<id>/`: its hostname, the first 12 digits of its id, and
+ * hosts and resolv.conf, here offline ones. `directory` must end in
+ * `containers/<id>`: a process finds its container's id in the mount roots of
+ * these files (`ownContainerId` in the CLI).
+ */
+export function writeContainerIdentity(directory: string, id: string): void {
+  if (!/^[a-f0-9]{64}$/.test(id) || !directory.endsWith(`/containers/${id}`))
+    throw new Error(`A container's identity directory must be …/containers/<id>: ${directory}`);
+  mkdirSync(directory, { recursive: true, mode: 0o755 });
+  const hostname = id.slice(0, 12);
+  writeFileSync(join(directory, "hostname"), `${hostname}\n`, { mode: 0o644 });
+  writeFileSync(join(directory, "hosts"), `${OFFLINE_HOSTS}127.0.0.1 ${hostname}\n`, {
+    mode: 0o644,
+  });
+  writeFileSync(join(directory, "resolv.conf"), OFFLINE_RESOLVER, { mode: 0o644 });
+}
+
 /** The shell program run as root inside the new namespaces before the process. */
-function mountProgram(binds: readonly BindMount[], workDir: string): string {
+export function mountProgram(
+  binds: readonly BindMount[],
+  workDir: string,
+  identity?: string,
+): string {
   const lines = ["set -e"];
   const anchors = new Set<string>();
   for (const bind of binds) {
@@ -86,24 +148,57 @@ function mountProgram(binds: readonly BindMount[], workDir: string): string {
   for (const anchor of [...anchors].sort((a, b) => a.length - b.length))
     lines.push(`mount -t tmpfs -o mode=0755 tmpfs ${quote(anchor)}`);
   // Roles reach Docker only through the shim. The socket path a container
-  // binds must exist, but never leads to a real daemon from inside.
+  // binds must exist, but never leads to a real daemon from inside: it holds
+  // an inert stand-in, an empty file nothing listens on, with the group of the
+  // host's socket. A launcher's CLI passes that group on to a re-execution
+  // (`--group-add`), as the launcher script on the host passed the socket's.
+  const standIn = join(workDir, "docker-socket-stand-in");
   lines.push(
-    "[ -e /var/run/docker.sock ] || touch /var/run/docker.sock",
-    "mount --bind /dev/null /var/run/docker.sock",
+    `[ -e ${quote(DOCKER_SOCKET)} ] || touch ${quote(DOCKER_SOCKET)}`,
+    `socket_gid=$(stat -L -c %g ${quote(DOCKER_SOCKET)})`,
+    `: > ${quote(standIn)}`,
+    `chown 0:"$socket_gid" ${quote(standIn)}`,
+    `chmod 0640 ${quote(standIn)}`,
+    `mount --bind ${quote(standIn)} ${quote(DOCKER_SOCKET)}`,
   );
-  // Offline: names other than localhost never resolve (the only nameserver is
-  // a closed loopback port), so no role reaches a host outside the test.
-  const resolver = join(workDir, "offline-resolv.conf");
-  const hosts = join(workDir, "offline-hosts");
-  writeFileSync(resolver, "nameserver 127.0.0.1\noptions timeout:1 attempts:1\n", { mode: 0o644 });
-  writeFileSync(hosts, "127.0.0.1 localhost\n::1 localhost\n", { mode: 0o644 });
-  lines.push(
-    `mount --bind ${quote(resolver)} /etc/resolv.conf`,
-    `mount --bind ${quote(hosts)} /etc/hosts`,
-  );
+  if (identity) {
+    // A container's own identity files, and no others. Mounts this namespace
+    // inherited from another container's directory (an enclosing container's
+    // identity files, the daemon's per-container shm mounts on a Docker host)
+    // and whatever else is mounted at those paths are unmounted first, in this
+    // private namespace only, so the process finds its own container's id and
+    // each path has exactly one mount, as Docker gives a container. Offline
+    // as below.
+    lines.push(
+      "cut -d' ' -f4,5 /proc/self/mountinfo | grep -E '/containers/[0-9a-f]{64}(/|$)' | cut -d' ' -f2 | sort -r | while IFS= read -r inherited; do umount -l \"$inherited\" 2>/dev/null || true; done",
+    );
+    for (const [file, target] of Object.entries(CONTAINER_IDENTITY_FILES))
+      lines.push(
+        `while umount ${quote(target)} 2>/dev/null; do :; done`,
+        `mount --bind ${quote(join(identity, file))} ${quote(target)}`,
+      );
+  } else {
+    // Offline: names other than localhost never resolve (the only nameserver
+    // is a closed loopback port), so no role reaches a host outside the test.
+    const resolver = join(workDir, "offline-resolv.conf");
+    const hosts = join(workDir, "offline-hosts");
+    writeFileSync(resolver, OFFLINE_RESOLVER, { mode: 0o644 });
+    writeFileSync(hosts, OFFLINE_HOSTS, { mode: 0o644 });
+    lines.push(
+      `mount --bind ${quote(resolver)} /etc/resolv.conf`,
+      `mount --bind ${quote(hosts)} /etc/hosts`,
+    );
+  }
   // Outermost first so a nested mount lands on top of its parent.
   const ordered = [...binds].sort((a, b) => a.target.length - b.target.length);
+  const socketDirectory = (path: string) => SOCKET_DIRECTORIES.has(path.replace(/\/+$/, "") || "/");
   for (const bind of ordered) {
+    if (socketDirectory(bind.source) || socketDirectory(bind.target))
+      throw new Error(
+        `A contained process cannot mount ${bind.source} at ${bind.target}: the host's Docker socket would be reachable`,
+      );
+    // The socket path keeps its stand-in, whatever a container mounts there.
+    if (bind.target === DOCKER_SOCKET) continue;
     // A container mounts the host directory at its own path; it is already
     // there. Its read-only flag is not reproduced, because the writable state
     // directories mounted inside it would inherit it.
@@ -131,6 +226,9 @@ export function launchContained(options: {
   gid: number;
   groups: readonly number[];
   cwd: string;
+  /** A container's identity directory (`writeContainerIdentity`), whose files
+   * replace the offline hosts and resolver at their container paths. */
+  identity?: string;
 }): ContainedProcess {
   prepareAnchors();
   const envFile = join(options.workDir, `${options.name}.env`);
@@ -142,11 +240,11 @@ export function launchContained(options: {
     { mode: 0o600 },
   );
   const [executable, ...rest] = options.argv as [string, ...string[]];
-  const groups = [...new Set([options.gid, ...options.groups])].join(",");
+  const user = containedIdentity(options);
   const inner = [
-    mountProgram(options.binds, options.workDir),
+    mountProgram(options.binds, options.workDir, options.identity),
     `cd ${quote(options.cwd)}`,
-    `exec setpriv --reuid=${options.uid} --regid=${options.gid} --groups=${groups} -- env -i ${quote(executable)} --env-file=${quote(envFile)} ${rest.map(quote).join(" ")}`,
+    `exec setpriv --reuid=${user.uid} --regid=${user.gid} --groups=${user.groups.join(",")} -- env -i ${quote(executable)} --env-file=${quote(envFile)} ${rest.map(quote).join(" ")}`,
   ].join("\n");
   // The outer shell reports its pid, then becomes unshare: that pid is the
   // namespace's parent, whose death takes the whole namespace with it.
@@ -212,6 +310,7 @@ export function launchContained(options: {
   return {
     exited,
     started,
+    identity: user,
     output: () => output,
     stdout: () => stdout,
     stderr: () => stderr,

@@ -57,7 +57,7 @@ export async function adminBackupMaintenanceRoute(app: FastifyInstance) {
         if (retained) return reply.code(202).send({ ok: true, jobId: retained });
         const holder = await backupStoreHolder();
         if (holder) return reply.code(409).send(holder);
-        await refuseWhileUpdateOpen("backup.prune", request.body, actor);
+        await refuseWhileUpdateOpen("backup.prune", actor);
         const jobId = await jobRunner.enqueueMaintenance("backup.prune", request.body, actor, key);
         await writeAuditLog({
           actorId: actor,

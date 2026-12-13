@@ -11,6 +11,8 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import { registerControlCommands } from "../src/commands/control";
 import { RestoreTestBusyError, withRestoreTestLock } from "../src/lib/backup-restore-test";
 import { dockerCompose } from "../src/lib/docker";
+import { recordStagedApply } from "../src/lib/host-apply-staging";
+import { releaseDataAdmission } from "../src/lib/release-data-admission";
 
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
@@ -158,6 +160,65 @@ describe("openmapx control", () => {
       ]),
     ).rejects.toThrow(/Data-manager settles its own jobs.*control clear --op/);
     expect(store().list()).toHaveLength(1);
+  });
+
+  it("requires resolution of a host release before its lease can be dropped", async () => {
+    const execution = await held("release.apply");
+    const program = new Command().exitOverride();
+    registerControlCommands(program);
+    await expect(
+      program.parseAsync(["node", "openmapx", "control", "clear", "--op", execution.operationKey]),
+    ).rejects.toThrow("control resolve");
+    expect(store().list()).toHaveLength(1);
+  });
+
+  it("withdraws an unpublished host release fence before manually releasing the lease", async () => {
+    const execution = await held("release.apply");
+    const updateId = randomUUID();
+    const dataFence = {
+      fromRevisionId: `cfg1_${"F".repeat(43)}`,
+      manifestDigest: `sha256:${"f".repeat(64)}`,
+    };
+    recordStagedApply(infraDir, {
+      dataFence,
+      version: 1,
+      updateId,
+      attemptId: randomUUID(),
+      mode: "apply",
+      leaseId: control.rootLeaseId(execution),
+      leaseChild: null,
+      deadlineAt: new Date(execution.deadlineAt).toISOString(),
+      launchedBy: "host-cli",
+      launcherContainerId: null,
+    });
+    const settle = vi
+      .spyOn(releaseDataAdmission, "settle")
+      .mockRejectedValueOnce(Error("database unavailable"))
+      .mockResolvedValue(undefined);
+    const program = new Command().exitOverride();
+    registerControlCommands(program);
+    await expect(
+      program.parseAsync([
+        "node",
+        "openmapx",
+        "control",
+        "resolve",
+        "--op",
+        execution.operationKey,
+        "--as",
+        "failed",
+      ]),
+    ).rejects.toThrow("database unavailable");
+    expect(store().list()).toHaveLength(1);
+    await run("resolve", "--op", execution.operationKey, "--as", "failed");
+    expect(settle).toHaveBeenLastCalledWith({
+      rootDir: root,
+      updateId,
+      owner: execution,
+      ...dataFence,
+      outcome: "unused",
+    });
+    expect(store().list()).toEqual([]);
   });
 
   it("clears the lease of an operation, prints what runs and audits it", async () => {

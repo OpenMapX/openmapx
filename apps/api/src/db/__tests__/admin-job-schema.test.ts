@@ -20,12 +20,8 @@ function types(name: string): string[] {
 }
 
 describe("the admin job admission indexes", () => {
-  it("keep update jobs in one slot, without diagnostics or the scheduled backup", () => {
-    expect(types(ACTIVE_SYSTEM_MAINTENANCE_INDEX)).toEqual([
-      "system.update",
-      "system.converge",
-      "system.revert",
-    ]);
+  it("admit one update check at a time, without diagnostics or the scheduled backup", () => {
+    expect(types(ACTIVE_SYSTEM_MAINTENANCE_INDEX)).toEqual(["system.update"]);
   });
 
   it("admit one diagnostics job independently of maintenance and backup jobs", () => {
@@ -36,16 +32,24 @@ describe("the admin job admission indexes", () => {
     expect(index?.config.unique).toBe(true);
   });
 
-  it("let a scheduled backup exclude the update writers but neither diagnostics nor an update check", () => {
-    expect(types(ACTIVE_BACKUP_MAINTENANCE_INDEX)).toEqual([
-      "system.update",
-      "system.converge",
-      "system.revert",
-      "backup.schedule.run",
-    ]);
-    expect(predicate(ACTIVE_BACKUP_MAINTENANCE_INDEX)).toContain(
-      `NOT ("admin_job"."type" = 'system.update' AND ("admin_job"."payload" ->> 'operation') IS NOT DISTINCT FROM 'check')`,
+  it("admit one scheduled backup at a time, beside an update check and diagnostics", () => {
+    expect(types(ACTIVE_BACKUP_MAINTENANCE_INDEX)).toEqual(["backup.schedule.run"]);
+  });
+
+  it("decide admission by type and status alone, without reading the payload", () => {
+    for (const name of [ACTIVE_SYSTEM_MAINTENANCE_INDEX, ACTIVE_BACKUP_MAINTENANCE_INDEX])
+      expect(predicate(name)).not.toContain("payload");
+  });
+
+  it("no longer admit the retired update writers", () => {
+    const check = getTableConfig(adminJob).checks.find(
+      (entry) => entry.name === "admin_job_type_check",
     );
+    if (!check) throw new Error("Missing admin_job_type_check");
+    const sqlText = new PgDialect().sqlToQuery(check.value).sql;
+    expect(sqlText).toContain("'system.update'");
+    expect(sqlText).not.toContain("system.converge");
+    expect(sqlText).not.toContain("system.revert");
   });
 
   it("admit one long backup job, a copy or a verification, and leave the scheduled backup out of it", () => {

@@ -10,9 +10,7 @@ const listAttentionKeys = vi.hoisted(() =>
 );
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention, listAttentionKeys }));
 
-const { applyUpdateAttention, lastConvergeFromJob, planUpdateAttention } = await import(
-  "../update-attention"
-);
+const { applyUpdateAttention, planUpdateAttention } = await import("../update-attention");
 type Input = Parameters<typeof planUpdateAttention>[0];
 type Plan = ReturnType<typeof planUpdateAttention>;
 type Status = Exclude<Input["status"], { unavailable: true }>;
@@ -37,8 +35,6 @@ function input(
 ): Input {
   return {
     status: closed,
-    recoveryJobs: [],
-    lastConverge: null,
     now,
     ...fields,
     inspection: (fields.inspection ?? null) as Input["inspection"],
@@ -57,7 +53,10 @@ function input(
 function outcome(
   value: ReleaseOutcome | null,
   updateId: string,
-  extra: Partial<Pick<Status, "open" | "hardlinks">> & { updatedAt?: string } = {},
+  extra: Partial<Pick<Status, "open" | "hardlinks" | "revertRequired">> & {
+    updatedAt?: string;
+    backupId?: string | null;
+  } = {},
 ): Status {
   return {
     update: {
@@ -79,7 +78,7 @@ function outcome(
         imagePrefix: "ghcr.io/openmapx",
         helperImageId: digest("4"),
       },
-      backupId: "pre-update-job-1",
+      backupId: extra.backupId === undefined ? "pre-update-job-1" : extra.backupId,
       createdAt: daysAgo(1).toISOString(),
     },
     progress: {
@@ -97,6 +96,7 @@ function outcome(
     },
     open: extra.open ?? (value === "partial" || value === "unknown"),
     ...(extra.hardlinks !== undefined ? { hardlinks: extra.hardlinks } : {}),
+    ...(extra.revertRequired ? { revertRequired: true } : {}),
   };
 }
 const withHardlinks = (hardlinks: "unchanged" | "applied" | "failed" | null): Status =>
@@ -130,19 +130,8 @@ function everyPlan(): Plan[] {
     planUpdateAttention(input({ status: outcome("rolled_back", U1) })),
     planUpdateAttention(input({ status: outcome("partial", U1) })),
     planUpdateAttention(input({ status: outcome("unknown", U1) })),
-    planUpdateAttention(input({ status: withHardlinks("failed") })),
-    planUpdateAttention(input({ status: withHardlinks(null) })),
-    planUpdateAttention(
-      input({
-        recoveryJobs: [{ id: "j", type: "system.converge" }],
-        lastConverge: {
-          jobId: "c1",
-          failed: false,
-          links: "unknown",
-          notes: [{ id: "postgis", reason: "stopped" }],
-        },
-      }),
-    ),
+    planUpdateAttention(input({ status: outcome("partial", U1, { revertRequired: true }) })),
+    planUpdateAttention(input({ status: { ...outcome("committed", U1), hostAttempt: "stopped" } })),
     planUpdateAttention(input({ status: withHolds([hold]) })),
     planUpdateAttention(
       input({
@@ -183,6 +172,8 @@ describe("planUpdateAttention", () => {
         severity: "warning",
         clearance: "condition",
         title: "OpenMapX 1.1.0 is available",
+        detail:
+          "It includes security fixes. Open Updates to read its release notes. To apply it, run `openmapx update check` on the host, then the `openmapx update apply` command it prints.",
         action: { label: "Open Updates", href: "/admin/system/updates" },
       }),
     );
@@ -240,6 +231,62 @@ describe("planUpdateAttention", () => {
     expect(second.reportedUpdateId).toBe(U2);
   });
 
+  it.each([null, "unknown", "partial", "committed"] as const)(
+    "never raises a false interruption during a live host attempt with %s progress",
+    (value) => {
+      const plan = planUpdateAttention(
+        input({
+          status: {
+            ...outcome(value, U1, { open: value !== "committed" }),
+            hostAttempt: "running",
+          },
+        }),
+      );
+      expect(keys(plan)).not.toContain("platform-update-partial");
+      expect(keys(plan)).not.toContain("platform-update-recovery");
+      expect(keys(plan)).not.toContain("platform-update-host-held");
+      expect(plan.resolve).toContain("platform-update-recovery");
+      expect(plan.resolve).toContain("platform-update-partial");
+    },
+  );
+  it.each(["partial", "unknown", null] as const)(
+    "preserves open update alerts when the launcher cannot be verified (%s)",
+    (value) => {
+      const plan = planUpdateAttention(
+        input({ status: { ...outcome(value, U1, { open: true }), hostAttempt: "unverified" } }),
+      );
+      expect(keys(plan)).not.toContain("platform-update-host-held");
+      for (const key of ["platform-update-partial", "platform-update-recovery"]) {
+        expect(keys(plan)).not.toContain(key);
+        expect(plan.resolve).not.toContain(key);
+      }
+    },
+  );
+  it("keeps a closed host attempt visible until its lease is released", () => {
+    const committed = outcome("committed", U1);
+    const held = planUpdateAttention(input({ status: { ...committed, hostAttempt: "stopped" } }));
+    expect(held.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-host-held",
+        severity: "critical",
+        detail: expect.stringContaining("openmapx update finish"),
+      }),
+    );
+    const uncertain = planUpdateAttention(
+      input({ status: { ...committed, hostAttempt: "unverified" } }),
+    );
+    expect(uncertain.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-host-held",
+        detail: expect.stringContaining("openmapx update status"),
+      }),
+    );
+    expect(uncertain.raise[0]?.detail).not.toContain("update finish");
+    expect(planUpdateAttention(input({ status: committed })).resolve).toContain(
+      "platform-update-host-held",
+    );
+  });
+
   it("raises partial and recovery as critical conditions and resolves them on committed or reverted", () => {
     const partial = planUpdateAttention(input({ status: outcome("partial", U1, { open: true }) }));
     expect(partial.raise).toContainEqual(
@@ -248,6 +295,8 @@ describe("planUpdateAttention", () => {
         severity: "critical",
         clearance: "condition",
         title: "The update to release-2 stopped after the database migration",
+        detail:
+          "The update stopped after the database migration. Run `openmapx update finish` on the host to finish it, or `openmapx update revert` to return to release-1 with the backup pre-update-job-1.",
       }),
     );
     expect(keys(partial)).not.toContain("platform-update-recovery");
@@ -258,6 +307,8 @@ describe("planUpdateAttention", () => {
         key: "platform-update-recovery",
         severity: "critical",
         title: "The outcome of the update to release-2 is unknown",
+        detail: "The update's outcome is unknown. Run `openmapx update status` on the host.",
+        params: { to: "release-2" },
       }),
     );
     const reverted = planUpdateAttention(
@@ -298,117 +349,40 @@ describe("planUpdateAttention", () => {
     ).toContain("platform-update-recovery");
   });
 
-  it("raises recovery for a converge or revert job in recovery_required", () => {
-    const plan = planUpdateAttention(input({ recoveryJobs: [{ id: "j", type: "system.revert" }] }));
-    expect(plan.raise).toContainEqual(
+  it("names only finish for a partial update without a backup, and only revert once a revert began", () => {
+    const noBackup = planUpdateAttention(
+      input({ status: outcome("partial", U1, { backupId: null }) }),
+    );
+    expect(noBackup.raise).toContainEqual(
       expect.objectContaining({
-        key: "platform-update-recovery",
-        severity: "critical",
-        title: "The outcome of the update's revert is unknown",
-        occurrenceRef: "j",
+        key: "platform-update-partial",
+        detail:
+          "The update stopped after the database migration. Run `openmapx update finish` on the host to finish it.",
       }),
     );
-    expect(plan.resolve).not.toContain("platform-update-recovery");
-  });
-
-  it("raises converge-failed when the settle's hardlink apply failed", () => {
-    const plan = planUpdateAttention(input({ status: withHardlinks("failed") }));
-    expect(plan.raise).toContainEqual(
+    const reverting = planUpdateAttention(
+      input({ status: outcome("partial", U1, { revertRequired: true }) }),
+    );
+    expect(reverting.raise).toContainEqual(
       expect.objectContaining({
-        key: "platform-converge-failed",
-        severity: "warning",
-        title: "Applying the configuration failed",
-        detail: expect.stringContaining("`openmapx system converge`"),
+        key: "platform-update-partial",
+        detail:
+          "The update stopped after the database migration and its revert was interrupted. Run `openmapx update revert` on the host to continue it.",
       }),
     );
   });
 
-  it("raises converge-failed for a failed converge or one whose owed links stayed unknown, and resolves it on success", () => {
-    const failed = { jobId: "c1", failed: true, links: null, notes: [] };
-    expect(keys(planUpdateAttention(input({ lastConverge: failed })))).toContain(
-      "platform-converge-failed",
-    );
-    for (const links of ["unknown", "failed"] as const)
-      expect(
-        keys(planUpdateAttention(input({ lastConverge: { ...failed, failed: false, links } }))),
-      ).toContain("platform-converge-failed");
-    const succeeded = planUpdateAttention(
-      input({ lastConverge: { ...failed, failed: false, links: "applied" } }),
-    );
-    expect(succeeded.resolve).toContain("platform-converge-failed");
-  });
-
-  it("keeps the converge items when no converge job is left to read, as after activity retention pruned it", () => {
-    const plan = planUpdateAttention(input({ lastConverge: null }));
-    expect(keys(plan)).not.toContain("platform-converge-failed");
-    expect(plan.resolve).not.toContain("platform-converge-failed");
-    expect(plan.resolve).not.toContain("platform-converge-incomplete");
-    expect(keys(planUpdateAttention(input({ status: withHardlinks("failed") })))).toContain(
-      "platform-converge-failed",
-    );
-    const failed = planUpdateAttention(
-      input({ lastConverge: { jobId: "c3", failed: true, links: null, notes: [] } }),
-    );
-    expect(failed.resolve).not.toContain("platform-converge-incomplete");
-  });
-
-  it("names the services the last converge left alone or deferred, with their reasons", () => {
-    const plan = planUpdateAttention(
-      input({
-        lastConverge: {
-          jobId: "c1",
-          failed: false,
-          links: null,
-          notes: [
-            { id: "data-manager", reason: "coordinator" },
-            { id: "postgis", reason: "stopped" },
-            { id: "web", reason: "a-later-reason" },
-            { id: "api", reason: "Not A Reason" },
-          ],
-        },
-      }),
-    );
-    expect(plan.raise).toContainEqual(
-      expect.objectContaining({
-        key: "platform-converge-incomplete",
-        severity: "info",
-        occurrenceRef: "c1",
-        detail: [
-          "data-manager: recreated by a later converge, once no other service drifts",
-          "postgis: not started, because its container is stopped",
-          "web: a-later-reason",
-          "api: not recreated",
-        ].join("\n"),
-      }),
-    );
-    expect(
-      planUpdateAttention(
-        input({ lastConverge: { jobId: "c2", failed: false, links: null, notes: [] } }),
-      ).resolve,
-    ).toContain("platform-converge-incomplete");
-  });
-
-  it("points at converge when a committed update's data links were never recorded", () => {
-    const plan = planUpdateAttention(input({ status: withHardlinks(null) }));
-    expect(plan.raise).toContainEqual(
-      expect.objectContaining({
-        key: "platform-update-links-owed",
-        severity: "warning",
-        detail: expect.stringContaining("`openmapx system converge`"),
-      }),
-    );
-    const settling = planUpdateAttention(
-      input({
-        status: outcome("committed", U1, {
-          hardlinks: null,
-          updatedAt: new Date(now.getTime() - 60_000).toISOString(),
-        }),
-      }),
-    );
-    expect(settling.resolve).toContain("platform-update-links-owed");
-    expect(planUpdateAttention(input({ status: withHardlinks("applied") })).resolve).toContain(
+  it("raises no data-link or converge item, which no host command clears", () => {
+    for (const hardlinks of ["failed", null] as const) {
+      const plan = planUpdateAttention(input({ status: withHardlinks(hardlinks) }));
+      expect(plan.raise).toEqual([]);
+    }
+    const removed = [
       "platform-update-links-owed",
-    );
+      "platform-converge-failed",
+      "platform-converge-incomplete",
+    ];
+    for (const key of allKeys()) expect(removed).not.toContain(key);
   });
 
   it("raises check-failing after seven days without success", () => {
@@ -519,7 +493,6 @@ describe("planUpdateAttention", () => {
         input({
           status: { unavailable: true },
           check: { lastReportedUpdateId: null },
-          lastConverge: { jobId: "c1", failed: false, links: "applied", notes: [] },
         }),
       ),
     ).toEqual({
@@ -558,9 +531,8 @@ describe("planUpdateAttention", () => {
       expect.objectContaining({
         key: "platform-update-unreadable",
         severity: "critical",
-        detail: expect.stringMatching(
-          /its files, or whether an update helper runs.*`openmapx update status`/,
-        ),
+        detail:
+          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
       }),
     ]);
     expect(planUpdateAttention(input()).resolve).toContain("platform-update-unreadable");
@@ -580,62 +552,13 @@ describe("planUpdateAttention", () => {
 
   it("produces inputs the attention contract accepts", () => {
     const raised = allRaised();
-    expect(raised.length).toBeGreaterThanOrEqual(12);
+    expect(raised.length).toBeGreaterThanOrEqual(10);
     for (const entry of raised) {
       expect(attentionInputSchema.safeParse(entry).success).toBe(true);
       expect(entry.source).toBe("updates");
       expect(entry.code).toBe(entry.key.split(":")[0]);
       expect(entry.params).toEqual(expect.any(Object));
     }
-  });
-});
-
-describe("lastConvergeFromJob", () => {
-  it("reads the links and notes of a converge's output", () => {
-    expect(
-      lastConvergeFromJob({
-        id: "c1",
-        status: "succeeded",
-        result: {
-          converged: ["web"],
-          deferred: [{ id: "data-manager", reason: "coordinator" }],
-          leftAlone: [{ id: "postgis", reason: "stopped" }],
-          links: "unknown",
-        },
-      }),
-    ).toEqual({
-      jobId: "c1",
-      failed: false,
-      links: "unknown",
-      notes: [
-        { id: "data-manager", reason: "coordinator" },
-        { id: "postgis", reason: "stopped" },
-      ],
-    });
-  });
-
-  it("reads a field it cannot parse as absent and leaves out a note it cannot parse", () => {
-    expect(
-      lastConvergeFromJob({
-        id: "c2",
-        status: "failed",
-        result: {
-          links: "later-value",
-          leftAlone: [
-            { id: "Bad Id", reason: "stopped" },
-            { id: "web", reason: "x".repeat(65) },
-            3,
-          ],
-          deferred: "nope",
-        },
-      }),
-    ).toEqual({ jobId: "c2", failed: true, links: null, notes: [] });
-    expect(lastConvergeFromJob({ id: "c3", status: "failed", result: null })).toEqual({
-      jobId: "c3",
-      failed: true,
-      links: null,
-      notes: [],
-    });
   });
 });
 

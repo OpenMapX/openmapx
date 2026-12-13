@@ -37,4 +37,4 @@ On hosted deployments, **System** offers Cache and [Configuration transfer](./in
 
 For a self-hosted instance, keep shell access for initial setup, account recovery, interrupted updates and destructive shutdowns. The [host CLI](../developer/cli-reference.md) runs from the instance directory. Its `users` commands access PostgreSQL through Docker.
 
-Commands that call the admin API, including `update check`, `update apply` and `ext`, need a signed-in administrator's session. Use a private `--session-file` and the exact HTTPS API origin. The CLI refuses redirects. Treat the file like a password and remove it after use. See [update authentication](../install/upgrading.md#2-apply-the-release).
+The [update commands](../install/upgrading.md#2-apply-the-release) run on the host without an administrator session. Commands that call the admin API, including online `ext` commands, require a signed-in administrator. Use a private `--session-file` and the exact HTTPS API origin. The CLI refuses redirects. Treat the file like a password and remove it after use. See [Administrator session](../developer/cli-reference.md#administrator-session).

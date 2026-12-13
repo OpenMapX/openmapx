@@ -26,7 +26,6 @@ import {
   inspectBackupAuthority,
   inspectDataTypeAuthority,
   inspectRegionAuthority,
-  inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
   readBackupLabels,
   removeRestoreTestLeftovers,
@@ -2481,9 +2480,9 @@ describe("administrative release runtime", () => {
     await expect(effects.resolve(context)).resolves.toBe(release);
     await expect(effects.resolve(context)).resolves.toBe(release);
     const first = services.parseReleaseManifest(manifestText);
-    expect(services.cachedReleases(infraDir, "ghcr.io/openmapx")).toHaveLength(1);
-    expect(inspectReleaseAuthority(rootDir, release)).toBe(true);
-    expect(inspectReleaseAuthority(rootDir, "other-release")).toBe(false);
+    expect(
+      services.cachedReleases(infraDir, "ghcr.io/openmapx").map(({ manifest }) => manifest.release),
+    ).toEqual([release]);
     // Another producer attempt of the same release id is another manifest.
     manifestText = JSON.stringify(makeManifest("5", 2));
     await expect(effects.resolve(context)).resolves.toBe(release);
@@ -2518,8 +2517,9 @@ describe("administrative release runtime", () => {
     const refused = await effects.resolve(context).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(services.ReleaseStateEpochError);
     expect(classify(refused)).toEqual({ errorClass: "release_state_epoch", statusCode: 409 });
-    expect(services.cachedReleases(infraDir, "ghcr.io/openmapx")).toHaveLength(2);
-    expect(inspectReleaseAuthority(rootDir, "next-epoch")).toBe(false);
+    expect(
+      services.cachedReleases(infraDir, "ghcr.io/openmapx").map(({ manifest }) => manifest.release),
+    ).toEqual([release, release]);
   });
 
   it("says no stable release exists when the stable tag is missing", async () => {
@@ -3073,7 +3073,6 @@ describe("administrative release runtime", () => {
     const directory = services.releaseCacheDirectory(join(rootDir, "infra", "docker"));
     mkdirSync(directory, { recursive: true });
     chmodSync(directory, 0o750);
-    expect(inspectReleaseAuthority(rootDir, "release-1")).toBe(false);
     await expect(createDefaultReleaseEffects(rootDir).initialize?.()).rejects.toThrow(
       /Unsafe release cache/,
     );

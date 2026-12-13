@@ -1,9 +1,14 @@
 /** `release.status`: the newest release update, or a named one, read from the update files. */
-import type { ControlInstallation } from "@openmapx/core/build-artifacts";
+import {
+  type ControlInstallation,
+  leaseStoreDirectory,
+  openLeaseStore,
+} from "@openmapx/core/build-artifacts";
 import {
   type EngineHold,
   type OpsOperation,
   type OpsResultFor,
+  type ReleaseAttemptRecord,
   type ReleaseMaintenance,
   type ReleaseProgress,
   type ReleaseRootHold,
@@ -12,6 +17,7 @@ import {
   reportedReleaseUpdate,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { releaseRootHeld } from "./host-release-admission";
 import { readMaintenance } from "./maintenance";
 import { runningReleaseHelperAttempts, type Source } from "./maintenance-source";
 import { releaseRootHolds, releaseRootNotes } from "./release-root-notes";
@@ -23,10 +29,52 @@ export interface ReleaseStatusDeps {
   infraDir: string;
   /** The attempt ids that release helper containers counting as running name in their label. */
   runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
+  /** Whether release admission is currently blocking backup operations. */
+  releaseLeaseHeld(): boolean;
+  /** A host command executes in its own launcher, without a labelled helper. */
+  hostLease(
+    id: string,
+  ):
+    | { ownerKind: string; owner: { executor: string; principal: string; deadlineAt: number } }
+    | undefined;
+  launcherRunning(id: string): Promise<boolean | undefined>;
   /** The data-link result of a maintenance's release, or undefined when its record cannot be read. */
   maintenanceHardlinks?(maintenanceId: string): Hardlinks | undefined;
   /** The finish and revert roots of the update held because something they need cannot be read. */
   rootHolds?(updateId: string): ReleaseRootHold[];
+}
+
+const hostKinds: Record<ReleaseAttemptRecord["mode"], readonly string[]> = {
+  apply: ["release.apply"],
+  finish: ["release.finish"],
+  revert: ["release.revert"],
+  resolve: ["release.finish", "release.revert"],
+};
+
+/** Only the last attempt's own lease can establish that the launcher still
+ * holds the services. Its state is informational and never relaxes admission. */
+async function hostAttemptState(
+  deps: ReleaseStatusDeps,
+  updateId: string,
+): Promise<OpsResultFor<"release.status">["hostAttempt"]> {
+  const attempt = services.newestReleaseAttempt(deps.infraDir, updateId);
+  if (attempt?.launchedBy !== "host-cli") return;
+  const held = () => {
+    const lease = deps.hostLease(attempt.leaseId);
+    return (
+      lease &&
+      lease.owner.executor === "host-cli" &&
+      lease.owner.principal === "host-cli" &&
+      hostKinds[attempt.mode].includes(lease.ownerKind) &&
+      lease.owner.deadlineAt === Date.parse(attempt.deadlineAt)
+    );
+  };
+  if (!held()) return;
+  if (!attempt.launcherContainerId) return "unverified";
+  const running = await deps.launcherRunning(attempt.launcherContainerId);
+  // A normal exit can drop its lease during the Docker round trip.
+  if (!held()) return;
+  return running === undefined ? "unverified" : running ? "running" : "stopped";
 }
 
 function isMissing(error: unknown): boolean {
@@ -49,11 +97,11 @@ export async function releaseStatus(
   let progress: ReleaseProgress | null;
   let open: boolean;
   let revertRequired: boolean;
+  let leaseHeld: boolean;
+  let hostAttempt: OpsResultFor<"release.status">["hostAttempt"];
   try {
     const running = await deps.runningHelperAttempts(signal);
-    const openUpdate = services.openReleaseUpdate(deps.infraDir, {
-      helperRunning: (updateId) => services.releaseHelperRunning(deps.infraDir, updateId, running),
-    });
+
     if (operation.updateId === undefined) {
       update = services.listReleaseUpdates(deps.infraDir)[0] ?? null;
     } else {
@@ -64,11 +112,36 @@ export async function releaseStatus(
         update = null;
       }
     }
+    // A previous launcher can finish and another update can start during
+    // Docker inspection. Never return the old, closed record for a newer
+    // open update. A named lookup still describes only the requested one.
+    const readOpen = () =>
+      services.openReleaseUpdate(deps.infraDir, {
+        helperRunning: (updateId) =>
+          services.releaseHelperRunning(deps.infraDir, updateId, running),
+      });
+    hostAttempt = update ? await hostAttemptState(deps, update.updateId) : undefined;
+    let openUpdate = readOpen();
+    if (
+      operation.updateId === undefined &&
+      openUpdate &&
+      openUpdate.update.updateId !== update?.updateId
+    ) {
+      update = openUpdate.update;
+      hostAttempt = await hostAttemptState(deps, update.updateId);
+      openUpdate = readOpen();
+      if (openUpdate && openUpdate.update.updateId !== update.updateId)
+        throw new Error("The open update changed during inspection");
+    }
+    // A preparing apply has a lease but no record to finish or revert yet.
+    // Never attribute that lease to an earlier update or change its open flag.
+    leaseHeld = operation.updateId === undefined && deps.releaseLeaseHeld();
     if (update === null)
       return {
         update: null,
         progress: null,
         open: false,
+        ...(leaseHeld ? { releaseLeaseHeld: true as const } : {}),
         ...currentEngineHolds(deps.infraDir),
         ...environmentChanged(deps.infraDir),
       };
@@ -87,6 +160,8 @@ export async function releaseStatus(
     update: reportedReleaseUpdate(update),
     progress: progress === null ? null : reportedReleaseProgress(progress),
     open,
+    ...(leaseHeld ? { releaseLeaseHeld: true as const } : {}),
+    ...(hostAttempt ? { hostAttempt } : {}),
     ...(revertRequired ? { revertRequired } : {}),
     ...(hardlinks === undefined ? {} : { hardlinks }),
     ...(heldRoots.length ? { heldRoots } : {}),
@@ -180,8 +255,16 @@ export function installReleaseStatusRuntime(
   },
 ): void {
   const { installation } = options;
+  const leases = () =>
+    openLeaseStore({
+      directory: leaseStoreDirectory(options.infraDir),
+      purpose: "release-status",
+    });
   const deps: ReleaseStatusDeps = {
     infraDir: options.infraDir,
+    hostLease: (id) => leases().get(id),
+    releaseLeaseHeld: () => releaseRootHeld(leases()),
+    launcherRunning: services.dockerContainerRunning,
     runningHelperAttempts: (signal) => runningReleaseHelperAttempts(options.execFile, signal),
     ...(installation
       ? {

@@ -5,14 +5,12 @@ import type { PreviewAdminPlatformConfigurationBodyChangesBackupRecipients } fro
 import type { PreviewAdminPlatformConfigurationBodyChangesBackupRetentionDays } from "./previewAdminPlatformConfigurationBodyChangesBackupRetentionDays";
 import type { PreviewAdminPlatformConfigurationBodyChangesDefaultRegion } from "./previewAdminPlatformConfigurationBodyChangesDefaultRegion";
 import type { PreviewAdminPlatformConfigurationBodyChangesDomain } from "./previewAdminPlatformConfigurationBodyChangesDomain";
-import type { PreviewAdminPlatformConfigurationBodyChangesReleaseSelector } from "./previewAdminPlatformConfigurationBodyChangesReleaseSelector";
 import type { PreviewAdminPlatformConfigurationBodyChangesVersion } from "./previewAdminPlatformConfigurationBodyChangesVersion";
 
 export type PreviewAdminPlatformConfigurationBodyChanges = {
   version: PreviewAdminPlatformConfigurationBodyChangesVersion;
   domain?: PreviewAdminPlatformConfigurationBodyChangesDomain;
   acmeEmail?: PreviewAdminPlatformConfigurationBodyChangesAcmeEmail;
-  releaseSelector?: PreviewAdminPlatformConfigurationBodyChangesReleaseSelector;
   defaultRegion?: PreviewAdminPlatformConfigurationBodyChangesDefaultRegion;
   backupRetentionDays?: PreviewAdminPlatformConfigurationBodyChangesBackupRetentionDays;
   backupRecipients?: PreviewAdminPlatformConfigurationBodyChangesBackupRecipients;

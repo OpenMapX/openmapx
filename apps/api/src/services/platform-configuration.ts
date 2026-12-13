@@ -20,7 +20,6 @@ import {
 } from "../db/schema";
 import { actorUserIdOrNull } from "../utils/actor";
 import { jobOwnership } from "./admin-job-state";
-import { platformJobMatchesPreview } from "./platform-configuration-job";
 import { PlatformPreviewConflict, readPlatformPreview } from "./platform-preview-store";
 import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
 
@@ -106,13 +105,7 @@ export async function commitPlatformConfigurationIntent(
   const [actor] = await tx.select().from(user).where(eq(user.id, input.actorId)).for("share");
   if (
     !job ||
-    ![
-      "platform.apply",
-      "system.update",
-      "system.converge",
-      "configuration.migration.apply",
-      "credential.import",
-    ].includes(job.type) ||
+    !["platform.apply", "configuration.migration.apply", "credential.import"].includes(job.type) ||
     job.createdByUserId !== input.actorId ||
     actor?.role !== "admin" ||
     actor.banned === true
@@ -133,7 +126,6 @@ export async function commitPlatformConfigurationIntent(
   const retained = await readPlatformPreview(input, tx),
     preview = retained.preview;
   if (
-    !platformJobMatchesPreview(job, preview) ||
     retained.consumedByJobId ||
     (retained.desiredRowVersion !== undefined &&
       retained.desiredRowVersion !== input.expectedDesiredRowVersion) ||

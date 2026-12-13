@@ -1,7 +1,6 @@
 /** Closed non-secret ownership projection carried by a configuration generation. */
 import z from "zod/v4";
 import { backupRecipientsSchema, parseRecipientList } from "./backup-recipients";
-import { normalizeReleaseSelection } from "./release-selection";
 
 export type PlatformField<T> = { source: "host" } | { source: "database"; value: T };
 const field = <T extends z.ZodType>(value: T) =>
@@ -19,17 +18,6 @@ const domain = z
     "Expected a hostname without scheme, port or path",
   );
 const email = z.email().max(320);
-const releaseSelector = z
-  .string()
-  .max(128)
-  .refine((value) => {
-    try {
-      normalizeReleaseSelection(value);
-      return true;
-    } catch {
-      return false;
-    }
-  }, "Invalid release selector");
 const region = z
   .string()
   .min(1)
@@ -41,7 +29,6 @@ export const platformConfigurationSchema = z.strictObject({
   version: z.literal(1),
   domain: field(domain).optional(),
   acmeEmail: field(email).optional(),
-  releaseSelector: field(releaseSelector).optional(),
   defaultRegion: field(region).optional(),
   backupRetentionDays: field(retention).optional(),
   backupRecipients: field(recipients).optional(),
@@ -50,7 +37,6 @@ export type PlatformConfiguration = z.infer<typeof platformConfigurationSchema>;
 export type PlatformValues = {
   domain: string;
   acmeEmail: string;
-  releaseSelector: string;
   defaultRegion: string | null;
   backupRetentionDays: number;
   /** Empty: backups leave the host unencrypted. */
@@ -71,7 +57,6 @@ export function resolvePlatformConfiguration({
   const host: { [K in keyof PlatformValues]: () => PlatformValues[K] } = {
     domain: () => env.DOMAIN || "localhost",
     acmeEmail: () => env.ACME_EMAIL || "admin@example.com",
-    releaseSelector: () => env.OPENMAPX_RELEASE || "stable",
     defaultRegion: () => env.OPENMAPX_REGION || null,
     backupRetentionDays: () => Number(env.RETENTION_BACKUP_DAYS || 30),
     backupRecipients: () => parseRecipientList(env.BACKUP_RECIPIENTS ?? ""),
@@ -96,7 +81,6 @@ export function resolvePlatformConfiguration({
     const schema = {
       domain,
       acmeEmail: email,
-      releaseSelector,
       defaultRegion: region.nullable(),
       backupRetentionDays: retention,
       backupRecipients: recipients,

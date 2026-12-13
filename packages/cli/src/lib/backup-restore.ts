@@ -26,8 +26,10 @@ import {
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
+  isHostUpdateId,
   isServiceComponent,
   listRunningServices,
+  preUpdateBackupUpdateId,
   readBackupManifest,
   readKeyFingerprints,
   recordBackupIntegrity,
@@ -46,6 +48,7 @@ import {
   erasureJournalPaths,
   insertReplayMarkerScript,
   PLATFORM_DATABASE,
+  psqlMetaArgument,
   readErasureJournalKey,
   replayAndClose,
   waitForPostgres,
@@ -65,6 +68,32 @@ export interface RestoreBackupInput {
   resumingRevert?: boolean;
   /** Called once the platform database was swapped in, its replay marker set and not yet replayed. */
   onSwapped?: (database: string) => void;
+  /**
+   * Internal, for the release helper's revert of host update
+   * `hostRevertUpdateId` alone: that update's pre-update backup keeps the
+   * update's prepared data-manager fence, which the revert settles. Every
+   * other restore of a host update's pre-update backup drops that fence from
+   * the restored database before the swap, since no update runs on it.
+   */
+  hostRevertUpdateId?: string;
+}
+
+/**
+ * Drops from a restored platform database the fence that host update
+ * `updateId` prepared before its pre-update backup: the one prepared row the
+ * host CLI owns as that update's maintenance and candidate. Nothing else is
+ * touched, and a database without the fence table is left as it is. Run in
+ * the scratch database as the API's role, which owns the table.
+ */
+function dropHostUpdateFenceScript(updateId: string): string {
+  if (!isHostUpdateId(updateId)) throw new Error("A host update id is a lowercase UUID");
+  return [
+    "SELECT to_regclass('data_manager.configuration_fence') IS NOT NULL AS openmapx_fence_table \\gset",
+    "\\if :openmapx_fence_table",
+    `DELETE FROM data_manager.configuration_fence WHERE status = 'prepared' AND maintenance_id = $1::uuid AND candidate_id = $1::uuid AND input->'ownerPrepare'->>'executor' = 'host-cli' AND input->'ownerPrepare'->>'principal' = 'host-cli' \\bind ${psqlMetaArgument(updateId)} \\g`,
+    "\\endif",
+    "",
+  ].join("\n");
 }
 
 /** A service of the backup and the components that restore its data. */
@@ -528,6 +557,11 @@ export async function restoreBackup(
     serviceIds: input.serviceIds,
   });
   if (pre.versionError) throw new Error(pre.versionError);
+  if (input.hostRevertUpdateId !== undefined && !isHostUpdateId(input.hostRevertUpdateId))
+    throw new Error("The reverted host update id must be a lowercase UUID");
+  // The fence a host update's pre-update dump holds stays only for that update's revert.
+  const fenceUpdate = preUpdateBackupUpdateId(pre.stored);
+  const dropFenceOf = fenceUpdate === input.hostRevertUpdateId ? null : fenceUpdate;
   assertSameKeySet(pre.stored, rootDir);
   const protection = {
     rootDir,
@@ -698,7 +732,7 @@ export async function restoreBackup(
         const platform = db === PLATFORM_DATABASE;
         await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
           // The marker arrives with the restored data in the swap's transaction.
-          ...(platform ? { marker: input.backupId } : {}),
+          ...(platform ? { marker: input.backupId, dropFenceOf } : {}),
           before: () => {
             if (platform) protectedDatabaseSafe = false;
           },
@@ -903,7 +937,7 @@ async function pgRestoreFromFile(
   user: string,
   db: string,
   passes: readonly coreServices.RestorePass[],
-  swap: { marker?: string; before(): void; failed(): void },
+  swap: { marker?: string; dropFenceOf?: string | null; before(): void; failed(): void },
 ): Promise<void> {
   const container = databaseContainer(ctx, serviceId, file);
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
@@ -912,6 +946,20 @@ async function pgRestoreFromFile(
     load: async (scratch) => {
       await coreServices.restoreArchivePasses(container, passes, user, scratch);
       if (swap.marker === undefined) return;
+      if (swap.dropFenceOf) {
+        log.dim(
+          `  dropping host update ${swap.dropFenceOf}'s prepared fence, if any, from the restored database`,
+        );
+        const dropped = await container.run(
+          ["psql", "-X", "-U", API_DATABASE_ROLE, "-d", scratch, "-v", "ON_ERROR_STOP=1"],
+          { input: dropHostUpdateFenceScript(swap.dropFenceOf) },
+          false,
+        );
+        if (dropped.exitCode !== 0)
+          throw new Error(
+            `Dropping the prepared fence of host update ${swap.dropFenceOf} from the restored database failed: ${dropped.stderr}`,
+          );
+      }
       // As the API's role, which owns the table.
       const marked = await container.run(
         ["psql", "-X", "-U", API_DATABASE_ROLE, "-d", scratch, "-v", "ON_ERROR_STOP=1"],

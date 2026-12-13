@@ -33,15 +33,27 @@ export async function pullRollbackImages(
 }
 
 /**
- * Each stack container's drift against the generation `revisionId`, every
- * container hashed with the base of the generation that created it. A
- * service whose drift cannot be read has no entry.
+ * The stack's service containers, read before a rollback changes anything.
+ * Throws when they cannot be listed, or, naming it, when Compose would
+ * replace a container this installation did not create: recreating every
+ * service could settle neither.
+ */
+export function readRollbackContainers(infraDir: string): Promise<services.DriftContainer[]> {
+  return stackContainers(infraDir);
+}
+
+/**
+ * The drift of each of `containers`, as `readRollbackContainers` read them,
+ * against the generation `revisionId`, every container hashed with the base
+ * of the generation that created it. A service whose drift cannot be read
+ * has no entry.
  */
 export async function readRollbackDrift(
   infraDir: string,
   revisionId: string,
+  containers: readonly services.DriftContainer[],
 ): Promise<Readonly<Record<string, services.ServiceDrift>>> {
-  return services.serviceDrift(infraDir, await stackContainers(), {
+  return services.serviceDrift(infraDir, containers, {
     revisionId,
     readHashes: services.composeConfigHashReader(helperDocker),
   });

@@ -1,5 +1,5 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import { ACTIVE_JOB_STATUSES, SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
+import { ACTIVE_JOB_STATUSES, BACKUP_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
 import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -217,17 +217,15 @@ export async function hasActiveRestart(
   return rows.length > 0;
 }
 
-/** An active job of the maintenance slot: an update other than a check, a converge, a revert or a scheduled backup. */
+/** Host updates are checked through release status. A scheduled backup also blocks restarts. */
 export async function hasActiveMaintenance(database: typeof db = db): Promise<boolean> {
   const rows = await database
     .select({ id: adminJob.id })
     .from(adminJob)
     .where(
       and(
-        inArray(adminJob.type, [...SYSTEM_MAINTENANCE_JOB_TYPES]),
+        inArray(adminJob.type, [...BACKUP_MAINTENANCE_JOB_TYPES]),
         inArray(adminJob.status, [...ACTIVE_JOB_STATUSES]),
-        sql`NOT (${adminJob.type} = 'system.update'
-          AND (${adminJob.payload} ->> 'operation') IS NOT DISTINCT FROM 'check')`,
       ),
     )
     .limit(1);

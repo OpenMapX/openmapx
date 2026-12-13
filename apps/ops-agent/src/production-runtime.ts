@@ -27,7 +27,6 @@ import {
 import type { ConfigurationCandidateSource } from "./configuration-candidate-source";
 import { inspectConfigurationHandoffPrerequisite } from "./configuration-handoff";
 import { installConfigurationHardlinksRuntime } from "./configuration-hardlinks-runtime";
-import { installConfigurationReleaseImagesRuntime } from "./configuration-release-images-pull";
 import { installCoreServiceRuntime } from "./core-service-runtime";
 import {
   createDockerRuntime,
@@ -351,7 +350,6 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
     loadAuthority: options.loadAuthority,
     ownedServices: owned,
-    readDriftHashes,
   });
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   installServiceLifecycleRuntime(runtime, {
@@ -415,13 +413,6 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile,
   });
   installCatalogApprovalRuntime(runtime, { rootDir: options.rootDir });
-  installConfigurationReleaseImagesRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    rootDir: options.rootDir,
-    execFile: options.docker?.execFile ?? runContainedProcess,
-    ownedServices: owned,
-    loadServices: async () => (await options.loadAuthority()).services,
-  });
   const installation = options.controlInstallation;
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,

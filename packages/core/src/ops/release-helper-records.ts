@@ -140,6 +140,11 @@ export const releaseAttemptRecordSchema = z.looseObject({
   launchedBy: z.enum(["ops-agent", "host-cli"]),
   /** The CLI launcher's container, named by its `/etc/hostname` bind mount. */
   launcherContainerId: containerId.nullable(),
+  /** An unpublished apply must be able to withdraw its exact database fence
+   * after the launcher dies, even when the channel or current generation moved. */
+  dataFence: z
+    .strictObject({ fromRevisionId: revisionId, manifestDigest: prefixedDigest })
+    .optional(),
 });
 export type ReleaseAttemptRecord = z.infer<typeof releaseAttemptRecordSchema>;
 
@@ -152,7 +157,7 @@ export const releasePlanAttemptSchema = z.looseObject({
 });
 export type ReleasePlanAttempt = z.infer<typeof releasePlanAttemptSchema>;
 
-/** `plan.json`, written by a helper in plan mode beside its attempt. */
+/** `plan.json` is published with the host update that owns it. */
 export const releasePlanRecordSchema = z.looseObject({
   version,
   images: z.array(pinnedImage).max(RELEASE_PLAN_ENTRIES),

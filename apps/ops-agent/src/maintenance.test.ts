@@ -1287,7 +1287,7 @@ describe("maintenance records the agent keeps", () => {
     warn.mockRestore();
   });
 
-  it("still observes finish and revert roots while a record cannot be read", async () => {
+  it("still repairs host release attempts' status while a record cannot be read", async () => {
     admit();
     writePrivateRecord(
       installationState(installation),
@@ -1296,15 +1296,13 @@ describe("maintenance records the agent keeps", () => {
       { version: 99 },
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const observeAgentAttempts = vi.fn(async () => {});
+    const observeHostAttempts = vi.fn(async () => {});
     const maintenance = new ConfigurationMaintenance(installation, {
       ...adapters,
-      release: { ...adapters.release, observeAgentAttempts } as NonNullable<
-        typeof adapters.release
-      >,
+      release: { ...adapters.release, observeHostAttempts } as NonNullable<typeof adapters.release>,
     });
     await maintenance.tick(AbortSignal.timeout(5000));
-    expect(observeAgentAttempts).toHaveBeenCalledTimes(1);
+    expect(observeHostAttempts).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 });

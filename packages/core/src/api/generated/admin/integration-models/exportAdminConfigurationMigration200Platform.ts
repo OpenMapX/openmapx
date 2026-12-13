@@ -5,14 +5,12 @@ import type { ExportAdminConfigurationMigration200PlatformBackupRecipients } fro
 import type { ExportAdminConfigurationMigration200PlatformBackupRetentionDays } from "./exportAdminConfigurationMigration200PlatformBackupRetentionDays";
 import type { ExportAdminConfigurationMigration200PlatformDefaultRegion } from "./exportAdminConfigurationMigration200PlatformDefaultRegion";
 import type { ExportAdminConfigurationMigration200PlatformDomain } from "./exportAdminConfigurationMigration200PlatformDomain";
-import type { ExportAdminConfigurationMigration200PlatformReleaseSelector } from "./exportAdminConfigurationMigration200PlatformReleaseSelector";
 import type { ExportAdminConfigurationMigration200PlatformVersion } from "./exportAdminConfigurationMigration200PlatformVersion";
 
 export type ExportAdminConfigurationMigration200Platform = {
   version: ExportAdminConfigurationMigration200PlatformVersion;
   domain?: ExportAdminConfigurationMigration200PlatformDomain;
   acmeEmail?: ExportAdminConfigurationMigration200PlatformAcmeEmail;
-  releaseSelector?: ExportAdminConfigurationMigration200PlatformReleaseSelector;
   defaultRegion?: ExportAdminConfigurationMigration200PlatformDefaultRegion;
   backupRetentionDays?: ExportAdminConfigurationMigration200PlatformBackupRetentionDays;
   backupRecipients?: ExportAdminConfigurationMigration200PlatformBackupRecipients;

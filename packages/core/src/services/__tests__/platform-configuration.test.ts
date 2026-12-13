@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { configurationMigrationDocumentSchema } from "../../api/contracts/integration-admin/configuration-migration";
+import { adminPlatformPreviewInputSchema } from "../../api/contracts/service-admin/platform";
 import {
   platformConfigurationSchema,
   resolvePlatformConfiguration,
@@ -16,7 +17,6 @@ describe("platform ownership", () => {
       values: {
         domain: "localhost",
         acmeEmail: "admin@example.com",
-        releaseSelector: "stable",
         defaultRegion: null,
         backupRetentionDays: 30,
         backupRecipients: [],
@@ -24,13 +24,22 @@ describe("platform ownership", () => {
       sources: {
         domain: "host",
         acmeEmail: "host",
-        releaseSelector: "host",
         defaultRegion: "host",
         backupRetentionDays: "host",
         backupRecipients: "host",
       },
       warnings: [],
     });
+  });
+  it("cannot use a platform preview to choose a channel or deploy a checked release", () => {
+    const base = { expectedCurrentRevisionId: null, changes: { version: 1 } };
+    expect(adminPlatformPreviewInputSchema.safeParse(base).success).toBe(true);
+    for (const change of [
+      { changes: { version: 1, releaseSelector: { source: "database", value: "main" } } },
+      { release: { releaseId: "release-1", manifestDigest: "a".repeat(64) } },
+    ]) {
+      expect(adminPlatformPreviewInputSchema.safeParse({ ...base, ...change }).success).toBe(false);
+    }
   });
   it("retains explicit adoption, invocation override and return to host", () => {
     const saved = platformConfigurationSchema.parse({
@@ -64,7 +73,6 @@ describe("platform ownership", () => {
     ["domain", "-maps.test"],
     ["domain", "map_test"],
     ["acmeEmail", "not-email"],
-    ["releaseSelector", "latest"],
     ["defaultRegion", "../outside"],
     ["defaultRegion", "https://data.test"],
     ["backupRetentionDays", 0],

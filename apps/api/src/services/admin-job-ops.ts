@@ -36,9 +36,11 @@ import {
 } from "./admin-job-parent";
 import {
   ADMIN_JOB_LOG_LIMITS,
+  cancelRequestedAt,
   hasOpenCandidate,
   JobOwnershipLost,
   JobStepAllocationConflict,
+  readAdminJobProtocol,
 } from "./admin-job-state";
 import { readArtifactPurposeObservation } from "./artifact-purpose-observation";
 import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
@@ -609,6 +611,7 @@ async function observeOperation(
           Date.now() >= deadlineAt;
         if (
           !projected.operationId &&
+          projected.kind !== "configurationMaintenance.settle" &&
           (fresh || expiredResubmitRefusal) &&
           ADMISSION_REFUSALS.has(error.errorClass)
         ) {
@@ -839,6 +842,7 @@ export async function settleRemainingAdminJobOperations(
         continue;
       }
       if (
+        entry.kind !== "configurationMaintenance.settle" &&
         probe.expired &&
         probe.deadlineAt !== undefined &&
         probe.result.outcome === "not_found" &&
@@ -1037,10 +1041,13 @@ export type AdminJobCancellationOutcome = "canceled" | "completed" | "already_te
 export async function cancelAdminJobOperations(
   result: unknown,
   protocol: unknown,
-  client: Pick<ApiOpsClient, "cancel" | "status" | "lookup"> = createApiOpsClient(),
+  client: ApiOpsClient = createApiOpsClient(),
   options: CancelAdminJobOperationsOptions = {},
 ): Promise<AdminJobCancellationOutcome> {
-  const projection = readProjection(options.context?.protocol ?? protocol, result);
+  // The runner re-reads the job after claiming it. A concurrent cancellation
+  // may have reserved cleanup since the context was created.
+  const latestProtocol = protocol ?? options.context?.protocol;
+  const projection = readProjection(latestProtocol, result);
   const pending = Object.values(projection.operations);
   const backend = await cancelAdminDataChildren(result, pending, options);
   // Reconcile every known root even when a backend sibling remains pending.
@@ -1056,10 +1063,15 @@ export async function cancelAdminJobOperations(
   }
 
   const cancellationSent = new Set<string>();
-  // Send exact retained cancellation to all roots before any held sibling can
-  // cause observation to return pending. Adoption is checkpointed first.
+  // A maintenance settlement releases the fence after the decision. Cancelling
+  // it would count the cleanup as a contained effect and lose the decision.
+  // Observe those roots below, even when a sibling needs cancellation.
+  const canCancel = (operation: ProjectedOperation) =>
+    operation.kind !== "configurationMaintenance.settle";
+  // Send cancellation before a held sibling can make observation return pending.
   if (pending.length > 1 || backend !== "none")
     for (const operation of pending) {
+      if (!canCancel(operation)) continue;
       if (operation.phase === "refused" || operation.terminal || options.signal?.aborted) continue;
       try {
         const status = operation.operationId
@@ -1111,7 +1123,11 @@ export async function cancelAdminJobOperations(
       : AbortSignal.timeout(2_000);
   for (const operation of pending) {
     if (operation.phase === "refused") {
-      outcomes.push(operation.canceledBeforeAdmission ? "contained" : "already_terminal");
+      outcomes.push(
+        canCancel(operation) && operation.canceledBeforeAdmission
+          ? "contained"
+          : "already_terminal",
+      );
       continue;
     }
     if (operation.terminal && operation.receiptDelivery) {
@@ -1126,7 +1142,7 @@ export async function cancelAdminJobOperations(
       outcomes.push(
         receipt.state === "succeeded"
           ? "succeeded"
-          : receipt.terminationRequestedAt !== undefined
+          : canCancel(operation) && receipt.terminationRequestedAt !== undefined
             ? "contained"
             : "already_terminal",
       );
@@ -1156,30 +1172,70 @@ export async function cancelAdminJobOperations(
         operation.fingerprint = found.fingerprint;
         operation.deadlineAt = found.deadlineAt;
       } catch (error) {
-        // A reservation the job never sent, for instance because the cancel
-        // aborted it first: the agent does not know it, and once its deadline
-        // has passed it never will. Nothing ran, so the cancel contained it.
         const deadlineAt = entryRequestedDeadlineAt(operation);
         if (
           !(error instanceof OpsClientError) ||
           error.errorClass !== "not_found" ||
-          deadlineAt === undefined ||
-          (options.now ?? Date.now)() < deadlineAt + NEVER_ADMITTED_GRACE_MS
+          deadlineAt === undefined
         )
           return "pending";
-        operation.phase = "refused";
-        operation.terminal = true;
-        operation.errorClass = "expired";
-        operation.canceledBeforeAdmission = true;
-        delete operation.outcome;
-        if (!options.context) return "pending";
+        const now = (options.now ?? Date.now)();
+        if (operation.operation.kind !== "configurationMaintenance.settle") {
+          // A forward step that never reached the agent can no longer start.
+          if (now < deadlineAt + NEVER_ADMITTED_GRACE_MS) return "pending";
+          operation.phase = "refused";
+          operation.terminal = true;
+          operation.errorClass = "expired";
+          operation.canceledBeforeAdmission = true;
+          delete operation.outcome;
+          if (!options.context) return "pending";
+          try {
+            await persistProjection(options.context, projection);
+          } catch {
+            return "pending";
+          }
+          outcomes.push("contained");
+          continue;
+        }
+        // A crash between reservation and delivery leaves the fence held.
+        // Lookup already proved the agent did not know this key. Deliver only
+        // the original settlement, then use the bounded status checks below.
+        if (now >= deadlineAt + NEVER_ADMITTED_GRACE_MS)
+          throw new JobObservationPending("recovery_required");
+        if (now >= deadlineAt) return "pending";
+        const ctx = options.context;
+        const current = readAdminJobProtocol(latestProtocol);
+        if (
+          !ctx ||
+          operation.attempt?.apiJobId !== ctx.jobId ||
+          cancelRequestedAt(current) === undefined ||
+          current.candidate?.maintenanceId !== operation.operation.maintenanceId
+        )
+          throw new JobObservationPending("recovery_required");
         try {
-          await persistProjection(options.context, projection);
-        } catch {
+          const admitted = await client.execute(operation.operation, {
+            operationKey: operation.operationKey,
+            execution: { requestedDeadlineAt: deadlineAt },
+            parentAssertion: issueApiJobChildAssertion(operation.attempt),
+            signal: AbortSignal.any([ctx.signal, readSignal()]),
+          });
+          if (
+            admitted.execution !== "async" ||
+            admitted.kind !== operation.kind ||
+            admitted.operationKey !== operation.operationKey
+          )
+            throw new JobObservationPending("invalid_identity");
+          operation.operationId = admitted.operationId;
+          operation.fingerprint = admitted.fingerprint;
+          operation.deadlineAt = admitted.deadlineAt;
+          operation.phase = "observing";
+          await persistProjection(ctx, projection);
+        } catch (error) {
+          if (error instanceof JobOwnershipLost || error instanceof JobObservationPending)
+            throw error;
+          // Even an expiry in transit leaves the decision to be recovered.
           return "pending";
         }
-        outcomes.push("contained");
-        continue;
       }
     }
     // The agent enters `termination_pending` only from a cancellation request,
@@ -1198,6 +1254,7 @@ export async function cancelAdminJobOperations(
       if (!matches(status)) return "pending";
       sawTerminationPending = status.state === "termination_pending";
       if (
+        canCancel(operation) &&
         !["succeeded", "failed", "timed_out"].includes(status.state) &&
         !cancellationSent.has(operation.operationKey)
       )
@@ -1275,7 +1332,8 @@ export async function cancelAdminJobOperations(
     outcomes.push(
       status.state === "succeeded"
         ? "succeeded"
-        : status.terminationRequestedAt !== undefined || sawTerminationPending
+        : canCancel(operation) &&
+            (status.terminationRequestedAt !== undefined || sawTerminationPending)
           ? "contained"
           : "already_terminal",
     );

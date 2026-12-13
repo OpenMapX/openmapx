@@ -10,13 +10,8 @@ import {
   adminJson,
   httpErrorSchema,
 } from "../admin";
-import {
-  adminServiceAcceptedSchema,
-  adminServiceEmptyMutationSchema,
-  adminServiceIdempotencyHeadersSchema,
-} from "./common";
+import { adminServiceAcceptedSchema, adminServiceEmptyMutationSchema } from "./common";
 
-export const ADMIN_SYSTEM_UPDATE_CONFIRMATION = "UPDATE OPENMAPX";
 export const adminSystemDiagnosticsInputSchema = z.strictObject({
   report: z.boolean().default(false),
 });
@@ -27,7 +22,6 @@ export const adminDiagnosticsDownloadHeadersSchema = z.object({
   "cache-control": z.literal("no-store"),
   "x-content-type-options": z.literal("nosniff"),
 });
-const releaseIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const adminSystemDeploymentSchema = z.strictObject({
   dockerAvailable: z.boolean(),
@@ -70,6 +64,10 @@ export const adminSystemUpdateSchema = z.strictObject({
   outcome: z.enum(ADMIN_SYSTEM_UPDATE_OUTCOMES).nullable(),
   phase: z.string().max(64).nullable(),
   open: z.boolean(),
+  /** An interrupted revert has passed the point where finish is allowed. */
+  revertRequired: z.boolean().optional(),
+  /** Newest host attempt while its lease still holds the services, even after an outcome. */
+  hostAttempt: z.enum(["running", "stopped", "unverified"]).optional(),
   failedService: z.string().max(128).nullable(),
   message: z.string().max(1024).nullable(),
   backup: z
@@ -138,8 +136,8 @@ export const adminSystemStatusSchema = z.strictObject({
     availableSequence: z.number().int().positive().safe().optional(),
     relation: z.enum(RELEASE_RELATIONS).optional(),
     /**
-     * Information for the Updates page only; enforcement is the agent's
-     * `release_refused` at `release.images.pull` and at prepare.
+     * The Updates page displays this refusal. The host CLI checks the release
+     * again before applying it.
      */
     refusal: z
       .strictObject({
@@ -191,20 +189,6 @@ export const adminSystemStatusSchema = z.strictObject({
       .optional(),
   }),
 });
-export const adminSystemUpdateInputSchema = z.strictObject({
-  confirmation: z.literal(ADMIN_SYSTEM_UPDATE_CONFIRMATION),
-  createBackup: z.boolean().optional(),
-  releaseId: releaseIdSchema,
-  expectedDigest: digestSchema,
-});
-export const ADMIN_SYSTEM_REVERT_CONFIRMATION = "REVERT OPENMAPX";
-/** Finishes the open update this id names. */
-export const adminSystemUpdateFinishInputSchema = z.strictObject({ updateId: z.uuid() });
-/** Returns to the release before the open update this id names, restoring the update's backup. */
-export const adminSystemRevertInputSchema = z.strictObject({
-  updateId: z.uuid(),
-  confirmation: z.literal(ADMIN_SYSTEM_REVERT_CONFIRMATION),
-});
 /** An active maintenance job (named when known) or host maintenance being unavailable. */
 export const adminSystemConflictSchema = z.union([
   z.strictObject({ error: z.string(), jobId: z.string().optional() }),
@@ -247,40 +231,6 @@ export const systemAdminOperations = {
   checkAdminSystemUpdates: {
     method: "POST",
     path: "/api/admin/system/updates/check",
-    auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
-    responses: maintenanceResponses,
-  },
-  /** With an Idempotency-Key, the same administrator, key and body answer with
-   * the job the first request started; the key with another body is refused. */
-  applyAdminSystemUpdate: {
-    method: "POST",
-    path: "/api/admin/system/updates/apply",
-    auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema.partial(),
-      body: adminSystemUpdateInputSchema,
-    },
-    responses: maintenanceResponses,
-  },
-  finishAdminSystemUpdate: {
-    method: "POST",
-    path: "/api/admin/system/updates/finish",
-    auth: "admin",
-    request: { body: adminSystemUpdateFinishInputSchema },
-    responses: maintenanceResponses,
-  },
-  revertAdminSystemUpdate: {
-    method: "POST",
-    path: "/api/admin/system/updates/revert",
-    auth: "admin",
-    request: { body: adminSystemRevertInputSchema },
-    responses: maintenanceResponses,
-  },
-  /** Recreates the services whose container drifted from the current configuration. */
-  convergeAdminSystem: {
-    method: "POST",
-    path: "/api/admin/system/converge",
     auth: "admin",
     request: { body: adminServiceEmptyMutationSchema },
     responses: maintenanceResponses,

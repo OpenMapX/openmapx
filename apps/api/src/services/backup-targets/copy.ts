@@ -6,7 +6,7 @@
  * `backup.export.open`. The sidecar is written last. A retry checks the listed pair against the local manifest.
  *
  * A copy whose stream cannot be opened or read, or whose upload fails, while
- * an update is active (a release-mode prepare closes every stream) fails with
+ * a host update blocks new streams or replaces the agent fails with
  * exactly `interrupted by update`. A copy whose stream answers 503, or is cut,
  * while a `platform.apply` job is active (a configuration handoff replaces the
  * agent and its stream route refuses meanwhile) fails with exactly

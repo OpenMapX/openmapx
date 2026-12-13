@@ -1,70 +1,29 @@
-/** The caller-retained identity of an update request, kept with the job it started. */
-import { createHash } from "node:crypto";
-import { canonicalJson } from "@openmapx/core/ops";
-import { and, sql } from "drizzle-orm";
-import { db } from "../db";
-import { adminJob } from "../db/schema";
+/**
+ * The only `system.update` request the API takes: a check of the release
+ * channel. Applying, finishing and reverting an update are host operations.
+ */
+import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
+import { type AdminJobType, BACKUP_JOB_TYPES } from "@openmapx/core/jobs";
+import { z } from "zod";
 
-/** The key was first sent by this administrator with another request. */
-export class SystemUpdateRequestConflict extends Error {
+/** Both manual and scheduled checks read release metadata independently of backups. */
+export const UPDATE_CHECK_BLOCKERS = (
+  ["system.update", ...HOST_MUTATING_JOB_TYPES] satisfies AdminJobType[]
+).filter((type) => !(BACKUP_JOB_TYPES as readonly string[]).includes(type));
+
+const systemUpdateCheckSchema = z.strictObject({ operation: z.literal("check") });
+
+/** A `system.update` payload other than exactly `{ operation: "check" }`. */
+export class UnsupportedSystemUpdateOperation extends Error {
   constructor() {
-    super("Idempotency-Key belongs to another update request");
-    this.name = "SystemUpdateRequestConflict";
+    super("Unsupported system update operation");
+    this.name = "UnsupportedSystemUpdateOperation";
   }
 }
 
-export interface SystemUpdateRequest {
-  actorId: string;
-  key: string;
-  digest: string;
-}
-
-/** Binds a key to the administrator and the request body as received. */
-export function systemUpdateRequest(
-  actorId: string,
-  key: string,
-  body: Record<string, unknown>,
-): SystemUpdateRequest {
-  const digest = createHash("sha256")
-    .update("openmapx-system-update-request-v1\0")
-    .update(canonicalJson({ actorId, body }))
-    .digest("hex");
-  return { actorId, key, digest };
-}
-
-/**
- * Decides a request against the jobs started under its administrator and key:
- * the job's id when one started from the same body, null when none did.
- * Throws {@link SystemUpdateRequestConflict} when the key names another
- * request.
- */
-export function matchSystemUpdateRequest(
-  request: SystemUpdateRequest,
-  rows: ReadonlyArray<{ id: string; type: string; protocol: unknown }>,
-): string | null {
-  if (rows.length === 0) return null;
-  const [row] = rows;
-  const retained = (row?.protocol as { updateRequest?: { digest?: unknown } } | null)
-    ?.updateRequest;
-  if (rows.length !== 1 || row?.type !== "system.update" || retained?.digest !== request.digest)
-    throw new SystemUpdateRequestConflict();
-  return row.id;
-}
-
-/** The job an earlier request with this administrator and key started, if any. */
-export async function findSystemUpdateRequest(
-  request: SystemUpdateRequest,
-  database: Pick<typeof db, "select"> = db,
-): Promise<string | null> {
-  const rows = await database
-    .select({ id: adminJob.id, type: adminJob.type, protocol: adminJob.protocol })
-    .from(adminJob)
-    .where(
-      and(
-        sql`${adminJob.protocol}->'updateRequest'->>'actorId' = ${request.actorId}`,
-        sql`${adminJob.protocol}->'updateRequest'->>'key' = ${request.key}`,
-      ),
-    )
-    .limit(2);
-  return matchSystemUpdateRequest(request, rows);
+/** Returns the check, or throws {@link UnsupportedSystemUpdateOperation} for any other payload. */
+export function parseSystemUpdateCheck(payload: unknown): { operation: "check" } {
+  const parsed = systemUpdateCheckSchema.safeParse(payload);
+  if (!parsed.success) throw new UnsupportedSystemUpdateOperation();
+  return parsed.data;
 }

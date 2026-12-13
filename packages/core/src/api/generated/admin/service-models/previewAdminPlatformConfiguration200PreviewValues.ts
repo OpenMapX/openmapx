@@ -12,11 +12,6 @@ export type PreviewAdminPlatformConfiguration200PreviewValues = {
    * @pattern ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
    */
   acmeEmail: string;
-  /**
-   * @minLength 1
-   * @maxLength 128
-   */
-  releaseSelector: string;
   defaultRegion: string | null;
   /**
    * @minimum 1

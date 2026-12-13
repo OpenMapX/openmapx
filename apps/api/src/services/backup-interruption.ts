@@ -5,7 +5,6 @@
  * instead of a failure of its own.
  */
 import { readActiveJobs } from "./backup-job-reads";
-import { updateActive } from "./backup-schedule";
 import { readBackupInventory } from "./backup-status";
 import { readReleaseStatus } from "./release-status";
 
@@ -19,8 +18,7 @@ export async function activeBackupInterruption(): Promise<"update" | "handoff" |
       readActiveJobs(),
       readReleaseStatus({ maxAgeMs: 0 }),
     ]);
-    if (updateActive({ activeJobs, releaseOpen: "unavailable" in status ? null : status.open }))
-      return "update";
+    if ("unavailable" in status || status.open || status.releaseLeaseHeld) return "update";
     return activeJobs.some((job) => job.type === "platform.apply") ? "handoff" : null;
   } catch {
     return "update";

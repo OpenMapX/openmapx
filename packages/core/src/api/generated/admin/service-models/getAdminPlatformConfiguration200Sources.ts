@@ -5,12 +5,10 @@ import type { GetAdminPlatformConfiguration200SourcesBackupRecipients } from "./
 import type { GetAdminPlatformConfiguration200SourcesBackupRetentionDays } from "./getAdminPlatformConfiguration200SourcesBackupRetentionDays";
 import type { GetAdminPlatformConfiguration200SourcesDefaultRegion } from "./getAdminPlatformConfiguration200SourcesDefaultRegion";
 import type { GetAdminPlatformConfiguration200SourcesDomain } from "./getAdminPlatformConfiguration200SourcesDomain";
-import type { GetAdminPlatformConfiguration200SourcesReleaseSelector } from "./getAdminPlatformConfiguration200SourcesReleaseSelector";
 
 export type GetAdminPlatformConfiguration200Sources = {
   domain: GetAdminPlatformConfiguration200SourcesDomain;
   acmeEmail: GetAdminPlatformConfiguration200SourcesAcmeEmail;
-  releaseSelector: GetAdminPlatformConfiguration200SourcesReleaseSelector;
   defaultRegion: GetAdminPlatformConfiguration200SourcesDefaultRegion;
   backupRetentionDays: GetAdminPlatformConfiguration200SourcesBackupRetentionDays;
   backupRecipients: GetAdminPlatformConfiguration200SourcesBackupRecipients;

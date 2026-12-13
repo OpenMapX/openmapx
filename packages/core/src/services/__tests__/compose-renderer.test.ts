@@ -86,6 +86,7 @@ describe("renderServiceSnippet platform slots", () => {
       image: "openmapx/ops-agent",
       tag: "latest",
       environment: {
+        OPENMAPX_RELEASE: "${OPENMAPX_RELEASE:-stable}",
         BACKUP_RECIPIENTS: "${BACKUP_RECIPIENTS:-}",
         RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}",
       },
@@ -93,7 +94,6 @@ describe("renderServiceSnippet platform slots", () => {
   const values = {
     domain: "localhost",
     acmeEmail: "admin@example.com",
-    releaseSelector: "stable",
     defaultRegion: null,
     backupRetentionDays: 30,
     backupRecipients: recipients,
@@ -105,6 +105,7 @@ describe("renderServiceSnippet platform slots", () => {
       platform: { version: 1, backupRecipients: { source: "database", value: recipients } },
       platformValues: values,
     });
+    expect(snippet.environment?.OPENMAPX_RELEASE).toBe("${OPENMAPX_RELEASE:-stable}");
     expect(snippet.environment?.BACKUP_RECIPIENTS).toBe(recipients.join(","));
     expect(snippet.environment?.RETENTION_BACKUP_DAYS).toBe("${RETENTION_BACKUP_DAYS:-30}");
   });

@@ -67,13 +67,9 @@ import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-e
 import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
-import {
-  guardedSystemReleasePayloadSchema,
-  systemConvergePayloadSchema,
-} from "./platform-configuration-job";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
-import { hasRetainedReleaseAttempt } from "./system-revert";
+import { parseSystemUpdateCheck } from "./system-update-request";
 import {
   completeTrustedConfigurationApply,
   parseTrustedConfigurationApplyOutcome,
@@ -209,9 +205,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
   "compose.start",
-  "system.update",
-  "system.converge",
-  "system.revert",
   "service.image.pull",
   "backup.prune",
   "artifact.validate",
@@ -219,8 +212,13 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "artifact.export",
 ] as const satisfies readonly AdminJobType[];
 
-/** Administrative job types that are redone rather than parked for observation after an interruption. */
+/**
+ * Administrative job types that are redone rather than parked for observation
+ * after an interruption. An update check only reads the release channel, so an
+ * interrupted one fails and is checked again.
+ */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
+  "system.update",
   "integration.reload",
   "system.diagnostics.collect",
   "backup.copy.run",
@@ -280,8 +278,8 @@ function hasRetainedImmediateConfiguration(job: {
     /^opk1_[A-Za-z0-9_-]{16,64}$/.test(payload.operationKey)
   );
 }
-/** Routing only: a queued job that carries a configuration candidate, a
- * service batch, a release or a converge runs its handler again on reclaim. Every step it
+/** Routing only: a queued job that carries a configuration candidate or a
+ * service batch runs its handler again on reclaim. Every step it
  * takes is keyed by the job, so a step already sent to the agent returns its
  * original operation, and its candidate continues from the recorded phase. */
 function hasRetainedQueuedCoordinator(job: {
@@ -294,9 +292,6 @@ function hasRetainedQueuedCoordinator(job: {
   if (!payload) return false;
   const batch = (job.result as Record<string, unknown> | null)?._serviceUpdateBatch;
   if (job.type === "service.batch.run" && payload.action === "update" && batch) return true;
-  if (job.type === "system.update")
-    return guardedSystemReleasePayloadSchema.safeParse(payload).success;
-  if (job.type === "system.converge") return systemConvergePayloadSchema.safeParse(payload).success;
   return readAdminJobProtocol(job.protocol).candidate !== undefined;
 }
 
@@ -352,7 +347,8 @@ class AdminJobRunner {
    * the caller calls `wake()` once its transaction has committed. Without one,
    * a host change an actor asks for is refused while an update is open
    * (`refuseWhileUpdateOpen`); a caller with a transaction checks before it
-   * opens it, since the check asks the operations agent.
+   * opens it, since the check asks the operations agent. A `system.update`
+   * job is only ever a check; any other payload is refused before either.
    */
   async enqueue(
     type: AdminJobType,
@@ -361,20 +357,8 @@ class AdminJobRunner {
     transaction?: Pick<typeof db, "insert">,
     protocol?: AdminJobProtocol,
   ): Promise<string> {
-    if (!transaction) await refuseWhileUpdateOpen(type, payload, createdBy ?? null);
-    const request = protocol?.updateRequest;
-    if (!transaction && type === "system.update" && request) {
-      const { findSystemUpdateRequest } = await import("./system-update-request");
-      const id = await db.transaction(async (tx) => {
-        const key = JSON.stringify(["system.update", request.actorId, request.key]);
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
-        // The route replays the winner after a conflict, without a second audit entry.
-        if (await findSystemUpdateRequest(request, tx)) throw new ActiveMaintenanceConflict();
-        return this.enqueue(type, payload, createdBy, tx, protocol);
-      });
-      this.schedulePump();
-      return id;
-    }
+    if (type === "system.update") parseSystemUpdateCheck(payload);
+    if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
@@ -519,7 +503,7 @@ class AdminJobRunner {
         .limit(2);
     const prior = await find(db);
     // A new host change waits for an open update; a retained request is observed as it is.
-    if (!prior.length) await refuseWhileUpdateOpen(options.type, {}, options.actorId ?? null);
+    if (!prior.length) await refuseWhileUpdateOpen(options.type, options.actorId ?? null);
     const retained = prior.length
       ? prior
       : await db.transaction(async (tx) => {
@@ -1175,8 +1159,8 @@ class AdminJobRunner {
 
   /**
    * Settles the jobs an earlier API process left running, once this one
-   * listens: a job that is redone fails plainly, an agent-backed job (an
-   * update among them) is marked for observation through the agent, and any
+   * listens: a job that is redone (an update check among them) fails plainly,
+   * an agent-backed job is marked for observation through the agent, and any
    * other job keeps its evidence for operator recovery. No handler is replayed.
    */
   async initialize(): Promise<void> {
@@ -1410,22 +1394,18 @@ class AdminJobRunner {
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
       retainedMaintenance = observe && retainedMaintenanceJob({ type, payload }),
-      // A finish or revert polls the attempt it launched; its handler resumes from the checkpoint.
-      retainedReleaseAttempt = observe && hasRetainedReleaseAttempt({ type, payload }),
       retainedConfiguration =
         retainedImmediate ||
         retainedQueuedCoordinator ||
         retainedStandalone ||
         retainedMaintenance ||
-        retainedExtension ||
-        retainedReleaseAttempt,
+        retainedExtension,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
         : retainedQueuedCoordinator ||
             retainedStandalone ||
             retainedMaintenance ||
-            retainedExtension ||
-            retainedReleaseAttempt
+            retainedExtension
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)

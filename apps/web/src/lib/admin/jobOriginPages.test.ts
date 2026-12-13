@@ -11,8 +11,6 @@ it.each([
   ["backup.copy.run", null, "/admin/system/backups"],
   ["extension.install", null, "/admin/extensions"],
   ["system.update", null, "/admin/system/updates"],
-  ["system.converge", null, "/admin/system/updates"],
-  ["system.revert", null, "/admin/system/updates"],
   ["system.diagnostics.collect", null, null],
   ["demo:refresh", null, null],
 ])("links %s back to its originating page", (type, payload, expected) => {

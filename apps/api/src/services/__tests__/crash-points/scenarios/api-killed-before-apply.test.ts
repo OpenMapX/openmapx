@@ -1,7 +1,10 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// The API dies after saving the new configuration, before the agent applies it.
+// The API dies after saving the new configuration, before the agent applies
+// it. Re-targeted (W04): updates no longer run through the API; the Admin
+// platform configuration change still saves a candidate and asks the agent to
+// render and apply it.
 crashScenario({
   title: "an API killed between saving and applying a configuration",
   name: "continues with the same candidate and applies the generation once",
@@ -14,8 +17,8 @@ crashScenario({
       path: /^\/v1\/operations$/,
       kind: "stack.render",
     });
-    const submitted = await host.submitUpdate();
-    expect(submitted.status).toBe(200);
+    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     await render.entered;
     await host.kill("api");
     // The request never reached the agent.
@@ -28,7 +31,6 @@ crashScenario({
     const recreated = host
       .dockerEffects({ command: "compose up", caller: "helper", since: start })
       .map((call) => call.args.at(-1));
-    expect(new Set(recreated).size).toBe(recreated.length);
-    expect(recreated.at(-1)).toBe("ops-agent");
+    expect(recreated).toEqual(["api", "ops-agent"]);
   },
 });

@@ -41,8 +41,12 @@ export type ResumePoint =
   | { from: "commit-recorded"; revisionId: string }
   /** A leftover migration container, or the migration's phase, or a commit not yet migrated. */
   | { from: "migration" }
-  /** The services of the affected set not yet verified. */
+  /**
+   * The services of the affected set not yet verified, or no longer in the
+   * container the committed generation created for them.
+   */
   | { from: "replace"; pending: string[] }
+  /** The soak, with every replaced service still in the committed generation's container. */
   | { from: "soak" }
   /** The interrupted attempt was restoring after a failure. */
   | { from: "restore" }
@@ -59,8 +63,11 @@ const ANOTHER_GENERATION = "another configuration generation is current";
  * `verify`; a pointer at a generation no progress recorded is
  * `commit-recorded` only when it is an unrecorded commit of this update;
  * otherwise the pointer must be the recorded commit, and the phase, leftover
- * migration containers and the containers' generations say what follows.
- * Throws when another generation is current.
+ * migration containers and the containers' generations say what follows: an
+ * interrupted soak resumes only when nothing is pending, so a service whose
+ * container another generation created since is replaced again first.
+ * Throws when another generation is current, or when a container of the
+ * stack was not created from this installation's configuration.
  */
 export async function observeResumePoint(input: {
   infraDir: string;
@@ -88,7 +95,11 @@ export async function observeResumePoint(input: {
   }
   if (current !== committed)
     throw Error(`The update's commit is not current: ${ANOTHER_GENERATION}`);
-  if (phase === "soaking") return { from: "soak" };
+  if (phase === "soaking") {
+    // The soak resumes only while the commit's own containers still run.
+    const pending = await pendingServices(infraDir, committed, progress?.services ?? []);
+    return pending.length === 0 ? { from: "soak" } : { from: "replace", pending };
+  }
   if (phase === "migrating" || (await leftoverMigrations()).length > 0)
     return { from: "migration" };
   if (phase === "migrated" || phase === "replacing")

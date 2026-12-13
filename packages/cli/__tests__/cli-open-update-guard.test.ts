@@ -12,6 +12,7 @@ import { registerControlCommands } from "../src/commands/control";
 import { registerDataCommands } from "../src/commands/data";
 import { registerIntegrationsCommands } from "../src/commands/integrations";
 import { registerServicesCommands } from "../src/commands/services";
+import { registerSystemCommands } from "../src/commands/system";
 import { registerUpdateCommands } from "../src/commands/update";
 import { installOpenUpdateGuard } from "../src/lib/open-update-guard";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
@@ -97,6 +98,28 @@ function update(outcome: ReleaseOutcome, backupId: string | null = "pre-update-0
   });
 }
 
+/** A revert of the open update that was killed after it restored the backup. */
+function interruptedRevert() {
+  const attemptId = randomUUID();
+  write("attempt-2.json", {
+    version: 1,
+    updateId: U,
+    attemptId,
+    mode: "revert",
+    leaseId: randomUUID(),
+    leaseChild: null,
+    deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
+    launchedBy: "host-cli",
+    launcherContainerId: null,
+  });
+  write("progress.json", {
+    ...services.readReleaseProgress(infraDir, U),
+    attemptId,
+    outcome: null,
+    phase: "revert-restored",
+  });
+}
+
 function unreadable() {
   update("partial");
   writeFileSync(join(services.releaseUpdateDirectory(infraDir, U), "update.json"), "{", {
@@ -117,6 +140,7 @@ function guardedProgram() {
   for (const register of [
     registerServicesCommands,
     registerUpdateCommands,
+    registerSystemCommands,
     registerIntegrationsCommands,
     registerComposeCommands,
     registerControlCommands,
@@ -152,6 +176,8 @@ const refused = [
   ["compose", "release"],
   ["compose", "release", "--clear"],
   ["control", "rollback", "--yes"],
+  ["system", "converge"],
+  ["update", "apply", "--release-id", "v1.0.3", "--digest", "a".repeat(64)],
   ["services", "enable", "alpha"],
   ["services", "disable", "alpha"],
   ["services", "start", "alpha"],
@@ -196,6 +222,17 @@ describe("host commands while an update is open", () => {
     const result = await guardedProgram()(["compose", "up"]);
     expect(result.error).toContain("openmapx update finish");
     expect(result.error).not.toContain("openmapx update revert");
+  });
+
+  it("only offers revert once a revert of the update was interrupted", async () => {
+    update("partial");
+    interruptedRevert();
+    const result = await guardedProgram()(["compose", "up"]);
+    expect(result.ran).toEqual([]);
+    expect(result.error).toContain(
+      `openmapx compose up is refused: update ${U} to v1.0.2 is open and its revert was interrupted. Run openmapx update status, then continue the return to v1.0.1 with openmapx update revert.`,
+    );
+    expect(result.error).not.toContain("openmapx update finish");
   });
 
   it.each(refused)(

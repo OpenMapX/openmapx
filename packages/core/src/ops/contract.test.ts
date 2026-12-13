@@ -407,15 +407,8 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "dawarich.provisioning.inspect": { kind: "dawarich.provisioning.inspect" },
   "release.resolve": { kind: "release.resolve" },
-  "release.images.pull": {
-    kind: "release.images.pull",
-    releaseId: "2026.08.23",
-    manifestDigest: "a".repeat(64),
-  },
   "release.inspect": { kind: "release.inspect" },
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
-  "release.finish": { kind: "release.finish", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
-  "release.revert": { kind: "release.revert", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
   "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
   "backup.restore": {
@@ -2400,38 +2393,6 @@ describe("ops contract", () => {
       expect(bytes).toBeGreaterThan(64 * 1024);
       expect(bytes).toBeLessThanOrEqual(OPS_KIND_POLICIES["release.status"].maxResultBytes);
       expect(parseBoundedOpsResult("release.status", status)).toEqual(status);
-    });
-
-    it("reads a pull result with or without the helper's plan, and refuses an unpinned plan image", () => {
-      const images = [{ image: "api" as const, imageId: `sha256:${"a".repeat(64)}` }];
-      const plan = {
-        images: [`ghcr.io/baosystems/postgis:18-3.6@sha256:${"b".repeat(64)}`],
-        recreate: ["postgis", "api", "ops-agent"],
-      };
-      expect(parseOpsResult("release.images.pull", { images, plan })).toEqual({ images, plan });
-      expect(parseReceivedOpsResult("release.images.pull", { images })).toEqual({ images });
-      expect(
-        parseReceivedOpsResult("release.images.pull", {
-          images,
-          plan: { ...plan, laterField: 1 },
-        }),
-      ).toEqual({ images, plan });
-      expect(() =>
-        parseOpsResult("release.images.pull", {
-          images,
-          plan: { ...plan, images: ["busybox:latest"] },
-        }),
-      ).toThrow();
-    });
-
-    it("the agent's own result check refuses an unknown field of a finish or revert, which the API drops", () => {
-      const attemptId = "3a111111-1111-4111-8111-111111111111";
-      for (const kind of ["release.finish", "release.revert"] as const) {
-        expect(parseOpsResult(kind, { attemptId })).toEqual({ attemptId });
-        expect(() => parseOpsResult(kind, { attemptId, extra: 1 })).toThrow();
-        expect(parseReceivedOpsResult(kind, { attemptId, extra: 1 })).toEqual({ attemptId });
-        expect(() => parseReceivedOpsResult(kind, { attemptId: "not-a-uuid" })).toThrow();
-      }
     });
 
     it("reads service state without the container details added later", () => {

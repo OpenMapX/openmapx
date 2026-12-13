@@ -103,27 +103,23 @@ export const ADMIN_JOB_TYPES = [
   "standalone.install",
   "standalone.preview",
   "standalone.remove",
-  "system.converge",
   "system.diagnostics.collect",
-  "system.revert",
   "system.update",
 ] as const;
 export type AdminJobType = (typeof ADMIN_JOB_TYPES)[number];
 
 /**
- * The job types that share the host's maintenance slot: one of them is active
- * at a time, with one exception. A scheduled backup admits an update check
- * (a `system.update` with operation `check`) beside it, and the check admits
- * the backup. Diagnostics runs outside this slot.
+ * The job types admitted one at a time, each in its own slot: an update
+ * check (`system.update`, which only checks) and a scheduled backup. Neither
+ * excludes the other. Host operators apply, finish and revert updates outside
+ * the API. Diagnostics runs outside these slots.
  */
 export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "system.update",
-  "system.converge",
-  "system.revert",
   "backup.schedule.run",
 ] as const satisfies readonly AdminJobType[];
 
-/** The maintenance slot's member that is a backup and admits an update check beside it. */
+/** The maintenance slots' member that is a backup, admitted beside an update check. */
 export const BACKUP_MAINTENANCE_JOB_TYPES = [
   "backup.schedule.run",
 ] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
@@ -160,16 +156,14 @@ export type BackupJobType = (typeof BACKUP_JOB_TYPES)[number];
 /** Administrative job types that maintain their own attention items. */
 export const JOB_TYPES_WITH_OWN_ATTENTION = [
   "system.update",
-  "system.converge",
-  "system.revert",
   ...BACKUP_JOB_TYPES,
 ] as const satisfies readonly AdminJobType[];
 
-/** Administrative job types that pause host monitoring while active. */
+/**
+ * Administrative job types that pause host monitoring while active: a restore.
+ * An update check only reads, and host updates run outside the API.
+ */
 export const MONITORING_PAUSE_JOB_TYPES = [
-  "system.update",
-  "system.converge",
-  "system.revert",
   "backup.operation.run",
 ] as const satisfies readonly AdminJobType[];
 
@@ -191,8 +185,5 @@ export function pausesMonitoring(job: MonitoringPauseCandidate): boolean {
   if (!(MONITORING_PAUSE_JOB_TYPES as readonly string[]).includes(job.type)) return false;
   const observation = asRecord(asRecord(job.result)?.observation);
   if (observation?.reason === "recovery_required") return false;
-  const operation = asRecord(job.payload)?.operation;
-  if (job.type === "system.update") return operation !== "check";
-  if (job.type === "backup.operation.run") return operation === "restore";
-  return true;
+  return asRecord(job.payload)?.operation === "restore";
 }

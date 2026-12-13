@@ -97,7 +97,6 @@ import {
   releaseServiceImages,
 } from "./release-manifest";
 import { releaseRelation } from "./release-order";
-import { normalizeReleaseSelection } from "./release-selection";
 import {
   type ReleaseServiceFiles,
   releaseServiceFiles,
@@ -1068,6 +1067,11 @@ function parseResolvedConfiguration(text: string): ResolvedConfiguration {
     throw new Error(
       `${RESOLVED_CONFIG_FILE} is not a version ${RESOLVED_CONFIG_VERSION} resolved configuration`,
     );
+  // A v1 generation can name a channel that Admin used to select. Drop it
+  // on disk reads only. The host chooses the release for every new render.
+  const platform = value.platform;
+  if (platform && typeof platform === "object" && "releaseSelector" in platform)
+    delete platform.releaseSelector;
   return value as unknown as ResolvedConfiguration;
 }
 
@@ -1145,17 +1149,6 @@ export function readAppliedPlatformValues(
 ) {
   return resolvePlatformConfiguration({ saved: readAppliedPlatformConfiguration(infraDir), env })
     .values;
-}
-
-export function readAppliedReleaseSelection(
-  infraDir: string,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-) {
-  const field = readAppliedPlatformConfiguration(infraDir)?.releaseSelector;
-  return normalizeReleaseSelection(
-    field?.source === "database" ? field.value : env.OPENMAPX_RELEASE,
-    env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY,
-  );
 }
 
 export interface GenerationRelease {

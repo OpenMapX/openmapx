@@ -6,15 +6,25 @@
  * engine and a real PostgreSQL database. The API, the operations agent and the
  * data-manager run as their production entrypoints in OS processes, each in a
  * mount namespace that reproduces its Compose bind mounts, and reach each other
- * through fault proxies. The candidate's release helper (and the configuration
- * helper) runs the same way when the agent starts it with `docker run`.
+ * through fault proxies. The configuration helper runs the same way when the
+ * agent starts it with `docker run`.
+ *
+ * Updates are an operator's: `openmapx update check`, `apply`, `status`,
+ * `finish` and `revert` on the host, by default through the launcher script
+ * the release prints (`openmapx launcher print`). The launcher's `docker run`
+ * of the installed release's ops-agent image runs the bundled CLI in its own
+ * namespaces, with the container's own hostname, hosts and resolv.conf as
+ * Docker gives it, and that CLI runs itself again in the candidate's image;
+ * the release helper then runs inside that process. The checkout's CLI on the
+ * host (`via: "checkout"`) is the outside-launcher form.
  *
  * What may change here when the update system is rewritten: entrypoint paths,
  * environment, how an update or configuration change is submitted, and the
  * operator-exit commands. What scenarios observe stays outward: HTTP answers,
  * job and operation states over public or contract routes, CLI exit codes and
- * messages, the Docker trace, and the API's configuration inspect route. */
-import { spawn, spawnSync } from "node:child_process";
+ * messages, the host's update records, lease store and control audit, the
+ * Docker trace, and the API's configuration inspect route. */
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import {
@@ -22,29 +32,37 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createControlRootOperationKey,
   OPS_PROTOCOL_VERSION,
-  OPS_PUBLIC_ERROR_MESSAGES,
   type OpsJobStatus,
   RELEASE_HELPER_IMAGE_LABEL,
+  type ReleaseUpdateRecord,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
-import { changesStack, releaseHelperLaunch } from "./support/effects";
+import {
+  changesStack,
+  OPERATOR_CLI_ENTRY,
+  operatorLaunch,
+  releaseHelperLaunch,
+} from "./support/effects";
 import {
   type ContainerRecord,
   DUMP_MARKER,
@@ -60,16 +78,27 @@ import {
   type ProxiedRequest,
   type ReplyMatch,
 } from "./support/fault-proxy";
+import { commandLaunchers, reportedApply } from "./support/launchers";
+import { runReleaseFence } from "./support/release-fence";
 import {
   type BindMount,
+  type ContainedIdentity,
   type ContainedProcess,
+  containedIdentity,
   launchContained,
   sandboxAvailable,
+  writeContainerIdentity,
 } from "./support/sandbox";
 
 export type Role = "api" | "agent" | "dm";
 export type Link = "api->agent" | "agent->dm" | "dm->agent" | "api->dm";
-export type Caller = Role | "helper" | "host-cli";
+/** Who sent a Docker invocation: a role, a helper container the agent
+ * started, the CLI on the host (the checkout's, or the launcher script
+ * itself), the CLI in a launcher container, or another container. */
+export type Caller = Role | "helper" | "host-cli" | "launcher" | "container";
+/** How an operator runs the OpenMapX CLI on the host: through the installed
+ * launcher, as production hosts do, or the checkout's CLI outside it. */
+export type OperatorVia = "launcher" | "checkout";
 /** The callers that hold a data-manager token, each its own. */
 export type DataManagerCaller = "api" | "ops-agent" | "host-cli";
 
@@ -79,10 +108,16 @@ const TSX = createRequire(import.meta.url).resolve("tsx/esm");
 const REGISTRY = "registry.crash.test/openmapx";
 const MANIFEST_REPOSITORY = `${REGISTRY}/release-manifest`;
 const RELEASE_IMAGES = ["api", "web", "data-manager", "ops-agent", "transitous-runner"] as const;
-/** How long a job is waited for by default: a committed update includes the
- * helper's 60 s soak and two API restarts, each followed by the job's
- * re-observation backoff of up to 60 s. */
+/** How long a job, or an update's attempt reaching a phase, is waited for by
+ * default: a configuration change can restart the API that runs its job,
+ * which the restarted API observes again with a backoff of up to 60 s. */
 const JOB_WAIT_MS = 420_000;
+/** How long an operator's command is waited for by default: a committed
+ * update includes the helper's 60 s soak, and each launcher run starts the
+ * bundled CLI. A command still running then is killed and fails the wait. */
+const OPERATOR_WAIT_MS = 420_000;
+/** An image named by its digest, `<repository>@sha256:<64 hex>`. */
+const IMAGE_REFERENCE = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 const SERVICE_OF_ROLE: Record<Role, string> = {
   api: "api",
   agent: "ops-agent",
@@ -202,10 +237,57 @@ export interface Submission {
   body: unknown;
 }
 
-/** The error a job carries when the agent refused a release it cannot apply. */
-export const RELEASE_REFUSED_MESSAGE = OPS_PUBLIC_ERROR_MESSAGES.release_refused;
 /** The image label in which a candidate's release helper lists its interface versions. */
 export const HELPER_VERSIONS_LABEL = RELEASE_HELPER_IMAGE_LABEL;
+
+export interface OperatorOptions {
+  /** Stop the API's container first and wait until it no longer answers, as
+   * an operator does whose API is down. */
+  apiDown?: boolean;
+  /** The launcher (by default) or the checkout's CLI on the host. */
+  via?: OperatorVia;
+  /** How long the command may run before it is killed and the wait fails. */
+  timeoutMs?: number;
+}
+
+/** An operator's command in flight. */
+export interface OperatorRun<T extends CliResult = CliResult> {
+  /** Resolves once the command ended, with its exit code and output. */
+  readonly done: Promise<T>;
+  /**
+   * Kills the command as `docker kill` of its newest launcher container does
+   * (the one doing the work after a re-execution), whatever other command
+   * started a launcher since; for the checkout's CLI,
+   * SIGKILL to its process group. Resolves with how many it killed.
+   */
+  kill(): Promise<number>;
+  /** Stops the command as Ctrl-C does: SIGTERM, never followed by SIGKILL. */
+  stop(): Promise<number>;
+}
+
+/** What `update apply` reported, with its exit code and output. */
+export interface ApplyResult extends CliResult {
+  /** The update it started (`Applying <release> as update <id>`), or null without one. */
+  updateId: string | null;
+  /** The outcome it reported (`The update <id> to <release> ended <outcome>.`), or null. */
+  outcome: string | null;
+}
+
+export interface ApplyOptions extends OperatorOptions {
+  /** Take the pre-update backup (`update apply` without `--no-backup`). */
+  backup?: boolean;
+}
+
+/** One lease of the agent's lease store, as `leases.json` holds it. */
+export interface HeldLease {
+  leaseId: string;
+  ownerKind: string;
+  /** `host-cli`, `ops-agent` or `data-manager`. */
+  executor: string;
+  operationKey: string;
+  targets: string[];
+  state: string;
+}
 
 export interface JobView {
   id: string;
@@ -241,7 +323,9 @@ export interface DockerMatch {
     | "any";
   /** A Compose service named by the invocation, or the helper for `run`. */
   service?: string;
-  caller?: Caller;
+  /** Who sent it; `operator` is the operator's CLI however it runs: on the
+   * host (`host-cli`) or in a launcher container (`launcher`). */
+  caller?: Caller | "operator";
   /** A text one of the arguments contains. */
   contains?: string;
 }
@@ -266,7 +350,9 @@ function matches(
   invocation: Invocation,
   changes: (args: readonly string[]) => boolean,
 ): boolean {
-  if (match.caller && invocation.caller !== match.caller) return false;
+  if (match.caller === "operator") {
+    if (invocation.caller !== "host-cli" && invocation.caller !== "launcher") return false;
+  } else if (match.caller && invocation.caller !== match.caller) return false;
   const words = invocation.args;
   const has = (word: string) => words.includes(word);
   switch (match.command) {
@@ -344,8 +430,14 @@ export interface UpdateView {
   outcome: string | null;
   phase: string | null;
   failedService: string | null;
-  /** Its attempts in order: the mode, who launched it and the lease it ran under. */
-  attempts: Array<{ mode: string; launchedBy: string; leaseId: string }>;
+  /** Its attempts in order: the mode, who launched it, the lease it ran under
+   * and the launcher container it ran in (null outside a launcher). */
+  attempts: Array<{
+    mode: string;
+    launchedBy: string;
+    leaseId: string;
+    launcherContainerId: string | null;
+  }>;
 }
 
 /** A Compose service's container as `docker inspect` reports it. */
@@ -381,6 +473,21 @@ export class CrashHost {
   private readonly ports: Record<Role, number>;
   private readonly roles = new Map<Role, RoleProcess>();
   private readonly helpers = new Set<ContainedProcess>();
+  /** The launcher containers that run, oldest first, by container id, with
+   * the operator command each runs for (`commandLaunchers`). */
+  private readonly launchers: Array<{
+    containerId: string;
+    commandId: string | null;
+    process: ContainedProcess;
+  }> = [];
+  /** The identity each container `docker run` started ran as, kept after it ended. */
+  private readonly containerIdentities = new Map<string, ContainedIdentity>();
+  /** The operator's processes on the host: launcher scripts and checkout CLIs. */
+  private readonly operatorProcesses = new Set<ChildProcess>();
+  private operatorCommands = 0;
+  /** Where the launcher `openmapx launcher print` wrote is installed. */
+  private readonly launcherPath: string;
+  private launcherReady?: Promise<void>;
   private readonly environment: Record<string, string>;
   /** The host's superuser session, as the operator's CLI has it. */
   private databaseUrl = "";
@@ -392,6 +499,12 @@ export class CrashHost {
   private bundles?: RuntimeBundles;
   /** Release image name by image id, for `docker run` of a release image. */
   private readonly imageNames = new Map<string, string>();
+  /** Each release's images by name, as its manifest pins them (`<repository>@<digest>`). */
+  private readonly releaseImages: Record<"current" | "next", Record<string, string>> = {
+    current: {},
+    next: {},
+  };
+  /** The releases; `nextDigest` is N+1's manifest digest once `update check` found it. */
   readonly release = { current: "", next: "", nextDigest: "" };
 
   private constructor(root: string, ports: Record<Role, number>) {
@@ -400,6 +513,7 @@ export class CrashHost {
     this.infraDir = join(this.hostDir, "infra", "docker");
     this.binDir = join(root, "bin");
     this.workDir = join(root, "work");
+    this.launcherPath = join(this.binDir, "openmapx");
     this.ports = ports;
     this.environment = {};
     const docker = realDocker();
@@ -409,8 +523,10 @@ export class CrashHost {
       startRole: (service, container) => this.startRoleProcess(roleOf(service), container),
       stopRole: async (service) => this.stopRoleProcess(roleOf(service)),
       roleState: (service) => this.roleState(roleOf(service)),
-      runContainer: (container, request) => this.runContainer(container, request.env),
+      runContainer: (container, request) =>
+        this.runContainer(container, request.env, request.commandId ?? null),
       queryDatabase: (sql, options) => this.queryDatabase(sql, options),
+      runReleaseFence: (statements) => runReleaseFence(this.databaseUrl, statements),
       runOneOff: (container) => this.runOneOff(container),
       dumpDatabase: () => this.dumpLedger(),
       restoreDatabase: (archive) => this.restoreLedger(archive),
@@ -475,12 +591,32 @@ export class CrashHost {
       intervalMs: 2000,
       what: "the data-manager to admit a data job",
     });
-    this.step("publish and check release N+1");
+    // The channel then names N+1. A scenario checks for it as an operator
+    // does (`checkUpdate`, or the first `applyUpdate`), so a scenario that
+    // updates nothing starts no CLI.
+    this.step("publish release N+1");
     this.publishNextRelease();
-    const checked = await this.checkForUpdate();
-    if (checked.releaseId !== this.release.next)
-      throw new Error(`The update check found ${checked.releaseId}, not ${this.release.next}`);
     this.step("installed");
+  }
+
+  /**
+   * Installs the launcher script of release N on the host, as an operator
+   * does, before the first command that runs through it: `openmapx launcher
+   * print --image <N's ops-agent image>`, with that image as its bootstrap
+   * image. Once a generation exists the script runs the image the current
+   * generation names in `cli-image`.
+   */
+  private async installLauncher() {
+    this.step("install the launcher");
+    const image = this.releaseImageReference("current", "ops-agent");
+    const printed = await this.cliOk(["launcher", "print", "--image", image]);
+    if (
+      !printed.stdout.startsWith("#!/bin/sh\n") ||
+      !printed.stdout.includes(`\nBOOTSTRAP_IMAGE='${image}'\n`) ||
+      !printed.stdout.includes(`\nCLI_ENTRY=${OPERATOR_CLI_ENTRY}\n`)
+    )
+      throw new Error(`openmapx launcher print wrote no launcher for ${image}:\n${printed.stdout}`);
+    writeFileSync(this.launcherPath, printed.stdout, { mode: 0o755, flag: "wx" });
   }
 
   /** Asks the data-manager to start a short data job (a dataset reload), as
@@ -674,7 +810,9 @@ export class CrashHost {
     });
     try {
       return await database.begin("read only", async (transaction) => {
-        const rows = await transaction.unsafe(sql).raw();
+        // A single extended-protocol statement cannot end the read-only
+        // transaction and run a later command outside it.
+        const rows = await transaction.unsafe(sql, { simple: false }).raw();
         return rows.map((row) => row.map((value) => (value === null ? null : value.toString())));
       });
     } finally {
@@ -744,8 +882,11 @@ export class CrashHost {
         ? { tag: "9999_crash_point_migration", when: newest.when + 60_000 }
         : this.migrationHeads.current,
     );
-    const publish = (release: string, head: { tag: string; when: number }) => {
-      const images: Record<string, string> = {};
+    const publish = (
+      release: string,
+      head: { tag: string; when: number },
+      images: Record<string, string>,
+    ) => {
       for (const name of RELEASE_IMAGES) {
         const { digest, imageId } = this.engine.publishImage([`${REGISTRY}/${name}:${release}`], {
           labels: {
@@ -766,8 +907,16 @@ export class CrashHost {
     };
     this.release.current = "crash-release-n";
     this.release.next = "crash-release-n1";
-    const current = publish(this.release.current, { ...this.migrationHeads.current });
-    const next = publish(this.release.next, { ...this.migrationHeads.next });
+    const current = publish(
+      this.release.current,
+      { ...this.migrationHeads.current },
+      this.releaseImages.current,
+    );
+    const next = publish(
+      this.release.next,
+      { ...this.migrationHeads.next },
+      this.releaseImages.next,
+    );
     this.engine.retag(`${MANIFEST_REPOSITORY}:main`, current.imageId);
     this.nextManifestImage = next.imageId;
   }
@@ -847,29 +996,42 @@ export class CrashHost {
    * fake engine with their caller role intact.
    */
   private writeDockerShims() {
-    const writeShim = (dir: string, role?: string) => {
-      mkdirSync(dir, { recursive: true, mode: 0o755 });
-      const configPath = join(dir, "shim.json");
-      writeFileSync(
-        configPath,
-        JSON.stringify({ engine: this.engine.url, ...(role ? { role } : {}) }),
-        { mode: 0o644 },
-      );
-      writeFileSync(
-        join(dir, "docker"),
-        `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} --openmapx-crash-config ${JSON.stringify(configPath)} "$@"\n`,
-        { mode: 0o755 },
-      );
-    };
-    writeShim(this.binDir);
-    for (const caller of ["api", "dm", "agent", "helper", "container", "host-cli"]) {
-      writeShim(join(this.binDir, caller), caller);
+    this.writeDockerShim(this.binDir, {});
+    for (const caller of ["api", "dm", "agent", "helper", "container", "host-cli", "launcher"]) {
+      this.writeDockerShim(join(this.binDir, caller), { role: caller });
     }
   }
 
-  /** The PATH every process of this host sees: the Docker shim first. */
-  private path(caller?: string): string {
+  private writeDockerShim(dir: string, config: { role?: string; commandId?: string }) {
+    mkdirSync(dir, { recursive: true, mode: 0o755 });
+    const configPath = join(dir, "shim.json");
+    writeFileSync(configPath, JSON.stringify({ engine: this.engine.url, ...config }), {
+      mode: 0o644,
+    });
+    writeFileSync(
+      join(dir, "docker"),
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} --openmapx-crash-config ${JSON.stringify(configPath)} "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+
+  /**
+   * The `docker` shim of one operator command's processes of `caller`. Its
+   * config names the command, so every Docker call of the command and the
+   * containers it starts, through either launcher level, are the command's,
+   * whatever environment a call keeps.
+   */
+  private commandShim(caller: string, commandId: string): string {
+    const dir = join(this.binDir, "commands", commandId, caller);
+    if (!existsSync(join(dir, "docker"))) this.writeDockerShim(dir, { role: caller, commandId });
+    return dir;
+  }
+
+  /** The PATH every process of this host sees: the Docker shim first, the
+   * operator command's own when it runs for one. */
+  private path(caller?: string, commandId?: string | null): string {
     return [
+      ...(caller && commandId ? [this.commandShim(caller, commandId)] : []),
       ...(caller ? [join(this.binDir, caller)] : []),
       this.binDir,
       dirname(process.execPath),
@@ -1031,8 +1193,20 @@ export class CrashHost {
     return "running";
   }
 
-  /** `docker run` of a release image: its command runs from the matching bundle. */
-  private runContainer(container: ContainerRecord, callerEnv: Record<string, string>) {
+  /**
+   * `docker run` of a release image: its command runs from the matching
+   * bundle, in its own namespaces, with the container's own identity files
+   * (`…/containers/<id>/hostname`, `hosts`, `resolv.conf`) as Docker mounts
+   * them. A run of the bundled CLI (`node /app/apps/ops-agent/dist/cli.mjs`)
+   * is a launcher container: the operator's CLI, in the run's working
+   * directory, sending its Docker commands as `launcher`. A container started
+   * for an operator command (`commandId`) runs for that command too.
+   */
+  private runContainer(
+    container: ContainerRecord,
+    callerEnv: Record<string, string>,
+    commandId: string | null,
+  ) {
     const bundles = this.bundles as RuntimeBundles;
     const env: Record<string, string> = { HOME: "/tmp" };
     for (const entry of container.Config.Env) {
@@ -1041,20 +1215,21 @@ export class CrashHost {
       const value = eq > 0 ? entry.slice(eq + 1) : callerEnv[entry];
       if (value !== undefined) env[eq > 0 ? entry.slice(0, eq) : entry] = value;
     }
-    const helper = container.Config.Cmd.some(
-      (value) => value.includes("configuration-handoff") || value.includes("release-helper"),
-    );
-    const caller = helper ? "helper" : "container";
-    Object.assign(env, {
-      PATH: this.path(caller),
-      OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
-      OPENMAPX_CRASH_ROLE: caller,
-    });
     const image = this.imageNames.get(container.Image);
     const command = [...(container.Config.Entrypoint ?? []), ...container.Config.Cmd];
     // The image's init process only forwards signals; the PID namespace's
     // first process takes its place.
     if (command[0]?.endsWith("/tini")) command.splice(0, command[1] === "--" ? 2 : 1);
+    const helper = command.some(
+      (value) => value.includes("configuration-handoff") || value.includes("release-helper"),
+    );
+    const launcher = command[0] === "node" && command[1] === OPERATOR_CLI_ENTRY;
+    const caller: Caller = helper ? "helper" : launcher ? "launcher" : "container";
+    Object.assign(env, {
+      PATH: this.path(caller, commandId),
+      OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
+      OPENMAPX_CRASH_ROLE: caller,
+    });
     if (image !== "ops-agent" || command.length === 0)
       return {
         exited: Promise.resolve({
@@ -1064,26 +1239,37 @@ export class CrashHost {
         }),
         kill: () => {},
       };
+    const imageDist = `${dirname(OPERATOR_CLI_ENTRY)}/`;
     const argv = command.map((value, index) =>
       index === 0 && value === "node"
         ? process.execPath
-        : value.startsWith("dist/")
-          ? join(bundles.opsAgent, value.slice("dist/".length))
-          : value,
+        : value.startsWith(imageDist)
+          ? join(bundles.opsAgent, value.slice(imageDist.length))
+          : value.startsWith("dist/")
+            ? join(bundles.opsAgent, value.slice("dist/".length))
+            : value,
     );
+    const identity = join(this.root, "containers", container.Id);
+    writeContainerIdentity(identity, container.Id);
     const launched = launchContained({
-      name: `${helper ? "helper" : "container"}-${Date.now()}`,
+      name: `${caller}-${Date.now()}-${container.Id.slice(0, 12)}`,
       workDir: this.workDir,
       argv,
       env,
       binds: this.binds(container),
       ...this.identity(container),
-      cwd: join(REPO, "apps/ops-agent"),
+      // A helper runs where its image does; a launcher in the instance, as `-w` names it.
+      cwd: (launcher && container.Config.WorkingDir) || join(REPO, "apps/ops-agent"),
+      identity,
     });
-    this.helpers.add(launched);
+    this.containerIdentities.set(container.Id, launched.identity);
+    if (launcher) this.launchers.push({ containerId: container.Id, commandId, process: launched });
+    else this.helpers.add(launched);
     const exited = launched.exited.then(({ code }) => {
       if (helper) writeFileSync(join(this.workDir, "helper.log"), launched.output(), { flag: "a" });
       this.helpers.delete(launched);
+      const index = this.launchers.findIndex((entry) => entry.process === launched);
+      if (index >= 0) this.launchers.splice(index, 1);
       return { code: code ?? 137, stdout: launched.stdout(), stderr: launched.stderr() };
     });
     return { exited, kill: (signal: "SIGTERM" | "SIGKILL") => launched.kill(signal) };
@@ -1150,6 +1336,273 @@ export class CrashHost {
         `openmapx ${args.join(" ")} exited ${result.code}\n${result.stdout}\n${result.stderr}\nunsupported docker: ${this.engine.unsupported.join("\n")}`,
       );
     return result;
+  }
+
+  /**
+   * Runs an operator's `openmapx` command on the host and resolves once it
+   * ended. Through the launcher (the default) it is the installed script,
+   * `sh <root>/bin/openmapx <argv>`, run as the instance's owner with no
+   * Docker host or context set, as an operator runs it; with `via:
+   * "checkout"` it is the checkout's CLI. Its output is kept in
+   * `work/operator-<n>.log`. A command still running after `timeoutMs` is
+   * killed with what it started, and the wait fails.
+   */
+  async operator(argv: string[], options: OperatorOptions = {}): Promise<CliResult> {
+    return (await this.startOperator(argv, options)).done;
+  }
+
+  /** Starts an operator's command (see {@link operator}) and returns it in flight. */
+  async startOperator(argv: string[], options: OperatorOptions = {}): Promise<OperatorRun> {
+    const via = options.via ?? "launcher";
+    // Concurrent commands must wait for the same complete, exclusively created launcher.
+    if (via === "launcher") {
+      this.launcherReady ??= this.installLauncher();
+      await this.launcherReady;
+    }
+    if (options.apiDown) await this.stopService("api");
+    const number = ++this.operatorCommands;
+    // Names the command in its shim, which every launcher it starts, at
+    // either level, inherits: its kill and its timeout reach only those.
+    const commandId = `operator-${String(number).padStart(3, "0")}`;
+    const home = process.env.HOME ?? this.root;
+    const child =
+      via === "launcher"
+        ? spawn("sh", [this.launcherPath, ...argv], {
+            cwd: this.hostDir,
+            // Nothing else of a shell's environment: the script passes none
+            // of it on, and its own `docker` is the host's (the shim).
+            env: {
+              HOME: home,
+              PATH: this.path("host-cli", commandId),
+              OPENMAPX_ROOT_DIR: this.hostDir,
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+            detached: true,
+          })
+        : spawn(
+            process.execPath,
+            ["--import", TSX, join(REPO, "packages/cli/src/index.ts"), ...argv],
+            {
+              cwd: this.hostDir,
+              env: {
+                HOME: home,
+                PATH: this.path("host-cli", commandId),
+                OPENMAPX_ROOT_DIR: this.hostDir,
+                OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
+                OPENMAPX_CRASH_ROLE: "host-cli",
+              },
+              stdio: ["ignore", "pipe", "pipe"],
+              detached: true,
+            },
+          );
+    this.operatorProcesses.add(child);
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+    const ended = new Promise<CliResult>((resolve) => {
+      child.once("close", (code, signal) => {
+        this.operatorProcesses.delete(child);
+        resolve({ code: code ?? exitCodeOf(signal), stdout, stderr });
+      });
+    });
+    // The launcher containers of this command that run, never another command's.
+    const own = () => commandLaunchers(this.launchers, commandId);
+    const signal = async (name: "SIGTERM" | "SIGKILL"): Promise<number> => {
+      if (via === "launcher") {
+        const newest = own().at(-1);
+        return newest ? this.signalLauncher(newest.containerId, name) : 0;
+      }
+      if (child.exitCode !== null || child.signalCode !== null) return 0;
+      // A kill takes the CLI's Docker clients with it; a stop is Ctrl-C's
+      // SIGTERM to the CLI alone, which it handles.
+      if (name === "SIGKILL") killProcessGroup(child, "SIGKILL");
+      else child.kill("SIGTERM");
+      if (name === "SIGKILL") await ended;
+      return 1;
+    };
+    const timeoutMs = options.timeoutMs ?? OPERATOR_WAIT_MS;
+    const done = (async () => {
+      let timer: NodeJS.Timeout | undefined;
+      const outcome = await Promise.race([
+        ended,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), timeoutMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (outcome) {
+        this.keepOperatorLog(number, via, argv, outcome);
+        return outcome;
+      }
+      for (const launcher of own().reverse())
+        await this.signalLauncher(launcher.containerId, "SIGKILL");
+      killProcessGroup(child, "SIGKILL");
+      const killed = await ended;
+      this.keepOperatorLog(number, via, argv, killed, `killed after ${timeoutMs / 1000} s`);
+      throw new Error(
+        `openmapx ${argv.join(" ")} did not end within ${timeoutMs / 1000} s and was killed; last calls:\n${this.lastCalls()}\n${killed.stdout}\n${killed.stderr}`,
+      );
+    })();
+    // A scenario that only kills the command may never await it.
+    done.catch(() => undefined);
+    return { done, kill: () => signal("SIGKILL"), stop: () => signal("SIGTERM") };
+  }
+
+  /** Writes one operator command's output to `work/operator-<n>.log`, which a failed scenario keeps. */
+  private keepOperatorLog(
+    number: number,
+    via: OperatorVia,
+    argv: readonly string[],
+    result: CliResult,
+    note?: string,
+  ) {
+    try {
+      writeFileSync(
+        join(this.workDir, `operator-${String(number).padStart(3, "0")}.log`),
+        `$ openmapx ${argv.join(" ")} (${via})\n--- stdout\n${result.stdout}\n--- stderr\n${result.stderr}\n--- exit ${result.code}${note ? ` (${note})` : ""}\n`,
+        { mode: 0o600 },
+      );
+    } catch (error) {
+      // A command that ends while the host is removed has nowhere to be logged.
+      if (!this.closed) throw error;
+    }
+  }
+
+  /** The newest Docker invocations, for a failure's message. */
+  private lastCalls(count = 12): string {
+    return this.engine.trace
+      .slice(-count)
+      .map((call) => `${call.caller} ${call.code ?? "…"} ${call.args.join(" ").slice(0, 200)}`)
+      .join("\n");
+  }
+
+  /**
+   * Signals a launcher container as `docker kill --signal` does; resolves with
+   * 1 once delivered (for SIGKILL, once it ended), or 0 when it no longer runs.
+   */
+  private async signalLauncher(containerId: string, name: "SIGTERM" | "SIGKILL"): Promise<number> {
+    if (!this.engine.running(containerId)) return 0;
+    try {
+      await this.engine.kill(containerId, name);
+      return 1;
+    } catch {
+      // It ended meanwhile.
+      return 0;
+    }
+  }
+
+  /** The newest launcher container that runs, or undefined without one. */
+  private newestLauncher(): { containerId: string } | undefined {
+    return this.launchers.filter((launcher) => this.engine.running(launcher.containerId)).at(-1);
+  }
+
+  /**
+   * Kills the operator's command that runs now, as `docker kill` of its
+   * newest launcher container does: after a re-execution, the candidate's
+   * container that holds the update's lease. Without a launcher container, it
+   * kills the newest checkout CLI's process group. Resolves with how many it
+   * killed.
+   */
+  async killOperator(): Promise<number> {
+    const launcher = this.newestLauncher();
+    if (launcher) return this.signalLauncher(launcher.containerId, "SIGKILL");
+    const child = [...this.operatorProcesses].at(-1);
+    if (!child) return 0;
+    const ended = new Promise((resolve) => child.once("close", resolve));
+    killProcessGroup(child, "SIGKILL");
+    await ended;
+    return 1;
+  }
+
+  /**
+   * Stops the operator's command that runs now as Ctrl-C does: SIGTERM to its
+   * newest launcher container (Docker forwards a client's signal to it), or
+   * to the newest checkout CLI, never followed by SIGKILL. Resolves with how
+   * many it signalled.
+   */
+  async stopOperator(): Promise<number> {
+    const launcher = this.newestLauncher();
+    if (launcher) return this.signalLauncher(launcher.containerId, "SIGTERM");
+    const child = [...this.operatorProcesses].at(-1);
+    if (!child) return 0;
+    child.kill("SIGTERM");
+    return 1;
+  }
+
+  /** Stops a service's container as `docker stop` does and, for a role, waits
+   * until it no longer answers. */
+  async stopService(service: string): Promise<void> {
+    await this.engine.stop(this.containerId(service));
+    const role = ROLE_OF_SERVICE[service];
+    if (role)
+      await waitFor(async () => ((await this.answers(role)) ? undefined : true), {
+        timeoutMs: 30_000,
+        what: `${service} to stop answering`,
+      });
+  }
+
+  /**
+   * `openmapx update check`, as an operator runs it before an update. It must
+   * name the checked release and its manifest digest and offer exactly that
+   * pair to `update apply`; a check that finds N+1 records its digest for
+   * {@link applyUpdate}.
+   */
+  async checkUpdate(
+    options: OperatorOptions = {},
+  ): Promise<{ releaseId: string; digest: string; output: CliResult }> {
+    const output = await this.operator(["update", "check"], options);
+    const text = `${output.stdout}\n${output.stderr}`;
+    const releaseId = /Checked release: ([A-Za-z0-9._-]+)/.exec(text)?.[1];
+    const digest = /Manifest digest: (?:sha256:)?([a-f0-9]{64})/.exec(text)?.[1];
+    if (output.code !== 0 || !releaseId || !digest)
+      throw new Error(`openmapx update check exited ${output.code} without a release:\n${text}`);
+    const offered =
+      /Apply it: openmapx update apply --release-id ([A-Za-z0-9._-]+) --digest (?:sha256:)?([a-f0-9]{64})/.exec(
+        text,
+      );
+    if (offered?.[1] !== releaseId || offered[2] !== digest)
+      throw new Error(`openmapx update check did not offer to apply ${releaseId}:\n${text}`);
+    if (releaseId === this.release.next) this.release.nextDigest = digest;
+    return { releaseId, digest, output };
+  }
+
+  /**
+   * `openmapx update apply` of release N+1, as `update check` offered it
+   * (which runs first when N+1 was not checked yet), without the pre-update
+   * backup unless `backup` is set. Resolves once the command ended.
+   */
+  async applyUpdate(options: ApplyOptions = {}): Promise<ApplyResult> {
+    return (await this.startApply(options)).done;
+  }
+
+  /** Starts `update apply` (see {@link applyUpdate}) and returns it in flight. */
+  async startApply(options: ApplyOptions = {}): Promise<OperatorRun<ApplyResult>> {
+    const { backup = false, ...operator } = options;
+    if (!this.release.nextDigest) await this.checkUpdate({ via: operator.via });
+    const run = await this.startOperator(
+      [
+        "update",
+        "apply",
+        "--release-id",
+        this.release.next,
+        "--digest",
+        this.release.nextDigest,
+        ...(backup ? [] : ["--no-backup"]),
+      ],
+      operator,
+    );
+    const release = this.release.next;
+    const done = run.done.then((result) => ({
+      ...result,
+      ...reportedApply(`${result.stdout}\n${result.stderr}`, release),
+    }));
+    done.catch(() => undefined);
+    return { done, kill: run.kill, stop: run.stop };
   }
 
   get unsupportedDocker(): readonly string[] {
@@ -1246,15 +1699,15 @@ export class CrashHost {
   }
 
   /**
-   * Kills every running release helper once the update's attempt reaches
-   * `phase`, as `docker kill` would, and returns how many it killed. For
+   * Kills the operator's update once its attempt reaches `phase`, as
+   * {@link killOperator} does, and returns how many it killed. For
    * `migrating`, the next migration is held running (after it committed, with
    * `migrationCommitted`, or before, so stopping it rolls its transaction
-   * back) and the helper is killed while it runs; the migration container
+   * back) and the operator is killed while it runs; the migration container
    * keeps running until it is stopped, as Docker's would. Call it before the
-   * update is submitted.
+   * update is started.
    */
-  async killHelperDuringPhase(
+  async killOperatorDuringPhase(
     phase: string,
     options: { migrationCommitted?: boolean } = {},
   ): Promise<number> {
@@ -1278,7 +1731,7 @@ export class CrashHost {
         timeoutMs: JOB_WAIT_MS,
         what: `the update's attempt to reach ${phase}`,
       });
-    return this.killHelpers();
+    return this.killOperator();
   }
 
   /** A `docker compose run` the release helper starts: only the API's migration
@@ -1352,6 +1805,8 @@ export class CrashHost {
 
   /** A restore's swap: the ledger becomes the archive's rows again. */
   private async restoreLedger(archive: string) {
+    if (this.runningMigrations().length)
+      throw Error("A migration still runs during database restore");
     const rows = JSON.parse(archive.slice(DUMP_MARKER.length + 1)) as [string, string][];
     const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
     try {
@@ -1365,6 +1820,27 @@ export class CrashHost {
     } finally {
       await database.end({ timeout: 2 });
     }
+  }
+
+  /** Inspect the fixture database independently of the CLI and its attempt lease. */
+  async releaseFence(updateId: string | undefined) {
+    if (!updateId) throw Error("No update id was recorded");
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      const [row] = await database<{ status: string; outcome: string | null }[]>`
+        SELECT status, outcome FROM data_manager.configuration_fence
+        WHERE maintenance_id=${updateId}::uuid AND candidate_id=${updateId}::uuid
+          AND input->'ownerPrepare'->>'executor'='host-cli'`;
+      return row ?? null;
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  runningMigrations(): string[] {
+    return [...this.engine.containers.values()]
+      .filter((c) => c.State.Running && c.Config.Cmd.includes("dist/migrate.js"))
+      .map((c) => c.Id);
   }
 
   /** The newest migration the database's ledger records (`created_at`), as
@@ -1403,22 +1879,6 @@ export class CrashHost {
     return this.engine.references.has(reference);
   }
 
-  /**
-   * Runs the host CLI as an operator does on the host. With `apiDown`, the
-   * API's container is stopped first and the call waits until the API no
-   * longer answers.
-   */
-  async runHostCli(argv: string[], options: { apiDown?: boolean } = {}): Promise<CliResult> {
-    if (options.apiDown) {
-      await this.engine.stop(this.containerId("api"));
-      await waitFor(async () => ((await this.answers("api")) ? undefined : true), {
-        timeoutMs: 30_000,
-        what: "the API to stop answering",
-      });
-    }
-    return this.cli(argv);
-  }
-
   /** Whether a role's readiness route answers 200 now. */
   async answers(role: Role): Promise<boolean> {
     try {
@@ -1432,11 +1892,12 @@ export class CrashHost {
   }
 
   /**
-   * The host restarts: every process ends at once, the roles' and the
-   * helpers', as the machine goes down. Docker then starts again the role
-   * containers that were up, as their restart policy says; a container
-   * `docker run` started without one stays exited. Resolves once the roles
-   * answer again.
+   * The host restarts: every process ends at once, the roles', the helpers',
+   * the operator's commands and their launcher containers, as the machine
+   * goes down. Docker then starts again the role containers that were up, as
+   * their restart policy says; a container `docker run` started without one
+   * stays exited, and one started with `--rm` is gone. Resolves once the
+   * roles answer again.
    */
   async restartHost(): Promise<void> {
     const up = [...this.engine.containers.values()].filter(
@@ -1453,7 +1914,7 @@ export class CrashHost {
       role.killedByTest = true;
       role.process.kill("SIGKILL");
     }
-    await this.killHelpers();
+    await Promise.all([this.killHelpers(), this.killOperatorProcesses()]);
     await Promise.all(roles.map((role) => role.process.exited));
     for (const container of up)
       await this.startRoleProcess(roleOf(container.service as string), container);
@@ -1505,18 +1966,102 @@ export class CrashHost {
         mode: attempt.mode,
         launchedBy: attempt.launchedBy,
         leaseId: attempt.leaseId,
+        launcherContainerId: attempt.launcherContainerId,
       })),
     };
   }
 
-  /** The leases the agent's lease store holds, by id and the kind of their owner. */
-  heldLeases(): Array<{ leaseId: string; ownerKind: string }> {
+  /** The newest update's own record (`update.json`), or null without one. */
+  updateRecord(): ReleaseUpdateRecord | null {
+    const update = services.listReleaseUpdates(this.infraDir)[0];
+    return update ? services.readReleaseUpdate(this.infraDir, update.updateId) : null;
+  }
+
+  /** Every update directory, including unpublished staging ones (`.host-apply-<id>`). */
+  updateDirectories(): string[] {
+    const directory = services.releaseUpdatesDirectory(this.infraDir);
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory).filter((name) =>
+      /^(?:\.host-apply-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name),
+    );
+  }
+
+  /**
+   * The applies staged and not published (`release-updates/.host-apply-<id>/`),
+   * with the lease and launcher container their staged attempt names, if any.
+   */
+  stagedApplies(): Array<{
+    updateId: string;
+    attempt: { leaseId: string; launcherContainerId: string | null } | null;
+  }> {
+    const directory = services.releaseUpdatesDirectory(this.infraDir);
+    return this.updateDirectories()
+      .filter((name) => name.startsWith(".host-apply-"))
+      .map((name) => {
+        const file = join(directory, name, "attempt-1.json");
+        const attempt = existsSync(file)
+          ? (JSON.parse(readFileSync(file, "utf8")) as {
+              leaseId: string;
+              launcherContainerId: string | null;
+            })
+          : null;
+        return {
+          updateId: name.slice(".host-apply-".length),
+          attempt: attempt
+            ? { leaseId: attempt.leaseId, launcherContainerId: attempt.launcherContainerId }
+            : null,
+        };
+      });
+  }
+
+  /** The host operator's audit entries (`state/ops-agent/control-audit.jsonl`), oldest first. */
+  controlAudit(): Array<Record<string, unknown> & { action: string }> {
+    const file = join(this.infraDir, "state", "ops-agent", "control-audit.jsonl");
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown> & { action: string });
+  }
+
+  /** The names of the backups in the host's backup store. */
+  backupNames(): string[] {
+    const directory = join(this.infraDir, "backups");
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  /** The leases the agent's lease store holds, with their owner and targets. */
+  heldLeases(): HeldLease[] {
     const file = join(this.infraDir, "state", "ops-agent", "leases.json");
     if (!existsSync(file)) return [];
     const store = JSON.parse(readFileSync(file, "utf8")) as {
-      leases?: Array<{ leaseId: string; ownerKind: string }>;
+      leases?: Array<{
+        leaseId: string;
+        ownerKind: string;
+        state?: string;
+        targets?: string[];
+        owner?: { executor?: string; operationKey?: string };
+      }>;
     };
-    return (store.leases ?? []).map(({ leaseId, ownerKind }) => ({ leaseId, ownerKind }));
+    return (store.leases ?? []).map((lease) => ({
+      leaseId: lease.leaseId,
+      ownerKind: lease.ownerKind,
+      executor: lease.owner?.executor ?? "",
+      operationKey: lease.owner?.operationKey ?? "",
+      targets: [...(lease.targets ?? [])],
+      state: lease.state ?? "",
+    }));
+  }
+
+  /** The host leases an operator's release command holds (`release.apply`, `release.finish`, `release.revert`). */
+  hostReleaseLeases(): HeldLease[] {
+    return this.heldLeases().filter(
+      (lease) => lease.executor === "host-cli" && lease.ownerKind.startsWith("release."),
+    );
   }
 
   /** The container a Compose service runs in now, or undefined without one. */
@@ -1541,6 +2086,29 @@ export class CrashHost {
     return this.proxies[link].dropReply(requestMatch(match));
   }
 
+  /** Drop the admission reply but let the agent finish checking the live
+   * services before killing the API. Hold the fence request until then so
+   * the API cannot observe a finished preparation before it dies. */
+  async interruptMaintenancePrepare(): Promise<void> {
+    const lost = this.dropReply("api->agent", {
+      method: "POST",
+      path: /^\/v1\/operations$/,
+      kind: "configurationMaintenance.prepare",
+    });
+    const fence = this.holdRequest("agent->dm", {
+      method: "POST",
+      path: /\/configuration-maintenance\/prepare$/,
+    });
+    const [, request] = await Promise.all([lost, fence.entered]);
+    await this.kill("api");
+    fence.forward();
+    await this.waitUntil(
+      async () => request.status === 200,
+      60_000,
+      "the data-manager to confirm the prepared fence",
+    );
+  }
+
   /** Keeps the next matching request on a link from its receiver until released. */
   holdRequest(link: Link, match: ReplyMatch): HeldRequest {
     return this.proxies[link].holdRequest(requestMatch(match));
@@ -1552,6 +2120,23 @@ export class CrashHost {
     for (const helper of running) helper.kill("SIGKILL");
     await Promise.all(running.map((helper) => helper.exited));
     return running.length;
+  }
+
+  /** Ends every operator process on the host and every launcher container's
+   * command at once, as a machine going down does. */
+  private async killOperatorProcesses(): Promise<void> {
+    const launchers = this.launchers.map((launcher) => launcher.process);
+    for (const launcher of launchers) launcher.kill("SIGKILL");
+    const processes = [...this.operatorProcesses];
+    const ended = processes.map(
+      (child) =>
+        new Promise<void>((resolve) => {
+          if (child.exitCode !== null || child.signalCode !== null) resolve();
+          else child.once("close", () => resolve());
+        }),
+    );
+    for (const child of processes) killProcessGroup(child, "SIGKILL");
+    await Promise.all([...launchers.map((launcher) => launcher.exited), ...ended]);
   }
 
   /** Cancels a job from the admin panel. */
@@ -1664,6 +2249,60 @@ export class CrashHost {
     );
   }
 
+  /**
+   * The launcher's `docker run`s of the CLI after `since`: who sent each (the
+   * script on the host is `host-cli`, a re-execution `launcher`), the image it
+   * ran, the release it named in `OPENMAPX_LAUNCHER_RELEASE` and the command;
+   * the operator command it ran for (`operator-<n>`), the launcher container
+   * it started and that container's identity, or null where none started.
+   */
+  operatorLaunches(since = 0): Array<{
+    caller: string;
+    image: string;
+    release: string | null;
+    command: string[];
+    commandId: string | null;
+    containerId: string | null;
+    identity: ContainedIdentity | null;
+  }> {
+    return this.engine.trace
+      .filter((invocation) => invocation.seq > since && operatorLaunch(invocation.args))
+      .map(({ caller, args, commandId, containerId }) => {
+        const entrypoint = args.indexOf("--entrypoint");
+        const release = args
+          .find(
+            (arg, index) =>
+              args[index - 1] === "-e" && arg.startsWith("OPENMAPX_LAUNCHER_RELEASE="),
+          )
+          ?.slice("OPENMAPX_LAUNCHER_RELEASE=".length);
+        return {
+          caller,
+          image: args[entrypoint + 2] ?? "",
+          release: release ?? null,
+          command: args.slice(args.indexOf(OPERATOR_CLI_ENTRY) + 1),
+          commandId: commandId ?? null,
+          containerId: containerId ?? null,
+          identity: (containerId && this.containerIdentities.get(containerId)) || null,
+        };
+      });
+  }
+
+  /**
+   * The identity the launcher script gives the CLI it runs: the owner of
+   * `infra/docker/state` (of the instance before that exists), with the group
+   * of the host's Docker socket added, as the script reads them with
+   * `ls -ldn` and `ls -ldLn`. A re-execution keeps it.
+   */
+  launcherIdentity(): ContainedIdentity {
+    const state = join(this.infraDir, "state");
+    const owner = lstatSync(existsSync(state) ? state : this.hostDir);
+    return containedIdentity({
+      uid: owner.uid,
+      gid: owner.gid,
+      groups: [statSync("/var/run/docker.sock").gid],
+    });
+  }
+
   /** A point in the Docker trace; later filters count only what follows it. */
   mark(): number {
     return this.engine.trace.at(-1)?.seq ?? 0;
@@ -1692,6 +2331,17 @@ export class CrashHost {
     const entry = this.engine.registry.get(`${REGISTRY}/${name}:${tag}`);
     if (!entry) throw new Error(`Unknown release image ${name}`);
     return entry.imageId;
+  }
+
+  /** The reference a release's manifest pins for an image name, `<repository>@<digest>`. */
+  releaseImageReference(
+    release: "current" | "next",
+    name: (typeof RELEASE_IMAGES)[number],
+  ): string {
+    const reference = this.releaseImages[release][name];
+    if (!reference || !IMAGE_REFERENCE.test(reference))
+      throw new Error(`Unknown release image ${name}`);
+    return reference;
   }
 
   private async adminSession(): Promise<{ cookie: string; userId: string }> {
@@ -1790,47 +2440,71 @@ export class CrashHost {
 
   private clientCounter = 0;
 
-  /** Checks for an update through the API and waits for the check to finish. */
-  async checkForUpdate(): Promise<{ releaseId?: string; digest?: string }> {
-    const check = await this.api("POST", "/api/admin/system/updates/check", {}, { fresh: true });
-    if (check.status !== 200)
-      throw new Error(`Update check refused: ${check.status} ${JSON.stringify(check.body)}`);
-    const jobId = (check.body as { jobId: string }).jobId;
-    await this.waitForJob(jobId);
-    const system = await this.api("GET", "/api/admin/system");
-    const release = (
-      system.body as { release?: { availableReleaseId?: string; availableDigest?: string } }
-    ).release;
-    // The admin panel applies exactly what the check reported.
-    if (release?.availableReleaseId === this.release.next && release.availableDigest)
-      this.release.nextDigest = release.availableDigest;
-    return { releaseId: release?.availableReleaseId, digest: release?.availableDigest };
-  }
-
-  /** Submits the system update to release N+1, as the admin panel does. */
-  async submitUpdate(options: { backup?: boolean } = {}): Promise<Submission> {
+  /**
+   * Changes the platform configuration from the admin panel: the backup
+   * retention, which the API and the agent read, so the change runs a
+   * configuration maintenance (the agent's prepare, the data-manager's fence,
+   * the generation's render, the configuration helper's replacement of both
+   * services and the settle). Reviews the preview, then applies it under the
+   * same idempotency key, as the panel does; returns the apply's answer
+   * (202 with the job).
+   */
+  async changePlatformConfiguration(input: { backupRetentionDays: number }): Promise<Submission> {
+    const current = await this.api("GET", "/api/admin/platform/configuration");
+    if (current.status !== 200)
+      throw new Error(
+        `The platform configuration is unavailable: ${current.status} ${JSON.stringify(current.body)}`,
+      );
+    const headers = { "idempotency-key": `crash-point-${randomUUID()}` };
+    const preview = await this.api(
+      "POST",
+      "/api/admin/platform/configuration/preview",
+      {
+        expectedCurrentRevisionId: (current.body as { expectedCurrentRevisionId: string | null })
+          .expectedCurrentRevisionId,
+        changes: {
+          version: 1,
+          backupRetentionDays: { source: "database", value: input.backupRetentionDays },
+        },
+      },
+      { fresh: true, headers },
+    );
+    if (preview.status !== 200)
+      throw new Error(
+        `The platform preview was refused: ${preview.status} ${JSON.stringify(preview.body)}`,
+      );
+    const reviewed = (
+      preview.body as {
+        preview: {
+          expectedCurrentRevisionId: string | null;
+          previewFingerprint: string;
+          requiredConfirmation: Record<string, boolean>;
+        };
+      }
+    ).preview;
     const response = await this.api(
       "POST",
-      "/api/admin/system/updates/apply",
+      "/api/admin/platform/configuration/apply",
       {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: options.backup ?? false,
-        releaseId: this.release.next,
-        expectedDigest: this.release.nextDigest,
+        expectedCurrentRevisionId: reviewed.expectedCurrentRevisionId,
+        previewFingerprint: reviewed.previewFingerprint,
+        confirmations: reviewed.requiredConfirmation,
       },
-      { fresh: true },
+      { fresh: true, headers },
     );
+    const jobId = (response.body as { jobId?: unknown })?.jobId;
     return {
       status: response.status,
       body: response.body,
-      ...(typeof (response.body as { jobId?: unknown })?.jobId === "string"
-        ? { jobId: (response.body as { jobId: string }).jobId }
-        : {}),
+      ...(typeof jobId === "string" ? { jobId } : {}),
     };
   }
 
-  /** Starts, stops or restarts one service from the admin panel. */
-  async serviceAction(service: string, action: "start" | "stop" | "restart"): Promise<Submission> {
+  /** Submits the admin panel's queued action for one service. */
+  async serviceAction(
+    service: string,
+    action: "start" | "stop" | "restart" | "apply",
+  ): Promise<Submission> {
     const response = await this.api(
       "POST",
       `/api/admin/services/${service}/action`,
@@ -1933,16 +2607,22 @@ export class CrashHost {
       id: string;
       status: string;
       error?: string | null;
-      result?: { errorCode?: string; outcome?: unknown } | null;
+      result?: {
+        errorCode?: string;
+        outcome?: unknown;
+        configuration?: { outcome?: unknown } | null;
+      } | null;
       logs?: unknown;
     };
     this.lastJobs.set(id, job);
+    // A configuration change names its outcome in its configuration result.
+    const outcome = job.result?.outcome ?? job.result?.configuration?.outcome;
     return {
       id: job.id,
       status: job.status,
       ...(job.error ? { error: job.error } : {}),
       ...(job.result?.errorCode ? { errorCode: job.result.errorCode } : {}),
-      ...(typeof job.result?.outcome === "string" ? { outcome: job.result.outcome } : {}),
+      ...(typeof outcome === "string" ? { outcome } : {}),
       terminal: ["succeeded", "failed", "cancelled"].includes(job.status),
     };
   }
@@ -2030,6 +2710,7 @@ export class CrashHost {
       helper.kill("SIGKILL");
       await helper.exited;
     }
+    await this.killOperatorProcesses();
     await this.engine.close();
     for (const proxy of Object.values(this.proxies)) await proxy.close().catch(() => undefined);
     if (this.notablePlacesSource) {
@@ -2125,6 +2806,21 @@ async function bearerRequest(
     return { status: response.status, body: JSON.parse(text) };
   } catch {
     return { status: response.status, body: text };
+  }
+}
+
+/** A process's exit status as a shell reports it: 128 plus the number of the signal that ended it. */
+function exitCodeOf(signal: NodeJS.Signals | null): number {
+  return signal ? 128 + (osConstants.signals[signal] ?? 0) : 1;
+}
+
+/** Signals a process started with `detached` and everything in its process group. */
+function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // The group ended meanwhile.
   }
 }
 

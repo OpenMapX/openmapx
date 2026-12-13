@@ -991,24 +991,20 @@ it("checks the previous host retention from the commit environment before adopti
   }
 });
 
-it("applied selector and retention follow the current generation and explicit return to host", async () => {
+it("retention follows the current generation and explicit return to host", async () => {
   const { infraDir } = checkout();
-  const { readAppliedPlatformValues, readAppliedReleaseSelection } = await import(
-    "../configuration-generation"
-  );
-  const env = { OPENMAPX_RELEASE: "main", RETENTION_BACKUP_DAYS: "30" };
+  const { readAppliedPlatformValues } = await import("../configuration-generation");
+  const env = { RETENTION_BACKUP_DAYS: "30" };
   await commitConfigurationGeneration({
     infraDir,
     services,
     input: input({
       platform: {
         version: 1,
-        releaseSelector: { source: "database", value: "preview" },
         backupRetentionDays: { source: "database", value: 60 },
       },
     }),
   });
-  expect(readAppliedReleaseSelection(infraDir, env)).toMatchObject({ kind: "preview" });
   expect(readAppliedPlatformValues(infraDir, env).backupRetentionDays).toBe(60);
   await commitConfigurationGeneration({
     infraDir,
@@ -1016,12 +1012,10 @@ it("applied selector and retention follow the current generation and explicit re
     input: input({
       platform: {
         version: 1,
-        releaseSelector: { source: "host" },
         backupRetentionDays: { source: "host" },
       },
     }),
   });
-  expect(readAppliedReleaseSelection(infraDir, env)).toMatchObject({ kind: "main" });
   expect(
     readAppliedPlatformValues(infraDir, { ...env, RETENTION_BACKUP_DAYS: "45" })
       .backupRetentionDays,

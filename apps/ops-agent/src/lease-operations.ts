@@ -11,6 +11,7 @@ import {
   type OpsOperation,
   type OpsResultFor,
   type OpsRole,
+  RELEASE_ROOT_KINDS,
 } from "@openmapx/core/ops";
 import { childPhaseKinds } from "../../../packages/core/src/build-artifacts/lease-store";
 import { leaseRecordSchema } from "../../../packages/core/src/ops/lease-records";
@@ -49,6 +50,8 @@ export async function runLeaseOperation(
     const registered = new Set(controlRegisteredServiceIds(installation));
     if (
       operation.owner.executor !== role ||
+      operation.ownerKind === "release.apply" ||
+      (RELEASE_ROOT_KINDS as readonly string[]).includes(operation.ownerKind) ||
       operation.targets.some((target) => !registered.has(target))
     )
       throw new LeaseRefused();

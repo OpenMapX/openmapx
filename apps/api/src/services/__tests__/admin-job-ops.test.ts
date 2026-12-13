@@ -209,12 +209,12 @@ describe("administrative job operations broker", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "release.images.pull", operationId);
+    seedProjection(ctx, operationKey, "release.resolve", operationId);
     const client = {
       execute: vi.fn().mockResolvedValue({
         execution: "async",
         ...identity,
-        kind: "release.images.pull",
+        kind: "release.resolve",
         operationId,
         operationKey,
         state: "queued",
@@ -223,7 +223,7 @@ describe("administrative job operations broker", () => {
         ...identity,
         operationId,
         operationKey,
-        kind: "release.images.pull",
+        kind: "release.resolve",
         resourceId: "release-123",
         state: "failed",
         errorClass: "host_update_required",
@@ -242,16 +242,11 @@ describe("administrative job operations broker", () => {
       cancel: vi.fn(),
     };
     await expect(
-      executeAdminJobOperation(
-        ctx,
-        {
-          kind: "release.images.pull",
-          releaseId: "release-123",
-          manifestDigest: "a".repeat(64),
-        },
-        "admin-job.release.images.pull",
-        { client: client as never, operationKey, pollIntervalMs: 1 },
-      ),
+      executeAdminJobOperation(ctx, { kind: "release.resolve" }, "admin-job.release.resolve", {
+        client: client as never,
+        operationKey,
+        pollIntervalMs: 1,
+      }),
     ).rejects.toMatchObject({
       errorClass: "host_update_required",
       message: expect.stringContaining("host"),
@@ -1384,14 +1379,105 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
         operationId: "job1_reservedSettlement1",
       }),
     ]);
-    // The cancellation finds the settlement at the agent and stops it.
+    // The cancellation waits for the settlement. Stopping it here could
+    // report a committed configuration as cancelled and lose its outcome.
     await expect(
       cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
         context: ctx,
         pollIntervalMs: 1,
       }),
     ).resolves.toBe("pending");
-    expect(client.cancel).toHaveBeenCalledWith("job1_reservedSettlement1", expect.anything());
+    expect(client.status).toHaveBeenCalledWith(
+      "configurationMaintenance.settle",
+      "job1_reservedSettlement1",
+      expect.anything(),
+    );
+    expect(client.cancel).not.toHaveBeenCalled();
+  });
+
+  it.each(["complete", "abandon"] as const)(
+    "observes settlement (%s) reserved after claim and keeps it open past its deadline",
+    async (outcome) => {
+      const ctx = context();
+      const client = agentClient("configurationMaintenance.settle");
+      const save = ctx.checkpoint;
+      ctx.checkpoint = async (...args) => {
+        await save(...args);
+        throw Error("process stopped after reservation");
+      };
+      await expect(
+        executeAdminJobOperation(
+          ctx,
+          { kind: "configurationMaintenance.settle", maintenanceId, outcome },
+          "configuration-maintenance.settle",
+          { client: client as never, durableIdentity: maintenanceId },
+        ),
+      ).rejects.toThrow();
+      ctx.checkpoint = vi.mocked(save).mockClear();
+      const [reserved] = Object.values(readProjection(ctx.protocol).operations);
+      assert(reserved?.attempt && !reserved.operationId);
+      const deadline = reserved.attempt.requestedDeadlineAt;
+      // The cancellation reserved its settlement after the observer claimed
+      // the job. Only the newly read row contains the reservation and cancel.
+      const current = {
+        ...ctx.protocol,
+        cancelRequestedAt: new Date().toISOString(),
+        candidate: { maintenanceId: ctx.jobId } as AdminJobProtocol["candidate"],
+      };
+      ctx.protocol = {};
+      const cancel = (now: number) =>
+        cancelAdminJobOperations(ctx.checkpointResult, current, client as never, {
+          context: ctx,
+          now: () => now,
+        });
+      await expect(cancel(deadline - 1)).rejects.toMatchObject({ reason: "recovery_required" });
+      expect(client.execute).not.toHaveBeenCalled();
+      client.lookup.mockClear();
+      current.candidate = { maintenanceId } as AdminJobProtocol["candidate"];
+      // The agent can receive the retry after its deadline even when the API
+      // starts it just before. A lost reply leaves the same key observable.
+      client.execute.mockRejectedValueOnce(new OpsClientError("timeout"));
+      await expect(cancel(deadline - 1)).resolves.toBe("pending");
+      expect(client.lookup).toHaveBeenCalledTimes(1);
+      expect(client.execute).toHaveBeenCalledWith(
+        reserved.operation,
+        expect.objectContaining({
+          operationKey: reserved.operationKey,
+          execution: { requestedDeadlineAt: deadline },
+        }),
+      );
+      await expect(cancel(deadline)).resolves.toBe("pending");
+      await expect(cancel(deadline + NEVER_ADMITTED_GRACE_MS)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(readProjection(current).operations[reserved.operationKey]).toEqual(reserved);
+      expect(ctx.checkpoint).not.toHaveBeenCalled();
+      expect(client.cancel).not.toHaveBeenCalled();
+      expect(client.execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps a settlement open after an agent recovery refusal and key expiry", async () => {
+    const ctx = context();
+    const client = agentClient("configurationMaintenance.settle");
+    client.execute.mockRejectedValueOnce(new OpsClientError("recovery_required", 409));
+    await expect(
+      executeAdminJobOperation(
+        ctx,
+        { kind: "configurationMaintenance.settle", maintenanceId, outcome: "complete" },
+        "configuration-maintenance.settle",
+        { client: client as never, durableIdentity: maintenanceId },
+      ),
+    ).rejects.toMatchObject({ reason: "recovery_required" });
+    const [reserved] = Object.values(readProjection(ctx.protocol).operations);
+    expect(reserved).toMatchObject({ phase: "admitting", terminal: false });
+    const deadline = reserved?.attempt?.requestedDeadlineAt;
+    assert(deadline);
+    await settleRemainingAdminJobOperations(ctx, client as never, {
+      now: () => deadline + NEVER_ADMITTED_GRACE_MS,
+      recoveryTimeoutMs: 1,
+    });
+    expect(readProjection(ctx.protocol).operations[reserved.operationKey]).toEqual(reserved);
   });
 
   it("sends no other operation the job reserved before the abort", async () => {

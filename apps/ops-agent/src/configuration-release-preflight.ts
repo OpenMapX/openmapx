@@ -29,7 +29,7 @@ export async function assertReleaseApplicable(
   const checked = services.readCheckedConfigurationRelease(
     infraDir,
     selection,
-    services.readAppliedReleaseSelection(infraDir),
+    services.releaseSelection(),
   );
   const applied = services.readAppliedRelease(infraDir);
   if (!applied) return checked;

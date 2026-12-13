@@ -1,18 +1,11 @@
 "use client";
 
-import CopyIcon from "@mui/icons-material/ContentCopy";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import UpdateIcon from "@mui/icons-material/SystemUpdateAlt";
 import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -22,30 +15,26 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { isApiClientError } from "@openmapx/core";
+import { type ApiClient, isApiClientError } from "@openmapx/core";
 import {
   ApiContractError,
-  applyAdminSystemUpdate,
   checkAdminSystemUpdates,
-  convergeAdminSystem,
-  finishAdminSystemUpdate,
-  type getAdminSystemStatus,
-  revertAdminSystemUpdate,
+  getAdminSystemStatus,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
-import {
-  ADMIN_SYSTEM_REVERT_CONFIRMATION,
-  ADMIN_SYSTEM_UPDATE_CONFIRMATION,
-  type AdminSystemImage,
-} from "@openmapx/core/api-contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
+import type { AdminSystemImage, AdminSystemUpdate } from "@openmapx/core/api-contracts";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type PropsWithChildren,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
-import Dialog from "@/components/ui/Dialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
 import { useAdminObservedJobs, useOptionalAdminJobRegistration } from "@/lib/admin/adminJobEffects";
@@ -55,57 +44,48 @@ import {
   hasUnresolvedJobObservation,
   useActivityClient,
 } from "../activity/activityQueries";
-import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
 import { ErrorState } from "../shared/ErrorState";
 import {
   CandidateDetails,
   EngineHolds,
+  HostApplySteps,
   OpenUpdatePanel,
+  offersUpdate,
   RunningRelease,
   UpdateCheckSummary,
   UpdateOutcomeBanner,
   UpdatePhases,
 } from "./UpdateState";
-import { systemStatusQueryOptions } from "./UpdatesReleaseChannel";
 
-const CONFIRMATION = ADMIN_SYSTEM_UPDATE_CONFIRMATION;
-const HOST_UPDATE_COMMANDS = [
-  "openmapx compose release --check",
-  "openmapx update apply --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
-].join("\n");
+/**
+ * The only host action the Updates page starts is a check. Applying, finishing
+ * and reverting an update and converging services belong to the host operator;
+ * the page shows their status and the fixed host commands for them.
+ */
+const CHECK_KIND = "maintenance:updates/check";
+const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
-type ImageStatus = AdminSystemImage;
+/** The admin system status the Updates page reads, cached once per API origin. */
+function systemStatusQueryOptions(client: ApiClient, apiUrl: string) {
+  return queryOptions({
+    queryKey: ["admin", "system", apiUrl],
+    queryFn: async ({ signal }) =>
+      unwrapAdminResponse(await getAdminSystemStatus({ client, signal })),
+  });
+}
 
 interface TrackedJob {
-  path: string;
-  expectedDigest?: string;
   id: string;
   label: string;
 }
 
-type SubmissionPath =
-  | "updates/check"
-  | "updates/apply"
-  | "updates/finish"
-  | "updates/revert"
-  | "converge";
-const SUBMISSION_PATHS: SubmissionPath[] = [
-  "updates/check",
-  "updates/apply",
-  "updates/finish",
-  "updates/revert",
-  "converge",
-];
-
 /**
- * A submission the API refused before any job existed; nothing is tracked or polled for it.
- * `until` is the server-declared retry deadline (epoch ms) while that action must wait.
+ * A check the API refused before any job existed; nothing is tracked or polled for it.
+ * `until` is the server-declared retry deadline (epoch ms) while the check must wait.
  */
-interface SubmissionRejection {
-  path: SubmissionPath;
-  label: string;
+interface CheckRejection {
   status: number | null;
   /** A 409 that names the active job, as opposed to other conflicts such as unavailable host control. */
   busy: boolean;
@@ -133,53 +113,11 @@ function boundedSeconds(seconds: number): number | null {
     : null;
 }
 
-/** What the reader can do about a refused submission, as the `rejection` message's select code. */
-function rejectionHint(
-  rejection: SubmissionRejection,
-  waiting: boolean,
-): "wait" | "retry" | "busy" | "host" {
-  if (waiting && rejection.retrySeconds) return "wait";
+/** What the reader can do about a refused check, as the `rejection` message's select code. */
+function rejectionHint(rejection: CheckRejection): "wait" | "retry" | "busy" | "host" {
+  if (rejection.until && rejection.retrySeconds) return "wait";
   if (rejection.status !== 409) return "retry";
   return rejection.busy ? "busy" : "host";
-}
-
-type SystemUpdateInput = Parameters<typeof applyAdminSystemUpdate>[0];
-
-function requiredUpdateInput(body: SystemUpdateInput | undefined): SystemUpdateInput {
-  if (!body) throw new Error("Check a release before updating");
-  return body;
-}
-
-function requiredUpdateId(updateId: string | undefined): string {
-  if (!updateId) throw new Error("No open update to finish or return from");
-  return updateId;
-}
-
-/** Sends one maintenance submission; each path is its own admin route. */
-async function submitMaintenance(
-  client: NonNullable<Parameters<typeof getAdminSystemStatus>[0]>["client"],
-  path: SubmissionPath,
-  body: SystemUpdateInput | undefined,
-  updateId: string | undefined,
-) {
-  switch (path) {
-    case "updates/check":
-      return checkAdminSystemUpdates(undefined, { client });
-    case "converge":
-      return convergeAdminSystem(undefined, { client });
-    case "updates/finish":
-      return finishAdminSystemUpdate({ updateId: requiredUpdateId(updateId) }, { client });
-    case "updates/revert":
-      return revertAdminSystemUpdate(
-        {
-          updateId: requiredUpdateId(updateId),
-          confirmation: ADMIN_SYSTEM_REVERT_CONFIRMATION,
-        },
-        { client },
-      );
-    case "updates/apply":
-      return applyAdminSystemUpdate(requiredUpdateInput(body), undefined, { client });
-  }
 }
 
 /** A refused admission keeps the server's reason, its declared wait and whether a job is active. */
@@ -197,12 +135,21 @@ function submissionError(error: unknown): unknown {
   );
 }
 
+// A live host apply keeps the guard open to block unrelated host changes.
+function isUpdateRunning(update: AdminSystemUpdate | null | undefined): boolean {
+  return Boolean(
+    update &&
+      (update.hostAttempt === "running" ||
+        (!update.hostAttempt && !update.open && update.outcome === null)),
+  );
+}
+
 function digest(value: string | null): string {
   if (!value) return "—";
   return value.replace(/^sha256:/, "").slice(0, 12);
 }
 
-function ImageStatusChip({ image }: { image: ImageStatus }) {
+function ImageStatusChip({ image }: { image: AdminSystemImage }) {
   const t = useTranslations("adminSystem.maintenance");
   const label = t("imageStatus", { status: image.status.replaceAll("-", "_") });
   if (image.status === "update-available") return <Chip color="warning" label={label} />;
@@ -214,27 +161,16 @@ function ImageStatusChip({ image }: { image: ImageStatus }) {
 
 function useMaintenanceState() {
   const [trackedJob, setTrackedJob] = useState<TrackedJob | null>(null);
-  const [blockedCandidate, setBlockedCandidate] = useState<string | null>(null);
-  const [rejections, setRejections] = useState<
-    Partial<Record<SubmissionPath, SubmissionRejection>>
-  >({});
+  const [rejection, setRejection] = useState<CheckRejection | null>(null);
   const [pending, setPending] = useState(0);
-  return {
-    trackedJob,
-    setTrackedJob,
-    blockedCandidate,
-    setBlockedCandidate,
-    rejections,
-    setRejections,
-    pending,
-    setPending,
-  };
+  return { trackedJob, setTrackedJob, rejection, setRejection, pending, setPending };
 }
 const MaintenanceContext = createContext<ReturnType<typeof useMaintenanceState> | null>(null);
 function MaintenanceStateProvider({ children }: PropsWithChildren) {
   const state = useMaintenanceState();
   return <MaintenanceContext.Provider value={state}>{children}</MaintenanceContext.Provider>;
 }
+/** Keeps a running check followed while the admin visits other pages, per API origin and session. */
 export function SystemMaintenanceProvider({ children }: PropsWithChildren) {
   const { apiUrl } = useEnv();
   const { generation } = useAdminDraftAuthority();
@@ -242,81 +178,45 @@ export function SystemMaintenanceProvider({ children }: PropsWithChildren) {
     <MaintenanceStateProvider key={`${apiUrl}:${generation}`}>{children}</MaintenanceStateProvider>
   );
 }
-export function SystemMaintenance({
-  section,
-  showHeader = true,
-}: {
-  section?: "updates";
-  showHeader?: boolean;
-} = {}) {
+
+/** The Updates page body: release and update status, the update check and the host's next steps. */
+export function SystemMaintenance() {
   const t = useTranslations("adminSystem.maintenance");
   const tShared = useTranslations("adminShared");
-  const tCommon = useTranslations("common");
   const { apiUrl, client } = useActivityClient();
   const queryClient = useQueryClient();
   const register = useOptionalAdminJobRegistration();
   const showToast = useAdminToast();
-  /** ICU select keys cannot hold slashes, so `updates/check` is selected as `updates_check`. */
-  const jobLabel = (path: SubmissionPath) => t("jobLabel", { path: path.replace("/", "_") });
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [revertDialogOpen, setRevertDialogOpen] = useState(false);
-  const [finishDialogOpen, setFinishDialogOpen] = useState(false);
-  const [candidateToApply, setCandidateToApply] = useState<{
-    releaseId: string;
-    expectedDigest: string;
-  } | null>(null);
-  const [confirmation, setConfirmation] = useState("");
-  const [createBackup, setCreateBackup] = useState(true);
   const local = useMaintenanceState();
   const shared = useContext(MaintenanceContext) ?? local;
-  const {
-    setTrackedJob,
-    blockedCandidate,
-    setBlockedCandidate,
-    rejections,
-    setRejections,
-    pending,
-    setPending,
-  } = shared;
+  const { setTrackedJob, rejection, setRejection, pending, setPending } = shared;
   const observed = useAdminObservedJobs();
-  const accepted = observed.find((job) => !job.settled && job.kind?.startsWith("maintenance:"));
+  const accepted = observed.find((job) => !job.settled && job.kind === CHECK_KIND);
   const trackedJob =
-    shared.trackedJob ??
-    (accepted
-      ? {
-          id: accepted.jobId,
-          label: accepted.label,
-          path: accepted.kind?.slice("maintenance:".length) ?? "",
-        }
-      : null);
+    shared.trackedJob ?? (accepted ? { id: accepted.jobId, label: accepted.label } : null);
 
+  const until = rejection?.until;
   useEffect(() => {
-    const timers = SUBMISSION_PATHS.flatMap((path) => {
-      const until = rejections[path]?.until;
-      if (!until) return [];
-      return setTimeout(
-        () =>
-          setRejections((current) => {
-            const entry = current[path];
-            return entry?.until === until
-              ? { ...current, [path]: { ...entry, until: null } }
-              : current;
-          }),
-        Math.max(0, until - Date.now()),
-      );
-    });
-    return () => {
-      for (const timer of timers) clearTimeout(timer);
-    };
-  }, [rejections, setRejections]);
+    if (!until) return;
+    const timer = setTimeout(
+      () =>
+        setRejection((current) =>
+          current?.until === until ? { ...current, until: null } : current,
+        ),
+      Math.max(0, until - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [until, setRejection]);
 
   const statusQuery = useQuery({
     ...systemStatusQueryOptions(client, apiUrl),
-    // A running update moves through its steps whether or not this browser started it.
-    refetchInterval: (query) => {
-      const running = query.state.data?.update;
-      return trackedJob || (running && !running.open && running.outcome === null) ? 5_000 : false;
-    },
+    // Keep checking after a temporary failure to inspect the launcher.
+    refetchInterval: (query) =>
+      trackedJob ||
+      query.state.data?.update?.hostAttempt === "unverified" ||
+      isUpdateRunning(query.state.data?.update)
+        ? 5_000
+        : false,
   });
 
   const jobQuery = useQuery({
@@ -334,18 +234,8 @@ export function SystemMaintenance({
       hasUnresolvedJobObservation(job.result)
     )
       return;
-    if (
-      job.result &&
-      typeof job.result === "object" &&
-      !Array.isArray(job.result) &&
-      job.result.errorCode === "HOST_UPDATE_REQUIRED"
-    ) {
-      setBlockedCandidate(trackedJob.expectedDigest ?? candidateToApply?.expectedDigest ?? null);
-    }
-    if (job.status === "succeeded") {
-      if (trackedJob.path === "updates/check") setBlockedCandidate(null);
-      showToast(t("jobCompleted", { label: trackedJob.label }));
-    } else
+    if (job.status === "succeeded") showToast(t("jobCompleted", { label: trackedJob.label }));
+    else
       showToast(
         job.error ||
           t("jobEnded", {
@@ -357,36 +247,16 @@ export function SystemMaintenance({
     void queryClient.invalidateQueries({ queryKey: ["admin", "system"] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
     setTrackedJob(null);
-  }, [
-    candidateToApply,
-    jobQuery.data,
-    queryClient,
-    showToast,
-    t,
-    tShared,
-    trackedJob,
-    setBlockedCandidate,
-    setTrackedJob,
-  ]);
+  }, [jobQuery.data, queryClient, showToast, t, tShared, trackedJob, setTrackedJob]);
 
-  const queueJob = useMutation({
-    // Maintenance actions are never repeated automatically, whatever the client defaults are.
+  const checkLabel = t("checkJob");
+  const check = useMutation({
+    // A check is never repeated automatically, whatever the client defaults are.
     retry: false,
-    mutationFn: async ({
-      path,
-      body,
-      updateId,
-      label,
-    }: {
-      path: SubmissionPath;
-      body?: SystemUpdateInput;
-      /** The open update a finish or return names. */
-      updateId?: string;
-      label: string;
-    }) => {
+    mutationFn: async () => {
       let result: { jobId: string };
       try {
-        result = unwrapAdminResponse(await submitMaintenance(client, path, body, updateId));
+        result = unwrapAdminResponse(await checkAdminSystemUpdates(undefined, { client }));
       } catch (error) {
         throw submissionError(error);
       }
@@ -394,121 +264,68 @@ export function SystemMaintenance({
         client,
         apiUrl,
         jobId: result.jobId,
-        label,
-        kind: `maintenance:${path}`,
+        label: checkLabel,
+        kind: CHECK_KIND,
         returnTo: "/admin/system/updates",
         onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "system", apiUrl] }),
       });
-      const job = { id: result.jobId, label, path, expectedDigest: body?.expectedDigest };
+      const job = { id: result.jobId, label: checkLabel };
       setTrackedJob(job);
       return job;
     },
-    onSettled: () => setPending((count) => Math.max(0, count - 1)),
-    onMutate: ({ path }) => {
+    onMutate: () => {
       setPending((count) => count + 1);
-      setRejections((current) => {
-        const { [path]: _cleared, ...others } = current;
-        return others;
-      });
+      setRejection(null);
     },
-    onSuccess: (job) => {
-      setTrackedJob(job);
-      if (job.path === "updates/apply") {
-        setDialogOpen(false);
-        setConfirmation("");
-      }
-      if (job.path === "updates/revert") setRevertDialogOpen(false);
-      if (job.path === "updates/finish") setFinishDialogOpen(false);
-      showToast(t("jobQueued", { label: job.label }));
-    },
-    onError: (error, { path, label }) => {
+    onSettled: () => setPending((count) => Math.max(0, count - 1)),
+    onSuccess: (job) => showToast(t("jobQueued", { label: job.label })),
+    onError: (error) => {
       const submission = error instanceof SubmissionError ? error : null;
       const message = adminErrorText(
         error,
-        submission?.status === 429 ? t("tooManyRequests") : t("queueFailed", { label }),
+        submission?.status === 429 ? t("tooManyRequests") : t("queueFailed", { label: checkLabel }),
       );
       const retrySeconds = submission?.retrySeconds ?? null;
-      setRejections((current) => ({
-        ...current,
-        [path]: {
-          path,
-          label,
-          status: submission?.status ?? null,
-          busy: submission?.busy ?? false,
-          message,
-          retrySeconds,
-          until: retrySeconds ? Date.now() + retrySeconds * 1000 : null,
-        },
-      }));
+      setRejection({
+        status: submission?.status ?? null,
+        busy: submission?.busy ?? false,
+        message,
+        retrySeconds,
+        until: retrySeconds ? Date.now() + retrySeconds * 1000 : null,
+      });
       showToast(message, "error");
     },
   });
 
   const status = statusQuery.data;
-  const active = Boolean(trackedJob || pending || queueJob.isPending);
-  const waiting = (path: SubmissionPath) => Boolean(rejections[path]?.until);
-  const rejectionAlert = (rejection: SubmissionRejection) => (
-    <Alert key={rejection.path} severity="warning" sx={{ minWidth: 0 }}>
-      <AlertTitle>{t("notQueued", { label: rejection.label })}</AlertTitle>
-      {t("rejection", {
-        message: rejection.message.replace(/[.\s]+$/, ""),
-        hint: rejectionHint(rejection, waiting(rejection.path)),
-        seconds: rejection.retrySeconds ?? 0,
-      })}
-    </Alert>
-  );
-  const rejectionInDialog = dialogOpen && Boolean(rejections["updates/apply"]);
-  const pageRejections = SUBMISSION_PATHS.flatMap((path) => {
-    const rejection = rejections[path];
-    const inDialog =
-      (path === "updates/apply" && rejectionInDialog) ||
-      (path === "updates/revert" && revertDialogOpen) ||
-      (path === "updates/finish" && finishDialogOpen);
-    return rejection && !inDialog ? [rejection] : [];
-  });
+  const release = status?.release;
   const progress = jobQuery.data?.progress ?? 0;
   const trackedStatus = jobQuery.data?.status ?? "queued";
   const updateCount = status?.images.filter((image) => image.updateAvailable).length ?? 0;
-  const checkedCandidate =
-    status?.release?.availableReleaseId && status.release.availableDigest
-      ? {
-          releaseId: status.release.availableReleaseId,
-          expectedDigest: status.release.availableDigest,
-        }
-      : null;
-  // The agent status includes the backup helper pin check, even when its image is current.
-  // An outdated agent is replaced by the update itself; an unverifiable agent, or
-  // a replacement that failed for this release, still needs the host.
-  const agent = status?.images.find((image) => image.id === "ops-agent");
-  const agentReplacementFailed = Boolean(
-    checkedCandidate && blockedCandidate === checkedCandidate.expectedDigest,
-  );
-  const hostUpdateRequired = Boolean(
-    checkedCandidate &&
-      (agentReplacementFailed ||
-        (agent?.status !== "up-to-date" && agent?.status !== "update-available")),
-  );
-  const replacesAgent = Boolean(
-    checkedCandidate && !hostUpdateRequired && agent?.status === "update-available",
-  );
   const update = status?.update ?? null;
-  const updateOpen = Boolean(update?.open);
-  // A recorded update without an outcome that is not open has a helper running it.
-  const updating = Boolean(update && !update.open && update.outcome === null);
+  const updating = isUpdateRunning(update);
+  const hostHeld =
+    update?.hostAttempt === "unverified" || (update?.hostAttempt === "stopped" && !update.open);
+  const updateOpen = Boolean(update?.open && !updating && !hostHeld);
   const updateUnreadable = Boolean(status?.lastUpdateUnreadable);
-  const canUpdate = Boolean(
-    checkedCandidate &&
-      !hostUpdateRequired &&
-      !updating &&
-      !updateUnreadable &&
-      (updateCount > 0 ||
-        status?.release?.availableReleaseId !== status?.release?.currentReleaseId),
-  );
+  // The host can apply a checked release that brings changes and that nothing refuses.
+  const hostCandidate =
+    release?.availableReleaseId &&
+    release.availableDigest &&
+    offersUpdate(release) &&
+    !release.refusal &&
+    !updating &&
+    !hostHeld &&
+    !updateUnreadable &&
+    (updateCount > 0 || release.availableReleaseId !== release.currentReleaseId)
+      ? { releaseId: release.availableReleaseId, digest: release.availableDigest }
+      : null;
+  const checking = Boolean(trackedJob || pending || check.isPending);
   const driftCount = status?.drift?.count ?? 0;
   // An extension is named once however many of its components cannot run.
   const incompatibleExtensionNames = [
     ...new Set(
-      (status?.release?.availableIncompatibleExtensions ?? []).map(
+      (release?.availableIncompatibleExtensions ?? []).map(
         (entry) => entry.extensionId ?? entry.id,
       ),
     ),
@@ -520,60 +337,18 @@ export function SystemMaintenance({
 
   return (
     <Stack sx={{ gap: 2 }}>
-      {showHeader && (
-        <AdminPageHeader
-          title={section ? t("sectionTitle", { section }) : t("title")}
-          subtitle={t("subtitle")}
-          actions={
-            <Button component={Link} href="/admin/activity" variant="outlined">
-              {t("viewActivity")}
-            </Button>
-          }
-        />
-      )}
-
       {status && !status.deployment.maintenanceReady && (
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("hostUnavailableTitle")}</AlertTitle>
           <Typography variant="body2">{t("hostUnavailable")}</Typography>
-          {!hostUpdateRequired && (
-            <>
-              <Typography variant="body2">{t("hostCliHint")}</Typography>
-              <Box
-                component="pre"
-                sx={{
-                  whiteSpace: "pre",
-                  overflowX: "auto",
-                  maxWidth: "100%",
-                  fontSize: "0.8125rem",
-                  my: 1.5,
-                }}
-              >
-                {HOST_UPDATE_COMMANDS}
-              </Box>
-              <Button
-                size="small"
-                startIcon={<CopyIcon />}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(HOST_UPDATE_COMMANDS);
-                    showToast(t("commandsCopied"));
-                  } catch {
-                    showToast(t("commandsCopyFailed"), "error");
-                  }
-                }}
-              >
-                {t("copyCommands")}
-              </Button>
-            </>
-          )}
+          <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>
         </Alert>
       )}
 
       {updateUnreadable && (
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("updateUnreadableTitle")}</AlertTitle>
-          {t.rich("updateUnreadable", { code: (chunks) => <code>{chunks}</code> })}
+          {t.rich("updateUnreadable", { code })}
         </Alert>
       )}
 
@@ -583,200 +358,147 @@ export function SystemMaintenance({
           heldRoots={status?.heldRoots?.length ?? 0}
           revertEnvironmentChanged={status?.revertEnvironmentChanged ?? null}
           revertVariableNames={status?.revertVariableNames}
-          disabled={active || !status?.deployment.maintenanceReady}
-          onFinish={() =>
-            queueJob.mutate({
-              path: "updates/finish",
-              updateId: update.updateId,
-              label: jobLabel("updates/finish"),
-            })
-          }
-          finishDialogOpen={finishDialogOpen}
-          onFinishDialogChange={(open) => {
-            if (open && !waiting("updates/finish"))
-              setRejections(({ "updates/finish": _stale, ...others }) => others);
-            setFinishDialogOpen(open);
-          }}
-          finishPending={queueJob.isPending || waiting("updates/finish")}
-          finishRejection={
-            rejections["updates/finish"] && rejectionAlert(rejections["updates/finish"])
-          }
-          onRevert={() =>
-            queueJob.mutate({
-              path: "updates/revert",
-              updateId: update.updateId,
-              label: jobLabel("updates/revert"),
-            })
-          }
-          revertDialogOpen={revertDialogOpen}
-          onRevertDialogChange={(open) => {
-            if (open && !waiting("updates/revert"))
-              setRejections(({ "updates/revert": _stale, ...others }) => others);
-            setRevertDialogOpen(open);
-          }}
-          revertPending={queueJob.isPending || waiting("updates/revert")}
-          revertRejection={
-            rejections["updates/revert"] && rejectionAlert(rejections["updates/revert"])
-          }
         />
       )}
 
       {update && updating && <UpdatePhases update={update} />}
 
-      {update && !updateOpen && update.outcome && <UpdateOutcomeBanner update={update} />}
-
-      {!updateOpen && (
-        <>
-          <Paper
-            component="section"
-            variant="outlined"
-            sx={{
-              p: 2,
-              overflowWrap: "anywhere",
-              display: "flex",
-              flexDirection: "column",
-              gap: 1,
-            }}
-          >
-            <Typography component="h2" variant="subtitle1">
-              {t("releaseSelection")}
-            </Typography>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
-                gap: 1.5,
-              }}
-            >
-              <Box>
-                <Typography variant="body2">
-                  {status?.release?.configuredSelector === undefined
-                    ? t("configuredChannelUnknown")
-                    : t("configuredChannel", { channel: status.release.configuredSelector })}
-                </Typography>
-                <RunningRelease release={status?.release} />
-
-                <Typography variant="body2">
-                  {status?.release?.configuredSelector === undefined
-                    ? t("checkedReleaseUnknown")
-                    : status.release.availableReleaseId
-                      ? t("checkedRelease", { release: status.release.availableReleaseId })
-                      : t("checkedReleaseNone")}
-                </Typography>
-              </Box>
-              {status && <UpdateCheckSummary status={status} />}
-            </Box>
-            {status?.release && (
-              <CandidateDetails
-                release={status.release}
-                compatibility={
-                  /* Without published protocol numbers the answer is unknown, never "compatible". */
-                  status.release.availableReleaseId &&
-                  (!status.release.availableExtensionProtocols ? (
-                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                      {t("extensionCompatibilityUnknown")}
-                    </Typography>
-                  ) : (
-                    incompatibleExtensionNames.length > 0 && (
-                      <Alert severity="warning">
-                        {t("incompatibleExtensions", {
-                          count: incompatibleExtensionNames.length,
-                          names: incompatibleExtensionNames.join(", "),
-                        })}
-                      </Alert>
-                    )
-                  ))
-                }
-              />
-            )}
-            {status?.drift === null && (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {t("driftUnknown")}
-              </Typography>
-            )}
-            {driftCount > 0 && (
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                sx={{ gap: 1, alignItems: { sm: "center" } }}
-              >
-                <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                  {t("driftCount", { count: driftCount })}
-                </Typography>
-                <Button
-                  variant="outlined"
-                  sx={{ alignSelf: { xs: "start", sm: "center" }, whiteSpace: "nowrap" }}
-                  disabled={
-                    active ||
-                    !status?.deployment.maintenanceReady ||
-                    updating ||
-                    updateUnreadable ||
-                    waiting("converge")
-                  }
-                  onClick={() => queueJob.mutate({ path: "converge", label: jobLabel("converge") })}
-                >
-                  {t("applyConfiguration")}
-                </Button>
-              </Stack>
-            )}
-            {status?.environmentChanged && (
-              <Typography variant="body2">{t("environmentChanged")}</Typography>
-            )}
-            {status?.engineHolds && <EngineHolds holds={status.engineHolds} />}
-            <Box
-              component="details"
-              sx={{ minWidth: 0, borderTop: 1, borderColor: "divider", pt: 1 }}
-            >
-              <Typography
-                component="summary"
-                variant="body2"
-                sx={{ cursor: "pointer", fontWeight: 600, py: 1 }}
-              >
-                {t("releaseDetails")}
-              </Typography>
-              {status?.release?.availableDigest && (
-                <Typography
-                  component="code"
-                  variant="caption"
-                  sx={{ display: "block", mb: 1, overflowWrap: "anywhere" }}
-                >
-                  {t("manifest", { digest: status.release.availableDigest })}
-                </Typography>
-              )}
-              <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "76ch" }}>
-                {t("releaseSelectionHelp")}
-              </Typography>
-            </Box>
-          </Paper>
-
-          {hostUpdateRequired && (
-            <Alert severity="warning" sx={{ minWidth: 0 }}>
-              <AlertTitle>{t("hostUpdateRequiredTitle")}</AlertTitle>
-              <Typography variant="body2">
-                {t("hostUpdateRequired", {
-                  cause: String(agentReplacementFailed),
-                })}
-              </Typography>
-              <Button component={Link} href="/admin/activity" size="small">
-                {t("inspectActivity")}
-              </Button>
-              <Button component={Link} href="/admin/system/health" size="small">
-                {t("hostDiagnostics")}
-              </Button>
-              <Button
-                component="a"
-                href="https://docs.openmapx.org/install/upgrading/"
-                size="small"
-              >
-                {t("hostRecoveryGuide")}
-              </Button>
-            </Alert>
+      {update && hostHeld && (
+        <Alert severity="warning" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <AlertTitle>{t("hostHeld")}</AlertTitle>
+          <Typography variant="body2">{t.rich("hostHeldStatus", { code })}</Typography>
+          {update.hostAttempt === "stopped" && (
+            <Typography variant="body2">{t.rich("hostHeldFinish", { code })}</Typography>
           )}
-
-          {replacesAgent && <Alert severity="info">{t("replacesAgent")}</Alert>}
+        </Alert>
+      )}
+      {update && !updateOpen && !updating && !hostHeld && update.outcome && (
+        <>
+          <UpdateOutcomeBanner update={update} />
+          {update.outcome === "committed" && (
+            <Typography variant="body2">{t.rich("dataLinkHint", { code })}</Typography>
+          )}
         </>
       )}
 
-      {pageRejections.map(rejectionAlert)}
+      {!updateOpen && !hostHeld && (
+        <Paper
+          id="release-selector"
+          component="section"
+          variant="outlined"
+          sx={{
+            p: 2,
+            overflowWrap: "anywhere",
+            display: "flex",
+            flexDirection: "column",
+            gap: 1,
+          }}
+        >
+          <Typography component="h2" variant="subtitle1">
+            {t("releaseSelection")}
+          </Typography>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
+              gap: 1.5,
+            }}
+          >
+            <Box>
+              <Typography variant="body2">
+                {release?.configuredSelector === undefined
+                  ? t("configuredChannelUnknown")
+                  : t("configuredChannel", { channel: release.configuredSelector })}
+              </Typography>
+              <RunningRelease release={release} />
+              <Typography variant="body2">
+                {release?.configuredSelector === undefined
+                  ? t("checkedReleaseUnknown")
+                  : release.availableReleaseId
+                    ? t("checkedRelease", { release: release.availableReleaseId })
+                    : t("checkedReleaseNone")}
+              </Typography>
+            </Box>
+            {status && <UpdateCheckSummary status={status} />}
+          </Box>
+          {release && (
+            <CandidateDetails
+              release={release}
+              compatibility={
+                /* Without published protocol numbers the answer is unknown, never "compatible". */
+                release.availableReleaseId &&
+                (!release.availableExtensionProtocols ? (
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    {t("extensionCompatibilityUnknown")}
+                  </Typography>
+                ) : (
+                  incompatibleExtensionNames.length > 0 && (
+                    <Alert severity="warning">
+                      {t("incompatibleExtensions", {
+                        count: incompatibleExtensionNames.length,
+                        names: incompatibleExtensionNames.join(", "),
+                      })}
+                    </Alert>
+                  )
+                ))
+              }
+            />
+          )}
+          {status?.drift === null && (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {t("driftUnknown")}
+            </Typography>
+          )}
+          {!updating && driftCount > 0 && (
+            <Box>
+              <Typography variant="body2">{t("driftCount", { count: driftCount })}</Typography>
+              <Typography variant="body2">{t.rich("convergeHint", { code })}</Typography>
+            </Box>
+          )}
+          {status?.environmentChanged && (
+            <Typography variant="body2">{t("environmentChanged")}</Typography>
+          )}
+          {status?.engineHolds && <EngineHolds holds={status.engineHolds} />}
+          <Box
+            component="details"
+            sx={{ minWidth: 0, borderTop: 1, borderColor: "divider", pt: 1 }}
+          >
+            <Typography
+              component="summary"
+              variant="body2"
+              sx={{ cursor: "pointer", fontWeight: 600, py: 1 }}
+            >
+              {t("releaseDetails")}
+            </Typography>
+            {release?.availableDigest && (
+              <Typography
+                variant="caption"
+                sx={{ display: "block", mb: 1, fontFamily: "monospace", overflowWrap: "anywhere" }}
+              >
+                {t("manifest", { digest: release.availableDigest })}
+              </Typography>
+            )}
+            <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "76ch" }}>
+              {t("releaseSelectionHelp")}
+            </Typography>
+          </Box>
+        </Paper>
+      )}
+
+      {!updateOpen && hostCandidate && (
+        <HostApplySteps releaseId={hostCandidate.releaseId} digest={hostCandidate.digest} />
+      )}
+
+      {rejection && (
+        <Alert severity="warning" sx={{ minWidth: 0 }}>
+          <AlertTitle>{t("notQueued", { label: checkLabel })}</AlertTitle>
+          {t("rejection", {
+            message: rejection.message.replace(/[.\s]+$/, ""),
+            hint: rejectionHint(rejection),
+            seconds: rejection.retrySeconds ?? 0,
+          })}
+        </Alert>
+      )}
 
       {trackedJob && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
@@ -821,40 +543,15 @@ export function SystemMaintenance({
                 variant="outlined"
                 startIcon={<RefreshIcon />}
                 disabled={
-                  active ||
+                  checking ||
                   !status?.deployment.maintenanceReady ||
                   updating ||
-                  waiting("updates/check")
+                  hostHeld ||
+                  Boolean(rejection?.until)
                 }
-                onClick={() =>
-                  queueJob.mutate({ path: "updates/check", label: jobLabel("updates/check") })
-                }
+                onClick={() => check.mutate()}
               >
-                {t("checkForUpdates")}
-              </Button>
-              <Button
-                variant="contained"
-                startIcon={<UpdateIcon />}
-                disabled={active || !status?.deployment.maintenanceReady || !canUpdate}
-                title={
-                  hostUpdateRequired
-                    ? t("requiresHostUpdate")
-                    : updating || updateUnreadable
-                      ? t("updateBlocked", { running: String(updating) })
-                      : !canUpdate
-                        ? t("checkBeforeUpdating")
-                        : undefined
-                }
-                onClick={() => {
-                  setCandidateToApply(checkedCandidate);
-                  // Stale feedback goes; an active server wait keeps its explanation.
-                  if (!waiting("updates/apply")) {
-                    setRejections(({ "updates/apply": _stale, ...others }) => others);
-                  }
-                  setDialogOpen(true);
-                }}
-              >
-                {t("updateOpenMapX")}
+                {t("checkNow")}
               </Button>
             </Stack>
           }
@@ -898,74 +595,6 @@ export function SystemMaintenance({
           </TableContainer>
         </AdminTableSurface>
       )}
-
-      <Dialog
-        open={dialogOpen}
-        onClose={active ? undefined : () => setDialogOpen(false)}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>{t("updateOpenMapX")}</DialogTitle>
-        <DialogContent>
-          <Stack sx={{ gap: 2, pt: 0.5 }}>
-            <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-              {t("applyRelease", {
-                release: candidateToApply?.releaseId ?? "",
-                digest: candidateToApply?.expectedDigest ?? "",
-              })}
-            </Typography>
-            <Alert severity="info">{t("applyOrder")}</Alert>
-            {rejections["updates/apply"] && rejectionAlert(rejections["updates/apply"])}
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={createBackup}
-                  onChange={(event) => setCreateBackup(event.target.checked)}
-                />
-              }
-              label={t("createBackup")}
-            />
-            {!createBackup && <Alert severity="warning">{t("noBackupWarning")}</Alert>}
-            <TextField
-              autoFocus
-              label={t("typeToContinue", { phrase: CONFIRMATION })}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-              autoComplete="off"
-              fullWidth
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDialogOpen(false)} disabled={queueJob.isPending}>
-            {tCommon("cancel")}
-          </Button>
-          <Button
-            variant="contained"
-            color="warning"
-            startIcon={<UpdateIcon />}
-            disabled={
-              confirmation !== CONFIRMATION ||
-              queueJob.isPending ||
-              !candidateToApply ||
-              hostUpdateRequired ||
-              waiting("updates/apply")
-            }
-            onClick={() =>
-              // The dialog closes only once the update is accepted (see onSuccess).
-              queueJob.mutate({
-                path: "updates/apply",
-                body: candidateToApply
-                  ? { confirmation: CONFIRMATION, createBackup, ...candidateToApply }
-                  : undefined,
-                label: jobLabel("updates/apply"),
-              })
-            }
-          >
-            {t("updateApplication")}
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Stack>
   );
 }

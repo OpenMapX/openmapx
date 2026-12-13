@@ -8,6 +8,7 @@ import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-ta
 import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerDaemonReachable } from "../src/lib/docker";
 import {
+  guidedSettlementFailure,
   HostTargetsBusyError,
   leasedHostEffect,
   withHostTargets,
@@ -309,6 +310,29 @@ describe("host effects under a lease", () => {
     expect(stderr).toHaveBeenCalledWith(
       expect.stringContaining(`openmapx control resolve --op ${owner?.owner.operationKey}`),
     );
+    stderr.mockRestore();
+  });
+});
+
+describe("a settlement that names its own recovery", () => {
+  it("keeps the targets without adding control resolve advice", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      withHostTargets(
+        {
+          kind: "release.finish",
+          targets: ["api"],
+          settlementOf: () => {
+            throw guidedSettlementFailure(new Error("database unavailable"));
+          },
+        },
+        async () => {
+          throw new Error("helper failed");
+        },
+      ),
+    ).rejects.toThrow("helper failed");
+    expect(held()).toEqual(["api"]);
+    expect(stderr).not.toHaveBeenCalled();
     stderr.mockRestore();
   });
 });

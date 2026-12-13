@@ -443,7 +443,11 @@ function backupKeys(): { secretsKey: string; erasureJournalKey: string } {
   };
 }
 
-async function createDatabaseBackup(name: string, includeScratch = false): Promise<void> {
+async function createDatabaseBackup(
+  name: string,
+  includeScratch = false,
+  updateId?: string,
+): Promise<void> {
   const backupDir = join(fixture.infra, "backups", name);
   mkdirSync(backupDir, { recursive: true });
   const file = "postgis__openmapx-pgdata.dump";
@@ -511,6 +515,14 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
   const manifest = formatOneManifest({
     scope: "services",
     name,
+    ...(updateId
+      ? {
+          labels: {
+            [services.BACKUP_RESERVED_LABELS.purpose]: "pre-update",
+            [services.BACKUP_RESERVED_LABELS.job]: updateId,
+          },
+        }
+      : {}),
     createdAt: new Date().toISOString(),
     keys: backupKeys(),
     services: [{ id: "postgis" }],
@@ -1473,6 +1485,37 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       ),
     ).toBe("marked-dump");
   }, 120_000);
+
+  it.each([true, false])(
+    "preserves the host update fence only during its own revert (revert=%s)",
+    async (revert) => {
+      await resetMigratedDatabase();
+      const updateId = "da8921ca-60a7-4035-8645-7072259bcdbb";
+      const backupId = revert ? "paired-pre-update" : "standalone-pre-update";
+      await psql(`INSERT INTO data_manager.configuration_fence
+        (maintenance_id, fence_id, operation_key, candidate_id, plan_digest, input, status)
+        VALUES ('${updateId}', gen_random_uuid(), 'restore-fixture', '${updateId}', repeat('a',64),
+          '{"ownerPrepare":{"executor":"host-cli","principal":"host-cli"}}', 'prepared');`);
+      await createDatabaseBackup(backupId, false, updateId);
+      await psql("DELETE FROM data_manager.configuration_fence;");
+      await resetJournal(GOOD_KEY);
+      await restoreBackup(fixture.infra, {
+        backupId,
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: revert,
+        ...(revert ? { hostRevertUpdateId: updateId } : {}),
+      });
+      if (revert) await compose(["start", "api"]);
+      expect(
+        await psql(
+          "SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='prepared';",
+        ),
+      ).toBe(revert ? updateId : "");
+      expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    },
+    120_000,
+  );
 
   it("restores with leaveStopped and leaves the clients stopped, the marker cleared", async () => {
     await resetMigratedDatabase();

@@ -2,8 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockAdminSession } from "../../test/auth.js";
 
-// Real route + real rate limiters; only auth, audit, the operations agent, the update's
-// free-space preflight and job storage are stubbed so the update check -> apply admission sequence is exercised end to end.
+// Real route + real rate limiters; only auth, audit, the operations agent and job storage
+// are stubbed so the update check and diagnostics admission is exercised end to end.
 const session = mockAdminSession();
 const enqueue = vi.fn();
 const findActive = vi.fn();
@@ -29,22 +29,12 @@ vi.mock("../../services/ops-client", () => ({
   createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
   executeAndWait: async () => inspection,
 }));
-vi.mock("../../services/update-preflight", () => ({
-  updatePreflight: async () => ({ refusal: null, log: [] }),
-}));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => enqueue(...args),
     findActive: (...args: unknown[]) => findActive(...args),
   },
 }));
-
-const apply = {
-  confirmation: "UPDATE OPENMAPX",
-  createBackup: true,
-  releaseId: "release-123",
-  expectedDigest: "a".repeat(64),
-};
 
 let app: FastifyInstance;
 let limits: typeof import("../../utils/rate-limit");
@@ -61,7 +51,7 @@ beforeEach(() => {
   // Only Date is faked so Fastify's own scheduling keeps working.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-23T08:00:00.000Z"));
-  enqueue.mockReset().mockResolvedValueOnce("job-check").mockResolvedValue("job-apply");
+  enqueue.mockReset().mockResolvedValueOnce("job-check").mockResolvedValue("job-diagnostics");
   findActive.mockReset().mockResolvedValue(null);
   for (const limiter of Object.values(limits)) {
     if (limiter instanceof limits.RateLimiter) limiter.reset();
@@ -72,30 +62,29 @@ afterEach(() => vi.useRealTimers());
 afterAll(() => app?.close());
 
 const check = () => app.inject({ method: "POST", url: "/admin/system/updates/check" });
-const applyUpdate = () =>
-  app.inject({ method: "POST", url: "/admin/system/updates/apply", payload: apply });
+const diagnose = () => app.inject({ method: "POST", url: "/admin/system/diagnostics" });
 
 describe("admin update admission", () => {
-  it("lets a completed check be applied immediately, one request per action", async () => {
+  it("lets a completed check be followed by diagnostics immediately, one request per action", async () => {
     const checked = await check();
     expect(checked.statusCode).toBe(200);
     expect(checked.json().jobId).toBe("job-check");
 
-    const applied = await applyUpdate();
-    expect(applied.statusCode).toBe(200);
-    expect(applied.json().jobId).toBe("job-apply");
-    expect(enqueue.mock.calls.map((call) => (call[1] as { operation: string }).operation)).toEqual([
-      "check",
-      "apply",
+    const diagnosed = await diagnose();
+    expect(diagnosed.statusCode).toBe(200);
+    expect(diagnosed.json().jobId).toBe("job-diagnostics");
+    expect(enqueue.mock.calls.map((call) => call[0])).toEqual([
+      "system.update",
+      "system.diagnostics.collect",
     ]);
   });
 
-  it("still throttles repeated checks and repeated applies with Retry-After", async () => {
+  it("still throttles repeated checks and repeated diagnostics with Retry-After", async () => {
     await check();
-    await applyUpdate();
+    await diagnose();
     enqueue.mockClear();
 
-    for (const request of [check, applyUpdate]) {
+    for (const request of [check, diagnose]) {
       const rejected = await request();
       expect(rejected.statusCode).toBe(429);
       expect(rejected.headers["retry-after"]).toBe("30");
@@ -106,31 +95,36 @@ describe("admin update admission", () => {
 
   it("admits each action again once its 30 second window refills", async () => {
     await check();
-    await applyUpdate();
+    await diagnose();
     vi.setSystemTime(new Date("2026-10-23T08:00:30.000Z"));
     enqueue.mockClear();
 
     expect((await check()).statusCode).toBe(200);
-    expect((await applyUpdate()).statusCode).toBe(200);
+    expect((await diagnose()).statusCode).toBe(200);
     expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the active-job guard authoritative once admission permits", async () => {
     findActive.mockResolvedValue({ id: "check-running", status: "running" });
-    await check();
-    const applied = await applyUpdate();
-    expect(applied.statusCode).toBe(409);
-    expect(applied.json().jobId).toBe("check-running");
+    const checked = await check();
+    expect(checked.statusCode).toBe(409);
+    expect(checked.json().jobId).toBe("check-running");
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("keeps apply and diagnostics on the shared maintenance bucket, apart from checks", async () => {
-    expect((await check()).statusCode).toBe(200);
-    const diagnostics = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
-    expect(diagnostics.statusCode).toBe(200);
-    // Apply and diagnostics still share the maintenance bucket.
-    const applied = await applyUpdate();
-    expect(applied.statusCode).toBe(429);
+  it.each([
+    "/admin/system/updates/apply",
+    "/admin/system/updates/finish",
+    "/admin/system/updates/revert",
+    "/admin/system/converge",
+  ])("answers POST %s with 404 without spending the maintenance bucket", async (url) => {
+    expect((await app.inject({ method: "POST", url, payload: {} })).statusCode).toBe(404);
+    expect((await diagnose()).statusCode).toBe(200);
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+      "system.diagnostics.collect",
+      { report: false },
+      session.user.id,
+    );
   });
 
   it("limits report downloads per administrator apart from the maintenance bucket", async () => {

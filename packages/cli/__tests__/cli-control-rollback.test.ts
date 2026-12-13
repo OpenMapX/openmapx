@@ -20,7 +20,7 @@ import { dockerCompose, dockerComposeStream, engineDocker } from "../src/lib/doc
 import { applyGeneratedHardlinksBeforeStart } from "../src/lib/hardlinks";
 import { imagePresent, pullGenerationImage } from "../src/lib/host-release-attempt";
 import { assertDatabaseAllowsRollback, planRollback, type RollbackPlan } from "../src/lib/rollback";
-import { readRollbackDrift } from "../src/lib/rollback-host";
+import { readRollbackContainers, readRollbackDrift } from "../src/lib/rollback-host";
 import { generationImages } from "../src/release-helper/revert";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
@@ -41,6 +41,7 @@ vi.mock("../src/lib/hardlinks", async (original) => ({
 }));
 vi.mock("../src/lib/rollback-host", async (original) => ({
   ...(await original<typeof import("../src/lib/rollback-host")>()),
+  readRollbackContainers: vi.fn(),
   readRollbackDrift: vi.fn(),
 }));
 vi.mock("../src/release-helper/revert", async (original) => ({
@@ -54,6 +55,8 @@ vi.mock("../src/lib/host-release-attempt", async (original) => ({
 }));
 
 const ids = ["alpha", "api", "community-tiles", "data-manager", "ops-agent", "postgis", "web"];
+/** The stack's containers as the rollback reads them, every one this installation's. */
+const STACK: services.DriftContainer[] = [];
 let root: string;
 let infraDir: string;
 let printed: string[];
@@ -159,6 +162,7 @@ beforeEach(() => {
     .mockImplementation(async () => {
       record("applyGeneratedHardlinksBeforeStart");
     });
+  vi.mocked(readRollbackContainers).mockReset().mockResolvedValue(STACK);
   vi.mocked(readRollbackDrift).mockReset().mockResolvedValue({});
   vi.mocked(generationImages).mockReset().mockResolvedValue([]);
   vi.mocked(imagePresent).mockReset().mockResolvedValue(true);
@@ -371,7 +375,7 @@ describe("openmapx control rollback", () => {
     expect(generations().sort()).toEqual(before.sort());
     expect(services.currentConfigurationGeneration(infraDir)).toBe(previous);
     expect(services.readAppliedRelease(infraDir)?.manifest.release).toBe("release-1");
-    expect(vi.mocked(readRollbackDrift).mock.calls).toEqual([[infraDir, previous]]);
+    expect(vi.mocked(readRollbackDrift).mock.calls).toEqual([[infraDir, previous, STACK]]);
     expect(recreated()).toEqual(["ops-agent", "api", "postgis"]);
     expect(vi.mocked(dockerComposeStream).mock.calls[0]?.[0]).toEqual([
       "up",
@@ -403,6 +407,42 @@ describe("openmapx control rollback", () => {
     vi.mocked(readRollbackDrift).mockResolvedValue({ api: "current", postgis: "missing" });
     await expect(rollback("--yes")).rejects.toThrow("exit:0");
     expect(recreated()).toEqual(["postgis", "alpha"]);
+  });
+
+  it("refuses another installation's container under the lease before the pointer moves", async () => {
+    await render(["alpha", "api"], manifest("release-1", "1", 100));
+    const current = await render(["alpha", "api"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(readRollbackContainers).mockImplementation(async () => {
+      expect(rollbackLeases()).toHaveLength(1);
+      record("readRollbackContainers");
+      throw new Error(
+        "The container 0123456789ab carries the Compose labels of the service api but was not created from this installation's configuration, so nothing acts on it.",
+      );
+    });
+    await expect(rollback("--yes")).rejects.toThrow(
+      /the service api but was not created from this installation's configuration/,
+    );
+    expect(events).toEqual([{ event: "readRollbackContainers", current }]);
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
+    expect(readRollbackDrift).not.toHaveBeenCalled();
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(rollbackLeases()).toEqual([]);
+  });
+
+  it("reads the stack's containers once, before the pointer moves, and hashes those", async () => {
+    await render(["alpha", "api"], manifest("release-1", "1", 100));
+    const current = await render(["alpha", "api"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(readRollbackContainers).mockImplementation(async () => {
+      expect(rollbackLeases()).toHaveLength(1);
+      record("readRollbackContainers");
+      return STACK;
+    });
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(readRollbackContainers).toHaveBeenCalledTimes(1);
+    expect(events[0]).toEqual({ event: "readRollbackContainers", current });
+    expect(vi.mocked(readRollbackDrift).mock.calls[0]?.[2]).toBe(STACK);
   });
 
   it("recreates every service the previous configuration enables when drift cannot be read", async () => {

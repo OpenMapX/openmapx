@@ -776,6 +776,152 @@ describe("restoreBackup core", () => {
     expect(coreServices.readBackupChecks(infraDir).backups).toEqual({});
   });
 
+  describe("a host update's pre-update backup, whose dump holds that update's prepared fence", () => {
+    const UPDATE = "5b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const OTHER = "6c2f3d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+    const BACKUP = `pre-update-${UPDATE}`;
+    /** The script that drops update `id`'s inert fence from the scratch database. */
+    const dropScript = (id: string) =>
+      [
+        "SELECT to_regclass('data_manager.configuration_fence') IS NOT NULL AS openmapx_fence_table \\gset",
+        "\\if :openmapx_fence_table",
+        `DELETE FROM data_manager.configuration_fence WHERE status = 'prepared' AND maintenance_id = $1::uuid AND candidate_id = $1::uuid AND input->'ownerPrepare'->>'executor' = 'host-cli' AND input->'ownerPrepare'->>'principal' = 'host-cli' \\bind '${id}' \\g`,
+        "\\endif",
+        "",
+      ].join("\n");
+    const calls = () =>
+      vi.mocked(execa).mock.calls as unknown as Array<[string, string[], { input?: string }?]>;
+    const fenceDrops = () =>
+      calls().filter(([, , options]) =>
+        (options?.input ?? "").includes("data_manager.configuration_fence"),
+      );
+
+    function writePreUpdate(name: string, labels: Record<string, string>, postgresDb = "openmapx") {
+      writeBackup(
+        name,
+        [
+          {
+            ...(POSTGIS_DUMP as Extract<BackupServiceComponent, { kind: "database" }>),
+            postgresDb,
+          },
+        ],
+        { "postgis__openmapx-pgdata.dump": "dump" },
+        { labels },
+      );
+    }
+
+    const restore = (backupId: string, input: { hostRevertUpdateId?: string } = {}) =>
+      restoreBackup(infraDir, {
+        backupId,
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: false,
+        ...input,
+      });
+
+    beforeEach(() => {
+      writePreUpdate(BACKUP, { "openmapx.job": UPDATE });
+      running(["postgis", "api", "data-manager"]);
+    });
+
+    it("drops that fence from the restored database as the API's role, before its marker and the swap", async () => {
+      await restore(BACKUP);
+      const all = calls();
+      const drops = fenceDrops();
+      expect(drops).toHaveLength(1);
+      const [, args, options] = drops[0] ?? [];
+      expect(options?.input).toBe(dropScript(UPDATE));
+      expect(args).toEqual(
+        expect.arrayContaining(["psql", "-X", "-U", "openmapx_api", "-d", "openmapx__restore"]),
+      );
+      expect(args).toEqual(expect.arrayContaining(["-v", "ON_ERROR_STOP=1"]));
+      const drop = all.indexOf(drops[0] as (typeof all)[number]);
+      const marker = all.findIndex(([, , o]) =>
+        (o?.input ?? "").includes("INSERT INTO restore_replay_pending"),
+      );
+      const swap = all.findIndex(([, , o]) => /RENAME TO/.test(o?.input ?? ""));
+      expect(drop).toBeGreaterThan(-1);
+      expect(drop).toBeLessThan(marker);
+      expect(marker).toBeLessThan(swap);
+    });
+
+    it("drops it from a renamed or imported copy, which keeps the backup's labels", async () => {
+      writePreUpdate("imported-copy", { "openmapx.job": UPDATE });
+      await restore("imported-copy");
+      expect(fenceDrops().map(([, , options]) => options?.input)).toEqual([dropScript(UPDATE)]);
+    });
+
+    it("keeps that fence when the release helper reverts that update", async () => {
+      await restore(BACKUP, { hostRevertUpdateId: UPDATE });
+      expect(fenceDrops()).toEqual([]);
+      expect(sqlRun().some((sql) => sql.includes("INSERT INTO restore_replay_pending"))).toBe(true);
+    });
+
+    it("drops it when the revert is of another update", async () => {
+      await restore(BACKUP, { hostRevertUpdateId: OTHER });
+      expect(fenceDrops().map(([, , options]) => options?.input)).toEqual([dropScript(UPDATE)]);
+    });
+
+    it.each<[string, Record<string, string>]>([
+      ["names no job", {}],
+      ["names a job that is no update id", { "openmapx.job": "0193" }],
+      ["names an update id in capitals", { "openmapx.job": UPDATE.toUpperCase() }],
+      ["is not labelled pre-update", { "openmapx.purpose": "manual", "openmapx.job": UPDATE }],
+    ])("drops nothing from a backup that %s", async (_name, labels) => {
+      writePreUpdate("labelled", labels);
+      await restore("labelled");
+      expect(fenceDrops()).toEqual([]);
+    });
+
+    it("drops nothing from a database other than the platform's", async () => {
+      writePreUpdate("other-db", { "openmapx.job": UPDATE }, "dawarich");
+      await restore("other-db");
+      expect(fenceDrops()).toEqual([]);
+    });
+
+    it("refuses a revert id that is not a lowercase UUID before anything stops", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(restore(BACKUP, { hostRevertUpdateId: "1; DROP TABLE x" })).rejects.toThrow(
+          "The reverted host update id must be a lowercase UUID",
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(composeStops()).toEqual([]);
+      expect(fenceDrops()).toEqual([]);
+    });
+
+    it("keeps the live database and restarts its clients when the drop fails", async () => {
+      const answer = vi.mocked(execa).getMockImplementation() as unknown as (
+        command: string,
+        args: string[],
+        options?: { input?: string },
+      ) => unknown;
+      vi.mocked(execa).mockImplementation(((
+        command: string,
+        args: string[],
+        options?: { input?: string },
+      ) =>
+        (options?.input ?? "").includes("data_manager.configuration_fence")
+          ? Promise.resolve({ exitCode: 3, stdout: "", stderr: "permission denied" })
+          : answer(command, args, options)) as never);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(restore(BACKUP)).rejects.toThrow(
+          `Dropping the prepared fence of host update ${UPDATE} from the restored database failed: permission denied`,
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(sqlRun().some((sql) => /RENAME TO/.test(sql))).toBe(false);
+      expect(sqlRun().some((sql) => sql.includes("INSERT INTO restore_replay_pending"))).toBe(
+        false,
+      );
+      expect(composeStarts()).toEqual(["data-manager", "api"]);
+    });
+  });
+
   describe("before anything stops", () => {
     const restoreDump = (backupId = "pre-update-1") =>
       restoreBackup(infraDir, {

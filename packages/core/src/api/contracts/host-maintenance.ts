@@ -2,9 +2,6 @@ import type { AdminJobType } from "../../jobs/vocabulary";
 
 /** Advisory UI/CLI exclusion list; server writer admission remains authoritative. */
 export const HOST_MUTATING_JOB_TYPES = [
-  "system.update",
-  "system.converge",
-  "system.revert",
   "platform.apply",
   "service.start",
   "service.stop",

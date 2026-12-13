@@ -67,10 +67,9 @@ describe("job runner restart initialization", () => {
     expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "queued" }));
   });
 
-  it("marks running agent-recoverable system.update jobs with a transport observation and finalises nothing else", async () => {
-    // A running update whose result carries a checkpoint of an API restart:
-    // it is observed through the agent like any other update, never claimed
-    // and finalised from the checkpoint.
+  it("marks running agent-recoverable jobs with a transport observation and finalises nothing else", async () => {
+    // A running job whose result carries a checkpoint of an API restart: it is
+    // observed through the agent, never claimed and finalised from the checkpoint.
     dbMock.rows.push({
       id: "update-1",
       result: {
@@ -124,6 +123,14 @@ describe("job runner restart initialization", () => {
     );
     expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.diagnostics.collect");
     expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.diagnostics.collect");
+  });
+
+  it("fails an interrupted update check without invoking host recovery", async () => {
+    const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
+      "../job-runner"
+    );
+    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.update");
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.update");
   });
 
   it("lists the backup types in the restart lists", async () => {

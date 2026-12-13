@@ -5,7 +5,6 @@ import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
-import { inspectReleaseAuthority } from "../administrative-runtime.ts";
 import { CommunityRepositoryStore } from "../community-repositories.ts";
 import { configurationCandidateSource } from "../configuration-candidate-source.ts";
 import { configurationPolicyRevision } from "../configured-resource-authority.ts";
@@ -140,10 +139,6 @@ const app = buildOpsAgentServer({
     services: authority.services,
     loadAuthority: policyAuthority,
     trustedData: createDataTransitTrustedOpsDataSource(installation, configurationPayloadSource),
-    resourceAuthority: {
-      allowRelease: (kind, releaseId) =>
-        kind === "release.images.pull" && inspectReleaseAuthority(input.root, releaseId),
-    },
     ownedServices: productionOwnedServices(runtime),
     enabledServiceIds: (ss) =>
       services.readAppliedServiceIds(

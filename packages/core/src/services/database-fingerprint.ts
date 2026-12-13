@@ -66,6 +66,26 @@ export const BACKUP_DATABASE_STATE_SQL = [
 ].join(" ");
 
 /**
+ * At most two prepared rows of `data_manager.configuration_fence`, with what
+ * names their owner, as hex of a JSON array; an empty value when there are
+ * none or no such table.
+ */
+const PREPARED_FENCES_COLUMN = [
+  "CASE",
+  "WHEN to_regclass('data_manager.configuration_fence') IS NULL THEN ''",
+  "ELSE coalesce(substring(query_to_xml('SELECT encode(convert_to(json_agg(json_build_object(''maintenanceId'', maintenance_id, ''candidateId'', candidate_id, ''fenceId'', fence_id, ''operationKey'', operation_key, ''executor'', input->''ownerPrepare''->>''executor'', ''principal'', input->''ownerPrepare''->>''principal''))::text, ''UTF8''), ''hex'') AS v FROM (SELECT maintenance_id, candidate_id, fence_id, operation_key, input FROM data_manager.configuration_fence WHERE status = ''prepared'' LIMIT 2) f', false, true, '')::text from '<v>([^<]*)</v>'), '')",
+  "END",
+].join(" ");
+
+/**
+ * The read a host update's pre-update backup makes instead of
+ * `BACKUP_DATABASE_STATE_SQL`: the same columns in the same query, then the
+ * prepared fences, so the backup can tell the update's own fence from any
+ * other. Read-only, as `psql -At` with `|` between columns.
+ */
+export const HOST_UPDATE_BACKUP_DATABASE_STATE_SQL = `${BACKUP_DATABASE_STATE_SQL}, ${PREPARED_FENCES_COLUMN}`;
+
+/**
  * `installed_extension (id, installed_version)` alone, as the last column of
  * {@link BACKUP_DATABASE_STATE_SQL} reads it: a database without the table
  * answers an empty line. Parse it with {@link parseInstalledExtensionsOutput}.

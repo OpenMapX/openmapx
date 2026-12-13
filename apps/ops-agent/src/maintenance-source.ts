@@ -3,7 +3,6 @@
 import { createHash } from "node:crypto";
 import {
   buildFixedConfigurationMaintenancePlan,
-  type ConfigurationReleaseSnapshot,
   type ControlInstallation,
   type FixedConfigurationMaintenancePlan,
   verifyConfigurationSourceWitness,
@@ -28,15 +27,10 @@ import {
   readConfigurationCandidate,
 } from "./configuration-candidate-source";
 import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-runtime";
-import { preflightConfigurationRelease } from "./configuration-release-preflight";
 import type { DockerRuntimeOptions } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import { readMaintenance } from "./maintenance";
-import {
-  type OwnedServiceResolver,
-  type OwnedServiceSnapshot,
-  ownedServiceRevisionId,
-} from "./owned-services";
+import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import { coordinatorCandidateMetadata, renderCoordinatorCandidate } from "./service-pull-runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -50,14 +44,6 @@ export interface Source {
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>;
   loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
   ownedServices: OwnedServiceResolver;
-  /** The Compose config hashes a converge's drift reading compares with; Compose itself by default. */
-  readDriftHashes?(
-    infraDir: string,
-    revisionId: string,
-    baseRevisionId: string,
-    serviceIds: readonly string[],
-    signal: AbortSignal,
-  ): Promise<Readonly<Record<string, string>>>;
 }
 const sources = new WeakMap<OpsRuntime, Source>();
 export function registerConfigurationMaintenanceSource(runtime: OpsRuntime, source: Source): void {
@@ -100,20 +86,6 @@ export async function assertManagedCliConfigurationPreflight(
 export function readMaintenancePlan(installation: ControlInstallation, maintenanceId: string) {
   const { release, coordinatorImage } = readMaintenance(installation, maintenanceId).plan;
   return { release, coordinatorImage };
-}
-/** The release a maintenance froze once its data fence is prepared, so a check
- * uses the snapshot and local images instead of the registry. */
-export function readPreparedMaintenanceRelease(
-  installation: ControlInstallation,
-  maintenanceId: string,
-) {
-  try {
-    const file = readMaintenance(installation, maintenanceId);
-    return file.record.fence ? file.plan.release : undefined;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
 }
 
 /** The maintenance a borrowed step child belongs to, with the step it runs. The
@@ -224,58 +196,10 @@ async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promi
 }
 
 /**
- * What a converge recreates, from the drift of the stack's containers against
- * the current generation (`services.convergeTargets`): drifted services whose
- * container runs, or, unless protected, restarts or was created. Protected
- * services go through the configuration handoff, the others through the
- * maintenance's recreate steps.
- */
-export function convergeServiceTargets(
-  drift: Readonly<Record<string, services.ServiceDrift>>,
-  containers: readonly Pick<OwnedServiceSnapshot, "serviceId" | "state">[],
-): { recreateServiceIds: string[]; handoffServiceIds: string[] } {
-  const { converge } = services.convergeTargets(
-    containers.map((container) => container.serviceId),
-    drift,
-    Object.fromEntries(containers.map((container) => [container.serviceId, container.state])),
-  );
-  const isProtected = (id: string) => protectedConfigurationServiceIdSchema.safeParse(id).success;
-  return {
-    recreateServiceIds: converge.filter((id) => !isProtected(id)),
-    handoffServiceIds: converge.filter(isProtected),
-  };
-}
-
-/** The drift of the stack's containers against the current generation. */
-async function readConvergeDrift(
-  source: Source,
-  containers: readonly OwnedServiceSnapshot[],
-  signal: AbortSignal,
-): Promise<Readonly<Record<string, services.ServiceDrift>>> {
-  const read = source.readDriftHashes;
-  return services.serviceDrift(
-    source.infraDir,
-    containers.map((snapshot) => ({
-      serviceId: snapshot.serviceId,
-      containerId: snapshot.containerId,
-      imageId: snapshot.provenance.imageId,
-      configHash: snapshot.configHash,
-      revisionId: ownedServiceRevisionId(snapshot),
-    })),
-    read
-      ? {
-          readHashes: (infraDir, revisionId, baseRevisionId, serviceIds) =>
-            read(infraDir, revisionId, baseRevisionId, serviceIds, signal),
-        }
-      : {},
-  );
-}
-
-/**
  * The configuration handoff of a platform apply's protected services, each
  * expected to run the image its running container runs; none without such a service.
  */
-export function protectedHandoff(
+function protectedHandoff(
   platform: { handoffId: string; previewFingerprint: string },
   serviceIds: readonly string[],
   originalContainers: readonly (Pick<OwnedServiceSnapshot, "serviceId" | "state"> & {
@@ -351,42 +275,17 @@ export async function planConfigurationMaintenance(
         canonicalJson(candidate.record.affectedServiceIds))
   )
     throw Error("Original platform candidate binding conflict");
-  // A converge changes nothing and selects no services of its own: its drift does.
-  if (
-    platform?.converge &&
-    (platform.release || platform.reconcileServiceIds || platform.affectedServiceIds.length)
-  )
-    throw Error("Original converge candidate binding conflict");
-  if (platform?.release)
-    return planReleaseMaintenance(runtime, {
-      ...input,
-      candidate,
-      release: await preflightConfigurationRelease({
-        infraDir: source.infraDir,
-        selection: platform.release,
-        execFile: source.execFile,
-        signal: input.signal,
-      }),
-    });
-  let converge: ReturnType<typeof convergeServiceTargets> | undefined;
-  if (platform?.converge) {
-    const containers = await source.ownedServices.inspectOwnedServices(input.signal);
-    converge = convergeServiceTargets(
-      await readConvergeDrift(source, containers, input.signal),
-      containers,
-    );
-  }
-  const recreateServiceIds = converge
-    ? converge.recreateServiceIds
-    : platform
-      ? candidate.record.affectedServiceIds.filter(
-          (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
-        )
-      : candidate.record.apiFollowUp === "service-apply" ||
-          candidate.record.privateCoordinatorLifecycle ||
-          candidate.record.privateStagedMigration
-        ? candidate.record.affectedServiceIds
-        : [];
+  // A platform change recreates the services it affects; it never applies or
+  // converges a release, which the candidate's strict record cannot carry.
+  const recreateServiceIds = platform
+    ? candidate.record.affectedServiceIds.filter(
+        (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
+      )
+    : candidate.record.apiFollowUp === "service-apply" ||
+        candidate.record.privateCoordinatorLifecycle ||
+        candidate.record.privateStagedMigration
+      ? candidate.record.affectedServiceIds
+      : [];
   if (
     (platform ? "platform-apply" : recreateServiceIds.length ? "service-apply" : "render-only") !==
     input.operation.followUp
@@ -538,11 +437,9 @@ export async function planConfigurationMaintenance(
   const previewDigest = maintenancePreviewDigest(input.operation, plan);
   const protectedIds = !platform
     ? []
-    : converge
-      ? converge.handoffServiceIds
-      : platform.affectedServiceIds.filter(
-          (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-        );
+    : platform.affectedServiceIds.filter(
+        (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
+      );
   const handoff = platform
     ? protectedHandoff(platform, protectedIds, originalContainers)
     : undefined;
@@ -588,84 +485,4 @@ function maintenancePreviewDigest(
       }),
     )
     .digest("hex");
-}
-
-/**
- * Plans a release maintenance once {@link planConfigurationMaintenance}
- * checked the candidate's binding and the release's preflight passed: one
- * `release-handoff` step, in which the candidate's release helper renders,
- * commits and replaces, and a data fence without a hardlink plan. The agent
- * renders nothing; the lease covers every registered service.
- */
-async function planReleaseMaintenance(
-  runtime: OpsRuntime,
-  input: PlanConfigurationMaintenanceInput & {
-    release: ConfigurationReleaseSnapshot;
-    candidate: Awaited<ReturnType<typeof readConfigurationCandidate>>;
-  },
-): Promise<MaintenancePlanning> {
-  const source = maintenanceSource(runtime);
-  const { candidate, release } = input;
-  const platform = candidate.record.privatePlatformIntent;
-  if (input.operation.followUp !== "platform-apply" || !platform?.release)
-    throw Error("Configuration maintenance continuation unavailable");
-  if (
-    platform.release.releaseId !== release.releaseId ||
-    platform.release.manifestDigest !== release.manifestDigest ||
-    platform.affectedServiceIds.some((id) => !Object.hasOwn(release.serviceImages, id))
-  )
-    throw Error("Exact enabled checked release targets required");
-  const authority = await source.loadAuthority();
-  // Another change committed since the candidate's sources were read: the
-  // candidate is stale, which the API reports as a conflict.
-  try {
-    verifyConfigurationSourceWitness({
-      installation: input.installation,
-      infraDir: source.infraDir,
-      sourceRevision: input.operation.expectedSourceRevision,
-      expectedCurrentRevisionId: input.operation.expectedCurrentRevisionId,
-      authorityRevision: authority.revisionId,
-    });
-  } catch {
-    throw new OpsExecutionFailure("conflict", {});
-  }
-  const current = services.readAppliedServiceIds(source.infraDir, authority.services, {
-    ignoredIds: new Set((authority.retiredServices ?? []).map((service) => service.serviceId)),
-  });
-  if (!current) throw Error("Current configuration generation required for maintenance");
-  const serviceIds = [
-    ...new Set([
-      ...authority.services.map((service) => service.manifest.id),
-      ...current,
-      ...candidate.record.affectedServiceIds,
-      "data-manager",
-    ]),
-  ].sort();
-  const originalContainers = await source.ownedServices.inspectOwnedServices(input.signal);
-  if (
-    originalContainers.find((service) => service.serviceId === "data-manager")?.state !== "running"
-  )
-    throw Error("Settled ready coordinator prerequisite required before maintenance");
-  await assertConfigurationCoordinatorReady(input.signal);
-  const frozen = buildFixedConfigurationMaintenancePlan({
-    prepare: input.execution,
-    operation: input.operation,
-    apiParent: input.apiParent,
-    candidateRecordDigest: createHash("sha256")
-      .update(canonicalJson(candidate.record))
-      .digest("hex"),
-    sourceAuthorityRevision: authority.revisionId,
-    previewDigest: maintenancePreviewDigest(input.operation, []),
-    hardlinkPlan: { plan: [], prune: true },
-    serviceIds,
-    recreateServiceIds: [],
-    release,
-  });
-  if (
-    (await source.loadAuthority()).revisionId !== authority.revisionId ||
-    services.currentConfigurationGeneration(source.infraDir) !==
-      input.operation.expectedCurrentRevisionId
-  )
-    throw Error("Configuration maintenance preflight drifted");
-  return { plan: frozen, originalContainers: structuredClone(originalContainers) };
 }

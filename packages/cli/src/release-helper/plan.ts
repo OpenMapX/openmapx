@@ -1,10 +1,11 @@
 /**
  * `plan` mode: render the candidate without committing it and report the
- * images it pins and the services the update will recreate. It runs without a
- * lease and changes nothing on the instance but its own `plan.json`.
+ * images it pins and the services the update will recreate. Only a separate
+ * helper process writes its result beside the plan request.
  */
-import { mkdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { isComponentId } from "@openmapx/core/component-id";
 import {
   RELEASE_PLAN_ENTRIES,
   type ReleasePlanAttempt,
@@ -21,11 +22,47 @@ import {
 
 const PINNED_REFERENCE = releasePlanRecordSchema.shape.images.element;
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
+const CONTAINER_ID = /^[a-f0-9]{64}$/;
+const UNREADABLE = "Unreadable container list";
 const CONTAINER_FORMAT =
   '{"id":{{json .Id}},"image":{{json .Image}},"labels":{{json .Config.Labels}}}';
 
-/** The stack's service containers, as `serviceDrift` compares them. */
-export async function stackContainers(): Promise<coreServices.DriftContainer[]> {
+/**
+ * The generation of this installation (`infra`, canonical) that a stack
+ * command created a container from, as Compose labels it; null when the
+ * labels name anything else. A stack command names the generation's own
+ * compose file, canonical and alone, and its Compose base as the project
+ * directory (`stackComposeArgs`), which is a link to the generation itself.
+ * The path is compared as written, so a generation no longer retained still
+ * names its container's.
+ */
+export function generationOf(
+  infra: string,
+  configFiles: unknown,
+  workingDir: unknown,
+): string | null {
+  if (typeof configFiles !== "string" || typeof workingDir !== "string") return null;
+  const revisionId = basename(dirname(configFiles));
+  if (!REVISION.test(revisionId)) return null;
+  const generation = join(infra, coreServices.CONFIGURATION_GENERATIONS, revisionId);
+  if (configFiles !== join(generation, coreServices.GENERATED_COMPOSE_FILE)) return null;
+  return workingDir === coreServices.configurationGenerationBasePath(infra, revisionId) ||
+    workingDir === generation
+    ? revisionId
+    : null;
+}
+
+/**
+ * The stack's service containers, as `serviceDrift` compares them. Compose
+ * counts a container of the stack's project as a service's when it is
+ * labelled with the service and `oneoff=False`; any other, such as a one-off
+ * `compose run`, is left out. Every service container must have been created
+ * from a generation of the installation at `infraDir`. One that was not, by
+ * its labels, is still the container Compose would replace or remove for its
+ * service, so this throws, naming it, before any caller can act on it.
+ */
+export async function stackContainers(infraDir: string): Promise<coreServices.DriftContainer[]> {
+  const infra = realpathSync(infraDir);
   const ids = (
     await helperDocker([
       "container",
@@ -40,48 +77,67 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
     .split(/\s+/)
     .filter(Boolean);
   if (ids.length === 0) return [];
-  if (ids.length > 512 || ids.some((id) => !/^[a-f0-9]{64}$/.test(id)))
-    throw new Error("Unreadable container list");
+  if (
+    ids.length > 512 ||
+    ids.some((id) => !CONTAINER_ID.test(id)) ||
+    new Set(ids).size < ids.length
+  )
+    throw new Error(UNREADABLE);
+  const listed = new Set(ids);
+  const inspected = new Set<string>();
   const containers: coreServices.DriftContainer[] = [];
   const readLabelHash = coreServices.composeLabelHashReader(helperDocker);
   for (const line of await inspectListedContainers(ids, CONTAINER_FORMAT)) {
-    const value = JSON.parse(line) as {
-      id?: unknown;
-      image?: unknown;
-      labels?: Record<string, unknown> | null;
-    };
-    const labels = value.labels ?? {};
+    const value = JSON.parse(line) as { id?: unknown; image?: unknown; labels?: unknown };
+    const id = value.id;
+    const labels = value.labels as Record<string, unknown> | null | undefined;
+    // Docker inspects each listed container once, a container of the project.
+    if (
+      typeof id !== "string" ||
+      !listed.has(id) ||
+      inspected.has(id) ||
+      !labels ||
+      typeof labels !== "object" ||
+      Array.isArray(labels) ||
+      labels["com.docker.compose.project"] !== coreServices.STACK_PROJECT
+    )
+      throw new Error(UNREADABLE);
+    inspected.add(id);
     const serviceId = labels["com.docker.compose.service"];
-    // A one-off `compose run` container is not the service's container.
-    if (typeof serviceId !== "string" || labels["com.docker.compose.oneoff"] === "True") continue;
-    const files = labels["com.docker.compose.project.config_files"];
-    const [file, ...others] = typeof files === "string" ? files.split(",") : [];
-    const revisionId = file && others.length === 0 ? dirname(file).split("/").at(-1) : undefined;
+    // Not a container Compose would act on for a service.
+    if (serviceId === undefined || labels["com.docker.compose.oneoff"] !== "False") continue;
+    const service = typeof serviceId === "string" && isComponentId(serviceId) ? serviceId : null;
+    const revisionId =
+      service === null
+        ? null
+        : generationOf(
+            infra,
+            labels["com.docker.compose.project.config_files"],
+            labels["com.docker.compose.project.working_dir"],
+          );
+    if (service === null || revisionId === null)
+      throw new Error(
+        `The container ${id.slice(0, 12)} carries the Compose labels of ${service === null ? "a service" : `the service ${service}`} but was not created from this installation's configuration, so nothing acts on it. Check where it came from and remove it, then try again.`,
+      );
     containers.push({
-      serviceId,
-      containerId: typeof value.id === "string" ? value.id : null,
+      serviceId: service,
+      containerId: id,
       imageId: typeof value.image === "string" ? value.image : null,
       configHash: await readLabelHash(labels),
-      revisionId:
-        revisionId &&
-        REVISION.test(revisionId) &&
-        file?.endsWith(`/${coreServices.GENERATED_COMPOSE_FILE}`)
-          ? revisionId
-          : null,
+      revisionId,
     });
   }
   return containers;
 }
 
 /**
- * The plan of the candidate `attempt` names, written as `plan.json` beside
- * the attempt. `recreate` is every enabled service whose Compose config hash
+ * The plan of the candidate `attempt` names. `recreate` is every enabled service whose Compose config hash
  * differs between the current generation and the candidate (both hashed with
  * the same project directory) or that the candidate adds, every one whose
  * container has drifted from the current generation or whose drift cannot be
  * read, and the release-pinned services, in the order an update replaces them.
  */
-export async function runPlanMode(input: {
+export async function buildReleasePlan(input: {
   rootDir: string;
   attempt: ReleasePlanAttempt;
 }): Promise<ReleasePlanRecord> {
@@ -129,7 +185,7 @@ export async function runPlanMode(input: {
         helperDocker,
       ),
     ]);
-    const drift = await coreServices.serviceDrift(infraDir, await stackContainers(), {
+    const drift = await coreServices.serviceDrift(infraDir, await stackContainers(infraDir), {
       revisionId: render.revisionId,
       readHashes: coreServices.composeConfigHashReader(helperDocker),
     });
@@ -155,15 +211,20 @@ export async function runPlanMode(input: {
       images,
       recreate: coreServices.selfUpdateServiceOrder([...recreate]),
     };
-    coreServices.writeReleaseRecordAtomically(
-      join(
-        coreServices.releasePlanDirectory(infraDir, input.attempt.to.manifestDigest),
-        "plan.json",
-      ),
-      plan,
-    );
     return releasePlanRecordSchema.parse(plan);
   } finally {
     rmSync(dirname(render.composeFile), { recursive: true, force: true });
   }
+}
+
+/** Return the result to the agent that launched this helper. */
+export async function runPlanMode(input: {
+  rootDir: string;
+  attempt: ReleasePlanAttempt;
+}): Promise<ReleasePlanRecord> {
+  const plan = await buildReleasePlan(input);
+  const infraDir = join(input.rootDir, "infra", "docker");
+  const directory = coreServices.releasePlanDirectory(infraDir, input.attempt.to.manifestDigest);
+  coreServices.writeReleaseRecordAtomically(join(directory, "plan.json"), plan);
+  return plan;
 }

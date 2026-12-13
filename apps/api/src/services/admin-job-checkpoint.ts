@@ -80,6 +80,19 @@ export async function checkpointOwnedAdminJob(
           body?.kind === "configurationMaintenance.settle" &&
           cancelRequestedAt(currentProtocol) !== undefined &&
           currentProtocol.candidate?.maintenanceId === body.maintenanceId;
+      // The cancellation may have read the job before the worker reserved
+      // completion. Recheck under the row lock before reserving abandonment.
+      if (
+        body?.kind === "configurationMaintenance.settle" &&
+        body.outcome === "abandon" &&
+        Object.values(old.operations).some(
+          ({ operation }) =>
+            operation?.kind === "configurationMaintenance.settle" &&
+            operation.maintenanceId === body.maintenanceId &&
+            operation.outcome === "complete",
+        )
+      )
+        throw new JobOwnershipLost();
       if (row.status !== "running" && !standaloneSettlement && !cancelledMaintenanceSettlement)
         throw new JobOwnershipLost();
       if (

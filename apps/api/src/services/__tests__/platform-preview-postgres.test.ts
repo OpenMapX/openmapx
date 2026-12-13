@@ -77,7 +77,7 @@ dbDescribe("durable exact platform preview", () => {
       services: [],
     });
   }
-  it("retains the exact checked-release preview without writing desired configuration", async () => {
+  it("keeps a release supplied by an internal caller out of both the preview and its saved intent", async () => {
     const actorId = await actor();
     const { previewPlatformConfiguration } = await import("../platform-configuration-view");
     const input = {
@@ -85,15 +85,20 @@ dbDescribe("durable exact platform preview", () => {
       operationKey: randomUUID(),
       expectedCurrentRevisionId: null,
       changes: { version: 1 as const },
+    };
+    const withRelease = {
+      ...input,
       release: { releaseId: "checked-release-01", manifestDigest: "b".repeat(64) },
     };
-    const result = await previewPlatformConfiguration(input);
-    expect(result.preview).toHaveProperty("release", input.release);
+    const result = await previewPlatformConfiguration(withRelease);
+    expect(result.preview).not.toHaveProperty("release");
+    expect(await previewPlatformConfiguration(input)).toEqual(result);
     const stored = await readPlatformPreview({
       actorId,
       previewFingerprint: result.preview.previewFingerprint,
     });
-    expect(stored.preview).toHaveProperty("release", input.release);
+    expect(stored.preview).toEqual(result.preview);
+    expect(stored.preview).not.toHaveProperty("release");
     expect(await fixture.db.select().from(systemSetting)).toHaveLength(0);
   });
   it("constructs and retains the public preview from current typed host and database sources", async () => {

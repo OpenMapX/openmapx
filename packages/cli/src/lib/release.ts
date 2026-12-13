@@ -7,20 +7,6 @@ const { RELEASE_SELECTOR_ENV, RELEASE_PINNED_SERVICE_IDS } = coreServices;
 
 export type ReleaseManifest = coreServices.ReleaseManifest;
 
-function appliedReleaseChannel(
-  infraDir = repoPaths().infraDir,
-): ReturnType<typeof coreServices.releaseChannel> {
-  const selection = coreServices.readAppliedReleaseSelection(infraDir);
-  return selection.kind === "local"
-    ? { kind: "disabled" }
-    : {
-        kind: "enabled",
-        selection,
-        manifestImage: selection.manifestImage,
-        imagePrefix: selection.imagePrefix,
-      };
-}
-
 export type ReleaseDockerRunner = (
   args: string[],
 ) => Promise<{ stdout: string; exitCode: number; stderr: string }>;
@@ -41,8 +27,7 @@ function expectOk(result: { exitCode: number; stderr: string }, what: string): v
 }
 
 const coordinatorGuidance =
-  "Data Manager already uses the selected release. Use System → Updates for a coordinated update " +
-  "(/admin/system/updates). " +
+  "Data Manager already uses the selected release. Run `openmapx update check` on the host and review the apply command it prints. " +
   "For recovery, reselect the exact immutable pin used by the existing Data Manager.";
 
 /** A failed Docker read is never proof that an existing coordinator is absent. */
@@ -123,28 +108,24 @@ export function releaseResolutionDocker(
 /** The release the configured selection resolves to now: only the small manifest image is pulled. */
 async function resolveConfiguredCandidate(
   docker: ReleaseDockerRunner,
-  infraDir: string,
+  selection = coreServices.releaseSelection(),
 ): Promise<{ manifest: ReleaseManifest; ociDigest: string }> {
-  const channel = appliedReleaseChannel(infraDir);
-  if (channel.kind === "disabled") {
+  if (selection.kind === "local") {
     throw new Error(`release resolution is disabled (${RELEASE_SELECTOR_ENV}=local)`);
   }
-  const { manifest, ociDigest } = await coreServices.resolveReleaseManifest(
-    channel.selection.selector,
-    {
-      repository: channel.selection.manifestRepository,
-      docker: releaseResolutionDocker(docker),
-    },
-  );
+  const { manifest, ociDigest } = await coreServices.resolveReleaseManifest(selection.selector, {
+    repository: selection.manifestRepository,
+    docker: releaseResolutionDocker(docker),
+  });
   return { manifest, ociDigest };
 }
 
 /** Check a candidate and cache its manifest; the pins and running services stay as they are. */
 export async function checkRelease(opts: { docker?: ReleaseDockerRunner; infraDir?: string } = {}) {
   const infraDir = opts.infraDir ?? repoPaths().infraDir;
-  const selection = coreServices.readAppliedReleaseSelection(infraDir);
+  const selection = coreServices.releaseSelection();
   if (selection.kind === "local") throw new coreServices.ReleaseChannelDisabledError();
-  const candidate = await resolveConfiguredCandidate(opts.docker ?? defaultDocker, infraDir);
+  const candidate = await resolveConfiguredCandidate(opts.docker ?? defaultDocker, selection);
   const appliedDigest = coreServices.readAppliedRelease(infraDir)?.manifestDigest;
   const cached = coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
     ociDigest: candidate.ociDigest,
@@ -184,11 +165,11 @@ export async function releaseForStart(
   const infraDir = opts.infraDir ?? repoPaths().infraDir;
   const applied = coreServices.readAppliedRelease(infraDir);
   if (applied) return { manifest: applied.manifest, resolved: false };
-  if (appliedReleaseChannel(infraDir).kind === "disabled")
-    return { manifest: null, resolved: false };
+  const selection = coreServices.releaseSelection();
+  if (selection.kind === "local") return { manifest: null, resolved: false };
   let candidate: { manifest: ReleaseManifest; ociDigest: string };
   try {
-    candidate = await resolveConfiguredCandidate(opts.docker ?? defaultDocker, infraDir);
+    candidate = await resolveConfiguredCandidate(opts.docker ?? defaultDocker, selection);
   } catch (error) {
     throw new Error(unpinnedReleaseWarning((error as Error).message));
   }
@@ -213,7 +194,7 @@ export function unpinnedReleaseWarning(reason: string): string {
 /** What the applied generation pins, read locally without the registry. */
 export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
   const applied = coreServices.readAppliedRelease(infraDir);
-  const selection = coreServices.readAppliedReleaseSelection(infraDir);
+  const selection = coreServices.releaseSelection();
   const disabled = selection.kind === "local";
   if (!applied)
     return [
@@ -244,7 +225,7 @@ export async function selectRelease(
   const previous = applied?.manifest;
   const { manifest, ociDigest } = opts.resolve
     ? { manifest: await opts.resolve(), ociDigest: null }
-    : await resolveConfiguredCandidate(opts.docker ?? defaultDocker, infraDir);
+    : await resolveConfiguredCandidate(opts.docker ?? defaultDocker);
   if (applied && coreServices.releaseManifestDigest(manifest) !== applied.manifestDigest)
     throw Error(
       "The applied configuration pins a different release manifest. Use openmapx update apply or openmapx control rollback.",

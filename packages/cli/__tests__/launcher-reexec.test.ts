@@ -1,6 +1,7 @@
 import type { services } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { withLocalDeadline } from "../src/lib/execution-deadline";
 import {
   LAUNCHER_INTERFACE_VERSIONS,
   type LauncherContext,
@@ -269,6 +270,115 @@ describe("the re-executed image", () => {
     expect(calls.some(({ args }) => args[0] === "run")).toBe(false);
   });
 
+  /** Records every Docker call; the run waits until its cancel signal aborts, then exits as the candidate did. */
+  function stoppableRun(exitCode = 130) {
+    const calls: Array<{ args: string[]; options: Record<string, unknown> }> = [];
+    vi.mocked(execa).mockImplementation((async (
+      _file: string,
+      args: string[],
+      options: Record<string, unknown>,
+    ) => {
+      calls.push({ args: [...args], options });
+      if (args[0] !== "run") return { exitCode: 0, stdout: "[]", stderr: "" };
+      const cancel = options.cancelSignal as AbortSignal | undefined;
+      if (cancel && !cancel.aborted)
+        await new Promise((resolve) => cancel.addEventListener("abort", resolve, { once: true }));
+      return { exitCode, isCanceled: Boolean(cancel?.aborted), stdout: "", stderr: "" };
+    }) as never);
+    return calls;
+  }
+
+  it("refuses a stop requested before the handoff and calls no Docker", async () => {
+    underLauncher();
+    const calls = stoppableRun();
+    const controller = new AbortController();
+    controller.abort(new Error("stopped by the operator"));
+    await expect(
+      reexecInImage({ image: IMG, argv: ["update", "apply"], host, signal: controller.signal }),
+    ).rejects.toThrow("stopped by the operator");
+    expect(calls).toEqual([]);
+  });
+
+  it("passes a stop to the run without a terminal and returns the candidate's exit code", async () => {
+    underLauncher();
+    const calls = stoppableRun(130);
+    const controller = new AbortController();
+    const running = reexecInImage({
+      image: IMG,
+      argv: ["update", "apply"],
+      host,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(calls.some(({ args }) => args[0] === "run")).toBe(true));
+    const run = calls.find(({ args }) => args[0] === "run");
+    expect(run?.options.cancelSignal).toBeInstanceOf(AbortSignal);
+    // The docker client proxies the stop and waits for the helper; killing it would orphan the helper.
+    expect(run?.options.forceKillAfterDelay).toBe(false);
+    controller.abort(new Error("stopped by the operator"));
+    await expect(running).resolves.toBe(130);
+  });
+
+  it("keeps the deadline's bound and also stops on the caller's signal", async () => {
+    underLauncher();
+    const calls = stoppableRun(143);
+    const controller = new AbortController();
+    await withLocalDeadline(60_000, async () => {
+      const running = reexecInImage({
+        image: IMG,
+        argv: ["update", "apply"],
+        host,
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(calls.some(({ args }) => args[0] === "run")).toBe(true));
+      const options = calls.find(({ args }) => args[0] === "run")?.options;
+      expect(options?.forceKillAfterDelay).toBe(2000);
+      expect(options?.timeout).toBeGreaterThan(0);
+      expect((options?.cancelSignal as AbortSignal).aborted).toBe(false);
+      controller.abort(new Error("stopped by the operator"));
+      await expect(running).resolves.toBe(143);
+    });
+  });
+
+  it("does not terminate a run with a terminal, whose docker client would leave the helper running", async () => {
+    underLauncher();
+    const calls = stoppableRun(0);
+    const controller = new AbortController();
+    const running = reexecInImage({
+      image: IMG,
+      argv: ["update", "apply"],
+      host: { ...host, tty: true },
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(calls.some(({ args }) => args[0] === "run")).toBe(true));
+    expect(calls.find(({ args }) => args[0] === "run")?.options.cancelSignal).toBeUndefined();
+    controller.abort();
+    await expect(running).resolves.toBe(0);
+  });
+
+  it("stops a pull of the image on the caller's signal and runs nothing", async () => {
+    underLauncher();
+    const controller = new AbortController();
+    const calls: string[][] = [];
+    vi.mocked(execa).mockImplementation((async (
+      _file: string,
+      args: string[],
+      options: { cancelSignal?: AbortSignal },
+    ) => {
+      calls.push([...args]);
+      if (args[1] === "inspect") return { exitCode: 1, stdout: "", stderr: "No such image" };
+      if (args[1] === "pull") {
+        expect(options.cancelSignal).toBeInstanceOf(AbortSignal);
+        controller.abort(new Error("stopped by the operator"));
+        return { exitCode: 1, stdout: "", stderr: "canceled" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }) as never);
+    await expect(
+      reexecInImage({ image: IMG, argv: ["update", "apply"], host, signal: controller.signal }),
+    ).rejects.toThrow("stopped by the operator");
+    expect(calls.some((args) => args[0] === "run")).toBe(false);
+  });
+
   it("is pulled by its digest with the host's configuration", async () => {
     vi.stubEnv("DOCKER_CONFIG", "/operator/docker");
     const calls = docker(false, true);
@@ -322,6 +432,94 @@ describe("re-execution in a release", () => {
       image: IMG,
       release: manifestDigest,
       argv: ["update", "finish"],
+    });
+  });
+});
+
+describe("a stopped re-execution in a release", () => {
+  const manifestDigest = `sha256:${hex("c")}`;
+  const resolved = {
+    manifest: { images: { "ops-agent": IMG } },
+    manifestDigest,
+    ociDigest: `sha256:${hex("a")}`,
+  } as unknown as services.ResolvedReleaseManifest;
+
+  it("resolves, pulls and runs nothing when the stop came first", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("stopped by the operator"));
+    const resolve = vi.fn(async () => resolved);
+    const pull = vi.fn(async () => undefined);
+    const run = vi.fn(async () => 0);
+    await expect(
+      reexecInRelease(`sha256:${hex("a")}`, ["update", "apply"], {
+        manifestDigest,
+        resolve,
+        pull,
+        run,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("stopped by the operator");
+    expect(resolve).not.toHaveBeenCalled();
+    expect(pull).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("pulls nothing when stopped while resolving", async () => {
+    const controller = new AbortController();
+    const pull = vi.fn(async () => undefined);
+    const run = vi.fn(async () => 0);
+    await expect(
+      reexecInRelease(`sha256:${hex("a")}`, ["update", "apply"], {
+        manifestDigest,
+        resolve: async () => {
+          controller.abort(new Error("stopped by the operator"));
+          return resolved;
+        },
+        pull,
+        run,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("stopped by the operator");
+    expect(pull).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("runs nothing when stopped while pulling", async () => {
+    const controller = new AbortController();
+    const pull = vi.fn(async (_reference: string, signal?: AbortSignal) => {
+      expect(signal).toBe(controller.signal);
+      controller.abort(new Error("stopped by the operator"));
+    });
+    const run = vi.fn(async () => 0);
+    await expect(
+      reexecInRelease(`sha256:${hex("a")}`, ["update", "apply"], {
+        manifestDigest,
+        resolve: async () => resolved,
+        pull,
+        run,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("stopped by the operator");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("hands the caller's signal to the run", async () => {
+    const controller = new AbortController();
+    const run = vi.fn(async () => 130);
+    await expect(
+      reexecInRelease(`sha256:${hex("a")}`, ["update", "apply"], {
+        manifestDigest,
+        resolve: async () => resolved,
+        pull: async () => undefined,
+        run,
+        signal: controller.signal,
+      }),
+    ).resolves.toBe(130);
+    expect(run).toHaveBeenCalledWith({
+      image: IMG,
+      release: manifestDigest,
+      argv: ["update", "apply"],
+      signal: controller.signal,
     });
   });
 });

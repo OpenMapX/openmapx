@@ -60,10 +60,6 @@
         "availableExtensionProtocols": { "platform": "1.2", "webPlatform": "2.0" },
         "availableIncompatibleExtensions": []
       }
-    },
-    "/api/admin/platform/configuration": {
-      "configuration": { "releaseSelector": { "source": "database", "value": "stable" } },
-      "values": { "releaseSelector": "stable" }
     }
   },
   "checking": {
