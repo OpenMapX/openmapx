@@ -1,5 +1,4 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { areaOfInterest } from "./area";
 import type { Candidate, CandidateResult, LandmarkCatalogue } from "./loader";
 
@@ -40,6 +39,7 @@ export function watchLandmarks(
   catalogue: LandmarkCatalogue,
   publish: (candidates: Candidate[]) => void,
   restorePlacement: () => void,
+  isFollowing: () => boolean,
 ): () => void {
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -106,8 +106,7 @@ export function watchLandmarks(
   const schedule = () => {
     clearTimeout(trailing);
     trailing = setTimeout(() => void refresh(), MOVE_DEBOUNCE_MS);
-    if (useNavigationSceneStore.getState().active)
-      deadline ??= setTimeout(() => void refresh(), FOLLOW_MAX_WAIT_MS);
+    if (isFollowing()) deadline ??= setTimeout(() => void refresh(), FOLLOW_MAX_WAIT_MS);
   };
 
   void refresh();

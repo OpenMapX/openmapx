@@ -309,9 +309,10 @@ describe("LandmarkModelsLayer", () => {
     }
 
     it("refreshes changing coverage throughout 600 uninterrupted follow jumps without repeating model work", async () => {
-      follow();
       render(<LandmarkModelsLayer />);
       await activate();
+      // Start following after the browsing view has installed its move listener.
+      act(follow);
       expect(catalogueMock.read).toHaveBeenCalledTimes(1);
       let midpoint = 0;
       await act(async () => {

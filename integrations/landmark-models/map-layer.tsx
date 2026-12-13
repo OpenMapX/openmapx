@@ -394,7 +394,13 @@ export function LandmarkModelsLayer(): null {
     };
     placement.current = { place, updateQuality: updateModels };
     const stopModels = scene.models.onChange(place);
-    const stopCatalogue = watchLandmarks(map, catalogue, updateModels, restorePlacement);
+    const stopCatalogue = watchLandmarks(
+      map,
+      catalogue,
+      updateModels,
+      restorePlacement,
+      () => useNavigationSceneStore.getState().active,
+    );
     // Re-ground as terrain tiles arrive; a coarse parent tile is replaced by the exact one.
     map.on("sourcedata", onSourceData);
     map.on("terrain", onTerrain);
