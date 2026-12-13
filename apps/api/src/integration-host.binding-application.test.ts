@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
   selected: "engine-a" as string | null,
   root: "",
   failBindings: false,
-  registry: null as InstanceType<typeof services.ServiceRegistry> | null,
 }));
 vi.mock("./redis", () => ({ redis: null }));
 vi.mock("./db", () => {
@@ -24,14 +23,6 @@ vi.mock("./services/capability-bindings", () => ({
       ["binding-test", new Map(state.selected ? [["routing-engine", state.selected]] : [])],
     ]);
   },
-  listBindingsForIntegration: async () =>
-    state.selected ? [{ capability: "routing-engine", serviceId: state.selected }] : [],
-  setBinding: async (_key: unknown, id: string) => {
-    state.selected = id;
-  },
-  removeBinding: async () => {
-    state.selected = null;
-  },
 }));
 vi.mock("@openmapx/core/server", async (original) => ({
   ...(await original<typeof import("@openmapx/core/server")>()),
@@ -41,13 +32,6 @@ vi.mock("./utils/require-auth", () => ({
   requireAuth: async () => {
     throw Error("Synthetic route has no login");
   },
-}));
-vi.mock("./utils/require-admin", () => ({
-  requireAdmin: async () => ({
-    user: { id: "synthetic-admin", role: "admin" },
-    session: { id: "synthetic-session" },
-  }),
-  getAdminSession: () => ({ user: { id: "synthetic-admin" } }),
 }));
 vi.mock("./services/attribution", () => ({
   AttributionIndex: {
@@ -68,7 +52,6 @@ vi.mock("./services/integration-health", () => ({
 }));
 
 import { initIntegrations, shutdownIntegrations } from "./integration-host";
-import { registerCapabilityBindingRoutes } from "./routes/admin-capability-bindings";
 import { integrationsRoute } from "./routes/integrations";
 
 let root: string, app: ReturnType<typeof Fastify>;
@@ -90,14 +73,13 @@ beforeEach(async () => {
         version: "1.0.0",
         quality: "built-in",
         container: { image: "example.invalid/synthetic", tag: "1", expose: [8080] },
-        provides: ["routing-engine", "unused-capability"],
+        provides: ["routing-engine"],
       }),
     );
   }
   const registryModule = await import("./services/service-registry");
   await registryModule.initServiceRegistry();
-  state.registry = registryModule.getServiceRegistry();
-  expect(state.registry.list()).toHaveLength(2);
+  expect(registryModule.getServiceRegistry().list()).toHaveLength(2);
   const directory = join(root, "integrations", "binding-test");
   mkdirSync(directory, { recursive: true });
   writeFileSync(
@@ -120,14 +102,12 @@ beforeEach(async () => {
   app = Fastify();
   await app.register(integrationsRoute, { prefix: "/api" });
   await initIntegrations(app, [join(root, "integrations")]);
-  await registerCapabilityBindingRoutes(app);
   await app.ready();
 });
 afterEach(async () => {
   await shutdownIntegrations();
   await app?.close();
   if (root) rmSync(root, { recursive: true, force: true });
-  state.registry = null;
   vi.unstubAllEnvs();
 });
 it("activates a saved capability binding in the actual trusted provider that captured its requirement", async () => {
@@ -157,37 +137,4 @@ it("exposes the actual activated generation and its captured binding", async () 
     bindings: { "routing-engine": "engine-a" },
   });
   expect(inspect("missing")).toBeNull();
-});
-
-it("rejects a binding for a capability the integration never declared", async () => {
-  (await import("./utils/rate-limit")).serviceActionLimit.reset();
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/integrations/binding-test/bindings/unused-capability",
-    headers: { "idempotency-key": "binding-undeclared-test-0001" },
-    payload: {
-      serviceId: "engine-b",
-      expectedServiceId: "engine-a",
-      expectedRevision: "a".repeat(64),
-    },
-  });
-  expect(result.statusCode).toBe(400);
-  expect(state.selected).toBe("engine-a");
-});
-it("rejects a disabled provider before saving a desired binding", async () => {
-  (await import("./utils/rate-limit")).serviceActionLimit.reset();
-  state.registry?.applyEnabledIds(new Set(["engine-a"]));
-  (await import("./utils/rate-limit")).serviceActionLimit.reset();
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/integrations/binding-test/bindings/routing-engine",
-    headers: { "idempotency-key": "binding-disabled-test-0001" },
-    payload: {
-      serviceId: "engine-b",
-      expectedServiceId: "engine-a",
-      expectedRevision: "a".repeat(64),
-    },
-  });
-  expect(result.statusCode).toBe(400);
-  expect(state.selected).toBe("engine-a");
 });

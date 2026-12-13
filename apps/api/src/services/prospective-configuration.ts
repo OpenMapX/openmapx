@@ -825,7 +825,7 @@ async function completeRecoveredFollowUp(
     });
     let reloaded: { message: string; reloaded: number; enabled: number };
     try {
-      reloaded = await reloadProspectiveIntegrations(candidate);
+      reloaded = await reloadProspectiveIntegrations(candidate, application);
     } catch {
       throw new JobObservationPending("recovery_required");
     }
@@ -879,8 +879,8 @@ export async function discardStagedMigrationPreview(candidate: ValidatedConfigur
   await discardConfigurationCandidate(state.record.operationKey);
 }
 
-/** An import must reload exactly what was approved. The host needs only the
- * keyed digest. Resolve the values in memory again from the committed rows. */
+/** Bind the approved service definitions, integrations, settings and bindings
+ * to a keyed digest. Re-resolve the values in memory from the committed rows. */
 async function migrationReload(read: AdministrativeConfigurationReadContext) {
   const values = await resolveIntegrationSnapshot(read);
   const bindings = Object.fromEntries(
@@ -892,7 +892,9 @@ async function migrationReload(read: AdministrativeConfigurationReadContext) {
     ]),
   );
   const digest = apiKeyedDigest("migration-reload", {
-    services: read.services,
+    // Applying a generation synchronizes the registry to its service selection.
+    // Verify the live flags against that generation below. The preview can be stale.
+    services: read.services.map(({ enabled: _enabled, ...definition }) => definition),
     integrations: read.integrations.map(({ id, directory, manifest, isBuiltIn }) => ({
       id,
       directory,
@@ -905,12 +907,24 @@ async function migrationReload(read: AdministrativeConfigurationReadContext) {
   return { digest, values, bindings };
 }
 
-export async function reloadProspectiveIntegrations(candidate: ValidatedConfigurationCandidate) {
+export async function reloadProspectiveIntegrations(
+  candidate: ValidatedConfigurationCandidate,
+  application: TrustedConfigurationApplyOutcome,
+) {
   const state = validatedConfigurationCandidateState(candidate);
   const retained = state.record.privateStagedMigration;
-  if (state.phase !== "generation_applied" || !retained)
+  if (
+    state.phase !== "generation_applied" ||
+    !retained ||
+    application.outcome !== "committed" ||
+    application.revisionId !== candidate.revisionId ||
+    !completeTrustedConfigurationApply(application)
+  )
     throw Error("Applied configuration candidate required");
+  const enabled = new Set(application.enabledServiceIds);
   return withAdministrativeConfigurationRead({}, async (read) => {
+    if (read.services.some((service) => service.enabled !== enabled.has(service.manifest.id)))
+      throw Error("Integration source changed");
     const { digest, values, bindings } = await migrationReload(read);
     if (digest !== retained.reloadDigest) throw Error("Integration source changed");
     if (read.integrations.length === 0)

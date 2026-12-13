@@ -85,7 +85,7 @@ function writeService(root: string, id: string, port: number | null = 8080) {
       name: id,
       version: "1.0.0",
       quality: "built-in",
-      provides: ["routing-engine"],
+      provides: ["routing-engine", "unused-capability"],
       container: { image: `example/${id}`, tag: "1", ...(port ? { expose: [port] } : {}) },
     }),
   );
@@ -258,11 +258,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       method: "POST" | "DELETE",
       body: Record<string, unknown>,
       key = randomUUID(),
+      capability = "routing-engine",
     ) {
       (await import("../utils/rate-limit")).serviceActionLimit.reset();
       return api.inject({
         method,
-        url: "/api/admin/integrations/binding-test/bindings/routing-engine",
+        url: `/api/admin/integrations/binding-test/bindings/${capability}`,
         headers: { ...headers, "idempotency-key": key },
         payload: body,
       });
@@ -439,6 +440,35 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(unchanged.receipts).toHaveLength(0);
         expect(unchanged.audit).toHaveLength(0);
         expect(await bound()).toBe("motis");
+      },
+      90000,
+    );
+
+    test.each([
+      ["unused-capability", "BINDING_CAPABILITY_NOT_DECLARED"],
+      ["routing-engine", "BINDING_SERVICE_UNAVAILABLE"],
+    ])(
+      "refuses %s before changing the binding when the capability is undeclared or the provider disabled",
+      async (capability, code) => {
+        if (capability === "routing-engine") await enableProviders(["motis"]);
+        const before = await desired();
+        const request = toB(before);
+        const key = randomUUID();
+        const refused = await change("POST", request, key, capability);
+        expect(refused.statusCode, refused.body).toBe(400);
+        expect(refused.json()).toMatchObject({ code });
+        // A replay must reproduce the original refusal, even after re-enabling the service.
+        if (capability === "routing-engine") await enableProviders(PROVIDERS);
+        const replay = await change("POST", request, key, capability);
+        expect(replay.statusCode, replay.body).toBe(400);
+        expect(replay.json()).toEqual(refused.json());
+        expect((await desired()).revision).toBe(before.revision);
+        expect(await bound()).toBe("motis");
+        expect(await rows()).toEqual({
+          bindings: [{ service_id: "motis" }],
+          receipts: [],
+          audit: [],
+        });
       },
       90000,
     );
