@@ -142,6 +142,29 @@ describe("destructive backup commands inside the operations agent", () => {
 });
 
 describe("backup restore on the host", () => {
+  it("names the holder's container in both busy messages without advising a clear", async () => {
+    // Keep this process's PID namespace so the lock check never needs Docker.
+    const sample = join(infraDir, "sample.lock");
+    const holder = await services.withRecoverableLock(
+      sample,
+      { purpose: "backup-restore", waitMs: 0 },
+      () => services.readLockHolder(sample),
+    );
+    if (!holder?.pidNamespace) throw Error("The holder needs a PID namespace");
+    const containerId = "ab19".repeat(16);
+    mkdirSync(join(restoreTestLock(), ".."), { recursive: true });
+    writeFileSync(restoreTestLock(), JSON.stringify({ ...holder, containerId }));
+    const detail = `pid ${holder.pid} in container ab19ab19ab19, since ${new Date(holder.acquiredAt).toISOString()}`;
+    const result = await run(["backup", "restore", "b1", "--stop-running"]);
+    expect(result.error).toBe("exit:1");
+    expect(printed.join("\n")).toContain(detail);
+    expect(printed.join("\n")).not.toContain("control clear");
+    await expect(withRestoreTestLock(infraDir, async () => "ran")).rejects.toThrow(detail);
+    expect(withHostTargets).not.toHaveBeenCalled();
+    expect(restoreBackup).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+  });
+
   it("restores under the restore-test lock, its lease and the store lock, then releases them", async () => {
     const held: Record<string, boolean>[] = [];
     vi.mocked(withHostTargets).mockImplementationOnce(async (_input, effect) => {

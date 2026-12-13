@@ -281,7 +281,7 @@ export function registerControlCommands(program: Command): void {
         const holder = services.readLockHolder(path());
         if (holder)
           log.info(
-            `Lock ${name} held by ${holder.purpose} (pid ${holder.pid}, since ${new Date(holder.acquiredAt).toISOString()})`,
+            `Lock ${name} held by ${holder.purpose} (${services.lockHolderDetails(holder)})`,
           );
       }
       completeCliCommand(0);

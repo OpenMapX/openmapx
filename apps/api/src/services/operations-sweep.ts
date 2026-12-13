@@ -28,7 +28,7 @@ export interface MonitoringPause {
   since: Date | null;
 }
 
-/** Keep the agent probe active when the host cannot be reached. */
+/** Keep the agent probe active when the agent cannot be reached. */
 export function monitoringPauseOf(read: InspectRead | null): MonitoringPause {
   const since = read?.ok ? read.result.monitoringPausedSince : undefined;
   return { paused: since !== undefined, since: since ? new Date(since) : null };

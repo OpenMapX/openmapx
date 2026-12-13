@@ -85,12 +85,14 @@ Use `openmapx backup list --json` for inventory. Investigate **Needs attention**
 
 ### If a restore lock remains
 
-A live `openmapx backup restore` and a restore test share the `restore-test` lock. If the command stops unexpectedly, OpenMapX may be unable to confirm that the holder has stopped.
+A live `openmapx backup restore` and a restore test share the `restore-test` lock. If either command stops unexpectedly, its helpers can keep writing. Check them even if OpenMapX has already reclaimed the lock.
 
-1. Run `openmapx control status` on the host. Look for `backup-restore` or `backup-restore-test` and the recorded process ID and start time.
-2. Check the process on the host or in its launcher container, any database or volume helpers, and **Activity** for a test started in Admin. Wait for any work still running. If you cannot confirm that the holder and its helpers have stopped, leave the lock in place.
-3. Only after confirming they have stopped, run `openmapx control clear --lock restore-test` if the lock remains. This removes the lock. It cannot stop a restore, undo changes or release a separate service lease.
+1. Run `openmapx control status` on the host. Look for `backup-restore` or `backup-restore-test`, the process ID and the time it took the lock. If a container ID is shown, the process ID belongs to that container. Check the command in that container with `docker top CONTAINER_ID`. The same process ID on the host can belong to another command. For a test started in Admin, also check **Activity**.
+2. Check each affected database container, including `postgis` for the OpenMapX database. Use `docker top CONTAINER_ID` to look for `pg_restore` and `psql` processes. List volume restore helpers with `docker ps --filter label=openmapx.backup-restore` and restore tests with `docker ps --filter label=openmapx.backup-verify`. Use `docker inspect CONTAINER_ID` to match their mounts to the affected backup or volume.
+3. Wait for the holder and its helpers to finish. If you cannot confirm they have stopped, leave any lock and lease in place. Keep services stopped if a live restore was interrupted. Only after confirming they have stopped, run `openmapx control clear --lock restore-test` if the lock remains. This removes the lock. It cannot stop a restore, undo changes or release a separate service lease.
 4. After an interrupted live restore, [check each target](#restoring) and [resolve any operation with an unknown outcome](../install/upgrading.md#operations-whose-outcome-is-unknown) before retrying or restarting services. Keep the API and Data Manager stopped if [erasure replay is pending](#if-erasure-replay-stops).
+
+Service alerts can resume two hours after `backup restore` takes its lease, even during a long restore. The lease still blocks conflicting restarts. An alert does not mean the restore has finished.
 
 ## Off-host copies and encryption
 

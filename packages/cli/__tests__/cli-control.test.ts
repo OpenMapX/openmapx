@@ -310,9 +310,16 @@ describe("openmapx control", () => {
         acquiredAt: Date.now(),
         nonce: "e".repeat(32),
       };
+      const containerId = "0123456789abcdef".repeat(4);
+      writeFileSync(path, JSON.stringify({ ...holder, containerId }));
+      await run("status");
+      expect(printed.join("\n")).toContain(
+        `Lock restore-test held by ${purpose} (pid 1 in container 0123456789ab, since ${new Date(holder.acquiredAt).toISOString()})`,
+      );
+      printed.length = 0;
       writeFileSync(path, JSON.stringify(holder));
       await run("status");
-      expect(printed.join("\n")).toContain(`Lock restore-test held by ${purpose}`);
+      expect(printed.join("\n")).toContain(`Lock restore-test held by ${purpose} (pid 1, since`);
       const busy = await withRestoreTestLock(infraDir, async () => "ran").catch(
         (error: Error) => error,
       );

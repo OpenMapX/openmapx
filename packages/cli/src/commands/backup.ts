@@ -1319,7 +1319,7 @@ function restoreTestBusyRefusal(holder: coreServices.LockBusyError["holder"]): s
   const holding =
     holder === undefined
       ? "the restore-test lock is held"
-      : `${holder.purpose === RESTORE_LOCK_PURPOSE ? "another backup restore" : "a restore test"} is running (pid ${holder.pid}, since ${new Date(holder.acquiredAt).toISOString()})`;
+      : `${holder.purpose === RESTORE_LOCK_PURPOSE ? "another backup restore" : "a restore test"} is running (${coreServices.lockHolderDetails(holder)})`;
   return `openmapx backup restore is refused: ${holding}. Nothing was stopped or changed. Wait until it ends, check with openmapx control status, then run openmapx backup restore again. ${RESTORE_LOCK_RECOVERY}`;
 }
 

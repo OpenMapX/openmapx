@@ -34,7 +34,7 @@ import { cliProcessOptions } from "./execution-deadline";
 export const BACKUP_VERIFY_LABEL = "openmapx.backup-verify";
 /** A test's container and volume are both named this, followed by its nonce. */
 export const BACKUP_VERIFY_NAME_PREFIX = "openmapx-backup-verify-";
-/** The exit code of a restore test refused because another one runs. */
+/** The exit code when a restore or another test holds the lock. */
 export const RESTORE_TEST_BUSY_EXIT_CODE = 75;
 export const IMAGE_MISSING_MESSAGE = "The postgis image is not present on this host";
 /** The short name `openmapx control status` and `control clear --lock` give the restore-test lock. */
@@ -187,8 +187,9 @@ export async function withRestoreTestLock<T>(
           : error.holder?.purpose === LOCK_PURPOSE
             ? "Another restore test is running"
             : "The restore-test lock is held";
+      const details = error.holder ? ` (${coreServices.lockHolderDetails(error.holder)})` : "";
       throw new RestoreTestBusyError(
-        `${cause}. Check openmapx control status on the host and wait for the operation to finish. ${RESTORE_LOCK_RECOVERY}`,
+        `${cause}${details}. Check openmapx control status on the host and wait for the operation to finish. ${RESTORE_LOCK_RECOVERY}`,
       );
     }
     throw error;

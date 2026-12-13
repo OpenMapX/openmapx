@@ -1038,6 +1038,8 @@ async function tarRestoreFromFile(
       coreServices.NO_PULL_FLAG,
       "--rm",
       "--init",
+      "--label",
+      "openmapx.backup-restore=true",
       "--user",
       "0:0",
       "--network",

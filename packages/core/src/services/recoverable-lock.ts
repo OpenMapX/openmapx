@@ -49,6 +49,12 @@ const holderSchema = z.strictObject({
 });
 export type LockHolder = z.infer<typeof holderSchema>;
 
+/** A container PID identifies a process only inside that container. */
+export function lockHolderDetails(holder: LockHolder): string {
+  const where = holder.containerId ? ` in container ${holder.containerId.slice(0, 12)}` : "";
+  return `pid ${holder.pid}${where}, since ${new Date(holder.acquiredAt).toISOString()}`;
+}
+
 export class LockBusyError extends Error {
   constructor(
     readonly path: string,
@@ -57,7 +63,7 @@ export class LockBusyError extends Error {
   ) {
     super(
       holder
-        ? `${name} is held by ${holder.purpose} (pid ${holder.pid}${holder.containerId ? ` in container ${holder.containerId.slice(0, 12)}` : ""}, since ${new Date(holder.acquiredAt).toISOString()}). If that process is gone, run \`openmapx control status\` and \`openmapx control clear --lock ${name}\`.`
+        ? `${name} is held by ${holder.purpose} (${lockHolderDetails(holder)}). If that process is gone, run \`openmapx control status\` and \`openmapx control clear --lock ${name}\`.`
         : `${name} is busy. If no process holds it, run \`openmapx control clear --lock ${name}\`.`,
     );
   }

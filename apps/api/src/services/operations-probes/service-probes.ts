@@ -17,7 +17,7 @@ export const CRITICAL_SERVICE_IDS = [
   "traefik",
   "data-manager",
 ] as const;
-/** The pausing job has run this long … */
+/** The maintenance lease has been held this long … */
 export const AGENT_PAUSE_BOUND_MS = 60 * 60_000;
 /** … and the agent has not answered for this long: the agent probe reads again. */
 export const AGENT_UNREACHABLE_BOUND_MS = 30 * 60_000;
@@ -159,8 +159,9 @@ function agentData(observation: StoredObservation | undefined): AgentData {
 /**
  * The agent probe's readings: an answer is good, an unreachable agent is bad,
  * and a busy agent or a pending configuration handoff gives no reading.
- * During a global pause only the agent's data is kept, until the pausing job
- * has run for an hour and the agent has not answered for thirty minutes.
+ * The pause comes from a successful inspection. An answer can still clear an
+ * alert. If a later read fails in the same sweep, bound its suppression by
+ * both the age of the lease and the time since the agent last answered.
  */
 export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
   if (!input.selfHosted) return EMPTY;
