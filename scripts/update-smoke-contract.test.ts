@@ -309,13 +309,42 @@ describe("update smoke script", () => {
     expect(check).toContain('"$launcher" update status');
   });
 
-  it("installs the installed release's launcher and runs it as the state's owner", () => {
-    expect(functionBody(script, "install_release_one")).toMatch(
-      /create_admin_session\n\s+install_operator_launcher$/,
-    );
-    expect(caseBody(script, "real_previous_release")).toMatch(
-      /create_admin_session\n\s+install_operator_launcher\n/,
-    );
+  it.each(["install_release_one", "case_real_previous_release"])(
+    "creates the initial containers with the pinned launcher in %s",
+    (command) => {
+      const { status, read } = runInScript({
+        command,
+        prelude: `
+          docker() {
+            if [[ "$1" == cp ]]; then echo '{"sourceSequence":1}' >"$3"; fi
+          }
+          reset_project() { :; }
+          configure_environment() { :; }
+          set_env() { :; }
+          publish_release() { :; }
+          openmapx() { echo "checkout $*" >>"$work/calls"; }
+          install_operator_launcher() { echo "install launcher" >>"$work/calls"; }
+          launcher_cli() { echo "launcher $*" >>"$work/calls"; }
+          assert_stack_healthy() { echo healthy >>"$work/calls"; }
+          image_id_of() { echo api; }
+          expected_image_id() { echo api; }
+          create_admin_session() { echo session >>"$work/calls"; exit 0; }
+        `,
+      });
+      expect(status).toBe(0);
+      expect(read("calls").trim().split("\n")).toEqual([
+        "checkout compose release",
+        "install launcher",
+        "launcher compose render",
+        "launcher services start postgis redis traefik api data-manager",
+        "launcher compose up",
+        "healthy",
+        "session",
+      ]);
+    },
+  );
+
+  it("runs the installed release's launcher as the state's owner", () => {
     const install = functionBody(script, "install_operator_launcher");
     expect(install).toContain("set_state_runner");
     expect(install).toContain('print_launcher "$(current_cli_image)" "$operator_launcher"');

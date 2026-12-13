@@ -479,6 +479,19 @@ image_id_of() {
 
 expected_image_id() { docker image inspect --format '{{.Id}}' "$registry/$1:$2"; }
 
+# Once compose release has pinned the CLI image, use its Compose for the
+# initial containers too. A runner's Compose can write a different version
+# on the labels, making even unchanged services unreadable to the drift check.
+start_pinned_release() {
+  local suffix="${1:-}"
+  install_operator_launcher
+  logged "render$suffix" launcher_cli compose render || fail "compose render failed"
+  logged "start$suffix" launcher_cli services start postgis redis traefik api data-manager ||
+    fail "services start failed"
+  logged "up$suffix" launcher_cli compose up || fail "compose up failed"
+  assert_stack_healthy
+}
+
 install_release_one() {
   reset_project
   configure_environment
@@ -489,15 +502,10 @@ install_release_one() {
   publish_release
   step "Install release N"
   logged release openmapx compose release || fail "compose release failed"
-  logged render openmapx compose render || fail "compose render failed"
-  logged start openmapx services start postgis redis traefik api data-manager ||
-    fail "services start failed"
-  logged up openmapx compose up || fail "compose up failed"
-  assert_stack_healthy
+  start_pinned_release
   [[ "$(image_id_of api)" == "$(expected_image_id api update-smoke-r1)" ]] ||
     fail "the API does not run release N"
   create_admin_session
-  install_operator_launcher
 }
 
 # Work that would hold services while a case updates, off before the first
@@ -1619,13 +1627,8 @@ case_real_previous_release() {
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
   disable_background_maintenance
   logged release-stable openmapx compose release || fail "compose release of $stable failed"
-  logged render-stable openmapx compose render || fail "compose render failed"
-  logged start-stable openmapx services start postgis redis traefik api data-manager ||
-    fail "services start failed"
-  logged up-stable openmapx compose up || fail "compose up failed"
-  assert_stack_healthy
+  start_pinned_release -stable
   create_admin_session
-  install_operator_launcher
 
   # This checkout's build, newer than the stable release, on the main channel
   # of the local registry.
