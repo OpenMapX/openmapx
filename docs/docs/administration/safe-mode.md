@@ -29,13 +29,13 @@ If the API is healthy, run `openmapx ext disable EXTENSION_ID` on the host and c
 openmapx extensions disable EXTENSION_ID --offline
 ```
 
-The command marks the extension disabled in PostgreSQL and records the change in the audit log. It stops only service containers that the database and this installation's records agree belong to the extension. If PostgreSQL is down, recover it first.
+The command marks the extension disabled in PostgreSQL and records the change in the audit log. It checks this installation's service records and stops the extension's containers, including newly started services that an interrupted update did not yet record in PostgreSQL. If PostgreSQL is down, recover it first.
 
-If the command reports that services may still be running, check the stack and retry the offline disable. A disabled database entry alone does not confirm that the services stopped. Restart a running API with `openmapx services restart api` to unload any integration code still in memory.
+If the command reports that services may still be running, check the stack and retry the offline disable. If the records disagree, verify ownership before using `openmapx services stop SERVICE_ID`. If a stop times out, check `openmapx control status` and follow the lease recovery instructions before retrying. A disabled database entry alone does not confirm that the services stopped. Restart a running API with `openmapx services restart api` to unload any integration code still in memory.
 
 ## Leave safe mode
 
-After disabling or fixing the suspected extension, choose **Admin → Integrations → Leave safe mode** or run `openmapx control safe-mode off`. The host command clears the crash count and restarts a running API. If the host forces `OPENMAPX_SAFE_MODE=1`, remove the override from `infra/docker/.env` and run `openmapx compose up`.
+After disabling or fixing the suspected extension, choose **Admin → Integrations → Leave safe mode** or run `openmapx control safe-mode off`. The host command clears the crash count and restarts a running API. If the host forces `OPENMAPX_SAFE_MODE=1`, remove the override from `infra/docker/.env` and run `openmapx compose up`. First check that disabled services are no longer selected. Starting the whole stack can restart a stopped service that is still selected.
 
 Check the API logs and **Integrations**. **Extension disabled** means the operator disabled its parent. **Not compatible** requires a compatible version. **Failed to load** can indicate a code, migration or database error. Fix the failure and reload. After resolving the problem, run `openmapx ext enable EXTENSION_ID` on the host and check **Extensions → Installed**.
 

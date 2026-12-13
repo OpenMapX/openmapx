@@ -94,7 +94,7 @@ async function disableUnderLease(
     running.exitCode !== 0 ||
     !running.stdout.split("\n").some((line) => line.trim() === CORE_SERVICE_ID.postgis)
   ) {
-    log.err("The database is not running; use: openmapx control safe-mode on");
+    log.err("The database is not running. Recover PostgreSQL before retrying offline disable.");
     return 1;
   }
   const { user, database } = await postgisLogin(paths.root);
@@ -105,7 +105,7 @@ ${id}
 \\.
 WITH disabled AS (
   UPDATE installed_extension e SET enabled = false, updated_at = now()
-  FROM _openmapx_target t WHERE e.id = t.id RETURNING e.id
+  FROM _openmapx_target t WHERE e.id = t.id AND e.installation_kind = 'catalog' RETURNING e.id
 ), logged AS (
   INSERT INTO admin_audit_log (action, target_type, target_id, details)
   SELECT 'extension.disable', 'extension', id, '{"origin":"host","offline":true}'::jsonb FROM disabled
@@ -143,7 +143,7 @@ COMMIT;
   );
   if (result.exitCode !== 0) {
     log.err(
-      `Could not disable ${id} (psql exit ${result.exitCode}); if the database cannot be reached, use: openmapx control safe-mode on`,
+      `Could not disable ${id} (psql exit ${result.exitCode}); check PostgreSQL and retry offline disable`,
     );
     return 1;
   }
@@ -157,13 +157,18 @@ COMMIT;
     const current = ownedServices(paths.root, id);
     if (
       changed?.id !== id ||
+      current.size !== recorded.size ||
+      ![...current].every((target) => recorded.has(target)) ||
       !Array.isArray(changed.services) ||
       !changed.services.every(
         (target: unknown) => isComponentId(target) && recorded.has(target) && current.has(target),
       )
     )
       throw new Error("Cannot verify service ownership");
-    const targets = new Set<string>(changed.services);
+    // During an update the agent can start a service before the API records
+    // it as an installed component. Cover every service confirmed by both
+    // reads of the local records and protected by this lease.
+    const targets = current;
     // The database call can outlive a container replacement. Recheck the
     // installation and act on the current full IDs only.
     const ids = (targets.size ? await stackContainers(paths.infraDir) : [])

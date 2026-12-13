@@ -195,6 +195,35 @@ describe("openmapx extensions disable", () => {
     expect(hostTransport.changeHostExtension).not.toHaveBeenCalled();
   });
 
+  it("stops a recorded service started before an interrupted update saved its component row", async () => {
+    returnedRows = response();
+    offline.recorded.mockReturnValue({
+      services: [record(places.serviceId, "acme-places")],
+      incompatible: [],
+    });
+    offline.inventory.mockResolvedValue([database, places]);
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(0);
+    expect(offline.docker).toHaveBeenCalledExactlyOnceWith([
+      "container",
+      "stop",
+      places.containerId,
+    ]);
+  });
+
+  it("reports new ownership outside the lease without stopping the unleased service", async () => {
+    returnedRows = response();
+    offline.recorded.mockReturnValueOnce({ services: [], incompatible: [] }).mockReturnValue({
+      services: [record(places.serviceId, "acme-places")],
+      incompatible: [],
+    });
+    offline.inventory.mockResolvedValue([database, places]);
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(offline.docker).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("may still be running");
+  });
+
   it.each(["api", "postgis", "neighbour", "places;stop", "unknown"])(
     "never stops %s on a database claim alone",
     async (name) => {
@@ -305,7 +334,7 @@ describe("openmapx extensions disable", () => {
     expect(process.exitCode).toBe(1);
     expect(execa).not.toHaveBeenCalled();
     expect(output.join("\n")).toContain(
-      "The database is not running; use: openmapx control safe-mode on",
+      "The database is not running. Recover PostgreSQL before retrying offline disable.",
     );
   });
 
