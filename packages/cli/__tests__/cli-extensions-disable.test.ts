@@ -5,8 +5,22 @@ import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
+import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerCompose } from "../src/lib/docker";
 
+// Without --offline, disable queues through the host transport.
+const hostTransport = vi.hoisted(() => ({
+  HostExtensionError: class HostExtensionError extends Error {},
+  previewHostExtension: vi.fn(),
+  installHostExtension: vi.fn(),
+  updateHostExtension: vi.fn(),
+  changeHostExtension: vi.fn(),
+}));
+vi.mock("../src/lib/extension-host", () => hostTransport);
+vi.mock("../src/lib/agent-integrations", async (original) => ({
+  ...(await original<typeof import("../src/lib/agent-integrations")>()),
+  runsInAgent: vi.fn(() => false),
+}));
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
@@ -42,6 +56,10 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw new Error("Unexpected immediate process.exit");
   });
+  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
+  hostTransport.changeHostExtension
+    .mockReset()
+    .mockResolvedValue({ jobId: "0193e4a0-0000-7000-8001-000000000001" });
   postgisRunning = true;
   returnedRows = "acme-places\n";
   vi.mocked(dockerCompose)
@@ -159,14 +177,34 @@ describe("openmapx extensions disable", () => {
     expect(output.join("\n")).not.toContain("Disabled acme-places");
   });
 
-  it("asks for a session file or --offline when neither is given", async () => {
+  it("queues the disable on the host without --offline, never touching the database", async () => {
     await run("extensions", "disable", "acme-places");
 
-    expect(process.exitCode).toBe(1);
-    expect(output.join("\n")).toContain(
-      "Pass --session-file to disable the extension through the API, or --offline to disable it without the API.",
-    );
+    expect(process.exitCode).toBe(0);
+    expect(hostTransport.changeHostExtension).toHaveBeenCalledWith({
+      action: "disable",
+      target: { id: "acme-places" },
+    });
     expect(execa).not.toHaveBeenCalled();
+    expect(dockerCompose).not.toHaveBeenCalled();
+  });
+
+  it("refuses --offline inside the operations agent before it looks at the database", async () => {
+    vi.mocked(runsInAgent).mockReturnValue(true);
+    vi.mocked(process.exit).mockImplementation((code) => {
+      throw new Error(`exit:${code ?? 0}`);
+    });
+
+    await expect(run("extensions", "disable", "acme-places", "--offline")).rejects.toThrow(
+      "exit:1",
+    );
+
+    expect(output.join("\n")).toContain(
+      "openmapx ext disable runs on the host only, never in the operations agent.",
+    );
+    expect(dockerCompose).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(hostTransport.changeHostExtension).not.toHaveBeenCalled();
   });
 
   it("keeps ext as an alias of extensions", async () => {

@@ -687,21 +687,19 @@ async function installExtensionNow(
     const integrationInspections = new Map<string, IntegrationInspection>(inspected.integrations);
     const services = inspectedServices(opts, inspections);
 
-    // The install review, as the administrator confirmed it. Nothing has
+    // The install review, as the host operator confirmed it. Nothing has
     // changed yet; a refusal here leaves the deployment as it was.
     step = "review";
     await extensionStep(workflow, "review", opts, async () => {
       const state = await readReviewState(manifest);
       const review = await reviewExtensionInstall(opts, inspections, integrationInspections, state);
       if (review.problems.length > 0) throw new ExtensionPreflightError(review.problems.join("; "));
-      if (opts.confirmation !== undefined || !installedBefore) {
-        if (opts.confirmation !== review.confirmation)
-          throw new ExtensionPreflightError(
-            "This extension needs a fresh review and explicit confirmation",
-          );
-      } else if (review.changes?.reviewRequired) {
+      if (opts.confirmation === undefined && installedBefore && review.changes?.reviewRequired)
         throw new ExtensionReviewRequiredError(review.changes, state.secretRecipientKeys);
-      }
+      if (!opts.confirmation || opts.confirmation !== review.confirmation)
+        throw new ExtensionPreflightError(
+          "This extension needs a fresh review and explicit confirmation",
+        );
       const supplied = opts.settings ?? [];
       const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));
       for (const setting of supplied) {
@@ -2157,9 +2155,8 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
     resumeLater = isPending(error) || ctx.signal.aborted;
     throw error;
   } finally {
-    // Also on terminal failures: a daily check that ran while this job held
-    // the extension skipped queuing a disable, so re-evaluate once this job
-    // finishes (not when it yields to resume later).
+    // Refresh notices for the version left installed, including after a
+    // failed update. A suspended job still has work to do.
     if (!resumeLater) {
       try {
         const { enforceRevocations } = await import("./extension-revocation-check");

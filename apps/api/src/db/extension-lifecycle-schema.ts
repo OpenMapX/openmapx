@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
-  foreignKey,
   index,
   integer,
   jsonb,
@@ -13,7 +12,6 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import { oneOf } from "./closed-value-check";
-import { installedExtension } from "./installed-extension-schema";
 
 /**
  * One extension-level `config[]` value: plain, or encrypted when the entry is a
@@ -113,34 +111,7 @@ export const extensionRevocationSnapshot = pgTable(
   ],
 );
 
-/** A critical advisory an administrator acknowledged by enabling the extension again. */
-export const extensionAdvisoryAck = pgTable(
-  "extension_advisory_ack",
-  {
-    extensionId: text("extension_id").notNull(),
-    advisoryKey: text("advisory_key").notNull(),
-    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      name: "extension_advisory_ack_pkey",
-      columns: [table.extensionId, table.advisoryKey],
-    }),
-    // An acknowledgement belongs to one installed copy of the extension.
-    foreignKey({
-      name: "extension_advisory_ack_extension_id_fkey",
-      columns: [table.extensionId],
-      foreignColumns: [installedExtension.id],
-    }).onDelete("cascade"),
-    check(
-      "extension_advisory_ack_advisory_key_check",
-      sql`${table.advisoryKey} ~ '^[a-f0-9]{64}$'`,
-    ),
-  ],
-);
-
 export type ExtensionSettingRow = typeof extensionSetting.$inferSelect;
 export type ExtensionNameClaimRow = typeof extensionNameClaim.$inferSelect;
 export type ExtensionCatalogSourceRow = typeof extensionCatalogSource.$inferSelect;
 export type ExtensionRevocationSnapshotRow = typeof extensionRevocationSnapshot.$inferSelect;
-export type ExtensionAdvisoryAckRow = typeof extensionAdvisoryAck.$inferSelect;

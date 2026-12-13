@@ -1,0 +1,308 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { withLocalDeadline } from "../src/lib/execution-deadline";
+import {
+  changeHostExtension,
+  HostExtensionError,
+  installHostExtension,
+  previewHostExtension,
+  updateHostExtension,
+} from "../src/lib/extension-host";
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  docker: vi.fn(),
+  run: vi.fn(),
+  audit: vi.fn(),
+  agent: vi.fn(),
+  current: vi.fn(),
+  pin: vi.fn(),
+  open: vi.fn(),
+}));
+vi.mock("../src/lib/paths", () => ({
+  repoPaths: () => ({ infraDir: "/installation/infra/docker" }),
+}));
+vi.mock("../src/lib/agent-integrations", () => ({ runsInAgent: mocks.agent }));
+vi.mock("../src/lib/control-audit", () => ({ appendControlAudit: mocks.audit }));
+vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.list }));
+vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
+vi.mock("execa", () => ({ execa: mocks.run }));
+vi.mock("@openmapx/core/server", () => ({
+  services: {
+    currentConfigurationGeneration: mocks.current,
+    openReleaseUpdate: mocks.open,
+    configurationGenerationComposeFile: () => import.meta.filename,
+    configurationImageReference: () => "api:local",
+    readServiceReleaseImageSelection: mocks.pin,
+    composeEnvironment: () => ({ PATH: "safe" }),
+  },
+}));
+const jobId = "28a72fd3-d742-499e-9478-dcc24cd390d5";
+const accepted = JSON.stringify({ outcome: "queued", jobId });
+const id = "example";
+const token = "private-value";
+const target = { id, confirmation: "a".repeat(64), settings: { token } };
+const api = {
+  serviceId: "api",
+  containerId: "c".repeat(64),
+  imageId: "sha256:" + "e".repeat(64),
+  revisionId: "previous",
+};
+const preview = {
+  extension: { id, name: "Example", version: "2" },
+  sourceTrust: "community",
+  sourceUrl: null,
+  changelog: null,
+  code: { backend: false, web: false },
+  integrations: [],
+  services: [],
+  databaseRoles: [],
+  missingHostPaths: [],
+  providedCapabilities: [],
+  settings: [],
+  changes: null,
+  warnings: [],
+  problems: [],
+  confirmation: target.confirmation,
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.current.mockReturnValue("applied");
+  mocks.open.mockReturnValue(null);
+  mocks.agent.mockReturnValue(false);
+  mocks.pin.mockReturnValue({ imageReference: "api:local" });
+  mocks.list.mockResolvedValue([api]);
+  mocks.docker.mockImplementation(async (args: string[]) =>
+    args[0] === "image" ? api.imageId : "healthy",
+  );
+  mocks.run.mockResolvedValue({ stdout: accepted, exitCode: 0 });
+});
+describe("operator admission through the installed API", () => {
+  it("uses a single fixed command by full container ID; only stdin carries settings", async () => {
+    await expect(installHostExtension(target)).resolves.toEqual({ jobId });
+    expect(mocks.run).toHaveBeenCalledExactlyOnceWith(
+      "docker",
+      [
+        "exec",
+        "-i",
+        "-e",
+        expect.stringMatching(/^OPENMAPX_EXTENSION_DEADLINE_AT=\d+$/),
+        api.containerId,
+        "node",
+        "--max-old-space-size=192",
+        "--import",
+        "tsx/esm",
+        "/app/apps/api/dist/extension-host.js",
+      ],
+      expect.objectContaining({
+        extendEnv: false,
+        env: { PATH: "safe" },
+        input: JSON.stringify({ action: "install", target }),
+        stderr: "ignore",
+        reject: false,
+        timeout: 180000,
+        maxBuffer: 4194304,
+      }),
+    );
+    expect(mocks.list).toHaveBeenCalledWith("/installation/infra/docker");
+    expect(mocks.docker).toHaveBeenCalledWith([
+      "image",
+      "inspect",
+      "--format",
+      "{{.Id}}",
+      "api:local",
+    ]);
+    expect(mocks.docker).toHaveBeenCalledWith([
+      "container",
+      "inspect",
+      "--format",
+      "{{.State.Health.Status}}",
+      api.containerId,
+    ]);
+    expect(mocks.audit).toHaveBeenCalledBefore(mocks.run);
+    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(token);
+    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(target.confirmation);
+    expect(JSON.stringify(mocks.audit.mock.calls)).toContain(jobId);
+  });
+  it("sends a review without a mutation and returns the typed preview", async () => {
+    mocks.run.mockResolvedValue({
+      stdout: JSON.stringify({ outcome: "preview", preview }),
+      exitCode: 0,
+    });
+    await expect(previewHostExtension({ id })).resolves.toEqual(preview);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+  it("allows a checked development image and preserves backup on update", async () => {
+    mocks.pin.mockReturnValue({ imageReference: null });
+    await expect(updateHostExtension({ ...target, backup: true })).resolves.toEqual({ jobId });
+    expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({
+      action: "update",
+      target: { ...target, backup: true },
+    });
+  });
+  it.each([
+    ["in the agent", () => mocks.agent.mockReturnValue(true)],
+    ["open update", () => mocks.open.mockReturnValue({})],
+    [
+      "unreadable state",
+      () =>
+        mocks.open.mockImplementation(() => {
+          throw Error(token);
+        }),
+    ],
+    ["no generation", () => mocks.current.mockReturnValue(null)],
+    ["stale generation", () => mocks.current.mockReturnValueOnce("different")],
+    ["no API", () => mocks.list.mockResolvedValue([])],
+    ["two APIs", () => mocks.list.mockResolvedValue([api, api])],
+    ["foreign project", () => mocks.list.mockRejectedValue(Error(token))],
+    ["ambiguous id", () => mocks.list.mockResolvedValue([{ ...api, containerId: "a" }])],
+    ["wrong release", () => mocks.pin.mockReturnValue({ imageReference: "elsewhere" })],
+    [
+      "wrong image",
+      () => mocks.list.mockResolvedValue([{ ...api, imageId: "sha256:" + "f".repeat(64) }]),
+    ],
+    [
+      "unhealthy",
+      () => mocks.docker.mockResolvedValueOnce(api.imageId).mockResolvedValueOnce("starting"),
+    ],
+    ["open during checks", () => mocks.open.mockReturnValueOnce(null).mockReturnValue({})],
+    [
+      "audit failure",
+      () =>
+        mocks.audit.mockImplementation(() => {
+          throw Error(token);
+        }),
+    ],
+  ] as const)("sends nothing with %s", async (_, arrange) => {
+    arrange();
+    const result = await installHostExtension(target).catch((err: unknown) => err);
+    expect(result).toBeInstanceOf(HostExtensionError);
+    expect(String(result)).not.toContain(token);
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+  it("requires a complete and bounded request before Docker", async () => {
+    await expect(updateHostExtension({ ...target, confirmation: "" })).rejects.toBeInstanceOf(
+      HostExtensionError,
+    );
+    await expect(
+      updateHostExtension({
+        ...target,
+        settings: Object.fromEntries(
+          Array.from({ length: 80 }, (_, i) => [String(i), "x".repeat(16_384)]),
+        ),
+      }),
+    ).rejects.toBeInstanceOf(HostExtensionError);
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+  it.each([
+    accepted + "\n" + accepted,
+    token,
+    JSON.stringify({ outcome: "queued", jobId: token }),
+    JSON.stringify({ outcome: "refused", reason: "invalid", message: token }),
+    JSON.stringify({ outcome: "preview", preview }),
+    " ".repeat(4_194_304) + accepted,
+  ])(
+    "treats a malformed or mismatched response as ambiguous without retrying ($#)",
+    async (stdout) => {
+      mocks.run.mockResolvedValue({ exitCode: 0, stdout });
+      const result = await installHostExtension(target).catch((err: unknown) => err);
+      expect(result).toBeInstanceOf(HostExtensionError);
+      expect(String(result)).toMatch(/Activity/);
+      expect(String(result)).not.toContain(token);
+      expect(mocks.run).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("does not mistake a queue acceptance for a review", async () => {
+    await expect(previewHostExtension({ id })).rejects.toBeInstanceOf(HostExtensionError);
+  });
+  it("deducts a shutdown margin from a shorter inherited deadline", async () => {
+    const start = Date.now();
+    await withLocalDeadline(30_000, () => installHostExtension(target));
+    const deadline = Number(mocks.run.mock.calls[0]?.[1][3].split("=")[1]);
+    expect(deadline).toBeGreaterThanOrEqual(start + 24_900);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 25_100);
+  });
+  it("does not submit or start a host audit when no execution time remains", async () => {
+    await expect(withLocalDeadline(4_000, () => installHostExtension(target))).rejects.toThrow(
+      /Nothing was sent/,
+    );
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "records an interrupted %s request as unconfirmed and removes both hooks",
+    async (signal) => {
+      const before = process.listeners(signal);
+      const counts = () => ["SIGINT", "SIGTERM"].map((sig) => process.listenerCount(sig));
+      const originalCounts = counts();
+      let aborted = false;
+      mocks.run.mockImplementationOnce(async (_cmd, _args, options) => {
+        // Invoke only the command's own hook. Never signal the test process.
+        const interrupt = process.listeners(signal).find((handler) => !before.includes(handler));
+        interrupt?.(signal);
+        aborted = options.cancelSignal?.aborted === true;
+        return { exitCode: 0, stdout: accepted };
+      });
+      await expect(installHostExtension(target)).rejects.toThrow(/Activity/);
+      expect(aborted).toBe(true);
+      expect(counts()).toEqual(originalCounts);
+      expect(mocks.run).toHaveBeenCalledTimes(1);
+      expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
+        action: "extension.install",
+        phase: "unconfirmed",
+      });
+    },
+  );
+  it("distinguishes removing an installed extension from purging retained data", async () => {
+    mocks.run.mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({ outcome: "refused", reason: "already-installed" }),
+    });
+    await expect(changeHostExtension({ action: "purge", target: { id } })).rejects.toThrow(
+      /ext remove/,
+    );
+  });
+  it("explains refusals using local messages", async () => {
+    mocks.run.mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({ outcome: "refused", reason: "revoked" }),
+    });
+    await expect(updateHostExtension(target)).rejects.toThrow(/advisory|withdrawn/);
+    expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
+      action: "extension.update",
+      phase: "refused",
+      reason: "revoked",
+    });
+  });
+  it("never relays a command error or reports success on process failure", async () => {
+    mocks.run
+      .mockRejectedValueOnce(Error(token))
+      .mockResolvedValueOnce({ exitCode: 1, stdout: accepted });
+    for (let i = 0; i < 2; i++) {
+      const err = await installHostExtension(target).catch((e: unknown) => e);
+      expect(String(err)).toMatch(/Activity/);
+      expect(String(err)).not.toContain(token);
+    }
+    expect(mocks.run).toHaveBeenCalledTimes(2);
+    expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
+      action: "extension.install",
+      phase: "unconfirmed",
+    });
+  });
+  it("preserves the job id if only the final audit write fails", async () => {
+    mocks.audit
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        throw Error(token);
+      });
+    await expect(installHostExtension(target)).resolves.toEqual({ jobId });
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("sends the explicit choice to the fixed executor without flags or URLs", async () => {
+  const request = { action: "remove", target: { id, data: "keep" } } as const;
+  await expect(changeHostExtension(request)).resolves.toEqual({ jobId });
+  expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual(request);
+  expect(JSON.stringify(mocks.audit.mock.calls)).toContain("extension.remove");
+});

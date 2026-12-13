@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
@@ -42,6 +43,24 @@ export function pendingMigrations(entries: JournalEntry[], lastAppliedAt: number
 function readJournal(migrationsFolder: string): JournalEntry[] {
   const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"));
   return (journal as { entries: JournalEntry[] }).entries;
+}
+
+/** Operator commands must use the installed schema. They never run migrations. */
+export async function assertCurrentMigrationHead(
+  session: Sql,
+  migrationsFolder: string,
+): Promise<void> {
+  const head = readJournal(migrationsFolder).at(-1);
+  if (!head) throw new Error("Missing migration journal");
+  const [row] = await session<{ applied: string; hash: string }[]>`
+    SELECT created_at::text AS applied, hash FROM drizzle.__drizzle_migrations
+    ORDER BY created_at DESC LIMIT 1
+  `;
+  const hash = createHash("sha256")
+    .update(readFileSync(join(migrationsFolder, `${head.tag}.sql`)))
+    .digest("hex");
+  if (!row || row.applied !== String(head.when) || row.hash !== hash)
+    throw new Error("Unexpected database migration head");
 }
 
 /** The newest applied migration's timestamp, or null before the first migration. */

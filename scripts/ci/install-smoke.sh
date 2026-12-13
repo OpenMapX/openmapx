@@ -368,7 +368,7 @@ wait_for_job() {
 #   extension_confirmation <catalogue id or manifest URL>
 extension_confirmation() {
   local output fingerprint
-  output="$(admin_cli ext preview "$1" 2>&1)" || {
+  output="$(openmapx ext preview "$1" 2>&1)" || {
     printf '%s\n' "$output" >&2
     fail "ext preview failed"
   }
@@ -383,7 +383,7 @@ extension_confirmation() {
 #   install_extension <catalogue id or manifest URL> [<install option>...]
 install_extension() {
   local output job
-  output="$(admin_cli ext install "$@" 2>&1)" || {
+  output="$(openmapx ext install "$@" 2>&1)" || {
     printf '%s\n' "$output" >&2
     fail "ext install failed"
   }
@@ -397,7 +397,7 @@ install_extension() {
 #   extension_job extensions <command> <argument>...
 extension_job() {
   local output job
-  output="$(admin_cli "$@" 2>&1)" || {
+  output="$(openmapx "$@" 2>&1)" || {
     printf '%s\n' "$output" >&2
     fail "$1 $2 failed"
   }

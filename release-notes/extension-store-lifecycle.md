@@ -10,7 +10,7 @@ impacts: [breaking, migration, security, operator-action]
 **Disable** stops it and keeps it installed: its integrations are left out and
 its service containers are removed, while its data, settings and repositories
 stay. **Enable** starts it again and waits until its services are healthy.
-Both are under **Admin → Extensions → Installed** and in the CLI. Updating a
+Both run on the host. Updating a
 disabled extension enables it.
 
 **Uninstall asks what happens to the data.** There is no default. "Keep data"
@@ -20,7 +20,7 @@ later install of the same id. "Remove data" deletes all of them and cannot be
 undone; backups made earlier and the audit trail stay. Keeping is refused while
 erasure requests for the extension's data have not been carried out. Data an
 uninstall kept is listed under **Data kept from uninstalled extensions** and
-can be removed there later. A removal that is refused (a database role a backup
+can be purged later on the host. A removal that is refused (a database role a backup
 is using, a kept `openmapx__previous` database, a volume or network still in
 use) leaves what it could not delete listed as kept data and says what to do.
 
@@ -31,31 +31,9 @@ use) leaves what it could not delete listed as kept data and says what to do.
 disable, uninstall or data removal of an extension is queued or running,
 another change of the same extension is refused.
 
-**A critical revocation now disables an installed extension.** The instance
-reads the revocation feed once a day and applies it to what is installed. An
-installed extension whose version a `critical` entry covers gets a critical
-item under attention and is disabled. Nothing is uninstalled and no data is
-deleted. An administrator can read the advisory and enable the extension again;
-that acknowledgement covers exactly that advisory, and a changed reason or
-bound disables the extension once more. An extension listed as `removed` only
-gets a warning item. A catalog's own `removed` or `critical` block still only
-stops installs and updates; the **Installed** tab shows it on an installed copy
-and asks for a confirmation before a disabled copy is enabled. Two new settings
-under **Admin → Settings**:
-`extensions.remoteDisable` (default on; off means the advisory is only
-reported) and `extensions.revocationCheck` (default on; off means no daily
-request).
+**A critical advisory requires operator action.** The daily revocation check raises a critical notice for affected versions. The feed never stops a running copy. The operator can disable it, remove it or update to a safe version. The host refuses affected versions on install, update and enable, even if an administrator previously acknowledged the advisory. A withdrawal alone blocks installation and updates but allows an existing copy to run.
 
-**The copy of the revocation feed is kept in the database and never expires.**
-Earlier it was kept in Redis for 30 days, and not at all without Redis. While
-the feed cannot be read, every earlier denial stays in force and the store says
-since when. On an instance that has never read the feed and cannot reach it, no
-revocation is known and installs are not refused for that reason; the store
-says so. When the stored copy itself cannot be read and the feed cannot be
-reached, installs, updates and previews are refused
-(`EXTENSION_REVOCATION_UNVERIFIED`); enabling an extension is refused
-(409 `EXTENSION_REVOCATION_UNVERIFIED`) whenever the stored copy cannot
-be read.
+The database keeps the last readable feed across outages. On an instance without a successful first read, only catalog denials apply. If the stored copy is unreadable and the feed cannot be reached, preview, install, update and enable are refused. The `extensions.revocationCheck` setting controls daily downloads. Browsing and operator commands can still refresh the feed.
 
 **The default catalog is read from the catalog repository's `main` branch.**
 Earlier each release read the catalog at one recorded commit. The new setting
@@ -99,18 +77,10 @@ attention item says so.
 
 ### For users of the host CLI
 
-- New: `openmapx extensions enable <id> [--acknowledge-advisory <key>]`,
-  `extensions disable <id>` (through the API; `--offline` is unchanged),
-  `extensions purge <id>`, `extensions retained` (lists kept data) and
-  `extensions prereleases <id> <on|off>`.
-- Changed: `extensions remove <id>` requires exactly one of `--keep-data` and
-  `--remove-data`. `--remove-data` and `purge` ask for a typed `y` or `--yes`.
-  A script that ran `ext remove <id>` now exits 1 without a request.
-- `install`, `update`, `remove`, `enable`, `disable` and `purge` wait once
-  for a 429's `Retry-After` (at most 60 seconds) and try once more.
-- `extensions list` shows each extension's state (including advisory states),
-  `extensions browse` shows revoked entries and stale revocation data, and
-  `update apply` prints the extensions the release cannot run.
+- Use `openmapx ext preview` to review each install or update. Supply the reviewed confirmation for both.
+- Use `openmapx ext disable <id>` or `openmapx ext enable <id>` to change the state. If the API cannot start, see [Safe mode](../docs/docs/administration/safe-mode.md).
+- Choose exactly one of `--keep-data` and `--remove-data` with `openmapx ext remove <id>`. Use `openmapx ext purge <id>` to delete retained data later. Destructive changes require confirmation.
+- Check **Admin → Activity** for the outcome, especially after a lost connection. No command retries a change automatically.
 
 ### For extension authors and catalog maintainers
 
@@ -122,41 +92,23 @@ attention item says so.
 - A verified entry needs a higher `version` for hosts to offer it as an update.
 - The extension id `retained` is reserved, beside the earlier ones.
 - In the revocation feed, an advisory is identified by its `id`, `maxVersion`
-  and `reason` together. Editing the reason or the bound makes it a new
-  advisory, which disables acknowledged copies again. `reason` is shown at most
+  and `reason` together. Editing the reason or the bound makes it a new advisory. `reason` is shown at most
   500 characters long, without control characters.
 - `@openmapx/extension-contracts` exports `incompatibleRequirements` and
   `HOST_PLATFORM_VERSIONS` (see its changeset).
 
 ### For API client maintainers
 
-- `DELETE /api/admin/extensions/:id` requires the body
-  `{ "data": "keep" | "remove" }`; a request without it is answered 400. It can
-  answer 404 (not installed) and 409 (pending erasures, a job pending recovery,
-  or another job of the extension).
-- New operations: `POST /api/admin/extensions/:id/enable` (optional body
-  `{ acknowledgeAdvisory }`), `POST …/:id/disable`, `POST …/:id/purge`,
-  `GET /api/admin/extensions/retained` and `PUT …/:id/prereleases`.
+- Read retained data with `GET /api/admin/extensions/retained`. Run extension package changes on the host.
 - `GET /api/admin/extensions/catalog` has new required response fields:
   `catalogSource { mode, read }`, `revocationCheckedAt`,
   `revocationCheckEnabled`, and per entry `prerelease`, `prereleaseAvailable`,
   `showPrereleases` and `changelog`. The entry detail gains a required
   `prereleaseAvailable`.
 - `GET /api/admin/extensions/installed` has new required fields per extension:
-  `enabled`, `disabledReason`, `advisoryKey`, `advisoryAcknowledged`,
+  `enabled`, `disabledReason`, `advisoryKey`,
   `pendingErasures`, `showPrereleases`, `prereleaseAvailable`, `changelog` and
   `hasSettings`. `hasUpdate` is `true` only for a higher semantic version.
-- `POST …/install` and `POST …/:id/update` can answer 409.
-- New refusal codes: `EXTENSION_NOT_INSTALLED`, `EXTENSION_NOT_RETAINED`,
-  `EXTENSION_ALREADY_ENABLED`, `EXTENSION_ALREADY_DISABLED`,
-  `EXTENSION_INSTALLED`, `EXTENSION_RECOVERY_PENDING`, `EXTENSION_JOB_ACTIVE`,
-  `EXTENSION_REVOCATION_UNVERIFIED`, `EXTENSION_ADVISORY_UNACKNOWLEDGED`,
-  `EXTENSION_ERASURES_PENDING` and `EXTENSION_CATALOG_UNAVAILABLE`. An enable
-  under an advisory answers 409 with required `code`
-  (`EXTENSION_ADVISORY_UNACKNOWLEDGED`) and
-  `advisory { key, reason, maxVersion }`; a keep-data remove while erasures
-  are pending answers 409 with required `code` (`EXTENSION_ERASURES_PENDING`)
-  and `pendingErasures`.
 - The audit log gains the actions `extension.enable`, `extension.disable`,
   `extension.purge` and `extension.prereleases.set`; the remove entry records
   the data choice.
@@ -195,11 +147,7 @@ of other catalogs.
 - Decide whether `extensions.catalogSource` stays `latest`. Set it to `pinned`
   (on the default catalog's row under **Sources**) if the offered verified
   entries should change only with an OpenMapX release.
-- Decide whether `extensions.remoteDisable` stays on. Turn it off if a
-  revocation must never stop a running extension on its own; you are then only
-  notified.
-- Change scripts that uninstall extensions to pass the data choice: a flag for
-  `ext remove <id>`, the body for `DELETE /api/admin/extensions/:id`.
+- Change scripts that used the retired routes to call the [host commands](../docs/docs/administration/community-extensions.md#use-the-cli).
 - Do not plan on OpenConditions 0.8.2 from the catalog; wait for a release that
   pins its services to commits.
 - Known limitation: after a rollback to an earlier release that leaves this

@@ -25,7 +25,6 @@ export type ListAdminInstalledExtensions200ExtensionsItem = {
   enabled: boolean;
   disabledReason: ListAdminInstalledExtensions200ExtensionsItemDisabledReason;
   advisoryKey: string | null;
-  advisoryAcknowledged: boolean;
   /**
    * @minimum 0
    * @maximum 9007199254740991

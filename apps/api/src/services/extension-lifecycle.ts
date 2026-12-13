@@ -4,7 +4,6 @@
  * extension workflow, like the install and remove jobs.
  */
 import {
-  ADVISORY_KEY_PATTERN,
   EXTENSION_DISABLED_REASONS,
   type ExtensionDisabledReason,
 } from "@openmapx/core/api-contracts";
@@ -28,8 +27,9 @@ import {
 import { readCommunityServices } from "./community-repositories";
 import { assertExtensionActivated } from "./extension-activation";
 import { extensionRequirements } from "./extension-compatibility";
+import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { removeExtensionData } from "./extension-data-removal";
-import { ExtensionPreflightError, REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
+import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import {
   applySelectionRoots,
@@ -39,14 +39,13 @@ import {
 } from "./extension-installer";
 import { claimedExtensionIds } from "./extension-name-claims";
 import { withExtensionChangeLock } from "./extension-recovery";
-import { feedAdvisoryFor, readRevocations } from "./extension-revocations";
+import { advisoryText } from "./extension-revocations";
 import {
-  acknowledgeAdvisory,
-  acknowledgedAdvisoryKeys,
   installedExtensionIds,
   installedExtensionRecord,
   setExtensionEnabled,
 } from "./extension-state";
+import { getKillSwitch } from "./extension-store";
 import {
   completedExtensionStep,
   extensionDatabaseStep,
@@ -60,8 +59,10 @@ import { getServiceRegistry, initServiceRegistry } from "./service-registry";
 
 export interface ExtensionDisablePayload {
   id: string;
+  /** Null when the host or the platform itself asks. */
   actorId: string | null;
   reason: ExtensionDisabledReason;
+  /** Only on an advisory disable an earlier release queued. */
   advisoryKey?: string;
   resumeOnly?: boolean;
 }
@@ -97,8 +98,11 @@ async function disableExtensionNow(
   payload: ExtensionDisablePayload,
 ): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
   const { id } = payload;
-  // A queued retry must not reverse an enable that won the change lock.
-  if (payload.resumeOnly && (await installedExtensionRecord(id))?.enabled !== false)
+  // A queued retry must not reverse an enable that won the change lock. The
+  // feed never stops an extension: an advisory disable an earlier release
+  // queued only finishes a teardown that has already begun.
+  const finishOnly = payload.resumeOnly === true || payload.reason === "advisory";
+  if (finishOnly && (await installedExtensionRecord(id))?.enabled !== false)
     return { id, services: 0, integrations: 0, skipped: true };
   const workflow = await openExtensionWorkflow(ctx, payload);
   const { dockerComposeAction, renderAndPersistCompose } = extensionEffects(workflow, ctx);
@@ -237,12 +241,19 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
   };
 }
 
+/**
+ * Whether the platform started this disable itself: a stop of an extension
+ * this release cannot run, or the finish of a teardown already begun. An
+ * operator's disable, the host's included, is recorded where it was asked for.
+ */
+function startedByPlatform(payload: ExtensionDisablePayload): boolean {
+  return payload.actorId === null && (payload.reason !== "admin" || payload.resumeOnly === true);
+}
+
 export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = disablePayload(ctx.payload);
   const result = await disableExtension(ctx, payload);
-  // An administrator's disable is recorded by the route that queued it; one
-  // the reconciliation or the revocation check started is recorded here.
-  if (!result.skipped && payload.actorId === null)
+  if (!result.skipped && startedByPlatform(payload))
     await writeAuditLog({
       actorId: null,
       action: "extension.disable",
@@ -258,8 +269,8 @@ export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record
 
 export interface ExtensionEnablePayload {
   id: string;
-  actorId: string;
-  acknowledgedAdvisoryKey?: string;
+  /** Null when the host asks. */
+  actorId: string | null;
 }
 
 /** Why this release cannot run the extension, in the words the job fails with. */
@@ -294,7 +305,7 @@ async function enableExtensionNow(
   ctx: JobContext,
   payload: ExtensionEnablePayload,
 ): Promise<{ id: string; services: number; integrations: number }> {
-  const { id, acknowledgedAdvisoryKey } = payload;
+  const { id } = payload;
   const workflow = await openExtensionWorkflow(ctx, payload);
   const { dockerComposeAction, renderAndPersistCompose, serviceStart } = extensionEffects(
     workflow,
@@ -365,41 +376,21 @@ async function enableExtensionNow(
   // written the enabled state asks again inside the undo path below, so a
   // refusal then leaves the extension disabled.
   const resumedEnabled = completedExtensionStep(workflow, "enable.state") !== undefined;
-  if (!resumedEnabled) await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
+  if (!resumedEnabled) {
+    await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
+    // Asked on every run until the enabled state is written, never answered
+    // from the journal, so a resumed job decides on what holds now.
+    await assertEnableAllowed(id);
+  }
 
-  // A disabled extension this release cannot run can only be updated or
-  // removed. One a current critical advisory of the feed covers is enabled
-  // only with an acknowledgement of that very advisory, stored or given now;
-  // a withdrawal alone does not stop an enable.
-  await extensionStep(workflow, "enable.compatibility", { id }, async () => {
-    const [problem] = incompatibleRequirements(await extensionRequirements(id));
-    if (problem) throw new ExtensionPreflightError(incompatibilitySentence(id, problem));
-    const record = await installedExtensionRecord(id);
-    const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
-    if (unverified)
-      throw new ExtensionPreflightError(
-        REVOCATION_STORE_UNREADABLE_MESSAGE,
-        "EXTENSION_REVOCATION_UNVERIFIED",
-      );
-    const advisory = feedAdvisoryFor(document, id, record?.installedVersion);
-    if (
-      advisory &&
-      advisory.key !== acknowledgedAdvisoryKey &&
-      !(await acknowledgedAdvisoryKeys(id)).has(advisory.key)
-    )
-      throw new ExtensionPreflightError(
-        `Extension "${id}" is under a security advisory (${advisory.reason}); acknowledge advisory ${advisory.key} to enable it`,
-      );
-    return null;
-  });
-
+  // The journal input keeps the shape earlier releases wrote, so a job
+  // resumed across an update matches it; no acknowledgement is stored.
   await extensionDatabaseStep(
     workflow,
     "enable.state",
-    { id, acknowledgedAdvisoryKey: acknowledgedAdvisoryKey ?? null },
+    { id, acknowledgedAdvisoryKey: null },
     async (tx) => {
       await setExtensionEnabled(tx, id, true);
-      if (acknowledgedAdvisoryKey) await acknowledgeAdvisory(tx, id, acknowledgedAdvisoryKey);
       return null;
     },
   );
@@ -514,6 +505,29 @@ async function enableExtensionNow(
   return { id, services: serviceIds.length, integrations: integrationIds.length };
 }
 
+/** Recheck the same critical version ranges as admission. Withdrawal
+ * alone does not stop the operator enabling an existing installation. */
+async function assertEnableAllowed(id: string): Promise<void> {
+  const [problem] = incompatibleRequirements(await extensionRequirements(id));
+  if (problem) throw new ExtensionPreflightError(incompatibilitySentence(id, problem));
+  const record = await installedExtensionRecord(id);
+  const kill = await getKillSwitch({ maxAgeMs: 0 });
+  if (kill.unverified)
+    throw new ExtensionPreflightError(
+      REVOCATION_UNVERIFIED_MESSAGE,
+      "EXTENSION_REVOCATION_UNVERIFIED",
+    );
+  const advisory = criticalAdvisoryFor(kill, id, record?.installedVersion);
+  if (!advisory) return;
+  const reason = advisoryText(advisory.reason);
+  throw new ExtensionPreflightError(
+    advisory.maxVersion === undefined
+      ? `Extension "${id}" is under a security advisory (${reason}) that covers every version; it cannot be enabled`
+      : `Extension "${id}" is under a security advisory (${reason}) that covers version ${advisory.maxVersion} and earlier; update it to a later version to enable it`,
+    "EXTENSION_REVOKED",
+  );
+}
+
 interface SelectionBefore {
   roots: string[];
   wasDefault: boolean;
@@ -526,10 +540,9 @@ const startedStep = (svc: string) => `enable.started:${svc}`;
  * selection back and render. Those are logged and swallowed when they fail, so
  * the job reports the failure that stopped it; the disabled state written next
  * is what counts, and its failure fails the job. Then the integrations are
- * reloaded, so those loaded while the extension was enabled stop serving. An
- * acknowledgement the administrator gave stays. What to undo is read from the
- * job's journal as well as from this run, because a resumed job may undo
- * before its forward path has replayed.
+ * reloaded, so those loaded while the extension was enabled stop serving.
+ * What to undo is read from the job's journal as well as from this run,
+ * because a resumed job may undo before its forward path has replayed.
  */
 async function revertEnable(
   ctx: JobContext,
@@ -614,24 +627,18 @@ function isResumeLater(ctx: JobContext, error: unknown): boolean {
   );
 }
 
+/**
+ * An acknowledgement an earlier release queued with the job is ignored: it
+ * neither admits the enable nor is stored.
+ */
 function enablePayload(value: unknown): ExtensionEnablePayload {
   const payload = (value ?? {}) as Record<string, unknown>;
   if (typeof payload.id !== "string" || payload.id.length === 0)
     throw new Error("extension enable job is missing id");
-  if (typeof payload.actorId !== "string" || payload.actorId.length === 0)
-    throw new Error("extension enable job is missing its actor");
-  if (
-    payload.acknowledgedAdvisoryKey !== undefined &&
-    (typeof payload.acknowledgedAdvisoryKey !== "string" ||
-      !ADVISORY_KEY_PATTERN.test(payload.acknowledgedAdvisoryKey))
-  )
-    throw new Error("extension enable job has a malformed advisory acknowledgement");
   return {
     id: payload.id,
-    actorId: payload.actorId,
-    ...(typeof payload.acknowledgedAdvisoryKey === "string"
-      ? { acknowledgedAdvisoryKey: payload.acknowledgedAdvisoryKey }
-      : {}),
+    actorId:
+      typeof payload.actorId === "string" && payload.actorId.length > 0 ? payload.actorId : null,
   };
 }
 
@@ -644,9 +651,9 @@ export async function handleExtensionEnableJob(ctx: JobContext): Promise<Record<
     resumeLater = isResumeLater(ctx, error);
     throw error;
   } finally {
-    // Also on terminal failures: a daily check that ran while this job held
-    // the extension skipped queuing a disable, so re-evaluate once this job
-    // finishes (not when it yields to resume later).
+    // Also on terminal failures: the advisory notice says whether the
+    // extension runs, so it is brought up to date once this job finishes
+    // (not when it yields to resume later).
     if (!resumeLater) {
       try {
         const { enforceRevocations } = await import("./extension-revocation-check");

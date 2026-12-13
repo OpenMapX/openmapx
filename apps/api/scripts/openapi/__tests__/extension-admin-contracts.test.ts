@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { extensionOperationInventory } from "../../../src/routes/__tests__/helpers/extension-admin-fixtures";
 import { generateDocument } from "../document";
 
-it("collects all eighteen actual extension producers in the current path inventory", async () => {
+it("collects all eleven remaining extension producers in the current path inventory", async () => {
   const document = JSON.parse(await generateDocument());
   const committed = JSON.parse(
     readFileSync(new URL("../../../openapi.json", import.meta.url), "utf8"),
@@ -17,7 +17,7 @@ it("collects all eighteen actual extension producers in the current path invento
       .filter(([, operation]) => operation.tags?.includes("extension-admin"))
       .map(([method, operation]) => [method.toUpperCase(), path, operation.operationId]),
   );
-  expect(tagged).toHaveLength(18);
+  expect(tagged).toHaveLength(11);
   expect(tagged.sort()).toEqual(
     extensionOperationInventory
       .map(([method, path, id]) => [
@@ -43,29 +43,12 @@ it("collects all eighteen actual extension producers in the current path invento
         500,
         ...([
           "getAdminExtensionCatalogEntry",
-          "previewAdminExtensionInstall",
-          "installAdminExtension",
-          "updateAdminExtension",
           "getAdminExtensionSettings",
           "updateAdminExtensionSettings",
-          "removeAdminExtension",
-          "enableAdminExtension",
-          "disableAdminExtension",
-          "purgeAdminExtension",
         ].includes(id)
           ? [404]
           : []),
-        ...([
-          "installAdminExtension",
-          "updateAdminExtension",
-          "updateAdminExtensionSettings",
-          "removeAdminExtension",
-          "enableAdminExtension",
-          "disableAdminExtension",
-          "purgeAdminExtension",
-        ].includes(id)
-          ? [409]
-          : []),
+        ...(["updateAdminExtensionSettings"].includes(id) ? [409] : []),
       ].sort(),
     );
     expect(operation.responses[429].headers).toHaveProperty("retry-after");
@@ -76,21 +59,21 @@ it("collects all eighteen actual extension producers in the current path invento
     );
   }
   for (const suffix of [
+    "install",
+    "install-preview",
+    "{id}",
     "{id}/update",
     "{id}/enable",
     "{id}/disable",
     "{id}/purge",
-    "refresh-catalog",
   ]) {
-    expect(document.paths[`/api/admin/extensions/${suffix}`].post.requestBody).toMatchObject({
-      required: false,
-      content: { "application/json": expect.any(Object) },
-    });
+    expect(document.paths[`/api/admin/extensions/${suffix}`]).toBeUndefined();
   }
-  for (const suffix of ["install", "install-preview", "sources"])
-    expect(document.paths[`/api/admin/extensions/${suffix}`].post.requestBody.required).toBe(true);
-  // An uninstall names what happens to the data; there is no default.
-  expect(document.paths["/api/admin/extensions/{id}"].delete.requestBody.required).toBe(true);
+  expect(document.paths["/api/admin/extensions/refresh-catalog"].post.requestBody).toMatchObject({
+    required: false,
+    content: { "application/json": expect.any(Object) },
+  });
+  expect(document.paths["/api/admin/extensions/sources"].post.requestBody.required).toBe(true);
   expect(document.paths["/api/admin/extensions/{id}/prereleases"].put.requestBody.required).toBe(
     true,
   );

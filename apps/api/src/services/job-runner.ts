@@ -3,7 +3,7 @@ import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson } from "@openmapx/core/ops";
-import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -1860,6 +1860,22 @@ class AdminJobRunner {
       );
       if (claimed) await this.launchJob(claimed, true, signal);
     }
+    // A one-shot operator command commits in a different process. Wake the
+    // normal queue here so a lost reply or an otherwise idle API cannot
+    // strand the request. Only the pump claims new jobs.
+    if (signal?.aborted || this.pumpStopped || this.active.size >= this.maxConcurrent) return;
+    const [queued] = await db
+      .select({ id: adminJob.id })
+      .from(adminJob)
+      .where(
+        and(
+          inArray(adminJob.type, [...EXTENSION_WORKFLOW_JOB_TYPES]),
+          adminJobStatusIn(adminJob.status, ["queued"]),
+          isNull(adminJob.createdByUserId),
+        ),
+      )
+      .limit(1);
+    if (queued && !signal?.aborted) this.wake();
   }
 }
 

@@ -6,27 +6,9 @@ impacts: [breaking, migration, security, operator-action]
 
 ### One install review
 
-Installing or updating an extension now goes through one review, in the admin
-panel or with `pnpm openmapx ext preview`. It shows, for each service, the
-grants it asks for, with host-level grants marked, its host ports, image
-digest, repository commit and rating; each integration with its archive
-digest and whether it runs code in the API or in the browser; the extension's
-settings and where each goes; the database roles with the schemas they
-create; and, for an update, what changes against the installed version. It
-ends in a confirmation fingerprint. An install needs that fingerprint
-(`confirmation` in the API, `--confirmation` in the CLI) and the required
-settings. An update needs it when it adds a grant, a host port, a required
-setting or an integration, adds code that runs in the API or the browser to an
-integration that had none, or comes from a source of another trust level;
-without it, the update job refuses such an update before it changes anything
-and names what was added. In the admin panel, a community extension also needs
-the administrator to tick that they trust its author. `--host-port-confirmation` and the
-request field `hostPortConfirmation` are gone. A review with problems (a
-missing host directory, a name another extension owns, a setting limit) has no
-fingerprint.
+Use `openmapx ext preview` on the host. Review the grants, ports, service image digests, repository commits, archive digests and execution contexts. Check the recipients of each setting and the roles and schemas the services request. Verify the publisher before proceeding.
 
-By default an update first takes a full backup named
-`pre-extension-update-<job id>`; the request field `backup: false` skips it.
+Supply `--confirmation` with that review’s fingerprint for every install and update. This replaces `--host-port-confirmation`. A changed review needs a new confirmation. Missing host directories, name conflicts and settings problems can prevent a fingerprint being issued. The host command requests a pre-update backup named `pre-extension-update-<job id>`.
 
 ### What a community service may request
 
@@ -211,22 +193,11 @@ ingest service apply the migrations before enabling federation.
 - A service may now have 512 configuration fields instead of 128.
 - The audit log has the actions `extension.settings.update` and
   `job.recovery.retry`.
-- Secrets typed into the review dialog are sent at once or fail while
-  offline, and are never kept in the browser's offline cache.
+- Pass secrets using `--set-file` or standard input on the host.
 
 ### API changes
 
-- `POST /api/admin/extensions/install` takes `id` or `manifestUrl`,
-  `confirmation` and optional `settings`; `hostPortConfirmation` is removed.
-- `POST /api/admin/extensions/:id/update` replaces
-  `POST /api/admin/extensions/update/:id`; it takes
-  `{ confirmation?, settings?, backup? }` or no body and answers `404` for an
-  extension that is not installed.
-- `POST /api/admin/extensions/install-preview` answers the review described
-  above: per-service `grants`, `databaseRoles`, `missingHostPaths`,
-  `providedCapabilities`, `integrations`, `code`, `settings`, `changes`,
-  `warnings`, `problems`, `sourceUrl`, `changelog` and a `confirmation` that
-  is null when there are problems.
+- Review and change extension packages on the host. These operations are no longer in the Admin API.
 - The service security rating's `requiresBuiltIn` is replaced by `grants`; the
   rating now scores a service's grants.
 - New: `GET` and `PUT /api/admin/extensions/:id/settings` (the `PUT` needs an
@@ -237,17 +208,6 @@ ingest service apply the migrations before enabling federation.
 - `POST /api/admin/jobs/:id/cancel` answers `409 JOB_RECOVERY_PENDING` for an
   extension job pending recovery, and the job list and detail report such a
   job with `cancelable: false`.
-- The preview, install and update routes answer a refusal the platform raises
-  before the review with a `code` and its reason as `error`, instead of a
-  generic text: `EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`,
-  `EXTENSION_REVOKED`, `EXTENSION_MANIFEST_INVALID`, `EXTENSION_NAME_OWNED`,
-  `EXTENSION_REPOSITORY_REJECTED` (with the repository's problems),
-  `EXTENSION_INTEGRATION_REJECTED` and `EXTENSION_REFUSED`. Install and update
-  also answer `EXTENSION_REVIEW_PROBLEMS` and `EXTENSION_REVIEW_STALE`, and
-  check entered values against the fields they reach before they queue a job,
-  with the settings route's `400 INVALID_EXTENSION_SETTING`; an update without a
-  confirmation reads the review for that when it is given values. Other
-  failures keep the generic text.
 - In the `missingSettings` list that `REQUIRED_SETTINGS_MISSING` error bodies
   carry, each service's `keys` may now hold 512 keys instead of 64. The
   shared error schema of nearly every operation in the OpenAPI document widens

@@ -8,7 +8,6 @@ export type ExtensionCatalogSourceMode = (typeof EXTENSION_CATALOG_SOURCE_MODES)
 export interface ExtensionPolicy {
   catalogSource: ExtensionCatalogSourceMode;
   revocationCheck: boolean;
-  remoteDisable: boolean;
   prereleaseOptIn: string[];
 }
 
@@ -21,18 +20,12 @@ export async function readExtensionPolicy(
   options: { database?: typeof db | null } = {},
 ): Promise<ExtensionPolicy> {
   const values = await resolveSettingValues(
-    [
-      "extensions.catalogSource",
-      "extensions.revocationCheck",
-      "extensions.remoteDisable",
-      "extensions.prereleaseOptIn",
-    ],
+    ["extensions.catalogSource", "extensions.revocationCheck", "extensions.prereleaseOptIn"],
     options,
   );
   return {
     catalogSource: values["extensions.catalogSource"] as ExtensionCatalogSourceMode,
     revocationCheck: values["extensions.revocationCheck"] as boolean,
-    remoteDisable: values["extensions.remoteDisable"] as boolean,
     prereleaseOptIn: values["extensions.prereleaseOptIn"] as string[],
   };
 }

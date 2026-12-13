@@ -106,7 +106,7 @@ vi.mock("../extension-data-removal", async (actual) => ({
 }));
 
 vi.mock("../extension-revocation-check", () => ({
-  enforceRevocations: vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
+  enforceRevocations: vi.fn(async () => ({ flagged: [], cleared: [] })),
 }));
 
 vi.mock("../../utils/audit-log", () => ({
@@ -134,8 +134,6 @@ const installedExtensionState = vi.hoisted(() => ({
 }));
 vi.mock("../extension-state", () => ({
   extensionPendingErasures: vi.fn(async () => 0),
-  acknowledgedAdvisoryKeys: vi.fn(async () => new Set<string>()),
-  acknowledgeAdvisory: vi.fn(async () => undefined),
   installedExtensionIds: vi.fn(async () => ["bundle-x"]),
   installedExtensionRecord: vi.fn(async (id: string) =>
     id === "bundle-x"

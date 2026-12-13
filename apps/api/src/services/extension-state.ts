@@ -1,12 +1,10 @@
 /**
- * The state of installed extensions: whether each is enabled, what an
- * administrator acknowledged, and which extensions a job is changing.
+ * Which extensions are installed and enabled, and which jobs are changing them.
  */
 import { ACTIVE_JOB_STATUSES } from "@openmapx/core/jobs";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { extensionAdvisoryAck } from "../db/extension-lifecycle-schema";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { pendingErasureCount } from "../privacy/extension-subject-data";
 import { EXTENSION_WORKFLOW_JOB_TYPES } from "./extension-workflow";
@@ -18,9 +16,8 @@ type ExtensionWorkflowJobType = (typeof EXTENSION_WORKFLOW_JOB_TYPES)[number];
 let checks: Promise<unknown> = Promise.resolve();
 
 /**
- * Runs the checks that may queue a disable of their own (the revocation check
- * and the reconciliation) one after the other, so that each sees the job the
- * other queued and an extension gets one disable, not two.
+ * Serialize notice evaluation and local compatibility reconciliation so they
+ * see one another's changes to the installed state and pending teardowns.
  */
 export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
   const next = checks.then(run, run);
@@ -137,23 +134,6 @@ export async function extensionPendingErasures(extensionId: string): Promise<num
       ),
     );
   return pendingErasureCount(integrations.map((row) => row.componentId));
-}
-
-export async function acknowledgedAdvisoryKeys(extensionId: string): Promise<Set<string>> {
-  const rows = await db
-    .select({ advisoryKey: extensionAdvisoryAck.advisoryKey })
-    .from(extensionAdvisoryAck)
-    .where(eq(extensionAdvisoryAck.extensionId, extensionId));
-  return new Set(rows.map((row) => row.advisoryKey));
-}
-
-/** Records that an administrator saw the advisory; acknowledging it again changes nothing. */
-export async function acknowledgeAdvisory(
-  tx: DbTransaction,
-  extensionId: string,
-  advisoryKey: string,
-): Promise<void> {
-  await tx.insert(extensionAdvisoryAck).values({ extensionId, advisoryKey }).onConflictDoNothing();
 }
 
 /**

@@ -324,16 +324,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "extensions.revocationCheck",
     label: "Check the extension revocation list daily",
     description:
-      "Once a day the instance requests the public revocation list from the catalogue's host. Turn off to make no such request. The list is then read only when an administrator opens the store or previews, installs or updates an extension, and what was last read still applies.",
-    type: "boolean",
-    default: true,
-  },
-  {
-    group: "extensions",
-    key: "extensions.remoteDisable",
-    label: "Disable an installed extension on a critical advisory",
-    description:
-      "When the revocation list marks an installed extension's version as critical, disable it and report it. Nothing is uninstalled or deleted, and an administrator can enable it again.",
+      "Check the public revocation list once a day. Turning this off stops the daily request. The store and host commands can still refresh the list. Critical advisories warn operators and block affected versions on install, update and enable. Running extensions stay on.",
     type: "boolean",
     default: true,
   },

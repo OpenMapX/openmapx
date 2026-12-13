@@ -70,12 +70,10 @@ export { type CapabilityBindingRow, capabilityBinding } from "./capability-bindi
 export { dataDisclosureEvent } from "./disclosure-schema";
 // Extension settings, name claims, catalogue sources, revocations and advisories
 export {
-  type ExtensionAdvisoryAckRow,
   type ExtensionCatalogSourceRow,
   type ExtensionNameClaimRow,
   type ExtensionRevocationSnapshotRow,
   type ExtensionSettingRow,
-  extensionAdvisoryAck,
   extensionCatalogSource,
   extensionNameClaim,
   extensionRevocationSnapshot,

@@ -21,7 +21,6 @@ export function resetCatalogSources(mode: "latest" | "pinned" = "latest"): void 
   extensionSettings.clear();
   extensionSettings.set("extensions.catalogSource", mode);
   extensionSettings.set("extensions.revocationCheck", true);
-  extensionSettings.set("extensions.remoteDisable", true);
   extensionSettings.set("extensions.prereleaseOptIn", []);
 }
 resetCatalogSources();
@@ -56,7 +55,6 @@ export function inMemoryExtensionPolicy(): typeof ExtensionPolicy {
         "extensions.catalogSource",
       ) as ExtensionPolicy.ExtensionCatalogSourceMode,
       revocationCheck: extensionSettings.get("extensions.revocationCheck") as boolean,
-      remoteDisable: extensionSettings.get("extensions.remoteDisable") as boolean,
       prereleaseOptIn: extensionSettings.get("extensions.prereleaseOptIn") as string[],
     }),
   };

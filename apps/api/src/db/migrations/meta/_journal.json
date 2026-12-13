@@ -71,6 +71,13 @@
       "when": 1797177942420,
       "tag": "0009_retire_admin_deployment",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797183398966,
+      "tag": "0010_retire_extension_overrides",
+      "breakpoints": true
     }
   ]
 }

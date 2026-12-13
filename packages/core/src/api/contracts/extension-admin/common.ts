@@ -1,5 +1,5 @@
 import z from "zod/v4";
-import { adminCountSchema, httpErrorSchema } from "../admin";
+import { adminCountSchema } from "../admin";
 
 export const adminExtensionTrustSchema = z.enum(["built-in", "verified", "community"]);
 export const adminExtensionComponentKindSchema = z.enum(["service", "integration"]);
@@ -39,34 +39,6 @@ export const EXTENSION_DISABLED_REASONS = ["admin", "advisory", "incompatible"] 
 export type ExtensionDisabledReason = (typeof EXTENSION_DISABLED_REASONS)[number];
 /** An advisory key: SHA-256 in lower-case hexadecimal of the advisory's identity. */
 export const adminExtensionAdvisoryKeySchema = z.string().regex(ADVISORY_KEY_PATTERN);
-/**
- * Why an enable was refused. Under a security advisory the answer names the
- * advisory, so the administrator can read it and acknowledge exactly it.
- */
-export const enableConflictSchema = z.union([
-  httpErrorSchema,
-  z.strictObject({
-    code: z.literal("EXTENSION_ADVISORY_UNACKNOWLEDGED"),
-    error: z.string(),
-    advisory: z.strictObject({
-      key: adminExtensionAdvisoryKeySchema,
-      reason: z.string(),
-      maxVersion: z.string().nullable(),
-    }),
-  }),
-]);
-/** A keep-data uninstall refused while erasures of the extension's data are owed. */
-export const removeConflictSchema = z.strictObject({
-  code: z.literal("EXTENSION_ERASURES_PENDING"),
-  error: z.string(),
-  pendingErasures: z.number().int().min(1),
-});
-export const adminExtensionEnableRequestSchema = z
-  .strictObject({ acknowledgeAdvisory: adminExtensionAdvisoryKeySchema.optional() })
-  .optional();
-export const adminExtensionRemoveRequestSchema = z.strictObject({
-  data: z.enum(["keep", "remove"]),
-});
 export const adminExtensionPrereleasesRequestSchema = z.strictObject({ show: z.boolean() });
 /** Extensions whose data an uninstall kept, which a purge removes. */
 export const adminExtensionRetainedSchema = z.strictObject({

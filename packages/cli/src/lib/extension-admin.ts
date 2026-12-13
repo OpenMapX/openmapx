@@ -1,45 +1,15 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
-import type { AdminExtensionInstallPreview } from "@openmapx/core/api-admin-sdk";
-import { EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH } from "@openmapx/core/api-contracts";
+import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
+import {
+  adminExtensionAcceptedSchema,
+  adminExtensionInstallPreviewSchema,
+  EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
+} from "@openmapx/core/api-contracts";
 import { AdminSessionError, type AdminSessionOptions, adminSessionRequest } from "./admin-session";
 import { log } from "./output";
 
 export const EXTENSION_READ_TIMEOUT_MS = 30_000;
-export const EXTENSION_RESOLUTION_TIMEOUT_MS = 180_000;
-const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
-const retriedAfterRateLimit = new WeakSet<object>();
-
-/**
- * Honours a 429 `Retry-After` once for extension lifecycle mutations, capped
- * at 60 seconds, then retries once. Without a valid wait, or if the retry also
- * fails, rethrows so the caller reports it safely.
- */
-export async function retryLifecycleOnRateLimit<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (
-      !(error instanceof ApiClientError) ||
-      error.status !== 429 ||
-      error.retryAfterSeconds === null ||
-      error.retryAfterSeconds < 0
-    )
-      throw error;
-    const waitSeconds = Math.min(error.retryAfterSeconds, MAX_RATE_LIMIT_WAIT_SECONDS);
-    log.info(`Rate limited; waiting ${waitSeconds}s before retrying once...`);
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, waitSeconds * 1_000);
-    });
-    try {
-      return await call();
-    } catch (retryError) {
-      if (typeof retryError === "object" && retryError !== null)
-        retriedAfterRateLimit.add(retryError);
-      throw retryError;
-    }
-  }
-}
 
 /**
  * A client that acts as the operator's administrator session at the API
@@ -57,24 +27,16 @@ export function createExtensionAdminClient(session: AdminSessionOptions) {
   });
 }
 
+/** No extension request is ever retried by this CLI. */
+const NO_AUTOMATIC_RETRY = "No automatic retry was made.";
+
 /** Only fixed local messages and validated status/retry metadata reach stderr. */
 export async function runExtensionAction(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    const retryNote =
-      typeof error === "object" && error !== null && retriedAfterRateLimit.has(error)
-        ? "One automatic retry was made."
-        : "No automatic retry was made.";
+    const retryNote = NO_AUTOMATIC_RETRY;
     if (error instanceof AdminSessionError) {
-      log.err(error.message);
-    } else if (error instanceof ReviewRequired) {
-      log.err(
-        error.problems.length > 0
-          ? `This extension cannot be installed here: ${error.problems.join("; ")}`
-          : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.",
-      );
-    } else if (error instanceof SettingsInputError) {
       log.err(error.message);
     } else if (isApiRequestAbortedError(error)) {
       log.err(
@@ -82,21 +44,40 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
       );
     } else if (error instanceof ApiClientError) {
       const coded = [400, 404, 409].includes(error.status) ? codedRefusal(error.payload) : null;
-      const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
           ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. ${retryNote}`
           : coded
             ? `HTTP ${error.status} ${coded}`
-            : refusal
-              ? `HTTP 400: ${refusal}`
-              : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
+            : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
       );
     } else {
       log.err(
         `Extension request failed without a validated result. Check API availability and Admin → Activity before deliberately retrying. ${retryNote}`,
       );
     }
+    process.exitCode = 1;
+  }
+}
+
+/**
+ * Runs a review, install, update, enable, disable, removal or data removal
+ * on the host. Only this CLI's own fixed wording, and what `safeMessage`
+ * vouches for, reaches stderr: never a raw error, a setting or other text
+ * from the host.
+ */
+export async function runHostExtensionAction(
+  action: () => Promise<void>,
+  safeMessage: (error: unknown) => string | null,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    log.err(
+      localRefusal(error) ??
+        safeMessage(error) ??
+        "The extension operation ended without a confirmed result. Work may still be running on the host; check Admin → Activity before deliberately retrying.",
+    );
     process.exitCode = 1;
   }
 }
@@ -108,6 +89,56 @@ class ReviewRequired extends Error {
 }
 
 class SettingsInputError extends Error {}
+
+/** The words for a refusal this CLI made itself, before anything was changed; else null. */
+function localRefusal(error: unknown): string | null {
+  if (error instanceof ReviewRequired)
+    return error.problems.length > 0
+      ? `This extension cannot be installed here: ${error.problems.map(terminalText).join("; ")}`
+      : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.";
+  if (error instanceof SettingsInputError) return error.message;
+  return null;
+}
+
+class UnvalidatedAnswer extends Error {}
+
+/** C0 and C1 controls, line and paragraph separators and invisible or direction-changing marks. */
+const TERMINAL_UNSAFE =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/**
+ * Text an extension or its manifest wrote, made inert for a terminal: each
+ * character that could move the cursor, change the display or reorder what
+ * follows is shown as its `\uXXXX` escape instead.
+ */
+export function terminalText(text: string): string {
+  return text.replace(
+    TERMINAL_UNSAFE,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/**
+ * The host's review, only when it is the complete disclosure the contract
+ * describes: nothing of an incomplete or unexpected one is printed or used.
+ */
+export function validatedPreview(answer: unknown): AdminExtensionInstallPreview {
+  const parsed = adminExtensionInstallPreviewSchema.safeParse(answer);
+  if (!parsed.success) throw new UnvalidatedAnswer("The review is not a complete disclosure");
+  return parsed.data;
+}
+
+/** A job id short and plain enough to print and look up under Admin → Activity. */
+const PRINTABLE_JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/** The id of the job the host queued; anything else is not reported as queued. */
+export function queuedJobId(answer: unknown): string {
+  const parsed = adminExtensionAcceptedSchema.safeParse(answer);
+  if (!parsed.success || !PRINTABLE_JOB_ID.test(parsed.data.jobId))
+    throw new UnvalidatedAnswer("The acceptance is not a queued job");
+  return parsed.data.jobId;
+}
 
 /** A fresh preview is a check, never consent. Worker enforcement remains authoritative. */
 export function requireReviewedConfirmation(
@@ -270,72 +301,11 @@ export function refuseSecretsOnCommandLine(
     );
 }
 
-const SETTING_KEY = /^[a-z][A-Za-z0-9]{0,63}$/;
-const SAFE_SETTING_REFUSALS = [
-  /^may hold at most \d+ characters$/,
-  /^has no value$/,
-  /^is generated by the platform and cannot be set$/,
-];
-
-/**
- * What a 400 answer says about the settings, rebuilt from validated keys and
- * fixed wording, so no other text of the answer reaches the terminal; null
- * when it is about something else.
- */
-function settingRefusal(payload: unknown): string | null {
-  const reason = (payload as { error?: unknown } | null)?.error;
-  if (typeof reason !== "string") return null;
-  const missing = /^Required settings are missing: (.+)$/.exec(reason)?.[1]?.split(", ");
-  if (missing?.every((key) => SETTING_KEY.test(key)))
-    return `Required settings are missing: ${missing.join(", ")}`;
-  const unknown = /^Extension "[^"]*" has no setting "([^"]+)"$/.exec(reason)?.[1];
-  if (unknown && SETTING_KEY.test(unknown)) return `The extension has no setting "${unknown}"`;
-  const refused = /^Setting "([^"]+)":? ?(.*)$/.exec(reason);
-  if (refused?.[1] && SETTING_KEY.test(refused[1])) {
-    const detail = refused[2] ?? "";
-    return SAFE_SETTING_REFUSALS.some((pattern) => pattern.test(detail))
-      ? `Setting "${refused[1]}" ${detail}`
-      : `Setting "${refused[1]}" was refused`;
-  }
-  return null;
-}
-
-/**
- * The refusals the platform names with a code: its reason is written for an
- * administrator (the extension's id and names, the rules a repository or
- * archive breaks, the field a setting goes to), so it is shown, JSON-escaped
- * like the review, so no control character reaches the terminal.
- */
-const NAMED_REFUSALS = new Set([
-  "EXTENSION_ID_RESERVED",
-  "EXTENSION_PLATFORM_UNSUPPORTED",
-  "EXTENSION_REVOKED",
-  "EXTENSION_REVOCATION_UNVERIFIED",
-  "EXTENSION_MANIFEST_INVALID",
-  "EXTENSION_NAME_OWNED",
-  "EXTENSION_REPOSITORY_REJECTED",
-  "EXTENSION_INTEGRATION_REJECTED",
-  "EXTENSION_REFUSED",
-  "EXTENSION_REVIEW_PROBLEMS",
-  "EXTENSION_REVIEW_STALE",
-  "INVALID_EXTENSION_SETTING",
-  "EXTENSION_NOT_INSTALLED",
-  "EXTENSION_ALREADY_ENABLED",
-  "EXTENSION_ALREADY_DISABLED",
-  "EXTENSION_RECOVERY_PENDING",
-  "EXTENSION_INSTALLED",
-  "EXTENSION_JOB_ACTIVE",
-  "EXTENSION_NOT_RETAINED",
-  "EXTENSION_CATALOG_UNAVAILABLE",
-  "EXTENSION_ADVISORY_UNACKNOWLEDGED",
-  "EXTENSION_ERASURES_PENDING",
-]);
-
+/** Only catalogue availability has a named refusal in the remaining commands. */
 function codedRefusal(payload: unknown): string | null {
   const { code, error } = (payload ?? {}) as { code?: unknown; error?: unknown };
-  if (typeof code !== "string" || !NAMED_REFUSALS.has(code) || typeof error !== "string")
-    return null;
-  return `${code}: ${JSON.stringify(error)}`;
+  if (code !== "EXTENSION_CATALOG_UNAVAILABLE" || typeof error !== "string") return null;
+  return `${code}: ${terminalText(JSON.stringify(error))}`;
 }
 
 /** Repeatable option values. */
@@ -344,23 +314,27 @@ export function repeatable(value: string, previous: string[] = []): string[] {
 }
 
 export function printExtensionPreview(preview: AdminExtensionInstallPreview): void {
+  const t = terminalText;
+  const list = (items: readonly string[]) => items.map(t).join(", ");
   log.info("Inspected extension review (may fetch and stage repositories):");
-  // Complete validated projection, with JSON-escaped manifest text for the terminal.
-  log.info(JSON.stringify(preview, null, 2));
+  // Complete validated projection: JSON escapes C0 controls in the manifest's
+  // text; each line of it is also made inert for the rest. The only raw line
+  // breaks are the ones that indent the projection.
+  log.info(JSON.stringify(preview, null, 2).split("\n").map(t).join("\n"));
   for (const service of preview.services) {
     log.info(
-      `Service ${service.id}${service.optional ? " (optional)" : ""}: grants ${service.grants.map((grant) => grant.id).join(", ") || "none"}; host ports ${service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`).join(", ") || "none"}`,
+      `Service ${t(service.id)}${service.optional ? " (optional)" : ""}: grants ${list(service.grants.map((grant) => grant.id)) || "none"}; host ports ${list(service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`)) || "none"}`,
     );
   }
   for (const integration of preview.integrations) {
     if (integration.backend) {
       log.info(
-        `Integration ${integration.id} runs code in the API process with full access to this instance, its database, its credentials and its users' data.`,
+        `Integration ${t(integration.id)} runs code in the API process with full access to this instance, its database, its credentials and its users' data.`,
       );
     }
     if (integration.web) {
       log.info(
-        `Integration ${integration.id} runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.`,
+        `Integration ${t(integration.id)} runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.`,
       );
     }
   }
@@ -375,26 +349,26 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
     );
   }
   if (preview.sourceTrust === "community") {
-    log.info(`Nobody at OpenMapX has reviewed ${preview.extension.name}.`);
+    log.info(`Nobody at OpenMapX has reviewed ${t(preview.extension.name)}.`);
   }
   const required = preview.settings.filter((setting) => setting.required && !setting.hasValue);
   log.info(
-    `Required settings: ${required.map((setting) => setting.key).join(", ") || "none"}${required.length > 0 ? " (pass each with --set <key>=<value>, a secret one with --set-file <key>=<path>)" : ""}`,
+    `Required settings: ${list(required.map((setting) => setting.key)) || "none"}${required.length > 0 ? " (pass each with --set <key>=<value>, a secret one with --set-file <key>=<path>)" : ""}`,
   );
   if (preview.changes) {
     const added = preview.changes.grants.filter((entry) => entry.added.length > 0);
     log.info(
       `Changes against the installed version: ${
         [
-          ...added.map((entry) => `grants for ${entry.serviceId}: ${entry.added.join(", ")}`),
+          ...added.map((entry) => `grants for ${t(entry.serviceId)}: ${list(entry.added)}`),
           ...(preview.changes.addedHostPorts.length > 0
-            ? [`host ports: ${preview.changes.addedHostPorts.join(", ")}`]
+            ? [`host ports: ${list(preview.changes.addedHostPorts)}`]
             : []),
           ...(preview.changes.addedRequiredSettings.length > 0
-            ? [`required settings: ${preview.changes.addedRequiredSettings.join(", ")}`]
+            ? [`required settings: ${list(preview.changes.addedRequiredSettings)}`]
             : []),
           ...(preview.changes.addedIntegrations.length > 0
-            ? [`integrations: ${preview.changes.addedIntegrations.join(", ")}`]
+            ? [`integrations: ${list(preview.changes.addedIntegrations)}`]
             : []),
           ...(preview.changes.addedCode.backend ? ["code that runs in the API"] : []),
           ...(preview.changes.addedCode.web ? ["code that runs in the browser"] : []),
@@ -405,8 +379,8 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
       }`,
     );
   }
-  for (const warning of preview.warnings) log.info(`Warning: ${warning}`);
-  for (const problem of preview.problems) log.info(`Problem: ${problem}`);
+  for (const warning of preview.warnings) log.info(`Warning: ${t(warning)}`);
+  for (const problem of preview.problems) log.info(`Problem: ${t(problem)}`);
   log.info(
     preview.confirmation === null
       ? "Confirmation: none, because of the problems above."

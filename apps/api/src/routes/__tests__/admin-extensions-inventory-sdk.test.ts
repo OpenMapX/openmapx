@@ -17,7 +17,6 @@ import {
 import { addExtensionSource, getKillSwitch } from "../../services/extension-store";
 import { PUBLISH_EXTENSION_CATALOG } from "../../services/extension-store-cache";
 import { mockAdminSession } from "../../test/auth";
-import { extensionPreviewLimit, storeInstallLimit } from "../../utils/rate-limit";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 import { extensionInstalledFixture as installed } from "./helpers/extension-admin-fixtures";
 
@@ -45,7 +44,6 @@ vi.mock("@openmapx/core/server", async (original) => ({
   safeFetchJson: (...args: unknown[]) => ports.fetch(...args),
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mockAdminSession() } } }));
-vi.mock("../../services/extension-preview", () => ({ reviewExtensionInstallRequest: vi.fn() }));
 // The settings routes are not exercised here.
 vi.mock("../../services/extension-settings", () => ({
   describeExtensionSettings: vi.fn(),
@@ -69,21 +67,11 @@ vi.mock("../../utils/audit-log", () => ({
 vi.mock("../../services/app-logger", () => ({
   appLogger: { add: (...args: unknown[]) => ports.log(...args) },
 }));
-// The lifecycle state of installed extensions is tested with the routes.
+// The state of installed extensions is tested with the routes.
 vi.mock("../../services/extension-admin-state", () => ({
-  admitRemove: async () => null,
-  activeJobRefusal: async () => null,
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
-      rows.map(({ id }) => [
-        id,
-        {
-          disabledReason: null,
-          advisoryKey: null,
-          advisoryAcknowledged: false,
-          pendingErasures: 0,
-        },
-      ]),
+      rows.map(({ id }) => [id, { disabledReason: null, advisoryKey: null, pendingErasures: 0 }]),
     ),
 }));
 vi.mock("../../services/extension-catalog-sources", async (original) =>
@@ -147,9 +135,6 @@ beforeEach(async () => {
     schemaVersion: 1,
     extensions: [{ id: installed.id, name: "Catalog", version: "2.0" }],
   });
-  ports.enqueue.mockResolvedValue("synthetic-remove-job");
-  extensionPreviewLimit.reset();
-  storeInstallLimit.reset();
   app = Fastify();
   app.setErrorHandler(uniformErrorHandler);
   app.addHook("onRequest", async (request) => {
@@ -164,8 +149,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   vi.unstubAllGlobals();
-  extensionPreviewLimit.reset();
-  storeInstallLimit.reset();
 });
 async function expectInventory(hasUpdate: boolean | null, latestVersion: string | null) {
   const result = await sdk.listAdminInstalledExtensions(options);
@@ -207,11 +190,6 @@ describe("authoritative inventory through real store, route and generated SDK", 
       });
       expect(ports.audit).not.toHaveBeenCalled();
       expect(ports.eval).not.toHaveBeenCalled();
-      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
-        {
-          status: 202,
-        },
-      );
     },
   );
   it.each(["unavailable", "source-read", "catalog-read", "publication", "conflict"])(
@@ -238,11 +216,6 @@ describe("authoritative inventory through real store, route and generated SDK", 
       expect(ports.values.has(catalogKey)).toBe(false);
       expect(ports.audit).not.toHaveBeenCalled();
       expect(JSON.stringify(ports.warning.mock.calls)).not.toContain("SECRET_SENTINEL");
-      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
-        {
-          status: 202,
-        },
-      );
     },
   );
   it.each([

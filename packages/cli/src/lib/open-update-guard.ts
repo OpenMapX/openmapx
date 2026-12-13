@@ -17,8 +17,8 @@ import { repoPaths } from "./paths";
  * (which writes a file outside the store) and `backup import` (which adds a
  * backup under a name not yet in the store and replaces none), the
  * `control` exits (`status`, `clear`, `resolve`, `safe-mode`), every read, and
- * the data-manager's own data steps. Commands that go through the
- * administrative API (`ext …`) are refused there.
+ * the data-manager's own data steps. Host extension reviews depend on
+ * the installed API and applied generation, so they wait for the update too.
  * `compose rotate-redis-password` requires stopped clients and rewrites
  * credentials without creating a generation.
  */
@@ -38,6 +38,13 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   "services update": () => true,
   "services build": () => true,
   "services build-all": () => true,
+  "extensions enable": () => true,
+  "extensions disable": () => true,
+  "extensions remove": () => true,
+  "extensions purge": () => true,
+  "extensions preview": () => true,
+  "extensions install": () => true,
+  "extensions update": () => true,
   "integrations install": () => true,
   "integrations remove": () => true,
   "data import": () => true,

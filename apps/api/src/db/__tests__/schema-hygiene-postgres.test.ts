@@ -1163,19 +1163,7 @@ integration("schema hygiene", () => {
         fixture.sql`INSERT INTO extension_setting (extension_id, key, value, targets) VALUES ('demo', 'instanceId', 'other', '[]'::jsonb)`,
         "extension_setting_pkey",
       );
-      await fixture.sql`INSERT INTO extension_advisory_ack (extension_id, advisory_key) VALUES ('demo', ${"d".repeat(64)})`;
-      await refused(
-        fixture.sql`INSERT INTO extension_advisory_ack (extension_id, advisory_key) VALUES ('demo', 'advisory-1')`,
-        "extension_advisory_ack_advisory_key_check",
-      );
-      await refused(
-        fixture.sql`INSERT INTO extension_advisory_ack (extension_id, advisory_key) VALUES ('absent', ${"d".repeat(64)})`,
-        "extension_advisory_ack_extension_id_fkey",
-      );
       await fixture.sql`DELETE FROM installed_extension WHERE id = 'demo'`;
-      expect(
-        await fixture.sql`SELECT 1 FROM extension_advisory_ack WHERE extension_id = 'demo'`,
-      ).toHaveLength(0);
       expect(
         await fixture.sql`SELECT 1 FROM extension_setting WHERE extension_id = 'demo'`,
       ).toHaveLength(2);

@@ -667,8 +667,8 @@ async function killSwitchOf(
     ...cached.killSwitch.critical,
     ...revocations.document.critical,
   ]);
-  // These reasons are only ever shown: in the lists and in a refusal. Which
-  // advisory an acknowledgement belongs to is decided from the feed's own text.
+  // Keep display text bounded. The original feed text determines the
+  // identity of a notice.
   for (const [id, reason] of removed) removed.set(id, advisoryText(reason));
   for (const [id, advisory] of critical)
     critical.set(id, { ...advisory, reason: advisoryText(advisory.reason) });

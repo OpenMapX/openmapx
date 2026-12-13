@@ -21,8 +21,8 @@ integration configuration, their secrets and capability bindings can record
 the extension that owns them, and configuration rows carry a schema version.
 The admin job vocabulary gains `extension.enable`, `extension.disable` and
 `extension.purge`, the personal-data source vocabulary gains `extension`, and
-four settings join a new `extensions` group: `extensions.catalogSource`,
-`extensions.revocationCheck`, `extensions.remoteDisable` and
+three settings join a new `extensions` group: `extensions.catalogSource`,
+`extensions.revocationCheck` and
 `extensions.prereleaseOptIn`. What they do is described in
 `extension-store-lifecycle.md`.
 

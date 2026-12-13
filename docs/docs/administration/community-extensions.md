@@ -5,7 +5,7 @@ description: Review third-party access, install OpenConditions or a standalone i
 
 # Install and manage extensions
 
-A full administrator can add third-party integrations and container services under **Admin → Extensions**. To configure a feature already available on your instance, start with [Integrations](./integrations-administration.md).
+Browse the catalogue, check installed versions and change settings under **Admin → Extensions**. The host operator reviews and installs extension packages and decides when to update, disable, enable or remove them and delete retained data. To configure a feature already available on your instance, start with [Integrations](./integrations-administration.md).
 
 :::warning[Install only code you trust]
 
@@ -15,11 +15,11 @@ Backend code runs in the OpenMapX API process with access to instance credential
 
 ## Install from the catalogue {/* #browsing-and-installing */}
 
-1. Open **Browse** and search for the extension. Check its version, compatibility, [trust tier](#trust-tiers) and the last successful [revocation check](#revocations-and-installed-extensions). If you have an `extension.json` URL instead, use **Install from URL**. Direct installs always have community trust.
-2. Open the review. Check which integrations run server or browser code. For each service, check its repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance.
-3. Enter required settings. Review **Goes to** for each secret. OpenMapX creates generated secrets for you. Resolve any problems before confirming. A changed review requires a new decision.
-4. Confirm the installation and follow the job in **Admin → Activity**. Closing the dialog does not stop the job. Wait for success before making another change.
-5. Check **Installed**, then **Admin → Integrations** for loaded providers and **Admin → System → Services** for running containers. Test the feature in the app. A successful install can still leave optional services off or provider credentials missing.
+1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).
+2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust.
+3. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
+4. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
+5. Follow the queued job in **Admin → Activity**. Wait for success, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
 
 ### Trust tiers
 
@@ -47,9 +47,9 @@ The API reads the installation records from a read-only mount each time it loads
 
 ### Installing OpenConditions
 
-1. In **Admin → Extensions → Browse**, select **OpenConditions**. Review the server and browser code, database grants, networks and any credentials shared between components.
+1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
-3. Confirm, then check **Activity** for success. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
+3. Follow the [CLI example](#use-the-cli), then check **Admin → Activity** for success. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
 4. Open **Admin → System → Services → openconditions-ingest**. Configure any keys required by your chosen feeds and apply the changes. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
 5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
@@ -67,7 +67,7 @@ Choose **Review source** and verify the ID, version, digest and resolved commit 
 
 On **Installed**, open **Settings** to edit extension-managed values. The individual service and integration forms identify settings owned by the extension. Update the bundle as a unit.
 
-**Update** appears for a higher compatible version. **Show pre-releases** opts in for that extension. Check **What's new**, newly requested access, new code, host ports and any change to where secrets go. Keep the pre-update backup selected. It covers the OpenMapX database and backup-enabled service volumes. [Preserve host recovery state separately](./backup-and-restore.md).
+Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. The command requests a pre-update backup covering the OpenMapX database and backup-enabled service volumes. [Preserve host recovery state separately](./backup-and-restore.md).
 
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
@@ -75,18 +75,21 @@ If the publisher removed a component, uninstall before installing the replacemen
 
 ### Disabling and enabling
 
-**Disable** keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. OpenMapX retries incomplete disables at startup and every five minutes.
+Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. OpenMapX retries incomplete disables at startup and every five minutes.
 
 Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
 
-**Enable** starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
+Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 
-**Uninstall** removes the extension's containers, networks, repositories and integrations. Choose what happens to its storage.
+On the host, choose what happens to storage when you remove the extension’s containers, networks, repositories and integrations.
 
-- **Keep data** retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable the extension to process them or remove the data.
-- **Remove data** irreversibly deletes the retained resources, including recorded anonymous volumes. To do this later, use **Installed → Data kept from uninstalled extensions → Remove data**. Review detached, unrecorded volumes separately.
+- `openmapx ext remove <id> --keep-data` retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable a safe version to process them or remove the data.
+- `openmapx ext remove <id> --remove-data` irreversibly deletes those resources, including recorded anonymous volumes.
+- To delete retained data later, check the extension ID under **Installed** and run `openmapx ext purge <id>`. Review detached, unrecorded volumes separately.
+
+For either destructive choice, confirm at the prompt. Only pass `--yes` after verifying the extension ID and the data you will lose.
 
 Neither choice deletes old backups, audit records or Activity jobs. Exports can omit unavailable extension handlers. Erasures received while disabled can run on reactivation. Requests received after uninstall cannot rely on that replay. Check retained data separately.
 
@@ -94,12 +97,12 @@ A partial removal leaves the remaining data listed. Wait for active database ses
 
 ## Recover a failed change {/* #preview-admission-and-failures */}
 
-Open **Admin → Activity** and inspect the original job. A timeout or lost connection leaves the outcome uncertain. A job ID or HTTP 202 confirms only that OpenMapX accepted the request. Avoid submitting it again while a job is active.
+Open **Admin → Activity** and inspect the original job. Admin can show progress but cannot cancel a host extension change or a local safety disable. A timeout or lost connection leaves the outcome uncertain. A job ID confirms only that OpenMapX accepted the request. Avoid submitting it again while a job is active.
 
 | Symptom                      | Action                                                                                                                                             |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Review expired or changed    | Fetch a fresh review and check the new version, access, settings and port bindings.                                                                |
-| HTTP 429                     | Respect `Retry-After`. Preview and install/update each have a separate limit of one request per 30 seconds per network peer.                       |
+| API unavailable              | Check that the selected instance is running its current API container. Follow [safe mode](./safe-mode.md) if extension code prevents startup.      |
 | Image pull failed            | Check DNS, registry availability and limits. Community images must be publicly accessible. The agent withholds host registry credentials.          |
 | Service never became healthy | Inspect the service logs, memory, required settings, data preparation and dependency health.                                                       |
 | Pending recovery             | Read which rollback steps failed. Fix those conditions and use **Retry recovery** after automatic retries finish. Check for services left stopped. |
@@ -110,26 +113,22 @@ If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.
 
 ## Use the CLI
 
-Use a private working directory containing a full administrator's Better Auth session cookie in a file you own, mode `0600`, with one link. Include only the session cookie name and value. The launcher mounts the instance and working directories. Confirm the target HTTPS origin before sending an administrator session.
+Run the commands as the instance owner with the API container running. The CLI starts a local process in that container to check the review and queue the change. The API worker runs the job. No administrator session is needed for review, installation, updates, enabling, disabling, removal or purging.
 
 ```bash
-cd "$HOME/.local/state/openmapx"
 export OPENMAPX_ROOT_DIR=/srv/openmapx
-openmapx extensions preview openconditions --session-file admin-session
+openmapx ext preview openconditions
 ```
 
-Read the review and copy its `confirmation` fingerprint. Wait at least 30 seconds because install acquires another preview. Replace the sample instance ID and set `FINGERPRINT` to the reviewed value before continuing.
+Read the full review, then set `FINGERPRINT` to the value shown after **Confirmation**. Replace the sample instance ID before running the command.
 
 ```bash
-openmapx extensions install openconditions \
+openmapx ext install openconditions \
   --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
-  --set instanceId=example-maps \
-  --session-file admin-session
+  --set instanceId=example-maps
 ```
 
-Use `--set-file key=path` or `--set-file key=-` for secrets. Command-line values can appear in process lists and shell history. Keep session files and secrets out of shared directories and remove temporary copies when finished.
-
-A changed fingerprint requires a new review. An update without confirmation cannot add grants, required settings, host ports, integrations, new execution contexts or secret recipients. Follow the queued job in **Activity**. See the [CLI reference](../developer/cli-reference.md) for update, removal and recovery commands.
+Use `--set-file key=path` or `--set-file key=-` for secrets. Command-line values can appear in process lists and shell history. Keep secret files in a private directory and remove temporary copies when finished. See the [CLI reference](../developer/cli-reference.md#extensions) for commands that still need an administrator session.
 
 ## Catalogue sources and privacy {/* #where-the-default-catalog-is-read-from */}
 
@@ -161,13 +160,13 @@ The first source listing an ID takes precedence. It can list one stable release 
 
 ### Revocations and installed extensions
 
-A catalogue can block new installs and updates. Only the separate revocation feed automatically acts on installed copies. A withdrawn extension stays running with a warning. A critical advisory disables affected versions by default and preserves their data. Update to a fixed version or uninstall. Enabling despite the advisory requires explicit acknowledgement, recorded in the audit log. A changed reason or affected version range requires a new decision.
+Check **Installed** for critical advisories from the catalogue and the revocation feed. A critical advisory in the feed also raises a warning under **Needs attention**. **Running copies keep running until the operator acts.** Check the affected version and run `openmapx ext disable <id>` or update to a safe version. Verify that services stopped and the affected code unloaded. If the API cannot reload, follow [Safe mode and recovery](./safe-mode.md).
 
-`extensions.remoteDisable` controls automatic disabling. `extensions.revocationCheck` controls the daily request. Both default to on. Read them with `GET /api/admin/settings` using an [administrator session](../developer/using-the-api.md). To change them, send `PATCH` to the same endpoint with the changed keys and boolean values as a flat JSON object. Check the returned values.
+Critical entries in the catalogue or revocation feed block installing, updating to or enabling the affected versions. There is no acknowledgement override. A withdrawal blocks installs and updates and warns about installed copies. Withdrawal alone does not block enabling. Local checks still exclude incompatible code and refuse files that fail integrity checks.
 
-Even without daily checks, opening the store can refresh the feed hourly, and preview, install or update can fetch it. OpenMapX applies the stored list at startup and every five minutes.
+`extensions.revocationCheck` enables daily requests by default. To change it, send a boolean under that key to `PATCH /api/admin/settings` with an [administrator session](../developer/using-the-api.md). Check the returned value. Even without daily checks, browsing can refresh the feed hourly. Preview, install, update and enable also check the feed. OpenMapX checks the stored list for notices at startup and every five minutes.
 
-If the feed is unreachable or malformed, the last readable denials remain in force across restarts. On a new installation with no successful read, only catalogue denials apply. Check the last read on **Browse**. If the stored copy itself is unreadable, enabling is refused. Previews and installs can also be blocked with `EXTENSION_REVOCATION_UNVERIFIED`.
+If the feed is unreachable or malformed, the last readable denials remain in force across restarts. On a new installation with no successful read, only catalogue denials apply. Check the last read on **Browse**. Preview, install, update and enable need a readable catalogue. They are also refused when neither the feed nor its stored copy can be read.
 
 ### Publish a revocation {/* #publishing-a-revocation */}
 

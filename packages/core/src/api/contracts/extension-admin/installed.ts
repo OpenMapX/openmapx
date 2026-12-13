@@ -32,17 +32,10 @@ export const adminExtensionInstalledSchema = z.strictObject({
   // the catalog could not be read.
   critical: adminExtensionCriticalAdvisorySchema.nullable(),
   enabled: z.boolean(),
-  /**
-   * Why a disabled extension is disabled, computed now: `incompatible` when
-   * this release cannot run it, else `advisory` when a critical advisory of
-   * the revocation feed covers the installed version, else `admin`; null
-   * while it is enabled.
-   */
+  /** Local incompatibility or a manual disable. A critical advisory is reported separately. */
   disabledReason: z.enum(EXTENSION_DISABLED_REASONS).nullable(),
   /** The key of the feed's critical advisory that covers the installed version. */
   advisoryKey: adminExtensionAdvisoryKeySchema.nullable(),
-  /** An administrator acknowledged that very advisory. */
-  advisoryAcknowledged: z.boolean(),
   /** Erasures still owed over the extension's data; a keep-data uninstall waits for them. */
   pendingErasures: adminCountSchema,
   showPrereleases: z.boolean(),

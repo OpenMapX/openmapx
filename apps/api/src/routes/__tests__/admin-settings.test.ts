@@ -60,7 +60,6 @@ vi.mock("../../utils/email.js", () => ({
 vi.mock("../../utils/rate-limit.js", () => ({
   emailTestLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   serviceActionLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   publicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   authLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   expensivePublicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },

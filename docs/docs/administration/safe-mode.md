@@ -23,7 +23,7 @@ Look for **Safe mode** under **Admin → Integrations**. Settings and credential
 
 ## Disable an extension without the API
 
-With a working admin panel use **Extensions → Installed**. Otherwise, when PostgreSQL is running, replace `EXTENSION_ID` with the installed extension ID. A single extension can contain several integrations, each with a different ID.
+If the API is healthy, run `openmapx ext disable EXTENSION_ID` on the host and check **Admin → Activity**. If the API is unavailable and PostgreSQL is running, use the offline command below. Replace `EXTENSION_ID` with the installed extension ID. A single extension can contain several integrations, each with a different ID.
 
 ```bash
 openmapx extensions disable EXTENSION_ID --offline
@@ -35,7 +35,7 @@ This host command marks the extension disabled in the database. Its service cont
 
 After disabling or fixing the suspected extension, choose **Admin → Integrations → Leave safe mode** or run `openmapx control safe-mode off`. The host command clears the crash count and restarts a running API. If the host forces `OPENMAPX_SAFE_MODE=1`, remove the override from `infra/docker/.env` and run `openmapx compose up`.
 
-Check the API logs and **Integrations**. **Extension disabled** means the operator disabled its parent. **Not compatible** requires a compatible version. **Failed to load** can indicate a code, migration or database error. Fix the failure and reload. Enable a repaired extension under **Extensions → Installed**.
+Check the API logs and **Integrations**. **Extension disabled** means the operator disabled its parent. **Not compatible** requires a compatible version. **Failed to load** can indicate a code, migration or database error. Fix the failure and reload. After resolving the problem, run `openmapx ext enable EXTENSION_ID` on the host and check **Extensions → Installed**.
 
 ## Automatic safe mode
 

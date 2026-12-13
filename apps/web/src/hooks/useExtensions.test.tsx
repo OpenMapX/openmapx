@@ -9,13 +9,9 @@ import {
   useAddExtensionSource,
   useExtensionCatalog,
   useExtensionSources,
-  useInstallExtension,
   useInstalledExtensions,
-  usePreviewExtensionInstall,
   useRefreshExtensionCatalog,
-  useRemoveExtension,
   useRemoveExtensionSource,
-  useUpdateExtension,
   useUpdateExtensionSettings,
 } from "./useExtensions";
 
@@ -153,15 +149,15 @@ describe("extension browser acquisition through the real generated SDK", () => {
       Promise.reject(new Error("private transport detail")),
     );
     vi.stubGlobal("fetch", fetch);
-    const { result } = mount(useRemoveExtension);
+    const { result } = mount(useRemoveExtensionSource);
     await act(async () => {
-      await expect(result.current.mutateAsync({ id: "x/y", data: "keep" })).rejects.toMatchObject({
+      await expect(result.current.mutateAsync("https://catalog.test")).rejects.toMatchObject({
         unconfirmed: false,
         detail: null,
       });
     });
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]?.[0]).toBe("http://admin.test/api/admin/extensions/x%2Fy");
+    expect(fetch.mock.calls[0]?.[0]).toBe("http://admin.test/api/admin/extensions/sources");
   });
   it("refreshes installed badges and inactive catalog data on synchronous refresh, only at the executing origin", async () => {
     vi.stubGlobal("fetch", () => Response.json({ entries: 0, warnings: [] }));
@@ -175,50 +171,38 @@ describe("extension browser acquisition through the real generated SDK", () => {
     await act(() => result.current.mutateAsync());
     expect(keys.map((key) => qc.getQueryState(key)?.isInvalidated)).toEqual([true, true, false]);
   });
-  it.each(["preview", "install", "update", "refresh"] as const)(
-    "allows %s resolution beyond read time, expires at 180s and explains ambiguity without retry",
-    async (kind) => {
-      vi.useFakeTimers();
-      let signal: AbortSignal | undefined | null;
-      let attempts = 0;
-      const fetch = (_url: string, init: RequestInit) => {
-        attempts++;
-        signal = init.signal;
-        return new Promise((_resolve, reject) =>
-          init.signal?.addEventListener(
-            "abort",
-            () => reject(new DOMException("Aborted", "AbortError")),
-            { once: true },
-          ),
-        );
-      };
-      vi.stubGlobal("fetch", fetch);
-      const { result } = mount(() => ({
-        preview: usePreviewExtensionInstall(),
-        install: useInstallExtension(),
-        update: useUpdateExtension(),
-        refresh: useRefreshExtensionCatalog(),
-      }));
-      let work!: Promise<unknown>;
-      act(() => {
-        work =
-          kind === "refresh"
-            ? result.current.refresh.mutateAsync()
-            : result.current[kind].mutateAsync({ id: "demo", confirmation: "b".repeat(64) });
-        work.catch(() => {});
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_001);
-      });
-      expect(signal?.aborted).toBe(false);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(150_000);
-        await expect(work).rejects.toMatchObject({ unconfirmed: true, detail: null });
-      });
-      expect(attempts).toBe(1);
-    },
-  );
-  it.each(["install", "update", "remove", "preview", "add", "removeSource", "refresh"] as const)(
+  it("allows catalogue refresh beyond read time, expires at 180s and explains ambiguity without retry", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined | null;
+    let attempts = 0;
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      attempts++;
+      signal = init.signal;
+      return new Promise((_resolve, reject) =>
+        init.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        ),
+      );
+    });
+    const { result } = mount(useRefreshExtensionCatalog);
+    let work!: Promise<unknown>;
+    act(() => {
+      work = result.current.mutateAsync();
+      work.catch(() => {});
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_001);
+    });
+    expect(signal?.aborted).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150_000);
+      await expect(work).rejects.toMatchObject({ unconfirmed: true, detail: null });
+    });
+    expect(attempts).toBe(1);
+  });
+  it.each(["add", "removeSource", "refresh"] as const)(
     "never retries declared %s errors and preserves request encoding/body absence",
     async (kind) => {
       const calls: { url: string; init: RequestInit }[] = [];
@@ -230,22 +214,12 @@ describe("extension browser acquisition through the real generated SDK", () => {
         );
       });
       const { result } = mount(() => ({
-        install: useInstallExtension(),
-        update: useUpdateExtension(),
-        remove: useRemoveExtension(),
-        preview: usePreviewExtensionInstall(),
         add: useAddExtensionSource(),
         removeSource: useRemoveExtensionSource(),
         refresh: useRefreshExtensionCatalog(),
       }));
       const run = () =>
         ({
-          install: () =>
-            result.current.install.mutateAsync({ id: "x/y", confirmation: "b".repeat(64) }),
-          update: () => result.current.update.mutateAsync({ id: "x/y" }),
-          remove: () => result.current.remove.mutateAsync({ id: "x/y", data: "keep" }),
-          preview: () =>
-            result.current.preview.mutateAsync({ manifestUrl: "https://manifest.test/ext.json" }),
           add: () =>
             result.current.add.mutateAsync({ url: "https://catalog.test", label: "Catalog" }),
           removeSource: () => result.current.removeSource.mutateAsync("https://catalog.test"),
@@ -255,17 +229,14 @@ describe("extension browser acquisition through the real generated SDK", () => {
         await expect(run()).rejects.toThrow("Try deliberately later");
       });
       expect(calls).toHaveLength(1);
-      if (["update", "refresh"].includes(kind)) {
+      if (kind === "refresh") {
         expect(nth(calls, 0).init.body).toBeUndefined();
         expect(new Headers(nth(calls, 0).init.headers).has("content-type")).toBe(false);
       }
-      if (kind === "remove")
-        expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({ data: "keep" });
       if (kind === "removeSource")
         expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({
           url: "https://catalog.test",
         });
-      if (kind === "update") expect(nth(calls, 0).url).toContain("x%2Fy/update");
     },
   );
   it.each(["installed", "sources"] as const)(
@@ -310,16 +281,6 @@ describe("requests that carry entered settings", () => {
 
   it.each([
     [
-      "install",
-      () => useInstallExtension(),
-      { id: "demo", confirmation: "a".repeat(64), settings: { relayToken: "typed-secret" } },
-    ],
-    [
-      "update",
-      () => useUpdateExtension(),
-      { id: "demo", confirmation: "a".repeat(64), settings: { relayToken: "typed-secret" } },
-    ],
-    [
       "settings",
       () => useUpdateExtensionSettings(),
       { id: "demo", values: { relayToken: "typed-secret" }, idempotencyKey: "k".repeat(24) },
@@ -359,251 +320,209 @@ describe("requests that carry entered settings", () => {
   );
 });
 
-/** The uninstall hook as the cases shared with source removal drive it: by id, keeping the data. */
-function useRemoveExtensionById() {
-  const removal = useRemoveExtension();
-  return { ...removal, mutateAsync: (id: string) => removal.mutateAsync({ id, data: "keep" }) };
-}
-type RemovalHook =
-  | ReturnType<typeof useRemoveExtensionById>
-  | ReturnType<typeof useRemoveExtensionSource>;
+type RemovalHook = ReturnType<typeof useRemoveExtensionSource>;
 
-let removalJobSequence = 0;
-function removalReply(kind: "extension" | "source", id = `removal-job-${++removalJobSequence}`) {
-  return kind === "extension"
-    ? Response.json({ jobId: id }, { status: 202 })
-    : Response.json({ ok: true });
-}
+const removalReply = () => Response.json({ ok: true });
 describe("removal execution ownership beyond a view observer", () => {
-  it.each(["extension", "source"] as const)(
-    "atomically excludes overlapping %s observers for one target while another target executes",
-    async (kind) => {
-      const first = deferred<Response>();
-      const deletes: string[] = [];
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-        if (init.method !== "DELETE")
-          return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
-        const target =
-          kind === "extension"
-            ? decodeURIComponent(new URL(url).pathname.split("/").at(-1) ?? "")
-            : JSON.parse(String(init.body)).url;
-        deletes.push(target);
-        if (target === "target-A" && deletes.filter((t) => t === target).length === 1)
-          return first.promise;
-        if (target === "target-A")
-          return Response.json({ error: "Duplicate reached transport" }, { status: 400 });
-        return removalReply(kind);
-      });
-      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
-      const { result } = mount(() => ({ first: useRemoval(), second: useRemoval() }));
-      let work!: Promise<unknown>;
-      let duplicate!: Promise<unknown>;
-      // Both calls use one render, before either observer can learn new UI pending state.
-      act(() => {
-        work = result.current.first.mutateAsync("target-A");
-        work.catch(() => {});
-        duplicate = result.current.second.mutateAsync("target-A");
-        duplicate.catch(() => {});
-      });
-      try {
-        await act(async () => {
-          await expect(duplicate).rejects.toThrow("Removal already pending for this target");
-        });
-        expect(deletes).toEqual(["target-A"]);
-        await act(async () => {
-          await result.current.second.mutateAsync("target-B");
-        });
-        expect(deletes).toEqual(["target-A", "target-B"]);
-        await waitFor(() => expect(result.current.second.isPendingFor("target-A")).toBe(true));
-        expect(result.current.second.isPendingFor("target-B")).toBe(false);
-        await act(async () => {
-          await expect(result.current.second.mutateAsync("target-A")).rejects.toThrow(
-            "Removal already pending for this target",
-          );
-        });
-        expect(deletes).toEqual(["target-A", "target-B"]);
-      } finally {
-        await act(async () => {
-          first.resolve(removalReply(kind));
-          await work;
-        });
-      }
-    },
-  );
-  it.each(["extension", "source"] as const)(
-    "releases %s ownership after success and error without retrying",
-    async (kind) => {
-      const first = deferred<Response>();
-      let attempts = 0;
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
-        init.method === "DELETE"
-          ? ++attempts === 1
-            ? first.promise
-            : attempts === 2
-              ? Response.json({ error: "Deliberate rejection" }, { status: 400 })
-              : removalReply(kind)
-          : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
-      );
-      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
-      const { result } = mount<RemovalHook>(useRemoval);
-      let work!: Promise<unknown>;
-      act(() => {
-        work = result.current.mutateAsync("same-target");
-      });
-      await waitFor(() => expect(attempts).toBe(1));
-      await act(async () => {
-        first.resolve(removalReply(kind));
-        await work;
-      });
-      expect(attempts).toBe(1);
-      await act(async () => {
-        await expect(result.current.mutateAsync("same-target")).rejects.toThrow(
-          "Deliberate rejection",
-        );
-      });
-      expect(attempts).toBe(2);
-      await act(async () => {
-        await result.current.mutateAsync("same-target");
-      });
-      expect(attempts).toBe(3);
-    },
-  );
-  it.each(["extension", "source"] as const)(
-    "keeps %s exclusions scoped to QueryClient",
-    async (kind) => {
-      const responses = [deferred<Response>(), deferred<Response>()];
-      let attempts = 0;
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
-        init.method === "DELETE"
-          ? nth(responses, attempts++).promise
-          : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
-      );
-      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
-      const a = mount<RemovalHook>(useRemoval);
-      const b = mount<RemovalHook>(useRemoval);
-      let workA!: Promise<unknown>;
-      let workB!: Promise<unknown>;
-      act(() => {
-        workA = a.result.current.mutateAsync("same-target");
-        workB = b.result.current.mutateAsync("same-target");
-      });
-      await waitFor(() => expect(attempts).toBe(2));
-      await act(async () => {
-        nth(responses, 0).resolve(removalReply(kind));
-        nth(responses, 1).resolve(removalReply(kind));
-        await Promise.all([workA, workB]);
-      });
-    },
-  );
-  it.each(["extension", "source"] as const)(
-    "distinguishes raw %s origins and retains the original scope on origin ABA",
-    async (kind) => {
-      const responses = [deferred<Response>(), deferred<Response>()];
-      const origins: string[] = [];
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-        if (init.method !== "DELETE")
-          return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
-        origins.push(new URL(url).origin);
-        return origins.length <= 2
-          ? nth(responses, origins.length - 1).promise
-          : Response.json({ error: "Duplicate reached transport" }, { status: 400 });
-      });
-      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
-      const { result, rerender } = mount<RemovalHook>(useRemoval);
-      let workA!: Promise<unknown>;
-      let workB!: Promise<unknown>;
-      act(() => {
-        workA = result.current.mutateAsync("same-target");
-      });
-      await waitFor(() => expect(origins).toHaveLength(1));
-      await waitFor(() => expect(result.current.isPendingFor("same-target")).toBe(true));
-      apiUrl = "http://admin.test/";
-      rerender();
-      expect(result.current.isPendingFor("same-target")).toBe(false);
-      act(() => {
-        workB = result.current.mutateAsync("same-target");
-      });
-      await waitFor(() => expect(origins).toHaveLength(2));
-      apiUrl = "http://admin.test";
-      rerender();
-      expect(result.current.isPendingFor("same-target")).toBe(true);
-      try {
-        await act(async () => {
-          await expect(result.current.mutateAsync("same-target")).rejects.toThrow(
-            "Removal already pending for this target",
-          );
-        });
-        expect(origins).toEqual(["http://admin.test", "http://admin.test"]);
-      } finally {
-        await act(async () => {
-          nth(responses, 0).resolve(removalReply(kind));
-          nth(responses, 1).resolve(removalReply(kind));
-          await Promise.all([workA, workB]);
-        });
-      }
-    },
-  );
-  it("keeps extension removal and source removal independent even for equal target strings", async () => {
-    const replies = [deferred<Response>(), deferred<Response>()];
-    const paths: string[] = [];
+  it("atomically excludes overlapping source observers for one target while another target executes", async () => {
+    const first = deferred<Response>();
+    const deletes: string[] = [];
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
       if (init.method !== "DELETE")
         return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
-      paths.push(new URL(url).pathname);
-      return nth(replies, paths.length - 1).promise;
+      const target = JSON.parse(String(init.body)).url;
+      deletes.push(target);
+      if (target === "target-A" && deletes.filter((t) => t === target).length === 1)
+        return first.promise;
+      if (target === "target-A")
+        return Response.json({ error: "Duplicate reached transport" }, { status: 400 });
+      return removalReply();
     });
-    const { result } = mount(() => ({
-      extension: useRemoveExtensionById(),
-      source: useRemoveExtensionSource(),
-    }));
-    let a!: Promise<unknown>;
-    let b!: Promise<unknown>;
+    const useRemoval = useRemoveExtensionSource;
+    const { result } = mount(() => ({ first: useRemoval(), second: useRemoval() }));
+    let work!: Promise<unknown>;
+    let duplicate!: Promise<unknown>;
+    // Both calls use one render, before either observer can learn new UI pending state.
     act(() => {
-      a = result.current.extension.mutateAsync("same-target");
-      b = result.current.source.mutateAsync("same-target");
+      work = result.current.first.mutateAsync("target-A");
+      work.catch(() => {});
+      duplicate = result.current.second.mutateAsync("target-A");
+      duplicate.catch(() => {});
     });
-    await waitFor(() =>
-      expect(paths).toEqual(["/api/admin/extensions/same-target", "/api/admin/extensions/sources"]),
-    );
-    await act(async () => {
-      nth(replies, 0).resolve(removalReply("extension"));
-      nth(replies, 1).resolve(removalReply("source"));
-      await Promise.all([a, b]);
-    });
-  });
-  it.each(["extension", "source"] as const)(
-    "releases %s exclusion on observed timeout, preserving ambiguity and no automatic retry",
-    async (kind) => {
-      vi.useFakeTimers();
-      let attempts = 0;
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-        if (init.method !== "DELETE")
-          return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
-        if (++attempts > 1) return removalReply(kind);
-        return new Promise((_resolve, reject) =>
-          init.signal?.addEventListener(
-            "abort",
-            () => reject(new DOMException("Aborted", "AbortError")),
-            { once: true },
-          ),
+    try {
+      await act(async () => {
+        await expect(duplicate).rejects.toThrow("Removal already pending for this target");
+      });
+      expect(deletes).toEqual(["target-A"]);
+      await act(async () => {
+        await result.current.second.mutateAsync("target-B");
+      });
+      expect(deletes).toEqual(["target-A", "target-B"]);
+      await waitFor(() => expect(result.current.second.isPendingFor("target-A")).toBe(true));
+      expect(result.current.second.isPendingFor("target-B")).toBe(false);
+      await act(async () => {
+        await expect(result.current.second.mutateAsync("target-A")).rejects.toThrow(
+          "Removal already pending for this target",
         );
       });
-      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
-      const { result } = mount<RemovalHook>(useRemoval);
-      let work!: Promise<unknown>;
-      act(() => {
-        work = result.current.mutateAsync("same-target");
-        work.catch(() => {});
-      });
+      expect(deletes).toEqual(["target-A", "target-B"]);
+    } finally {
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(180_001);
-        await expect(work).rejects.toMatchObject({ unconfirmed: true, detail: null });
+        first.resolve(removalReply());
+        await work;
       });
-      expect(attempts).toBe(1);
+    }
+  });
+  it("releases source ownership after success and error without retrying", async () => {
+    const first = deferred<Response>();
+    let attempts = 0;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      init.method === "DELETE"
+        ? ++attempts === 1
+          ? first.promise
+          : attempts === 2
+            ? Response.json({ error: "Deliberate rejection" }, { status: 400 })
+            : removalReply()
+        : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
+    );
+    const useRemoval = useRemoveExtensionSource;
+    const { result } = mount<RemovalHook>(useRemoval);
+    let work!: Promise<unknown>;
+    act(() => {
+      work = result.current.mutateAsync("same-target");
+    });
+    await waitFor(() => expect(attempts).toBe(1));
+    await act(async () => {
+      first.resolve(removalReply());
+      await work;
+    });
+    expect(attempts).toBe(1);
+    await act(async () => {
+      await expect(result.current.mutateAsync("same-target")).rejects.toThrow(
+        "Deliberate rejection",
+      );
+    });
+    expect(attempts).toBe(2);
+    await act(async () => {
+      await result.current.mutateAsync("same-target");
+    });
+    expect(attempts).toBe(3);
+  });
+  it("keeps source exclusions scoped to QueryClient", async () => {
+    const responses = [deferred<Response>(), deferred<Response>()];
+    let attempts = 0;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      init.method === "DELETE"
+        ? nth(responses, attempts++).promise
+        : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
+    );
+    const useRemoval = useRemoveExtensionSource;
+    const a = mount<RemovalHook>(useRemoval);
+    const b = mount<RemovalHook>(useRemoval);
+    let workA!: Promise<unknown>;
+    let workB!: Promise<unknown>;
+    act(() => {
+      workA = a.result.current.mutateAsync("same-target");
+      workB = b.result.current.mutateAsync("same-target");
+    });
+    await waitFor(() => expect(attempts).toBe(2));
+    await act(async () => {
+      nth(responses, 0).resolve(removalReply());
+      nth(responses, 1).resolve(removalReply());
+      await Promise.all([workA, workB]);
+    });
+  });
+  it("distinguishes raw source origins and retains the original scope on origin ABA", async () => {
+    const responses = [deferred<Response>(), deferred<Response>()];
+    const origins: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      if (init.method !== "DELETE")
+        return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
+      origins.push(new URL(url).origin);
+      return origins.length <= 2
+        ? nth(responses, origins.length - 1).promise
+        : Response.json({ error: "Duplicate reached transport" }, { status: 400 });
+    });
+    const useRemoval = useRemoveExtensionSource;
+    const { result, rerender } = mount<RemovalHook>(useRemoval);
+    let workA!: Promise<unknown>;
+    let workB!: Promise<unknown>;
+    act(() => {
+      workA = result.current.mutateAsync("same-target");
+    });
+    await waitFor(() => expect(origins).toHaveLength(1));
+    await waitFor(() => expect(result.current.isPendingFor("same-target")).toBe(true));
+    apiUrl = "http://admin.test/";
+    rerender();
+    expect(result.current.isPendingFor("same-target")).toBe(false);
+    act(() => {
+      workB = result.current.mutateAsync("same-target");
+    });
+    await waitFor(() => expect(origins).toHaveLength(2));
+    apiUrl = "http://admin.test";
+    rerender();
+    expect(result.current.isPendingFor("same-target")).toBe(true);
+    try {
       await act(async () => {
-        await result.current.mutateAsync("same-target");
+        await expect(result.current.mutateAsync("same-target")).rejects.toThrow(
+          "Removal already pending for this target",
+        );
       });
-      expect(attempts).toBe(2);
-    },
-  );
+      expect(origins).toEqual(["http://admin.test", "http://admin.test"]);
+    } finally {
+      await act(async () => {
+        nth(responses, 0).resolve(removalReply());
+        nth(responses, 1).resolve(removalReply());
+        await Promise.all([workA, workB]);
+      });
+    }
+  });
+  it("releases source exclusion on observed timeout, preserving ambiguity and no automatic retry", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      if (init.method !== "DELETE")
+        return Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" }));
+      if (++attempts > 1) return removalReply();
+      return new Promise((_resolve, reject) =>
+        init.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        ),
+      );
+    });
+    const useRemoval = useRemoveExtensionSource;
+    const { result } = mount<RemovalHook>(useRemoval);
+    let work!: Promise<unknown>;
+    act(() => {
+      work = result.current.mutateAsync("same-target");
+      work.catch(() => {});
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(180_001);
+      await expect(work).rejects.toMatchObject({ unconfirmed: true, detail: null });
+    });
+    expect(attempts).toBe(1);
+    await act(async () => {
+      await result.current.mutateAsync("same-target");
+    });
+    expect(attempts).toBe(2);
+  });
+});
+
+describe("operations that run only on the host", () => {
+  it("offers no hook that installs, updates, enables, disables, uninstalls or purges", async () => {
+    const hooks = Object.keys(await import("./useExtensions"));
+    for (const name of [
+      "usePreviewExtensionInstall",
+      "useInstallExtension",
+      "useUpdateExtension",
+      "useEnableExtension",
+      "useDisableExtension",
+      "useRemoveExtension",
+      "usePurgeExtensionData",
+    ])
+      expect(hooks).not.toContain(name);
+  });
 });
