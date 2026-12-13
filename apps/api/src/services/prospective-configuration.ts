@@ -1766,6 +1766,24 @@ export async function settleConfigurationMaintenance(
   return settleJobMaintenance(job, maintenanceId, outcome);
 }
 
+function maintenanceSettleKey(
+  job: JobContext,
+  maintenanceId: string,
+  outcome: "complete" | "abandon",
+) {
+  return createDurableOpsKey(
+    "configuration-maintenance.settle",
+    `${job.jobId}:${maintenanceId}:${outcome}`,
+  );
+}
+
+// Complete is reserved only after the last in-flight step ended. Even when
+// the saved apply reply still says "running", recovery must observe that
+// settlement instead of issuing a second, conflicting abandon.
+function completingMaintenance(job: JobContext, maintenanceId: string) {
+  return hasRetainedAdminJobOperation(job, maintenanceSettleKey(job, maintenanceId, "complete"));
+}
+
 /** A cancel that arrives after the agent's `apply` returned, while its helper
  * may still replace services, stops the maintenance at once: the helper ends
  * the target in flight and starts no other. The job stays pending until the
@@ -1773,9 +1791,11 @@ export async function settleConfigurationMaintenance(
 export async function abandonAppliedConfigurationMaintenance(job: JobContext): Promise<void> {
   const retained = readAdminJobProtocol(job.protocol).candidate;
   if (retained?.phase !== "rows_saved" || !retained.maintenanceId) return;
+  if (completingMaintenance(job, retained.maintenanceId)) return;
+  const operations = Object.values(readProjection(job.protocol).operations);
   // An apply settled from another release's row has no result to say whether
   // its steps still run; abandoning is idempotent per key, so it is sent too.
-  const applied = Object.values(readProjection(job.protocol).operations).some(
+  const applied = operations.some(
     (operation) =>
       operation.kind === "configurationMaintenance.apply" &&
       operation.terminal &&
@@ -1790,10 +1810,7 @@ async function settleJobMaintenance(
   maintenanceId: string,
   outcome: "complete" | "abandon",
 ): Promise<MaintenanceRecord> {
-  const stepAddress = createDurableOpsKey(
-      "configuration-maintenance.settle",
-      `${job.jobId}:${maintenanceId}:${outcome}`,
-    ),
+  const stepAddress = maintenanceSettleKey(job, maintenanceId, outcome),
     retainedRoot = readProjection(job.protocol).steps[stepAddress],
     root = retainedRoot ? undefined : maintenanceSettleRoot(job, stepAddress);
   return ownRecord(
@@ -1851,7 +1868,13 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
   for (;;) {
     if (record.state === "recovery_required") throw new JobObservationPending("recovery_required");
     const unresolved = record.steps.some((step) => step.state === "attempted");
-    if (cancelled() && !cancelSent && record.state === "applying" && unresolved) {
+    if (
+      cancelled() &&
+      !cancelSent &&
+      record.state === "applying" &&
+      unresolved &&
+      !completingMaintenance(job, maintenanceId)
+    ) {
       record = await settleConfigurationMaintenance(maintenanceId, "abandon");
       cancelSent = true;
       continue;

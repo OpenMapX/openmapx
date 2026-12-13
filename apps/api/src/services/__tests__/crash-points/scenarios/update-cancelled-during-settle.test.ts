@@ -27,10 +27,11 @@ crashScenario({
     const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 300_000 });
     expect(host.dockerEffects({ since: cancelledAt })).toEqual([]);
     // The outcome stands: nothing is rolled back after a cancel that came late.
-    expect(job.outcome).toBe("committed");
+    expect(job.outcome, JSON.stringify(job)).toBe("committed");
     expect(host.currentRevision()).not.toBeNull();
     expect(host.currentRevision()).not.toBe(before);
     expect(host.agentOperations("configurationMaintenance.prepare")).toHaveLength(1);
+    expect(host.agentOperations("configurationMaintenance.settle")).toHaveLength(1);
     expect((await host.submitDataJob()).status).toBe(200);
   },
 });

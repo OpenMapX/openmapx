@@ -1056,10 +1056,15 @@ export async function cancelAdminJobOperations(
   }
 
   const cancellationSent = new Set<string>();
-  // Send exact retained cancellation to all roots before any held sibling can
-  // cause observation to return pending. Adoption is checkpointed first.
+  // A maintenance settlement releases the fence after the decision. Cancelling
+  // it would count the cleanup as a contained effect and lose the decision.
+  // Observe those roots below, even when a sibling needs cancellation.
+  const canCancel = (operation: ProjectedOperation) =>
+    operation.kind !== "configurationMaintenance.settle";
+  // Send cancellation before a held sibling can make observation return pending.
   if (pending.length > 1 || backend !== "none")
     for (const operation of pending) {
+      if (!canCancel(operation)) continue;
       if (operation.phase === "refused" || operation.terminal || options.signal?.aborted) continue;
       try {
         const status = operation.operationId
@@ -1198,6 +1203,7 @@ export async function cancelAdminJobOperations(
       if (!matches(status)) return "pending";
       sawTerminationPending = status.state === "termination_pending";
       if (
+        canCancel(operation) &&
         !["succeeded", "failed", "timed_out"].includes(status.state) &&
         !cancellationSent.has(operation.operationKey)
       )

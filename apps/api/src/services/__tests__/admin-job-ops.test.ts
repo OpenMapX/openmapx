@@ -1379,14 +1379,20 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
         operationId: "job1_reservedSettlement1",
       }),
     ]);
-    // The cancellation finds the settlement at the agent and stops it.
+    // The cancellation waits for the settlement. Stopping it here could
+    // report a committed configuration as cancelled and lose its outcome.
     await expect(
       cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
         context: ctx,
         pollIntervalMs: 1,
       }),
     ).resolves.toBe("pending");
-    expect(client.cancel).toHaveBeenCalledWith("job1_reservedSettlement1", expect.anything());
+    expect(client.status).toHaveBeenCalledWith(
+      "configurationMaintenance.settle",
+      "job1_reservedSettlement1",
+      expect.anything(),
+    );
+    expect(client.cancel).not.toHaveBeenCalled();
   });
 
   it("sends no other operation the job reserved before the abort", async () => {
