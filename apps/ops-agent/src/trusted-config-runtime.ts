@@ -289,7 +289,7 @@ async function commitGeneration(
         // And its stores, which the generation mounts into the API.
         coreServices.prepareAgentStores(options.infraDir);
         // A release update's maintenance pins its frozen release in the generation
-        // it commits; a coordinator update commits the image it pulled.
+        // it commits; a coordinator Apply commits the image its plan observed.
         let release: coreServices.ReleaseManifest | undefined;
         let coordinatorImageId: string | undefined;
         if (operation.kind === "stack.render" && operation.maintenanceId) {
@@ -338,7 +338,7 @@ async function commitGeneration(
                 (await docker("docker", args, { signal, timeout: 15000, maxBuffer: 4096 })).stdout,
             );
             if (coordinatorImageId !== undefined && ids["data-manager"] !== coordinatorImageId)
-              throw Error("The coordinator image changed after its pull");
+              throw Error("The coordinator image changed after the maintenance was planned");
             return ids;
           },
           ...(mounts ? { containerBindMounts: mounts } : {}),

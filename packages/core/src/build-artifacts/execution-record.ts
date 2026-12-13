@@ -5,7 +5,12 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { PreparedConfigurationRecord } from "../ops/configuration-preparation";
-import { type OpsOperationKind, opsOperationSchema, parseBoundedOpsResult } from "../ops/contract";
+import {
+  configurationGenerationRevisionSchema,
+  type OpsOperationKind,
+  opsOperationSchema,
+  parseBoundedOpsResult,
+} from "../ops/contract";
 import { type ControlExecutionOrigin, parseControlRootOperationKey } from "../ops/control-root-key";
 import {
   type ControlIssuer,
@@ -18,8 +23,13 @@ import {
   type RetainedParentExecution,
   retainedParentExecutionSchema,
 } from "../ops/execution-identity";
-import { canonicalJson, opsOperationFingerprint } from "../ops/fingerprint";
+import {
+  canonicalJson,
+  hostServiceLifecycleFingerprint,
+  opsOperationFingerprint,
+} from "../ops/fingerprint";
 import { dataWorkflowReceiptSchema } from "../ops/job-evidence";
+import { hostServiceUpdateOperationSchema } from "../ops/service-operation-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
 import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/agent-state";
 import {
@@ -52,6 +62,7 @@ import {
   plannedChildAdmitSchema,
 } from "./execution-rows";
 import { AnchoredDirectory } from "./filesystem";
+import { serviceLifecycleFinalRevisionId } from "./fixed-service-lifecycle";
 import {
   type ControlChildPhase,
   type ControlChildReservation,
@@ -256,6 +267,23 @@ function requestedAdmission(
       opsOperationFingerprint(parsed.data) !== execution.operationFingerprint
     )
       throw Error("Admitted operation body mismatch");
+  } else if (input.kind === "service.update") {
+    // The host operator's own `openmapx services update`: no operation of the
+    // agent's protocol, so never an execution of the agent, a child it starts,
+    // or anything another execution delegates.
+    const update = hostServiceUpdateOperationSchema.safeParse(input.operation);
+    if (
+      installation.role !== "host-cli" ||
+      state.fixedChildId ||
+      execution.executor !== "host-cli" ||
+      execution.principal !== "host-cli" ||
+      input.parent ||
+      input.leaseChild ||
+      !update.success ||
+      !serviceIds.includes(update.data.serviceId) ||
+      hostServiceLifecycleFingerprint(update.data) !== execution.operationFingerprint
+    )
+      throw Error("Unsupported fixed control operation");
   } else if (
     ![
       "transit-sync",
@@ -566,6 +594,10 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("data-command"), status: dataExecutionStatusSchema }),
   z.strictObject({ kind: z.literal("ops-result"), result: z.unknown() }),
   z.strictObject({
+    kind: z.literal("host-service-update"),
+    revisionId: configurationGenerationRevisionSchema,
+  }),
+  z.strictObject({
     kind: z.literal("service-lifecycle-contained-failure"),
     failedReceiptDigest: digest,
   }),
@@ -726,15 +758,9 @@ function assertConfigurationPreEffectSource(handle: ExecutionHandle) {
     handle.installation.installation.role !== "ops-agent" ||
     opsOperationFingerprint(operation) !== handle.execution.operationFingerprint ||
     !(
-      operation.kind === "service.update" ||
-      operation.kind === "service.image.stage" ||
       operation.kind === "backup.prune" ||
       operation.kind === "coreService.restart" ||
-      operation.kind === "stack.start" ||
-      (operation.kind === "service.start" && operation.serviceId !== "data-manager") ||
-      (operation.kind === "service.pull" &&
-        operation.serviceId === "data-manager" &&
-        operation.candidateId)
+      (operation.kind === "service.start" && operation.serviceId !== "data-manager")
     )
   )
     throw Error("Fixed managed configuration pre-effect source required");
@@ -808,6 +834,15 @@ function receiptSettlement(
       if (progress.effectStartedAt !== null)
         throw Error("Started effects require containment evidence");
       return { outcome: "failed_without_effect", publication: "not_started" };
+    case "host-service-update":
+      if (
+        handle.kind !== "service.update" ||
+        handle.installation.fixedChildId ||
+        handle.installation.installation.role !== "host-cli" ||
+        receipt.revisionId !== serviceLifecycleFinalRevisionId(handle.execution.operationKey)
+      )
+        throw Error("Expected the host service update's final generation");
+      return { outcome: "committed", publication: "committed" };
     case "ops-result": {
       receipt.result = parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
       const result = receipt.result as { outcome?: string };
@@ -1309,15 +1344,6 @@ export function fixedCliArguments(operation: import("../ops/contract").OpsOperat
         operation.serviceId,
         "--expected-configuration-revision",
         operation.expectedConfigurationRevisionId,
-      ];
-    case "service.update":
-      return [
-        "services",
-        "update",
-        operation.serviceId,
-        "--expected-configuration-revision",
-        operation.expectedConfigurationRevisionId,
-        ...(operation.noDeps ? ["--no-deps"] : []),
       ];
     case "data.link":
       return ["data", "link"];

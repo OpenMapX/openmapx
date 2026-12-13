@@ -1,48 +1,25 @@
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import filesystem, {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  acquireArtifactTargetLease,
-  assertCoordinatorPullLeaseCompatibility,
   closeControlInstallation,
   journalExecutionRow,
-  leaseStoreDirectory,
   openControlInstallation,
-  openLeaseStore,
-  releaseArtifactTargetLease,
-  restoreAdmittedControlExecution,
-  retainAdmittedControlExecution,
-  retainControlEffectReceipt,
-  rootLeaseId,
-  settleArtifactTargetLeaseChild,
-  verifyControlEffectSettlement,
 } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
 import {
-  canonicalJson,
   createControlRootOperationKey,
-  executionFingerprint,
   inspectPreparedConfigurationRecord,
-  opsOperationFingerprint,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import Fastify, { type FastifyRequest } from "fastify";
 import type postgres from "postgres";
 import { afterEach, assert, it as base, describe, expect, vi } from "vitest";
-import { heldTargets } from "../../../../../packages/core/src/build-artifacts/__fixtures__/held-targets";
 import { ownedDataManager } from "../../../../ops-agent/src/__fixtures__/owned-data-manager";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
 import { runContainedProcess } from "../../../../ops-agent/src/docker-runtime";
@@ -53,16 +30,6 @@ import { TEST_ADMIN_COOKIE } from "../../test/admin-session";
 import { createConfigurationPostgresFixture } from "../../test/configuration-postgres-fixture";
 import { dataManagerTokenFile } from "../../test/data-manager-token";
 
-/** The operation key of the coordinator pull a job sent, if it sent one. */
-function pullOperationKeyOf(job: { protocol: unknown }): string | undefined {
-  const recorded = (
-    job.protocol as {
-      operations?: { operations?: Record<string, { kind?: string; operationKey?: string }> };
-    }
-  )?.operations?.operations;
-  return Object.values(recorded ?? {}).find((operation) => operation.kind === "service.pull")
-    ?.operationKey;
-}
 /** The maintenance a job prepared, as its recorded prepare operation names it. */
 function maintenanceIdOf(job: { protocol: unknown }): string | undefined {
   const recorded = (
@@ -85,56 +52,17 @@ function agentRows(infraDir: string) {
 function agentRow(infraDir: string, operationKey: string) {
   return agentRows(infraDir).find((row) => row.admission.execution.operationKey === operationKey);
 }
-/** The admission an agent row fixed when it was recorded; it is never rewritten. */
-function agentAdmission(infraDir: string, operationKey: string): string {
-  const row = agentRow(infraDir, operationKey);
-  if (!row) throw Error(`The agent journal has no row for ${operationKey}`);
-  return canonicalJson(row.admission);
-}
 
-const coordinatorReferenceCases = [
-  {
-    name: "qualified sibling coordinator image alias",
-    target: { image: "example/data-manager", tag: "1" },
-    sibling: { image: "docker.io/example/data-manager", tag: "1" },
-  },
-  {
-    name: "legacy index sibling coordinator image alias",
-    target: { image: "ubuntu", tag: "latest" },
-    sibling: { image: "index.docker.io/library/ubuntu", tag: "latest" },
-  },
-  {
-    name: "default library sibling coordinator image alias",
-    target: { image: "docker.io/ubuntu", tag: "latest" },
-    sibling: { image: "ubuntu", tag: "latest" },
-  },
-  {
-    name: "distinct sibling coordinator tags",
-    target: { image: "example/data-manager", tag: "1" },
-    sibling: { image: "example/data-manager", tag: "other" },
-  },
-];
-type HostOptions = NonNullable<Parameters<typeof ownedServiceHost>[0]>;
 /** What one test changes in the shared host, agent and API setup. */
 interface CoordinatorScenario {
-  /** A third ordinary target, valhalla, beside motis and the coordinator. */
-  threeTargets: boolean;
-  /** Configuration schemas the host's services declare. */
-  schemas?: HostOptions["schemas"];
-  /** The image references of motis (a sibling) and the data-manager coordinator. */
-  imageReferences?: (typeof coordinatorReferenceCases)[number];
-  /** The old coordinator is stopped, its HTTP paused, before the update starts. */
+  /** The old coordinator is stopped, its HTTP paused, before the Apply starts. */
   coordinatorStopped: boolean;
   /** The API's first write of a saved candidate decision fails before delivery. */
   refuseDecisionWrite: boolean;
-  /** Log the bulk handler's errors; diagnostics only. */
-  logBulkErrors: boolean;
 }
 const ORDINARY: CoordinatorScenario = {
-  threeTargets: false,
   coordinatorStopped: false,
   refuseDecisionWrite: false,
-  logBulkErrors: false,
 };
 const it = base.extend<{ scenario: CoordinatorScenario }>({ scenario: ORDINARY });
 /** Sets the scenario of the current suite's tests. */
@@ -167,14 +95,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     let refusedDecisionWrites = 0,
       issuedKnownRollbacks = 0;
     let nativeTrace: string;
-    let pulledImageId: string | null;
-    let afterImageStaging: (() => void) | undefined;
-    let afterPullTerminal: (() => void) | undefined;
-    let beforeLifecycleProcess: ((args: readonly string[]) => Promise<void>) | undefined;
+    let afterPreviewReply: (() => void) | undefined;
     let decisionReplyGate: { reached: () => void; release: Promise<void> } | undefined;
-    let pullTerminalReplyGate: { reached: () => void; release: Promise<void> } | undefined;
     const posts = new Map<string, number>();
     const arrivals = new Map<string, number>();
+    /** Registry pulls the host ran; a coordinator Apply pulls nothing. */
+    const imagePulls = () =>
+      host.calls.filter((args) => args[0] === "image" && args[1] === "pull").length;
 
     it.beforeEach(async ({ scenario }) => {
       fixture = await createConfigurationPostgresFixture();
@@ -224,24 +151,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             },
           }),
         };
-      pulledImageId = null;
-      afterImageStaging = undefined;
-      afterPullTerminal = undefined;
-      beforeLifecycleProcess = undefined;
+      afterPreviewReply = undefined;
       decisionReplyGate = undefined;
-      pullTerminalReplyGate = undefined;
       vi.stubEnv("BETTER_AUTH_SECRET", "task012-coordinator-synthetic-auth-fixture");
       vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3001");
       vi.stubEnv("OPENMAPX_RELEASE", "local");
       vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "");
-      const references = scenario.imageReferences;
       host = await ownedServiceHost({
         withCoordinator: true,
-        ...(scenario.threeTargets ? { extraServiceIds: ["valhalla"] } : {}),
-        ...(scenario.schemas ? { schemas: scenario.schemas } : {}),
-        ...(references
-          ? { imageReferences: { motis: references.sibling, "data-manager": references.target } }
-          : {}),
         actualComposeConfig: true,
         defaultCliEntry: fileURLToPath(
           new URL("../../../../ops-agent/src/index.ts", import.meta.url),
@@ -267,40 +184,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         await dm.pauseHttp();
       }
       host.setRows([host.row, old]);
-      host.setImagePullProcess(async (reference) => {
-        const candidates = readdirSync(host.candidates);
-        expect(candidates).toHaveLength(1);
-        const candidate = inspectPreparedConfigurationRecord(
-            JSON.parse(readFileSync(join(host.candidates, itemAt(candidates, 0)), "utf8")),
-          ).record,
-          fixed = candidate.privateCoordinatorLifecycle;
-        if (fixed?.action !== "update") throw Error("Actual original sealed Update source missing");
-        if (scenario.coordinatorStopped) {
-          const helper = candidate.coordinatorPrerequisite;
-          assert.exists(helper, "the stopped coordinator has no prerequisite helper");
-          const actual = JSON.parse(agentAdmission(host.infraDir, helper.root.operationKey));
-          console.info(
-            "actual coordinator helper clamp",
-            JSON.stringify({
-              requestedMatchesOriginal:
-                actual.requestedDeadlineAt === helper.root.requestedDeadlineAt,
-              actualDeadlineBeforeRequested:
-                actual.execution.deadlineAt < actual.requestedDeadlineAt,
-              oldRevisionMatches:
-                actual.operation.expectedConfigurationRevisionId === host.initial.revisionId,
-            }),
-          );
-        }
-        expect(reference).toBe(
-          services.serviceContainerImageReference(dataManager.manifest.container),
-        );
-        pulledImageId = `sha256:${"e".repeat(64)}`;
-        host.setImageIdentity(reference, pulledImageId);
-        afterImageStaging?.();
-      });
       let recreatedContainers = 0;
       host.setCreatingProcess(async (args) => {
-        await beforeLifecycleProcess?.(args);
         if (!args.includes("--force-recreate")) {
           if (args.includes("--no-recreate") && args.at(-1) === "data-manager") {
             old.State = "running";
@@ -322,7 +207,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             .replace(/^.*\s/s, ""),
           row = {
             ...old,
-            Image: pulledImageId ?? old.Image,
             Id: (BigInt(`0x${"d".repeat(64)}`) + BigInt(recreatedContainers++))
               .toString(16)
               .padStart(64, "0"),
@@ -395,22 +279,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           ?.kind;
         if (request.method === "POST" && request.url === "/v1/operations" && kind)
           posts.set(kind, (posts.get(kind) ?? 0) + 1);
-        if (
-          request.method === "GET" &&
-          (pullTerminalReplyGate || afterPullTerminal) &&
-          typeof payload === "string"
-        ) {
-          const observed = JSON.parse(payload) as { result?: { kind?: string; state?: string } };
-          if (observed.result?.kind === "service.pull" && observed.result.state === "succeeded") {
-            const observed = afterPullTerminal;
-            afterPullTerminal = undefined;
-            observed?.();
-            const gate = pullTerminalReplyGate;
-            if (gate) {
-              gate.reached();
-              await gate.release;
-            }
-          }
+        if (request.method === "POST" && kind === "configuration.hardlinks.preview") {
+          const observed = afterPreviewReply;
+          afterPreviewReply = undefined;
+          observed?.();
         }
         if (kind === "configurationMaintenance.apply" && decisionReplyGate) {
           const gate = decisionReplyGate;
@@ -455,22 +327,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         const result = await serviceApply(ctx.payload.service as string, ctx);
         return { service: ctx.payload.service, action: "apply", ...result };
       });
-      jobRunner.register("service.batch.run", async (ctx) => {
-        try {
-          return await handleServiceBulkJob(ctx);
-        } catch (error) {
-          if (scenario.logBulkErrors)
-            console.info(
-              "actual bulk boundary error",
-              JSON.stringify({
-                name: error instanceof Error ? error.name : "unknown",
-                message: error instanceof Error ? error.message : "unknown",
-                stack: error instanceof Error ? error.stack?.split("\n").slice(1, 5) : [],
-              }),
-            );
-          throw error;
-        }
-      });
+      jobRunner.register("service.batch.run", handleServiceBulkJob);
       api = Fastify({ logger: false });
       api.setErrorHandler((await import("../../server-wiring")).uniformErrorHandler);
       const { initIntegrations } = await import("../../integration-host");
@@ -553,591 +410,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         await delay(25);
       }
     }
-    async function canceledSuccessfulCoordinatorStage(serviceIds = ["data-manager"]) {
-      let reachedTerminalReply = false;
-      const release = Promise.withResolvers<void>();
-      pullTerminalReplyGate = {
-        reached: () => {
-          reachedTerminalReply = true;
-        },
-        release: release.promise,
-      };
-      try {
-        const first = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds },
-          }),
-          id = first.json().jobId;
-        expect(first.statusCode, first.body).toBe(200);
-        const terminalUntil = performance.now() + 45000;
-        while (!reachedTerminalReply) {
-          const [row] = await fixture.db
-            .select()
-            .from(schema.adminJob)
-            .where(eq(schema.adminJob.id, id));
-          if (
-            (row && ["succeeded", "failed", "cancelled"].includes(row.status)) ||
-            performance.now() >= terminalUntil
-          )
-            throw Error(
-              `Actual pull terminal reply unavailable: ${row?.status}; ${row?.error}; ${JSON.stringify([...arrivals])}`,
-            );
-          await delay(25);
-        }
-        const { jobRunner } = await import("../job-runner"),
-          cancellation = jobRunner.cancel(id);
-        const until = performance.now() + 10000;
-        for (;;) {
-          const [row] = await fixture.db
-            .select()
-            .from(schema.adminJob)
-            .where(eq(schema.adminJob.id, id));
-          if (row?.status === "cancel_pending" || row?.status === "cancelled") break;
-          if (performance.now() > until) throw Error("Actual cancellation marker unavailable");
-          await delay(10);
-        }
-        pullTerminalReplyGate = undefined;
-        release.resolve();
-        await cancellation;
-        // The actual API server schedules reconcile; this route fixture owns
-        // that schedule explicitly and waits for the original real claim lease.
-        const cleanupUntil = performance.now() + 90000;
-        for (;;) {
-          await jobRunner.reconcile({ limit: 1 });
-          const [row] = await fixture.db
-            .select()
-            .from(schema.adminJob)
-            .where(eq(schema.adminJob.id, id));
-          if (row?.status === "cancelled") break;
-          if (performance.now() > cleanupUntil)
-            throw Error("Canceled staged candidate did not reconcile");
-          await delay(500);
-        }
-        expect((await finished(id)).status).toBe("cancelled");
-        expect(readdirSync(host.candidates)).toHaveLength(0);
-        expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-        const [retained] = await fixture.db
-          .select()
-          .from(schema.adminJob)
-          .where(eq(schema.adminJob.id, id));
-        assert.isDefined(retained, "the canceled job row is missing");
-        const pull = Object.values(
-          (
-            retained.protocol as {
-              operations: { operations: Record<string, { kind: string; operationKey: string }> };
-            }
-          ).operations.operations,
-        ).find((value) => value.kind === "service.pull");
-        assert.isDefined(pull, "the canceled job recorded no pull");
-        return { id, pullKey: pull.operationKey };
-      } finally {
-        pullTerminalReplyGate = undefined;
-        release.resolve();
-      }
-    }
-    async function restartNativeStagedAgent() {
-      await agent.close();
-      const bridge = Fastify({ logger: false, bodyLimit: 64 * 1024 });
-      bridge.post("/docker", async (request, reply) => {
-        const args = (request.body as { args: unknown }).args;
-        if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
-          throw Error("Invalid named Docker fixture arguments");
-        try {
-          return await host.execFile("docker", args, {
-            signal: new AbortController().signal,
-            timeout: 180000,
-            maxBuffer: 4 * 1024 * 1024,
-          });
-        } catch {
-          return reply.code(502).send({ error: "Named Docker IO failed" });
-        }
-      });
-      const dockerBridge = await bridge.listen({ host: "127.0.0.1", port: 0 });
-      const argv = [
-        "--import",
-        createRequire(import.meta.url).resolve("tsx/esm"),
-        fileURLToPath(
-          new URL(
-            "../../../../ops-agent/src/test-fixtures/staged-coordinator-request-process.mjs",
-            import.meta.url,
-          ),
-        ),
-      ];
-      console.info(
-        "actual native fresh-request agent argv",
-        JSON.stringify([process.execPath, ...argv]),
-      );
-      const child = spawn(process.execPath, argv, {
-          cwd: process.cwd(),
-          env: process.env,
-          stdio: ["pipe", "pipe", "pipe"],
-        }),
-        ready = Promise.withResolvers<{ url: string; ownedDM: boolean }>();
-      let closed = false;
-      let output = "",
-        stderr = "";
-      child.stdout.on("data", (chunk) => {
-        output += chunk.toString();
-        const lines = output.split("\n");
-        // The last piece is the incomplete line the next chunk continues.
-        output = itemAt(lines.splice(-1, 1), 0);
-        for (const line of lines) {
-          const event = JSON.parse(line);
-          if (event.event === "ready") ready.resolve(event);
-          if (event.event === "operation") {
-            posts.set(event.kind, (posts.get(event.kind) ?? 0) + 1);
-            if (event.status >= 400)
-              console.info(
-                "actual native operation rejection",
-                JSON.stringify({
-                  kind: event.kind,
-                  status: event.status,
-                  errorClass: event.errorClass,
-                }),
-              );
-          }
-        }
-      });
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk.toString();
-        if (stderr.length > 1024 * 1024) child.kill("SIGKILL");
-      });
-      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-        (resolve) =>
-          child.once("exit", (code, signal) => {
-            ready.reject(
-              Error(`Native fresh-request agent exited ${code}: ${stderr.slice(-2500)}`),
-            );
-            resolve({ code, signal });
-          }),
-      );
-      child.stdin.end(
-        JSON.stringify({
-          root: host.root,
-          infraDir: host.infraDir,
-          stack: host.stack,
-          token: host.token,
-          serviceIds: host.loaded.map((service) => service.manifest.id),
-          dockerBridge: `${dockerBridge}/docker`,
-        }),
-      );
-      try {
-        const observed = await ready.promise;
-        expect(observed.ownedDM).toBe(true);
-        vi.stubEnv("OPS_AGENT_URL", observed.url);
-      } catch (error) {
-        child.kill("SIGKILL");
-        await exited;
-        await bridge.close();
-        throw error;
-      }
-      return async () => {
-        if (closed) return;
-        child.kill("SIGTERM");
-        const result = await exited;
-        await bridge.close();
-        closed = true;
-        expect(result).toEqual({ code: 0, signal: null });
-      };
-    }
-    it("reconstructs staged ownership in a NEW native production agent before a fresh user Update", async () => {
-      const { pullKey } = await canceledSuccessfulCoordinatorStage(),
-        original = agentAdmission(host.infraDir, pullKey),
-        stop = await restartNativeStagedAgent();
-      try {
-        const next = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["data-manager"] },
-          }),
-          row = await finished(next.json().jobId);
-        expect(row.status, row.error ?? "No public error").toBe("succeeded");
-        expect(posts.get("service.pull")).toBe(2);
-        expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-        expect(dm.settlementResponseStatuses).toEqual([200]);
-        expect(agentAdmission(host.infraDir, pullKey)).toBe(original);
-      } finally {
-        await stop();
-      }
-    }, 240000);
-    it("uses fresh authority after repeated native expiry staging without recursive provenance", async () => {
-      const originals: Array<{ key: string; admission: string }> = [];
-      try {
-        for (let n = 0; n < 2; n++) {
-          afterPullTerminal = () => {
-            vi.useFakeTimers({ toFake: ["Date"] });
-            vi.setSystemTime(Date.now() + 6 * 60000);
-          };
-          const reply = await api.inject({
-              method: "POST",
-              url: "/api/admin/services/bulk-action",
-              headers: {
-                "idempotency-key": randomUUID(),
-                cookie: TEST_ADMIN_COOKIE,
-              },
-              payload: { action: "update", serviceIds: ["data-manager"] },
-            }),
-            row = await finished(reply.json().jobId),
-            projection = (
-              row.protocol as {
-                operations: {
-                  operations: Record<
-                    string,
-                    {
-                      kind: string;
-                      operationKey: string;
-                      receiptDelivery?: { terminalReceipt: { state: string } };
-                    }
-                  >;
-                };
-              }
-            ).operations,
-            pull = Object.values(projection.operations).find((op) => op.kind === "service.pull");
-          assert.isDefined(pull, "the expired job recorded no pull");
-          expect(row.status, row.error ?? "No public error").toBe("failed");
-          console.info(
-            "actual repeated expiry original",
-            JSON.stringify({
-              ordinal: n,
-              error: row.error,
-              operations: Object.values(projection.operations).map((op) => ({
-                kind: op.kind,
-                receipt: !!op.receiptDelivery,
-              })),
-            }),
-          );
-          expect(pull.receiptDelivery?.terminalReceipt.state).toBe("succeeded");
-          expect(readdirSync(host.candidates)).toHaveLength(0);
-          expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-          originals.push({
-            key: pull.operationKey,
-            admission: agentAdmission(host.infraDir, pull.operationKey),
-          });
-          // Each request keeps its original clocks and admission. Let the
-          // real wall/SQL clock catch up before the NEXT fresh request.
-          await delay(6 * 60000 + 1000);
-          vi.useRealTimers();
-        }
-        vi.useRealTimers();
-        const stop = await restartNativeStagedAgent();
-        try {
-          const reply = await api.inject({
-              method: "POST",
-              url: "/api/admin/services/bulk-action",
-              headers: {
-                "idempotency-key": randomUUID(),
-                cookie: TEST_ADMIN_COOKIE,
-              },
-              payload: { action: "update", serviceIds: ["data-manager"] },
-            }),
-            row = await finished(reply.json().jobId);
-          console.info(
-            "actual repeated expiry native result",
-            JSON.stringify({
-              state: row.status,
-              error: row.error,
-              configuration: (row.result as Record<string, unknown>)?.configuration,
-              coordinatorLifecycle: (row.result as Record<string, unknown>)?.coordinatorLifecycle,
-              settlementStatuses: dm.settlementResponseStatuses,
-              posts: [...posts],
-            }),
-          );
-          expect(row.status, row.error ?? "No public error").toBe("succeeded");
-          expect(posts.get("service.pull")).toBe(3);
-          expect(dm.settlementResponseStatuses).toEqual([200]);
-          for (const original of originals)
-            expect(agentAdmission(host.infraDir, original.key)).toBe(original.admission);
-        } finally {
-          await stop();
-        }
-      } finally {
-        vi.useRealTimers();
-      }
-    }, 1200000);
-    it("carries an authenticated staged source through a fresh Apply's OWN generation after canceled staging", async () => {
-      await canceledSuccessfulCoordinatorStage();
-      const next = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/data-manager/action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "apply" },
-      });
-      const row = await finished(next.json().jobId);
-      expect(row.status, row.error ?? "No public error").toBe("succeeded");
-      expect(posts.get("service.pull")).toBe(1);
-      expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-      expect(dm.settlementResponseStatuses).toEqual([200]);
-    }, 300000);
-    describe("with a secret in the coordinator's configuration", () => {
-      scenario({
-        schemas: {
-          "data-manager": {
-            type: "object",
-            properties: { TOKEN: { type: "string", "x-openmapx-secret": true } },
-          },
-        },
-      });
-      it("carries staged ownership and desired E through the installed credential follow-up's OWN generation", async () => {
-        const { pullKey } = await canceledSuccessfulCoordinatorStage(),
-          original = agentAdmission(host.infraDir, pullKey);
-        const changed = await api.inject({
-          method: "PUT",
-          url: "/api/admin/services/data-manager/credentials/TOKEN",
-          headers: {
-            cookie: TEST_ADMIN_COOKIE,
-            "idempotency-key": "task012-staged-credential",
-          },
-          payload: { value: "synthetic-private-credential" },
-        });
-        expect(changed.statusCode, changed.body).toBe(200);
-        expect(posts.get("service.pull")).toBe(1);
-        expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-        expect(dm.settlementResponseStatuses).toEqual([200]);
-        expect(agentAdmission(host.infraDir, pullKey)).toBe(original);
-        const jobs = await fixture.db.select().from(schema.adminJob),
-          ownerJob = jobs.find((job) => maintenanceIdOf(job));
-        assert.isDefined(ownerJob, "no job owns the maintenance");
-        const owner = JSON.parse(
-          readFileSync(
-            join(
-              host.infraDir,
-              "state/ops-agent/control/maintenance",
-              `${maintenanceIdOf(ownerJob)}.json`,
-            ),
-            "utf8",
-          ),
-        );
-        // The credential change recreates data-manager with the image its
-        // reference names now, the one the canceled update pulled, and its
-        // generation records it.
-        expect(owner.plan.coordinatorImage).toMatchObject({
-          action: "apply",
-          imageId: pulledImageId,
-        });
-        expect(
-          services.readGenerationImageIds(host.infraDir, owner.plan.operation.revisionId)[
-            "data-manager"
-          ],
-        ).toBe(pulledImageId);
-        expect(
-          (await host.owned.inspectOwnedServices(new AbortController().signal)).find(
-            (s) => s.serviceId === "data-manager",
-          )?.provenance.imageId,
-        ).toBe(pulledImageId);
-        expect(await fixture.db.select().from(schema.serviceSecret)).toHaveLength(1);
-      }, 180000);
-    });
-    it("refuses candidate DM staging before Docker while an actual ordinary full-target root remains held", async () => {
-      const reached = Promise.withResolvers<void>(),
-        release = Promise.withResolvers<void>();
-      beforeLifecycleProcess = async (args) => {
-        if (args.includes("up") && args.at(-1) === "motis" && !args.includes("--force-recreate")) {
-          reached.resolve();
-          await release.promise;
-        }
-      };
-      const started = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/bulk-action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "start", serviceIds: ["motis"] },
-        }),
-        startId = started.json().jobId;
-      try {
-        await reached.promise;
-        const live = itemAt(
-          await fixture.db.select().from(schema.adminJob).where(eq(schema.adminJob.id, startId)),
-          0,
-        );
-        const root = Object.values(
-          (
-            live.protocol as {
-              operations: {
-                operations: Record<string, { kind: string; operationKey: string }>;
-              };
-            }
-          ).operations.operations,
-        ).find((operation) => operation.kind === "service.start");
-        assert.isDefined(root, "the start job recorded no start operation");
-        const owner = openLeaseStore({
-          directory: leaseStoreDirectory(host.infraDir),
-          purpose: "test",
-        }).get(rootLeaseId(root));
-        expect(owner?.targets).toContain("data-manager");
-        const request = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["data-manager"] },
-          }),
-          stopped = await finished(request.json().jobId);
-        expect(stopped.status).toBe("failed");
-        expect(host.calls.filter((args) => args[0] === "image" && args[1] === "pull")).toHaveLength(
-          0,
-        );
-        expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-        expect(readdirSync(host.candidates)).toHaveLength(0);
-      } finally {
-        beforeLifecycleProcess = undefined;
-        release.resolve();
-        expect((await finished(startId)).status).toBe("succeeded");
-      }
-      const repaired = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/bulk-action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "update", serviceIds: ["data-manager"] },
-      });
-      expect((await finished(repaired.json().jobId)).status).toBe("succeeded");
-    }, 240000);
-    it("observes its genuine pull admission without target metadata writes", async () => {
-      const { pullKey } = await canceledSuccessfulCoordinatorStage(),
-        bytes = agentAdmission(host.infraDir, pullKey),
-        actual = JSON.parse(bytes),
-        authority = await restoreAdmittedControlExecution(installation, actual.execution),
-        snapshot = () =>
-          Object.fromEntries(
-            [
-              [
-                "leases",
-                JSON.stringify(
-                  openLeaseStore({
-                    directory: leaseStoreDirectory(host.infraDir),
-                    purpose: "test",
-                  }).list(),
-                ),
-              ],
-            ].concat(
-              ["state/ops-agent/control/observations"].flatMap((base) => {
-                const directory = join(host.infraDir, base);
-                return readdirSync(directory, { recursive: true })
-                  .map(String)
-                  .sort()
-                  .map((name) => {
-                    const fd = filesystem.openSync(join(directory, name), "r");
-                    try {
-                      const stat = filesystem.fstatSync(fd);
-                      return [
-                        `${base}/${name}`,
-                        `${stat.dev}:${stat.ino}:${stat.mode}:${stat.isFile() ? createHash("sha256").update(readFileSync(fd)).digest("hex") : "directory"}`,
-                      ];
-                    } finally {
-                      filesystem.closeSync(fd);
-                    }
-                  });
-              }),
-            ),
-          );
-      const before = snapshot(),
-        writes = vi.spyOn(filesystem, "mkdirSync");
-      syncBuiltinESMExports();
-      try {
-        assertCoordinatorPullLeaseCompatibility(authority);
-        expect(writes).not.toHaveBeenCalled();
-      } finally {
-        writes.mockRestore();
-        syncBuiltinESMExports();
-      }
-      expect(snapshot()).toEqual(before);
-    }, 180000);
-    it("refuses actual candidate pull before Docker against a separately admitted physical host-command root", async () => {
-      // Component competitor uses the real normal host issuer and physical
-      // target producer. The candidate/pull side is the actual public API,
-      // production registry/server/journal and owned PostgreSQL throughout.
-      const hostInstallation = openControlInstallation({
-          infraDir: host.infraDir,
-          role: "host-cli",
-          serviceIds: host.loaded.map((service) => service.manifest.id),
-        }),
-        admittedAt = Date.now(),
-        deadlineAt = admittedAt + 15000,
-        operation = {
-          kind: "service.start" as const,
-          serviceId: "motis",
-          expectedConfigurationRevisionId: host.initial.revisionId,
-        },
-        hash = opsOperationFingerprint(operation),
-        execution = {
-          executor: "host-cli" as const,
-          principal: "host-cli" as const,
-          executionId: randomUUID(),
-          operationKey: createControlRootOperationKey({
-            notAfter: deadlineAt,
-            nonce: randomBytes(16),
-          }),
-          operationFingerprint: hash,
-          deadlineAt,
-          fingerprint: executionFingerprint({
-            kind: operation.kind,
-            operationFingerprint: hash,
-            deadlineAt,
-          }),
-        },
-        authority = await retainAdmittedControlExecution(hostInstallation, {
-          execution,
-          operation,
-          kind: operation.kind,
-          admittedAt,
-          requestedDeadlineAt: deadlineAt,
-          serviceIds: host.loaded.map((service) => service.manifest.id).sort(),
-        }),
-        lease = await acquireArtifactTargetLease({
-          owner: authority,
-          serviceIds: host.loaded.map((service) => service.manifest.id).sort(),
-        });
-      expect(lease.serviceIds).toContain("data-manager");
-      let pullObserver: Awaited<ReturnType<typeof restoreAdmittedControlExecution>> | undefined;
-      const leases = () =>
-        JSON.stringify(
-          openLeaseStore({ directory: leaseStoreDirectory(host.infraDir), purpose: "test" }).list(),
-        );
-      const snapshot = () =>
-        Object.fromEntries(
-          [["leases", leases()]].concat(
-            ["state/ops-agent/control/observations"].flatMap((base) => {
-              const directory = join(host.infraDir, base);
-              return readdirSync(directory, { recursive: true })
-                .map(String)
-                .sort()
-                .map((name) => {
-                  const fd = filesystem.openSync(join(directory, name), "r");
-                  try {
-                    const stat = filesystem.fstatSync(fd);
-                    return [
-                      `${base}/${name}`,
-                      `${stat.dev}:${stat.ino}:${stat.mode}:${stat.isFile() ? createHash("sha256").update(readFileSync(fd)).digest("hex") : "directory"}`,
-                    ];
-                  } finally {
-                    filesystem.closeSync(fd);
-                  }
-                });
-            }),
-          ),
-        );
-      // Make a forbidden Docker dispatch conclusively observable without
-      // progressing to the separately held maintenance target. This controls
-      // only the external process edge; the actual admission remains intact.
+    it("refuses a direct coordinator image pull before admission", async () => {
+      const { createApiOpsClient } = await import("../ops-client"),
+        client = createApiOpsClient();
       host.setImagePullProcess(async (_reference, signal) => {
         await runContainedProcess(process.execPath, ["-e", "process.exit(17)"], {
           signal,
@@ -1145,429 +420,47 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           maxBuffer: 1024,
         });
       });
+      const deadlineAt = Date.now() + 180000,
+        operationKey = createControlRootOperationKey({
+          notAfter: deadlineAt,
+          nonce: randomBytes(16),
+        });
+      let failure: unknown,
+        admitted = false;
       try {
-        const next = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["data-manager"] },
-          }),
-          row = await finished(next.json().jobId);
-        console.info(
-          "actual held-host-root/pull",
-          JSON.stringify({
-            state: row.status,
-            error: row.error,
-            posts: [...posts],
-            imagePulls: host.calls.filter((args) => args[0] === "image" && args[1] === "pull")
-              .length,
-          }),
+        const result = await client.execute(
+          {
+            kind: "service.pull",
+            serviceId: "data-manager",
+            expectedConfigurationRevisionId: host.initial.revisionId,
+          },
+          { operationKey, execution: { requestedDeadlineAt: deadlineAt } },
         );
-        expect(row.status).toBe("failed");
-        expect(posts.get("service.pull")).toBe(1);
-        expect(host.calls.filter((args) => args[0] === "image" && args[1] === "pull")).toHaveLength(
-          0,
-        );
-        expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-        expect(readdirSync(host.candidates)).toHaveLength(0);
-        const actualPulls = agentRows(host.infraDir)
-          .map((row) => row.admission)
-          .filter((admission) => admission.kind === "service.pull");
-        expect(actualPulls).toHaveLength(1);
-        const observer = await restoreAdmittedControlExecution(
-          installation,
-          itemAt(actualPulls, 0).execution,
-        );
-        pullObserver = observer;
-        const before = snapshot(),
-          started = performance.now();
-        expect(() => assertCoordinatorPullLeaseCompatibility(observer)).toThrow();
-        expect(performance.now() - started).toBeLessThan(5000);
-        expect(snapshot()).toEqual(before);
-        await delay(Math.max(0, deadlineAt - Date.now() + 25));
-        expect(Date.now()).toBeGreaterThan(deadlineAt);
-        const expired = snapshot();
-        expect(() => assertCoordinatorPullLeaseCompatibility(observer)).toThrow();
-        expect(snapshot()).toEqual(expired);
-      } finally {
-        await retainControlEffectReceipt(authority, {
-          outcome: "failed_without_effect",
-          publication: "not_started",
-          receipt: { kind: "not-started" },
-        });
-        await settleArtifactTargetLeaseChild(
-          lease,
-          await verifyControlEffectSettlement(hostInstallation, execution),
-        );
-        await releaseArtifactTargetLease(lease);
-        closeControlInstallation(hostInstallation);
-      }
-      if (!pullObserver) throw Error("Actual original normal pull source required");
-      const releasedObserver = pullObserver;
-      const released = snapshot();
-      assertCoordinatorPullLeaseCompatibility(pullObserver);
-      expect(snapshot()).toEqual(released);
-      // A second independent component root holds only a certified unrelated
-      // target. Its body/clock/certificate are issued by the real normal host
-      // producer; this is kernel observation, not a native CLI-effect claim.
-      const unrelatedInstallation = openControlInstallation({
-          infraDir: host.infraDir,
-          role: "host-cli",
-          serviceIds: host.loaded.map((service) => service.manifest.id),
-        }),
-        unrelatedAt = Date.now(),
-        unrelatedDeadline = unrelatedAt + 120000,
-        unrelatedOperation = {
-          kind: "service.start" as const,
-          serviceId: "motis",
-          expectedConfigurationRevisionId: host.initial.revisionId,
-        },
-        unrelatedHash = opsOperationFingerprint(unrelatedOperation),
-        unrelatedExecution = {
-          executor: "host-cli" as const,
-          principal: "host-cli" as const,
-          executionId: randomUUID(),
-          operationKey: createControlRootOperationKey({
-            notAfter: unrelatedDeadline,
-            nonce: randomBytes(16),
-          }),
-          operationFingerprint: unrelatedHash,
-          deadlineAt: unrelatedDeadline,
-          fingerprint: executionFingerprint({
-            kind: unrelatedOperation.kind,
-            operationFingerprint: unrelatedHash,
-            deadlineAt: unrelatedDeadline,
-          }),
-        },
-        unrelatedAuthority = await retainAdmittedControlExecution(unrelatedInstallation, {
-          execution: unrelatedExecution,
-          operation: unrelatedOperation,
-          kind: unrelatedOperation.kind,
-          admittedAt: unrelatedAt,
-          requestedDeadlineAt: unrelatedDeadline,
-          serviceIds: ["motis"],
-        }),
-        unrelatedLease = await acquireArtifactTargetLease({
-          owner: unrelatedAuthority,
-          serviceIds: ["motis"],
-        });
-      try {
-        const before = snapshot();
-        assertCoordinatorPullLeaseCompatibility(releasedObserver);
-        expect(snapshot()).toEqual(before);
-      } finally {
-        await retainControlEffectReceipt(unrelatedAuthority, {
-          outcome: "failed_without_effect",
-          publication: "not_started",
-          receipt: { kind: "not-started" },
-        });
-        await settleArtifactTargetLeaseChild(
-          unrelatedLease,
-          await verifyControlEffectSettlement(unrelatedInstallation, unrelatedExecution),
-        );
-        await releaseArtifactTargetLease(unrelatedLease);
-        closeControlInstallation(unrelatedInstallation);
-      }
-      console.info(
-        "actual target-index observation",
-        JSON.stringify({
-          genuineNormalBaseline: true,
-          readonlyHeldBusy: true,
-          actualExpiredStillBusy: true,
-          actualReleasedAccepted: true,
-          partialSlotRefused: true,
-          unrelatedSignedTargetAccepted: true,
-        }),
-      );
-      host.setImagePullProcess(async (reference) => {
-        pulledImageId = `sha256:${"e".repeat(64)}`;
-        host.setImageIdentity(reference, pulledImageId);
-      });
-      const next = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/bulk-action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "update", serviceIds: ["data-manager"] },
-      });
-      expect((await finished(next.json().jobId)).status).toBe("succeeded");
-    }, 240000);
-    it.each(["capability", "admission"])(
-      "advertises staged coordinator pull while rejecting legacy direct pull (%s)",
-      async (boundary) => {
-        const { createApiOpsClient } = await import("../ops-client"),
-          client = createApiOpsClient();
-        if (boundary === "capability") {
-          const status = await client.execute({ kind: "services.inspect" });
-          if (status.execution !== "sync") throw Error("Actual service capabilities required");
-          expect(
-            status.value.services.find((service) => service.serviceId === "data-manager")?.actions
-              .pull,
-          ).toMatchObject({
-            available: true,
-            execution: "workflow",
-            reason: null,
-            workflow: "image-stage",
-          });
-          return;
-        }
-        host.setImagePullProcess(async (_reference, signal) => {
-          await runContainedProcess(process.execPath, ["-e", "process.exit(17)"], {
-            signal,
-            timeout: 15000,
-            maxBuffer: 1024,
-          });
-        });
-        const deadlineAt = Date.now() + 180000,
-          operationKey = createControlRootOperationKey({
-            notAfter: deadlineAt,
-            nonce: randomBytes(16),
-          });
-        let failure: unknown,
-          admitted = false;
-        try {
-          const result = await client.execute(
-            {
-              kind: "service.pull",
-              serviceId: "data-manager",
-              expectedConfigurationRevisionId: host.initial.revisionId,
-            },
-            { operationKey, execution: { requestedDeadlineAt: deadlineAt } },
-          );
-          if (result.execution === "async") {
-            admitted = true;
-            const until = performance.now() + 30000;
-            while (
-              !["failed", "succeeded", "timed_out"].includes(
-                (await client.status("service.pull", result.operationId)).state,
-              )
-            ) {
-              if (performance.now() > until) throw Error("Actual bare pull did not settle");
-              await delay(25);
-            }
+        if (result.execution === "async") {
+          admitted = true;
+          const until = performance.now() + 30000;
+          while (
+            !["failed", "succeeded", "timed_out"].includes(
+              (await client.status("service.pull", result.operationId)).state,
+            )
+          ) {
+            if (performance.now() > until) throw Error("Actual bare pull did not settle");
+            await delay(25);
           }
-        } catch (error) {
-          failure = error;
         }
-        console.info(
-          "actual bare DM pull",
-          JSON.stringify({
-            admitted,
-            imagePulls: host.calls.filter((args) => args[0] === "image" && args[1] === "pull")
-              .length,
-          }),
-        );
-        expect(failure).toMatchObject({ errorClass: "configuration_prerequisite" });
-        expect(admitted).toBe(false);
-        expect(host.calls.filter((args) => args[0] === "image" && args[1] === "pull")).toHaveLength(
-          0,
-        );
-        expect(agentRow(host.infraDir, operationKey)).toBeUndefined();
-      },
-      90000,
-    );
-    it("ends a coordinator update as a conflict without effect when an ordinary update commits during its image pull", async () => {
-      const reached = Promise.withResolvers<void>(),
-        release = Promise.withResolvers<void>(),
-        terminalReached = Promise.withResolvers<void>(),
-        terminalRelease = Promise.withResolvers<void>();
-      pullTerminalReplyGate = {
-        reached: () => terminalReached.resolve(),
-        release: terminalRelease.promise,
-      };
-      host.setImagePullProcess(async (reference) => {
-        pulledImageId = `sha256:${"e".repeat(64)}`;
-        host.setImageIdentity(reference, pulledImageId);
-        reached.resolve();
-        await release.promise;
-      });
-      const { createApiOpsClient } = await import("../ops-client"),
-        client = createApiOpsClient();
-      let id: string | undefined,
-        completed = false;
-      try {
-        const response = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/bulk-action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "update", serviceIds: ["data-manager"] },
-        });
-        const jobId: unknown = response.json().jobId;
-        if (typeof jobId !== "string") throw Error("Actual coordinator job required");
-        id = jobId;
-        await reached.promise;
-        const deadlineAt = Date.now() + 120000,
-          operationKey = createControlRootOperationKey({
-            notAfter: deadlineAt,
-            nonce: randomBytes(16),
-          }),
-          admitted = await client.execute(
-            {
-              kind: "service.update",
-              serviceId: "motis",
-              expectedConfigurationRevisionId: host.initial.revisionId,
-            },
-            { operationKey, execution: { requestedDeadlineAt: deadlineAt } },
-          );
-        if (admitted.execution !== "async")
-          throw Error("Actual normal managed CLI admission required");
-        // The pull holds no lease, so the ordinary update takes every target.
-        expect(heldTargets(host.infraDir)).toEqual(
-          expect.arrayContaining(["data-manager", "motis"]),
-        );
-        release.resolve();
-        await terminalReached.promise;
-        let state = await client.status("service.update", admitted.operationId);
-        const until = performance.now() + 45000;
-        while (!["failed", "succeeded", "timed_out"].includes(state.state)) {
-          if (performance.now() > until) throw Error("Actual racing CLI did not settle");
-          await delay(25);
-          state = await client.status("service.update", admitted.operationId);
-        }
-        expect(state.state).toBe("succeeded");
-        const racingRevision = (state.result as { revisionId: string }).revisionId;
-        expect(racingRevision).not.toBe(host.initial.revisionId);
-        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(racingRevision);
-        // The coordinator update now prepares against a configuration that
-        // changed under it: the agent refuses the preparation as a conflict
-        // before any lease or fence, and the job ends without effect.
-        terminalRelease.resolve();
-        const row = await finished(jobId);
-        completed = true;
-        expect(row.status, row.error ?? "No public error").toBe("failed");
-        const prepare = Object.values(
-          (
-            row.protocol as {
-              operations: {
-                operations: Record<string, { kind: string; phase: string; errorClass?: string }>;
-              };
-            }
-          ).operations.operations,
-        ).find((op) => op.kind === "configurationMaintenance.prepare");
-        expect(prepare).toMatchObject({ phase: "terminal", errorClass: "conflict" });
-        expect(posts.get("service.pull")).toBe(1);
-        expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-        expect(posts.get("configurationMaintenance.apply")).toBeUndefined();
-        expect(dm.settlementResponseStatuses).toEqual([]);
-        expect((await dm.diagnostics()).maintenanceReplies).toEqual([]);
-        expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(0);
-        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(racingRevision);
-        expect(heldTargets(host.infraDir)).toEqual([]);
-      } finally {
-        release.resolve();
-        terminalRelease.resolve();
-        pullTerminalReplyGate = undefined;
-        if (id && !completed) await finished(id);
+      } catch (error) {
+        failure = error;
       }
-    }, 240000);
-    it.each([false, true])(
-      "runs a bulk update in its requested order after a canceled pulled update with coordinatorFirst=%s",
-      async (coordinatorFirst) => {
-        await canceledSuccessfulCoordinatorStage();
-        const serviceIds = coordinatorFirst ? ["data-manager", "motis"] : ["motis", "data-manager"],
-          response = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds },
-          }),
-          originalId = response.json().jobId,
-          row = await finished(originalId);
-        console.info(
-          "actual pending staged order",
-          JSON.stringify({
-            serviceIds,
-            state: row.status,
-            error: row.error,
-            posts: [...posts],
-            completed: (row.result as { completedServiceIds?: string[] })?.completedServiceIds,
-          }),
-        );
-        // The earlier pull blocks neither order: motis updates while the old
-        // coordinator still runs its recorded image, and the coordinator
-        // update pulls and commits its own.
-        expect(row.status, row.error ?? "No public error").toBe("succeeded");
-        expect((row.result as { completedServiceIds: string[] }).completedServiceIds).toEqual(
-          serviceIds,
-        );
-        expect(posts.get("service.pull")).toBe(2);
-        expect(posts.get("service.update")).toBe(1);
-        expect(services.readAppliedServiceIds(host.infraDir, host.loaded)).toEqual(
-          new Set(["data-manager", "motis"]),
-        );
-      },
-      420000,
-    );
-    describe("with a configurable ordinary service", () => {
-      scenario({
-        schemas: {
-          motis: { type: "object", properties: { MODE: { type: "string", default: "old" } } },
-        },
-      });
-      it("applies an ordinary unrelated configuration change after an update was canceled once its pull finished", async () => {
-        await fixture.db
-          .insert(schema.serviceConfig)
-          .values({ serviceId: "motis", config: { MODE: "old" } });
-        await canceledSuccessfulCoordinatorStage();
-        const before = services.currentConfigurationGeneration(host.infraDir);
-        // The pulled image moved the tag; the running coordinator still runs the
-        // image its generation recorded, so it stays the agent's own.
-        expect(
-          (await host.owned.inspectOwnedServices(new AbortController().signal)).find(
-            (s) => s.serviceId === "data-manager",
-          )?.provenance.imageId,
-        ).toBe(`sha256:${"b".repeat(64)}`);
-        const saved = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/motis/config",
-          headers: {
-            cookie: TEST_ADMIN_COOKIE,
-            "idempotency-key": "task012-unrelated-config-after-pull",
-          },
-          payload: { config: { MODE: "new" } },
-        });
-        expect(saved.statusCode, saved.body).toBe(200);
-        expect((await fixture.db.select().from(schema.serviceConfig))[0]?.config).toEqual({
-          MODE: "new",
-        });
-        const current = services.currentConfigurationGeneration(host.infraDir);
-        assert.exists(current, "no configuration generation is applied");
-        expect(current).not.toBe(before);
-        // The new generation records the image its coordinator reference names now.
-        expect(services.readGenerationImageIds(host.infraDir, current)["data-manager"]).toBe(
-          pulledImageId,
-        );
-        // A later update recreates the coordinator with the image it pulls.
-        const next = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["data-manager"] },
-          }),
-          row = await finished(next.json().jobId);
-        expect(row.status, row.error ?? "No public error").toBe("succeeded");
-        expect(posts.get("service.pull")).toBe(2);
-        expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(1);
-      }, 180000);
-    });
+      console.info("actual bare DM pull", JSON.stringify({ admitted, imagePulls: imagePulls() }));
+      // The agent decides which refusal it reports; none admits the pull.
+      expect(failure).toHaveProperty("errorClass");
+      expect(admitted).toBe(false);
+      expect(imagePulls()).toBe(0);
+      expect(agentRow(host.infraDir, operationKey)).toBeUndefined();
+    }, 90000);
     it.each(["image-id", "reference"] as const)(
       "does not count a coordinator as its own after its %s drifted from what its generation names",
       async (kind) => {
-        await canceledSuccessfulCoordinatorStage();
         const rows = (
           await host.execFile("docker", ["container", "inspect", "--format", "owned-snapshot"], {
             signal: new AbortController().signal,
@@ -1579,7 +472,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           .split("\n")
           .map((row) => JSON.parse(row));
         const dm = rows.find((row) => row.Labels["com.docker.compose.service"] === "data-manager");
-        // Neither the recorded image nor the pulled one the reference names now.
+        // Not the image or the reference its generation recorded.
         if (kind === "image-id") dm.Image = `sha256:${"f".repeat(64)}`;
         if (kind === "reference") dm.ConfigImage = "example/unrelated:1";
         host.setRows(rows);
@@ -1595,39 +488,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       },
       120000,
     );
-    it("uses staged OLD stopped provenance for one NEW non-recreate helper BEFORE its own pull", async () => {
-      await canceledSuccessfulCoordinatorStage();
-      host.setServiceState("data-manager", "exited");
-      await dm.pauseHttp();
-      expect(
-        (await host.owned.inspectOwnedServices(new AbortController().signal)).find(
-          (service) => service.serviceId === "data-manager",
-        )?.state,
-      ).toBe("stopped");
-      let beforePull: { starts: number; helperUps: number } | undefined;
-      afterImageStaging = () => {
-        beforePull = {
-          starts: posts.get("service.start") ?? 0,
-          helperUps: host.calls.filter(
-            (args) => args.includes("--no-recreate") && args.at(-1) === "data-manager",
-          ).length,
-        };
-      };
-      const next = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/bulk-action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "update", serviceIds: ["data-manager"] },
-      });
-      expect((await finished(next.json().jobId)).status).toBe("succeeded");
-      expect(beforePull).toEqual({ starts: 1, helperUps: 1 });
-      expect(posts.get("service.start")).toBe(1);
-      expect(posts.get("service.pull")).toBe(2);
-      expect(dm.settlementResponseStatuses).toEqual([200]);
-    }, 180000);
     it("guards the actual existing coordinator Apply entry even with empty links", async () => {
       const response = await api.inject({
         method: "POST",
@@ -1652,69 +512,37 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await fixture.db.select().from(schema.serviceConfig)).toEqual([]);
       expect(await fixture.db.select().from(schema.serviceSecret)).toEqual([]);
       expect(posts.get("service.start") ?? 0).toBe(0);
+      expect(posts.get("service.pull") ?? 0).toBe(0);
+      expect(imagePulls()).toBe(0);
     }, 180000);
-    it("guards current administrator coordinator Update without an ordinary seed or fixed CLI", async () => {
-      const response = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/bulk-action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "update", serviceIds: ["data-manager"] },
-      });
-      expect(response.statusCode).toBe(200);
-      const row = await finished(response.json().jobId);
-      expect(
-        row.status,
-        `${row.error ?? "no job error"}; posted kinds ${JSON.stringify([...posts])}`,
-      ).toBe("succeeded");
-      expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(1);
-      expect(dm.preparePosts).toBe(1);
-      expect(posts.get("service.update") ?? 0).toBe(0);
-      expect(posts.get("service.pull")).toBe(1);
-      // The generation is a step of the maintenance's apply, run inside the agent.
-      expect(posts.get("stack.render") ?? 0).toBe(0);
-      expect(posts.get("configurationMaintenance.apply")).toBe(1);
-      expect(posts.get("service.start") ?? 0).toBe(0);
-      const owner = JSON.parse(
-        readFileSync(
-          join(
-            host.infraDir,
-            "state/ops-agent/control",
-            "maintenance",
-            `${maintenanceIdOf(row)}.json`,
-          ),
-          "utf8",
-        ),
-      );
-      expect(owner.record.state).toBe("settled");
-      expect(owner.record.fenceOutcome).toBe("applied");
-      expect(dm.settlePosts).toBe(1);
-      expect(await dm.fenceStates()).toEqual(["settled"]);
-      expect(host.calls.filter((a) => a.includes("--force-recreate"))).toHaveLength(1);
-      const actual = (await host.owned.inspectOwnedServices(new AbortController().signal)).find(
-        (s) => s.serviceId === "data-manager",
-      );
-      expect(actual?.provenance.imageId).toBe(pulledImageId);
-      // The maintenance found the old coordinator, committed the pulled image
-      // in the new generation, and recreated it with that image.
-      expect(
-        owner.originalContainers.find((s: { serviceId: string }) => s.serviceId === "data-manager")
-          .provenance.imageId,
-      ).toBe(`sha256:${"b".repeat(64)}`);
-      expect(owner.plan.coordinatorImage.imageId).toBe(pulledImageId);
-      expect(
-        services.readGenerationImageIds(host.infraDir, owner.plan.operation.revisionId)[
-          "data-manager"
-        ],
-      ).toBe(pulledImageId);
-      const native = readFileSync(nativeTrace, "utf8")
-        .trim()
-        .split("\n")
-        .map((s) => JSON.parse(s) as string[]);
-      expect(native.filter((a) => a.includes("--force-recreate"))).toHaveLength(0);
-    }, 180000);
+    // A coordinator Update replaced the running image from the web. The host
+    // pulls and updates now; the API takes no Update and asks the agent nothing.
+    it("refuses a coordinator Update before a job, an agent request or a host effect", async () => {
+      const candidates = () => (existsSync(host.candidates) ? readdirSync(host.candidates) : []),
+        observe = () => ({
+          calls: host.calls.length,
+          candidates: candidates(),
+          generation: services.currentConfigurationGeneration(host.infraDir),
+          arrivals: Object.fromEntries(arrivals),
+        }),
+        before = observe();
+      for (const serviceIds of [["data-manager"], ["motis", "data-manager"]]) {
+        const reply = await api.inject({
+          method: "POST",
+          url: "/api/admin/services/bulk-action",
+          headers: {
+            "idempotency-key": randomUUID(),
+            cookie: TEST_ADMIN_COOKIE,
+          },
+          payload: { action: "update", serviceIds },
+        });
+        expect(reply.statusCode, reply.body).toBe(400);
+      }
+      expect(await fixture.db.select().from(schema.adminJob)).toEqual([]);
+      expect(observe()).toEqual(before);
+      expect(imagePulls()).toBe(0);
+      expect(await dm.fenceStates()).toEqual([]);
+    }, 60000);
     /** Starts the native API fixture on this test's database schema; the caller kills `children`. */
     function startNativeApi(input: Record<string, unknown>, children: ReturnType<typeof spawn>[]) {
       const databaseUrl = process.env.OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL;
@@ -1772,19 +600,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       child.stdin.end(JSON.stringify(input));
       return { child, jobId, result, exited };
     }
-    it.each([
-      { action: "apply", point: "decision" },
-      { action: "update", point: "decision" },
-      { action: "update", point: "pull" },
-      { action: "apply", point: "candidate unlink" },
-      { action: "update", point: "candidate unlink" },
-      { action: "update", point: "mixed pull" },
-      { action: "update", point: "canceled pull" },
-    ] as const)(
-      "preserves native coordinator $action after original $point without another admission or save",
-      async ({ action, point }) => {
-        const pullBoundary =
-          point === "pull" || point === "mixed pull" || point === "canceled pull";
+    it.each(["decision", "candidate unlink"] as const)(
+      "preserves native coordinator apply after original %s without another admission or save",
+      async (point) => {
         let reached!: () => void, release!: () => void;
         const atDecision = new Promise<void>((r) => {
             reached = r;
@@ -1792,14 +610,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           reply = new Promise<void>((r) => {
             release = r;
           });
-        if (!pullBoundary && point !== "candidate unlink")
-          decisionReplyGate = { reached, release: reply };
-        else if (pullBoundary) pullTerminalReplyGate = { reached, release: reply };
+        if (point === "decision") decisionReplyGate = { reached, release: reply };
         const children: ReturnType<typeof spawn>[] = [];
         const start = (input: Record<string, unknown>) => startNativeApi(input, children);
         const first = start({
-          action,
-          ...(point === "mixed pull" ? { serviceIds: ["motis", "data-manager"] } : {}),
+          action: "apply",
           ...(point === "candidate unlink" ? { filesystemFault: "after-retirement-unlink" } : {}),
         });
         try {
@@ -1832,18 +647,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             decision = JSON.stringify(candidate.rowVersions),
             inspected = inspectPreparedConfigurationRecord(
               JSON.parse(bytes.toString("utf8")),
-            ).record,
-            pullKey = pullOperationKeyOf(before),
-            originalNormal =
-              inspected.privateCoordinatorLifecycle?.action === "update" && pullKey
-                ? agentAdmission(host.infraDir, pullKey)
-                : undefined;
+            ).record;
           expect(candidate.phase).toBe(
-            point === "candidate unlink"
-              ? "generation_applied"
-              : !pullBoundary
-                ? "rows_saved"
-                : "candidate_prepared",
+            point === "candidate unlink" ? "generation_applied" : "rows_saved",
           );
           if (point === "candidate unlink") {
             expect(inspected.operationKey).toBe(candidate.sealedOperationKey);
@@ -1851,17 +657,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             expect(posts.get("configurationMaintenance.settle")).toBe(1);
           }
           expect(await fixture.db.select().from(schema.serviceConfig)).toHaveLength(0);
-          expect(posts.get("configurationMaintenance.apply") ?? 0).toBe(!pullBoundary ? 1 : 0);
-          if (pullBoundary) expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
+          expect(posts.get("configurationMaintenance.apply") ?? 0).toBe(1);
           first.child.kill("SIGKILL");
           expect((await first.exited).signal).toBe("SIGKILL");
           decisionReplyGate = undefined;
-          pullTerminalReplyGate = undefined;
           release();
-          if (point === "canceled pull") {
-            const { jobRunner } = await import("../job-runner");
-            await jobRunner.cancel(id);
-          }
           const retained = itemAt(
               await fixture.db.select().from(schema.adminJob).where(eq(schema.adminJob.id, id)),
               0,
@@ -1875,21 +675,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           else expect(existsSync(path)).toBe(false);
           const replacement = start({ action: "reconcile", jobId: id });
           const exit = await replacement.exited;
-          if (point === "canceled pull") {
-            const [row] = await fixture.db
-              .select()
-              .from(schema.adminJob)
-              .where(eq(schema.adminJob.id, id));
-            expect(row?.status).toBe("cancelled");
-            expect(existsSync(path)).toBe(false);
-            expect(posts.get("service.pull")).toBe(1);
-            expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-            expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(0);
-            expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
-              host.initial.revisionId,
-            );
-            return;
-          }
           const [observed] = await fixture.db
               .select()
               .from(schema.adminJob)
@@ -1930,19 +715,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
                 (row.protocol as { candidate?: { rowVersions?: unknown } }).candidate?.rowVersions,
               ),
             ).toBe(decision);
-          if (originalNormal && pullKey) {
-            expect(agentAdmission(host.infraDir, pullKey)).toBe(originalNormal);
-            expect(posts.get("service.pull")).toBe(1);
-          }
           expect(posts.get("configurationMaintenance.prepare")).toBe(1);
           expect(posts.get("configurationMaintenance.apply")).toBe(1);
           expect(posts.get("configurationMaintenance.settle")).toBe(1);
           expect(host.calls.filter((a) => a.includes("--force-recreate"))).toHaveLength(1);
+          expect(posts.get("service.pull") ?? 0).toBe(0);
           expect(await fixture.db.select().from(schema.serviceConfig)).toHaveLength(0);
         } finally {
           release();
           decisionReplyGate = undefined;
-          pullTerminalReplyGate = undefined;
           for (const child of children)
             if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         }
@@ -2014,79 +795,49 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       }
     }, 120000);
-    describe.each(coordinatorReferenceCases)("$name", (references) => {
-      scenario({ imageReferences: references });
-      it("updates the coordinator while another service's reference names its image", async () => {
-        const container = (id: string) =>
-          host.loaded.find((s) => s.manifest.id === id)?.manifest.container;
-        expect(container("motis")).toMatchObject(references.sibling);
-        expect(container("data-manager")).toMatchObject(references.target);
-        const reply = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/bulk-action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "update", serviceIds: ["data-manager"] },
-        });
-        const row = await finished(reply.json().jobId);
-        expect(row.status, row.error ?? "No public error").toBe("succeeded");
-        expect(posts.get("service.pull")).toBe(1);
-        expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(1);
-        // The other service keeps the image its generation recorded until it is recreated.
-        const snapshots = await host.owned.inspectOwnedServices(new AbortController().signal);
-        expect(snapshots.find((s) => s.serviceId === "motis")?.provenance.imageId).toBe(
-          `sha256:${"b".repeat(64)}`,
-        );
-        expect(snapshots.find((s) => s.serviceId === "data-manager")?.provenance.imageId).toBe(
-          pulledImageId,
-        );
-        expect(await dm.fenceStates()).toEqual(["settled"]);
-      }, 180000);
-    });
     describe("with the coordinator stopped", () => {
       scenario({ coordinatorStopped: true });
-      it("starts an initially stopped coordinator before pull using only its clamped original old-revision helper", async () => {
+      it("starts an initially stopped coordinator for its Apply using only its original old-revision helper", async () => {
         expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
         await expect(fetch(dm.baseUrl + "/health")).rejects.toThrow();
         const reply = await api.inject({
           method: "POST",
-          url: "/api/admin/services/bulk-action",
+          url: "/api/admin/services/data-manager/action",
           headers: {
             "idempotency-key": randomUUID(),
             cookie: TEST_ADMIN_COOKIE,
           },
-          payload: { action: "update", serviceIds: ["data-manager"] },
+          payload: { action: "apply" },
         });
+        expect(reply.statusCode).toBe(200);
         const row = await finished(reply.json().jobId);
-        expect(row.status).toBe("succeeded");
+        expect(row.status, row.error ?? "No public error").toBe("succeeded");
         expect(posts.get("service.start")).toBe(1);
-        expect(posts.get("service.pull")).toBe(1);
+        expect(posts.get("service.pull") ?? 0).toBe(0);
         expect(posts.get("configurationMaintenance.prepare")).toBe(1);
         const start = host.calls.findIndex(
             (args) => args.includes("--no-recreate") && args.at(-1) === "data-manager",
           ),
-          pull = host.calls.findIndex((args) => args[0] === "image" && args[1] === "pull"),
           recreate = host.calls.findIndex((args) => args.includes("--force-recreate"));
         expect(start).toBeGreaterThanOrEqual(0);
-        expect(pull).toBeGreaterThan(start);
-        expect(recreate).toBeGreaterThan(pull);
+        expect(recreate).toBeGreaterThan(start);
         expect(host.calls.filter((args) => args.includes("--no-recreate"))).toHaveLength(1);
+        expect(imagePulls()).toBe(0);
         expect(await dm.fenceStates()).toEqual(["settled"]);
       }, 180000);
     });
-    it("sends no pull when the whole candidate is refused before the update starts", async () => {
+    it("refuses a coordinator Apply candidate before any start or maintenance while the host has not selected it", async () => {
       services.writeServiceSelectionFile(host.infraDir, ["motis"]);
       const reply = await api.inject({
         method: "POST",
-        url: "/api/admin/services/bulk-action",
+        url: "/api/admin/services/data-manager/action",
         headers: {
           "idempotency-key": randomUUID(),
           cookie: TEST_ADMIN_COOKIE,
         },
-        payload: { action: "update", serviceIds: ["data-manager"] },
+        payload: { action: "apply" },
       });
+      expect(reply.statusCode).toBe(200);
       const id = reply.json().jobId,
         until = Date.now() + 45000;
       let row: typeof schema.adminJob.$inferSelect | undefined;
@@ -2104,7 +855,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
       assert.isDefined(row, "the refused job row is missing");
       expect(row.status).toBe("failed");
-      expect(pullOperationKeyOf(row)).toBeUndefined();
       expect(posts.get("service.pull") ?? 0).toBe(0);
       expect(posts.get("service.start") ?? 0).toBe(0);
       expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
@@ -2112,8 +862,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await fixture.db.select().from(schema.serviceConfig)).toHaveLength(0);
       const original = JSON.stringify(row.result);
       services.writeServiceSelectionFile(host.infraDir, ["data-manager", "motis"]);
+      // A new operator request after correcting the selection comes from
+      // another client. The first client still has a per-service rate limit.
       const next = await api.inject({
         method: "POST",
+        remoteAddress: "198.51.100.12",
         url: "/api/admin/services/data-manager/action",
         headers: {
           "idempotency-key": randomUUID(),
@@ -2133,16 +886,17 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 180000);
     describe("with the API's decision write refused", () => {
       scenario({ refuseDecisionWrite: true });
-      it("settles the authenticated unused OLD runtime after a real acknowledged API SQL rollback following image staging", async () => {
+      it("settles the authenticated unused OLD runtime after a real acknowledged API SQL rollback of an Apply", async () => {
         const reply = await api.inject({
           method: "POST",
-          url: "/api/admin/services/bulk-action",
+          url: "/api/admin/services/data-manager/action",
           headers: {
             "idempotency-key": randomUUID(),
             cookie: TEST_ADMIN_COOKIE,
           },
-          payload: { action: "update", serviceIds: ["data-manager"] },
+          payload: { action: "apply" },
         });
+        expect(reply.statusCode).toBe(200);
         const row = await finished(reply.json().jobId);
         expect(refusedDecisionWrites).toBe(1);
         expect(issuedKnownRollbacks).toBeGreaterThan(0);
@@ -2162,7 +916,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(owner.record.state).toBe("settled");
         expect(owner.record.fenceOutcome).toBe("unused");
         expect(owner.record.generation).toBe("not_started");
-        expect(posts.get("service.pull")).toBe(1);
+        expect(posts.get("service.pull") ?? 0).toBe(0);
+        expect(imagePulls()).toBe(0);
         expect(posts.get("stack.render") ?? 0).toBe(0);
         expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(0);
         expect(posts.get("configurationMaintenance.prepare")).toBe(1);
@@ -2171,8 +926,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
           host.initial.revisionId,
         );
-        // The pulled image is unused; the old coordinator runs the image its
-        // generation recorded, so it stays the agent's own.
+        // The old coordinator runs the image its generation recorded, so it
+        // stays the agent's own.
         expect(
           owner.originalContainers.find(
             (s: { serviceId: string }) => s.serviceId === "data-manager",
@@ -2191,360 +946,52 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(row.error ?? "").not.toContain(host.root);
       }, 180000);
     });
-    it.each([
-      { name: "original cleanup", retry: false },
-      { name: "fresh explicit retry", retry: true },
-    ])(
-      "expires the original candidate TTL after actual image staging without acquiring maintenance or leaving a writer fence: $name",
-      async ({ retry }) => {
-        afterPullTerminal = () => {
-          vi.useFakeTimers({ toFake: ["Date"] });
-          vi.setSystemTime(Date.now() + 6 * 60000);
-        };
-        try {
-          const reply = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["data-manager"] },
-          });
-          const id = reply.json().jobId,
-            until = performance.now() + 45000;
-          let row: typeof schema.adminJob.$inferSelect | undefined;
-          for (;;) {
-            [row] = await fixture.db
-              .select()
-              .from(schema.adminJob)
-              .where(eq(schema.adminJob.id, id));
-            const observed = row?.result as { observation?: { state?: string } } | undefined;
-            if (
-              row &&
-              (["succeeded", "failed", "cancelled"].includes(row.status) ||
-                observed?.observation?.state === "unknown")
-            )
-              break;
-            if (performance.now() > until) throw Error("Expired candidate did not settle");
-            await delay(10);
-          }
-          assert.isDefined(row, "the expired job row is missing");
-          const operations = Object.values(
-            (
-              row.protocol as {
-                operations: {
-                  operations: Record<
-                    string,
-                    {
-                      kind: string;
-                      phase: string;
-                      terminal: boolean;
-                      errorClass?: string;
-                      receiptDelivery?: { terminalReceipt: { state: string } };
-                    }
-                  >;
-                };
-              }
-            ).operations.operations,
-          );
-          console.info(
-            "actual TTL boundary",
-            JSON.stringify({
-              state: row.status,
-              operations: operations.map((op) => ({
-                kind: op.kind,
-                phase: op.phase,
-                terminal: op.terminal,
-                errorClass: op.errorClass,
-                canonical: op.receiptDelivery?.terminalReceipt.state,
-              })),
-            }),
-          );
-          expect(posts.get("service.pull")).toBe(1);
-          expect(
-            operations.find((op) => op.kind === "service.pull")?.receiptDelivery?.terminalReceipt
-              .state,
-          ).toBe("succeeded");
-          expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-          expect(posts.get("service.start") ?? 0).toBe(0);
-          expect(row.status).toBe("failed");
-          expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(0);
-          expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
-            host.initial.revisionId,
-          );
-          expect(readdirSync(host.candidates)).toHaveLength(0);
-          if (retry) {
-            // Preserve monotonic process/retention time AND actual PG clock evidence.
-            // No SQL clock or signed settlement preimage is substituted.
-            await delay(6 * 60000 + 1000);
-            vi.useRealTimers();
-            const stopNative = await restartNativeStagedAgent();
-            try {
-              const next = await api.inject({
-                  method: "POST",
-                  url: "/api/admin/services/bulk-action",
-                  headers: {
-                    "idempotency-key": randomUUID(),
-                    cookie: TEST_ADMIN_COOKIE,
-                  },
-                  payload: { action: "update", serviceIds: ["data-manager"] },
-                }),
-                nextRow = await finished(next.json().jobId);
-              console.info(
-                "actual fresh staged retry",
-                JSON.stringify({
-                  state: nextRow.status,
-                  error: nextRow.error,
-                  configuration: (nextRow.result as Record<string, unknown>)?.configuration,
-                  pullPosts: posts.get("service.pull") ?? 0,
-                  preparePosts: posts.get("configurationMaintenance.prepare") ?? 0,
-                  ordinaryOwnedDM: (
-                    await host.owned.inspectOwnedServices(new AbortController().signal)
-                  ).some((s) => s.serviceId === "data-manager"),
-                }),
-              );
-              expect(nextRow.status).toBe("succeeded");
-              expect(posts.get("service.pull")).toBe(2);
-            } finally {
-              await stopNative();
-            }
-          }
-        } finally {
-          vi.useRealTimers();
-        }
-      },
-      600000,
-    );
-    describe("with a third ordinary target", () => {
-      scenario({ threeTargets: true });
-      it.each([false, true])(
-        "preserves the three-target requested revision chain and full selection with noDeps=%s",
-        async (noDeps) => {
-          const serviceIds = ["motis", "data-manager", "valhalla"],
-            reply = await api.inject({
-              method: "POST",
-              url: "/api/admin/services/bulk-action",
-              headers: {
-                "idempotency-key": randomUUID(),
-                cookie: TEST_ADMIN_COOKIE,
-              },
-              payload: { action: "update", serviceIds, noDeps },
-            }),
-            row = await finished(reply.json().jobId);
-          expect(row.status, row.error ?? "No public error").toBe("succeeded");
-          expect((row.result as { completedServiceIds: string[] }).completedServiceIds).toEqual(
-            serviceIds,
-          );
-          expect(posts.get("service.update")).toBe(2);
-          expect(posts.get("service.pull")).toBe(1);
-          expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-          expect(dm.settlementResponseStatuses).toEqual([200]);
-          const native = readFileSync(nativeTrace, "utf8")
-              .trim()
-              .split("\n")
-              .map((line) => JSON.parse(line) as string[]),
-            recreates = native.filter((args) => args.includes("--force-recreate"));
-          expect(recreates.map((args) => args.at(-1))).toEqual(["motis", "valhalla"]);
-          // The targets are replaced alone either way; noDeps only skips starting their dependencies.
-          expect(recreates.every((args) => args.includes("--no-deps"))).toBe(true);
-          expect(services.readAppliedServiceIds(host.infraDir, host.loaded)).toEqual(
-            new Set(["data-manager", "motis", "valhalla"]),
-          );
-        },
-        300000,
-      );
-      it("closes a contained three-target pull failure after the acknowledged ordinary prefix without losing that prefix", async () => {
-        host.setImagePullProcess(async (_reference, signal) => {
-          await runContainedProcess(process.execPath, ["-e", "process.exit(17)"], {
-            signal,
-            timeout: 15000,
-            maxBuffer: 1024,
-          });
-        });
+    it("expires the original Apply candidate TTL before acquiring maintenance or leaving a writer fence", async () => {
+      afterPreviewReply = () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(Date.now() + 6 * 60000);
+      };
+      try {
         const reply = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds: ["motis", "data-manager", "valhalla"] },
-          }),
-          id = reply.json().jobId,
-          until = performance.now() + 180000;
+          method: "POST",
+          url: "/api/admin/services/data-manager/action",
+          headers: {
+            "idempotency-key": randomUUID(),
+            cookie: TEST_ADMIN_COOKIE,
+          },
+          payload: { action: "apply" },
+        });
+        expect(reply.statusCode).toBe(200);
+        const id = reply.json().jobId,
+          until = performance.now() + 45000;
         let row: typeof schema.adminJob.$inferSelect | undefined;
         for (;;) {
           [row] = await fixture.db.select().from(schema.adminJob).where(eq(schema.adminJob.id, id));
+          const observed = row?.result as { observation?: { state?: string } } | undefined;
           if (
             row &&
             (["succeeded", "failed", "cancelled"].includes(row.status) ||
-              (row.result as { observation?: { state: string } })?.observation?.state === "unknown")
+              observed?.observation?.state === "unknown")
           )
             break;
-          if (performance.now() > until)
-            throw Error("Actual mixed failure did not become observable");
-          await delay(25);
+          if (performance.now() > until) throw Error("Expired candidate did not settle");
+          await delay(10);
         }
-        assert.isDefined(row, "the mixed update job row is missing");
-        console.info(
-          "actual three-target contained prefix",
-          JSON.stringify({
-            state: row.status,
-            error: row.error,
-            completed: (row.result as Record<string, unknown>)?.completedServiceIds,
-            observation: (row.result as Record<string, unknown>)?.observation,
-            posts: [...posts],
-          }),
-        );
-        expect(row.status).toBe("failed");
-        expect((row.result as { completedServiceIds: string[] }).completedServiceIds).toEqual([
-          "motis",
-        ]);
-        expect(readdirSync(host.candidates)).toHaveLength(0);
-        expect(posts.get("service.update")).toBe(1);
+        assert.isDefined(row, "the expired job row is missing");
+        expect(posts.get("configuration.hardlinks.preview")).toBeGreaterThan(0);
         expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
-      }, 240000);
-      it("closes three-target cancellation after an acknowledged ordinary prefix and successful coordinator staging", async () => {
-        const { id } = await canceledSuccessfulCoordinatorStage([
-            "motis",
-            "data-manager",
-            "valhalla",
-          ]),
-          row = await finished(id);
-        expect((row.result as { completedServiceIds: string[] }).completedServiceIds).toEqual([
-          "motis",
-        ]);
-        expect(posts.get("service.update")).toBe(1);
-      }, 240000);
-    });
-    describe("with bulk handler errors logged", () => {
-      scenario({ logBulkErrors: true });
-      it.each([
-        ["data-manager", "motis"],
-        ["motis", "data-manager"],
-      ])(
-        "carries each actual bulk Update's own revision in requested order %j",
-        async (first, second) => {
-          const serviceIds = [first, second];
-          const reply = await api.inject({
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            headers: {
-              "idempotency-key": randomUUID(),
-              cookie: TEST_ADMIN_COOKIE,
-            },
-            payload: { action: "update", serviceIds },
-          });
-          expect(reply.statusCode).toBe(200);
-          const id = reply.json().jobId,
-            until = Date.now() + 180000;
-          let diagnostic = false;
-          let row: typeof schema.adminJob.$inferSelect | undefined;
-          for (;;) {
-            [row] = await fixture.db
-              .select()
-              .from(schema.adminJob)
-              .where(eq(schema.adminJob.id, id));
-            const value = { ...(row?.result as object), ...(row?.protocol as object) } as
-              | {
-                  observation?: { state?: string; reason?: string };
-                  operations?: {
-                    operations?: Record<
-                      string,
-                      {
-                        kind: string;
-                        phase: string;
-                        terminal: boolean;
-                        errorClass?: string;
-                        failureResult?: {
-                          serviceLifecycle?: { phase?: string; failure?: { reason?: string } };
-                        };
-                      }
-                    >;
-                  };
-                  candidate?: { phase?: string };
-                }
-              | undefined;
-            if (
-              !diagnostic &&
-              (Date.now() >= until - 160000 || value?.observation?.state === "unknown")
-            ) {
-              diagnostic = true;
-              const { readProjection } = await import("../admin-job-projection");
-              try {
-                readProjection(row?.protocol, row?.result);
-                console.info("actual bulk projection valid");
-              } catch (e) {
-                console.info(
-                  "actual bulk projection rejected",
-                  e instanceof Error ? e.name : "unknown",
-                );
-              }
-              console.info(
-                "actual mixed Update diagnostic",
-                JSON.stringify({
-                  order: serviceIds,
-                  jobState: row?.status,
-                  observation: value?.observation,
-                  candidatePhase: value?.candidate?.phase,
-                  arrivals: [...arrivals],
-                  posts: [...posts],
-                  operations: Object.values(value?.operations?.operations ?? {}).map((op) => ({
-                    kind: op.kind,
-                    phase: op.phase,
-                    terminal: op.terminal,
-                    errorClass: op.errorClass,
-                    lifecyclePhase: op.failureResult?.serviceLifecycle?.phase,
-                    lifecycleFailure: op.failureResult?.serviceLifecycle?.failure?.reason,
-                  })),
-                }),
-              );
-            }
-            if (
-              row &&
-              (["failed", "succeeded", "cancelled"].includes(row.status) ||
-                value?.observation?.state === "unknown")
-            )
-              break;
-            if (Date.now() > until) throw Error("Actual mixed Update did not settle");
-            await delay(20);
-          }
-          assert.isDefined(row, "the mixed update job row is missing");
-          expect(row.status).toBe("succeeded");
-          const result = row.result as { completedServiceIds: string[] };
-          expect(result.completedServiceIds).toEqual(serviceIds);
-          expect(posts.get("configurationMaintenance.prepare")).toBe(1);
-          expect(posts.get("configurationMaintenance.apply")).toBe(1);
-          expect(posts.get("configurationMaintenance.settle")).toBe(1);
-          expect(posts.get("service.update")).toBe(1);
-          expect(posts.get("service.pull")).toBe(1);
-          const native = readFileSync(nativeTrace, "utf8")
-            .trim()
-            .split("\n")
-            .map((value) => JSON.parse(value) as string[]);
-          const motis = host.loaded.find((s) => s.manifest.id === "motis");
-          assert.isDefined(motis, "the motis service is not loaded");
-          const motisImage = services.serviceContainerImageReference(motis.manifest.container);
-          // The update pulls the target's image again through the one pull
-          // function, by its rendered reference; Compose itself never pulls.
-          expect(
-            native.filter(
-              (args) => args[0] === "image" && args[1] === "pull" && args.at(-1) === motisImage,
-            ),
-          ).toHaveLength(1);
-          expect(native.some((args) => args[0] === "compose" && args.includes("pull"))).toBe(false);
-          expect(
-            native.filter((args) => args.includes("--force-recreate") && args.at(-1) === "motis"),
-          ).toHaveLength(1);
-          expect(
-            native.some(
-              (args) => args.includes("--force-recreate") && args.at(-1) === "data-manager",
-            ),
-          ).toBe(false);
-        },
-        240000,
-      );
-    });
+        expect(posts.get("service.start") ?? 0).toBe(0);
+        expect(posts.get("service.pull") ?? 0).toBe(0);
+        expect(row.status).toBe("failed");
+        expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(0);
+        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
+          host.initial.revisionId,
+        );
+        expect(readdirSync(host.candidates)).toHaveLength(0);
+        expect(await dm.fenceStates()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    }, 120000);
   },
 );

@@ -10,7 +10,6 @@ import {
   useServiceAction,
   useServiceConfigSave,
   useServiceHealthCheck,
-  useServiceSelectionSave,
   useServicesBulkAction,
   useServicesList,
   useSetServiceCredential,
@@ -65,7 +64,7 @@ describe("service feature hooks use the generated SDK", () => {
       expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
     );
   });
-  it.each(["action", "config", "set", "delete", "check", "selection", "bulk"] as const)(
+  it.each(["action", "config", "set", "delete", "check", "bulk"] as const)(
     "never retries failed %s under retrying mutation defaults",
     async (kind) => {
       const fetch = vi.fn<typeof globalThis.fetch>(async () =>
@@ -86,7 +85,6 @@ describe("service feature hooks use the generated SDK", () => {
         set: useSetServiceCredential("demo"),
         delete: useDeleteServiceCredential("demo"),
         check: useServiceHealthCheck(),
-        selection: useServiceSelectionSave(),
         bulk: useServicesBulkAction(),
       }));
       await act(async () => {
@@ -97,7 +95,6 @@ describe("service feature hooks use the generated SDK", () => {
             result.current.set.mutateAsync({ key: "TOKEN /key", value: "synthetic-private" }),
           delete: () => result.current.delete.mutateAsync("TOKEN /key"),
           check: () => result.current.check.mutateAsync(),
-          selection: () => result.current.selection.mutateAsync([]),
           bulk: () => result.current.bulk.mutateAsync({ action: "start", serviceIds: ["demo"] }),
         };
         await expect(calls[kind]()).rejects.toThrow(
@@ -105,18 +102,14 @@ describe("service feature hooks use the generated SDK", () => {
         );
       });
       expect(fetch).toHaveBeenCalledTimes(1);
-      if (["config", "set", "delete", "selection"].includes(kind)) {
+      if (["config", "set", "delete"].includes(kind)) {
         const init = fetch.mock.calls[0]?.[1];
         expect(new Headers(init?.headers).get("idempotency-key")).toMatch(
           /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/,
         );
         if (kind !== "delete")
           expect(JSON.parse(String(init?.body))).toEqual(
-            kind === "config"
-              ? { config: { count: 2 } }
-              : kind === "set"
-                ? { value: "synthetic-private" }
-                : { selectedRoots: [] },
+            kind === "config" ? { config: { count: 2 } } : { value: "synthetic-private" },
           );
       }
       if (kind === "set" || kind === "delete")
@@ -174,7 +167,7 @@ it.each(["action", "bulk"] as const)(
     const submit = () =>
       kind === "action"
         ? result.current.action.mutateAsync("apply")
-        : result.current.bulk.mutateAsync({ action: "update", serviceIds: ["demo"] });
+        : result.current.bulk.mutateAsync({ action: "restart", serviceIds: ["demo"] });
     await act(async () => {
       await expect(submit()).rejects.toThrow();
     });

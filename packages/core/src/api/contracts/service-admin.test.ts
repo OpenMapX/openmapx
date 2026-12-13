@@ -16,7 +16,6 @@ const actions = Object.fromEntries(
 );
 const at = "2026-10-21T10:00:00.000Z";
 const inventory = [
-  ["pullAdminServiceImages", "POST", "/services/images/pull"],
   ["previewAdminBackupPrune", "POST", "/services/backups/prune/preview"],
   ["pruneAdminServiceBackups", "POST", "/services/backups/prune"],
   ["listAdminCacheNamespaces", "GET", "/cache"],
@@ -68,7 +67,6 @@ const inventory = [
   ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
   ["getAdminServiceSelection", "GET", "/services/selection"],
-  ["setAdminServiceSelection", "PUT", "/services/selection"],
   ["listAdminServiceBackups", "GET", "/services/backups"],
   ["getAdminBackupStatus", "GET", "/services/backups/status"],
   ["createAdminServiceBackup", "POST", "/services/backups"],
@@ -79,8 +77,6 @@ const inventory = [
   ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/:jobId/report"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
-  ["startAdminCompose", "POST", "/compose/up"],
-  ["stopAdminCompose", "POST", "/compose/down"],
   ["listAdminOperations", "GET", "/operations"],
   ["previewAdminOperation", "POST", "/operations/:id/preview"],
   ["runAdminOperation", "POST", "/operations/:id/run"],
@@ -637,27 +633,16 @@ describe("canonical complete service administration contracts", () => {
       }).success,
     ).toBe(false);
   });
-  it("requires explicit selection arrays, preserves deliberate empty intent and validates mutation alternatives", () => {
+  it("keeps the selection read-only and refuses host deployment operations", () => {
     const ops = contracts.serviceAdminOperations;
-    for (const body of [
-      undefined,
-      null,
-      [],
-      {},
-      { selectedRoots: null },
-      { selectedRoots: "sample" },
-      { selectedRoots: [1] },
-      { selectedRoots: [""] },
-      { selectedRoots: [" "] },
-      { selectedRoots: [], extra: true },
+    for (const removed of [
+      "setAdminServiceSelection",
+      "startAdminCompose",
+      "stopAdminCompose",
+      "pullAdminServiceImages",
     ])
-      expect(ops.setAdminServiceSelection.request.body.safeParse(body).success).toBe(false);
-    expect(ops.setAdminServiceSelection.request.body.parse({ selectedRoots: [] })).toEqual({
-      selectedRoots: [],
-    });
+      expect(ops).not.toHaveProperty(removed);
     expect(response("getAdminServiceSelection", 200, selection)).toEqual(selection);
-    const saved = { ok: true, revisionId: "revision", summary: selection };
-    expect(response("setAdminServiceSelection", 200, saved)).toEqual(saved);
     for (const body of [
       { action: "start", serviceIds: ["sample"] },
       { action: "build", all: true },
@@ -672,6 +657,9 @@ describe("canonical complete service administration contracts", () => {
           continueOnError,
         })),
       ),
+      { action: "update", serviceIds: ["sample"] },
+      { action: "update", presetIds: ["routing"], noDeps: true },
+      { action: "start", serviceIds: ["sample"], noDeps: true },
       { action: "build" },
       { action: "stop", serviceIds: [] },
       { action: "start", serviceIds: ["sample"], all: true },
@@ -683,8 +671,6 @@ describe("canonical complete service administration contracts", () => {
       "deleteAdminServiceBackup",
       "copyAdminServiceBackup",
       "checkAdminServices",
-      "startAdminCompose",
-      "stopAdminCompose",
       "deleteAdminServiceCredential",
       "provisionAdminDawarich",
     ] as const) {
@@ -768,7 +754,7 @@ describe("canonical complete service administration contracts", () => {
       }),
     ).toEqual({ value: " synthetic " });
   });
-  it("preserves all provisioning flags, safe status-qualified errors, compose outcomes and header alternatives", () => {
+  it("preserves all provisioning flags, safe status-qualified errors, the Compose preview and header alternatives", () => {
     const ops = contracts.serviceAdminOperations;
     for (const id of [
       "getAdminDawarich",
@@ -807,31 +793,7 @@ describe("canonical complete service administration contracts", () => {
     expect(response("getAdminComposePreview", 200, "services:\n  synthetic: {}\n")).toBe(
       "services:\n  synthetic: {}\n",
     );
-    expect(Object.keys(ops.stopAdminCompose.responses).some((status) => /^2/.test(status))).toBe(
-      false,
-    );
-    expect(response("stopAdminCompose", 503, { error: "Host guidance" })).toEqual({
-      error: "Host guidance",
-    });
-    expect(
-      ops.stopAdminCompose.responses[503].schema.safeParse({ ok: false, error: "Host guidance" })
-        .success,
-    ).toBe(false);
-    expect(
-      response("startAdminCompose", 200, {
-        ok: false,
-        stdout: "Failed",
-        hardlinks: {
-          applied: true,
-          linked: 1,
-          skipped: 2,
-          pruned: 3,
-          entries: 4,
-          via: "synthetic",
-        },
-      }),
-    ).toMatchObject({ ok: false });
-    for (const id of ["startAdminCompose", "streamAdminServiceLogs"] as const) {
+    for (const id of ["renderAdminComposeConfiguration", "streamAdminServiceLogs"] as const) {
       const schema = ops[id].request.headers;
       expect(schema.safeParse({ "idempotency-key": "synthetic-intent-0001" }).success).toBe(true);
       for (const key of [undefined, "short", " synthetic-intent-0001", ["synthetic-intent-0001"]])

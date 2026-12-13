@@ -8,8 +8,19 @@ export const servicePullOperationSchema = z.strictObject({
   kind: z.literal("service.pull"),
   serviceId: z.string().regex(COMPONENT_ID_PATTERN),
   expectedConfigurationRevisionId: revision,
-  candidateId: z.uuid().optional(),
 });
+/**
+ * The host operator's `openmapx services update`, which the host CLI records as
+ * its own root execution. It is no operation of the agent's protocol: neither
+ * credential can request it, and only a host CLI installation admits it.
+ */
+export const hostServiceUpdateOperationSchema = z.strictObject({
+  kind: z.literal("service.update"),
+  serviceId: z.string().regex(COMPONENT_ID_PATTERN),
+  expectedConfigurationRevisionId: revision,
+  noDeps: z.boolean().optional(),
+});
+export type HostServiceUpdateOperation = z.infer<typeof hostServiceUpdateOperationSchema>;
 export const servicePullResultSchema = z.strictObject({
   changed: z.literal(true),
   revisionId: revision,

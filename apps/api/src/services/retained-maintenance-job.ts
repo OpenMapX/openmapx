@@ -10,12 +10,13 @@ import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
+import { requireBulkServiceAction } from "./service-batch-action";
+
 // Service/backup additions share admission identity only. Their existing
 // operation observers and coordinator recovery remain unchanged; they are not
 // added to the finite retainedMaintenanceJob handler-replay routing list.
 export type RetainedMaintenanceJobType = Extract<
   AdminJobType,
-  | "service.image.pull"
   | "backup.prune"
   | "compose.render"
   | "artifact.validate"
@@ -53,6 +54,7 @@ export async function retainMaintenanceJob(
   intent: Record<string, unknown> = payload,
   transaction?: Transaction,
 ): Promise<string> {
+  if (type === "service.batch.run") requireBulkServiceAction(payload.action);
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, intent, actorId);

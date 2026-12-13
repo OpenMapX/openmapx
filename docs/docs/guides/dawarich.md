@@ -15,7 +15,7 @@ Check the reverse geocoding service and its terms before recording locations. Th
 
 1. Point `timeline.<DOMAIN>` to the OpenMapX server. For bundled Traefik, ensure TCP ports 80 and 443 reach it. For an [external proxy](../install/managing-services.md#behind-an-existing-reverse-proxy), route the hostname without a path prefix.
 2. Open **Admin → System → Services → Dawarich Timeline**. Under **Managed Dawarich setup**, enter a different public hostname if needed and choose **Provision/reconcile**. This creates the sign-in client and shared secrets. Resolve conflicts before starting containers.
-3. In **System → Deployment**, select `dawarich-app` with your existing services and save the selection. Its dependencies bring in the rest of the bundle.
+3. On the host, run `openmapx services enable dawarich-app`. Check [the service selection](../install/managing-services.md#service-selection) with `openmapx services selected`. Its dependencies bring in the rest of the bundle.
 4. In **System → Services**, apply the configuration to **both Dawarich Timeline and Dawarich Sidekiq**. Use the admin panel for the first apply so it can read the newly provisioned database and vault values. Check that the reminder to apply changes clears and all four services are running.
 5. Open the public timeline URL and choose **Sign in with OpenMapX**. Test both a signed-out browser and an existing OpenMapX session. Keep a working local Dawarich administrator login until you have tested account linking and recovery.
 

@@ -28,10 +28,12 @@ vi.mock("../ops-client", async (actual) => ({
 }));
 
 import { callArg } from "../../test/mock-calls";
+import { JobObservationPending } from "../admin-job-failure";
+import { coordinatorLifecycleOperationKey } from "../coordinator-lifecycle";
 import {
+  applyCoordinatorService,
   prepareServiceGeneration,
   publishServiceGeneration,
-  updatePreparedService,
 } from "../service-preparation";
 
 const revision = `cfg1_${"a".repeat(43)}`,
@@ -116,21 +118,20 @@ it("forwards a given expected revision, null included, and leaves an omitted one
   expect(callArg(transport.publish, 1, 0)).toHaveProperty("expectedCurrentRevisionId", null);
   expect(callArg(transport.publish, 2, 0)).toHaveProperty("expectedCurrentRevisionId", final);
 });
-it("carries the Update target's own final revision and refuses a competing next generation", async () => {
+it("does not prepare a coordinator Apply again after its step ended without a commit", async () => {
   const ctx = context();
-  transport.inspect
-    .mockResolvedValueOnce({ revisionId: revision })
-    .mockResolvedValueOnce({ revisionId: `cfg1_${"c".repeat(43)}` });
-  transport.execute.mockResolvedValue({ changed: true, revisionId: final });
-  expect(await updatePreparedService(ctx, "alpha", revision)).toEqual({
-    changed: true,
-    revisionId: final,
-  });
-  await expect(updatePreparedService(ctx, "beta", final)).rejects.toThrow("Configuration changed");
-  expect(transport.execute).toHaveBeenCalledExactlyOnceWith(
-    ctx,
-    { kind: "service.update", serviceId: "alpha", expectedConfigurationRevisionId: revision },
-    "admin-job.service.update",
-    { durableIdentity: "alpha" },
-  );
+  ctx.checkpointResult = {
+    _configurationOutcomes: {
+      [coordinatorLifecycleOperationKey(ctx.jobId)]: {
+        outcome: "not_committed",
+        reason: "conflict",
+        cleanupFailed: false,
+        registryUpdateFailed: false,
+      },
+    },
+  };
+  await expect(applyCoordinatorService(ctx)).rejects.toBeInstanceOf(JobObservationPending);
+  expect(transport.inspect).not.toHaveBeenCalled();
+  expect(transport.execute).not.toHaveBeenCalled();
+  expect(transport.publish).not.toHaveBeenCalled();
 });

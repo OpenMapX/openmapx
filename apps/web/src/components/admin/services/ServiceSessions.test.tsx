@@ -58,14 +58,6 @@ function pending<T>() {
   });
   return { resolve, promise };
 }
-const hardlinks = {
-  applied: false,
-  linked: 1,
-  skipped: 2,
-  pruned: 3,
-  entries: 6,
-  via: "typed-ops",
-};
 const ready = {
   installed: true,
   selected: false,
@@ -146,29 +138,18 @@ describe("Compose generated consumers", () => {
     );
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining("render-job")));
   });
-  it("shows finite YAML, rejects 200 domain failure and retains same unresolved key", async () => {
-    const writes: RequestInit[] = [];
-    composeFetch(async (_url, init) => {
-      writes.push(init);
-      return Response.json({ ok: writes.length !== 1, stdout: "complete stdout", hardlinks });
+  it("shows the preview and names the host start command without a Compose Up control", async () => {
+    const paths: string[] = [];
+    composeFetch(async (url) => {
+      paths.push(new URL(url).pathname);
+      return Response.json({ error: "Not found" }, { status: 404 });
     });
     mount(<ComposePreview />);
     expect(await screen.findByText(/synthetic: \{\}/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Compose Up" }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Compose up failed", "error"));
-    expect(writes).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Compose Up" }));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        "Stack started. Use guarded Apply/Update for Data Manager or agent changes.",
-      ),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Compose Up" }));
-    await waitFor(() => expect(writes).toHaveLength(3));
-    const keys = writes.map((init) => new Headers(init.headers).get("idempotency-key"));
-    expect(keys[0]).toBeTruthy();
-    expect(keys[1]).toBe(keys[0]);
-    expect(keys[2]).not.toBe(keys[0]);
+    expect(screen.queryByRole("button", { name: "Compose Up" })).toBeNull();
+    expect(screen.getByText("openmapx compose up")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Generate configuration" })).toBeEnabled();
+    expect(paths).toEqual([]);
   });
   it("shows copyable host shutdown guidance without sending a doomed mutation", async () => {
     const paths: string[] = [];
@@ -184,7 +165,7 @@ describe("Compose generated consumers", () => {
     expect(paths).toEqual([]);
   });
   it.each([true, false])(
-    "fences old origin completion/error (%s) and never reuses its intent",
+    "fences an old origin's generation completion/error (%s) and never reuses its intent",
     async (ok) => {
       const old = pending<Response>();
       const writes: { url: string; key: string | null }[] = [];
@@ -192,26 +173,29 @@ describe("Compose generated consumers", () => {
         writes.push({ url, key: new Headers(init.headers).get("idempotency-key") });
         return writes.length === 1
           ? old.promise
-          : Response.json({ ok: false, stdout: "", hardlinks });
+          : Response.json({ ok: true, jobId: "render-job" }, { status: 202 });
       });
       const view = mount(<ComposePreview />);
       await screen.findByText(/synthetic: \{\}/);
-      fireEvent.click(screen.getByRole("button", { name: "Compose Up" }));
+      fireEvent.click(screen.getByRole("button", { name: "Generate configuration" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate only" }));
+      await waitFor(() => expect(writes).toHaveLength(1));
       apiUrl = "http://replacement.test";
       view.replace();
-      await screen.findByRole("button", { name: "Compose Up" });
+      await screen.findByText(/synthetic: \{\}/);
       await act(async () => {
         old.resolve(
-          Response.json(ok ? { ok: true, stdout: "old", hardlinks } : { error: "old diagnostic" }, {
-            status: ok ? 200 : 500,
+          Response.json(ok ? { ok: true, jobId: "old-job" } : { error: "old diagnostic" }, {
+            status: ok ? 202 : 500,
           }),
         );
       });
       expect(toast).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Compose Up" }));
+      fireEvent.click(screen.getByRole("button", { name: "Generate configuration" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate only" }));
       await waitFor(() => expect(writes).toHaveLength(2));
       expect(nth(writes, 1).key).not.toBe(nth(writes, 0).key);
-      expect(nth(writes, 1).url).toBe("http://replacement.test/api/admin/compose/up");
+      expect(nth(writes, 1).url).toBe("http://replacement.test/api/admin/compose/render");
     },
   );
   it("rejects a non-YAML preview instead of showing its body", async () => {

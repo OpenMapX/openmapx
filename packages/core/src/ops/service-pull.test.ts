@@ -26,23 +26,29 @@ it("refuses a pull status whose result carries no exact pull evidence", () => {
   expect(() => parseOpsJobStatusForKind("service.pull", status)).toThrow();
   expect(() => parseOpsResult("service.pull", status.result)).toThrow();
 });
-it("conditions every fresh pull on its exact current configuration and keeps candidate binding finite", () => {
+it("conditions every fresh pull on its exact current configuration and names no candidate", () => {
   expect(
     opsOperationSchema.safeParse({ kind: "service.pull", serviceId: "data-manager" }).success,
   ).toBe(false);
   expect(
     opsOperationSchema.parse({
       kind: "service.pull",
-      serviceId: "data-manager",
+      serviceId: "motis",
       expectedConfigurationRevisionId: revisionId,
-      candidateId: "11111111-1111-4111-8111-111111111111",
     }),
   ).toEqual({
     kind: "service.pull",
-    serviceId: "data-manager",
+    serviceId: "motis",
     expectedConfigurationRevisionId: revisionId,
-    candidateId: "11111111-1111-4111-8111-111111111111",
   });
+  expect(
+    opsOperationSchema.safeParse({
+      kind: "service.pull",
+      serviceId: "data-manager",
+      expectedConfigurationRevisionId: revisionId,
+      candidateId: "11111111-1111-4111-8111-111111111111",
+    }).success,
+  ).toBe(false);
   expect(
     opsOperationSchema.safeParse({
       kind: "service.pull",

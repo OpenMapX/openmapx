@@ -6,7 +6,6 @@ import {
   coverageAdminOperations,
   platformAdminOperations,
   providerHealthAdminOperations,
-  releaseControlAdminOperations,
   serviceAdminOperations,
   settingsAdminOperations,
   systemAdminOperations,
@@ -29,7 +28,6 @@ import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 import {
   serviceDataFixture,
   serviceFixture,
-  serviceHardlinksFixture,
   serviceSelectionFixture,
 } from "./helpers/service-admin-fixtures";
 
@@ -93,7 +91,6 @@ const registry = vi.fn(() => ({ list: () => [service], get: getService }));
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
 const enqueue = vi.fn().mockResolvedValue("job-accepted");
 const cancelJob = vi.fn();
-const composeStart = vi.fn();
 vi.mock("../../services/release-status", () => ({
   readReleaseStatus: async () => ({ update: null, progress: null, open: false }),
 }));
@@ -102,7 +99,6 @@ vi.mock("../../services/job-runner", () => ({
     enqueue: (...args: unknown[]) => enqueue(...args),
     enqueueMaintenance: (...args: unknown[]) => enqueue(...args),
     cancel: (...args: unknown[]) => cancelJob(...args),
-    startImmediateCompose: (...args: unknown[]) => composeStart(...args),
     findActive: async () => null,
   },
 }));
@@ -177,7 +173,6 @@ vi.mock("../../services/admin-ops", () => ({
   INFRA_DIR: "/synthetic/infra",
   isDockerAvailable: () => dockerAvailable(),
   renderAndPersistCompose: vi.fn(async () => ({ revisionId: `cfg1_${"r".repeat(43)}` })),
-  applyGenerationHardlinks: async () => serviceHardlinksFixture,
 }));
 vi.mock("@openmapx/core/server", async (actual) => ({
   ...(await actual<typeof import("@openmapx/core/server")>()),
@@ -190,13 +185,8 @@ vi.mock("@openmapx/core/server", async (actual) => ({
 vi.mock("../../services/desired-selection", () => ({
   readDesiredSelection: async () => ({ roots: [], source: "default" }),
 }));
-const validateSelection = vi.fn(async (_registry: unknown, roots: string[]) => ({
-  normalized: roots,
-}));
 vi.mock("../../services/admin-cli", () => ({
   assertValidBackupName: vi.fn(),
-  validateServiceSelectionForWrite: (...args: Parameters<typeof validateSelection>) =>
-    validateSelection(...args),
   getServiceSelectionSummary: async (_registry: unknown, roots = []) => ({
     ...serviceSelectionFixture,
     selectedRoots: roots,
@@ -323,10 +313,7 @@ const execute = vi.fn(
       return { execution: "sync", kind: operation.kind, value: serviceDataFixture };
     if (operation.kind === "backup.list")
       return { execution: "sync", kind: operation.kind, value: backupInventory };
-    if (
-      (operation.kind !== "stack.start" && operation.kind !== "service.logs.follow") ||
-      !options.operationKey
-    )
+    if (operation.kind !== "service.logs.follow" || !options.operationKey)
       throw Error("Unexpected typed operation or missing identity");
     return {
       execution: "async",
@@ -384,9 +371,6 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ revisionId: `cfg1_${"a".repeat(43)}`, jobId: "job-accepted" });
   execute.mockReset().mockImplementation(executeDefault);
-  composeStart
-    .mockReset()
-    .mockResolvedValue({ ok: true, stdout: "", hardlinks: serviceHardlinksFixture });
   dockerAvailable.mockReset().mockResolvedValue(true);
   internalFailures.length = 0;
   serviceActionLimit.reset();
@@ -612,7 +596,6 @@ describe("actual service producers through final exported SDK", () => {
     const { registered, close } = await wire();
     try {
       const dedicated = new Set([
-        ...Object.keys(releaseControlAdminOperations),
         ...Object.keys(cacheAdminOperations), // Scoped route/SDK/real Valkey coverage is dedicated.
         ...Object.keys(providerHealthAdminOperations), // admin-provider-health.test.ts
         ...Object.keys(platformAdminOperations),
@@ -726,12 +709,6 @@ describe("actual service producers through final exported SDK", () => {
         () => sdk.getAdminDeployment(options),
         () => sdk.getAdminServiceSelection(options),
         () =>
-          sdk.setAdminServiceSelection(
-            { selectedRoots: [] },
-            { "idempotency-key": crypto.randomUUID() },
-            options,
-          ),
-        () =>
           sdk.updateAdminServiceConfig(
             "motis",
             { config: { count: 3 } },
@@ -780,7 +757,6 @@ describe("actual service producers through final exported SDK", () => {
             undefined,
             options,
           ),
-        () => sdk.startAdminCompose(key, undefined, options),
         () => sdk.listAdminOperations(options),
         () => sdk.previewAdminOperation("download-fonts", null, options),
         () => sdk.runAdminOperation("download-fonts", undefined, options),
@@ -800,10 +776,6 @@ describe("actual service producers through final exported SDK", () => {
           )
         ).status,
       ).toBe(200);
-      expect(await sdk.stopAdminCompose(undefined, options)).toMatchObject({
-        status: 503,
-        data: { error: expect.stringContaining("host shutdown") },
-      });
       const chunks: string[] = [];
       expect(
         await sdk.streamAdminServiceLogs(
@@ -855,8 +827,8 @@ describe("actual service producers through final exported SDK", () => {
     const { app, close } = await wire(2);
     try {
       const input = {
-        method: "PUT" as const,
-        url: "/api/admin/services/selection",
+        method: "POST" as const,
+        url: "/api/admin/services/motis/config",
         remoteAddress: "198.51.100.8",
         payload: {},
       };
@@ -953,26 +925,6 @@ it("rejects malformed mutation envelopes and members before persistence or host 
   const { app, close } = await wire();
   try {
     for (const payload of [
-      undefined,
-      null,
-      {},
-      { selectedRoots: null },
-      { selectedRoots: "motis" },
-      { selectedRoots: ["motis", 3] },
-      { selectedRoots: [" "] },
-    ]) {
-      expect(
-        (
-          await app.inject({
-            method: "PUT",
-            url: "/api/admin/services/selection",
-            payload: payload === null ? "null" : payload,
-            headers: payload === null ? { "content-type": "application/json" } : {},
-          })
-        ).statusCode,
-      ).toBe(400);
-    }
-    for (const payload of [
       { action: "restart", serviceIds: ["motis", 4] },
       { action: "build", all: "yes" },
       { action: "start", serviceIds: ["motis"], all: true },
@@ -997,7 +949,6 @@ it("rejects malformed mutation envelopes and members before persistence or host 
           })
         ).statusCode,
       ).toBe(400);
-    expect(validateSelection).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
@@ -1270,19 +1221,25 @@ it("cleans up and cancels active log observation after streaming disconnect", as
   }
 });
 
-it("preserves Compose idempotency failure before invalid optional body", async () => {
+it.each([
+  ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }],
+  ["POST", "/api/admin/compose/up", {}],
+  ["POST", "/api/admin/compose/down", {}],
+] as const)("does not serve %s %s to a signed-in administrator", async (method, url, payload) => {
   const { app, close } = await wire();
   try {
+    expect(app.hasRoute({ method, url })).toBe(false);
     const response = await app.inject({
-      method: "POST",
-      url: "/api/admin/compose/up",
-      payload: { extra: true },
+      method,
+      url,
+      payload,
+      headers: { "idempotency-key": crypto.randomUUID() },
     });
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({
-      error: "Idempotency-Key must be a single 16-128 character caller-retained identifier",
-    });
+    expect(response.statusCode).toBe(404);
+    expect(apply).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
   } finally {
     await close();
   }
@@ -1295,9 +1252,8 @@ it("retains registry-first selection failure and redacts pre-validation domain e
       throw Error("synthetic-secret");
     });
     const unavailable = await app.inject({
-      method: "PUT",
+      method: "GET",
       url: "/api/admin/services/selection",
-      payload: {},
     });
     expect(unavailable.statusCode).toBe(503);
     registry.mockImplementationOnce(() => {
@@ -1398,31 +1354,6 @@ it("keeps log pre-hijack JSON statuses/media, required single headers and bounde
   }
 });
 
-it("returns complete Compose HTTP200 failure and does not retry the host action", async () => {
-  const { options, close } = await wire();
-  try {
-    composeStart.mockResolvedValueOnce({
-      ok: false,
-      stdout: "",
-      hardlinks: serviceHardlinksFixture,
-    });
-    expect(
-      await sdk.startAdminCompose(
-        { "idempotency-key": "compose-synthetic-intent-002" },
-        undefined,
-        options,
-      ),
-    ).toMatchObject({
-      status: 200,
-      data: { ok: false, stdout: "", hardlinks: serviceHardlinksFixture },
-    });
-    expect(composeStart).toHaveBeenCalledTimes(1);
-    expect(opsCancel).not.toHaveBeenCalled();
-  } finally {
-    await close();
-  }
-});
-
 it("leaves accepted mutation jobs running after the HTTP observer disconnects", async () => {
   const { app, close } = await wire();
   const gate = Promise.withResolvers<void>();
@@ -1457,37 +1388,13 @@ it("leaves accepted mutation jobs running after the HTTP observer disconnects", 
   }
 });
 
-it("retains env-owned selection failures and explicit trimmed/deduplicated intent", async () => {
-  const { app, options, close } = await wire();
-  try {
-    validateSelection.mockRejectedValueOnce(
-      Error("OPENMAPX_SERVICES is set; unset it before editing selection"),
-    );
-    expect(
-      await sdk.setAdminServiceSelection(
-        { selectedRoots: [] },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      ),
-    ).toMatchObject({
-      status: 400,
-      data: { error: expect.stringContaining("OPENMAPX_SERVICES") },
-    });
-    expect(apply).not.toHaveBeenCalled();
-    const response = await app.inject({
-      method: "PUT",
-      url: "/api/admin/services/selection",
-      headers: { "idempotency-key": crypto.randomUUID() },
-      payload: { selectedRoots: [" motis ", "motis"] },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "serviceSelection.apply", selectedRoots: ["motis"] }),
-    );
-  } finally {
-    await close();
-  }
+it.each([
+  "setAdminServiceSelection",
+  "startAdminCompose",
+  "stopAdminCompose",
+  "pullAdminServiceImages",
+])("does not export %s from the Admin client", (name) => {
+  expect(sdk).not.toHaveProperty(name);
 });
 
 it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized before domain effects", async () => {

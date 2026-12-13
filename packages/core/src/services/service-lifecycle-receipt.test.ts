@@ -23,7 +23,7 @@ import {
 import {
   createControlRootOperationKey,
   executionFingerprint,
-  opsOperationFingerprint,
+  hostServiceLifecycleFingerprint,
 } from "../ops";
 import { withConfigurationGenerationWriter } from "./configuration-generation";
 import {
@@ -57,7 +57,7 @@ async function owner() {
     expectedConfigurationRevisionId: revision,
   };
   const deadlineAt = Date.now() + 60_000,
-    operationFingerprint = opsOperationFingerprint(operation);
+    operationFingerprint = hostServiceLifecycleFingerprint(operation);
   const execution = {
     executor: "host-cli" as const,
     principal: "host-cli" as const,

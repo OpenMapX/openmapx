@@ -98,63 +98,20 @@ describe("admin Compose routes", () => {
       await a.close();
     }
   });
-  it("requires caller-retained idempotency and retains the original job intent across an ambiguous retry", async () => {
+  it.each(["up", "down"])("does not register compose %s for an administrator", async (action) => {
     const a = await app();
     try {
-      expect((await a.inject({ method: "POST", url: "/api/admin/compose/up" })).statusCode).toBe(
-        400,
-      );
+      const route = { method: "POST", url: `/api/admin/compose/${action}` } as const;
+      const response = await a.inject({
+        ...route,
+        headers: { "idempotency-key": "compose-host-only-0001" },
+      });
+      expect(a.hasRoute(route)).toBe(false);
+      expect(response.statusCode).toBe(404);
       expect(f.start).not.toHaveBeenCalled();
-      const headers = { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" };
-      f.start.mockRejectedValueOnce(Error("synthetic response loss"));
-      expect(
-        (await a.inject({ method: "POST", url: "/api/admin/compose/up", headers })).statusCode,
-      ).toBe(500);
-      expect(
-        (await a.inject({ method: "POST", url: "/api/admin/compose/up", headers })).statusCode,
-      ).toBe(200);
-      const original = f.start.mock.calls[0]?.[0];
-      expect(original).toMatchObject({
-        actorId: "admin-a",
-        operationKey: expect.stringMatching(/^opk1_[A-Za-z0-9_-]{43}$/),
-      });
-      expect(f.start.mock.calls[1]?.[0]).toEqual(original);
-    } finally {
-      await a.close();
-    }
-  });
-  it("answers starting the stack with 409 while an update is open", async () => {
-    const { UpdateOpenConflict, UpdateOpenUnknown } = await import(
-      "../../services/open-update-guard.js"
-    );
-    const a = await app();
-    try {
-      const headers = { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab2" };
-      f.start.mockRejectedValueOnce(
-        new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
-      );
-      const open = await a.inject({ method: "POST", url: "/api/admin/compose/up", headers });
-      expect(open.statusCode).toBe(409);
-      expect(open.json()).toEqual({
-        error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-      });
-      f.start.mockRejectedValueOnce(new UpdateOpenUnknown());
-      const unknown = await a.inject({ method: "POST", url: "/api/admin/compose/up", headers });
-      expect(unknown.statusCode).toBe(409);
-      expect(unknown.json()).toEqual({
-        error: "The operations agent did not report whether an update is open; try again.",
-      });
-    } finally {
-      await a.close();
-    }
-  });
-  it("refuses stack shutdown and never queues a job", async () => {
-    const a = await app();
-    try {
-      const response = await a.inject({ method: "POST", url: "/api/admin/compose/down" });
-      expect(response.statusCode).toBe(503);
-      expect(response.json()).toEqual({ error: expect.stringContaining("host shutdown") });
-      expect(f.start).not.toHaveBeenCalled();
+      expect(f.enqueue).not.toHaveBeenCalled();
+      expect(f.inspect).not.toHaveBeenCalled();
+      expect(f.render).not.toHaveBeenCalled();
     } finally {
       await a.close();
     }

@@ -11,6 +11,7 @@ import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { refuseInAgent } from "../lib/host-only";
 import { ensureComposeImages, pullComposeImages } from "../lib/image-acquisition";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
@@ -543,6 +544,8 @@ export function registerComposeCommands(program: Command): void {
     .option("--services <ids>", "Comma/space-separated root service ids for this render")
     .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
+      if (options.services !== undefined) refuseInAgent("compose render --services");
+      if (options.preset !== undefined) refuseInAgent("compose render --preset");
       try {
         const services = combineServiceSelection(options.services, options.preset);
         const r = await renderComposeForRepo({ domain: options.domain, services });
@@ -566,6 +569,7 @@ export function registerComposeCommands(program: Command): void {
     .option("--services <ids>", "Comma/space-separated root service ids for this run")
     .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
+      refuseInAgent("compose up");
       let enabledServiceIds: string[] = [];
       try {
         const services = combineServiceSelection(options.services, options.preset);
@@ -675,6 +679,7 @@ export function registerComposeCommands(program: Command): void {
     .command("pull [ids...]")
     .description("Pull selected images (no args = all services)")
     .action(async (ids: string[]) => {
+      refuseInAgent("compose pull");
       if (ids.length === 0 || touchesReleasePinnedServices(ids)) {
         const release = await releaseForStart();
         if (release.resolved) await renderComposeForRepo({ release: release.manifest });

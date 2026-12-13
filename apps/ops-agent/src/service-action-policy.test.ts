@@ -37,12 +37,19 @@ describe("shared service action decisions", () => {
         services: [{ serviceId, isBuiltIn: true, buildable: true }],
         enabledServiceIds: new Set([serviceId]),
       };
-      for (const action of ["start", "stop", "apply", "update", "build"] as const)
+      for (const action of ["start", "stop", "apply", "build"] as const)
         expect(decideServiceAction(selected, current, action)).toMatchObject({
           available: false,
           reason: "control_plane",
         });
-      expect(decideServiceAction(selected, current, "pull").workflow).toBe("image-stage");
+      // Updating it and fetching its image are host steps.
+      for (const action of ["update", "pull"] as const)
+        expect(decideServiceAction(selected, current, action)).toEqual({
+          available: false,
+          execution: "host",
+          reason: "host_only",
+          workflow: null,
+        });
       expect(decideServiceAction(selected, current, "restart")).toMatchObject(
         (CORE_RESTART_SERVICE_IDS as readonly string[]).includes(serviceId)
           ? { available: true, workflow: "core-restart" }
@@ -84,9 +91,9 @@ describe("shared service action decisions", () => {
           .success,
       ).toBe(true);
     expect(decideServiceAction(authority, snapshot, "update")).toMatchObject({
-      available: true,
-      execution: "direct",
-      reason: null,
+      available: false,
+      execution: "host",
+      reason: "host_only",
     });
   });
   it("retains logs after stop, requires proven ownership for cleanup and refuses unknown registry IDs", () => {

@@ -11,11 +11,7 @@ import {
   ActiveMaintenanceConflict,
   LONG_BACKUP_JOB_RUNNING,
 } from "../services/active-maintenance-conflict";
-import {
-  assertValidBackupName,
-  getServiceSelectionSummary,
-  validateServiceSelectionForWrite,
-} from "../services/admin-cli";
+import { assertValidBackupName, getServiceSelectionSummary } from "../services/admin-cli";
 import { readCachedServicesStats } from "../services/agent-read-cache";
 import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
@@ -52,6 +48,7 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../serv
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
+import { isBulkServiceAction } from "../services/service-batch-action";
 import { credentialRefusal } from "../services/service-credential-policy";
 import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
@@ -67,14 +64,12 @@ import { getSecretFields, validateConfigBody } from "../utils/validate-config-bo
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
 const { serviceConfigEnvPrefix } = coreServices;
-const BULK_SERVICE_ACTIONS = new Set(["start", "stop", "restart", "update", "build"] as const);
 /** The audit action each service action records, for one service or a bulk selection. */
 const SERVICE_ACTION_AUDIT = {
   start: "service.start",
   stop: "service.stop",
   restart: "service.restart",
   apply: "service.apply",
-  update: "service.update",
   build: "service.build",
 } as const satisfies Record<string, AuditAction>;
 
@@ -427,64 +422,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return await getServiceSelectionSummary(registry);
   });
 
-  // PUT /admin/services/selection — persist selected root services
-  registerServiceAdminRoute(
-    app,
-    "setAdminServiceSelection",
-    async (req, reply) => {
-      let registry: ReturnType<typeof getServiceRegistry>;
-      try {
-        registry = getServiceRegistry();
-      } catch {
-        reply.status(503);
-        return { error: "Service registry not available" };
-      }
-
-      const selectedRoots = [...new Set(req.body.selectedRoots)];
-      let validated: Awaited<ReturnType<typeof validateServiceSelectionForWrite>>;
-      try {
-        validated = await validateServiceSelectionForWrite(registry, selectedRoots);
-      } catch (err) {
-        reply.status(400);
-        return { error: (err as Error).message };
-      }
-
-      const operationKey = createDirectAdminOpsKey(
-        getAdminSession(req).user.id,
-        parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      );
-      const applied = await applyTrustedConfiguration({
-        kind: "serviceSelection.apply",
-        selectedRoots: validated.normalized,
-        actorId: getAdminSession(req).user.id,
-        operationKey,
-      });
-      const summary = await getServiceSelectionSummary(registry, validated.normalized);
-      const adminSession = getAdminSession(req);
-      await writeAuditLog({
-        actorId: adminSession.user.id,
-        targetId: "selection",
-        action: "service.selection.update",
-        details: {
-          selectedRoots: summary.selectedRoots,
-          effectiveIds: summary.effectiveIds,
-        },
-        request: req,
-      });
-
-      return { ok: true, revisionId: applied.revisionId, summary };
-    },
-    {
-      beforeValidation: async (_request, reply) => {
-        try {
-          getServiceRegistry();
-        } catch {
-          return reply.code(503).send({ error: "Service registry not available" });
-        }
-      },
-    },
-  );
-
   // POST /admin/services/bulk-action — enqueue CLI-backed bulk service actions
   registerServiceAdminRoute(app, "runAdminServicesBulkAction", async (req, reply) => {
     const adminSession = getAdminSession(req),
@@ -497,16 +434,14 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       );
     if (retained) return { ok: true, jobId: retained };
     const action = req.body?.action;
-    if (!action || !BULK_SERVICE_ACTIONS.has(action)) {
+    if (!isBulkServiceAction(action)) {
       reply.status(400);
-      return { error: "Invalid action (expected start|stop|restart|update|build)" };
+      return { error: "Invalid action (expected start|stop|restart|build)" };
     }
     const allowedKeys =
       action === "build"
         ? new Set(["action", "serviceIds", "all", "region", "continueOnError", "presetIds"])
-        : action === "update"
-          ? new Set(["action", "serviceIds", "noDeps", "presetIds"])
-          : new Set(["action", "serviceIds", "presetIds"]);
+        : new Set(["action", "serviceIds", "presetIds"]);
     if (!hasOnlyBodyKeys(req.body, allowedKeys)) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
@@ -553,7 +488,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         all: ("all" in req.body ? req.body.all : undefined) === true,
         region,
         ...("continueOnError" in req.body ? { continueOnError: req.body.continueOnError } : {}),
-        ...("noDeps" in req.body ? { noDeps: req.body.noDeps } : {}),
       },
       adminSession.user.id,
       key,

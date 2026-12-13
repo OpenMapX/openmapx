@@ -61,16 +61,21 @@ export function decideServiceAction(
     workflow: ServiceActionDecision["workflow"] = null,
   ): ServiceActionDecision => ({ available: false, execution, reason, workflow });
   if (!service) return denied("not_owned");
+  // Updating a service, data-manager included, is the host operator's
+  // `openmapx services update` or release update; the agent runs none.
+  if (action === "update") return denied("host_only", "host");
   if (action === "logs")
     return snapshot
       ? { available: true, execution: "direct", reason: null, workflow: null }
       : denied("not_owned");
   if (action === "pull") {
     if (!authority.enabledServiceIds.has(service.serviceId)) return denied("disabled");
+    // The control plane's, the database's, the cache's and data-manager's
+    // images are fetched on the host (`openmapx compose pull`).
     return controlPlane.has(service.serviceId) ||
       dependencies.has(service.serviceId) ||
       service.serviceId === "data-manager"
-      ? { available: true, execution: "workflow", reason: null, workflow: "image-stage" }
+      ? denied("host_only", "host")
       : { available: true, execution: "direct", reason: null, workflow: null };
   }
   if (controlPlane.has(service.serviceId)) {
@@ -87,15 +92,10 @@ export function decideServiceAction(
   if (dependencies.has(service.serviceId)) return denied("host_only", "host");
   if (action !== "stop" && !authority.enabledServiceIds.has(service.serviceId))
     return denied("disabled");
-  if (service.serviceId === "data-manager" && (action === "apply" || action === "update"))
-    return {
-      available: true,
-      execution: "workflow",
-      reason: null,
-      workflow: action === "apply" ? "coordinator-apply" : "coordinator-update",
-    };
+  if (service.serviceId === "data-manager" && action === "apply")
+    return { available: true, execution: "workflow", reason: null, workflow: "coordinator-apply" };
   if (
-    ["start", "apply", "update"].includes(action) &&
+    ["start", "apply"].includes(action) &&
     service.serviceId !== "data-manager" &&
     service.creationDependencies?.includes("data-manager")
   )

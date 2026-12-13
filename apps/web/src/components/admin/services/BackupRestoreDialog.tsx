@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId, useMemo } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { HostCommand } from "../shared/HostCommand";
 
 interface RestorableService {
   serviceId: string;
@@ -79,35 +80,6 @@ export const HOST_RESTORE_COMMANDS = {
 const code = (chunks: ReactNode) => <code style={{ whiteSpace: "nowrap" }}>{chunks}</code>;
 /** Server values appear only as `<samp>` data, apart from the commands. */
 const samp = (chunks: ReactNode) => <samp>{chunks}</samp>;
-
-function HostCommand({ command }: { command: string }) {
-  return (
-    <Box
-      component="pre"
-      sx={{
-        m: 0,
-        p: 1.25,
-        fontSize: "0.8rem",
-        bgcolor: "action.hover",
-        borderRadius: 1,
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-      }}
-    >
-      <code>
-        {command.split(/(--[\w-]+)/).map((part) =>
-          part.startsWith("--") ? (
-            <span key={part} style={{ whiteSpace: "nowrap" }}>
-              {part}
-            </span>
-          ) : (
-            part
-          ),
-        )}
-      </code>
-    </Box>
-  );
-}
 
 /**
  * Previews what a host restore of one backup covers and how to run it. A

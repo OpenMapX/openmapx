@@ -76,6 +76,8 @@ const futureBudgets: Readonly<Record<string, number>> = {
   "ambient-publication": 24 * 3600_000,
   "generation-link": 10 * 60_000,
   "system.update": 48 * 3600_000,
+  // The host operator's `openmapx services update`; the agent has no such operation.
+  "service.update": 15 * 60_000,
 };
 /** Future policies are budgets only; they register no executable operations. */
 export function opsExecutionBudget(kind: string): { processMs: number; settlementMs: 30000 } {

@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { assert, describe, expect, it } from "vitest";
-import { adminPlatformPreviewSchema } from "../../api/contracts/service-admin/platform";
+import {
+  adminPlatformPreviewInputSchema,
+  adminPlatformPreviewSchema,
+} from "../../api/contracts/service-admin/platform";
 import { renderServiceSnippet } from "../compose-renderer";
 import { buildPlatformConfigurationPreview } from "../platform-preview";
 import type { LoadedService } from "../types";
@@ -63,29 +66,25 @@ describe("platform configuration preview", () => {
       }),
     ).toThrow();
   });
-  it("previews an explicit protected resource reconciliation without inventing a global setting change", () => {
+  it("cannot select a protected service to recreate through platform settings", () => {
     const base = { ...input(), changes: { version: 1 as const } };
-    const preview = buildPlatformConfigurationPreview({
-      ...base,
-      reconcileServiceIds: ["ops-agent"],
-    });
-    expect(preview.affectedServiceIds).toEqual(["ops-agent"]);
-    expect(preview.configuration).toEqual({ version: 1 });
-    expect(preview.oldOrigin).toBe(preview.newOrigin);
-    expect(preview.requiredConfirmation.domain).toBe(false);
-    expect(preview.previewFingerprint).not.toBe(
-      buildPlatformConfigurationPreview(base).previewFingerprint,
-    );
-    expect(() =>
-      buildPlatformConfigurationPreview({ ...base, reconcileServiceIds: ["data-manager"] }),
-    ).toThrow();
-    expect(() =>
-      buildPlatformConfigurationPreview({
-        ...base,
-        services: services.map((service) => ({ ...service, enabled: false })),
-        reconcileServiceIds: ["ops-agent"],
-      }),
-    ).toThrow();
+    const request = {
+      expectedCurrentRevisionId: base.expectedCurrentRevisionId,
+      changes: base.changes,
+    };
+    const forged = { ...base, reconcileServiceIds: ["ops-agent"] };
+    expect(adminPlatformPreviewInputSchema.safeParse(request).success).toBe(true);
+    expect(
+      adminPlatformPreviewInputSchema.safeParse({ ...request, reconcileServiceIds: ["ops-agent"] })
+        .success,
+    ).toBe(false);
+    const preview = buildPlatformConfigurationPreview(forged);
+    expect(preview.affectedServiceIds).toEqual([]);
+    expect(preview).not.toHaveProperty("reconcileServiceIds");
+    expect(
+      adminPlatformPreviewSchema.safeParse({ ...preview, reconcileServiceIds: ["ops-agent"] })
+        .success,
+    ).toBe(false);
   });
   it("shows exact public origin consumers and requires domain recovery confirmation", () => {
     const source = input();

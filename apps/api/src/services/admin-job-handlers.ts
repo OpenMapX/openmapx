@@ -30,16 +30,11 @@ import { INTERRUPTED_BY_REPLACEMENT, INTERRUPTED_BY_UPDATE } from "./job-interru
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { readReleaseStatus } from "./release-status";
+import { requireBulkServiceAction } from "./service-batch-action";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
-import {
-  applyCoordinatorService,
-  prepareServiceGeneration,
-  publishServiceGeneration,
-  updatePreparedService,
-} from "./service-preparation";
+import { prepareServiceGeneration } from "./service-preparation";
 
 type BackupOperation = "create" | "delete";
-type BulkServiceAction = "start" | "stop" | "restart" | "update" | "build";
 
 /** Payload the operations route enqueues for `data.operation` jobs. */
 export interface DataOperationJobPayload {
@@ -465,16 +460,15 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
 
 export async function handleServiceBulkJob(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = ctx.payload as {
-    action?: BulkServiceAction;
+    action?: unknown;
     serviceIds?: string[];
     all?: boolean;
     region?: string;
     continueOnError?: boolean;
-    noDeps?: boolean;
   };
 
-  const action = payload.action;
-  if (!action) throw new Error("Missing bulk service action");
+  // A retained job may predate the current admission checks.
+  const action = requireBulkServiceAction(payload.action);
   const serviceIds = toIdList(payload.serviceIds);
   assertKnownServiceIds(serviceIds);
 
@@ -596,62 +590,33 @@ export async function handleServiceBulkJob(ctx: JobContext): Promise<Record<stri
       throw new Error(`Bulk action "${action}" requires one or more services`);
     }
     const completedServiceIds: string[] = [];
-    let revisionId =
+    const prepared =
       action === "start"
-        ? (await prepareServiceGeneration(ctx, "bulk-start", { coordinatorMode: "ensure-running" }))
-            .revisionId
+        ? await prepareServiceGeneration(ctx, "bulk-start", { coordinatorMode: "ensure-running" })
         : undefined;
-    let ordinarySeedPublished = false;
-    if (action === "update") {
-      const { prepareServiceUpdateBatch } = await import("./service-update-batch");
-      revisionId = (await prepareServiceUpdateBatch(ctx)).initialRevisionId;
-    }
-    const kind = `service.${action}` as
-      | "service.start"
-      | "service.stop"
-      | "service.restart"
-      | "service.update";
-    // Start and update prepared a revision above; stop and restart never read one.
-    const requiredRevision = () => {
-      if (revisionId === undefined) throw new Error(`Bulk ${action} has no prepared revision`);
-      return revisionId;
-    };
     for (const [index, serviceId] of serviceIds.entries()) {
-      if (kind === "service.start") {
+      if (action === "start") {
+        if (!prepared) throw new Error("Bulk start has no prepared revision");
         await executeAdminJobOperation(
           ctx,
-          { kind, serviceId, expectedConfigurationRevisionId: requiredRevision() },
-          `admin-job.service.${action}`,
+          {
+            kind: "service.start",
+            serviceId,
+            expectedConfigurationRevisionId: prepared.revisionId,
+          },
+          "admin-job.service.start",
           { durableIdentity: serviceId },
         );
-      } else if (kind === "service.update") {
-        if (serviceId !== "data-manager" && !ordinarySeedPublished) {
-          revisionId = (
-            await publishServiceGeneration(ctx, "bulk-update", {
-              coordinatorMode: "ensure-running",
-              expectedCurrentRevisionId: requiredRevision(),
-            })
-          ).revisionId;
-          ordinarySeedPublished = true;
-        }
-        const updated =
-          serviceId === "data-manager"
-            ? await applyCoordinatorService(ctx, index, requiredRevision())
-            : await updatePreparedService(
-                ctx,
-                serviceId,
-                requiredRevision(),
-                payload.noDeps === true,
-              );
-        revisionId = updated.revisionId;
-      } else
-        await executeAdminJobOperation(ctx, { kind, serviceId }, `admin-job.service.${action}`, {
+      } else {
+        const kind = action === "stop" ? "service.stop" : "service.restart";
+        await executeAdminJobOperation(ctx, { kind, serviceId }, `admin-job.${kind}`, {
           durableIdentity: serviceId,
         });
+      }
       completedServiceIds.push(serviceId);
       // A stop that fails part-way still records which services it stopped,
       // so monitoring counts those as stopped by an administrator.
-      if (action === "update" || action === "stop")
+      if (action === "stop")
         await ctx.checkpoint({
           ...ctx.checkpointResult,
           action,

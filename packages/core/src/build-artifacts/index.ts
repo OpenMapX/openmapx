@@ -126,11 +126,7 @@ export {
   verifyCliDataTerminal,
 } from "./fixed-data-execution";
 export {
-  type FixedServiceLifecyclePlan,
   ownedServiceLifecycleFinalRevisionId,
-  planFixedServiceUpdate,
-  readFixedServiceLifecyclePlan,
-  retainFixedServiceLifecyclePlan,
   serviceLifecycleFinalRevisionId,
 } from "./fixed-service-lifecycle";
 export {

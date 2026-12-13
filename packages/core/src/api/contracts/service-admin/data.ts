@@ -36,14 +36,6 @@ export const adminServiceSelectionSchema = z.strictObject({
   envVarValue: z.string().nullable(),
   selectionFilePath: z.string(),
 });
-export const adminServiceSelectionSetSchema = z.strictObject({
-  selectedRoots: adminServiceIdListSchema,
-});
-export const adminServiceSelectionUpdatedSchema = z.strictObject({
-  ok: z.literal(true),
-  revisionId: z.string(),
-  summary: adminServiceSelectionSchema,
-});
 export const adminServiceBackupNameSchema = z
   .string()
   .trim()
@@ -382,8 +374,6 @@ export const adminBackupStatusSchema = z.strictObject({
 
 export type AdminServiceData = z.infer<typeof adminServiceDataSchema>;
 export type AdminServiceSelection = z.infer<typeof adminServiceSelectionSchema>;
-export type AdminServiceSelectionSet = z.infer<typeof adminServiceSelectionSetSchema>;
-export type AdminServiceSelectionUpdated = z.infer<typeof adminServiceSelectionUpdatedSchema>;
 export type AdminServiceBackup = z.infer<typeof adminServiceBackupSchema>;
 export type AdminServiceBackups = z.infer<typeof adminServiceBackupsSchema>;
 export type AdminServiceBackupCreate = z.infer<typeof adminServiceBackupCreateSchema>;

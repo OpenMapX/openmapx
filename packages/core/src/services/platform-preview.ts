@@ -2,7 +2,6 @@
 import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { canonicalJson } from "../ops/canonical-json";
-import { protectedConfigurationReconcileIdsSchema } from "../ops/configuration-handoff-records";
 import { assertEncryptableRecipients } from "./backup-encryption";
 import { resolveProxyHost } from "./compose-renderer";
 import {
@@ -35,7 +34,6 @@ export function buildPlatformConfigurationPreview(input: {
   env: Readonly<Record<string, string | undefined>>;
   services: readonly LoadedService[];
   resolvedServiceConfigs?: Map<string, Record<string, unknown>>;
-  reconcileServiceIds?: readonly string[];
   /** Finite staged migration selected services, joined into this same generation. */
   additionalServiceIds?: readonly string[];
 }) {
@@ -50,19 +48,6 @@ export function buildPlatformConfigurationPreview(input: {
     .parse(input.authPolicyRevision);
   const sourceRevision = z.uuid().parse(input.sourceRevision);
   const changes = platformConfigurationSchema.parse(input.changes);
-  const reconcileServiceIds =
-    input.reconcileServiceIds === undefined
-      ? undefined
-      : protectedConfigurationReconcileIdsSchema.parse(input.reconcileServiceIds);
-  if (
-    reconcileServiceIds?.some(
-      (id) =>
-        !input.services.some(
-          (service) => service.isBuiltIn && service.enabled && service.manifest.id === id,
-        ),
-    )
-  )
-    throw Error("Protected reconciliation requires an enabled built-in service");
   const configuration = platformConfigurationSchema.parse({
     ...input.currentPlatform,
     ...changes,
@@ -94,7 +79,6 @@ export function buildPlatformConfigurationPreview(input: {
       if (additional.includes(service.manifest.id)) return true;
       if (!service.isBuiltIn) return false;
       const m = service.manifest;
-      if (reconcileServiceIds?.includes(m.id as (typeof reconcileServiceIds)[number])) return true;
       const consumer = JSON.stringify({
         environment: m.container.environment,
         command: m.container.command,
@@ -152,7 +136,6 @@ export function buildPlatformConfigurationPreview(input: {
     values: after.values,
     sources: after.sources,
     affectedServiceIds,
-    ...(reconcileServiceIds ? { reconcileServiceIds } : {}),
     oldOrigin,
     newOrigin,
     originConsumers,

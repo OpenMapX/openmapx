@@ -55,6 +55,26 @@ afterEach(() => {
   readReleaseStatus.mockReset();
 });
 
+describe.each(["update", "pull", "stage", "apply"])("a forged %s batch", (action) => {
+  const payload = { action, serviceIds: ["data-manager"] };
+  it("is refused before checking the host or recording a job", async () => {
+    readReleaseStatus.mockResolvedValue({ open: false });
+    await expect(jobRunner.enqueue("service.batch.run", payload, "admin")).rejects.toThrow(
+      "Unsupported bulk service action",
+    );
+    expect(readReleaseStatus).not.toHaveBeenCalled();
+    expect(store.inserts).toEqual([]);
+  });
+
+  it("is refused before taking a maintenance request lock", async () => {
+    await expect(
+      jobRunner.enqueueMaintenance("service.batch.run", payload, "admin", "invalid-batch-key-01"),
+    ).rejects.toThrow("Unsupported bulk service action");
+    expect(store.transactions).toBe(0);
+    expect(store.inserts).toEqual([]);
+  });
+});
+
 describe.each([
   ["open", () => readReleaseStatus.mockResolvedValue(openUpdate), UpdateOpenConflict],
   ["unknown", () => readReleaseStatus.mockResolvedValue({ unavailable: true }), UpdateOpenUnknown],
@@ -91,7 +111,12 @@ describe.each([
   it("an immediate host change is refused before its transaction opens", async () => {
     arrange();
     await expect(
-      jobRunner.startImmediateCompose({ actorId: "admin", operationKey: "opk1_compose" }),
+      jobRunner.applyImmediateConfiguration({
+        kind: "vault.apply",
+        followUp: "service-apply",
+        actorId: "admin",
+        operationKey: "opk1_render",
+      }),
     ).rejects.toBeInstanceOf(refusal);
     expect(store.transactions).toBe(0);
   });
@@ -100,7 +125,12 @@ describe.each([
     arrange();
     store.rows = [{ id: "retained", type: "platform.apply", protocol: {} }];
     await expect(
-      jobRunner.startImmediateCompose({ actorId: "admin", operationKey: "opk1_compose" }),
+      jobRunner.applyImmediateConfiguration({
+        kind: "vault.apply",
+        followUp: "service-apply",
+        actorId: "admin",
+        operationKey: "opk1_render",
+      }),
     ).rejects.toBeInstanceOf(AdminJobFailure);
     expect(readReleaseStatus).not.toHaveBeenCalled();
     expect(store.transactions).toBe(0);

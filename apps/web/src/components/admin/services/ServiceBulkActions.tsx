@@ -19,20 +19,32 @@ import Dialog from "@/components/ui/Dialog";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { isPreparedByTransitSync, serviceActionReason } from "@/lib/admin/serviceAdmin";
 
-type Action = AdminServicesBulkAction["action"] | "stage";
+import { HostCommand } from "../shared/HostCommand";
+
+const HOST_IMAGE_COMMANDS = {
+  pull: "openmapx compose pull <service-id>",
+  update: "openmapx services update <service-id>",
+} as const;
+
+/** The bulk actions the panel offers. Pulling and updating images run on the host. */
+const BULK_ACTIONS = [
+  "start",
+  "stop",
+  "restart",
+  "build",
+] as const satisfies readonly AdminServicesBulkAction["action"][];
+type Action = (typeof BULK_ACTIONS)[number];
 export function ServiceBulkActions({
   services,
   selectedIds,
   busy,
   onQueue,
-  onStage,
   onClear,
 }: {
   services: AdminServiceSummary[];
   selectedIds: ReadonlySet<string>;
   busy: boolean;
   onQueue: (payload: AdminServicesBulkAction) => void;
-  onStage: (ids: string[]) => void;
   onClear: () => void;
 }) {
   const ta = useAdminTranslations("adminServices");
@@ -40,17 +52,14 @@ export function ServiceBulkActions({
     start: ta("bulkStart"),
     stop: ta("bulkStop"),
     restart: ta("bulkRestart"),
-    update: ta("bulkUpdate"),
     build: ta("bulkBuild"),
-    stage: ta("bulkStage"),
   };
   const [action, setAction] = useState<Action>("start");
   const [region, setRegion] = useState("");
   const [continueOnError, setContinueOnError] = useState(true);
-  const [noDeps, setNoDeps] = useState(false);
   const ids = [...selectedIds];
   const decisionFor = (id: string) =>
-    services.find((service) => service.id === id)?.actions?.[action === "stage" ? "pull" : action];
+    services.find((service) => service.id === id)?.actions?.[action];
   // A build leaves out the services with nothing to build instead of refusing
   // the whole selection; every other refusal still blocks the action.
   const skipped =
@@ -66,17 +75,11 @@ export function ServiceBulkActions({
       : ta("unavailableForDenied", { denied: denied.join(", ") })
     : skipped.length && !targets.length
       ? ta("nothingSelectedToBuild")
-      : action === "stage" && ids.length > 64
-        ? ta("stageAtMost64Services")
-        : undefined;
+      : undefined;
   const skippedByTransitSync = skipped.filter(isPreparedByTransitSync);
   const skippedOther = skipped.filter((id) => !isPreparedByTransitSync(id));
   function submit() {
     if (reason || !targets.length || busy) return;
-    if (action === "stage") {
-      onStage([...targets]);
-      return;
-    }
     onQueue(
       action === "build"
         ? {
@@ -85,9 +88,7 @@ export function ServiceBulkActions({
             region: region.trim() || undefined,
             continueOnError,
           }
-        : action === "update"
-          ? { action, serviceIds: [...targets], noDeps }
-          : { action, serviceIds: [...targets] },
+        : { action, serviceIds: [...targets] },
     );
   }
   return (
@@ -106,7 +107,7 @@ export function ServiceBulkActions({
             onChange={(event) => setAction(event.target.value as Action)}
             sx={{ minWidth: 175 }}
           >
-            {(Object.keys(labels) as Action[]).map((value) => (
+            {BULK_ACTIONS.map((value) => (
               <MenuItem key={value} value={value}>
                 {labels[value]}
               </MenuItem>
@@ -134,18 +135,6 @@ export function ServiceBulkActions({
             disabled={busy}
           />
         )}
-        {action === "update" && (
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={noDeps}
-                disabled={busy}
-                onChange={(event) => setNoDeps(event.target.checked)}
-              />
-            }
-            label={ta("updateWithoutStartingDependencies")}
-          />
-        )}
         {skippedByTransitSync.length > 0 && (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {ta.rich("motisPreparedByTransitSync", {
@@ -169,6 +158,22 @@ export function ServiceBulkActions({
         >
           {reason ?? ta("targetsIdsTheseAreAction", { ids: targets.join(", ") })}
         </Typography>
+        <details>
+          <Typography
+            component="summary"
+            variant="body2"
+            sx={{ cursor: "pointer", color: "primary.main" }}
+          >
+            {ta("hostImages")}
+          </Typography>
+          <Stack sx={{ gap: 0.75, mt: 1 }}>
+            <Typography variant="body2">{ta("hostPull")}</Typography>
+            <HostCommand command={HOST_IMAGE_COMMANDS.pull} />
+            <Typography variant="body2">{ta("hostUpdate")}</Typography>
+            <HostCommand command={HOST_IMAGE_COMMANDS.update} />
+            <Typography variant="body2">{ta("hostUpdateDataManager")}</Typography>
+          </Stack>
+        </details>
       </Stack>
     </Paper>
   );

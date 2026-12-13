@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, stopAdminCompose, setAdminServiceSelection, runAdminServicesBulkAction, deleteAdminServiceBackup } from "./service-admin.generated";
+      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, deleteAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -167,16 +167,19 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       // @ts-expect-error Streams never buffer a successful string.
       streamAdminServiceLogs("id", logHeaders, undefined, {onTextChunk: () => {}}).then(response => {if (response.status === 200) {const data: string = response.data;}});
       getAdminComposePreview().then(response => {if (response.status === 200) {const yaml: string = response.data;}});
-      stopAdminCompose().then(response => {
-        // @ts-expect-error Compose down deliberately has no successful response.
-        if (response.status === 200) {}
-        if (response.status === 503) { const guidance: string = response.data.error; }
-      });
-      setAdminServiceSelection({selectedRoots: []}, {"idempotency-key":"synthetic-intent-0001"});
-      // @ts-expect-error An absent selection cannot mean intentional deselection.
-      setAdminServiceSelection({}, {"idempotency-key":"synthetic-intent-0001"});
+      getAdminServiceSelection().then(response => {if (response.status === 200) {const roots: string[] = response.data.selectedRoots;}});
+      // @ts-expect-error Only the host chooses which services to deploy.
+      import("./service-admin.generated").then(sdk => sdk.setAdminServiceSelection);
+      // @ts-expect-error Only the host can start the whole stack.
+      import("./service-admin.generated").then(sdk => sdk.startAdminCompose);
+      // @ts-expect-error No administrator stack shutdown operation exists.
+      import("./service-admin.generated").then(sdk => sdk.stopAdminCompose);
+      // @ts-expect-error The operator pulls images on the host.
+      import("./service-admin.generated").then(sdk => sdk.pullAdminServiceImages);
+      // @ts-expect-error Only the host can update service images.
+      runAdminServicesBulkAction({action:"update",serviceIds:["sample"]}, {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error Build-only fields cannot enter lifecycle actions.
-      runAdminServicesBulkAction({action: "start", serviceIds: ["sample"], all: true});
+      runAdminServicesBulkAction({action: "start", serviceIds: ["sample"], all: true}, {"idempotency-key":"synthetic-intent-0001"});
       deleteAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error Deletion requires an explicit idempotency key even with no body.
       deleteAdminServiceBackup("sample");
@@ -1050,7 +1053,7 @@ describe("integration administration generation", () => {
 });
 
 describe("service administration custom-client generation", () => {
-  it("generates adopted service operations with callback-required logs, finite YAML and all-error down, preserving prior bytes", async () => {
+  it("generates adopted service operations with callback-required logs, finite YAML and no deployment commands", async () => {
     const { serviceAdminOperations } = await import(
       "../../packages/core/src/api/contracts/service-admin"
     );
@@ -1264,13 +1267,15 @@ describe("service administration custom-client generation", () => {
         status: 503,
         data: { error: "Registry unavailable" },
       });
-      acquire = () => Response.json({ error: "Host guidance" }, { status: 503 });
-      await expect(sdk.stopAdminCompose(undefined, { client })).resolves.toMatchObject({
-        status: 503,
-        data: { error: "Host guidance" },
-      });
-      acquire = () => Response.json({ ok: true });
-      await expect(sdk.stopAdminCompose(undefined, { client })).rejects.toThrow(/contract/i);
+      for (const name of [
+        "setAdminServiceSelection",
+        "startAdminCompose",
+        "stopAdminCompose",
+        "pullAdminServiceImages",
+      ]) {
+        expect(sdk).not.toHaveProperty(name);
+        expect(sdk).not.toHaveProperty(`get${name[0]?.toUpperCase()}${name.slice(1)}Url`);
+      }
       for (const status of [404, 409]) {
         acquire = () => Response.json({ error: "Synthetic log rejection" }, { status });
         await expect(

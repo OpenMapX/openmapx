@@ -127,7 +127,6 @@ describe("operation-specific authority policy", () => {
       "service.recreate",
       "service.recreateIsolated",
       "service.pull",
-      "service.update",
       "service.build",
     ] as const) {
       await expect(

@@ -90,7 +90,6 @@ import {
 } from "./services/admin-artifact-validation";
 import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
-import { handleImageStageJob } from "./services/admin-image-staging";
 import {
   handleBackupOperationJob,
   handleBackupScheduleJob,
@@ -606,7 +605,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
-  jobRunner.register("service.image.pull", handleImageStageJob);
   jobRunner.register("backup.prune", handleBackupPruneJob);
   jobRunner.register("compose.render", handleComposeRenderJob);
   jobRunner.register("artifact.validate", handlePreparedArtifactValidationJob);

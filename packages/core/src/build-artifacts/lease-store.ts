@@ -330,7 +330,7 @@ export type ControlChildPhase =
   | "release-handoff"
   | "release-helper";
 export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string[]>> = {
-  lifecycle: ["service.start", "service.update"],
+  lifecycle: ["service.start"],
   build: ["service.build", "services.buildAll"],
   "data-link": ["data.link", "configuration.hardlinks.apply"],
   "data-clean": ["data.clean"],
@@ -365,7 +365,7 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "vault.apply",
   ],
   "maintenance-hardlinks": ["configuration.hardlinks.apply"],
-  "maintenance-recreate": ["service.recreate", "service.recreateIsolated"],
+  "maintenance-recreate": ["service.recreate"],
   "maintenance-handoff": ["configurationHandoff.prepare"],
   osm: ["download-osm"],
   transit: ["transit-sync"],

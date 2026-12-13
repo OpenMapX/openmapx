@@ -356,7 +356,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     revisionId: "config_20260823",
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
-  "stack.start": { kind: "stack.start", expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
   "stack.stop": { kind: "stack.stop" },
   "service.start": {
     kind: "service.start",
@@ -380,22 +379,12 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     serviceId: "motis",
     expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
   },
-  "service.image.stage": {
-    kind: "service.image.stage",
-    serviceId: "data-manager",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
   "service.pull": {
     kind: "service.pull",
     serviceId: "motis",
     expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
   },
   "service.remove": { kind: "service.remove", serviceId: "motis" },
-  "service.update": {
-    kind: "service.update",
-    serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
   "service.build": { kind: "service.build", serviceId: "motis", regionId: "europe/germany" },
   "services.buildAll": { kind: "services.buildAll", failFast: true },
   "service.logs": { kind: "service.logs", serviceId: "motis", tail: 200 },
@@ -773,7 +762,6 @@ describe("ops contract", () => {
   });
 
   it.each([
-    "stack.start",
     "service.start",
     "service.stop",
     "service.restart",
@@ -811,7 +799,6 @@ describe("ops contract", () => {
       ["service.build", 43_200_000],
       ["services.buildAll", 86_400_000],
       ["stack.stop", 300_000],
-      ["service.update", 900_000],
     ] as const)
       expect(OPS_KIND_POLICIES[kind].timeoutMs).toBe(timeoutMs);
   });

@@ -452,7 +452,7 @@ export function newestLifecycleJobs(
 
 /**
  * Reads the newest finished lifecycle job of every service: single service
- * actions by `payload.service`, start, stop, restart and update batches by
+ * actions by `payload.service`, start, stop and restart batches by
  * `payload.serviceIds`, and the newest start or stop batch over all services.
  * A batch that failed part-way counts as succeeded for the services its
  * result lists as completed.
@@ -475,8 +475,7 @@ export async function readLastLifecycleJobs(
         CASE payload ->> 'action'
           WHEN 'stop' THEN 'service.stop'
           WHEN 'start' THEN 'service.start'
-          WHEN 'restart' THEN 'service.restart'
-          ELSE 'service.apply' END,
+          WHEN 'restart' THEN 'service.restart' END,
         CASE WHEN jsonb_typeof(result -> 'completedServiceIds') = 'array'
             AND (result -> 'completedServiceIds') @> jsonb_build_array(ids.service)
           THEN 'succeeded' ELSE status END,
@@ -486,7 +485,7 @@ export async function readLastLifecycleJobs(
         CASE WHEN jsonb_typeof(payload -> 'serviceIds') = 'array'
           THEN payload -> 'serviceIds' ELSE '[]'::jsonb END) AS ids(service)
       WHERE type = 'service.batch.run' AND finished_at IS NOT NULL
-        AND payload ->> 'action' IN ('start', 'stop', 'restart', 'update')
+        AND payload ->> 'action' IN ('start', 'stop', 'restart')
     ) AS jobs
     ORDER BY service, jobs.finished_at DESC`);
   const allRows = await database.execute<AllServicesJobRow>(sql`

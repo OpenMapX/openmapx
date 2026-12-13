@@ -444,11 +444,6 @@ export {
   pullImage,
 } from "./image-pull";
 export {
-  type ImageStagePlatform,
-  imageStagePlatform,
-  immutableImageStageReference,
-} from "./image-stage";
-export {
   ensureInstanceId,
   INSTANCE_ID_FILE,
   parseInstanceId,

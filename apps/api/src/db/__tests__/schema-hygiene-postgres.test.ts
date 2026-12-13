@@ -515,6 +515,23 @@ integration("schema hygiene", () => {
     expect(row?.action).toBe("backup.restored");
   });
 
+  it("refuses retired deployment jobs and audit actions while retaining routine service work", async () => {
+    for (const type of ["compose.start", "service.image.pull"])
+      await expect(
+        fixture.sql`INSERT INTO admin_job (type) VALUES (${type})`,
+      ).rejects.toMatchObject({ constraint_name: "admin_job_type_check" });
+    for (const action of ["service.update", "service.image.pull", "service.selection.update"])
+      await expect(
+        fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES (${action}, 'service')`,
+      ).rejects.toMatchObject({ constraint_name: "admin_audit_log_action_check" });
+    const [job] =
+      await fixture.sql`INSERT INTO admin_job (type) VALUES ('service.restart') RETURNING type`;
+    const [audit] =
+      await fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES ('service.restart','service') RETURNING action`;
+    expect(job?.type).toBe("service.restart");
+    expect(audit?.action).toBe("service.restart");
+  });
+
   it("the named CHECKs hold exactly each closed value set", async () => {
     const checks = await fixture.sql<{ name: string; table: string; definition: string }[]>`
       SELECT c.conname AS name, r.relname AS table, pg_get_constraintdef(c.oid) AS definition

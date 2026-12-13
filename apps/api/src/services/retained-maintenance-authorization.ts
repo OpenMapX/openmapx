@@ -3,7 +3,6 @@ import { z } from "zod";
 import { JobObservationPending } from "./admin-job-failure";
 import type { JobContext } from "./job-runner";
 export const MAINTENANCE_JOB_TYPES = [
-  "service.image.pull",
   "backup.prune",
   "compose.render",
   "artifact.validate",

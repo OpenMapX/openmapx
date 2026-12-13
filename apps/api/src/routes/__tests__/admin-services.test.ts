@@ -153,13 +153,10 @@ const mockGetServiceSelectionSummary = vi.fn().mockReturnValue({
 const mockListBackupSummaries = vi
   .fn()
   .mockReturnValue({ backups: [], warnings: [], root: "/data" });
-const mockValidateServiceSelectionForWrite = vi.fn().mockReturnValue({ normalized: [] });
 const mockAssertValidBackupName = vi.fn();
 vi.mock("../../services/admin-cli.js", () => ({
   getServiceSelectionSummary: (...args: unknown[]) => mockGetServiceSelectionSummary(...args),
   listBackupSummaries: (...args: unknown[]) => mockListBackupSummaries(...args),
-  validateServiceSelectionForWrite: (...args: unknown[]) =>
-    mockValidateServiceSelectionForWrite(...args),
   assertValidBackupName: (...args: unknown[]) => mockAssertValidBackupName(...args),
 }));
 
@@ -2580,21 +2577,34 @@ describe("service credentials", () => {
   });
 });
 
-describe("explicit destructive selection intent", () => {
-  beforeEach(() => {
-    mockGetServiceRegistry.mockReturnValue({ list: mockRegistryList, get: mockRegistryGet });
-  });
-  it.each([
-    {},
-    { selectedRoots: null },
-    { selectedRoots: "motis" },
-    { selectedRoots: ["motis", 7] },
-    { selectedRoots: [""] },
-  ])("rejects malformed selection %j before any persistence or host work", async (payload) => {
-    const response = await app.inject({ method: "PUT", url: "/admin/services/selection", payload });
-    expect(response.statusCode).toBe(400);
-    expect(mockValidateServiceSelectionForWrite).not.toHaveBeenCalled();
+describe("host service deployment", () => {
+  const headers = { "idempotency-key": "host-only-deployment-proof-0001" };
+  it("does not register a selection write for a signed-in administrator", async () => {
+    const route = { method: "PUT", url: "/admin/services/selection" } as const;
+    const response = await app.inject({ ...route, headers, payload: { selectedRoots: ["motis"] } });
+    expect(app.hasRoute(route)).toBe(false);
+    expect(response.statusCode).toBe(404);
     expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { action: "update", serviceIds: ["valhalla"] },
+    { action: "update", serviceIds: ["data-manager"], noDeps: true },
+    { action: "update", presetIds: ["routing"] },
+    { action: "start", serviceIds: ["motis"], noDeps: true },
+  ])("rejects deployment fields before looking up or recording a bulk job %j", async (payload) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/services/bulk-action",
+      headers,
+      payload,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(mockLookupMaintenanceJob).not.toHaveBeenCalled();
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockExecuteAndWait).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 });
@@ -2657,7 +2667,7 @@ describe("service presets and option boundaries", () => {
       },
     );
   });
-  it("expands and deduplicates preset roots server-side while preserving update options", async () => {
+  it("expands and deduplicates preset roots server-side for a restart", async () => {
     mockRegistryGet.mockImplementation((id: string) =>
       ["osrm", "valhalla"].includes(id) ? MOCK_SERVICE_STOPPED : null,
     );
@@ -2665,12 +2675,12 @@ describe("service presets and option boundaries", () => {
       headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
       method: "POST",
       url: "/admin/services/bulk-action",
-      payload: { action: "update", serviceIds: ["osrm"], presetIds: ["routing"], noDeps: true },
+      payload: { action: "restart", serviceIds: ["osrm"], presetIds: ["routing"] },
     });
     expect(result.statusCode).toBe(200);
     expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
       "service.batch.run",
-      expect.objectContaining({ action: "update", serviceIds: ["osrm", "valhalla"], noDeps: true }),
+      expect.objectContaining({ action: "restart", serviceIds: ["osrm", "valhalla"] }),
       expect.any(String),
       expect.any(String),
       expect.any(Object),

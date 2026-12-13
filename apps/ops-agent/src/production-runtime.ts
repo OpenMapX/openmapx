@@ -36,7 +36,6 @@ import {
 import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
 import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
 import { installHostStorageRuntime } from "./host-storage-runtime";
-import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
 import { releaseMaintenanceUnsettled } from "./maintenance";
 import {
@@ -56,7 +55,6 @@ import {
   decideServiceAction,
   type ServiceAuthority,
 } from "./service-action-policy";
-import { installServiceLifecycleRuntime } from "./service-lifecycle-runtime";
 import { installServicePullRuntime } from "./service-pull-runtime";
 import { installServicesStatsRuntime } from "./services-stats";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
@@ -351,12 +349,6 @@ export async function createProductionOpsRuntime(
     loadAuthority: options.loadAuthority,
     ownedServices: owned,
   });
-  const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
-  installServiceLifecycleRuntime(runtime, {
-    rootDir: options.rootDir,
-    infraDir: options.stack.infraDir,
-    runFixedCli,
-  });
   installCoreServiceRuntime(runtime, {
     infraDir: options.stack.infraDir,
     ownedServices: owned,
@@ -365,13 +357,6 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile,
   });
   installServicePullRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    candidateSource: options.candidateSource,
-    loadAuthority: options.loadAuthority,
-    ownedServices: owned,
-    execFile: options.docker?.execFile,
-  });
-  installImageStageRuntime(runtime, {
     infraDir: options.stack.infraDir,
     loadAuthority: options.loadAuthority,
     execFile: options.docker?.execFile,
@@ -414,6 +399,7 @@ export async function createProductionOpsRuntime(
   });
   installCatalogApprovalRuntime(runtime, { rootDir: options.rootDir });
   const installation = options.controlInstallation;
+  const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,
     backupClaims,
@@ -519,9 +505,7 @@ export async function createProductionOpsRuntime(
     "service.recreate",
     "service.recreateIsolated",
     "service.pull",
-    "service.image.stage",
     "service.remove",
-    "service.update",
     "service.build",
     "service.logs",
     "service.logs.follow",
@@ -587,35 +571,17 @@ export async function createProductionOpsRuntime(
         decision.available &&
         decision.execution === "workflow" &&
         operation.serviceId === "data-manager" &&
-        (operation.kind === "service.recreate" || operation.kind === "service.recreateIsolated")
+        operation.kind === "service.recreate"
       )
         assertOwnedMaintenanceRecreateRuntime(operation, context);
-      else if (
-        !decision.available ||
-        (decision.execution !== "direct" &&
-          !(operation.kind === "service.image.stage" && decision.workflow === "image-stage"))
-      ) {
-        // A coordinator update's own pull; its handler checks it against the candidate.
-        if (
-          !(
-            operation.kind === "service.pull" &&
-            operation.serviceId === "data-manager" &&
-            operation.candidateId
-          )
-        )
-          throw new Error("Service action denied");
-      }
+      else if (!decision.available || decision.execution !== "direct")
+        throw new Error("Service action denied");
       return handler(operation, context);
     };
     // The finite loop preserves each handler's operation/result correspondence.
     // Exclusion between writers is the lease the agent holds while this runs.
     Object.assign(runtime, { [kind]: execute });
   }
-  const stackStart = runtime["stack.start"];
-  runtime["stack.start"] = async (operation, context) => {
-    serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
-    return stackStart(operation, context);
-  };
   resolvers.set(runtime, owned);
   registeredServiceSources.set(runtime, options.loadAuthority);
   releaseAdapters.set(runtime, releaseEffects);

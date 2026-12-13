@@ -96,7 +96,6 @@ describe("service pull runtime", () => {
     const runtime = createUnavailableRuntime();
     installServicePullRuntime(runtime, {
       infraDir: host.infraDir,
-      ownedServices: { inspectOwnedServices: async () => [] },
       loadAuthority: async () => {
         const authority = await host.loadAuthority();
         return {
@@ -139,7 +138,6 @@ describe("service pull runtime", () => {
     installServicePullRuntime(runtime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile,
     });
     const staleRevision = `cfg1_${"z".repeat(43)}`;
@@ -163,13 +161,12 @@ describe("service pull runtime", () => {
     expect(execFile).not.toHaveBeenCalled();
   });
 
-  it("throws configuration_prerequisite with diagnostics for an unguarded data-manager pull", async () => {
+  it("throws configuration_prerequisite with diagnostics for any data-manager pull", async () => {
     const host = await pullHost();
     const runtime = createUnavailableRuntime();
     installServicePullRuntime(runtime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: vi.fn(),
     });
     const operation = {
@@ -189,7 +186,7 @@ describe("service pull runtime", () => {
       failureResult: {
         diagnostics: {
           truncated: false,
-          tail: [{ stream: "stderr", message: "Coordinator pull requires an update candidate" }],
+          tail: [{ stream: "stderr", message: "Data-manager's image is pulled on the host" }],
         },
       },
     });
@@ -207,7 +204,6 @@ describe("service pull runtime", () => {
         ...(await host.loadAuthority()),
         revisionId: authorityRev,
       }),
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: async (_file, args) => {
         if (args[1] === "pull") {
           authorityRev = "rev-2";
@@ -243,7 +239,6 @@ describe("service pull runtime", () => {
     installServicePullRuntime(runtime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: async () => {
         const failure = Object.assign(new Error("Command failed"), {
           stderr:
@@ -301,7 +296,6 @@ describe("service pull runtime", () => {
           ),
         };
       },
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: async (_file, args, options) => {
         pulls.push({ args, dockerConfig: options.env?.DOCKER_CONFIG });
         throw Object.assign(new Error("Command failed"), {
@@ -346,7 +340,6 @@ describe("service pull runtime", () => {
     installServicePullRuntime(timeoutRuntime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: async () => {
         throw Object.assign(new Error("Command failed: docker image pull secret-arg"), {
           killed: true,
@@ -375,7 +368,6 @@ describe("service pull runtime", () => {
     installServicePullRuntime(cancelRuntime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: async () => {
         controller.abort();
         throw Object.assign(new Error("The operation was aborted"), {
@@ -402,7 +394,6 @@ describe("service pull runtime", () => {
     installServicePullRuntime(runtime, {
       infraDir: host.infraDir,
       loadAuthority: host.loadAuthority,
-      ownedServices: { inspectOwnedServices: async () => [] },
       execFile: vi.fn(),
     });
     const journal = await openOpsJobJournal(services.agentStatePaths(host.infraDir).journal);

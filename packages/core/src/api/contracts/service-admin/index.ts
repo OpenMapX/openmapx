@@ -1,9 +1,6 @@
 import { backupMaintenanceAdminOperations } from "./backup-maintenance";
-import { releaseControlAdminOperations } from "./release-controls";
 
 export * from "./backup-maintenance";
-
-export * from "./release-controls";
 
 import { auditAdminOperations } from "./audit";
 import { cacheAdminOperations } from "./cache";
@@ -63,8 +60,6 @@ import {
   adminServiceDataQuerySchema,
   adminServiceDataSchema,
   adminServiceSelectionSchema,
-  adminServiceSelectionSetSchema,
-  adminServiceSelectionUpdatedSchema,
 } from "./data";
 import {
   adminOperationInputErrorSchema,
@@ -100,7 +95,6 @@ import {
   adminDawarichRotateSchema,
   adminDawarichStatusSchema,
   adminDawarichUnavailableSchema,
-  adminServiceComposeStartedSchema,
   adminServiceDeploymentSchema,
   adminServiceSharedMobilitySchema,
 } from "./workflows";
@@ -113,7 +107,6 @@ export * from "./workflows";
 
 /** Complete service/workflow family. Authentication metadata never grants access. */
 export const serviceAdminOperations = {
-  ...releaseControlAdminOperations,
   ...backupMaintenanceAdminOperations,
   ...cacheAdminOperations,
   ...providerHealthAdminOperations,
@@ -319,21 +312,6 @@ export const serviceAdminOperations = {
       503: adminJson(httpErrorSchema),
     },
   },
-  setAdminServiceSelection: {
-    method: "PUT",
-    path: "/api/admin/services/selection",
-    auth: "admin",
-    request: {
-      body: adminServiceSelectionSetSchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceSelectionUpdatedSchema),
-      409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
-      503: adminJson(httpErrorSchema),
-    },
-  },
   listAdminServiceBackups: {
     method: "GET",
     path: "/api/admin/services/backups",
@@ -442,21 +420,6 @@ export const serviceAdminOperations = {
       503: adminJson(httpErrorSchema),
     },
   },
-  startAdminCompose: {
-    method: "POST",
-    path: "/api/admin/compose/up",
-    auth: "admin",
-    request: {
-      body: adminServiceEmptyMutationSchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceComposeStartedSchema),
-      409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
-      400: adminJson(z.union([httpErrorSchema, adminServiceFailureSchema])),
-    },
-  },
   renderAdminComposeConfiguration: {
     method: "POST",
     path: "/api/admin/compose/render",
@@ -468,13 +431,6 @@ export const serviceAdminOperations = {
       409: adminJson(httpErrorSchema),
       503: adminJson(httpErrorSchema),
     },
-  },
-  stopAdminCompose: {
-    method: "POST",
-    path: "/api/admin/compose/down",
-    auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
-    responses: { ...adminCommonResponses, 503: adminJson(adminServiceFailureSchema) },
   },
   listAdminOperations: {
     method: "GET",

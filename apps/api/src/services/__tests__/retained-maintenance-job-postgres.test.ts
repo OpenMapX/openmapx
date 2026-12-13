@@ -14,7 +14,6 @@ import {
   previewAdminArtifactImport,
   previewAdminBackupPrune,
   pruneAdminServiceBackups,
-  pullAdminServiceImages,
   renderAdminComposeConfiguration,
   uploadAdminArtifactTransferContent,
   validateAdminArtifactTransfer,
@@ -29,9 +28,7 @@ import { itemAt } from "@openmapx/core/item-at";
 import { services } from "@openmapx/core/server";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
-import { releaseProvenance } from "../../../../../packages/core/src/services/__fixtures__/release-provenance";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import { configurationCandidateSource } from "../../../../ops-agent/src/configuration-candidate-source";
 import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
 import {
   createProductionOpsRuntime,
@@ -762,7 +759,6 @@ dbDescribe("retained finite maintenance requests", () => {
     }
   }, 60000);
   it.each([
-    "service.image.pull",
     "service.start",
     "service.stop",
     "service.restart",
@@ -771,9 +767,10 @@ dbDescribe("retained finite maintenance requests", () => {
     "service.batch.run",
     "backup.operation.run",
   ] as const)("serializes %s requests and preserves terminal duplicates", async (type) => {
-    const key = `same-retained-intent-${type}`,
+    const request = type === "service.batch.run" ? { ...body, action: "restart" } : body,
+      key = `same-retained-intent-${type}`,
       ids = await Promise.all(
-        Array.from({ length: 3 }, () => retainMaintenanceJob(type, body, actor, key)),
+        Array.from({ length: 3 }, () => retainMaintenanceJob(type, request, actor, key)),
       );
     expect(new Set(ids).size).toBe(1);
     const id = itemAt(ids, 0);
@@ -781,19 +778,24 @@ dbDescribe("retained finite maintenance requests", () => {
       .update(adminJob)
       .set({ status: "succeeded", result: { completed: true }, finishedAt: new Date() })
       .where(eq(adminJob.id, id));
-    expect(await retainMaintenanceJob(type, body, actor, key)).toBe(id);
+    expect(await retainMaintenanceJob(type, request, actor, key)).toBe(id);
     const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
     expect(row?.status).toBe("succeeded");
     expect(row?.result).toEqual({ completed: true });
     await expect(
-      retainMaintenanceJob(type, { serviceIds: ["martin"] }, actor, key),
+      retainMaintenanceJob(type, { ...request, serviceIds: ["martin"] }, actor, key),
     ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
   });
   it("allows only one changed-intent winner and scopes equal keys to the original actor", async () => {
-    const key = "competing-stage-intent-002",
+    const key = "competing-batch-intent-002",
       results = await Promise.allSettled([
-        retainMaintenanceJob("service.image.pull", body, actor, key),
-        retainMaintenanceJob("service.image.pull", { serviceIds: ["martin"] }, actor, key),
+        retainMaintenanceJob("service.batch.run", { ...body, action: "restart" }, actor, key),
+        retainMaintenanceJob(
+          "service.batch.run",
+          { action: "restart", serviceIds: ["martin"] },
+          actor,
+          key,
+        ),
       ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -804,7 +806,12 @@ dbDescribe("retained finite maintenance requests", () => {
       name: "Other synthetic administrator",
       role: "admin",
     });
-    const otherId = await retainMaintenanceJob("service.image.pull", body, other, key);
+    const otherId = await retainMaintenanceJob(
+      "service.batch.run",
+      { ...body, action: "restart" },
+      other,
+      key,
+    );
     const acceptedIds = results.flatMap((result) =>
       result.status === "fulfilled" ? [result.value] : [],
     );
@@ -814,244 +821,4 @@ dbDescribe("retained finite maintenance requests", () => {
       .set({ status: "failed" })
       .where(inArray(adminJob.id, [...acceptedIds, otherId]));
   });
-  it.each([
-    [false, false],
-    [true, false],
-    [true, true],
-  ])(
-    "stages immutable images or refuses incompatible metadata without source writes (pinned=%s, invalidMetadata=%s)",
-    async (pinned, invalidMetadata) => {
-      vi.stubEnv("OPENMAPX_RELEASE", pinned ? "main" : "local");
-      const ids = ["motis", "data-manager", "ops-agent"],
-        host = await ownedServiceHost({
-          withCoordinator: true,
-          selectedRoots: ids,
-          imageReferences: pinned
-            ? undefined
-            : {
-                motis: { image: "example/shared", tag: "1" },
-                "data-manager": { image: "example/shared", tag: "1" },
-              },
-        });
-      state.services = host.loaded;
-      const oldId = host.row.Image,
-        newId = `sha256:${"e".repeat(64)}`,
-        digest = `sha256:${"c".repeat(64)}`,
-        stageCalls: string[][] = [];
-      // A pinned installation's generation names the release whose images are staged.
-      if (pinned)
-        await services.commitConfigurationGeneration({
-          infraDir: host.infraDir,
-          services: host.loaded,
-          input: (({ release: _none, ...input }) => input)(
-            services.readGenerationConfiguration(host.infraDir, host.initial.revisionId),
-          ),
-          release: services.parseReleaseManifest(
-            JSON.stringify({
-              schemaVersion: 1,
-              release: "stage-pin",
-              images: Object.fromEntries(
-                services.RELEASE_IMAGE_NAMES.map((name) => [
-                  name,
-                  `ghcr.io/openmapx/${name}@sha256:${"a".repeat(64)}`,
-                ]),
-              ),
-              ...releaseProvenance(),
-            }),
-          ),
-        });
-      const applied = services.currentConfigurationGeneration(host.infraDir);
-      assert.exists(applied, "no configuration generation is applied");
-      const compose = services.configurationGenerationComposeFile(host.infraDir, applied),
-        args = services.stackComposeArgs({
-          infraDir: host.infraDir,
-          composePath: compose,
-        });
-      const rows = await Promise.all(
-        ids.map(async (id, index) => {
-          const loaded = host.loaded.find((service) => service.manifest.id === id);
-          assert.isDefined(loaded, `service ${id} is not loaded`);
-          return {
-            ...host.row,
-            Id: String(index + 1).repeat(64),
-            ConfigImage: services.serviceContainerImageReference(loaded.manifest.container),
-            Labels: {
-              ...host.row.Labels,
-              "com.docker.compose.service": id,
-              "com.docker.compose.config-hash": (
-                await host.execFile("docker", [...args, "config", "--hash", id], {
-                  signal: new AbortController().signal,
-                  timeout: 15000,
-                  maxBuffer: 1024 * 1024,
-                })
-              ).stdout
-                .trim()
-                .replace(/^.*\s/s, ""),
-            },
-          };
-        }),
-      );
-      host.setRows(rows);
-      const execFile: typeof host.execFile = async (file, argv, io) => {
-        stageCalls.push([...argv]);
-        if (argv[0] === "info") return { stdout: "linux/amd64", stderr: "" };
-        if (argv[0] === "manifest" && argv[1] === "inspect")
-          return {
-            stdout: JSON.stringify([
-              {
-                Descriptor: {
-                  digest,
-                  mediaType: "application/vnd.oci.image.manifest.v1+json",
-                  platform: { architecture: invalidMetadata ? "riscv64" : "amd64", os: "linux" },
-                },
-              },
-            ]),
-            stderr: "",
-          };
-        if (argv[0] === "image" && argv[1] === "ls") return { stdout: oldId, stderr: "" };
-        if (argv[0] === "image" && argv[1] === "inspect" && argv.at(-1)?.includes("@"))
-          return { stdout: newId, stderr: "" };
-        if (argv[0] === "image" && argv[1] === "pull")
-          return { stdout: "Downloaded immutable image", stderr: "" };
-        return host.execFile(file, argv, io);
-      };
-      const runtime = await createProductionOpsRuntime({
-        rootDir: host.root,
-        stack: host.stack,
-        loadAuthority: host.loadAuthority,
-        communityRepositories: host.repositories,
-        candidateSource: configurationCandidateSource(host.infraDir),
-        apiToken: host.token,
-        docker: { execFile, fileExists: existsSync },
-      });
-      const installation = openControlInstallation({
-          infraDir: host.infraDir,
-          role: "ops-agent",
-          serviceIds: host.loaded.map((service) => service.manifest.id),
-        }),
-        journal = await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json"));
-      const agent = buildOpsAgentServer({
-        tokens: {
-          api: host.token,
-          "data-manager": Buffer.alloc(32, 23).toString("base64url"),
-        },
-        runtime,
-        resourceClaimer: host.claimer,
-        journal,
-        controlInstallation: installation,
-      });
-      let lostAdmissionResponse = false;
-      agent.addHook("onSend", async (request, reply, payload) => {
-        const submitted = request.body as { operation?: { kind?: string } } | undefined;
-        if (
-          !lostAdmissionResponse &&
-          request.method === "POST" &&
-          reply.statusCode === 202 &&
-          submitted?.operation?.kind === "service.image.stage"
-        ) {
-          lostAdmissionResponse = true;
-          reply.code(503);
-          return JSON.stringify({ error: "Synthetic lost admission response" });
-        }
-        return payload;
-      });
-      const agentUrl = await agent.listen({ host: "127.0.0.1", port: 0 }),
-        tokenFile = join(host.root, "stage-api-token");
-      writeFileSync(tokenFile, host.token, { mode: 0o600 });
-      vi.stubEnv("OPS_AGENT_URL", agentUrl);
-      vi.stubEnv("OPS_AGENT_TOKEN_FILE", tokenFile);
-      const { jobRunner } = await import("../job-runner"),
-        { handleImageStageJob } = await import("../admin-image-staging"),
-        { adminReleaseControlsRoute } = await import("../../routes/admin-release-controls");
-      jobRunner.register("service.image.pull", handleImageStageJob);
-      const api = await createAdminTestApp(adminReleaseControlsRoute, { prefix: "/api" }),
-        url = await api.listen({ host: "127.0.0.1", port: 0 }),
-        options = { client: createApiClient({ baseUrl: url }) },
-        key = {
-          "idempotency-key": `actual-stage-request-${pinned ? "pinned" : "floating"}-${invalidMetadata ? "invalid" : "valid"}-004`,
-        };
-      try {
-        const accepted = await pullAdminServiceImages({ serviceIds: ids }, key, options);
-        expect(accepted.status).toBe(202);
-        if (accepted.status !== 202) throw Error("Stage was not accepted");
-        const id = accepted.data.jobId;
-        await vi.waitFor(
-          async () => {
-            const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
-            expect(["succeeded", "failed"]).toContain(row?.status);
-          },
-          { timeout: 20000, interval: 100 },
-        );
-        const [finished] = await state.fixture.db
-          .select()
-          .from(adminJob)
-          .where(eq(adminJob.id, id));
-        expect(lostAdmissionResponse).toBe(true);
-        expect(
-          finished?.status,
-          JSON.stringify({
-            error: finished?.error,
-            batch: (finished?.result as Record<string, unknown>)?.serviceBatch,
-            records: journal.records().map((job) => ({
-              kind: job.operation.kind,
-              serviceId: "serviceId" in job.operation ? job.operation.serviceId : null,
-              state: job.state,
-              errorClass: job.errorClass,
-            })),
-            calls: stageCalls.filter((argv) =>
-              ["manifest", "info", "image"].includes(argv[0] ?? ""),
-            ),
-          }),
-        ).toBe(invalidMetadata ? "failed" : "succeeded");
-        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(applied);
-        const pulls = stageCalls.filter((argv) => argv[0] === "image" && argv[1] === "pull");
-        expect(pulls).toHaveLength(invalidMetadata ? 0 : 3);
-        expect(pulls.every((argv) => /@sha256:[a-f0-9]{64}$/.test(argv[2] ?? ""))).toBe(true);
-        expect(
-          stageCalls.some(
-            (argv) =>
-              argv[0] === "run" ||
-              argv.includes("up") ||
-              argv.includes("restart") ||
-              argv[0] === "tag",
-          ),
-        ).toBe(false);
-        if (!pinned) {
-          const owned = await productionOwnedServices(runtime).inspectOwnedServices(
-            new AbortController().signal,
-          );
-          expect(
-            ids.every((serviceId) =>
-              owned.some(
-                (container) =>
-                  container.serviceId === serviceId && container.provenance.imageId === oldId,
-              ),
-            ),
-          ).toBe(true);
-        }
-        const duplicate = await pullAdminServiceImages({ serviceIds: ids }, key, options);
-        expect(duplicate.status).toBe(202);
-        expect(duplicate.data).toEqual({ ok: true, jobId: id });
-        expect(stageCalls.filter((argv) => argv[0] === "image" && argv[1] === "pull")).toHaveLength(
-          invalidMetadata ? 0 : 3,
-        );
-        expect(
-          journal.records().filter((job) => job.operation.kind === "service.image.stage"),
-        ).toHaveLength(invalidMetadata ? 1 : 3);
-      } finally {
-        await api.close();
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        const worker = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };
-        await vi.waitFor(() => {
-          expect(worker.active.size).toBe(0);
-          expect(worker.pumping).toBe(false);
-        });
-        await agent.close();
-        closeControlInstallation(installation);
-        state.services = [];
-        rmSync(host.cleanupRoot, { recursive: true, force: true });
-      }
-    },
-    60000,
-  );
 });

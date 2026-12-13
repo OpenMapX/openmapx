@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { canonicalJson } from "../ops/canonical-json";
-import { opsOperationSchema } from "../ops/contract";
 import { controlOriginSchema } from "../ops/control-root-key";
 import type { ExecutionRef, VerifiedParentExecution } from "../ops/execution-identity";
 import { executionRefSchema } from "../ops/execution-ref";
-import { opsOperationFingerprint } from "../ops/fingerprint";
 import { leaseChildSchema } from "../ops/lease-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
 import type { DataManagerTransport } from "../services/data-manager/transport";
@@ -487,36 +485,6 @@ export async function reconcileArtifactTargetLease(options: {
   return "released";
 }
 /** Image pulls hold no lease, but never run while their target is held. */
-export function assertCoordinatorPullLeaseCompatibility(authority: ExecutionHandle): void {
-  assertImagePullTargetFree(authority, "service.pull");
-}
-export function assertImageStageLeaseCompatibility(authority: ExecutionHandle): void {
-  assertImagePullTargetFree(authority, "service.image.stage");
-}
-function assertImagePullTargetFree(
-  state: ExecutionHandle,
-  kind: "service.pull" | "service.image.stage",
-): void {
-  const operation = opsOperationSchema.parse(state.operation);
-  if (
-    state.installation.fixedChildId ||
-    state.kind !== kind ||
-    operation.kind !== kind ||
-    !("serviceId" in operation) ||
-    (operation.kind === "service.pull" &&
-      (operation.serviceId !== "data-manager" || !operation.candidateId)) ||
-    opsOperationFingerprint(operation) !== state.execution.operationFingerprint
-  )
-    throw Error("Actual normal coordinator pull required");
-  const target = operation.serviceId;
-  if (!state.installation.registeredTargets.has(target))
-    throw Error("Registered image target required");
-  const local = localLeases(state.installation.leases);
-  if (!local) throw Error("Image pulls run in the agent");
-  for (const lease of local.listSync())
-    if (lease.targets.includes(target)) throw Error("Coordinator target is held");
-}
-
 function childSettlementOf(
   record: StoredLeaseRecord | undefined,
   node: string | null,

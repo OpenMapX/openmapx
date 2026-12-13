@@ -142,15 +142,7 @@ export const serviceActionDecisionSchema = z
         "not_buildable",
       ])
       .nullable(),
-    workflow: z
-      .enum([
-        "core-restart",
-        "system-update",
-        "coordinator-apply",
-        "coordinator-update",
-        "image-stage",
-      ])
-      .nullable(),
+    workflow: z.enum(["core-restart", "system-update", "coordinator-apply"]).nullable(),
   })
   .refine((decision) =>
     decision.available

@@ -37,7 +37,7 @@ openmapx services start regol-server
 curl -sS http://127.0.0.1:8084/api/status
 ```
 
-On a live installation you can instead select `regol-server` alongside the existing services in **Admin → System → Deployment → Save Selection**, then use **System → Services → Start** or **Apply changes**. The admin selection can update the running API immediately. For a migration, [keep Overpass first](#moving-from-overpass) until testing is complete.
+On a live installation, verify the [selection](../install/managing-services.md#service-selection) in **Admin → System → Deployment**. When the index is ready, run `openmapx services start api` to apply the changed selection. This can briefly interrupt requests. For a migration, [keep Overpass first](#moving-from-overpass) until testing is complete.
 
 ### Readiness and refresh
 

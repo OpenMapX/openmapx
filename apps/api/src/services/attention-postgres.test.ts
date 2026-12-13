@@ -767,7 +767,7 @@ dbDescribe("stored attention list", () => {
       expect(withoutAll.get("photon")?.finishedAt).toMatch(/Z$/);
     });
 
-    it("counts the services a failed batch completed, and batch restarts and updates", async () => {
+    it("counts the services a failed batch completed, and batch restarts and starts", async () => {
       const finished = async (payload: unknown, status: string, result: unknown, ago: number) => {
         const id = await insertJob({
           type: "service.batch.run",
@@ -792,7 +792,7 @@ dbDescribe("stored attention list", () => {
         {},
         20,
       );
-      await finished({ action: "update", serviceIds: ["otp"], all: false }, "succeeded", {}, 10);
+      await finished({ action: "start", serviceIds: ["otp"], all: false }, "succeeded", {}, 10);
 
       const jobs = await readLastLifecycleJobs(["web", "redis", "photon", "otp"], fixture.db);
       expect(
@@ -803,7 +803,7 @@ dbDescribe("stored attention list", () => {
         web: "service.stop:succeeded",
         redis: "service.stop:failed",
         photon: "service.restart:succeeded",
-        otp: "service.apply:succeeded",
+        otp: "service.start:succeeded",
       });
     });
 

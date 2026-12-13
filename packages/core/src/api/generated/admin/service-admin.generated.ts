@@ -62,7 +62,6 @@ import {
   previewAdminPlatformConfigurationRequest,
   provisionAdminDawarichRequest,
   pruneAdminServiceBackupsRequest,
-  pullAdminServiceImagesRequest,
   renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
   rotateAdminDawarichOidcSecretRequest,
@@ -72,9 +71,6 @@ import {
   runAdminSystemDiagnosticsRequest,
   sendAdminTestEmailRequest,
   setAdminServiceCredentialRequest,
-  setAdminServiceSelectionRequest,
-  startAdminComposeRequest,
-  stopAdminComposeRequest,
   streamAdminServiceLogsRequest,
   updateAdminServiceConfigRequest,
   updateAdminSettingsRequest,
@@ -629,18 +625,6 @@ import type {
   PruneAdminServiceBackups503,
   PruneAdminServiceBackupsBody,
   PruneAdminServiceBackupsHeaders,
-  PullAdminServiceImages202,
-  PullAdminServiceImages400,
-  PullAdminServiceImages401,
-  PullAdminServiceImages403,
-  PullAdminServiceImages409,
-  PullAdminServiceImages413,
-  PullAdminServiceImages415,
-  PullAdminServiceImages429,
-  PullAdminServiceImages500,
-  PullAdminServiceImages503,
-  PullAdminServiceImagesBody,
-  PullAdminServiceImagesHeaders,
   RenderAdminComposeConfiguration202,
   RenderAdminComposeConfiguration400,
   RenderAdminComposeConfiguration401,
@@ -738,38 +722,6 @@ import type {
   SetAdminServiceCredential500,
   SetAdminServiceCredentialBody,
   SetAdminServiceCredentialHeaders,
-  SetAdminServiceSelection200,
-  SetAdminServiceSelection400,
-  SetAdminServiceSelection401,
-  SetAdminServiceSelection403,
-  SetAdminServiceSelection409,
-  SetAdminServiceSelection413,
-  SetAdminServiceSelection415,
-  SetAdminServiceSelection429,
-  SetAdminServiceSelection500,
-  SetAdminServiceSelection503,
-  SetAdminServiceSelectionBody,
-  SetAdminServiceSelectionHeaders,
-  StartAdminCompose200,
-  StartAdminCompose400,
-  StartAdminCompose401,
-  StartAdminCompose403,
-  StartAdminCompose409,
-  StartAdminCompose413,
-  StartAdminCompose415,
-  StartAdminCompose429,
-  StartAdminCompose500,
-  StartAdminComposeBody,
-  StartAdminComposeHeaders,
-  StopAdminCompose400,
-  StopAdminCompose401,
-  StopAdminCompose403,
-  StopAdminCompose413,
-  StopAdminCompose415,
-  StopAdminCompose429,
-  StopAdminCompose500,
-  StopAdminCompose503,
-  StopAdminComposeBody,
   StreamAdminServiceLogs400,
   StreamAdminServiceLogs401,
   StreamAdminServiceLogs403,
@@ -2589,95 +2541,6 @@ export const clearAdminCache = async (
   });
 };
 
-export type stopAdminComposeResponse400 = {
-  data: StopAdminCompose400;
-  status: 400;
-};
-
-export type stopAdminComposeResponse401 = {
-  data: StopAdminCompose401;
-  status: 401;
-};
-
-export type stopAdminComposeResponse403 = {
-  data: StopAdminCompose403;
-  status: 403;
-};
-
-export type stopAdminComposeResponse413 = {
-  data: StopAdminCompose413;
-  status: 413;
-};
-
-export type stopAdminComposeResponse415 = {
-  data: StopAdminCompose415;
-  status: 415;
-};
-
-export type stopAdminComposeResponse429 = {
-  data: StopAdminCompose429;
-  status: 429;
-};
-
-export type stopAdminComposeResponse500 = {
-  data: StopAdminCompose500;
-  status: 500;
-};
-
-export type stopAdminComposeResponse503 = {
-  data: StopAdminCompose503;
-  status: 503;
-};
-export type stopAdminComposeResponseError = (
-  | stopAdminComposeResponse400
-  | stopAdminComposeResponse401
-  | stopAdminComposeResponse403
-  | stopAdminComposeResponse413
-  | stopAdminComposeResponse415
-  | stopAdminComposeResponse429
-  | stopAdminComposeResponse500
-  | stopAdminComposeResponse503
-) & {
-  headers: Headers;
-};
-
-export type stopAdminComposeResponse = stopAdminComposeResponseError;
-
-export const getStopAdminComposeUrl = () => {
-  return `/api/admin/compose/down`;
-};
-
-export const stopAdminCompose = async (
-  stopAdminComposeBody?: StopAdminComposeBody,
-  options?: Parameters<typeof stopAdminComposeRequest>[1],
-): Promise<stopAdminComposeResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return stopAdminComposeRequest<stopAdminComposeResponse>(getStopAdminComposeUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(stopAdminComposeBody),
-  });
-};
-
 export type getAdminComposePreviewResponse200 = {
   data: string;
   status: 200;
@@ -2868,107 +2731,6 @@ export const renderAdminComposeConfiguration = async (
       body: JSON.stringify(renderAdminComposeConfigurationBody),
     },
   );
-};
-
-export type startAdminComposeResponse200 = {
-  data: StartAdminCompose200;
-  status: 200;
-};
-
-export type startAdminComposeResponse400 = {
-  data: StartAdminCompose400;
-  status: 400;
-};
-
-export type startAdminComposeResponse401 = {
-  data: StartAdminCompose401;
-  status: 401;
-};
-
-export type startAdminComposeResponse403 = {
-  data: StartAdminCompose403;
-  status: 403;
-};
-
-export type startAdminComposeResponse409 = {
-  data: StartAdminCompose409;
-  status: 409;
-};
-
-export type startAdminComposeResponse413 = {
-  data: StartAdminCompose413;
-  status: 413;
-};
-
-export type startAdminComposeResponse415 = {
-  data: StartAdminCompose415;
-  status: 415;
-};
-
-export type startAdminComposeResponse429 = {
-  data: StartAdminCompose429;
-  status: 429;
-};
-
-export type startAdminComposeResponse500 = {
-  data: StartAdminCompose500;
-  status: 500;
-};
-
-export type startAdminComposeResponseSuccess = startAdminComposeResponse200 & {
-  headers: Headers;
-};
-export type startAdminComposeResponseError = (
-  | startAdminComposeResponse400
-  | startAdminComposeResponse401
-  | startAdminComposeResponse403
-  | startAdminComposeResponse409
-  | startAdminComposeResponse413
-  | startAdminComposeResponse415
-  | startAdminComposeResponse429
-  | startAdminComposeResponse500
-) & {
-  headers: Headers;
-};
-
-export type startAdminComposeResponse =
-  | startAdminComposeResponseSuccess
-  | startAdminComposeResponseError;
-
-export const getStartAdminComposeUrl = () => {
-  return `/api/admin/compose/up`;
-};
-
-export const startAdminCompose = async (
-  headers: StartAdminComposeHeaders,
-  startAdminComposeBody?: StartAdminComposeBody,
-  options?: Parameters<typeof startAdminComposeRequest>[1],
-): Promise<startAdminComposeResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return startAdminComposeRequest<startAdminComposeResponse>(getStartAdminComposeUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-    body: JSON.stringify(startAdminComposeBody),
-  });
 };
 
 export type getAdminCoverageReportResponse200 = {
@@ -5844,116 +5606,6 @@ export const getAdminServiceData = async (
   );
 };
 
-export type pullAdminServiceImagesResponse202 = {
-  data: PullAdminServiceImages202;
-  status: 202;
-};
-
-export type pullAdminServiceImagesResponse400 = {
-  data: PullAdminServiceImages400;
-  status: 400;
-};
-
-export type pullAdminServiceImagesResponse401 = {
-  data: PullAdminServiceImages401;
-  status: 401;
-};
-
-export type pullAdminServiceImagesResponse403 = {
-  data: PullAdminServiceImages403;
-  status: 403;
-};
-
-export type pullAdminServiceImagesResponse409 = {
-  data: PullAdminServiceImages409;
-  status: 409;
-};
-
-export type pullAdminServiceImagesResponse413 = {
-  data: PullAdminServiceImages413;
-  status: 413;
-};
-
-export type pullAdminServiceImagesResponse415 = {
-  data: PullAdminServiceImages415;
-  status: 415;
-};
-
-export type pullAdminServiceImagesResponse429 = {
-  data: PullAdminServiceImages429;
-  status: 429;
-};
-
-export type pullAdminServiceImagesResponse500 = {
-  data: PullAdminServiceImages500;
-  status: 500;
-};
-
-export type pullAdminServiceImagesResponse503 = {
-  data: PullAdminServiceImages503;
-  status: 503;
-};
-
-export type pullAdminServiceImagesResponseSuccess = pullAdminServiceImagesResponse202 & {
-  headers: Headers;
-};
-export type pullAdminServiceImagesResponseError = (
-  | pullAdminServiceImagesResponse400
-  | pullAdminServiceImagesResponse401
-  | pullAdminServiceImagesResponse403
-  | pullAdminServiceImagesResponse409
-  | pullAdminServiceImagesResponse413
-  | pullAdminServiceImagesResponse415
-  | pullAdminServiceImagesResponse429
-  | pullAdminServiceImagesResponse500
-  | pullAdminServiceImagesResponse503
-) & {
-  headers: Headers;
-};
-
-export type pullAdminServiceImagesResponse =
-  | pullAdminServiceImagesResponseSuccess
-  | pullAdminServiceImagesResponseError;
-
-export const getPullAdminServiceImagesUrl = () => {
-  return `/api/admin/services/images/pull`;
-};
-
-export const pullAdminServiceImages = async (
-  pullAdminServiceImagesBody: PullAdminServiceImagesBody,
-  headers: PullAdminServiceImagesHeaders,
-  options?: Parameters<typeof pullAdminServiceImagesRequest>[1],
-): Promise<pullAdminServiceImagesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return pullAdminServiceImagesRequest<pullAdminServiceImagesResponse>(
-    getPullAdminServiceImagesUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(pullAdminServiceImagesBody),
-    },
-  );
-};
-
 export type listAdminServicePresetsResponse200 = {
   data: ListAdminServicePresets200;
   status: 200;
@@ -6112,116 +5764,6 @@ export const getAdminServiceSelection = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type setAdminServiceSelectionResponse200 = {
-  data: SetAdminServiceSelection200;
-  status: 200;
-};
-
-export type setAdminServiceSelectionResponse400 = {
-  data: SetAdminServiceSelection400;
-  status: 400;
-};
-
-export type setAdminServiceSelectionResponse401 = {
-  data: SetAdminServiceSelection401;
-  status: 401;
-};
-
-export type setAdminServiceSelectionResponse403 = {
-  data: SetAdminServiceSelection403;
-  status: 403;
-};
-
-export type setAdminServiceSelectionResponse409 = {
-  data: SetAdminServiceSelection409;
-  status: 409;
-};
-
-export type setAdminServiceSelectionResponse413 = {
-  data: SetAdminServiceSelection413;
-  status: 413;
-};
-
-export type setAdminServiceSelectionResponse415 = {
-  data: SetAdminServiceSelection415;
-  status: 415;
-};
-
-export type setAdminServiceSelectionResponse429 = {
-  data: SetAdminServiceSelection429;
-  status: 429;
-};
-
-export type setAdminServiceSelectionResponse500 = {
-  data: SetAdminServiceSelection500;
-  status: 500;
-};
-
-export type setAdminServiceSelectionResponse503 = {
-  data: SetAdminServiceSelection503;
-  status: 503;
-};
-
-export type setAdminServiceSelectionResponseSuccess = setAdminServiceSelectionResponse200 & {
-  headers: Headers;
-};
-export type setAdminServiceSelectionResponseError = (
-  | setAdminServiceSelectionResponse400
-  | setAdminServiceSelectionResponse401
-  | setAdminServiceSelectionResponse403
-  | setAdminServiceSelectionResponse409
-  | setAdminServiceSelectionResponse413
-  | setAdminServiceSelectionResponse415
-  | setAdminServiceSelectionResponse429
-  | setAdminServiceSelectionResponse500
-  | setAdminServiceSelectionResponse503
-) & {
-  headers: Headers;
-};
-
-export type setAdminServiceSelectionResponse =
-  | setAdminServiceSelectionResponseSuccess
-  | setAdminServiceSelectionResponseError;
-
-export const getSetAdminServiceSelectionUrl = () => {
-  return `/api/admin/services/selection`;
-};
-
-export const setAdminServiceSelection = async (
-  setAdminServiceSelectionBody: SetAdminServiceSelectionBody,
-  headers: SetAdminServiceSelectionHeaders,
-  options?: Parameters<typeof setAdminServiceSelectionRequest>[1],
-): Promise<setAdminServiceSelectionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return setAdminServiceSelectionRequest<setAdminServiceSelectionResponse>(
-    getSetAdminServiceSelectionUrl(),
-    {
-      ...options,
-      method: "PUT",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(setAdminServiceSelectionBody),
     },
   );
 };

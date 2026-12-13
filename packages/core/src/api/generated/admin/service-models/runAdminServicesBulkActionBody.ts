@@ -14,18 +14,6 @@ export type RunAdminServicesBulkActionBody =
       presetIds?: string[];
     }
   | {
-      action: "update";
-      /** @items.minLength 1 */
-      serviceIds?: string[];
-      /**
-       * @maxItems 64
-       * @items.minLength 1
-       * @items.maxLength 64
-       */
-      presetIds?: string[];
-      noDeps?: boolean;
-    }
-  | {
       action: "build";
       /** @items.minLength 1 */
       serviceIds?: string[];

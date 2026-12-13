@@ -1,15 +1,9 @@
 /** Image pulls from the images the configuration names, with no generation
- * publication, container lifecycle or target lease. A coordinator update pulls
- * data-manager's image first; its maintenance commits the image the pull
- * reports into the generation, and its recreate is checked against it. */
+ * publication, container lifecycle or target lease. Data-manager's image is
+ * fetched only on the host; a coordinator Apply recreates data-manager from
+ * the image its generation already names. */
 import { readFileSync } from "node:fs";
-import {
-  assertControlExecutionForward,
-  assertCoordinatorPullLeaseCompatibility,
-  beginControlEffect,
-  retainConfigurationPreEffectRefusal,
-  verifyConfigurationSourceWitness,
-} from "@openmapx/core/build-artifacts";
+import { assertControlExecutionForward } from "@openmapx/core/build-artifacts";
 import {
   canonicalJson,
   coordinatorLifecycleMetadataSchema,
@@ -18,24 +12,19 @@ import {
   servicePullResultSchema,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import {
-  type ConfigurationCandidateSource,
-  readConfigurationCandidate,
-} from "./configuration-candidate-source";
-import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-runtime";
+import type { readConfigurationCandidate } from "./configuration-candidate-source";
 import {
   type DockerRuntimeOptions,
   imagePullEnvironment,
   imagePullRunner,
   runContainedProcess,
 } from "./docker-runtime";
-import type { OwnedServiceResolver } from "./owned-services";
 import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
 import type { OpsRuntime } from "./runtime";
 import { OpsExecutionFailure } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
-export function coordinatorCandidateMetadata(record: PreparedConfigurationRecord) {
+function coordinatorCandidateMetadata(record: PreparedConfigurationRecord) {
   const fixed = coordinatorLifecycleMetadataSchema.parse(record.privateCoordinatorLifecycle);
   if (
     record.apiFollowUp !== `coordinator-${fixed.action}` ||
@@ -88,9 +77,7 @@ export function renderCoordinatorCandidate(
 }
 interface ServicePullSource {
   infraDir: string;
-  candidateSource?: ConfigurationCandidateSource;
   loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
-  ownedServices: OwnedServiceResolver;
   execFile?: DockerRuntimeOptions["execFile"];
 }
 function pullDiagnostics(
@@ -119,10 +106,10 @@ function errorStderrText(error: unknown): string {
 
 export function installServicePullRuntime(runtime: OpsRuntime, options: ServicePullSource) {
   runtime["service.pull"] = async (operation, context) => {
-    if (operation.serviceId === "data-manager" && !operation.candidateId)
+    if (operation.serviceId === "data-manager")
       throw new OpsExecutionFailure(
         "configuration_prerequisite",
-        pullDiagnostics("Coordinator pull requires an update candidate"),
+        pullDiagnostics("Data-manager's image is pulled on the host"),
       );
     try {
       return await services.withConfigurationGenerationWriter(
@@ -135,7 +122,6 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
               pullDiagnostics("Normal pull admission without a target lease required"),
             );
           await assertControlExecutionForward(authority);
-          const admitted = authority;
           if (
             services.currentConfigurationGeneration(options.infraDir) !==
             operation.expectedConfigurationRevisionId
@@ -145,84 +131,28 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
               pullDiagnostics("Pull configuration revision changed"),
             );
           const registry = await options.loadAuthority();
-          let imageReference: string, releaseSelectionDigest: string | null;
-          if (operation.candidateId) {
-            // The image the coordinator update's candidate renders, pulled only
-            // as that update's own first step while the old coordinator runs.
-            if (!options.candidateSource)
-              throw new OpsExecutionFailure(
-                "configuration_prerequisite",
-                pullDiagnostics("Original pull candidate unavailable"),
-              );
-            const candidate = await readConfigurationCandidate(
-                options.candidateSource,
-                operation.candidateId,
+          const selected = services.readServiceReleaseImageSelection(
+            options.infraDir,
+            operation.serviceId,
+          );
+          const imageReference =
+            selected.imageReference ??
+            services.configurationImageReference(
+              readFileSync(
+                services.configurationGenerationComposeFile(
+                  options.infraDir,
+                  operation.expectedConfigurationRevisionId,
+                ),
+                "utf8",
               ),
-              source = renderCoordinatorCandidate(candidate, registry, options.infraDir),
-              fixed = source.fixed;
-            if (
-              fixed.action !== "update" ||
-              candidate.operation.kind !== "stack.render" ||
-              candidate.operation.expectedCurrentRevisionId !==
-                operation.expectedConfigurationRevisionId
-            )
-              throw new OpsExecutionFailure(
-                "conflict",
-                pullDiagnostics("Coordinator update candidate required"),
-              );
-            verifyConfigurationSourceWitness({
-              installation: admitted.installation.installation,
-              infraDir: options.infraDir,
-              sourceRevision: candidate.record.expectedSourceRevision,
-              expectedCurrentRevisionId: operation.expectedConfigurationRevisionId,
-              authorityRevision: registry.revisionId,
-            });
-            ({ imageReference, releaseSelectionDigest } = source);
-            if (
-              (await options.ownedServices.inspectOwnedServices(context.signal)).find(
-                (s) => s.serviceId === "data-manager",
-              )?.state !== "running"
-            )
-              throw new OpsExecutionFailure(
-                "configuration_prerequisite",
-                pullDiagnostics("Ready old coordinator required before image pull"),
-              );
-            await assertConfigurationCoordinatorReady(context.signal);
-          } else {
-            const selected = services.readServiceReleaseImageSelection(
-              options.infraDir,
               operation.serviceId,
             );
-            imageReference =
-              selected.imageReference ??
-              services.configurationImageReference(
-                readFileSync(
-                  services.configurationGenerationComposeFile(
-                    options.infraDir,
-                    operation.expectedConfigurationRevisionId,
-                  ),
-                  "utf8",
-                ),
-                operation.serviceId,
-              );
-            releaseSelectionDigest = selected.releaseSelectionDigest;
-          }
+          const releaseSelectionDigest = selected.releaseSelectionDigest;
           const remaining = () => {
             const value = context.execution.deadlineAt - Date.now();
             if (value <= 0 || context.signal.aborted) throw new OpsExecutionFailure("timeout", {});
             return value;
           };
-          if (operation.serviceId === "data-manager") {
-            // A maintenance holding data-manager would recreate it from a
-            // generation whose image this pull could move under it.
-            try {
-              assertCoordinatorPullLeaseCompatibility(authority);
-            } catch {
-              await retainConfigurationPreEffectRefusal(authority);
-              throw new OpsExecutionFailure("busy", {});
-            }
-            await beginControlEffect(authority);
-          }
           const service = registry.services.find(
             (value) => value.manifest.id === operation.serviceId,
           );

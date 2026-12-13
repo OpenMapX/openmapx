@@ -4,7 +4,7 @@ import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
+import MuiLink from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
@@ -13,64 +13,39 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { useServiceSelection, useServiceSelectionSave, useServicesList } from "@/hooks/useServices";
-import { useAdminDraft } from "@/lib/admin/useAdminDraft";
-import { useAdminErrorText } from "@/lib/admin/useAdminErrorText";
-import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
-import { AdminJobLink } from "../activity/AdminJobLink";
+import { useServiceSelection, useServicesList } from "@/hooks/useServices";
 import { useActivityClient } from "../activity/activityQueries";
-import { useAdminToast } from "../shared/AdminToast";
+import { HostCommand } from "../shared/HostCommand";
 
-const parseRoots = (value: string) =>
-  value
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
+/**
+ * The host commands that change the selection, as `openmapx services`
+ * defines them. They are fixed text with a placeholder: no service ID or
+ * other server value is ever put into a command.
+ */
+export const HOST_SELECTION_COMMANDS = {
+  enable: "openmapx services enable <service-id>",
+  disable: "openmapx services disable <service-id>",
+  start: "openmapx services start <service-id>",
+} as const;
+
+/**
+ * The persistent service selection, read-only. The operator changes it on the
+ * host; this view sends no request that changes it.
+ */
 export function ServiceSelectionEditor() {
   const { apiUrl } = useActivityClient();
-  return <SelectionEditor key={apiUrl} />;
+  return <SelectionView key={apiUrl} />;
 }
-function SelectionEditor() {
+function SelectionView() {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
-  const adminErrorText = useAdminErrorText();
   const selection = useServiceSelection();
   const services = useServicesList();
-  const save = useServiceSelectionSave();
-  const { client } = useActivityClient();
-  const owner = useAdminMutationOwner(client);
-  const toast = useAdminToast();
-  const [accepted, setAccepted] = useState<string>();
-  const baseline = (selection.data?.selectedRoots ?? []).join(", ");
-  const locked = selection.data?.source === "env";
-  const draft = useAdminDraft({
-    id: "service-selection",
-    baseline: { roots: baseline },
-    editableKeys: locked ? [] : ["roots"],
-    signature: "roots-v1",
-    ready: !!selection.data,
-  });
-  const disabled = !selection.data || selection.isError || locked || save.isPending;
-  async function persist(roots: string[], submitted: string) {
-    try {
-      const result = await save.mutateAsync(roots);
-      draft.acknowledge({ roots: submitted });
-      if (!owner.active) return;
-      if ("jobId" in result) setAccepted(String(result.jobId));
-      toast(
-        "jobId" in result
-          ? t("serviceSelectionQueued", { jobId: String(result.jobId) })
-          : t("serviceSelectionSaved"),
-      );
-    } catch (error) {
-      if (owner.active) toast(adminErrorText(error, t("saveFailed")), "error");
-    }
-  }
+  const ids = (list: string[] | undefined) => (list?.length ? list.join(", ") : tCommon("none"));
+  const requested = selection.data?.requestedIds ?? [];
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack sx={{ gap: 1.5 }}>
@@ -80,11 +55,9 @@ function SelectionEditor() {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("persistentRootsDetermineEnabledServices")}
         </Typography>
-        {locked && (
+        {selection.data?.source === "env" && (
           <Alert severity="warning">
-            {t("selectionControlledByHost", {
-              envVar: selection.data?.envVarName ?? "",
-            })}
+            {t("selectionControlledByHost", { envVar: selection.data.envVarName })}
           </Alert>
         )}
         {selection.isError && (
@@ -95,56 +68,19 @@ function SelectionEditor() {
             {t("failedToLoadServiceSelection")}
           </Alert>
         )}
-        <TextField
-          label={t("selectedRootServiceIds")}
-          size="small"
-          fullWidth
-          value={draft.values.roots ?? baseline}
-          onChange={(event) => draft.setValues({ roots: event.target.value })}
-          disabled={disabled}
-          placeholder="api, valhalla, osrm"
-        />
-        {draft.conflicts.length > 0 && (
-          <Alert
-            severity="warning"
-            action={<Button onClick={() => draft.keepEdits()}>{t("keepMyEdits")}</Button>}
-          >
-            {t("savedServiceRootsChangedReview")}
-          </Alert>
+        {selection.data && (
+          <Stack sx={{ gap: 0.5, overflowWrap: "anywhere" }}>
+            <Typography variant="body2">
+              {t("requestedValue", { value: ids(selection.data.requestedIds) })}
+            </Typography>
+            <Typography variant="body2">
+              {t("effectiveValue", { value: ids(selection.data.effectiveIds) })}
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {t("sourceValue", { value: selection.data.source })}
+            </Typography>
+          </Stack>
         )}
-        <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
-          <Chip
-            size="small"
-            variant="outlined"
-            label={t("requestedValue", { value: selection.data?.requestedIds.length ?? 0 })}
-          />
-          <Chip
-            size="small"
-            variant="outlined"
-            label={t("effectiveValue", { value: selection.data?.effectiveIds.length ?? 0 })}
-          />
-          <Chip
-            size="small"
-            variant="outlined"
-            label={t("sourceValue", { value: selection.data?.source ?? t("sourceUnknown") })}
-          />
-          <Button
-            variant="contained"
-            size="small"
-            disabled={disabled || !draft.dirty || !!draft.conflicts.length}
-            onClick={() => {
-              const submitted = String(draft.values.roots ?? "");
-              void persist(parseRoots(submitted), submitted);
-            }}
-          >
-            {t("saveSelection")}
-          </Button>
-          {draft.dirty && (
-            <Button size="small" disabled={save.isPending} onClick={() => draft.discard()}>
-              {t("discard")}
-            </Button>
-          )}
-        </Stack>
         {!!selection.data?.warnings.length && (
           <Alert severity="warning">{selection.data.warnings.join("; ")}</Alert>
         )}
@@ -153,9 +89,31 @@ function SelectionEditor() {
             {t("missingServiceIds", { missingIds: selection.data.missingIds.join(", ") })}
           </Alert>
         )}
-        {accepted && <AdminJobLink id={accepted} source="application" />}
+        <Stack sx={{ gap: 0.75 }}>
+          <Typography variant="body2">{t("changeSelectionOnHost")}</Typography>
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {t("hostSelectionEnable")}
+          </Typography>
+          <HostCommand command={HOST_SELECTION_COMMANDS.enable} />
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {t("hostSelectionDisable")}
+          </Typography>
+          <HostCommand command={HOST_SELECTION_COMMANDS.disable} />
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {t("hostSelectionStart")}
+          </Typography>
+          <HostCommand command={HOST_SELECTION_COMMANDS.start} />
+          <MuiLink
+            href="https://docs.openmapx.org/install/managing-services/#service-selection"
+            target="_blank"
+            rel="noopener"
+            variant="body2"
+          >
+            {t("serviceSelectionGuide")}
+          </MuiLink>
+        </Stack>
         <Accordion disableGutters variant="outlined">
-          <AccordionSummary>{t("servicesAndRootControls")}</AccordionSummary>
+          <AccordionSummary>{t("servicesAndMembership")}</AccordionSummary>
           <AccordionDetails sx={{ p: 0 }}>
             {services.isError && <Alert severity="error">{t("serviceMembershipCouldNotBe")}</Alert>}
             <TableContainer sx={{ maxHeight: 360 }}>
@@ -164,18 +122,11 @@ function SelectionEditor() {
                   <TableRow>
                     <TableCell>{t("service")}</TableCell>
                     <TableCell>{t("membership")}</TableCell>
-                    <TableCell>{t("rootControl")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {(services.data?.services ?? []).map((service) => {
-                    const root = selection.data?.selectedRoots.includes(service.id);
-                    const dependency = service.enabled && !root;
-                    const reason = dependency
-                      ? t("requiredByASelectedRoot")
-                      : draft.dirty
-                        ? t("saveOrDiscardRootEdits")
-                        : undefined;
+                    const root = requested.includes(service.id);
                     return (
                       <TableRow key={service.id}>
                         <TableCell>
@@ -194,28 +145,11 @@ function SelectionEditor() {
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          {root ? t("root") : dependency ? t("requiredDependency") : t("disabled")}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            size="small"
-                            title={reason}
-                            disabled={disabled || dependency || draft.dirty}
-                            onClick={() => {
-                              const roots = root
-                                ? (selection.data?.selectedRoots.filter(
-                                    (id) => id !== service.id,
-                                  ) ?? [])
-                                : [...(selection.data?.selectedRoots ?? []), service.id];
-                              void persist(roots, roots.join(", "));
-                            }}
-                          >
-                            {root
-                              ? t("removeIdRoot", { id: service.id })
-                              : dependency
-                                ? t("requiredDependency")
-                                : t("enableId", { id: service.id })}
-                          </Button>
+                          {root
+                            ? t("root")
+                            : service.enabled
+                              ? t("requiredDependency")
+                              : t("disabled")}
                         </TableCell>
                       </TableRow>
                     );

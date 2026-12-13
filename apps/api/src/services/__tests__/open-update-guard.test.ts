@@ -61,12 +61,12 @@ describe("refuseWhileUpdateOpen", () => {
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
-  it("refuses starting the stack and restarting a core service while an update is open", async () => {
+  it("refuses starting a service and restarting a core service while an update is open", async () => {
     open();
-    for (const type of ["compose.start", "service.core.restart"] as const)
+    for (const type of ["service.start", "service.core.restart"] as const)
       await expect(refuseWhileUpdateOpen(type, "admin")).rejects.toBeInstanceOf(UpdateOpenConflict);
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    for (const type of ["compose.start", "service.core.restart"] as const)
+    for (const type of ["service.start", "service.core.restart"] as const)
       await expect(refuseWhileUpdateOpen(type, "admin")).rejects.toBeInstanceOf(UpdateOpenUnknown);
   });
 

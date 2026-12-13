@@ -511,7 +511,6 @@ export * from "./previewAdminConfigurationMigration200PlatformConfigurationDefau
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationDomain";
 export * from "./previewAdminConfigurationMigration200PlatformConfigurationVersion";
 export * from "./previewAdminConfigurationMigration200PlatformOriginConsumers";
-export * from "./previewAdminConfigurationMigration200PlatformReconcileServiceIdsItem";
 export * from "./previewAdminConfigurationMigration200PlatformRequiredConfirmation";
 export * from "./previewAdminConfigurationMigration200PlatformSources";
 export * from "./previewAdminConfigurationMigration200PlatformSourcesAcmeEmail";

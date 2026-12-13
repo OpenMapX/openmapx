@@ -15,7 +15,6 @@ import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 
 const requiredKinds = [
   "service.logs.follow",
-  "service.update",
   "service.build",
   "services.buildAll",
   "data.downloadOsm",

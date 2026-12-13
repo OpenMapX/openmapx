@@ -9,9 +9,7 @@ vi.mock("../desired-selection", () => ({
   readDesiredSelection: () => readDesiredSelection(),
 }));
 
-const { getServiceSelectionSummary, validateServiceSelectionForWrite } = await import(
-  "../admin-cli"
-);
+const { getServiceSelectionSummary } = await import("../admin-cli");
 
 function registry() {
   const loaded = new services.ServiceRegistry({ rootDir: "/unused" });
@@ -74,19 +72,5 @@ describe("service selection summary", () => {
       source: "env",
       envVarValue: "postgis",
     });
-    await expect(validateServiceSelectionForWrite(registry(), ["valhalla"])).rejects.toThrow(
-      /OPENMAPX_ENABLED_SERVICES is set/,
-    );
-  });
-
-  it("accepts a selection of installed services when no override is set", async () => {
-    readDesiredSelection.mockResolvedValue({ source: "default", roots: [] });
-
-    await expect(validateServiceSelectionForWrite(registry(), ["valhalla"])).resolves.toMatchObject(
-      { normalized: ["valhalla"], missingIds: [] },
-    );
-    await expect(validateServiceSelectionForWrite(registry(), ["missing"])).rejects.toThrow(
-      /not installed: missing/,
-    );
   });
 });

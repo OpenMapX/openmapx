@@ -73,10 +73,7 @@ function typedAction(
   action: DockerComposeAction,
   expectedConfigurationRevisionId?: string,
 ): OpsOperation | null {
-  if (!serviceId)
-    return action === "start" && expectedConfigurationRevisionId
-      ? { kind: "stack.start", expectedConfigurationRevisionId }
-      : null;
+  if (!serviceId) return null;
   switch (action) {
     case "start":
       return expectedConfigurationRevisionId

@@ -1,6 +1,5 @@
 /** Portable platform preview data; these schemas confer no host authority. */
 import z from "zod/v4";
-import { protectedConfigurationReconcileIdsSchema } from "../../../ops/configuration-handoff-records";
 import { backupRecipientsSchema } from "../../../services/backup-recipients";
 import { platformConfigurationSchema } from "../../../services/platform-configuration";
 import { adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
@@ -19,7 +18,6 @@ const url = z.url().max(2048);
 export const adminPlatformPreviewInputSchema = z.strictObject({
   expectedCurrentRevisionId: revision,
   changes: platformConfigurationSchema,
-  reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),
 });
 export const adminPlatformConfirmationSchema = z.strictObject({
   domain: z.boolean(),
@@ -51,7 +49,6 @@ export const adminPlatformPreviewSchema = z.strictObject({
     backupRecipients: source,
   }),
   affectedServiceIds: z.array(z.string().min(1).max(64)).max(256),
-  reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),
   oldOrigin: url,
   newOrigin: url,
   originConsumers: z.strictObject({

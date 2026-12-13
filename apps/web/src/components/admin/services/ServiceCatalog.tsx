@@ -17,12 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import {
-  useServiceHealthCheck,
-  useServiceImageStage,
-  useServicesBulkAction,
-  useServicesList,
-} from "@/hooks/useServices";
+import { useServiceHealthCheck, useServicesBulkAction, useServicesList } from "@/hooks/useServices";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
@@ -41,7 +36,6 @@ import { useAdminToast } from "../shared/AdminToast";
 import { useCatalogFilters } from "../shared/CatalogFilterState";
 import { CatalogFilters } from "../shared/CatalogFilters";
 import { CompactAlert } from "../shared/CompactAlert";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ServiceStatusChip } from "../shared/ServiceStatusChip";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { useClientPagination } from "../shared/tableHooks";
@@ -163,10 +157,6 @@ function ServiceCatalogView() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [preset, setPreset] = useState("");
   const [buildAllTargets, setBuildAllTargets] = useState<string[] | null>(null);
-  const [stageIntent, setStageIntent] = useState<{
-    serviceIds: string[];
-    idempotencyKey: string;
-  } | null>(null);
   const presets = useQuery({
     queryKey: ["admin", "service-presets", apiUrl],
     queryFn: async ({ signal }) =>
@@ -213,21 +203,6 @@ function ServiceCatalogView() {
 
   const healthCheckMutation = useServiceHealthCheck();
   const bulkMutation = useServicesBulkAction();
-  const stageMutation = useServiceImageStage();
-  async function stageImages() {
-    if (!stageIntent) return;
-    const execution = owner;
-    try {
-      const result = await stageMutation.mutateAsync(stageIntent);
-      if (execution.active) setLastAcceptedJobId(result.jobId);
-      if (execution.active) {
-        setStageIntent(null);
-        showToast(t("imageStagingQueued", { jobId: result.jobId }));
-      }
-    } catch (error) {
-      if (execution.active) showToast(adminErrorText(error, t("imageStagingFailed")), "error");
-    }
-  }
 
   async function checkHealth() {
     const execution = owner;
@@ -269,17 +244,6 @@ function ServiceCatalogView() {
         gap: 2,
       }}
     >
-      <ConfirmDialog
-        open={stageIntent !== null}
-        title={t("stageSelectedImages")}
-        message={t("downloadImagesConfirm", {
-          services: stageIntent?.serviceIds.join(", ") ?? "",
-        })}
-        confirmLabel={t("stageImages")}
-        loading={stageMutation.isPending}
-        onConfirm={() => void stageImages()}
-        onCancel={() => setStageIntent(null)}
-      />
       <AdminPageHeader
         title={t("services")}
         subtitle={t("serviceCounts", {
@@ -350,11 +314,8 @@ function ServiceCatalogView() {
         <ServiceBulkActions
           services={services}
           selectedIds={selectedIds}
-          busy={bulkMutation.isPending || stageMutation.isPending}
+          busy={bulkMutation.isPending}
           onQueue={(payload) => void queueBulk(payload)}
-          onStage={(ids) =>
-            setStageIntent({ serviceIds: [...ids], idempotencyKey: crypto.randomUUID() })
-          }
           onClear={() => {
             setSelectedIds(new Set());
             setPreset("");
