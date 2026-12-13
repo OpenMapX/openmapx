@@ -32,7 +32,7 @@ const pr = (paths: string[], extra = {}) =>
     },
     metadataGateReady: true,
     metadataEditKnown: true,
-    approvedScopes: ["docs", "web", "mobile", "client"],
+    approvedScopes: ["docs", "web", "mobile", "client", "application"],
     ...extra,
   });
 
@@ -124,11 +124,73 @@ describe("CI applicability and required result enforcement", () => {
     "packages/i18n/locales/nested/de.json",
     "packages/core/src/index.ts",
     "apps/api/src/privacy/notifications.ts",
-    "integrations/fuel/FuelLayer.tsx",
+    "integrations/fuel/manifest.json",
   ])("runs every job when client source arrives with %s", (path) => {
     const plan = pr(["apps/web/src/components/example.tsx", path]);
     expect(plan.scope).toBe("full");
     expect(Object.values(plan.jobs).every(Boolean)).toBe(true);
+  });
+  it("retains cross-package and database checks for application and provider code", () => {
+    const provider = "integrations/geocoding-photon/provider.ts";
+    for (const paths of [
+      [provider],
+      [provider, "integrations/geocoding-photon/provider.test.ts", "docs/docs/guides/geocoders.md"],
+      ["apps/api/src/routes/places.ts", "apps/web/src/app/page.tsx", "release-notes/search.md"],
+      ["apps/api/src/services/extension-store.ts", "packages/i18n/locales/en.json"],
+    ]) {
+      const plan = pr(paths);
+      expect(plan.scope, paths.join()).toBe("application");
+      expect(plan.jobs).toEqual({
+        lint: true,
+        types: true,
+        "test-node": true,
+        "test-web": true,
+        mobile: true,
+        database: true,
+        build: true,
+        "test-linux-user": false,
+        "test-agent-image": false,
+      });
+    }
+    for (const extra of [
+      { approvedScopes: ["client"] },
+      { pathsComplete: false },
+      { regularFiles: false },
+      { action: "edited", validationSource: null },
+      { baseChanged: true },
+      { event: "merge_group" },
+    ])
+      expect(pr([provider], extra).scope).toBe("full");
+    for (const path of [
+      "packages/integration-sdk/src/index.ts",
+      "packages/web-sdk/src/index.ts",
+      "pnpm-lock.yaml",
+      "apps/api/src/services/ops-client.ts",
+      "apps/api/src/db/migrations/001.sql",
+      "integrations/transit-dynamic-registry/catalog.ts",
+      "integrations/geocoding-photon/manifest.json",
+      "integrations/geocoding-photon/../provider.ts",
+      "integrations/geocoding-photon/./provider.ts",
+      "integrations/geocoding-photon/package.json",
+      "scripts/osm-query-corpus.json",
+      "services/regol-server/service.json",
+      "scripts/ci-impact-rollout.json",
+    ])
+      expect(pr([provider, path]).scope, path).toBe("full");
+  });
+  it("keeps both clients for native module, translation and release note changes", () => {
+    const plan = pr([
+      "apps/mobile/modules/openmapx-intake/ios/IntakeInbox.swift",
+      "apps/mobile/modules/openmapx-intake/android/src/test/resources/intake-metadata.json",
+      "apps/mobile/compliance/store-answers.mts",
+      "apps/mobile/qa/webview/auth-checklist.md",
+      "packages/i18n/locales/en.json",
+      "release-notes/mobile.md",
+    ]);
+    expect(plan.scope).toBe("client");
+    expect(plan.jobs.mobile && plan.jobs["test-web"]).toBe(true);
+    expect(pr(["apps/mobile/modules/new/package.json"]).scope).toBe("full");
+    expect(pr(["release-notes/mobile.md"]).scope).toBe("full");
   });
   it("keeps the client scope in shadow mode until trusted main approves it", () => {
     const plan = pr(["apps/web/src/lib/example.ts"], { approvedScopes: ["docs", "web", "mobile"] });
@@ -159,7 +221,7 @@ describe("CI applicability and required result enforcement", () => {
     expect(() => verifyResults({ ...plan, scope: "other" }, results, "pull_request")).toThrow();
   });
   it("never lets a scope skip lint, the portable node tests or an unknown job", () => {
-    expect(selectiveScopes).toEqual(["docs", "web", "mobile", "client"]);
+    expect(selectiveScopes).toEqual(["docs", "web", "mobile", "client", "application"]);
     for (const scope of selectiveScopes) {
       const skipped = scopeSkippedJobs[scope];
       if (!skipped) throw new Error(`${scope} names no skipped jobs`);
@@ -168,15 +230,15 @@ describe("CI applicability and required result enforcement", () => {
       expect(skipped, scope).not.toContain("test-node");
       for (const id of skipped) expect(validationJobs, scope).toContain(id);
     }
-    for (const scope of ["web", "mobile", "client"])
+    for (const scope of ["web", "mobile", "client", "application"])
       for (const id of ["types", "build"]) expect(scopeSkippedJobs[scope]).not.toContain(id);
   });
   it("approves only scopes the selector knows on trusted main", () => {
     const rollout = JSON.parse(
       readFileSync(new URL("./ci-impact-rollout.json", import.meta.url), "utf8"),
     );
-    expect(rollout.version).toBe(1);
-    expect(rollout.approvedScopes).toEqual(["docs", "web", "mobile", "client"]);
+    expect(rollout.version).toBe(2);
+    expect(rollout.approvedScopes).toEqual(["docs", "web", "mobile", "client", "application"]);
     for (const scope of rollout.approvedScopes) expect(selectiveScopes).toContain(scope);
     expect(rollout.mergeQueueDatabaseGroups).toEqual(mergeQueueDatabaseGroups);
   });

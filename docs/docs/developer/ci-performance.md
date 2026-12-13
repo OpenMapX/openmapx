@@ -13,6 +13,12 @@ Start with the exact commit, event and attempt. Inspect **select required valida
 2. Compare the selected scope with changed paths and [the scope configuration](https://github.com/OpenMapX/openmapx/blob/main/scripts/ci-impact-rollout.json) on trusted main. Check the planned Docker targets and database partitions against the successful job records.
 3. Inspect **lint / types / test** for missing, failed or canceled work. Check [branch protection](./repository-governance.md) separately, including the actual check producer and commit. A similarly named workflow or metadata-only success can belong to a different run.
 
+## Understand a pull request run
+
+A title or description edit waits for running code checks on the same pull request. The required gate still runs. It can reuse a successful result only for the same pull request, head, target branch, base commit, trusted policy contents and workflow. An edit replaced in the queue before any job starts does not invalidate a successful result. If the base advanced or the evidence is missing at selection, expect fresh validation. If the base or selected run changes during verification, the gate fails. Check the latest head and base, then request fresh validation for that pair. The separate metadata check validates the current title and release information.
+
+An `application` change, such as a geocoder implementation or API route, keeps both client suites, Node tests, database checks, types, lint and the production build. It leaves the Linux deployment-user and operations agent image tests to the merge queue. Changes to shared packages, integration manifests, the operations client or lockfiles still select the full scope. Check Docker targets separately. The Node suite runs in three parts, so use all three results when diagnosing a failure.
+
 ## Merge queue and deferred database groups
 
 Only the trusted `mergeQueueDatabaseGroups` list can defer database groups from a pull request to the merge queue. It covers crash points, configuration recovery and coordinator recovery. The plan records the deferred groups. A green PR can still fail one of them in the queue. Empty the list before removing a queue requirement.

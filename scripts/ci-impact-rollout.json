@@ -1,5 +1,5 @@
 {
-  "version": 1,
-  "approvedScopes": ["docs", "web", "mobile", "client"],
+  "version": 2,
+  "approvedScopes": ["docs", "web", "mobile", "client", "application"],
   "mergeQueueDatabaseGroups": ["crash-points", "configuration-recovery", "coordinator-recovery"]
 }
