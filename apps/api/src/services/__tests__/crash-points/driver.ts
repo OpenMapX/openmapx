@@ -2086,6 +2086,29 @@ export class CrashHost {
     return this.proxies[link].dropReply(requestMatch(match));
   }
 
+  /** Drop the admission reply but let the agent finish checking the live
+   * services before killing the API. Hold the fence request until then so
+   * the API cannot observe a finished preparation before it dies. */
+  async interruptMaintenancePrepare(): Promise<void> {
+    const lost = this.dropReply("api->agent", {
+      method: "POST",
+      path: /^\/v1\/operations$/,
+      kind: "configurationMaintenance.prepare",
+    });
+    const fence = this.holdRequest("agent->dm", {
+      method: "POST",
+      path: /\/configuration-maintenance\/prepare$/,
+    });
+    const [, request] = await Promise.all([lost, fence.entered]);
+    await this.kill("api");
+    fence.forward();
+    await this.waitUntil(
+      async () => request.status === 200,
+      60_000,
+      "the data-manager to confirm the prepared fence",
+    );
+  }
+
   /** Keeps the next matching request on a link from its receiver until released. */
   holdRequest(link: Link, match: ReplyMatch): HeldRequest {
     return this.proxies[link].holdRequest(requestMatch(match));
@@ -2477,8 +2500,11 @@ export class CrashHost {
     };
   }
 
-  /** Starts, stops or restarts one service from the admin panel. */
-  async serviceAction(service: string, action: "start" | "stop" | "restart"): Promise<Submission> {
+  /** Submits the admin panel's queued action for one service. */
+  async serviceAction(
+    service: string,
+    action: "start" | "stop" | "restart" | "apply",
+  ): Promise<Submission> {
     const response = await this.api(
       "POST",
       `/api/admin/services/${service}/action`,
