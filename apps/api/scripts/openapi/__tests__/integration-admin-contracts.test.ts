@@ -2,16 +2,24 @@ import { integrationAdminOperations } from "@openmapx/core/api-contracts";
 import { expect, it, vi } from "vitest";
 import { generateDocument } from "../document";
 
-it("collects exactly all 38 actual integration producers, complete statuses, headers and admin auth", async () => {
+it("documents the integration admin operations with their statuses, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
     throw Error("Network denied");
   });
   try {
     const document = JSON.parse(await generateDocument());
     const tagged = Object.values(document.paths)
-      .flatMap((item) => Object.values(item as object))
-      .filter((value) => (value as { tags?: string[] }).tags?.includes("integration-admin"));
-    expect(tagged).toHaveLength(38);
+      .flatMap((item) =>
+        Object.values(item as Record<string, { tags?: string[]; operationId: string }>),
+      )
+      .filter((operation) => operation.tags?.includes("integration-admin"))
+      .map((operation) => operation.operationId);
+    expect(tagged.sort()).toEqual(Object.keys(integrationAdminOperations).sort());
+    const standalone = "/api/admin/standalone-integrations";
+    expect(Object.keys(document.paths).filter((path) => path.startsWith(standalone))).toEqual([
+      standalone,
+    ]);
+    expect(Object.keys(document.paths[standalone])).toEqual(["get"]);
     for (const [id, contract] of Object.entries(integrationAdminOperations)) {
       const actual =
         document.paths[contract.path.replace(/:([^/]+)/g, "{$1}")][contract.method.toLowerCase()];

@@ -416,6 +416,10 @@ describe("integrations installed through the operations agent", () => {
     expect(`${installed.stdout}${installed.stderr}`).toContain(
       "Installed integration loose-modes through the operations agent",
     );
+    const client = new OpsClient({
+      baseUrl: `http://127.0.0.1:${agent.port}`,
+      tokenFile: join(infra, "secrets", "ops-agent-api-token"),
+    });
     for (const [name, entries, problem] of [
       [
         "hard-linked",
@@ -434,15 +438,21 @@ describe("integrations installed through the operations agent", () => {
         "Unsupported artifact entry type '2'",
       ],
     ] as const) {
-      const refused = await agentCli(
-        "integrations",
-        "install",
-        "--upload",
-        upload(name, entries as unknown as Parameters<typeof tarGz>[0]),
-      );
-      expect("code" in refused && refused.code, name).not.toBe(0);
-      expect(`${refused.stdout}${refused.stderr}`, name).toContain(problem);
+      // The agent diagnoses the specific archive entry. The CLI reports a
+      // definite refusal without echoing archive-controlled diagnostics.
+      const sha256 = upload(name, entries as unknown as Parameters<typeof tarGz>[0]);
+      const inspection = await executeLocalRoot<"catalogIntegration.inspect">(client, {
+        kind: "catalogIntegration.inspect",
+        source: { kind: "upload", sha256 },
+      });
+      expect(inspection, name).toMatchObject({ valid: false, problems: [problem] });
+      const refused = await agentCli("integrations", "install", "--upload", sha256);
+      expect("code" in refused && refused.code, name).toBe(3);
+      const output = `${refused.stdout}${refused.stderr}`;
+      expect(output, name).toContain("Nothing was installed.");
+      expect(output, name).not.toContain(problem);
       expect(existsSync(join(store, name)), name).toBe(false);
+      expect(existsSync(services.integrationRecordPath(infra, name)), name).toBe(false);
     }
 
     await expectTrustedConfigurationCommitted(checkout, agent, "installed-integrations");
