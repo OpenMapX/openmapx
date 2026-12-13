@@ -8,6 +8,32 @@ import { registerExtCommands } from "../src/commands/ext";
 import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerCompose } from "../src/lib/docker";
 
+const offline = vi.hoisted(() => ({
+  inventory: vi.fn(),
+  docker: vi.fn(),
+  recorded: vi.fn(),
+  lease: vi.fn(),
+  guard: vi.fn(),
+}));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...actual,
+    services: { ...actual.services, loadRecordedCommunityState: offline.recorded },
+  };
+});
+vi.mock("../src/release-helper/plan", () => ({ stackContainers: offline.inventory }));
+vi.mock("../src/release-helper/render", () => ({ helperDocker: offline.docker }));
+vi.mock("../src/lib/host-effect", () => ({ withHostTargets: offline.lease }));
+vi.mock("../src/lib/open-update-guard", () => ({ openUpdateRefusal: offline.guard }));
+
+const database = { serviceId: "postgis", containerId: "a".repeat(64) };
+const places = { serviceId: "places-engine", containerId: "b".repeat(64) };
+const record = (id: string, owner: string) => ({
+  service: { manifest: { id }, extension: { id: owner }, isBuiltIn: false },
+});
+const response = (...services: string[]) => JSON.stringify({ id: "acme-places", services });
+
 // Without --offline, disable queues through the host transport.
 const hostTransport = vi.hoisted(() => ({
   HostExtensionError: class HostExtensionError extends Error {},
@@ -61,7 +87,12 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ jobId: "0193e4a0-0000-7000-8001-000000000001" });
   postgisRunning = true;
-  returnedRows = "acme-places\n";
+  returnedRows = response();
+  offline.lease.mockReset().mockImplementation((_input, run) => run());
+  offline.recorded.mockReset().mockReturnValue({ services: [], incompatible: [] });
+  offline.guard.mockReset().mockReturnValue(null);
+  offline.inventory.mockReset().mockResolvedValue([database]);
+  offline.docker.mockReset().mockResolvedValue("");
   vi.mocked(dockerCompose)
     .mockReset()
     .mockImplementation(async (args: string[]) => ({
@@ -122,14 +153,139 @@ describe("openmapx extensions disable", () => {
       "-q",
     ]);
     expect(input).toContain("COPY _openmapx_target (id) FROM STDIN;\nacme-places\n\\.\n");
-    expect(input).toContain(
-      "UPDATE installed_extension e SET enabled = false, updated_at = now() FROM _openmapx_target t WHERE e.id = t.id RETURNING e.id",
-    );
+    expect(input).toContain("UPDATE installed_extension");
+    expect(input).toContain("enabled = false");
+    expect(input).toContain("installed_extension_component");
+    expect(input).toContain("INSERT INTO admin_audit_log");
+    expect(input).toContain("'extension.disable'");
+    expect(offline.docker).not.toHaveBeenCalled();
     const sql = input.replace("\nacme-places\n", "\n");
     expect(sql).not.toContain("acme-places");
     expect(output.join("\n")).toContain(
       "Disabled acme-places; restart the api service to unload it",
     );
+  });
+
+  it("stops only containers confirmed by both the database and this host's records, under lease", async () => {
+    returnedRows = response("places-engine", "retired-service");
+    offline.recorded.mockReturnValue({
+      services: [record("places-engine", "acme-places"), record("neighbour", "other")],
+      incompatible: [{ extensionId: "acme-places", serviceIds: ["retired-service"] }],
+    });
+    offline.inventory.mockResolvedValue([
+      database,
+      places,
+      { serviceId: "neighbour", containerId: "c".repeat(64) },
+    ]);
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(0);
+    expect(offline.lease).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targets: expect.arrayContaining(["postgis", "places-engine", "retired-service"]),
+      }),
+      expect.any(Function),
+    );
+    expect(offline.lease).toHaveBeenCalledBefore(vi.mocked(execa));
+    expect(offline.docker).toHaveBeenCalledExactlyOnceWith([
+      "container",
+      "stop",
+      places.containerId,
+    ]);
+    expect(execa).toHaveBeenCalledBefore(offline.docker);
+    expect(hostTransport.changeHostExtension).not.toHaveBeenCalled();
+  });
+
+  it.each(["api", "postgis", "neighbour", "places;stop", "unknown"])(
+    "never stops %s on a database claim alone",
+    async (name) => {
+      returnedRows = response(name);
+      offline.recorded.mockReturnValue({
+        services: [record("neighbour", "other")],
+        incompatible: [],
+      });
+      offline.inventory.mockResolvedValue(
+        name === database.serviceId
+          ? [database]
+          : [database, { serviceId: name, containerId: "c".repeat(64) }],
+      );
+      await run("ext", "disable", "acme-places", "--offline");
+      expect(process.exitCode).toBe(1);
+      expect(offline.docker).not.toHaveBeenCalled();
+      expect(output.join("\n")).toMatch(/verify|ownership/);
+    },
+  );
+
+  it("checks ownership again after acquiring the lease and refuses a service now owned elsewhere", async () => {
+    offline.recorded.mockReturnValueOnce({
+      services: [record(places.serviceId, "acme-places")],
+      incompatible: [],
+    });
+    offline.recorded.mockReturnValue({
+      services: [record(places.serviceId, "other")],
+      incompatible: [],
+    });
+    offline.inventory.mockResolvedValue([database, places]);
+    returnedRows = response(places.serviceId);
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(offline.docker).not.toHaveBeenCalled();
+  });
+
+  it("refuses ambiguous database containers before a write", async () => {
+    offline.inventory.mockResolvedValue([database, { ...database, containerId: "f".repeat(64) }]);
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(execa).not.toHaveBeenCalled();
+    expect(offline.docker).not.toHaveBeenCalled();
+    expect(output.join("\n")).toMatch(/single|more than one/);
+  });
+
+  it("checks the update guard again under the lease before changing the database", async () => {
+    offline.guard.mockReturnValue("An update is open");
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(offline.lease).toHaveBeenCalledBefore(offline.guard);
+    expect(execa).not.toHaveBeenCalled();
+    expect(offline.docker).not.toHaveBeenCalled();
+  });
+
+  it("rejects foreign stack containers before the database change", async () => {
+    offline.inventory.mockRejectedValue(Error("foreign"));
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(execa).not.toHaveBeenCalled();
+    expect(offline.docker).not.toHaveBeenCalled();
+  });
+
+  it("refuses a foreign stack that appears while the database commits", async () => {
+    returnedRows = response(places.serviceId);
+    offline.recorded.mockReturnValue({
+      services: [record(places.serviceId, "acme-places")],
+      incompatible: [],
+    });
+    offline.inventory
+      .mockResolvedValueOnce([database, places])
+      .mockRejectedValueOnce(new Error("foreign stack"));
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(execa).toHaveBeenCalledOnce();
+    expect(offline.docker).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("disabled in the database");
+  });
+
+  it("distinguishes a committed disable from failure to stop its container", async () => {
+    offline.recorded.mockReturnValue({
+      services: [record(places.serviceId, "acme-places")],
+      incompatible: [],
+    });
+    offline.inventory.mockResolvedValue([database, places]);
+    returnedRows = response(places.serviceId);
+    offline.docker.mockRejectedValueOnce(Error("docker"));
+    await run("ext", "disable", "acme-places", "--offline");
+    expect(process.exitCode).toBe(1);
+    expect(offline.docker).toHaveBeenCalledTimes(1);
+    expect(output.join("\n")).toMatch(/disabled in the database/i);
+    expect(output.join("\n")).toContain("may still be running");
   });
 
   it("says so when the extension is not installed", async () => {

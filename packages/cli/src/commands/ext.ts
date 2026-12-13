@@ -130,7 +130,7 @@ export function registerExtCommands(program: Command): void {
     )
     .option(
       "--offline",
-      "Write the database directly, without the API (host only); restart the api service afterwards",
+      "Disable through PostgreSQL and stop the extension's services without the API. Restart the API afterward",
     )
     .action(async (id: string, opts: { offline?: boolean }) => {
       refuseInAgent("ext disable");

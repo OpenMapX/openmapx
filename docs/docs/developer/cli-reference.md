@@ -161,21 +161,21 @@ The search-index build requires the region's PBF to be registered with the data-
 
 `ext` is an alias for `extensions`. Run preview, install, update, disable, enable, remove and purge on the host without an administrator session. These commands require the running API container except for offline disablement. The remaining commands need an [administrator session](#administrator-session). Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
 
-| Command                             | Effect                                                                                                                                                                        |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ext browse`                        | Search the catalog with `--query`, `--trust` or `--type`. Check revocations and stale warnings.                                                                               |
-| `ext list`                          | Inspect installed versions, advisories and available updates.                                                                                                                 |
-| `ext preview <idOrUrl>`             | Review code, grants, ports, settings and the confirmation fingerprint. Preview can fetch and stage repositories.                                                              |
-| `ext install <idOrUrl>`             | Queue installation from the catalog or manifest URL. Supply the reviewed `--confirmation <fingerprint>`.                                                                      |
-| `ext update <id>`                   | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The job takes a backup.                                                              |
-| `ext disable <id>`                  | Stop the extension's services and exclude its integrations.                                                                                                                   |
-| `ext enable <id>`                   | Enable a compatible extension. An active critical advisory covering that version blocks enabling it.                                                                          |
-| `ext prereleases <id> <on\|off>`    | Choose whether the catalog offers prereleases.                                                                                                                                |
-| `ext remove <id>`                   | Choose `--keep-data` to retain settings, credentials and volumes or `--remove-data` to permanently delete them. Earlier backups and audit records remain.                     |
-| `ext retained`                      | Identify data kept from uninstalled extensions.                                                                                                                               |
-| `ext purge <id>`                    | Permanently delete retained data. Requires interactive confirmation or `--yes`, as does `remove --remove-data`.                                                               |
-| `ext recover <jobId>`               | Retry a pending rollback after fixing the reported problem.                                                                                                                   |
-| `extensions disable <id> --offline` | Mark the extension disabled through the running database. Restart the API afterward. This command alone stops no containers. See [safe mode](../administration/safe-mode.md). |
+| Command                             | Effect                                                                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ext browse`                        | Search the catalog with `--query`, `--trust` or `--type`. Check revocations and stale warnings.                                                           |
+| `ext list`                          | Inspect installed versions, advisories and available updates.                                                                                             |
+| `ext preview <idOrUrl>`             | Review code, grants, ports, settings and the confirmation fingerprint. Preview can fetch and stage repositories.                                          |
+| `ext install <idOrUrl>`             | Queue installation from the catalog or manifest URL. Supply the reviewed `--confirmation <fingerprint>`.                                                  |
+| `ext update <id>`                   | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The job takes a backup.                                          |
+| `ext disable <id>`                  | Stop the extension's services and exclude its integrations.                                                                                               |
+| `ext enable <id>`                   | Enable a compatible extension. An active critical advisory covering that version blocks enabling it.                                                      |
+| `ext prereleases <id> <on\|off>`    | Choose whether the catalog offers prereleases.                                                                                                            |
+| `ext remove <id>`                   | Choose `--keep-data` to retain settings, credentials and volumes or `--remove-data` to permanently delete them. Earlier backups and audit records remain. |
+| `ext retained`                      | Identify data kept from uninstalled extensions.                                                                                                           |
+| `ext purge <id>`                    | Permanently delete retained data. Requires interactive confirmation or `--yes`, as does `remove --remove-data`.                                           |
+| `ext recover <jobId>`               | Retry a pending rollback after fixing the reported problem.                                                                                               |
+| `extensions disable <id> --offline` | Disable through PostgreSQL and stop verified services. Restart the API to unload code. See [safe mode](../administration/safe-mode.md).                   |
 
 Use `--set <key>=<value>` for ordinary settings and `--set-file <key>=<path>` for secrets. One value can come from standard input with `--set-file <key>=-`. The launcher mounts the instance directory and the working directory. Keep session and secret files private.
 

@@ -29,7 +29,9 @@ If the API is healthy, run `openmapx ext disable EXTENSION_ID` on the host and c
 openmapx extensions disable EXTENSION_ID --offline
 ```
 
-This host command marks the extension disabled in the database. Its service containers can continue until the API runs again. If you skipped safe mode, restart the API with `openmapx services restart api`. If PostgreSQL is down, recover the database before attempting the offline command.
+The command marks the extension disabled in PostgreSQL and records the change in the audit log. It stops only service containers that the database and this installation's records agree belong to the extension. If PostgreSQL is down, recover it first.
+
+If the command reports that services may still be running, check the stack and retry the offline disable. A disabled database entry alone does not confirm that the services stopped. Restart a running API with `openmapx services restart api` to unload any integration code still in memory.
 
 ## Leave safe mode
 

@@ -16,4 +16,4 @@ Host operators, administrators and clients that manage extension packages.
 
 Follow [Install and manage extensions](../docs/docs/administration/community-extensions.md). Replace calls to the retired routes with host commands. Review every install and update and pass the confirmation fingerprint. Keep settings files private and check **Admin → Activity** for completion.
 
-Act on critical advisories promptly. Disable the affected extension on the host or update to a safe version. Check that the affected code has stopped. If it prevents startup, follow [Safe mode and recovery](../docs/docs/administration/safe-mode.md).
+Act on critical advisories promptly. Disable the affected extension on the host or update to a safe version. Check that the affected code has stopped. If it prevents startup, offline disable can stop the extension's services without the API. Restart the API to unload integration code. Follow [Safe mode and recovery](../docs/docs/administration/safe-mode.md).
