@@ -1503,8 +1503,10 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         backupId,
         serviceIds: ["postgis"],
         stopRunning: true,
+        leaveStopped: revert,
         ...(revert ? { hostRevertUpdateId: updateId } : {}),
       });
+      if (revert) await compose(["start", "api"]);
       expect(
         await psql(
           "SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='prepared';",
