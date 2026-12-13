@@ -38,7 +38,10 @@ import {
   parseGoTemplate,
   renderGoTemplate,
 } from "../apps/api/src/services/__tests__/crash-points/support/go-template";
-import { commandLaunchers } from "../apps/api/src/services/__tests__/crash-points/support/launchers";
+import {
+  commandLaunchers,
+  reportedApply,
+} from "../apps/api/src/services/__tests__/crash-points/support/launchers";
 import {
   containedIdentity,
   mountProgram,
@@ -1277,6 +1280,21 @@ describe("crash-point engine containers started with docker run", () => {
 // own re-execution in the candidate's image. These keep the engine, the
 // effect count and the container identity the CLI reads in step with them.
 describe("crash-point operator launcher", () => {
+  it("reads only the exact release from launcher output, including punctuation", () => {
+    const id = "77777777-7777-4777-8777-777777777777";
+    const output = (release: string) =>
+      `Applying ${release} as update ${id}\nThe update ${id} to ${release} ended committed.`;
+    expect(reportedApply(output("1.2.3+dev"), "1.2.3+dev")).toEqual({
+      updateId: id,
+      outcome: "committed",
+    });
+    expect(reportedApply(output("1.2.33dev"), "1.2.3+dev")).toEqual({
+      updateId: null,
+      outcome: null,
+    });
+    expect(reportedApply(output("1.2.3"), "1.2.3+dev")).toEqual({ updateId: null, outcome: null });
+  });
+
   const rootDir = "/srv/openmapx";
   const current = `registry.test/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
   const candidate = `registry.test/openmapx/ops-agent@sha256:${"b".repeat(64)}`;

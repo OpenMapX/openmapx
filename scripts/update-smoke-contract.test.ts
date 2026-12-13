@@ -1,16 +1,18 @@
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
+  constants,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -454,9 +456,15 @@ describe("update smoke script", () => {
       );
       // The files are read before the directory is removed.
       const left = new Map<string, string>();
-      for (const name of readdirSync(work, { recursive: true, encoding: "utf8" })) {
-        const path = join(work, name);
-        if (statSync(path).isFile()) left.set(name, readFileSync(path, "utf8"));
+      for (const entry of readdirSync(work, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+          left.set(relative(work, path), readFileSync(fd, "utf8"));
+        } finally {
+          closeSync(fd);
+        }
       }
       const read = (name: string) => left.get(name) ?? "";
       const has = (name: string) => left.has(name);
@@ -465,6 +473,17 @@ describe("update smoke script", () => {
       rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     }
   }
+
+  it("reads regular output files without following a link in the smoke fixture", () => {
+    const run = runInScript({
+      files: { "nested/result": "done" },
+      prelude: "",
+      command: 'ln -s nested/result "$work/link"',
+    });
+    expect(run.status).toBe(0);
+    expect(run.read("nested/result")).toBe("done");
+    expect(run.has("link")).toBe(false);
+  });
 
   /** The launcher's instance directory: this checkout, as the launcher resolves it. */
   const instance = realpathSync(root);

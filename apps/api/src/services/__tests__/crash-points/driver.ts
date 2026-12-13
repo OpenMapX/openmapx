@@ -78,7 +78,7 @@ import {
   type ProxiedRequest,
   type ReplyMatch,
 } from "./support/fault-proxy";
-import { commandLaunchers } from "./support/launchers";
+import { commandLaunchers, reportedApply } from "./support/launchers";
 import { runReleaseFence } from "./support/release-fence";
 import {
   type BindMount,
@@ -487,6 +487,7 @@ export class CrashHost {
   private operatorCommands = 0;
   /** Where the launcher `openmapx launcher print` wrote is installed. */
   private readonly launcherPath: string;
+  private launcherReady?: Promise<void>;
   private readonly environment: Record<string, string>;
   /** The host's superuser session, as the operator's CLI has it. */
   private databaseUrl = "";
@@ -606,7 +607,6 @@ export class CrashHost {
    * generation names in `cli-image`.
    */
   private async installLauncher() {
-    if (existsSync(this.launcherPath)) return;
     this.step("install the launcher");
     const image = this.releaseImageReference("current", "ops-agent");
     const printed = await this.cliOk(["launcher", "print", "--image", image]);
@@ -616,7 +616,7 @@ export class CrashHost {
       !printed.stdout.includes(`\nCLI_ENTRY=${OPERATOR_CLI_ENTRY}\n`)
     )
       throw new Error(`openmapx launcher print wrote no launcher for ${image}:\n${printed.stdout}`);
-    writeFileSync(this.launcherPath, printed.stdout, { mode: 0o755 });
+    writeFileSync(this.launcherPath, printed.stdout, { mode: 0o755, flag: "wx" });
   }
 
   /** Asks the data-manager to start a short data job (a dataset reload), as
@@ -1354,7 +1354,11 @@ export class CrashHost {
   /** Starts an operator's command (see {@link operator}) and returns it in flight. */
   async startOperator(argv: string[], options: OperatorOptions = {}): Promise<OperatorRun> {
     const via = options.via ?? "launcher";
-    if (via === "launcher") await this.installLauncher();
+    // Concurrent commands must wait for the same complete, exclusively created launcher.
+    if (via === "launcher") {
+      this.launcherReady ??= this.installLauncher();
+      await this.launcherReady;
+    }
     if (options.apiDown) await this.stopService("api");
     const number = ++this.operatorCommands;
     // Names the command in its shim, which every launcher it starts, at
@@ -1592,16 +1596,11 @@ export class CrashHost {
       ],
       operator,
     );
-    const release = this.release.next.replace(/[.]/g, "\\.");
-    const done = run.done.then((result) => {
-      const text = `${result.stdout}\n${result.stderr}`;
-      const updateId =
-        new RegExp(`Applying ${release} as update ([0-9a-f-]{36})`).exec(text)?.[1] ?? null;
-      const outcome =
-        new RegExp(`The update [0-9a-f-]{36} to ${release} ended ([a-z_]+)\\.`).exec(text)?.[1] ??
-        null;
-      return { ...result, updateId, outcome };
-    });
+    const release = this.release.next;
+    const done = run.done.then((result) => ({
+      ...result,
+      ...reportedApply(`${result.stdout}\n${result.stderr}`, release),
+    }));
     done.catch(() => undefined);
     return { done, kill: run.kill, stop: run.stop };
   }

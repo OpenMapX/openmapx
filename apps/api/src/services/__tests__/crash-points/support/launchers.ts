@@ -18,3 +18,13 @@ export function commandLaunchers<T extends RunningLauncher>(
 ): T[] {
   return launchers.filter((launcher) => launcher.commandId === commandId);
 }
+
+/** Match the release as a literal, even when it contains version punctuation. */
+export function reportedApply(text: string, release: string) {
+  const started = /Applying (\S+) as update ([0-9a-f-]{36})/.exec(text);
+  const ended = /The update [0-9a-f-]{36} to (\S+) ended ([a-z_]+)\./.exec(text);
+  return {
+    updateId: started?.[1] === release ? (started[2] ?? null) : null,
+    outcome: ended?.[1] === release ? (ended[2] ?? null) : null,
+  };
+}
