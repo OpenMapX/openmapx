@@ -7,15 +7,16 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { ReleasePlanAttempt, ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { runPlanMode } from "../src/release-helper/plan";
+import { buildReleasePlan, runPlanMode } from "../src/release-helper/plan";
 import { renderCandidate } from "../src/release-helper/render";
 import { runReleaseHelper } from "../src/release-helper/run";
 import {
@@ -40,7 +41,11 @@ const docker = vi.hoisted(() => {
       image: string;
       hash: string;
       version: string;
+      /** The Compose project's config files and working directory, as Compose labels them. */
       file: string;
+      workingDir: string;
+      /** Labels that replace the ones above; null leaves a label out. */
+      labels?: Record<string, string | null>;
     }[],
     /** The `PG_MAJOR` each local image sets, the volumes Docker has and what the volume probe lists. */
     engines: null as { majors: Record<string, number>; volumes: string[]; listing: string } | null,
@@ -91,13 +96,18 @@ vi.mock("execa", async (original) => ({
             JSON.stringify({
               id: container.id,
               image: container.image,
-              labels: {
-                "com.docker.compose.project": "openmapx",
-                "com.docker.compose.service": container.serviceId,
-                "com.docker.compose.config-hash": container.hash,
-                "com.docker.compose.version": container.version,
-                "com.docker.compose.project.config_files": container.file,
-              },
+              labels: Object.fromEntries(
+                Object.entries({
+                  "com.docker.compose.project": "openmapx",
+                  "com.docker.compose.service": container.serviceId,
+                  "com.docker.compose.oneoff": "False",
+                  "com.docker.compose.config-hash": container.hash,
+                  "com.docker.compose.version": container.version,
+                  "com.docker.compose.project.config_files": container.file,
+                  "com.docker.compose.project.working_dir": container.workingDir,
+                  ...container.labels,
+                }).filter(([, value]) => value !== null),
+              ),
             }),
           )
           .join("\n"),
@@ -137,6 +147,11 @@ async function installed(): Promise<void> {
   const file = realpathSync(coreServices.configurationGenerationComposeFile(infraDir, revisionId));
   const recorded = JSON.parse(readFileSync(join(dirname(file), "images.json"), "utf8"));
   const recordedIds: Record<string, string> = recorded.images ?? recorded;
+  // A stack command names the generation's own compose file and its Compose base.
+  const workingDir = coreServices.configurationGenerationBasePath(
+    realpathSync(infraDir),
+    revisionId,
+  );
   docker.containers = Object.keys(parseYaml(readFileSync(file, "utf8")).services).map(
     (serviceId) => ({
       id: createHash("sha256").update(serviceId).digest("hex"),
@@ -145,6 +160,7 @@ async function installed(): Promise<void> {
       hash: serviceHash(file, serviceId),
       version: "5.7.2",
       file,
+      workingDir,
     }),
   );
 }
@@ -199,6 +215,15 @@ afterEach(() => {
 function planTemporaries(): string[] {
   return readdirSync(temporaryRoot).filter((name) => name.startsWith("openmapx-release-plan-"));
 }
+
+it("keeps a host plan in memory without writing the agent's shared preview", async () => {
+  const candidate = candidateOf(nextRelease());
+  const plan = await buildReleasePlan({ rootDir, attempt: planAttempt(candidate) });
+  expect(plan.images).toContain(newPin("api"));
+  const shared = coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest);
+  expect(existsSync(join(shared, "plan.json"))).toBe(false);
+  expect(planTemporaries()).toEqual([]);
+});
 
 it("writes the images and the services the update will recreate, and commits nothing", async () => {
   const before = coreServices.currentConfigurationGeneration(infraDir);
@@ -334,12 +359,142 @@ it("adds a service whose container drifted from the current generation", async (
   expect(plan.recreate).toContain("redis");
 });
 
-it("adds a service whose container's drift cannot be read, as apply does", async () => {
+/** The redis container, whose Compose labels a test changes. */
+function redisContainer(): (typeof docker.containers)[number] {
   const redis = docker.containers.find((container) => container.serviceId === "redis");
   if (!redis) throw Error("redis is not enabled");
-  redis.file = "/elsewhere/docker-compose.yml";
+  return redis;
+}
+
+/** A generation's compose file and Compose base under an installation's `infra/docker`. */
+function generationPaths(infra: string, revisionId: string) {
+  return {
+    file: join(
+      infra,
+      coreServices.CONFIGURATION_GENERATIONS,
+      revisionId,
+      coreServices.GENERATED_COMPOSE_FILE,
+    ),
+    workingDir: coreServices.configurationGenerationBasePath(infra, revisionId),
+  };
+}
+
+const PRUNED = `cfg1_${"P".repeat(43)}`;
+
+it("adds a service whose container's drift cannot be read, as apply does", async () => {
+  // A generation of this installation that is no longer retained.
+  Object.assign(redisContainer(), generationPaths(realpathSync(infraDir), PRUNED));
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
   expect(plan.recreate).toContain("redis");
+});
+
+it("accepts the generation's own directory as the Compose working directory", async () => {
+  const redis = redisContainer();
+  redis.workingDir = dirname(redis.file);
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).not.toContain("redis");
+});
+
+it("leaves out a one-off container and one Compose does not count as a service's, wherever they come from", async () => {
+  const redis = redisContainer();
+  const elsewhere = { file: "/elsewhere/docker-compose.yml", workingDir: "/elsewhere" };
+  docker.containers.push(
+    {
+      ...redis,
+      ...elsewhere,
+      id: createHash("sha256").update("redis-run").digest("hex"),
+      labels: { "com.docker.compose.oneoff": "True" },
+    },
+    {
+      ...redis,
+      ...elsewhere,
+      id: createHash("sha256").update("redis-unmarked").digest("hex"),
+      labels: { "com.docker.compose.oneoff": null },
+    },
+  );
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).not.toContain("redis");
+});
+
+it.each<[string, (redis: (typeof docker.containers)[number]) => void]>([
+  [
+    "another installation's copy of the current generation",
+    (redis) => {
+      Object.assign(
+        redis,
+        generationPaths("/srv/other/infra/docker", basename(dirname(redis.file))),
+      );
+    },
+  ],
+  [
+    "this installation's generation reached through a link",
+    (redis) => {
+      const link = join(temporaryRoot, "installation-link");
+      symlinkSync(realpathSync(infraDir), link);
+      Object.assign(redis, generationPaths(link, basename(dirname(redis.file))));
+    },
+  ],
+  [
+    "the movable current pointer",
+    (redis) => {
+      redis.file = coreServices.currentConfigurationFile(
+        realpathSync(infraDir),
+        coreServices.GENERATED_COMPOSE_FILE,
+      );
+      redis.workingDir = dirname(redis.file);
+    },
+  ],
+  [
+    "a second compose file",
+    (redis) => {
+      redis.file = `${redis.file},${join(realpathSync(infraDir), "docker-compose.override.yml")}`;
+    },
+  ],
+  [
+    "a foreign working directory",
+    (redis) => {
+      redis.workingDir = "/tmp";
+    },
+  ],
+  [
+    "another generation's Compose base",
+    (redis) => {
+      redis.workingDir = generationPaths(realpathSync(infraDir), PRUNED).workingDir;
+    },
+  ],
+  [
+    "no working directory",
+    (redis) => {
+      redis.labels = { "com.docker.compose.project.working_dir": null };
+    },
+  ],
+  [
+    "an invalid service name",
+    (redis) => {
+      redis.labels = { "com.docker.compose.service": "Redis!" };
+    },
+  ],
+])("refuses to plan beside a service container from %s", async (_name, claim) => {
+  claim(redisContainer());
+  const attempt = planAttempt(candidateOf(current));
+  await expect(runPlanMode({ rootDir, attempt })).rejects.toThrow(
+    /was not created from this installation's configuration/,
+  );
+  const written = join(
+    coreServices.releasePlanDirectory(infraDir, attempt.to.manifestDigest),
+    "plan.json",
+  );
+  expect(existsSync(written)).toBe(false);
+  expect(planTemporaries()).toEqual([]);
+});
+
+it("refuses a container list outside the stack's project or naming a container twice", async () => {
+  const attempt = planAttempt(candidateOf(current));
+  redisContainer().labels = { "com.docker.compose.project": "other" };
+  await expect(runPlanMode({ rootDir, attempt })).rejects.toThrow(/^Unreadable container list/);
+  redisContainer().labels = undefined;
+  docker.containers.push(redisContainer());
+  await expect(runPlanMode({ rootDir, attempt })).rejects.toThrow(/^Unreadable container list/);
 });
 
 it("renders the selection .env pins, never the helper's own environment", async () => {

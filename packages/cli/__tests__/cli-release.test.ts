@@ -229,7 +229,7 @@ it("leaves release resolution to core, and resolves candidates from the frozen i
   ]);
 });
 
-it("uses the applied UI selector on each invocation without changing process environment", async () => {
+it("reads the host channel on every invocation, independently of platform settings", async () => {
   const { services } = await import("@openmapx/core/server");
   temp = mkdtempSync(join(tmpdir(), "omx-applied-release-"));
   const infraDir = join(temp, "infra", "docker");
@@ -248,7 +248,7 @@ it("uses the applied UI selector on each invocation without changing process env
       services: [],
       input: {
         ...input,
-        platform: { version: 1, releaseSelector: { source: "database", value: "local" } },
+        platform: { version: 1, backupRetentionDays: { source: "database", value: 17 } },
       },
     });
     const docker = fakeDocker();
@@ -260,9 +260,11 @@ it("uses the applied UI selector on each invocation without changing process env
       release: services.parseReleaseManifest(manifestJson),
       input: {
         ...input,
-        platform: { version: 1, releaseSelector: { source: "database", value: "main" } },
+        platform: { version: 1, backupRetentionDays: { source: "database", value: 31 } },
       },
     });
+    await expect(checkRelease({ docker })).rejects.toThrow(/disabled/);
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
     const checked = await checkRelease({ docker });
     expect(releaseStatusLines(infraDir).join("\n")).toContain(
       `Configured selection: ${checked.configuredSelector};`,
@@ -272,7 +274,7 @@ it("uses the applied UI selector on each invocation without changing process env
       "pull",
       "ghcr.io/openmapx/release-manifest:main",
     ]);
-    expect(process.env.OPENMAPX_RELEASE).toBe("local");
+    expect(process.env.OPENMAPX_RELEASE).toBe("main");
   } finally {
     vi.unstubAllEnvs();
   }

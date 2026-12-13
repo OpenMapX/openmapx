@@ -1,7 +1,8 @@
 /** The data-manager's configuration fence: one row in
  * `data_manager.configuration_fence`. While a row is `prepared`, no data job
- * is admitted. Only the operations agent prepares and settles it, authenticated
- * by its own data-manager token; both calls are idempotent on the same body.
+ * is admitted. The agent prepares and settles configuration changes over
+ * authenticated calls. The operator CLI fences releases directly in Postgres
+ * so a stopped API, data-manager or agent cannot prevent recovery.
  * The agent records the fence leaf in its lease store and settles it from the
  * receipt this returns. The row is data-manager's own record of that leaf: a
  * preparation either inserts the prepared row or, refused before any change,
@@ -80,7 +81,16 @@ function receiptOf(row: FenceRow): DataConfigurationFenceReceipt {
 /** What the agent's store shows about the lease a hardlink plan's sender
  * names: `held` while that sender holds it live on data-manager, `unreadable`
  * when the agent did not answer. */
-export type SenderLease = "held" | "not_held" | "unreadable";
+export type SenderLease =
+  | "held"
+  | "not_held"
+  | "unreadable"
+  | {
+      kind: "release.apply" | "release.finish";
+      leaseId: string;
+      targets: readonly string[];
+      operationFingerprint: string;
+    };
 export async function inspectSenderLease(
   installation: ControlInstallation,
   leaseId: string,
@@ -93,11 +103,26 @@ export async function inspectSenderLease(
   } catch {
     return "unreadable";
   }
-  return lease?.state === "held" &&
-    lease.owner.executor === sender &&
-    lease.targets.includes("data-manager")
-    ? "held"
-    : "not_held";
+  if (
+    lease?.state !== "held" ||
+    lease.owner.executor !== sender ||
+    !lease.targets.includes("data-manager") ||
+    lease.leaseId !== leaseId
+  )
+    return "not_held";
+  if (
+    sender === "host-cli" &&
+    (lease.ownerKind === "release.apply" || lease.ownerKind === "release.finish")
+  ) {
+    if (lease.owner.deadlineAt <= Date.now()) return "not_held";
+    return {
+      kind: lease.ownerKind,
+      leaseId,
+      targets: lease.targets,
+      operationFingerprint: lease.owner.operationFingerprint,
+    };
+  }
+  return "held";
 }
 export function createDataConfigurationFenceStore(
   installation: ControlInstallation,
@@ -176,7 +201,26 @@ export function createDataConfigurationFenceStore(
     const fence = await row(tx, "status", "prepared");
     if (fence) {
       const receipt = receiptOf(fence);
-      if (
+      if (receipt.ownerPrepare.executor === "host-cli") {
+        // Apply and finish may hold different leases. Both must name this
+        // update in their operation fingerprint. A stale sender from a
+        // previous update cannot borrow this one's admission.
+        const { lease } = sender;
+        if (
+          caller !== "host-cli" ||
+          typeof lease === "string" ||
+          lease.leaseId !== input.leaseId ||
+          receipt.candidateId !== receipt.maintenanceId ||
+          receipt.ownerPrepare.principal !== "host-cli" ||
+          lease.operationFingerprint !==
+            controlDigest({
+              kind: lease.kind,
+              targets: lease.targets,
+              releaseUpdateId: receipt.maintenanceId,
+            })
+        )
+          throw new DataFenceBusy();
+      } else if (
         caller !== "ops-agent" ||
         input.leaseId !== rootLeaseId(receipt.ownerPrepare) ||
         input.revisionId !== receipt.revisionId ||
@@ -324,6 +368,8 @@ export function createDataConfigurationFenceStore(
           throw Object.assign(Error("Configuration maintenance identity is unknown"), {
             statusCode: 404,
           });
+        if (saved.input.ownerPrepare.executor === "host-cli")
+          throw forbidden("Only the host update can release its data admission fence");
         if (
           execution &&
           (saved.fence_id !== execution.executionId ||

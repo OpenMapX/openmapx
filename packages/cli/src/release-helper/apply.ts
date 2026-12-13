@@ -81,11 +81,18 @@ export function messageOf(error: unknown): string {
 }
 
 function readPlan(infraDir: string, update: ReleaseUpdateRecord): ReleasePlanRecord {
-  return releasePlanRecordSchema.parse(
-    coreServices.readReleaseRecord(
-      join(coreServices.releasePlanDirectory(infraDir, update.to.manifestDigest), "plan.json"),
-    ),
+  // Host updates publish their plan with the update. A later preview of the
+  // same release must never change what an apply or its recovery uses.
+  const directory =
+    update.maintenanceId === null
+      ? coreServices.releaseUpdateDirectory(infraDir, update.updateId)
+      : coreServices.releasePlanDirectory(infraDir, update.to.manifestDigest);
+  const plan = releasePlanRecordSchema.parse(
+    coreServices.readReleaseRecord(join(directory, "plan.json")),
   );
+  if (plan.version !== update.version)
+    throw Error("The release plan uses another interface version");
+  return plan;
 }
 
 /**
@@ -321,7 +328,7 @@ export async function pendingServices(
   services: readonly { id: string; phase: string }[],
 ): Promise<string[]> {
   const createdByCommit = new Set(
-    (await stackContainers())
+    (await stackContainers(infraDir))
       .filter((container) => container.revisionId === revisionId)
       .map((container) => container.serviceId),
   );
@@ -334,9 +341,8 @@ export async function pendingServices(
     .filter((service) => REPLACEMENT_PHASES.has(service.phase))
     .map((service) => service.id);
   const affected = await affectedServices(infraDir, revisionId);
-  return coreServices.selfUpdateServiceOrder(
-    [...new Set([...affected, ...attempted])].filter((id) => !done.has(id)),
-  );
+  const pending = [...new Set([...affected, ...attempted])].filter((id) => !done.has(id));
+  return pending.length === 0 ? [] : coreServices.selfUpdateServiceOrder(pending);
 }
 
 async function renderAndCommit(
@@ -434,19 +440,44 @@ async function replace(
     throw Error(replacement.message ?? `${replacement.failed} failed`);
   }
   forward(run);
-  return soak(run, replacement);
+  return soak(run, state, replacement);
 }
 
-/** Soaks every service recorded `verified`: those this attempt replaced and those an earlier one did. */
-async function soak(run: AttemptRun, replacement: Replacement | null): Promise<Decision> {
+/**
+ * Soaks every service recorded `verified`: those this attempt replaced and
+ * those an earlier one did. An earlier one is soaked in its current
+ * container only when the committed generation of this installation created
+ * it; any other, or another installation's container in the stack, fails the
+ * soak before it starts.
+ */
+async function soak(
+  run: AttemptRun,
+  state: AttemptState,
+  replacement: Replacement | null,
+): Promise<Decision> {
   const serviceIds = run.progress.current.services
     .filter((service) => service.phase === "verified")
     .map((service) => service.id);
   observe(run, serviceIds);
-  const earlier = await observeVerified(
-    serviceIds.filter((id) => replacement?.containerIds[id] === undefined),
-    run.clock,
-  );
+  const resumed = serviceIds.filter((id) => replacement?.containerIds[id] === undefined);
+  const earlier = await observeVerified(resumed, run.clock);
+  if (resumed.length > 0) {
+    const revisionId = committedOf(state);
+    const created = new Map(
+      (await stackContainers(run.infraDir))
+        .filter((container) => container.revisionId === revisionId)
+        .map((container) => [container.serviceId, container.containerId]),
+    );
+    // A service without a readable container fails the soak itself.
+    const stray = resumed.find(
+      (id) =>
+        earlier.containerIds[id] !== undefined && created.get(id) !== earlier.containerIds[id],
+    );
+    if (stray !== undefined) {
+      run.progress.record({ failedService: stray });
+      throw Error(`${stray}'s container is not the one the committed generation created`);
+    }
+  }
   const result = await soakServices({
     infraDir: run.infraDir,
     serviceIds,
@@ -536,9 +567,12 @@ export function continueReplacement(
   return forwardFrom(run, state, () => replace(run, state, pending));
 }
 
-/** Soaks every verified service again. */
+/**
+ * Soaks every verified service again. The caller has found nothing pending
+ * ({@link pendingServices}); each service is checked again as the soak takes it.
+ */
 export function continueSoak(run: AttemptRun, state: AttemptState): Promise<ReleaseOutcome> {
-  return forwardFrom(run, state, () => soak(run, null));
+  return forwardFrom(run, state, () => soak(run, state, null));
 }
 
 /** Decides the outcome of a failure by the fingerprint and restores, as after any failure. */

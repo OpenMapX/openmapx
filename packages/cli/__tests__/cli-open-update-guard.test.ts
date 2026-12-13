@@ -12,6 +12,7 @@ import { registerControlCommands } from "../src/commands/control";
 import { registerDataCommands } from "../src/commands/data";
 import { registerIntegrationsCommands } from "../src/commands/integrations";
 import { registerServicesCommands } from "../src/commands/services";
+import { registerSystemCommands } from "../src/commands/system";
 import { registerUpdateCommands } from "../src/commands/update";
 import { installOpenUpdateGuard } from "../src/lib/open-update-guard";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
@@ -117,6 +118,7 @@ function guardedProgram() {
   for (const register of [
     registerServicesCommands,
     registerUpdateCommands,
+    registerSystemCommands,
     registerIntegrationsCommands,
     registerComposeCommands,
     registerControlCommands,
@@ -152,6 +154,8 @@ const refused = [
   ["compose", "release"],
   ["compose", "release", "--clear"],
   ["control", "rollback", "--yes"],
+  ["system", "converge"],
+  ["update", "apply", "--release-id", "v1.0.3", "--digest", "a".repeat(64)],
   ["services", "enable", "alpha"],
   ["services", "disable", "alpha"],
   ["services", "start", "alpha"],

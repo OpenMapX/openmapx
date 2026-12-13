@@ -330,7 +330,7 @@ describe("clearing the pins", () => {
     const f = await fixture();
     await expect(
       assertReleaseClearable({ infraDir: f.infraDir, docker: dockerFixture(f.before) }),
-    ).rejects.toThrow(/System → Updates/);
+    ).rejects.toThrow(/openmapx update check/);
   });
 
   it("names the pinned release when the coordinator runs something else or nothing", async () => {

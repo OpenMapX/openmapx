@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Command } from "commander";
 import { withAdminSessionOptions } from "../lib/admin-session";
+import { runHostConverge } from "../lib/host-converge";
 import {
   collectOfflineReport,
   createOfflineDockerReads,
@@ -10,31 +11,21 @@ import {
 import { log } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
 import { defaultReportPath, runOnlineDiagnostics } from "../lib/system-diagnostics";
-import { runSystemConverge } from "../lib/system-update";
+import { withStopSignal } from "./update";
 
 export function registerSystemCommands(program: Command): void {
-  const system = program
-    .command("system")
-    .description("Whole-instance maintenance as the real administrator");
+  const system = program.command("system").description("Whole-instance maintenance");
 
-  withAdminSessionOptions(
-    system
-      .command("converge")
-      .description(
-        "Recreate the services that drifted from the current configuration, through the administrative API",
-      ),
-  ).action(async (options) => {
-    try {
-      await runSystemConverge({
-        apiOrigin: options.apiOrigin,
-        sessionFile: options.sessionFile,
-        allowLoopbackHttp: options.allowLoopbackHttp,
-      });
-    } catch (error) {
-      log.err(error instanceof Error ? error.message : "The converge is unavailable");
-      process.exitCode = 1;
-    }
-  });
+  system
+    .command("converge")
+    .description(
+      "Recreate the running services whose containers drifted from the applied configuration, on this host without the API",
+    )
+    .action(async () => {
+      process.exitCode = await withStopSignal((signal) =>
+        runHostConverge({ infraDir: repoPaths().infraDir, signal }),
+      );
+    });
 
   withAdminSessionOptions(
     system

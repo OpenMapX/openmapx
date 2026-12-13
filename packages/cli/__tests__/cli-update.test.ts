@@ -15,7 +15,7 @@ import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerControlCommands } from "../src/commands/control";
-import { registerUpdateCommands } from "../src/commands/update";
+import { registerUpdateCommands, withStopSignal } from "../src/commands/update";
 import { describeOpenUpdate } from "../src/lib/host-release-attempt";
 import { formatOneManifest } from "./helpers/backup-manifest";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
@@ -207,6 +207,43 @@ describe("openmapx update status", () => {
     });
     const text = await output(["update", "status"], 1);
     expect(text).toContain(`The record of release update ${U} cannot be read`);
+  });
+});
+
+describe("the stop signal of update apply, finish and revert", () => {
+  it("aborts on the first SIGINT or SIGTERM and handles every repeat until the command ends", async () => {
+    const before = {
+      SIGINT: process.listenerCount("SIGINT"),
+      SIGTERM: process.listenerCount("SIGTERM"),
+    };
+    let stopped: AbortSignal | undefined;
+    const code = await withStopSignal(async (signal) => {
+      stopped = signal;
+      process.emit("SIGTERM");
+      expect(signal.aborted).toBe(true);
+      // A second Ctrl-C or docker stop while a re-executed attempt settles its
+      // lease is handled here: without a handler, it would end this process.
+      for (const name of ["SIGINT", "SIGTERM", "SIGINT"] as const) {
+        expect(process.listenerCount(name)).toBe(before[name] + 1);
+        process.emit(name);
+      }
+      return 7;
+    });
+    expect(code).toBe(7);
+    expect(stopped?.aborted).toBe(true);
+    expect(errors.filter((line) => line.includes("Already stopping"))).toHaveLength(1);
+    expect(process.listenerCount("SIGINT")).toBe(before.SIGINT);
+    expect(process.listenerCount("SIGTERM")).toBe(before.SIGTERM);
+  });
+
+  it("removes its handlers when the command fails", async () => {
+    const before = process.listenerCount("SIGTERM");
+    await expect(
+      withStopSignal(async () => {
+        throw new Error("failed");
+      }),
+    ).rejects.toThrow("failed");
+    expect(process.listenerCount("SIGTERM")).toBe(before);
   });
 });
 

@@ -143,8 +143,7 @@ export async function continueFinish(
   }
 
   const phase = options.resumed ? (earlier?.phase ?? null) : null;
-  if (phase === "soaking") return continueSoak(run, state);
-  if (phase === "migrating" || leftovers)
+  if (phase !== "soaking" && (phase === "migrating" || leftovers))
     return continueFromMigration(run, state, { interrupted: true });
   let pending: string[];
   try {
@@ -152,6 +151,11 @@ export async function continueFinish(
   } catch (error) {
     return endAttempt(run, "unknown", messageOf(error));
   }
+  // The soak resumes only while the commit's own containers still run.
+  if (phase === "soaking")
+    return pending.length === 0
+      ? continueSoak(run, state)
+      : continueReplacement(run, state, pending);
   if (phase === "migrated" || phase === "replacing")
     return continueReplacement(run, state, pending);
   const now = await readDecidingFingerprint(run.infraDir, run.update, run.clock);

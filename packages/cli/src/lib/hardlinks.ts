@@ -50,6 +50,8 @@ export class DataManagerBusyError extends Error {
 }
 
 export interface ApplyGeneratedHardlinkOptions {
+  /** Refuse a different generation while holding the configuration writer. */
+  expectedRevisionId?: string;
   rootDir?: string;
   prune?: boolean;
   /**
@@ -150,6 +152,8 @@ async function applyCurrentHardlinks(
 ): Promise<ApplyGeneratedHardlinkResult> {
   const revisionId = coreServices.currentConfigurationGeneration(infraDir);
   if (!revisionId) throw new Error(`No applied configuration generation names ${planPath}`);
+  if (opts.expectedRevisionId !== undefined && opts.expectedRevisionId !== revisionId)
+    throw new Error("The applied configuration changed before its data links could be applied.");
   const { plan } = control.readGenerationHardlinkPlan(infraDir, revisionId);
   const dataRoot = join(infraDir, "data");
   // Pre-create the host data root as the invoking user so docker doesn't

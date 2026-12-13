@@ -250,7 +250,7 @@ export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<Ren
   }
   assertRenderOutsideRestore(paths.infraDir, opts);
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
-  coreServices.readAppliedReleaseSelection(paths.infraDir);
+  coreServices.releaseSelection();
   assertCliDeploymentSecrets();
   provisionControlDirectories(paths.infraDir);
   return withConfigurationGenerationWriter(paths.infraDir, (writer) =>
@@ -652,7 +652,7 @@ export function registerComposeCommands(program: Command): void {
         const r = await renderComposeForRepo({ release: manifest, expectedCurrentRevisionId });
         log.ok(`Pinned release ${manifest.release} → ${r.revisionId}`);
         log.dim(
-          "Start it with `openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",
+          "Start it with `openmapx compose up`. For an existing installation, run `openmapx update check` and review the apply command it prints.",
         );
       } catch (err) {
         log.err(`Release operation failed: ${(err as Error).message}`);

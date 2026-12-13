@@ -83,7 +83,7 @@ export async function runCliServiceLifecycle(options: {
   if (options.action === "update" && options.serviceIds.includes("data-manager"))
     throw new ServiceLifecycleCommandError(
       1,
-      "Coordinator Update requires its guarded administrative workflow: use System → Updates or authenticated `openmapx update apply` after `compose release --check`",
+      "Update Data Manager with the rest of OpenMapX. Run `openmapx update check` and review the apply command it prints.",
     );
   const { randomBytes, randomUUID } = await import("node:crypto");
   const { mkdirSync } = await import("node:fs");
@@ -468,7 +468,7 @@ export async function runCliServiceLifecycle(options: {
         if (
           release.touchesReleasePinnedServices(selected) &&
           !services.readAppliedRelease(paths.infraDir) &&
-          services.readAppliedReleaseSelection(paths.infraDir).kind !== "local"
+          services.releaseSelection().kind !== "local"
         )
           throw new ServiceLifecycleCommandError(
             1,

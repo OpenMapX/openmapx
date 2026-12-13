@@ -3,7 +3,13 @@
  * way on from an open update, without the API. Finish and revert run the
  * candidate's release helper in this process, under a host lease on every
  * registered service, with an attempt file that names this launcher
- * container, so a later command can tell that a killed attempt is gone.
+ * container, so a later command can tell that a killed attempt is gone. A
+ * finish that commits an update `update apply` started also applies the data
+ * links it changed, under that lease. A host attempt killed after it closed
+ * the update, such as while it applied those links, still holds its lease:
+ * finish and revert take it over once its launcher container has stopped. So
+ * they do for an `update apply` that stopped before it published its update,
+ * which `update status` names (see `host-apply-staging.ts`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -41,13 +47,23 @@ import {
 import { assertValidBackupName, readBackupManifest, resolveBackupDir } from "./backup-common";
 import { readMaintenanceRelease } from "./control-resolve";
 import { cliProcessOptions } from "./execution-deadline";
-import { ownContainerId, takeOverDeadHostAttempt } from "./host-attempt-takeover";
+import { stagedApplyLines, takeOverStoppedApplies } from "./host-apply-staging";
+import {
+  HOST_APPLY_LEASE_KIND,
+  type HostAttemptLease,
+  HostAttemptStillRunning,
+  hostLeaseMatches,
+  launcherContainerRunning,
+  ownContainerId,
+  takeOverDeadHostAttempt,
+} from "./host-attempt-takeover";
 import {
   currentHostLease,
   leasedHostEffect,
   registeredServiceIds,
   withHostTargets,
 } from "./host-effect";
+import type { HostReleaseFence } from "./host-release-fence";
 import { ensureComposeImages, ensureReferencedImages, imagePullRunner } from "./image-acquisition";
 import {
   type LauncherContext,
@@ -55,6 +71,19 @@ import {
   reexecInRelease,
   runningRelease,
 } from "./launcher-reexec";
+import {
+  recordedAttemptOutcome,
+  releaseDataAdmission,
+  restoreInterruptedPostgis,
+  settleReleaseData,
+} from "./release-data-admission";
+import { applyChangedDataLinks, applyCurrentDataLinks } from "./release-data-links";
+import {
+  ensureReleaseImage,
+  type ReleaseImageDeps,
+  releaseImageMismatchOf,
+  releaseImageOps,
+} from "./release-image-platform";
 
 type Mode = "finish" | "revert";
 
@@ -80,7 +109,7 @@ const NO_REGISTRY_DIGEST =
   "This update's release has no registry digest; run the command from a checkout.";
 
 /** What the host attempt does outside its own files; tests pass their own. */
-export interface HostReleaseAttemptDeps {
+export interface HostReleaseAttemptDeps extends ReleaseImageDeps {
   launcher(): LauncherContext | null;
   ownContainerId(): Promise<string | null>;
   imageIdOf(reference: string): Promise<string>;
@@ -92,8 +121,11 @@ export interface HostReleaseAttemptDeps {
   agentContainerRunning(): Promise<boolean>;
   /** Starts the agent from the current generation under a lease on it; its exit code. */
   startAgent(infraDir: string): Promise<number>;
+  fence: HostReleaseFence;
+  restorePostgis: typeof restoreInterruptedPostgis;
   serviceIds(): Promise<string[]>;
   generationImages(infraDir: string, revisionId: string): Promise<string[]>;
+  generationRelease(infraDir: string, revisionId: string): services.ReleaseManifest | null;
   imagePresent(reference: string): Promise<boolean>;
   /** Makes `reference` of the instance at `infraDir` present. */
   pullImage(reference: string, signal: AbortSignal, infraDir: string): Promise<void>;
@@ -117,9 +149,10 @@ export interface HostReleaseAttemptDeps {
       signal: AbortSignal;
     },
   ): Promise<ReleaseOutcome>;
+  /** Applies the current generation's data links under the held lease; a line saying what it did. */
+  applyLinks: typeof applyCurrentDataLinks;
   sleep(ms: number, signal: AbortSignal): Promise<void>;
   now(): number;
-  print(line: string): void;
 }
 
 async function dockerOutput(args: readonly string[], timeout = DOCKER_READ_MS): Promise<string> {
@@ -286,6 +319,9 @@ const defaultDeps: HostReleaseAttemptDeps = {
   startAgent: startAgentContainer,
   serviceIds: registeredServiceIds,
   generationImages,
+  generationRelease: (infraDir, id) =>
+    services.readGenerationRelease(infraDir, id)?.manifest ?? null,
+  ...releaseImageOps,
   imagePresent,
   pullImage: pullGenerationImage,
   storage: measureHelperStorage,
@@ -300,6 +336,9 @@ const defaultDeps: HostReleaseAttemptDeps = {
         : mode === "resolve"
           ? runResolveMode(input)
           : Promise.reject(new Error(`A host attempt does not run ${mode}`)),
+  fence: releaseDataAdmission,
+  restorePostgis: restoreInterruptedPostgis,
+  applyLinks: applyCurrentDataLinks,
   sleep: (ms, signal) =>
     new Promise((resolve) => {
       if (signal.aborted) return resolve();
@@ -322,8 +361,7 @@ function withDefaults(deps: Partial<HostReleaseAttemptDeps>): HostReleaseAttempt
 /** The outcome the newest attempt recorded, or null while it has none. */
 function newestOutcome(infraDir: string, updateId: string): ReleaseOutcome | null {
   const attempt = services.newestReleaseAttempt(infraDir, updateId);
-  const progress = services.readReleaseProgress(infraDir, updateId);
-  return attempt !== null && progress?.attemptId === attempt.attemptId ? progress.outcome : null;
+  return attempt === null ? null : recordedAttemptOutcome(infraDir, updateId, attempt.attemptId);
 }
 
 /** The leases named in the update's attempt files that an earlier host attempt did not take. */
@@ -405,38 +443,68 @@ function effectiveMode(
   return interruptedAttempt(infraDir, attempt.updateId, attempt.attemptId).mode;
 }
 
-/** Makes every image of `revisionId` present before the first effect; a generation not retained pulls nothing. */
+const UNREADABLE_IMAGES =
+  "Could not read the images of the target configuration. Check the retained generation and Docker Compose before retrying.";
+
+/** Verify the target generation before using its release pins with host credentials.
+ * Unrelated images still follow their own credential policy. */
 async function pullTargetImages(
   infraDir: string,
   revisionId: string,
+  expectedDigest: string,
   signal: AbortSignal,
   deps: HostReleaseAttemptDeps,
-): Promise<string[]> {
+) {
   let images: string[];
   try {
     images = await deps.generationImages(infraDir, revisionId);
   } catch {
-    // The helper refuses a generation that is not retained with its own reason.
-    return [];
+    signal.throwIfAborted();
+    // Let revert diagnose a missing backup or pruned generation first.
+    return null;
+  }
+  const manifest = deps.generationRelease(infraDir, revisionId);
+  if (!manifest || `sha256:${services.releaseManifestDigest(manifest)}` !== expectedDigest)
+    throw new Error(
+      "The target generation does not pin the recorded release. Check the update and the retained configuration.",
+    );
+  const pins = new Set(Object.values(manifest.images));
+  const pinned = images.filter((reference) => pins.has(reference));
+  let platform = "";
+  if (pinned.length) {
+    try {
+      platform = await deps.releasePlatform();
+    } catch (cause) {
+      signal.throwIfAborted();
+      throw new Error(
+        "The host's platform could not be read, or no release is built for it. Check the Docker daemon and host architecture before retrying.",
+        { cause },
+      );
+    }
   }
   const missing: string[] = [];
-  for (const reference of images)
-    if (!(await deps.imagePresent(reference))) missing.push(reference);
-  for (const reference of missing) {
+  for (const reference of images) {
     signal.throwIfAborted();
-    deps.print(`Pulling ${reference}`);
+    const release = pins.has(reference);
+    if (!release && (await deps.imagePresent(reference))) continue;
+    let mismatch: string | null = null;
     try {
-      await deps.pullImage(reference, signal, infraDir);
+      if (release) mismatch = await ensureReleaseImage(reference, platform, signal, deps);
+      else {
+        deps.print(`Pulling ${reference}`);
+        await deps.pullImage(reference, signal, infraDir);
+        if (!(await deps.imagePresent(reference))) missing.push(reference);
+      }
     } catch (error) {
+      signal.throwIfAborted();
       throw new Error(
         `The image ${reference} could not be pulled, so the update was left as it is: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    if (mismatch)
+      throw new Error(`The image ${reference} cannot be used for recovery: ${mismatch}.`);
   }
-  const absent: string[] = [];
-  for (const reference of missing)
-    if (!(await deps.imagePresent(reference))) absent.push(reference);
-  return absent;
+  return { missing, pinned, platform };
 }
 
 /**
@@ -468,25 +536,21 @@ async function prepareRevert(
   update: ReleaseUpdateRecord,
   progress: ReleaseProgress | null,
   input: { yes: boolean; signal: AbortSignal },
+  missingImages: string[] | null,
   deps: HostReleaseAttemptDeps,
 ): Promise<void> {
   const restored = services.earlierRevertStep(infraDir, update.updateId, progress) >= 4;
-  const missingImages = await pullTargetImages(
-    infraDir,
-    update.from.revisionId,
-    input.signal,
-    deps,
-  );
   const refusal = deps.revertRefusal({
     infraDir,
     update,
-    missingImages,
+    missingImages: missingImages ?? [],
     storage: await deps.storage(infraDir),
     now: new Date(deps.now()),
     restored,
   });
   if (refusal !== null)
     throw new Error(`The revert was refused (${refusal.code}): ${refusal.message}`);
+  if (missingImages === null) throw new Error(UNREADABLE_IMAGES);
   if (input.yes) return;
   const lines = [`This returns the instance to ${update.from.releaseId}.`];
   if (!restored && update.backupId !== null) {
@@ -528,11 +592,18 @@ export async function runHostReleaseAttempt(
   };
   // Throws when an update record that may be the newest cannot be read.
   services.openReleaseUpdate(infraDir);
-  if (services.listReleaseUpdates(infraDir)[0]?.updateId !== updateId)
-    throw new Error(`Update ${updateId} is not the newest update`);
+  const newest = services.listReleaseUpdates(infraDir)[0];
+  if (newest?.updateId !== updateId) throw new Error(`Update ${updateId} is not the newest update`);
+  // A killed host attempt holds every service, the agent's included, until
+  // its lease is taken over: first, so that the agent can start.
+  const killedOutcome = newestOutcome(infraDir, updateId);
+  const killed = deadHostAttempt(infraDir, updateId, killedOutcome);
+  const tookOver =
+    killed !== null && (await takeOverDeadAttempt(infraDir, newest, killed, killedOutcome, deps));
   // A stopped agent settles nothing: start it, as a missing one is created,
-  // so it releases the maintenance this attempt would otherwise wait for.
-  if (!(await deps.agentContainerRunning())) {
+  // so it releases the maintenance this attempt would otherwise wait for. An
+  // update that only host commands ran has neither, so nothing waits for it.
+  if (!hostOnlyUpdate(infraDir, newest) && !(await deps.agentContainerRunning())) {
     deps.print(
       (await deps.agentContainerExists())
         ? "The operations agent is not running; starting it from the current configuration."
@@ -547,9 +618,17 @@ export async function runHostReleaseAttempt(
   const dead = deadHostAttempt(infraDir, updateId, recorded);
   if (open?.update.updateId !== updateId) {
     // An attempt killed after it closed the update still holds every service.
-    if (dead) await takeOverDeadAttempt(infraDir, updateId, dead, recorded, deps);
+    const closedByKilled =
+      (dead !== null && (await takeOverDeadAttempt(infraDir, newest, dead, recorded, deps))) ||
+      tookOver;
     const outcome = recorded ?? "unknown";
     deps.print(`Update ${updateId} is no longer open; it ended ${outcome}.`);
+    // Killed between its commit and its data links, a host attempt left
+    // them to the operator: no maintenance owes them.
+    if (closedByKilled && outcome === "committed" && newest.maintenanceId === null)
+      deps.print(
+        "The interrupted attempt may not have applied the update's data links: run openmapx data link.",
+      );
     return outcome;
   }
   const { update, progress } = open;
@@ -562,27 +641,59 @@ export async function runHostReleaseAttempt(
   // A dead attempt of the requested mode continues as resolve would; one of
   // the other mode only gives up its lease.
   const resolve = dead !== null && recorded === null && effectiveMode(infraDir, dead) === mode;
-  if (dead) await takeOverDeadAttempt(infraDir, updateId, dead, recorded, deps);
-  if (mode === "revert") await prepareRevert(infraDir, update, progress, input, deps);
-  else {
-    // The raw progress, as the finish reads it: the newest attempt may have
-    // written none, while an earlier one recorded the committed generation.
-    const committed = services.readReleaseProgress(infraDir, updateId)?.committedRevisionId;
-    if (committed) {
-      const absent = await pullTargetImages(infraDir, committed, signal, deps);
-      if (absent.length)
-        throw new Error(`These images are not on the host after their pull: ${absent.join(", ")}`);
-    }
-  }
+  if (dead) await takeOverDeadAttempt(infraDir, newest, dead, recorded, deps);
+  // The newest attempt may have left no progress. Finish reads the last
+  // committed generation even if an earlier attempt recorded it.
+  const target =
+    mode === "revert"
+      ? update.from.revisionId
+      : services.readReleaseProgress(infraDir, updateId)?.committedRevisionId;
+  const images = target
+    ? await pullTargetImages(
+        infraDir,
+        target,
+        mode === "revert" ? update.from.manifestDigest : update.to.manifestDigest,
+        signal,
+        deps,
+      )
+    : null;
+  if (mode === "revert")
+    await prepareRevert(infraDir, update, progress, input, images?.missing ?? null, deps);
+  else if (target && !images) throw new Error(UNREADABLE_IMAGES);
+  else if (images?.missing.length)
+    throw new Error(
+      `These images are not on the host after their pull: ${images.missing.join(", ")}`,
+    );
   const attemptId = randomUUID();
   const targets = await deps.serviceIds();
-  const outcome = await withHostTargets<ReleaseOutcome>(
+  const { outcome, links } = await withHostTargets<{ outcome: ReleaseOutcome; links: string[] }>(
     {
       kind: `release.${mode}`,
       targets,
       budgetMs: RELEASE_HELPER_BUDGET_MS,
-      settlementOf: (owner, result) =>
-        releaseLeaseSettlement(owner, { updateId, attemptId, outcome: result ?? "unknown" }),
+      releaseUpdateId: updateId,
+      settlementOf: async (owner, result) => {
+        const outcome = result?.outcome ?? recordedAttemptOutcome(infraDir, updateId, attemptId);
+        if (update.maintenanceId === null) {
+          try {
+            await settleReleaseData(deps.fence, rootDir, updateId, outcome);
+          } catch (error) {
+            deps.print(
+              `The update recorded ${outcome}, but data jobs are still paused. Run openmapx update status. Once the launcher has stopped, restore database access and run openmapx update finish to release the services.`,
+            );
+            throw error;
+          }
+          if (!result && outcome === "committed")
+            deps.print(
+              "The update recorded committed before reporting failed. Run openmapx update status, then openmapx data link.",
+            );
+        }
+        return releaseLeaseSettlement(owner, {
+          updateId,
+          attemptId,
+          outcome: outcome ?? "unknown",
+        });
+      },
     },
     async () => {
       const held = currentHostLease();
@@ -599,6 +710,34 @@ export async function runHostReleaseAttempt(
         throw new Error(
           "The update changed during preparation. Run openmapx update status before retrying.",
         );
+      }
+      if (images) {
+        // The confirmation may have been open while Docker's cached platform changed.
+        for (const reference of images.pinned) {
+          signal.throwIfAborted();
+          const mismatch = await releaseImageMismatchOf(reference, images.platform, deps);
+          if (mismatch)
+            throw new Error(`The image ${reference} cannot be used for recovery: ${mismatch}.`);
+        }
+      }
+      if (update.maintenanceId === null) {
+        if (
+          progress?.services.some(
+            (entry) =>
+              entry.id === services.CORE_SERVICE_ID.postgis &&
+              ["recreate_attempted", "rollback_attempted", "rollback_failed"].includes(entry.phase),
+          )
+        ) {
+          await deps.restorePostgis(
+            infraDir,
+            update.from.revisionId,
+            progress.committedRevisionId,
+            signal,
+            deps.print,
+          );
+        }
+        signal.throwIfAborted();
+        await deps.fence.verify({ rootDir, updateId, manifestDigest: update.to.manifestDigest });
       }
       const attempt: ReleaseAttemptRecord = {
         version: 1,
@@ -618,14 +757,23 @@ export async function runHostReleaseAttempt(
         ),
         attempt,
       );
-      return deps.runMode(attempt.mode, { rootDir, attempt, update, signal });
+      const outcome = await deps.runMode(attempt.mode, { rootDir, attempt, update, signal });
+      // An update `update apply` started has no maintenance whose data links
+      // the agent or converge apply: the finish that commits it applies them
+      // under its lease, as the apply does when it commits.
+      const links =
+        mode === "finish" && outcome === "committed" && update.maintenanceId === null
+          ? await applyChangedDataLinks(rootDir, update, deps.applyLinks)
+          : [];
+      return { outcome, links };
     },
   );
+  for (const line of links) deps.print(line);
   // A maintenance that ended partial or unknown before its data links leaves
   // them owed on its record; converge applies them, this process does not.
   if (mode === "finish" && outcome === "committed" && linksOwed(infraDir, update, deps))
     deps.print(
-      "The update's data links are still owed; this command does not apply them. Once the API runs, run converge (openmapx system converge, or Converge in Admin → System), as the attention item there says.",
+      "The update still needs its data links. Run openmapx system converge on this host to apply them.",
     );
   return outcome;
 }
@@ -651,6 +799,21 @@ function linksOwed(
 }
 
 /**
+ * Whether only host commands ran the update: `update apply` started it, with
+ * no maintenance, and no agent launched an attempt of it. Nothing of such an
+ * update waits for the agent. Throws when an attempt cannot be read.
+ */
+function hostOnlyUpdate(infraDir: string, update: ReleaseUpdateRecord): boolean {
+  return (
+    update.maintenanceId === null &&
+    update.apiJobId === null &&
+    services
+      .listReleaseAttempts(infraDir, update.updateId)
+      .every((attempt) => attempt.launchedBy === "host-cli")
+  );
+}
+
+/**
  * A killed host attempt of the update: it recorded no outcome, or it did and
  * was killed before it released its lease.
  */
@@ -666,28 +829,95 @@ function deadHostAttempt(
   return store.get(newest.leaseId) !== undefined ? newest : null;
 }
 
-/** Settles and releases a killed host attempt's lease with the outcome it recorded. */
+/** The host lease kinds of each attempt mode: a resolve continues a finish or a revert under that command's lease. */
+const ATTEMPT_LEASE_KINDS: Readonly<Record<ReleaseAttemptRecord["mode"], readonly string[]>> = {
+  apply: [HOST_APPLY_LEASE_KIND],
+  finish: ["release.finish"],
+  revert: ["release.revert"],
+  resolve: ["release.finish", "release.revert"],
+};
+
+/** The host lease a host attempt recorded that it took. */
+function attemptLease(attempt: ReleaseAttemptRecord): HostAttemptLease {
+  return {
+    ownerKinds: ATTEMPT_LEASE_KINDS[attempt.mode],
+    deadlineAt: Date.parse(attempt.deadlineAt),
+  };
+}
+
+/** Whether a recorded outcome closed the update: any but partial and unknown. */
+function closingOutcome(recorded: ReleaseOutcome | null): recorded is ReleaseOutcome {
+  return recorded !== null && recorded !== "partial" && recorded !== "unknown";
+}
+
+/**
+ * The `control resolve` that ends the lease of a host attempt nothing can
+ * check: as failed while the update is open, so that a finish or a revert
+ * continues it; otherwise as the outcome it recorded, followed by the data
+ * links a committed update without a maintenance may still owe.
+ */
+function resolveCommand(
+  operationKey: string,
+  update: ReleaseUpdateRecord,
+  recorded: ReleaseOutcome | null,
+): string {
+  const command = `openmapx control resolve --op ${operationKey} --as`;
+  if (!closingOutcome(recorded)) return `${command} failed`;
+  if (recorded === "contained" || recorded === "rolled_back") return `${command} failed`;
+  return recorded === "committed" && update.maintenanceId === null
+    ? `${command} committed, then openmapx data link`
+    : `${command} committed`;
+}
+
+/**
+ * Settles and releases a killed host attempt's lease with the outcome it
+ * recorded; whether it took it over, which a lease already gone needs not.
+ * Only the lease the attempt took is taken over, and only once its launcher
+ * container has stopped.
+ */
 async function takeOverDeadAttempt(
   infraDir: string,
-  updateId: string,
+  update: ReleaseUpdateRecord,
   dead: ReleaseAttemptRecord,
   recorded: ReleaseOutcome | null,
   deps: HostReleaseAttemptDeps,
-): Promise<void> {
-  const taken = await takeOverDeadHostAttempt({
-    infraDir,
-    leaseId: dead.leaseId,
-    launcherContainerId: dead.launcherContainerId,
-    ...(deps.containerRunning ? { containerRunning: deps.containerRunning } : {}),
-    settlement: (owner) =>
-      releaseLeaseSettlement(owner, {
-        updateId,
-        attemptId: dead.attemptId,
-        outcome: recorded ?? "unknown",
-      }),
-  });
+): Promise<boolean> {
+  let taken: Awaited<ReturnType<typeof takeOverDeadHostAttempt>>;
+  try {
+    taken = await takeOverDeadHostAttempt({
+      infraDir,
+      leaseId: dead.leaseId,
+      launcherContainerId: dead.launcherContainerId,
+      attemptLease: attemptLease(dead),
+      beforeRelease: async () => {
+        if (update.maintenanceId === null)
+          await settleReleaseData(
+            deps.fence,
+            dirname(dirname(infraDir)),
+            update.updateId,
+            recorded,
+          );
+      },
+      ...(deps.containerRunning ? { containerRunning: deps.containerRunning } : {}),
+      settlement: (owner) =>
+        releaseLeaseSettlement(owner, {
+          updateId: update.updateId,
+          attemptId: dead.attemptId,
+          outcome: recorded ?? "unknown",
+        }),
+    });
+  } catch (error) {
+    if (!(error instanceof HostAttemptStillRunning)) throw error;
+    const attempt = `The ${dead.mode} attempt ${error.operationKey} of update ${update.updateId}`;
+    throw new Error(
+      error.containerId === null
+        ? `${attempt} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolveCommand(error.operationKey, update, recorded)}${closingOutcome(recorded) ? "." : " and repeat this command."}`
+        : `${attempt} still runs in launcher container ${error.containerId}${recorded === null ? "" : ` after it recorded ${recorded}`}. Wait for it to end, then run openmapx update status.`,
+    );
+  }
   if (taken.tookOver)
     deps.print(`Took over the lease of the interrupted attempt ${taken.operationKey}`);
+  return taken.tookOver;
 }
 
 /**
@@ -723,8 +953,37 @@ export async function runHostUpdateCommand(
           : undefined;
       })();
     if (!update) {
-      deps.print("No update is open.");
-      return 1;
+      // A host attempt killed after it closed the update, such as while it
+      // applied the data links after its commit, still holds every service.
+      const newest = services.listReleaseUpdates(infraDir)[0];
+      if (
+        !newest ||
+        !deadHostAttempt(infraDir, newest.updateId, newestOutcome(infraDir, newest.updateId))
+      ) {
+        // So does an update apply that stopped before it published its update.
+        const staged = await takeOverStoppedApplies({
+          infraDir,
+          fence: deps.fence,
+          ...(deps.containerRunning ? { containerRunning: deps.containerRunning } : {}),
+          print: deps.print,
+        });
+        if (staged.stillHeld.length > 0) throw new Error(staged.stillHeld.join("\n"));
+        if (staged.tookOver) return 0;
+        deps.print("No update is open.");
+        return 1;
+      }
+      // Only its lease is taken over: the release running here does that.
+      await runHostReleaseAttempt(
+        {
+          infraDir,
+          updateId: newest.updateId,
+          mode: input.mode,
+          yes: input.yes,
+          signal: input.signal,
+        },
+        deps,
+      );
+      return services.openReleaseUpdate(infraDir)?.update.updateId === newest.updateId ? 1 : 0;
     }
     const context = deps.launcher();
     if (context === null) deps.print(OUTSIDE_LAUNCHER);
@@ -736,6 +995,7 @@ export async function runHostUpdateCommand(
       if (update.to.ociDigest === null) throw new Error(NO_REGISTRY_DIGEST);
       return await deps.reexecInRelease(update.to.ociDigest, input.argv, {
         manifestDigest: update.to.manifestDigest,
+        signal: input.signal,
       });
     }
     const outcome = await runHostReleaseAttempt(
@@ -766,27 +1026,106 @@ function describeLease(lease: StoredLeaseRecord): string {
 }
 
 /**
+ * The newest attempt of the update when a host command ran it and the lease
+ * it took is still held, with that lease.
+ */
+function heldHostAttempt(
+  infraDir: string,
+  updateId: string,
+): { attempt: ReleaseAttemptRecord; lease: StoredLeaseRecord } | null {
+  const attempt = services.newestReleaseAttempt(infraDir, updateId);
+  if (attempt?.launchedBy !== "host-cli") return null;
+  const lease = openLeaseStore({
+    directory: leaseStoreDirectory(infraDir),
+    purpose: "host-cli",
+  }).get(attempt.leaseId);
+  return lease && hostLeaseMatches(lease, attemptLease(attempt)) ? { attempt, lease } : null;
+}
+
+/**
+ * What `update status` says of a newest attempt that a host command ran and
+ * whose lease is still held: whether its launcher container still runs, has
+ * stopped so that finish or revert take its lease over, or cannot be checked.
+ */
+async function hostAttemptLines(
+  infraDir: string,
+  update: ReleaseUpdateRecord,
+  deps: HostReleaseAttemptDeps,
+): Promise<string[]> {
+  const held = heldHostAttempt(infraDir, update.updateId);
+  if (!held) return [];
+  const { attempt, lease } = held;
+  const key = lease.owner.operationKey;
+  const container = attempt.launcherContainerId;
+  let state: "running" | "stopped" | "outside" | "unknown" = "outside";
+  if (container !== null) {
+    try {
+      state = (await (deps.containerRunning ?? launcherContainerRunning)(container))
+        ? "running"
+        : "stopped";
+    } catch {
+      state = "unknown";
+    }
+  }
+  const recorded = newestOutcome(infraDir, update.updateId);
+  const resolve = resolveCommand(key, update, recorded);
+  if (!closingOutcome(recorded))
+    return [
+      {
+        running: `It still runs in launcher container ${container}; wait for it to end before finishing or reverting.`,
+        stopped: `Its launcher container ${container} has stopped: update finish and update revert take over its lease.`,
+        outside: `It was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, end it with ${resolve}.`,
+        unknown: `Docker cannot say whether its launcher container ${container} still runs.`,
+      }[state],
+    ];
+  const its = `Its ${attempt.mode} attempt ${key}`;
+  return [
+    {
+      running: `${its} still runs in launcher container ${container} and holds the services until it ends.`,
+      stopped: `${its} still holds the services, but its launcher container ${container} has stopped: run openmapx update finish to take over its lease.`,
+      outside: `${its} still holds the services and was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolve}.`,
+      unknown: `${its} still holds the services. Docker cannot say whether its launcher container ${container} still runs.`,
+    }[state],
+  ];
+}
+
+/**
  * What `update status` prints: the update's releases, its outcome and phase,
- * the failed service with the helper's message, the backup a revert returns
- * to, every lease of another operation that would make finish or revert
- * wait or refuse, whether an agent container exists, and the two commands.
+ * whether a host attempt that still holds its lease runs, the failed service
+ * with the helper's message, the backup a revert returns to, every lease of
+ * another operation that would make finish or revert wait or refuse, whether
+ * an agent container exists, and the two commands. Without an open update,
+ * the last update and whether the host attempt that closed it still holds
+ * its lease. Either way, each `update apply` that holds its lease without
+ * having published its update, and whether its launcher container runs.
  */
 export async function describeOpenUpdate(
   infraDir: string,
   partial: Partial<
-    Pick<HostReleaseAttemptDeps, "runningHelperAttempts" | "agentContainerExists">
+    Pick<
+      HostReleaseAttemptDeps,
+      "runningHelperAttempts" | "agentContainerExists" | "containerRunning"
+    >
   > = {},
 ): Promise<string[]> {
   const deps = withDefaults(partial);
   const open = services.openReleaseUpdate(infraDir);
+  const staged = () => stagedApplyLines(infraDir, deps.containerRunning);
   if (!open) {
     const last = services.readLastReleaseUpdate(infraDir);
-    return last
-      ? [
-          "No update is open.",
-          `The last update ${last.updateId}, ${last.fromRelease} to ${last.toRelease}, ended ${last.outcome ?? "without a recorded outcome"}.`,
-        ]
-      : ["No update is open."];
+    const newest = services.listReleaseUpdates(infraDir)[0];
+    return [
+      "No update is open.",
+      ...(last
+        ? [
+            `The last update ${last.updateId}, ${last.fromRelease} to ${last.toRelease}, ended ${last.outcome ?? "without a recorded outcome"}.`,
+            ...(newest?.updateId === last.updateId
+              ? await hostAttemptLines(infraDir, newest, deps)
+              : []),
+          ]
+        : []),
+      ...(await staged()),
+    ];
   }
   const { update, progress } = open;
   const attempts = services.listReleaseAttempts(infraDir, update.updateId);
@@ -796,6 +1135,7 @@ export async function describeOpenUpdate(
     `Outcome: ${open.reason === "no-outcome" ? "none recorded" : open.reason}${progress?.phase ? `, phase ${progress.phase}` : ""}`,
   ];
   if (newest) lines.push(`Newest attempt: ${newest.mode}, launched by ${newest.launchedBy}`);
+  lines.push(...(await hostAttemptLines(infraDir, update, deps)));
   if (progress?.failedService)
     lines.push(
       `Failed service: ${progress.failedService}${progress.message ? `: ${progress.message}` : ""}`,
@@ -823,10 +1163,19 @@ export async function describeOpenUpdate(
     lines.push("Held by other operations (finish and revert wait or refuse while they are):");
     for (const lease of others) lines.push(`  ${describeLease(lease)}`);
   }
+  lines.push(...(await staged()));
+  let hostOnly: boolean;
+  try {
+    hostOnly = hostOnlyUpdate(infraDir, update);
+  } catch {
+    hostOnly = false;
+  }
   lines.push(
     (await deps.agentContainerExists())
       ? "The operations agent container exists."
-      : "No operations agent container exists; update finish and update revert start it from the current configuration.",
+      : hostOnly
+        ? "No operations agent container exists; nothing of this update waits for it."
+        : "No operations agent container exists; update finish and update revert start it from the current configuration.",
   );
   lines.push("Finish the update: openmapx update finish");
   if (update.backupId !== null)

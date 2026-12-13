@@ -145,7 +145,7 @@ async function recreateAndAwait(input: {
  */
 export async function affectedServices(infraDir: string, revisionId: string): Promise<string[]> {
   const enabled = coreServices.readAppliedComposeServiceIds(infraDir, revisionId);
-  const drift = await coreServices.serviceDrift(infraDir, await stackContainers(), {
+  const drift = await coreServices.serviceDrift(infraDir, await stackContainers(infraDir), {
     revisionId,
     readHashes: coreServices.composeConfigHashReader(helperDocker),
   });

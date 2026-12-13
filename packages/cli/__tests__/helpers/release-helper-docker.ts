@@ -3,6 +3,7 @@
  * clock the test moves. */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { services as coreServices } from "@openmapx/core/server";
 import { parse as parseYaml } from "yaml";
 import type { HelperClock } from "../../src/release-helper/attempt";
@@ -184,6 +185,12 @@ function subcommand(args: readonly string[]): string | undefined {
   return args[args.indexOf("-f") + 2];
 }
 
+/** The project directory Compose labels a container with: the one given, else the first file's directory. */
+function workingDirOf(args: readonly string[], composeFile: string): string {
+  const at = args.indexOf("--project-directory");
+  return at < 0 ? dirname(composeFile) : (args[at + 1] ?? "");
+}
+
 function readFingerprint(): string {
   const next = docker.reads.shift();
   if (next === "fail" || clock.t < docker.unreadableUntil) throw Error("postgis is restarting");
@@ -264,6 +271,7 @@ function composeRecreate(args: string[]): { stdout: string } {
       "com.docker.compose.service": serviceId,
       "com.docker.compose.oneoff": "False",
       "com.docker.compose.project.config_files": composeFile,
+      "com.docker.compose.project.working_dir": workingDirOf(args, composeFile),
       "com.docker.compose.version": "5.7.2",
       "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
     },
@@ -298,6 +306,7 @@ function composeStart(args: string[]): { stdout: string } {
         "com.docker.compose.service": serviceId,
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project.config_files": composeFile,
+        "com.docker.compose.project.working_dir": workingDirOf(args, composeFile),
         "com.docker.compose.version": "5.7.2",
         "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
       },
@@ -323,6 +332,12 @@ function inspected(container: FakeContainer, format: string): string {
           ? { Health: { Status: container.health, Log: container.healthLog ?? [] } }
           : {}),
       },
+    });
+  if (format.includes(".State.Running") && format.includes(".Config.Labels}}"))
+    return JSON.stringify({
+      id: container.id,
+      running: container.running,
+      labels: container.labels,
     });
   if (format.includes(".Config.Labels}}"))
     return JSON.stringify({ id: container.id, image: container.image, labels: container.labels });
@@ -468,7 +483,7 @@ export async function fakeExeca(
   throw Error(`Unexpected docker ${args.join(" ")}`);
 }
 
-/** The API container a generation created, running. */
+/** The container a generation created for the service from its compose file, running. */
 export function serviceContainer(serviceId: string, revisionFile: string): FakeContainer {
   return {
     id: containerIdOf(serviceId),
@@ -480,6 +495,7 @@ export function serviceContainer(serviceId: string, revisionFile: string): FakeC
       "com.docker.compose.service": serviceId,
       "com.docker.compose.oneoff": "False",
       "com.docker.compose.project.config_files": revisionFile,
+      "com.docker.compose.project.working_dir": dirname(revisionFile),
     },
   };
 }

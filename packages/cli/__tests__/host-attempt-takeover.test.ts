@@ -377,6 +377,66 @@ describe("taking over a dead host attempt", () => {
     expect(leaseStore.get(dead)).toMatchObject({ leaseId: dead });
   });
 
+  it.each([
+    ["another command's kind", ["release.apply"], 0],
+    ["another deadline", ["release.finish"], 1_000],
+  ])(
+    "leaves a lease of %s than the attempt that names it recorded, without asking Docker",
+    async (_case, ownerKinds, shift) => {
+      const lease = await heldHostRoot({ kind: "release.finish" });
+      const containerRunning = vi.fn(async () => false);
+      await expect(
+        takeOverDeadHostAttempt({
+          infraDir,
+          leaseId: dead,
+          launcherContainerId: otherId,
+          attemptLease: { ownerKinds, deadlineAt: lease.owner.deadlineAt + shift },
+          settlement: known,
+          containerRunning,
+        }),
+      ).rejects.toThrow(
+        `The lease ${dead} is held by release.finish ${lease.owner.operationKey}, not by the attempt that names it; it is left as it is.`,
+      );
+      expect(containerRunning).not.toHaveBeenCalled();
+      expect(leaseStore.get(dead)?.state).toBe("held");
+    },
+  );
+
+  it("takes over a lease that matches the attempt naming it", async () => {
+    const lease = await heldHostRoot({ kind: "release.apply" });
+    await expect(
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        attemptLease: { ownerKinds: ["release.apply"], deadlineAt: lease.owner.deadlineAt },
+        settlement: known,
+        containerRunning: async () => false,
+      }),
+    ).resolves.toEqual({ tookOver: true, operationKey: lease.owner.operationKey });
+    expect(leaseStore.get(dead)).toBeUndefined();
+  });
+
+  it("ends without a take-over when another command took the lease over meanwhile", async () => {
+    const lease = await heldHostRoot({ kind: "release.apply" });
+    const takeOver = (containerRunning: (id: string) => Promise<boolean>) =>
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        settlement: known,
+        containerRunning,
+      });
+    // A second update finish settles and releases the lease while this one asks Docker.
+    await expect(
+      takeOver(async () => {
+        await expect(takeOver(async () => false)).resolves.toMatchObject({ tookOver: true });
+        return false;
+      }),
+    ).resolves.toEqual({ tookOver: false, operationKey: lease.owner.operationKey });
+    expect(leaseStore.get(dead)).toBeUndefined();
+  });
+
   it("keeps the lease when Docker cannot say whether the container runs", async () => {
     await heldHostRoot();
     await expect(

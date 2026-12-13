@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   fsyncSync,
-  mkdirSync,
   openSync,
   readFileSync,
   renameSync,
@@ -19,6 +18,7 @@ import { canonicalJson } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { RESTORE_TEST_LOCK_NAME } from "../lib/backup-restore-test";
+import { appendControlAudit, controlAuditPath } from "../lib/control-audit";
 import { completeCliCommand } from "../lib/control-context";
 import { settleMaintenanceFence } from "../lib/control-resolve";
 import { dockerCompose, dockerComposeStream, engineDocker } from "../lib/docker";
@@ -30,13 +30,18 @@ import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { ensurePlatformPrivateDirectory } from "../lib/platform-secret-files";
+import { isHostReleaseLease, resolveReleaseData } from "../lib/release-data-admission";
 import {
   assertDatabaseAllowsRollback,
   cliComposeRunner,
   planRollback,
   rollbackRecreateOrder,
 } from "../lib/rollback";
-import { pullRollbackImages, readRollbackDrift } from "../lib/rollback-host";
+import {
+  pullRollbackImages,
+  readRollbackContainers,
+  readRollbackDrift,
+} from "../lib/rollback-host";
 
 /**
  * The operator exit for the update system: what the agent's store believes is
@@ -54,7 +59,7 @@ const LOCKS = {
 
 /**
  * A busy message names an installation lock, or its reclaim guard, by its file;
- * the short name works too. An update receipt's lock is named by its path.
+ * the short name works too. Other lock files use their absolute path.
  */
 function lockPath(value: string): string {
   const name = value.replace(/\.reclaim$/, "");
@@ -124,19 +129,7 @@ function forgetUncleanExits(path: string): void {
 }
 
 function audit(entry: Record<string, unknown>): void {
-  const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
-  const directory = leaseStoreDirectory(repoPaths().infraDir);
-  // Safe mode may be the first control command on an installation.
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, "control-audit.jsonl");
-  const fd = openSync(path, "a", 0o600);
-  try {
-    writeSync(fd, `${line}\n`);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  log.info(`control audit: ${line}`);
+  appendControlAudit(repoPaths().infraDir, entry);
 }
 
 function describe(lease: StoredLeaseRecord): string[] {
@@ -183,10 +176,7 @@ interface AuditEntry {
 
 function readAudit(): AuditEntry[] {
   try {
-    return readFileSync(
-      join(leaseStoreDirectory(repoPaths().infraDir), "control-audit.jsonl"),
-      "utf8",
-    )
+    return readFileSync(controlAuditPath(repoPaths().infraDir), "utf8")
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line) as AuditEntry);
@@ -314,6 +304,10 @@ export function registerControlCommands(program: Command): void {
       }
       if (!options.op) throw new Error("Pass --op <key> or --lock <name>");
       const lease = findLease(options.op);
+      if (isHostReleaseLease(lease))
+        throw Error(
+          `The update may still be holding data jobs. Check openmapx update status. If the launcher has stopped, use openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed so the data hold is handled too.`,
+        );
       for (const line of describe(lease)) log.info(line);
       await printLive(lease.targets);
       const removed = await store().update((leases) => {
@@ -354,6 +348,7 @@ export function registerControlCommands(program: Command): void {
       // settle the agent uses releases it.
       if (lease.ownerKind === "configurationMaintenance.prepare")
         await settleMaintenanceFence(repoPaths().infraDir, lease, options.as);
+      if (isHostReleaseLease(lease)) await resolveReleaseData(repoPaths().infraDir, lease);
       const outcome: "committed" | "contained" =
         options.as === "committed" ? "committed" : "contained";
       const evidence = (identity: StoredLeaseRecord["owner"]) => ({
@@ -514,6 +509,10 @@ export function registerControlCommands(program: Command): void {
             const open = openUpdateRefusal(infraDir, "control rollback");
             if (open) throw Error(open);
             await checkDatabase();
+            // Compose recreates a service's container by its labels alone. A
+            // container another installation created, or a list that cannot be
+            // read, refuses the rollback here, while nothing has changed.
+            const containers = await readRollbackContainers(infraDir);
             // Renders nothing: the services run the bytes that configuration ran with.
             let moved: Awaited<ReturnType<typeof services.makeGenerationCurrent>>;
             try {
@@ -551,9 +550,11 @@ export function registerControlCommands(program: Command): void {
                 infraDir,
                 plan.targetRevisionId,
               );
+              // Every container is this installation's, as read before the move:
+              // recreating every enabled service replaces none of another's.
               let drift: Awaited<ReturnType<typeof readRollbackDrift>> | null;
               try {
-                drift = await readRollbackDrift(infraDir, plan.targetRevisionId);
+                drift = await readRollbackDrift(infraDir, plan.targetRevisionId, containers);
               } catch (error) {
                 log.warn(
                   `Which services differ from the previous configuration cannot be read (${errorMessage(error)}), so every service it enables is recreated.`,

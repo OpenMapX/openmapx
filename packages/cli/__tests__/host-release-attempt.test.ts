@@ -16,12 +16,14 @@ import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AGENT_SETTLE_WAIT_MS,
+  describeOpenUpdate,
   HELPER_OVERRUN_WAIT_MS,
   type HostReleaseAttemptDeps,
   runHostReleaseAttempt,
   runHostUpdateCommand,
 } from "../src/lib/host-release-attempt";
 import type { LauncherContext } from "../src/lib/launcher-reexec";
+import { revertRefusal } from "../src/release-helper/revert";
 import { formatOneManifest } from "./helpers/backup-manifest";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
@@ -33,6 +35,7 @@ const recordedId = "13c34b8c0880f6d122cdc77dd7b7e0ba2a2999a68a1e9599feee93830479
 const allServices = ["api", "data-manager", "ops-agent", "postgis", "web"];
 const otherImage = `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`;
 const ociDigest = `sha256:${"4".repeat(64)}`;
+const previous = releaseWith();
 const next = releaseWith(
   Object.fromEntries(
     services.RELEASE_IMAGE_NAMES.map((name) => [
@@ -48,7 +51,13 @@ let infraDir: string;
 let update: ReleaseUpdateRecord;
 let printed: string[];
 let errors: string[];
+const fence = {
+  prepare: vi.fn(async (_input: unknown) => {}),
+  verify: vi.fn(async (_input: unknown) => {}),
+  settle: vi.fn(async (_input: unknown) => {}),
+};
 beforeEach(() => {
+  for (const fn of Object.values(fence)) fn.mockReset();
   root = mkdtempSync(join(tmpdir(), "openmapx-host-attempt-"));
   infraDir = join(root, "infra/docker");
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
@@ -66,7 +75,7 @@ beforeEach(() => {
     maintenanceId: null,
     from: {
       releaseId: "v1.0.1",
-      manifestDigest: `sha256:${"2".repeat(64)}`,
+      manifestDigest: candidateOf(previous).manifestDigest,
       ociDigest: null,
       revisionId: G0,
       agentImageId: `sha256:${"3".repeat(64)}`,
@@ -213,6 +222,7 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     },
   );
   const value: Partial<HostReleaseAttemptDeps> = {
+    fence,
     launcher: () => null,
     ownContainerId: async () => recordedId,
     imageIdOf: async () => `sha256:${"8".repeat(64)}`,
@@ -223,6 +233,16 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     startAgent: vi.fn(async () => 0),
     serviceIds: async () => allServices,
     generationImages: async () => [],
+    generationRelease: (_infra, id) => (id === G1 ? next : previous),
+    releasePlatform: async () => "linux/amd64",
+    inspectImage: async (reference) => ({
+      id: `sha256:${"8".repeat(64)}`,
+      repoDigests: [reference],
+      os: "linux",
+      architecture: "amd64",
+      variant: null,
+    }),
+    pullReleaseImage: vi.fn(async () => {}),
     imagePresent: async () => true,
     pullImage: vi.fn(async () => {}),
     storage: async () => ({ unavailable: "measurement_failed" }) as const,
@@ -231,6 +251,7 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     containerRunning: async () => false,
     confirm: vi.fn(async () => true),
     runMode,
+    applyLinks: vi.fn(async () => "Applied the new configuration's data links."),
     sleep: async () => {},
     now: () => Date.now(),
     print: (line) => printed.push(line),
@@ -255,8 +276,10 @@ describe("re-execution in the candidate's release", () => {
       d.value,
     );
     expect(code).toBe(0);
+    // The command's stop signal stops the pull and the re-executed command too.
     expect(d.value.reexecInRelease).toHaveBeenCalledWith(ociDigest, ["update", "revert", "--yes"], {
       manifestDigest: update.to.manifestDigest,
+      signal,
     });
     expect(d.runMode).not.toHaveBeenCalled();
   });
@@ -407,7 +430,7 @@ describe("the in-process host attempt", () => {
     const { lease } = await deadHostAttempt({ launcherContainerId: "f".repeat(64) });
     const d = deps({ containerRunning: async () => true });
     await expect(runHostReleaseAttempt(attemptInput("revert"), d.value)).rejects.toThrow(
-      `The interrupted attempt ${lease.owner.operationKey} still runs in launcher container ${"f".repeat(64)}.`,
+      `The revert attempt ${lease.owner.operationKey} of update ${U} still runs in launcher container ${"f".repeat(64)}. Wait for it to end, then run openmapx update status.`,
     );
     expect(store().get(lease.leaseId)?.state).toBe("held");
     expect(attemptFiles()).toEqual(["attempt-1.json", "attempt-2.json"]);
@@ -463,14 +486,42 @@ describe("the in-process host attempt", () => {
       const d = deps();
       await expect(runHostReleaseAttempt(attemptInput(mode), d.value)).resolves.toBe(outcome);
       expect(store().get(lease.leaseId)).toBeUndefined();
+      expect(fence.settle).toHaveBeenCalledExactlyOnceWith({
+        rootDir: root,
+        updateId: U,
+        outcome: mode === "finish" ? "applied" : "contained",
+      });
       expect(printed).toEqual([
         `Took over the lease of the interrupted attempt ${lease.owner.operationKey}`,
         `Update ${U} is no longer open; it ended ${outcome}.`,
+        // No maintenance owes the links a finish killed after its commit may not have applied.
+        ...(mode === "finish"
+          ? [
+              "The interrupted attempt may not have applied the update's data links: run openmapx data link.",
+            ]
+          : []),
       ]);
       expect(d.runMode).not.toHaveBeenCalled();
       expect(attemptFiles()).toEqual(["attempt-1.json", "attempt-2.json"]);
     },
   );
+
+  it("preserves the hold and recovery route if reopening admission after a stopped launcher fails", async () => {
+    const { lease, attempt } = await deadHostAttempt({
+      launcherContainerId: "f".repeat(64),
+      mode: "finish",
+    });
+    progress(attempt.attemptId, "committed", "soaking");
+    fence.settle.mockRejectedValueOnce(Error("data link still running"));
+    const d = deps();
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      "data link still running",
+    );
+    expect(store().get(lease.leaseId)).toBeDefined();
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
+    expect(store().get(lease.leaseId)).toBeUndefined();
+    expect(d.runMode).not.toHaveBeenCalled();
+  });
 
   it("keeps the lease of a closing attempt whose launcher container still runs", async () => {
     const { lease, attempt } = await deadHostAttempt({
@@ -480,7 +531,7 @@ describe("the in-process host attempt", () => {
     progress(attempt.attemptId, "committed", "soaking");
     const d = deps({ containerRunning: async () => true });
     await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
-      `The interrupted attempt ${lease.owner.operationKey} still runs in launcher container ${"f".repeat(64)}.`,
+      `The finish attempt ${lease.owner.operationKey} of update ${U} still runs in launcher container ${"f".repeat(64)} after it recorded committed. Wait for it to end, then run openmapx update status.`,
     );
     expect(store().get(lease.leaseId)?.state).toBe("held");
   });
@@ -700,6 +751,129 @@ describe("the in-process host attempt", () => {
     expect(polls).toBe(0);
   });
 
+  it.each(["finish", "revert"] as const)(
+    "verifies the selected generation's release images before %s and after pulling",
+    async (mode) => {
+      const release = mode === "finish" ? next : previous;
+      const reference = release.images.api;
+      const pullReleaseImage = vi.fn(async () => {});
+      const d = deps({
+        generationImages: async () => [reference],
+        inspectImage: async () => ({
+          id: `sha256:${"8".repeat(64)}`,
+          repoDigests: mode === "finish" ? [reference] : [otherImage],
+          os: "linux",
+          architecture: mode === "finish" ? "arm64" : "amd64",
+          variant: null,
+        }),
+        pullReleaseImage,
+      });
+      await expect(runHostReleaseAttempt(attemptInput(mode), d.value)).rejects.toThrow(
+        mode === "finish" ? /linux\/arm64/ : /did not record it as pulled/,
+      );
+      expect(pullReleaseImage).toHaveBeenCalledWith(reference, "linux/amd64", signal);
+      expect(d.value.pullImage).not.toHaveBeenCalled();
+      expect(d.runMode).not.toHaveBeenCalled();
+      expect(attemptFiles()).toEqual(["attempt-1.json"]);
+      expect(store().list()).toEqual([]);
+    },
+  );
+
+  it("reports the pruned configuration when the matching backup is still present", async () => {
+    writeBackup();
+    const d = deps({
+      generationImages: async () => {
+        services.configurationGenerationComposeFile(infraDir, G0);
+        return [];
+      },
+      revertRefusal,
+    });
+    await expect(runHostReleaseAttempt(attemptInput("revert"), d.value)).rejects.toThrow(
+      /revert was refused \(generation_pruned\).*no longer retained/,
+    );
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(store().list()).toEqual([]);
+  });
+
+  it("keeps the actionable revert refusal when the generation and backup are gone", async () => {
+    write("update.json", { ...update, backupId: null });
+    const d = deps({
+      generationImages: async () => {
+        throw new Error("ENOENT: private configuration path");
+      },
+      revertRefusal,
+    });
+    await expect(runHostReleaseAttempt(attemptInput("revert"), d.value)).rejects.toThrow(
+      /revert was refused \(no_backup\).*openmapx update finish/,
+    );
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(attemptFiles()).toEqual(["attempt-1.json"]);
+  });
+
+  it.each(["revert", "finish"] as const)(
+    "does not %s when it cannot read the target generation's images",
+    async (mode) => {
+      const d = deps({
+        generationImages: async () => {
+          throw new Error("Compose inspection failed");
+        },
+      });
+      await expect(runHostReleaseAttempt(attemptInput(mode), d.value)).rejects.toThrow(
+        /could not read the images of the target configuration/i,
+      );
+      expect(d.runMode).not.toHaveBeenCalled();
+      expect(d.value.pullReleaseImage).not.toHaveBeenCalled();
+      expect(store().list()).toEqual([]);
+    },
+  );
+
+  it("explains why recovery stops when Docker cannot report the host platform", async () => {
+    const d = deps({
+      generationImages: async () => [next.images.api],
+      releasePlatform: async () => {
+        throw new Error("unknown architecture");
+      },
+    });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      /platform could not be read/,
+    );
+    expect(d.value.pullReleaseImage).not.toHaveBeenCalled();
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(attemptFiles()).toEqual(["attempt-1.json"]);
+  });
+
+  it("does not use a different generation's image pins for recovery", async () => {
+    const d = deps({
+      generationImages: async () => [previous.images.api],
+      generationRelease: () => previous,
+    });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      /generation does not pin the recorded release/,
+    );
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(d.value.pullImage).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the release image when the recovery lease is acquired", async () => {
+    const reference = next.images.api;
+    const d = deps({
+      generationImages: async () => [reference],
+      inspectImage: async () => ({
+        id: `sha256:${"8".repeat(64)}`,
+        repoDigests: [reference],
+        os: "linux",
+        architecture: store().list().length ? "arm64" : "amd64",
+        variant: null,
+      }),
+    });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      /linux\/arm64/,
+    );
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(attemptFiles()).toEqual(["attempt-1.json"]);
+    expect(store().list()).toEqual([]);
+  });
+
   it("makes every image of the committed generation present before a finish's lease", async () => {
     const present = new Set(["ghcr.io/openmapx/api@sha256:1"]);
     const pullImage = vi.fn(async (reference: string) => {
@@ -769,6 +943,12 @@ describe("the in-process host attempt", () => {
       JSON.stringify(
         formatOneManifest({
           name: "pre-update-0193",
+          labels: { [services.BACKUP_RESERVED_LABELS.generation]: G0 },
+          release: {
+            release: update.from.releaseId,
+            manifestDigest: update.from.manifestDigest.slice("sha256:".length),
+            ociDigest: null,
+          },
           createdAt: "2026-12-01T10:00:00.000Z",
           services: [],
         }),
@@ -810,7 +990,7 @@ describe("the in-process host attempt", () => {
   });
 
   const owedLinks =
-    "The update's data links are still owed; this command does not apply them. Once the API runs, run converge (openmapx system converge, or Converge in Admin → System), as the attention item there says.";
+    "The update still needs its data links. Run openmapx system converge on this host to apply them.";
 
   it.each(["partial", "unknown"] as const)(
     "leaves a finish of a maintenance's %s update committed and points at converge for the owed data links",
@@ -831,6 +1011,8 @@ describe("the in-process host attempt", () => {
       expect(store().list()).toEqual([]);
       expect(maintenanceRelease).toHaveBeenCalledWith(infraDir, maintenanceId);
       expect(printed).toContain(owedLinks);
+      // The maintenance owes them; the host finish does not apply them itself.
+      expect(d.value.applyLinks).not.toHaveBeenCalled();
     },
   );
 
@@ -878,4 +1060,476 @@ describe("the in-process host attempt", () => {
     );
     expect(store().list()).toEqual([]);
   });
+});
+
+describe("recovering a killed host attempt that holds the agent", () => {
+  /**
+   * A host `update apply` killed while it ran: an update without a maintenance,
+   * its lease on every service held. With an outcome, it was killed after
+   * recording it, such as while it applied the data links after its commit.
+   */
+  async function killedHostApply(
+    launcherContainerId: string | null = "f".repeat(64),
+    outcome: ReleaseOutcome | null = null,
+    ownerKind = "release.apply",
+  ) {
+    const lease = await backend().acquire({
+      owner: hostOwner(ownerKind),
+      ownerKind,
+      targets: allServices,
+    });
+    const attemptId = randomUUID();
+    write("update.json", { ...update, apiJobId: null, maintenanceId: null });
+    write("attempt-1.json", {
+      version: 1,
+      updateId: U,
+      attemptId,
+      mode: "apply",
+      leaseId: lease.leaseId,
+      leaseChild: null,
+      deadlineAt: new Date(lease.owner.deadlineAt).toISOString(),
+      launchedBy: "host-cli",
+      launcherContainerId,
+    });
+    progress(attemptId, outcome, outcome === null ? "replacing" : "soaking");
+    return lease;
+  }
+  /** An agent start that fails busy, as `leasedHostEffect` does, while a lease holds ops-agent. */
+  function agentStart(order: string[]) {
+    return vi.fn(async () => {
+      const busy = store()
+        .list()
+        .some((lease) => lease.targets.includes("ops-agent"));
+      order.push(busy ? "agent-busy" : "agent");
+      return busy ? 1 : 0;
+    });
+  }
+
+  it.each([
+    ["finish", "committed"],
+    ["revert", "reverted"],
+  ] as const)(
+    "%s takes over a killed host apply without starting the agent, which nothing of the update waits for",
+    async (mode, outcome) => {
+      const lease = await killedHostApply();
+      const order: string[] = [];
+      const d = deps({
+        agentContainerExists: async () => true,
+        agentContainerRunning: async () => false,
+        startAgent: agentStart(order),
+      });
+      const code = await runHostUpdateCommand(
+        { infraDir, mode, yes: true, argv: ["update", mode], signal },
+        d.value,
+      );
+      expect(errors).toEqual([]);
+      expect(code).toBe(0);
+      expect(order).toEqual([]);
+      expect(d.value.startAgent).not.toHaveBeenCalled();
+      expect(store().get(lease.leaseId)).toBeUndefined();
+      expect(printed).toContain(
+        `Took over the lease of the interrupted attempt ${lease.owner.operationKey}`,
+      );
+      // The killed apply is of the other mode: it only gives up its lease.
+      expect(d.runMode).toHaveBeenCalledWith(mode, expect.anything());
+      expect(printed).toContain(`The ${mode} of update ${U} ended ${outcome}.`);
+      expect(d.observed).toEqual([expect.objectContaining({ ownerKind: `release.${mode}` })]);
+      expect(store().list()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["finish", "committed", "applied"],
+    ["revert", "reverted", "contained"],
+  ] as const)(
+    "releases the data fence if %s records its outcome but publishing status fails",
+    async (mode, outcome, settled) => {
+      await killedHostApply();
+      const d = deps();
+      d.runMode.mockImplementationOnce(async (_mode, input) => {
+        progress(input.attempt.attemptId, outcome, "soaking");
+        throw Error("cannot publish status");
+      });
+      expect(
+        await runHostUpdateCommand(
+          { infraDir, mode, yes: true, argv: ["update", mode], signal },
+          d.value,
+        ),
+      ).toBe(1);
+      expect(fence.settle).toHaveBeenCalledExactlyOnceWith({
+        rootDir: root,
+        updateId: U,
+        outcome: settled,
+      });
+      expect(store().list()).toEqual([]);
+    },
+  );
+
+  it.each([false, true])(
+    "guides the operator to recover a committed finish when settling fails (status error %s)",
+    async (failStatus) => {
+      await killedHostApply();
+      const d = deps();
+      d.runMode.mockImplementationOnce(async (_mode, input) => {
+        progress(input.attempt.attemptId, "committed", "soaking");
+        if (failStatus) throw Error("cannot publish status");
+        return "committed";
+      });
+      fence.settle.mockRejectedValueOnce(Error("database unavailable"));
+      expect(
+        await runHostUpdateCommand(
+          { infraDir, mode: "finish", yes: true, argv: ["update", "finish"], signal },
+          d.value,
+        ),
+      ).toBe(1);
+      expect(store().list()).toMatchObject([{ ownerKind: "release.finish" }]);
+      expect(printed.join(" ")).toContain("openmapx update finish");
+      expect(printed.join(" ")).not.toContain("openmapx data link");
+    },
+  );
+
+  it.each(["finish", "revert"] as const)(
+    "recovers an interrupted PostGIS replacement under the %s lease, then still requires the fence",
+    async (mode) => {
+      await killedHostApply();
+      const seen = services.readReleaseProgress(infraDir, U);
+      write("progress.json", {
+        ...seen,
+        services: [{ id: "postgis", phase: "recreate_attempted", imageId: null }],
+      });
+      const restorePostgis = vi.fn(async () => {
+        expect(
+          store()
+            .list()
+            .map((lease) => lease.ownerKind),
+        ).toEqual([`release.${mode}`]);
+      });
+      const d = deps({ restorePostgis });
+      fence.verify.mockRejectedValueOnce(Error("wrong fence"));
+      const code = await runHostUpdateCommand(
+        { infraDir, mode, yes: true, argv: ["update", mode], signal },
+        d.value,
+      );
+      expect(code).toBe(1);
+      expect(restorePostgis).toHaveBeenCalledBefore(fence.verify);
+      expect(errors.join(" ")).toContain("wrong fence");
+      expect(d.runMode).not.toHaveBeenCalled();
+      expect(fence.settle).not.toHaveBeenCalled();
+      expect(store().list()).toEqual([]);
+    },
+  );
+
+  it("does not start a recovery attempt if its data admission fence is missing", async () => {
+    const d = deps();
+    fence.verify.mockRejectedValueOnce(Error("missing data fence"));
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      "missing data fence",
+    );
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(fence.settle).not.toHaveBeenCalled();
+  });
+
+  it("takes over a killed host finish before it starts the agent an agent-started update waits for", async () => {
+    // attempt-1 of the agent, then a host finish killed while it held every service.
+    const { lease } = await deadHostAttempt({
+      launcherContainerId: "f".repeat(64),
+      mode: "finish",
+    });
+    const order: string[] = [];
+    let started = false;
+    const startAgent = agentStart(order);
+    const d = deps({
+      agentContainerExists: async () => true,
+      agentContainerRunning: async () => started,
+      startAgent: vi.fn(async () => {
+        const code = await startAgent();
+        started = code === 0;
+        return code;
+      }),
+    });
+    d.runMode.mockImplementationOnce(async (mode, input) => {
+      order.push(mode);
+      progress(input.attempt.attemptId, "committed", "soaking");
+      return "committed";
+    });
+    const code = await runHostUpdateCommand(
+      { infraDir, mode: "finish", yes: true, argv: ["update", "finish"], signal },
+      d.value,
+    );
+    expect(errors).toEqual([]);
+    expect(code).toBe(0);
+    // The lease was taken over first, so the agent started instead of failing busy.
+    expect(order).toEqual(["agent", "resolve"]);
+    expect(store().get(lease.leaseId)).toBeUndefined();
+    expect(
+      printed.indexOf(`Took over the lease of the interrupted attempt ${lease.owner.operationKey}`),
+    ).toBeLessThan(
+      printed.indexOf(
+        "The operations agent is not running; starting it from the current configuration.",
+      ),
+    );
+  });
+
+  it("says in update status that nothing of a host apply's update waits for a missing agent", async () => {
+    await killedHostApply();
+    const lines = await describeOpenUpdate(infraDir, {
+      runningHelperAttempts: async () => [],
+      agentContainerExists: async () => false,
+    });
+    expect(lines).toContain(
+      "No operations agent container exists; nothing of this update waits for it.",
+    );
+  });
+
+  it("starts nothing while the killed apply's launcher container still runs", async () => {
+    const lease = await killedHostApply();
+    const order: string[] = [];
+    const d = deps({
+      agentContainerRunning: async () => false,
+      startAgent: agentStart(order),
+      containerRunning: async () => true,
+    });
+    const code = await runHostUpdateCommand(
+      { infraDir, mode: "finish", yes: true, argv: ["update", "finish"], signal },
+      d.value,
+    );
+    expect(code).toBe(1);
+    expect(errors.at(-1)).toBe(
+      `The apply attempt ${lease.owner.operationKey} of update ${U} still runs in launcher container ${"f".repeat(64)}. Wait for it to end, then run openmapx update status.`,
+    );
+    expect(order).toEqual([]);
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+    expect(attemptFiles()).toEqual(["attempt-1.json"]);
+    expect(d.runMode).not.toHaveBeenCalled();
+  });
+
+  it("names the data links of a host apply's finished update owed when its committed configuration is not current", async () => {
+    await killedHostApply();
+    const d = deps({ agentContainerRunning: async () => false });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
+    // The committed generation G1 is not current in this fixture.
+    expect(printed).toContain(
+      "The new configuration's data links were not applied: the committed configuration is not current. Run openmapx data link once data-manager answers.",
+    );
+    expect(d.value.applyLinks).not.toHaveBeenCalled();
+  });
+
+  const F = "f".repeat(64);
+  const linksHint =
+    "The interrupted attempt may not have applied the update's data links: run openmapx data link.";
+  const command = (mode: "finish" | "revert", d: ReturnType<typeof deps>) =>
+    runHostUpdateCommand({ infraDir, mode, yes: true, argv: ["update", mode], signal }, d.value);
+
+  it.each(["finish", "revert"] as const)(
+    "update %s takes over the lease of a host apply killed after its commit, while it applied the data links",
+    async (mode) => {
+      const lease = await killedHostApply(F, "committed");
+      expect(services.openReleaseUpdate(infraDir)).toBeNull();
+      const d = deps({
+        // Under a launcher of another release: the take-over needs no re-execution.
+        launcher: () => launcher(null),
+        agentContainerRunning: async () => false,
+        startAgent: agentStart([]),
+      });
+      await expect(command(mode, d)).resolves.toBe(0);
+      expect(errors).toEqual([]);
+      expect(store().get(lease.leaseId)).toBeUndefined();
+      expect(printed).toEqual([
+        `Took over the lease of the interrupted attempt ${lease.owner.operationKey}`,
+        `Update ${U} is no longer open; it ended committed.`,
+        linksHint,
+      ]);
+      expect(d.value.reexecInRelease).not.toHaveBeenCalled();
+      expect(d.value.startAgent).not.toHaveBeenCalled();
+      expect(d.runMode).not.toHaveBeenCalled();
+      expect(attemptFiles()).toEqual(["attempt-1.json"]);
+    },
+  );
+
+  it("takes the lease over once: a repeated update finish finds no update open", async () => {
+    await killedHostApply(F, "committed");
+    await expect(command("finish", deps())).resolves.toBe(0);
+    printed = [];
+    const again = deps();
+    await expect(command("finish", again)).resolves.toBe(1);
+    expect(printed).toEqual(["No update is open."]);
+    expect(again.runMode).not.toHaveBeenCalled();
+    expect(store().list()).toEqual([]);
+  });
+
+  it("keeps the lease of a host apply that recorded its commit while its launcher container still runs", async () => {
+    const lease = await killedHostApply(F, "committed");
+    const d = deps({ containerRunning: async () => true });
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(errors).toEqual([
+      `The apply attempt ${lease.owner.operationKey} of update ${U} still runs in launcher container ${F} after it recorded committed. Wait for it to end, then run openmapx update status.`,
+    ]);
+    expect(printed).toEqual([]);
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+  });
+
+  it.each([
+    ["committed", "--as committed, then openmapx data link."],
+    ["contained", "--as failed."],
+  ] as const)(
+    "names control resolve for a host apply started outside the launcher that recorded %s",
+    async (outcome, advice) => {
+      const lease = await killedHostApply(null, outcome);
+      const containerRunning = vi.fn(async () => false);
+      await expect(command("finish", deps({ containerRunning }))).resolves.toBe(1);
+      const key = lease.owner.operationKey;
+      expect(errors).toEqual([
+        `The apply attempt ${key} of update ${U} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run openmapx control resolve --op ${key} ${advice}`,
+      ]);
+      expect(containerRunning).not.toHaveBeenCalled();
+      expect(store().get(lease.leaseId)?.state).toBe("held");
+    },
+  );
+
+  it("keeps the lease of a closed update when Docker cannot say whether the launcher container runs", async () => {
+    const lease = await killedHostApply(F, "committed");
+    const d = deps({
+      containerRunning: async () => {
+        throw new Error(`Docker cannot say whether launcher container ${F} still runs.`);
+      },
+    });
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(errors).toEqual([`Docker cannot say whether launcher container ${F} still runs.`]);
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+  });
+
+  it("leaves a lease of another command that a closed update's attempt names", async () => {
+    const lease = await killedHostApply(F, "committed", "release.finish");
+    const containerRunning = vi.fn(async () => false);
+    await expect(command("finish", deps({ containerRunning }))).resolves.toBe(1);
+    expect(errors).toEqual([
+      `The lease ${lease.leaseId} is held by release.finish ${lease.owner.operationKey}, not by the attempt that names it; it is left as it is.`,
+    ]);
+    expect(containerRunning).not.toHaveBeenCalled();
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+  });
+
+  it("leaves a closed update whose newest attempt the agent launched to the agent", async () => {
+    const maintenance = await backend().acquire({
+      owner: {
+        executor: "ops-agent",
+        principal: "api",
+        executionId: `job1_${"a".repeat(32)}`,
+        operationKey: `opk1_${"b".repeat(32)}`,
+        operationFingerprint: "a".repeat(64),
+        fingerprint: "b".repeat(64),
+        deadlineAt: Date.now() + 26 * 3_600_000,
+      },
+      ownerKind: "configurationMaintenance.prepare",
+      targets: allServices,
+    });
+    write("attempt-1.json", {
+      version: 1,
+      updateId: U,
+      attemptId: A1,
+      mode: "apply",
+      leaseId: maintenance.leaseId,
+      leaseChild: A1,
+      deadlineAt: new Date(maintenance.owner.deadlineAt).toISOString(),
+      launchedBy: "ops-agent",
+      launcherContainerId: null,
+    });
+    progress(A1, "committed", "soaking");
+    const d = deps();
+    await expect(command("finish", d)).resolves.toBe(1);
+    expect(printed).toEqual(["No update is open."]);
+    expect(store().get(maintenance.leaseId)?.state).toBe("held");
+  });
+
+  const statusOf = (containerRunning: (id: string) => Promise<boolean>) =>
+    describeOpenUpdate(infraDir, {
+      runningHelperAttempts: async () => [],
+      agentContainerExists: async () => true,
+      containerRunning,
+    });
+  const unanswered = async (): Promise<boolean> => {
+    throw new Error("Docker did not answer");
+  };
+
+  it.each([
+    [
+      "still runs",
+      async () => true,
+      `It still runs in launcher container ${F}; wait for it to end before finishing or reverting.`,
+    ],
+    [
+      "has stopped",
+      async () => false,
+      `Its launcher container ${F} has stopped: update finish and update revert take over its lease.`,
+    ],
+    [
+      "cannot be checked",
+      unanswered,
+      `Docker cannot say whether its launcher container ${F} still runs.`,
+    ],
+  ])(
+    "says in update status whether an open host apply's launcher container %s",
+    async (_case, containerRunning, line) => {
+      await killedHostApply(F);
+      const lines = await statusOf(containerRunning);
+      expect(lines.slice(2, 4)).toEqual(["Newest attempt: apply, launched by host-cli", line]);
+    },
+  );
+
+  it("names control resolve in update status for an open host apply started outside the launcher", async () => {
+    const lease = await killedHostApply(null);
+    const lines = await statusOf(async () => true);
+    expect(lines.slice(2, 4)).toEqual([
+      "Newest attempt: apply, launched by host-cli",
+      `It was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, end it with openmapx control resolve --op ${lease.owner.operationKey} --as failed.`,
+    ]);
+  });
+
+  it("says nothing more in update status once the host apply's lease is gone", async () => {
+    const lease = await killedHostApply(F);
+    await releaseLease(lease.leaseId);
+    const lines = await statusOf(async () => false);
+    expect(lines[3]).not.toContain("launcher");
+  });
+
+  it.each([
+    [
+      "has stopped",
+      F,
+      async (): Promise<boolean> => false,
+      (key: string) =>
+        `Its apply attempt ${key} still holds the services, but its launcher container ${F} has stopped: run openmapx update finish to take over its lease.`,
+    ],
+    [
+      "still runs",
+      F,
+      async (): Promise<boolean> => true,
+      (key: string) =>
+        `Its apply attempt ${key} still runs in launcher container ${F} and holds the services until it ends.`,
+    ],
+    [
+      "cannot be checked",
+      F,
+      unanswered,
+      (key: string) =>
+        `Its apply attempt ${key} still holds the services. Docker cannot say whether its launcher container ${F} still runs.`,
+    ],
+    [
+      "is unknown, outside the launcher",
+      null,
+      async (): Promise<boolean> => false,
+      (key: string) =>
+        `Its apply attempt ${key} still holds the services and was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run openmapx control resolve --op ${key} --as committed, then openmapx data link.`,
+    ],
+  ])(
+    "says in update status that a closed update's host apply holds the services when its launcher container %s",
+    async (_case, container, containerRunning, line) => {
+      const lease = await killedHostApply(container, "committed");
+      await expect(statusOf(containerRunning)).resolves.toEqual([
+        "No update is open.",
+        `The last update ${U}, v1.0.1 to v1.0.2, ended committed.`,
+        line(lease.owner.operationKey),
+      ]);
+    },
+  );
 });

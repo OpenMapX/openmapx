@@ -3,13 +3,15 @@
  * migrate the database against the committed generation, before any
  * release-pinned service is replaced.
  */
+import { realpathSync } from "node:fs";
 import { RELEASE_MIGRATION_LABEL, type ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
-import type { AttemptLease, HelperClock } from "./attempt";
+import { type AttemptLease, commitRevisionId, type HelperClock } from "./attempt";
 import { candidateHead, readDecidingFingerprint } from "./outcome";
+import { generationOf } from "./plan";
 import type { ProgressWriter } from "./progress";
-import { helperDocker } from "./render";
+import { helperDocker, inspectListedContainers } from "./render";
 
 export type MigrationResult = "skipped" | "migrated" | "restored" | "unknown";
 
@@ -57,6 +59,132 @@ async function stopMigration(updateId: string, lease: AttemptLease): Promise<voi
 /** The migration containers of the stack, of any update and the installed CLI's. */
 export function leftoverMigrations(): Promise<string[]> {
   return containersWith([`label=${API_MIGRATION}`]);
+}
+
+const MIGRATION_FORMAT =
+  '{"id":{{json .Id}},"running":{{json .State.Running}},"labels":{{json .Config.Labels}}}';
+
+/** The text that explains a failed Docker call: its standard error, else its message. */
+function reasonOf(error: unknown): string {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  const text =
+    typeof stderr === "string" && stderr.trim()
+      ? stderr
+      : error instanceof Error
+        ? error.message
+        : String(error);
+  return text.split(/\r?\n/).find((line) => line.trim()) ?? "failed";
+}
+
+/**
+ * The stack's migration containers that run, each with whether `update`
+ * started it: labelled with the update, a one-off of the API service, and
+ * created from a generation the update committed in this installation
+ * (`infraDir`), as the migration step's `compose run` labels it. A
+ * container removed since it was listed has stopped. Throws when the list
+ * or a container's state or labels cannot be read.
+ */
+async function runningMigrations(
+  infraDir: string,
+  update: ReleaseUpdateRecord,
+): Promise<{ id: string; own: boolean }[]> {
+  const ids = await leftoverMigrations();
+  if (ids.length === 0) return [];
+  if (new Set(ids).size < ids.length) throw Error("Unreadable container list");
+  const infra = realpathSync(infraDir);
+  let commits: Set<string> | null = null;
+  const committed = (revisionId: string) => {
+    commits ??= new Set(
+      coreServices
+        .listReleaseAttempts(infraDir, update.updateId)
+        .map((attempt) => commitRevisionId(update.updateId, attempt.attemptId)),
+    );
+    return commits.has(revisionId);
+  };
+  const listed = new Set(ids);
+  const inspected = new Set<string>();
+  const running: { id: string; own: boolean }[] = [];
+  for (const line of await inspectListedContainers(ids, MIGRATION_FORMAT)) {
+    const value = JSON.parse(line) as { id?: unknown; running?: unknown; labels?: unknown };
+    const id = value.id;
+    const labels = value.labels as Record<string, unknown> | null | undefined;
+    if (
+      typeof id !== "string" ||
+      !listed.has(id) ||
+      inspected.has(id) ||
+      typeof value.running !== "boolean" ||
+      !labels ||
+      typeof labels !== "object" ||
+      Array.isArray(labels)
+    )
+      throw Error("Unreadable migration container");
+    inspected.add(id);
+    if (!value.running) continue;
+    const generation = generationOf(
+      infra,
+      labels["com.docker.compose.project.config_files"],
+      labels["com.docker.compose.project.working_dir"],
+    );
+    running.push({
+      id,
+      own:
+        labels["com.docker.compose.project"] === coreServices.STACK_PROJECT &&
+        labels["com.docker.compose.service"] === API &&
+        labels["com.docker.compose.oneoff"] === "True" &&
+        labels[RELEASE_MIGRATION_LABEL] === API &&
+        labels[UPDATE_LABEL] === update.updateId &&
+        generation !== null &&
+        committed(generation),
+    });
+  }
+  return running;
+}
+
+function foreignMigration(id: string): Error {
+  return Error(
+    `The migration container ${id.slice(0, 12)} runs but this update did not start it from this installation's configuration, so nothing stops it. Check where it came from and stop it, then try again.`,
+  );
+}
+
+/**
+ * Stops the migration container `update` started, when one still runs. A
+ * killed attempt's `docker compose run` outlives it, and a restore stops
+ * only service containers, so a revert calls this before any effect. Any
+ * other running migration container (another update's, the installed
+ * CLI's, another installation's) refuses before any effect; stopped ones
+ * are left as they are. The stop is a restoring effect, checked against the
+ * lease just before it. Throws unless no migration container of the stack
+ * is then seen running.
+ */
+export async function stopUpdateMigration(input: {
+  infraDir: string;
+  update: ReleaseUpdateRecord;
+  lease: AttemptLease;
+}): Promise<void> {
+  const { infraDir, update, lease } = input;
+  const running = await runningMigrations(infraDir, update);
+  const foreign = running.find((container) => !container.own);
+  if (foreign) throw foreignMigration(foreign.id);
+  if (running.length === 0) return;
+  lease.restoring();
+  let failed: unknown = null;
+  await helperDocker([
+    "stop",
+    "-t",
+    STOP_SECONDS,
+    ...running.map((container) => container.id),
+  ]).catch((error: unknown) => {
+    // One removed since the listing fails the stop; the reading below decides.
+    failed = error;
+  });
+  const left = await runningMigrations(infraDir, update);
+  const unproved = left.find((container) => container.own);
+  if (unproved)
+    throw Error(
+      `The migration container ${unproved.id.slice(0, 12)} could not be proved stopped${failed === null ? "" : ` after docker stop failed: ${reasonOf(failed)}`}. Check that it no longer runs, then try again.`,
+    );
+  const appeared = left.find((container) => !container.own);
+  if (appeared) throw foreignMigration(appeared.id);
 }
 
 /** Stops and removes every leftover migration container; returns their ids. */

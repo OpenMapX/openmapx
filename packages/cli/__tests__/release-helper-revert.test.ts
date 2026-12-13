@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import {
@@ -11,6 +11,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { readBackupManifest } from "../src/lib/backup-common";
+import type { AttemptLease } from "../src/release-helper/attempt";
+import { stopUpdateMigration } from "../src/release-helper/migrate";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { runResolveMode } from "../src/release-helper/resolve";
 import {
@@ -20,7 +22,14 @@ import {
   runRevertMode,
   UNREADABLE_ATTEMPTS,
 } from "../src/release-helper/revert";
-import { clock, docker, testClock } from "./helpers/release-helper-docker";
+import {
+  clock,
+  containerIdOf,
+  docker,
+  type FakeContainer,
+  testClock,
+} from "./helpers/release-helper-docker";
+import { imageIdOf } from "./helpers/release-helper-instance";
 import {
   BACKUP_ID,
   composeFileOf,
@@ -359,6 +368,7 @@ it("runs the six steps in order with the restore leaving clients stopped, under 
   expect(restoreCalls()).toEqual([
     {
       backupId: BACKUP_ID,
+      hostRevertUpdateId: open.update.updateId,
       serviceIds: ["postgis"],
       stopRunning: true,
       leaveStopped: true,
@@ -498,6 +508,83 @@ it("refuses without an effect when the update has no backup", async () => {
   expect(docker.recreates).toEqual([]);
 });
 
+/** Labels the service's container as one another installation created from the same generation. */
+function foreign(serviceId: string): void {
+  const container = docker.containers.find((entry) => entry.serviceId === serviceId);
+  if (!container) throw Error(`no ${serviceId} container`);
+  const other = "/srv/other/infra/docker";
+  container.labels["com.docker.compose.project.config_files"] = join(
+    other,
+    coreServices.CONFIGURATION_GENERATIONS,
+    open.G0,
+    coreServices.GENERATED_COMPOSE_FILE,
+  );
+  container.labels["com.docker.compose.project.working_dir"] =
+    coreServices.configurationGenerationBasePath(other, open.G0);
+}
+
+const FOREIGN = /the service postgis but was not created from this installation's configuration/;
+
+it("refuses another installation's database container without an effect when the update replaced no engine", async () => {
+  leaveProgress(open, open.apply, {
+    outcome: "partial",
+    phase: "soaking",
+    failedService: "api",
+    message: "api restarted",
+    services: PINNED.map((id) => ({ id, phase: "verified" })),
+  });
+  foreign("postgis");
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(FOREIGN);
+  expect(makeGenerationCurrentCalls()).toBe(0);
+  expect(restoreCalls()).toEqual([]);
+  expect(docker.recreates).toEqual([]);
+});
+
+it.each(["revert", "resolve"] as const)(
+  "refuses another installation's database container without an effect when a %s resumes at the restore",
+  async (mode) => {
+    await pointerAtG0();
+    interruptedRevert("revert-restore");
+    foreign("postgis");
+    await expect(mode === "revert" ? revert() : resolve()).resolves.toBe("unknown");
+    expect(readProgress()).toMatchObject({ phase: "revert-restore", outcome: "unknown" });
+    expect(readProgress().message).toMatch(FOREIGN);
+    expect(restoreCalls()).toEqual([]);
+    expect(docker.recreates).toEqual([]);
+  },
+);
+
+it("refuses another installation's container without starting it when a revert resumes at the start", async () => {
+  await pointerAtG0();
+  interruptedRevert("revert-start");
+  const postgis = docker.containers.find((container) => container.serviceId === "postgis");
+  if (postgis) postgis.running = false;
+  foreign("postgis");
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "revert-start", outcome: "unknown" });
+  expect(readProgress().message).toMatch(FOREIGN);
+  expect(docker.ups).toEqual([]);
+});
+
+it.each([
+  ["revert-restore", () => restoreCalls()],
+  ["revert-start", () => docker.ups],
+] as const)("reads the stack's containers again before %s acts on them", async (phase, effects) => {
+  const original = ProgressWriter.prototype.record;
+  vi.spyOn(ProgressWriter.prototype, "record").mockImplementation(function (
+    this: ProgressWriter,
+    change,
+  ) {
+    if (change.phase === phase) foreign("postgis");
+    return original.call(this, change);
+  });
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase, outcome: "unknown" });
+  expect(readProgress().message).toMatch(FOREIGN);
+  expect(effects()).toEqual([]);
+});
+
 it("ends unknown naming the phase when a release service cannot be recreated", async () => {
   docker.failRecreateFrom(open.G0, "web");
   await expect(revert()).resolves.toBe("unknown");
@@ -628,6 +715,7 @@ it("resolves an interrupted revert from its restore step, restoring once", async
   expect(restoreCalls()).toEqual([
     {
       backupId: BACKUP_ID,
+      hostRevertUpdateId: open.update.updateId,
       serviceIds: ["postgis"],
       stopRunning: true,
       leaveStopped: true,
@@ -749,4 +837,196 @@ it("starts at the step it is given", async () => {
   expect(steps()).toEqual(["revert-release-services", "revert-start", "soaking"]);
   expect(restoreCalls()).toEqual([]);
   expect(makeGenerationCurrentCalls()).toBe(0);
+});
+
+const OTHER_UPDATE = "0b3c6d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+
+/**
+ * A migration container as `compose run` labels it: created from the
+ * generation's compose file in `infraDir` (this installation's by default,
+ * the update's commit G1 by default), for `updateId` (this update's by
+ * default; null is the installed CLI's, which names no update).
+ */
+function migrationContainer(
+  name: string,
+  input: {
+    updateId?: string | null;
+    revisionId?: string;
+    infraDir?: string;
+    running?: boolean;
+  } = {},
+): FakeContainer {
+  const revisionId = input.revisionId ?? open.G1;
+  const composeFile =
+    input.infraDir === undefined
+      ? composeFileOf(open.infraDir, revisionId)
+      : join(
+          input.infraDir,
+          coreServices.CONFIGURATION_GENERATIONS,
+          revisionId,
+          coreServices.GENERATED_COMPOSE_FILE,
+        );
+  const updateId = input.updateId === undefined ? open.update.updateId : input.updateId;
+  return {
+    id: containerIdOf(name),
+    serviceId: "api",
+    image: imageIdOf("api-candidate"),
+    running: input.running ?? true,
+    labels: {
+      "com.docker.compose.project": "openmapx",
+      "com.docker.compose.service": "api",
+      "com.docker.compose.oneoff": "True",
+      "com.docker.compose.project.config_files": composeFile,
+      "com.docker.compose.project.working_dir": dirname(composeFile),
+      "org.openmapx.migration": "api",
+      ...(updateId === null ? {} : { "org.openmapx.migration.update": updateId }),
+    },
+  };
+}
+
+const stopsOf = (container: FakeContainer) =>
+  docker.stopCalls().filter((args) => args.includes(container.id));
+
+it.each(["revert", "resolve"] as const)(
+  "stops the update's own migration, left running by a killed attempt, before a %s moves the pointer or restores",
+  async (mode) => {
+    if (mode === "resolve") {
+      await pointerAtG0();
+      interruptedRevert("revert-restore");
+    }
+    const orphan = migrationContainer("orphan");
+    docker.containers.push(orphan);
+    const atStop: { pointer: number; restores: number }[] = [];
+    docker.onCall = (args) => {
+      if (args[0] === "stop" && args.includes(orphan.id))
+        atStop.push({ pointer: makeGenerationCurrentCalls(), restores: restoreCalls().length });
+    };
+    await expect(mode === "revert" ? revert() : resolve()).resolves.toBe("reverted");
+    expect(atStop).toEqual([{ pointer: 0, restores: 0 }]);
+    expect(stopsOf(orphan)).toEqual([["stop", "-t", "60", orphan.id]]);
+    expect(orphan.running).toBe(false);
+    expect(restoreCalls()).toHaveLength(1);
+  },
+);
+
+it.each<[string, () => Parameters<typeof migrationContainer>[1]]>([
+  ["another update's", () => ({ updateId: OTHER_UPDATE })],
+  ["the installed CLI's", () => ({ updateId: null })],
+  ["another installation's", () => ({ infraDir: "/srv/other/infra/docker" })],
+  ["a generation the update did not commit's", () => ({ revisionId: open.G0 })],
+])("refuses without an effect while %s migration container runs", async (_, input) => {
+  const foreign = migrationContainer("foreign", input());
+  docker.containers.push(foreign);
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "started", outcome: "unknown" });
+  expect(readProgress().message).toMatch(
+    new RegExp(
+      `migration container ${foreign.id.slice(0, 12)} runs but this update did not start it`,
+    ),
+  );
+  expect(docker.stopCalls()).toEqual([]);
+  expect(foreign.running).toBe(true);
+  expect(makeGenerationCurrentCalls()).toBe(0);
+  expect(restoreCalls()).toEqual([]);
+  expect(docker.recreates).toEqual([]);
+});
+
+it("leaves a stopped migration container of anyone else alone", async () => {
+  const other = migrationContainer("other", { updateId: OTHER_UPDATE, running: false });
+  const cli = migrationContainer("cli", { updateId: null, running: false });
+  docker.containers.push(other, cli);
+  await expect(revert()).resolves.toBe("reverted");
+  expect(docker.stopCalls().filter((args) => args.includes("-t"))).toEqual([]);
+  expect(docker.containers).toEqual(expect.arrayContaining([other, cli]));
+});
+
+it("accepts the update's migration container removed once it stopped, as compose run --rm leaves it", async () => {
+  const orphan = migrationContainer("orphan");
+  docker.containers.push(orphan);
+  let stopped = false;
+  // Listed after the stop, then gone when Docker inspects it.
+  docker.onCall = (args) => {
+    if (args[0] === "stop" && args.includes(orphan.id)) stopped = true;
+    if (stopped && args[0] === "container" && args[1] === "inspect" && args.includes(orphan.id))
+      docker.containers = docker.containers.filter((container) => container !== orphan);
+  };
+  await expect(revert()).resolves.toBe("reverted");
+  expect(stopsOf(orphan)).toHaveLength(1);
+  expect(docker.containers).not.toContain(orphan);
+});
+
+it.each<[string, (orphan: FakeContainer) => (args: readonly string[]) => void, RegExp]>([
+  [
+    "it is still seen running after the stop",
+    (orphan) => (args) => {
+      if (args[0] === "container" && args[1] === "inspect") orphan.running = true;
+    },
+    /could not be proved stopped\./,
+  ],
+  [
+    "the stop fails",
+    (orphan) => (args) => {
+      if (args[0] === "stop" && args.includes(orphan.id)) throw Error("permission denied");
+    },
+    /could not be proved stopped after docker stop failed: permission denied/,
+  ],
+])(
+  "ends unknown before the pointer moves when the update's migration container cannot be proved stopped: %s",
+  async (_, behaviour, reason) => {
+    const orphan = migrationContainer("orphan");
+    docker.containers.push(orphan);
+    docker.onCall = behaviour(orphan);
+    await expect(revert()).resolves.toBe("unknown");
+    expect(readProgress()).toMatchObject({ phase: "started", outcome: "unknown" });
+    expect(readProgress().message).toMatch(
+      new RegExp(`migration container ${orphan.id.slice(0, 12)} `),
+    );
+    expect(readProgress().message).toMatch(reason);
+    expect(stopsOf(orphan)).toHaveLength(1);
+    expect(orphan.running).toBe(true);
+    expect(makeGenerationCurrentCalls()).toBe(0);
+    expect(restoreCalls()).toEqual([]);
+  },
+);
+
+it("stops nothing when the revert is refused", async () => {
+  const orphan = migrationContainer("orphan");
+  docker.containers.push(orphan);
+  docker.missing.add(imageOf(open.G0, "martin"));
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/images_missing/);
+  expect(docker.stopCalls()).toEqual([]);
+  expect(orphan.running).toBe(true);
+});
+
+it("checks the lease just before it stops the update's migration, and stops nothing once the lease is lost", async () => {
+  const orphan = migrationContainer("orphan");
+  docker.containers.push(orphan);
+  const events: string[] = [];
+  docker.onCall = (args) => {
+    if (args[0] === "stop") events.push("stop");
+  };
+  const lease = (restoring: () => void): AttemptLease => ({
+    forward: () => {},
+    restoring,
+    settle: async () => {},
+  });
+  await expect(
+    stopUpdateMigration({
+      infraDir: open.infraDir,
+      update: open.update,
+      lease: lease(() => {
+        throw Error("The release helper's lease no longer covers the services");
+      }),
+    }),
+  ).rejects.toThrow(/no longer covers the services/);
+  expect(events).toEqual([]);
+  expect(orphan.running).toBe(true);
+  await stopUpdateMigration({
+    infraDir: open.infraDir,
+    update: open.update,
+    lease: lease(() => events.push("restoring")),
+  });
+  expect(events).toEqual(["restoring", "stop"]);
+  expect(orphan.running).toBe(false);
 });

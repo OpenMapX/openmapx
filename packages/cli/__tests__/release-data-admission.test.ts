@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreInterruptedPostgis } from "../src/lib/release-data-admission";
+
+const mocks = vi.hoisted(() => ({
+  inventory: vi.fn(),
+  current: vi.fn(),
+  docker: vi.fn(),
+}));
+vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.inventory }));
+vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
+vi.mock("../src/lib/host-release-fence", () => ({ hostReleaseFence: {} }));
+vi.mock("../src/lib/host-apply-staging", () => ({}));
+vi.mock("@openmapx/core/server", () => ({
+  services: {
+    CORE_SERVICE_ID: { postgis: "postgis" },
+    currentConfigurationGeneration: mocks.current,
+    configurationGenerationComposeFile: (dir: string, generation: string) =>
+      `${dir}/${generation}/compose.yml`,
+    stackComposeArgs: ({ composePath }: { composePath: string }) => ["compose", "-f", composePath],
+  },
+}));
+
+describe("interrupted PostGIS replacement", () => {
+  const instance = { serviceId: "postgis", containerId: "c".repeat(64), revisionId: "old" };
+  const recover = (signal = new AbortController().signal) =>
+    restoreInterruptedPostgis("/infra", "old", "new", signal, () => {});
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.current.mockReturnValue("new");
+    mocks.inventory.mockResolvedValue([]);
+    mocks.docker.mockResolvedValue("");
+  });
+  it.each(["missing", "exited", "created"] as const)(
+    "starts only a %s PostGIS from the recorded generation, without pulling or replacing",
+    async (status) => {
+      if (status !== "missing") {
+        mocks.inventory.mockResolvedValue([instance]);
+        mocks.docker.mockResolvedValueOnce(status);
+      }
+      await recover();
+      expect(mocks.docker).toHaveBeenLastCalledWith([
+        "compose",
+        "-f",
+        "/infra/new/compose.yml",
+        "up",
+        "-d",
+        "--no-deps",
+        "--no-recreate",
+        "--pull",
+        "never",
+        "--wait",
+        "--wait-timeout",
+        "90",
+        "postgis",
+      ]);
+    },
+  );
+  it("leaves a running database alone, including one that will refuse fence verification", async () => {
+    mocks.inventory.mockResolvedValue([instance]);
+    mocks.docker.mockResolvedValueOnce("running");
+    await recover();
+    expect(mocks.docker).toHaveBeenCalledOnce();
+    expect(mocks.docker.mock.calls[0]?.[0]).toContain("inspect");
+  });
+  it("refuses ambiguous or foreign containers without a database command", async () => {
+    mocks.inventory
+      .mockResolvedValueOnce([instance, instance])
+      .mockRejectedValueOnce(Error("another installation"));
+    await expect(recover()).rejects.toThrow("more than one");
+    await expect(recover()).rejects.toThrow("another installation");
+    expect(mocks.docker).not.toHaveBeenCalled();
+  });
+  it("refuses a generation from another update or cancellation before starting PostGIS", async () => {
+    mocks.current.mockReturnValueOnce("other");
+    await expect(recover()).rejects.toThrow("generation");
+    await expect(recover(AbortSignal.abort())).rejects.toThrow();
+    expect(mocks.docker).not.toHaveBeenCalled();
+  });
+  it("rechecks the generation after looking up the containers", async () => {
+    mocks.current.mockReturnValueOnce("new").mockReturnValueOnce("old");
+    await expect(recover()).rejects.toThrow("generation changed");
+    expect(mocks.docker).not.toHaveBeenCalled();
+  });
+  it.each(["paused", "restarting", "dead", ""])(
+    "leaves a container with status %j alone",
+    async (status) => {
+      mocks.inventory.mockResolvedValue([instance]);
+      mocks.docker.mockResolvedValueOnce(status);
+      await expect(recover()).rejects.toThrow("unexpected state");
+      expect(mocks.docker).toHaveBeenCalledOnce();
+      expect(mocks.docker.mock.calls[0]?.[0]).toContain("inspect");
+    },
+  );
+});

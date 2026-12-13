@@ -217,6 +217,14 @@ export function launcherRunArgs(
  * Runs this CLI again in `image`, in the foreground, and returns its exit
  * code. The run never pulls: the image is made present first, a release's
  * ops-agent image pulled by its digest with the host's configuration.
+ *
+ * `signal` stops it: aborted before the run, nothing runs and its reason is
+ * thrown; aborted during a run without a terminal, the `docker run` client
+ * receives SIGTERM, passes it to the re-executed CLI and is never killed, so
+ * the helper container stops and is removed before the exit code returns.
+ * With a terminal Docker passes no signals, and a terminated client would
+ * leave the helper running, so the terminal delivers the stop instead. A
+ * deadline keeps its own bound.
  */
 export async function reexecInImage(input: {
   image: string;
@@ -224,7 +232,10 @@ export async function reexecInImage(input: {
   argv: readonly string[];
   /** How this process runs in the launcher's container; read from it by default. */
   host?: LauncherHost;
+  /** Stops the re-execution, as described above. */
+  signal?: AbortSignal;
 }): Promise<number> {
+  input.signal?.throwIfAborted();
   const context = launcherContext(process.env, input.host);
   if (!context) throw new Error("Re-execution needs the openmapx launcher.");
   const args = launcherRunArgs(context, {
@@ -232,9 +243,17 @@ export async function reexecInImage(input: {
     release: input.release ?? null,
     argv: input.argv,
   });
-  await ensureHostImages([input.image]);
+  await ensureHostImages([input.image], input.signal ? { signal: input.signal } : {});
+  input.signal?.throwIfAborted();
+  const deadline = cliProcessOptions();
+  const signals = [
+    "cancelSignal" in deadline ? deadline.cancelSignal : undefined,
+    context.tty ? undefined : input.signal,
+  ].filter((signal): signal is AbortSignal => signal !== undefined);
   const result = await execa("docker", args, {
-    ...cliProcessOptions(),
+    forceKillAfterDelay: false,
+    ...deadline,
+    ...(signals.length > 0 ? { cancelSignal: AbortSignal.any(signals) } : {}),
     stdio: "inherit",
     reject: false,
   });
@@ -248,11 +267,12 @@ export async function reexecInImage(input: {
  * the launcher, none: release images are public); Docker verifies the content
  * against the digest.
  */
-export async function pullReleaseImage(reference: string): Promise<void> {
+export async function pullReleaseImage(reference: string, signal?: AbortSignal): Promise<void> {
   await services.pullImage(reference, "host", {
     run: imagePullRunner,
     infraDir: "",
     env: imagePullEnvironment(),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -270,7 +290,8 @@ export async function resolveConfiguredRelease(
  * Re-runs this CLI in the ops-agent image of the release `selector` names
  * (by registry digest for an update), with that release named in
  * `OPENMAPX_LAUNCHER_RELEASE`. A manifest whose canonical digest is not
- * `manifestDigest` is refused before anything is pulled.
+ * `manifestDigest` is refused before anything is pulled. `signal` stops the
+ * pull and the run (`reexecInImage`); a stop before the run hands nothing over.
  */
 export async function reexecInRelease(
   selector: string,
@@ -278,11 +299,15 @@ export async function reexecInRelease(
   options: {
     manifestDigest?: string;
     resolve?: (selector: string) => Promise<services.ResolvedReleaseManifest>;
-    pull?: (reference: string) => Promise<void>;
+    pull?: (reference: string, signal?: AbortSignal) => Promise<void>;
     run?: typeof reexecInImage;
+    signal?: AbortSignal;
   } = {},
 ): Promise<number> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const resolved = await (options.resolve ?? resolveConfiguredRelease)(selector);
+  signal?.throwIfAborted();
   if (options.manifestDigest !== undefined && resolved.manifestDigest !== options.manifestDigest)
     throw new Error(
       `The release manifest of ${selector} has the canonical digest ${resolved.manifestDigest}, not ${options.manifestDigest}; nothing was re-executed.`,
@@ -290,8 +315,15 @@ export async function reexecInRelease(
   const image = resolved.manifest.images["ops-agent"];
   if (!isDigestImage(image))
     throw new Error(`The release's ops-agent image is not named by its digest: ${image}`);
-  await (options.pull ?? pullReleaseImage)(image);
-  return (options.run ?? reexecInImage)({ image, release: resolved.manifestDigest, argv });
+  const pull = options.pull ?? pullReleaseImage;
+  await (signal ? pull(image, signal) : pull(image));
+  signal?.throwIfAborted();
+  return (options.run ?? reexecInImage)({
+    image,
+    release: resolved.manifestDigest,
+    argv,
+    ...(signal ? { signal } : {}),
+  });
 }
 
 /**

@@ -1,5 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { dataConfigurationFencePrepareRequestSchema } from "@openmapx/core/data-manager-contracts";
@@ -9,7 +10,6 @@ import {
   type ExecutionRef,
   executionFingerprint,
 } from "@openmapx/core/ops";
-import { services } from "@openmapx/core/server";
 import {
   feedState,
   job,
@@ -28,7 +28,6 @@ import { ownedDataManager } from "../../../../../apps/ops-agent/src/__fixtures__
 import { ownedServiceHost } from "../../../../../apps/ops-agent/src/__fixtures__/owned-service-host";
 import { openOpsJobJournal } from "../../../../../apps/ops-agent/src/journal";
 import { buildOpsAgentServer } from "../../../../../apps/ops-agent/src/server";
-import { releaseProvenance } from "../../../../../packages/core/src/services/__fixtures__/release-provenance";
 
 /** What the agent records after data-manager's prepare reply; data-manager never writes the store. */
 async function settledByAgent(
@@ -89,6 +88,136 @@ describe.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )("configuration fence real PostgreSQL and retained grants", () => {
+  it("keeps a host update fenced across restarts and allows only that release's links", async () => {
+    const { sql, stop } = await createConfigurationPostgresFixture();
+    const root = mkdtempSync(join(tmpdir(), "openmapx-release-fence-"));
+    mkdirSync(join(root, "data"));
+    mkdirSync(control.controlPrivateRoot(root, "data-manager"), { recursive: true, mode: 0o700 });
+    const dm = control.openControlInstallation({
+      infraDir: root,
+      role: "data-manager",
+      serviceIds: ["data-manager"],
+    });
+    const updateId = randomUUID();
+    try {
+      const targets = ["data-manager", "postgis"];
+      const deadlineAt = Date.now() + 60000;
+      const ownerFor = (kind: string, releaseUpdateId: string): ExecutionRef => {
+        const operationFingerprint = control.controlDigest({ kind, targets, releaseUpdateId });
+        return {
+          executor: "host-cli",
+          principal: "host-cli",
+          executionId: randomUUID(),
+          operationKey: createControlRootOperationKey({
+            notAfter: deadlineAt,
+            nonce: randomBytes(16),
+          }),
+          operationFingerprint,
+          deadlineAt,
+          fingerprint: executionFingerprint({ kind, operationFingerprint, deadlineAt }),
+        };
+      };
+      const ownerPrepare = ownerFor("release.apply", updateId);
+      const input = {
+        maintenanceId: updateId,
+        candidateId: updateId,
+        ownerPrepare,
+        planDigest: "1".repeat(64),
+        hardlinkPlanDigest: null,
+        revisionId: `cfg1_${"r".repeat(43)}`,
+        serviceIds: ["data-manager"],
+        coordinatorMode: "require-running",
+      };
+      await sql`INSERT INTO data_manager.configuration_fence
+        (maintenance_id,candidate_id,fence_id,operation_key,plan_digest,input,status)
+        VALUES (${updateId},${updateId},${ownerPrepare.executionId},${ownerPrepare.operationKey},${input.planDigest},${JSON.stringify(input)}::text::jsonb,'prepared')`;
+      const fence = createDataConfigurationMaintenance(sql, dm);
+      await fence.startup();
+      const store = createPostgresDataExecutionStore(sql, {
+        controlJournal: control.createDataExecutionControlJournal(dm, sql),
+        configurationFence: fence,
+      });
+      for (const kind of ["traffic-live", "traffic-predicted", "data-reload"] as const) {
+        const admission = {
+          operationKey: createControlRootOperationKey({
+            notAfter: deadlineAt,
+            nonce: randomBytes(16),
+          }),
+          requestedDeadlineAt: deadlineAt,
+          trigger: "cron" as const,
+        };
+        await expect(store.admit({ kind }, admission)).rejects.toThrow(
+          "configuration_maintenance_busy",
+        );
+      }
+      const restarted = createDataConfigurationMaintenance(sql, dm);
+      await restarted.startup();
+      await expect(restarted.withAdmission(async () => "open")).rejects.toThrow(
+        "configuration_maintenance_busy",
+      );
+      const links = async (ownerKind: string, releaseId: string) => {
+        const owner =
+          ownerKind === "release.apply" && releaseId === updateId
+            ? ownerPrepare
+            : ownerFor(ownerKind, releaseId);
+        const dir = mkdtempSync(join(root, "link-"));
+        mkdirSync(join(dir, "data"));
+        mkdirSync(control.controlPrivateRoot(dir, "data-manager"), {
+          recursive: true,
+          mode: 0o700,
+        });
+        const installation = control.openControlInstallation({
+          infraDir: dir,
+          role: "data-manager",
+        });
+        try {
+          const { leaseId } = await control
+            .agentStoreLeases(dir, "host-cli")
+            .acquire({ ownerKind, owner, targets });
+          const lease = await control.inspectSenderLease(installation, leaseId, "host-cli");
+          const link = {
+            revisionId: `cfg1_${"n".repeat(43)}`,
+            planDigest: "3".repeat(64),
+            leaseId,
+          };
+          return await sql.begin((tx) =>
+            restarted.assertLinkAdmission(tx, link, { caller: "host-cli", lease }),
+          );
+        } finally {
+          control.closeControlInstallation(installation);
+        }
+      };
+      for (const [kind, id] of [
+        ["release.apply", randomUUID()],
+        ["release.finish", randomUUID()],
+        ["release.revert", updateId],
+        ["system.converge", updateId],
+      ] as const)
+        await expect(links(kind, id)).rejects.toThrow("configuration_maintenance_busy");
+      await expect(links("release.apply", updateId)).resolves.toBeUndefined();
+      await expect(links("release.finish", updateId)).resolves.toBeUndefined();
+      await expect(
+        restarted.settle(
+          {
+            maintenanceId: updateId,
+            candidateId: updateId,
+            planDigest: input.planDigest,
+            outcome: "unused",
+          },
+          "host-cli",
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      await expect(restarted.withAdmission(async () => "open")).rejects.toThrow(
+        "configuration_maintenance_busy",
+      );
+    } finally {
+      await sql`DELETE FROM data_manager.configuration_fence WHERE maintenance_id=${updateId}`;
+      control.closeControlInstallation(dm);
+      await stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60000);
+
   it("prepares a full application closure with the production Data Manager target registration", async () => {
     const f = await ownedFenceFixture({ productionRegistration: true });
     try {
@@ -413,21 +542,15 @@ import { dataManagerTokenFile } from "../../test/data-manager-token";
 async function ownedFenceFixture(
   options: {
     productionRegistration?: boolean;
-    guardedRecovery?: boolean;
     /** Installed, enabled services outside the release's built-in set. */
     enabledCommunityServiceIds?: string[];
   } = {},
 ) {
-  const fixture = await createConfigurationPostgresFixture({
-    withAccountAdministration: options.guardedRecovery,
-    withConfigurationMigration: options.guardedRecovery,
-  });
+  const fixture = await createConfigurationPostgresFixture();
   apiState.fixture = fixture;
   const community = options.enabledCommunityServiceIds ?? [];
   const host = await ownedServiceHost({
     withCoordinator: true,
-    configurationReleaseMetadata: options.guardedRecovery,
-    configurationHelperVersion: options.guardedRecovery ? "1" : undefined,
     selectedRoots: options.productionRegistration
       ? ["api", "data-manager", "motis", "ops-agent", ...community]
       : ["data-manager", "motis"],
@@ -500,61 +623,15 @@ async function ownedFenceFixture(
     "../../../../../apps/api/src/services/service-registry"
   );
   await initServiceRegistry({ strict: true });
-  let checkedRelease: { releaseId: string; manifestDigest: string } | undefined;
-  if (options.guardedRecovery) {
-    vi.stubEnv("OPENMAPX_RELEASE", "main");
-    const manifest = services.parseReleaseManifest(
-      JSON.stringify({
-        schemaVersion: 1,
-        release: "checked-recovered-release-01",
-        images: Object.fromEntries(
-          services.RELEASE_IMAGE_NAMES.map((image) => [
-            image,
-            `ghcr.io/openmapx/${image}@sha256:${"9".repeat(64)}`,
-          ]),
-        ),
-        ...releaseProvenance(),
-      }),
-    );
-    const raw = services.canonicalReleaseManifest(manifest);
-    checkedRelease = {
-      releaseId: manifest.release,
-      manifestDigest: createHash("sha256").update(raw).digest("hex"),
-    };
-    services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
-  }
   const jobId = randomUUID(),
-    actorId = options.guardedRecovery ? randomUUID() : jobId,
     execution = { owner: randomUUID(), version: 1 },
-    operationKey = options.guardedRecovery
-      ? (await import("../ops-client")).createDurableOpsKey("admin-job.guarded-release", jobId)
-      : `opk1_${jobId.replaceAll("-", "")}`,
-    jobType = options.guardedRecovery ? "system.update" : "service.apply",
-    payload = checkedRelease
-      ? {
-          operation: "apply",
-          workflow: "guarded-release",
-          createBackup: false,
-          releaseId: checkedRelease.releaseId,
-          expectedDigest: checkedRelease.manifestDigest,
-        }
-      : {},
+    operationKey = `opk1_${jobId.replaceAll("-", "")}`,
+    jobType = "service.apply",
+    payload = {},
     initialResult = {};
-  if (options.guardedRecovery) {
-    await fixture.db.insert(apiSchema.user).values({
-      id: actorId,
-      name: "Synthetic release administrator",
-      email: `${actorId}@example.test`,
-      role: "admin",
-    });
-    const { jobRunner } = await import("../job-runner"),
-      { handleSystemUpdateJob } = await import("../system-maintenance");
-    jobRunner.register("system.update", handleSystemUpdateJob);
-  }
   await fixture.db.insert(apiSchema.adminJob).values({
     id: jobId,
     type: jobType,
-    ...(options.guardedRecovery ? { createdByUserId: actorId } : {}),
     payload,
     status: "running",
     result: initialResult,
@@ -625,38 +702,36 @@ async function ownedFenceFixture(
       "../../../../../apps/api/src/services/administrative-configuration-writer"
     ),
     prospective = await import("../../../../../apps/api/src/services/prospective-configuration");
-  const preparation = options.guardedRecovery
-    ? (await import("../system-release-application")).runGuardedSystemRelease(ctx)
-    : writer.withAdministrativeConfigurationJob(ctx, () =>
-        writer.withAdministrativeConfigurationWriter(
-          { actorId: jobId, operationKey, integrationIds: [] },
-          async () => {
-            const candidate = await prospective.prepareProspectiveConfiguration({
-              actorId: jobId,
-              operationKey,
-              expectedCurrentRevisionId: host.initial.revisionId,
-              followUp: "service-apply",
-              overlay: {
-                purpose: "service-secret",
-                coordinatorMode: "ensure-running",
-                changes: [
-                  {
-                    kind: "service-secret",
-                    serviceId: "data-manager",
-                    key: "TOKEN",
-                    action: "set",
-                    value: "synthetic-guard-credential",
-                  },
-                ],
+  const preparation = writer.withAdministrativeConfigurationJob(ctx, () =>
+    writer.withAdministrativeConfigurationWriter(
+      { actorId: jobId, operationKey, integrationIds: [] },
+      async () => {
+        const candidate = await prospective.prepareProspectiveConfiguration({
+          actorId: jobId,
+          operationKey,
+          expectedCurrentRevisionId: host.initial.revisionId,
+          followUp: "service-apply",
+          overlay: {
+            purpose: "service-secret",
+            coordinatorMode: "ensure-running",
+            changes: [
+              {
+                kind: "service-secret",
+                serviceId: "data-manager",
+                key: "TOKEN",
+                action: "set",
+                value: "synthetic-guard-credential",
               },
-            });
-            // The fixture holds the preparation's data-manager request below.
-            return prospective.persistAndApplyProspectiveConfiguration(candidate, {
-              coordinatorMode: "ensure-running",
-            });
+            ],
           },
-        ),
-      );
+        });
+        // The fixture holds the preparation's data-manager request below.
+        return prospective.persistAndApplyProspectiveConfiguration(candidate, {
+          coordinatorMode: "ensure-running",
+        });
+      },
+    ),
+  );
   const pending = preparation.then(
     () => {
       throw Error("Preparation completed before receiver delivery");

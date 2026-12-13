@@ -17,9 +17,9 @@ import { repoPaths } from "./paths";
  * backup under a name not yet in the store and replaces none), the
  * `control` exits (`status`, `clear`, `resolve`, `safe-mode`), every read, and
  * the data-manager's own data steps. Commands that go through the
- * administrative API (`system converge`, `extensions …`, `update apply`) are
- * refused there. `compose rotate-redis-password` requires stopped clients
- * and rewrites credentials without creating a generation.
+ * administrative API (`ext …`) are refused there.
+ * `compose rotate-redis-password` requires stopped clients and rewrites
+ * credentials without creating a generation.
  */
 const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown>) => boolean> = {
   "compose render": () => true,
@@ -28,6 +28,9 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   // `--status` and `--check` only read.
   "compose release": (options) => options.status !== true && options.check !== true,
   "control rollback": () => true,
+  // An open update is finished or reverted, never followed by another.
+  "update apply": () => true,
+  "system converge": () => true,
   "services enable": () => true,
   "services disable": () => true,
   "services start": () => true,
@@ -78,7 +81,8 @@ export function openUpdateRefusal(infraDir: string, action: string): string | nu
 /**
  * Refuses, before its action runs, a host command that would change the
  * configuration while an update is open. The operations agent's fixed CLI is
- * fenced by the agent itself.
+ * fenced by the agent itself. Backup restore, delete and prune also check
+ * under the store lock, since an update may be published while they wait.
  */
 export function installOpenUpdateGuard(program: Command): void {
   program.hook("preAction", (_command, action) => {

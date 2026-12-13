@@ -234,12 +234,33 @@ it("does not blame a service when the forward deadline passes or a cancel arrive
   expect(docker.recreated()).toEqual([]);
 });
 
-it("includes an enabled service whose container's drift cannot be read", async () => {
+/** Labels the redis container as created from a generation under the installation `infra`. */
+function redisFrom(infra: string, revisionId: string): void {
   const redis = docker.containers.find((container) => container.serviceId === "redis");
   if (!redis) throw Error("no redis container");
-  redis.labels["com.docker.compose.project.config_files"] = "/elsewhere/docker-compose.yml";
+  const generation = join(infra, coreServices.CONFIGURATION_GENERATIONS, revisionId);
+  redis.labels["com.docker.compose.project.config_files"] = join(
+    generation,
+    coreServices.GENERATED_COMPOSE_FILE,
+  );
+  redis.labels["com.docker.compose.project.working_dir"] =
+    coreServices.configurationGenerationBasePath(infra, revisionId);
+}
+
+it("includes an enabled service whose container's drift cannot be read", async () => {
+  // A generation of this installation that is no longer retained.
+  redisFrom(realpathSync(infraDir), `cfg1_${"P".repeat(43)}`);
   G1 = await commitGeneration(rootDir, next);
   expect(await affectedServices(infraDir, G1)).toContain("redis");
+});
+
+it("refuses to choose the services to replace beside a container another installation created", async () => {
+  redisFrom("/srv/other/infra/docker", G0);
+  G1 = await commitGeneration(rootDir, next);
+  await expect(affectedServices(infraDir, G1)).rejects.toThrow(
+    /the service redis but was not created from this installation's configuration/,
+  );
+  expect(docker.recreated()).toEqual([]);
 });
 
 it("leaves out a release-pinned service the generation does not enable", async () => {

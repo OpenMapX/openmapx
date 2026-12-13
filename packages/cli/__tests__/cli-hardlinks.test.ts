@@ -142,6 +142,24 @@ describe("applyGeneratedHardlinks", () => {
     expect(result.via).toBe("none");
   });
 
+  it("refuses a different generation before touching links or calling Data Manager", async () => {
+    writePlan([OSM_FOR_VALHALLA]);
+    const dataManager = await fakeDataManager();
+    try {
+      await expect(
+        applyGeneratedHardlinks({
+          rootDir: tmp,
+          requirePlan: true,
+          expectedRevisionId: `cfg1_${"x".repeat(43)}`,
+          dataManagerUrl: dataManager.url,
+        }),
+      ).rejects.toThrow(/configuration changed/);
+      expect(dataManager.requests).toEqual([]);
+    } finally {
+      dataManager.server.close();
+    }
+  });
+
   it("sends the applied generation's plan to data-manager", async () => {
     writeOsm();
     writePlan([OSM_FOR_VALHALLA]);

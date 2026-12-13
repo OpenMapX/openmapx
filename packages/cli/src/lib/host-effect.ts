@@ -40,14 +40,14 @@ function exitOutcome(code: number): Outcome {
 
 /** A process killed, timed out or cut off from the daemon did not report how
  * far it got, nor did a hardlink plan data-manager never answered for. */
-function thrownOutcome(error: unknown): Outcome {
+export function hostEffectUnreported(error: unknown): boolean {
   const value = error as { signal?: unknown; timedOut?: unknown; isTerminated?: unknown };
-  return value?.signal ||
+  return (
+    Boolean(value?.signal) ||
     value?.timedOut === true ||
     value?.isTerminated === true ||
     error instanceof GenerationLinkUnknown
-    ? "unknown"
-    : "contained";
+  );
 }
 
 /** A host root's owner on `targets`, with its deadline `budgetMs` from now. */
@@ -55,9 +55,14 @@ function hostRoot(
   kind: string,
   targets: readonly string[],
   budgetMs: number,
+  releaseUpdateId?: string,
 ): { owner: ExecutionRef; targets: string[] } {
   const deadlineAt = Date.now() + budgetMs;
-  const body = { kind, targets: [...new Set(targets)].sort() };
+  const body = {
+    kind,
+    targets: [...new Set(targets)].sort(),
+    ...(releaseUpdateId ? { releaseUpdateId } : {}),
+  };
   const operationFingerprint = createHash("sha256").update(canonicalJson(body)).digest("hex");
   return {
     owner: {
@@ -127,16 +132,21 @@ export async function withHostTargets<T>(
     kind: string;
     targets: readonly string[] | "all";
     budgetMs?: number;
+    /** Bind data-link admission to this update across attempts with different leases. */
+    releaseUpdateId?: string;
     /** How the effect's result ended, for effects that report an exit code. */
     outcomeOf?: (result: T) => Outcome;
     /** Errors the effect raised after undoing its own work, such as a handled interruption. */
     contained?: (error: unknown) => boolean;
     /**
      * The known settlement of the root, from the effect's result (`undefined`
-     * when it threw). When given, the root is settled with it and released
-     * whatever the effect did.
+     * when it threw). Complete any durable cleanup before returning the
+     * settlement. A failure here leaves the lease held for recovery.
      */
-    settlementOf?: (owner: ExecutionRef, result: T | undefined) => LeaseSettlement;
+    settlementOf?: (
+      owner: ExecutionRef,
+      result: T | undefined,
+    ) => LeaseSettlement | Promise<LeaseSettlement>;
   },
   run: () => Promise<T>,
 ): Promise<T> {
@@ -144,7 +154,7 @@ export async function withHostTargets<T>(
   if (runsInAgent() && process.env.OPENMAPX_CONTROL_EXECUTION) return run();
   const targets = input.targets === "all" ? await registeredServiceIds() : input.targets;
   const leases = agentStoreLeases(repoPaths().infraDir, "host-cli");
-  const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000);
+  const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000, input.releaseUpdateId);
   const { owner } = root;
   let lease: Awaited<ReturnType<typeof leases.acquire>>;
   try {
@@ -163,7 +173,7 @@ export async function withHostTargets<T>(
   const { settlementOf } = input;
   if (settlementOf) {
     const settleWith = async (result: T | undefined) => {
-      const settlement = settlementOf(owner, result);
+      const settlement = await settlementOf(owner, result);
       if (!knownSettlement(settlement)) throw Error("The host root's settlement must be known");
       await leases.settle({ leaseId: lease.leaseId, key: null, settlement });
       await leases.release({ leaseId: lease.leaseId });
@@ -191,7 +201,7 @@ export async function withHostTargets<T>(
     result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);
   } catch (error) {
     if (input.contained?.(error)) await finish("contained", true);
-    else await finish(thrownOutcome(error));
+    else await finish(hostEffectUnreported(error) ? "unknown" : "contained");
     throw error;
   }
   await finish(input.outcomeOf ? input.outcomeOf(result) : "committed");
@@ -271,7 +281,14 @@ export async function withServiceLease<T>(
   } catch (error) {
     if (input.contained?.(error))
       await settleHostRoot(leases, held.leaseId, owner, input.kind, "contained", true);
-    else await settleHostRoot(leases, held.leaseId, owner, input.kind, thrownOutcome(error));
+    else
+      await settleHostRoot(
+        leases,
+        held.leaseId,
+        owner,
+        input.kind,
+        hostEffectUnreported(error) ? "unknown" : "contained",
+      );
     throw error;
   }
   await settleHostRoot(leases, held.leaseId, owner, input.kind, "committed");

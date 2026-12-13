@@ -123,8 +123,8 @@ beforeEach(async () => {
   update = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
+    apiJobId: "test-agent-job",
+    maintenanceId: U,
     from: {
       releaseId: current.release,
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
@@ -300,6 +300,28 @@ it("continues from verify when the pointer never moved", async () => {
   expect(readProgress()).toMatchObject({ attemptId: A2, outcome: "committed" });
 });
 
+it.each([true, false])(
+  "resumes a host apply from verify using only its own plan (present: %s)",
+  async (present) => {
+    update = { ...update, apiJobId: null, maintenanceId: null };
+    const shared = join(
+      coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest),
+      "plan.json",
+    );
+    if (present) {
+      coreServices.writeReleaseRecordAtomically(
+        join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
+        coreServices.readReleaseRecord(shared),
+      );
+      rmSync(shared);
+    }
+    await state({ pointer: "G0", progress: null });
+    await expect(observe()).resolves.toEqual({ from: "verify" });
+    await expect(resolve()).resolves.toBe(present ? "committed" : "contained");
+    expect(currentConfigurationGeneration(infraDir)).toBe(present ? commitRevisionId(U, A2) : G0);
+  },
+);
+
 it("ends contained with G0 current when the render throws after a resume from verify", async () => {
   await state({ pointer: "G0", progress: null });
   renderThrows();
@@ -456,6 +478,142 @@ it("soaks the replaced services again after a host reboot during the soak", asyn
   await expect(resolve()).resolves.toBe("committed");
   expect(docker.recreates).toEqual([]);
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
+});
+
+/** Labels the service's container as one another installation created from the committed generation. */
+function foreign(serviceId: string): void {
+  const container = docker.containers.find(
+    (entry) =>
+      entry.serviceId === serviceId && entry.labels["com.docker.compose.oneoff"] === "False",
+  );
+  if (!container) throw Error(`no ${serviceId} container`);
+  const other = "/srv/other/infra/docker";
+  container.labels["com.docker.compose.project.config_files"] = join(
+    other,
+    coreServices.CONFIGURATION_GENERATIONS,
+    G1,
+    coreServices.GENERATED_COMPOSE_FILE,
+  );
+  container.labels["com.docker.compose.project.working_dir"] =
+    coreServices.configurationGenerationBasePath(other, G1);
+}
+
+const FOREIGN_WEB = /the service web but was not created from this installation's configuration/;
+
+/** After `compose up --force-recreate` of `trigger`, `swap` replaces another service's container. */
+function swapDuring(trigger: string, swap: () => void): void {
+  docker.onCall = (args) => {
+    if (args[0] === "compose" && args.includes("--force-recreate") && args.at(-1) === trigger) {
+      docker.onCall = undefined;
+      swap();
+    }
+  };
+}
+
+/** A healthy container of the service as the original generation created it, in place of its own. */
+function recreatedFromG0(serviceId: string): void {
+  const fresh = generationContainers(composeFileOf(G0)).find(
+    (container) => container.serviceId === serviceId,
+  );
+  if (!fresh) throw Error(`no ${serviceId} in G0`);
+  docker.containers = [
+    ...docker.containers.filter(
+      (container) =>
+        container.serviceId !== serviceId ||
+        container.labels["com.docker.compose.oneoff"] === "True",
+    ),
+    {
+      ...fresh,
+      id: containerIdOf(`${serviceId}@G0-again`),
+      startedAt: new Date(clock.t).toISOString(),
+    },
+  ];
+}
+
+it("refuses to resume the soak beside another installation's healthy container, without an effect", async () => {
+  await state({
+    pointer: "G1",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED);
+  foreign("web");
+  await expect(observe()).rejects.toThrow(FOREIGN_WEB);
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(FOREIGN_WEB);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+  expect(docker.recreates).toEqual([]);
+  expect(docker.stopped()).toEqual([]);
+  expect(restores).toEqual([]);
+  // The interrupted attempt's records stay for the retry.
+  const services = readProgress().services as { id: string; phase: string }[];
+  for (const id of PINNED)
+    expect(services.find((service) => service.id === id)).toMatchObject({ phase: "verified" });
+});
+
+it("replaces again, before the soak resumes, a verified service whose container the commit no longer runs", async () => {
+  await state({
+    pointer: "G1",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED.filter((id) => id !== "web"));
+  // web runs healthy again, but from the original generation.
+  await expect(observe()).resolves.toEqual({ from: "replace", pending: ["web"] });
+  await expect(resolve()).resolves.toBe("committed");
+  // Services the commit did not change keep their older containers.
+  expect(docker.recreated()).toEqual(["web"]);
+  expect(docker.recreatedFrom(G1)).toEqual(["web"]);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+});
+
+it("never soaks into committed a verified service another generation replaced after a resumed migration", async () => {
+  await state({
+    pointer: "G1",
+    interruptedMode: "finish",
+    progress: {
+      phase: "migrating",
+      services: [
+        { id: "data-manager", phase: "verified" },
+        { id: "transitous-runner", phase: "verified" },
+        { id: "web", phase: "verified" },
+      ],
+    },
+    fingerprint: atCandidateHead,
+  });
+  createdByG1(["data-manager", "transitous-runner", "web"]);
+  swapDuring("api", () => recreatedFromG0("data-manager"));
+  await expect(resolve()).resolves.toBe("partial");
+  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(readProgress()).toMatchObject({ failedService: "data-manager" });
+  expect(readProgress().message).toMatch(/data-manager/);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+});
+
+it("replaces again a verified service another generation replaced when an interrupted finish resumes its soak", async () => {
+  await state({
+    pointer: "G1",
+    interruptedMode: "finish",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED);
+  recreatedFromG0("web");
+  await expect(resolve()).resolves.toBe("committed");
+  expect(docker.recreated()).toEqual(["web"]);
+  expect(docker.recreatedFrom(G1)).toEqual(["web"]);
+});
+
+it("refuses to resume an interrupted finish's soak beside another installation's container, without an effect", async () => {
+  await state({
+    pointer: "G1",
+    interruptedMode: "finish",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED);
+  foreign("web");
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(FOREIGN_WEB);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+  expect(docker.recreates).toEqual([]);
+  expect(docker.stopped()).toEqual([]);
 });
 
 it("rolls back the replaced services when it was interrupted while restoring", async () => {
