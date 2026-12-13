@@ -32,6 +32,7 @@ import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
 import {
   executeAdminJobOperation,
+  hasRetainedAdminJobOperation,
   prepareAdminJobOperationRoot,
   readProjection,
 } from "./admin-job-ops";
