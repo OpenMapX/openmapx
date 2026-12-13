@@ -135,6 +135,7 @@ import {
 } from "./services/service-registry";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
 import { integrationHttpPolicy } from "./utils/integration-http-policy";
+import { getSecretFields } from "./utils/validate-config-body";
 
 export type { ConfigSource, ConfigValueWithSource };
 export { resolveConfigWithSources };
@@ -513,19 +514,7 @@ function collectManifestDataSources(
 }
 
 function manifestDeclaresSecretFields(manifest: IntegrationManifest): boolean {
-  const schema = manifest.configSchema as { properties?: Record<string, unknown> } | undefined;
-  const props = schema?.properties;
-  if (!props) return false;
-  for (const value of Object.values(props)) {
-    if (
-      value &&
-      typeof value === "object" &&
-      (value as Record<string, unknown>)["x-openmapx-secret"] === true
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return getSecretFields(manifest.configSchema).length > 0;
 }
 
 /**

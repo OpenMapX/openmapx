@@ -301,7 +301,6 @@ beforeEach(() => {
   });
   mockApply.mockReset().mockResolvedValue({
     revisionId: "revision_1",
-    integrationReload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
   });
   mockRequireAdmin.mockReset().mockResolvedValue(fakeSession);
   mockGetIntegration.mockReset().mockReturnValue(MOCK_INTEGRATION);

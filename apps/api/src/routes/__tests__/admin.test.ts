@@ -54,7 +54,6 @@ vi.mock("../../services/trusted-config-operations.js", () => ({
   }),
   applyTrustedConfiguration: vi.fn().mockResolvedValue({
     revisionId: "revision_1",
-    integrationReload: { message: "Integrations reloaded", reloaded: 1, enabled: 1 },
   }),
 }));
 

@@ -1510,6 +1510,17 @@ describe("initIntegrations — loader", () => {
       expect(g.__omxInstalledHangs).toBe(1);
     });
 
+    it("keeps credentials out of setup diagnostics for a flat configuration schema", async () => {
+      writeBuiltIn("flat-secret", 'export function setup() { throw Error("synthetic-key"); }', {
+        configSchema: { token: { type: "string", "x-openmapx-secret": true } },
+      });
+      await initIntegrations(makeApp(), [builtIn()]);
+      expect(getIntegration("flat-secret")?.loadError).toMatchObject({
+        phase: "setup",
+        message: expect.stringContaining("Check its settings and credentials"),
+      });
+    });
+
     it("reports a built-in whose setup throws a proxy with an error that describes it", async () => {
       writeBuiltIn(
         "listener",

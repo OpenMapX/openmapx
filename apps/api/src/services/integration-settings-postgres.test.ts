@@ -391,6 +391,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const refused = await credential("PUT", revision);
       expect(refused.statusCode, refused.body).toBe(409);
       expect(staged).toHaveBeenCalled();
+      expect(output).toContain("Integration settings could not be applied");
+      expect(output).not.toContain("synthetic save failure");
+      expect(output).not.toContain(NEW_TOKEN);
       expect(await served()).toEqual({ rotated: false, label: "plain" });
       await state.fixture.sql.unsafe(`DROP TRIGGER refuse_secret ON integration_secret`);
 
@@ -407,6 +410,40 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await state.fixture.sql`SELECT * FROM integration_secret`).toHaveLength(0);
       expect(await retained()).not.toContain(NEW_TOKEN);
     }, 90000);
+
+    it.each(["credential", "disable"])(
+      "reports a saved %s change when activation stops before the swap",
+      async (kind) => {
+        const host = await import("../integration-host");
+        const reload = host.reloadIntegrations;
+        vi.spyOn(host, "reloadIntegrations").mockImplementationOnce(
+          (context, owner, commit, prepare) =>
+            reload(context, owner, commit, async (generation) => {
+              if (!prepare) throw Error("Missing activation hook");
+              await prepare(generation);
+              throw Error("synthetic post-save failure");
+            }),
+        );
+        if (kind === "credential") {
+          const saved = await credential("PUT", (await credentials()).configurationRevision);
+          expect(saved.statusCode, saved.body).toBe(200);
+          expect(saved.json()).toMatchObject({
+            database: "retained",
+            runtime: "failed",
+            reason: "reload_failed",
+          });
+        } else {
+          const saved = await mutate("POST", "/api/admin/integrations/secret-test/disable", {});
+          expect(saved.statusCode, saved.body).toBe(409);
+          expect(saved.json().error).toMatch(/saved/i);
+        }
+        expect(await served()).toEqual({ rotated: false, label: "plain" });
+        await reload();
+        if (kind === "credential") expect((await served()).rotated).toBe(true);
+        else expect((await api.inject("/api/integrations/secret-test/state")).statusCode).toBe(404);
+      },
+      90000,
+    );
 
     it("reports a disabled integration as pending and activates it when enabled", async () => {
       const disabled = await mutate("POST", "/api/admin/integrations/secret-test/disable", {});

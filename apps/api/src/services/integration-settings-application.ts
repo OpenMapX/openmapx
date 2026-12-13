@@ -313,7 +313,11 @@ async function observeSettings(
     };
     if (live && live.configRevision === integrationConfigRevision(config))
       return { ...base, runtime: "applied", runtimeGenerationId: live.generationId };
-    if (config.enabled === false || (loaded && HELD_BACK.has(loaded.loadState ?? "")))
+    if (
+      loaded &&
+      !loaded.enabled &&
+      (config.enabled === false || HELD_BACK.has(loaded.loadState ?? ""))
+    )
       return {
         ...base,
         runtime: "pending",
@@ -397,12 +401,14 @@ export async function runIntegrationSettingsChange(
             settingsAudit(intent),
           ),
         );
-        let saved = false,
+        let saving = false,
+          saved = false,
           reload: Awaited<ReturnType<typeof reloadIntegrations>> | undefined;
         try {
           reload = await outsideWriter(() =>
             withAdministrativeConfigurationReadScope(staged.proposed, () =>
               reloadIntegrations(staged.proposed, undefined, undefined, async (generation) => {
+                saving = true;
                 await save(generation);
                 saved = true;
               }),
@@ -418,6 +424,11 @@ export async function runIntegrationSettingsChange(
             // Whether the rows were saved is read back from the job before anything is reported.
             if (error instanceof ConfigurationWriteCommitUnknown)
               throw new JobObservationPending("recovery_required");
+            // A setup exception or a database error can contain the submitted value.
+            intent.request.log.warn(
+              { integrationId: intent.integrationId, phase: saving ? "save" : "stage" },
+              "Integration settings could not be applied",
+            );
             return conclude(ctx, intent.kind, { outcome: "not_applied" });
           }
         } finally {
