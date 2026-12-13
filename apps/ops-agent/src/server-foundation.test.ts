@@ -38,7 +38,6 @@ const allowAllResources: OpsResourcePolicy = {
   allowBackup: () => true,
   allowPreparedRun: () => true,
   allowCandidate: () => true,
-  allowRelease: () => true,
   allowRegion: () => true,
   allowDataType: () => true,
   allowTrustedRevision: () => true,
@@ -644,7 +643,7 @@ describe("ops-agent async foundation", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        { kind: "release.images.pull", releaseId: "test-release", manifestDigest: "a".repeat(64) },
+        { kind: "release.resolve" },
         "ops1_hostUpdateRequest",
         key("opk1_hostUpdateRequest"),
       ),
@@ -666,7 +665,7 @@ describe("ops-agent async foundation", () => {
     await app.close();
   });
 
-  it("reports a refused release pull as the release refusal class through the async protocol", async () => {
+  it("reports a refused release as the release refusal class through the async protocol", async () => {
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
       resourcePolicy: allowAllResources,
@@ -683,7 +682,7 @@ describe("ops-agent async foundation", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        { kind: "release.images.pull", releaseId: "test-release", manifestDigest: "a".repeat(64) },
+        { kind: "release.resolve" },
         "ops1_releaseRefusedPull",
         key("opk1_releaseRefusedPull"),
       ),

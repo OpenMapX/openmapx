@@ -138,9 +138,9 @@ export interface ReleaseMaintenanceAdapters {
     revisionId: string,
     signal: AbortSignal,
   ): Promise<"unchanged" | "applied" | "failed">;
-  /** Observes the attempts the agent launched under a finish or revert root;
+  /** Repairs the status of the host operator's newest release attempt;
    * the attempts of a maintenance are not among them. */
-  observeAgentAttempts?(signal: AbortSignal): Promise<void>;
+  observeHostAttempts?(signal: AbortSignal): Promise<void>;
 }
 
 /** The data-manager refused the fence without writing it; its child settled without effect. */
@@ -233,31 +233,6 @@ function finishedByHost(release: ReleaseMaintenanceAdapters, updateId: string): 
   if (newest?.launchedBy !== "host-cli" || newest.mode === "apply") return false;
   const progress = release.readProgress(updateId);
   return progress?.attemptId === newest.attemptId && progress.outcome === "committed";
-}
-
-/** A maintenance's state and release, or whether its record is missing or cannot be read. */
-export function readMaintenanceRelease(
-  installation: ControlInstallation,
-  maintenanceId: string,
-):
-  | { state: MaintenanceRecord["state"]; release: MaintenanceRecord["release"] }
-  | "missing"
-  | "unreadable" {
-  try {
-    const { record } = readMaintenance(installation, maintenanceId);
-    return { state: record.state, release: record.release };
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable";
-  }
-}
-
-/** The root leases of release maintenances: an attempt under one is that maintenance's to observe. */
-export function releaseMaintenanceLeaseIds(installation: ControlInstallation): Set<string> {
-  return new Set(
-    listMaintenance(installation)
-      .filter(({ record }) => isReleaseMaintenance(record))
-      .map(({ record }) => record.leaseId),
-  );
 }
 
 /**
@@ -479,7 +454,7 @@ export class ConfigurationMaintenance {
   private readonly redriving = new Map<string, Promise<void>>();
   private ticking: Promise<void> | undefined;
   /** The observation of the attempts the agent launched under finish and revert roots. */
-  private observingAgentAttempts: Promise<void> | undefined;
+  private observingHostAttempts: Promise<void> | undefined;
 
   /** Settled release maintenances whose exited helper containers were removed. */
   private readonly helpersRemoved = new Set<string>();
@@ -1245,11 +1220,10 @@ export class ConfigurationMaintenance {
       files = listMaintenance(this.installation);
     } catch (error) {
       // A record the agent cannot read stops this check of the maintenances,
-      // not the agent. Finish and revert roots are still observed as far as
-      // they can be read: the observer leaves every attempt alone while it
-      // cannot tell whether a maintenance owns it.
+      // not the agent. A host attempt's status is still repaired: no
+      // maintenance owns a host attempt.
       console.warn("Configuration maintenance records are unreadable", error);
-      await this.observeAgentAttempts(signal).catch((observation: unknown) =>
+      await this.observeHostAttempts(signal).catch((observation: unknown) =>
         console.warn("Release attempt observation failed", observation),
       );
       return;
@@ -1290,33 +1264,25 @@ export class ConfigurationMaintenance {
           console.warn("Release helper container removal failed", maintenanceId, error),
         );
     }
-    await this.observeAgentAttempts(signal).catch((error: unknown) =>
+    await this.observeHostAttempts(signal).catch((error: unknown) =>
       console.warn("Release attempt observation failed", error),
     );
   }
 
-  /** Observes the attempts the agent launched under finish and revert roots,
-   * one observation at a time. It runs under the agent's lifetime: `signal`
-   * only ends the caller's wait. */
-  private observeAgentAttempts(signal: AbortSignal): Promise<void> {
-    const observe = this.adapters.release?.observeAgentAttempts;
+  /** Repairs the status of the host operator's newest release attempt, one
+   * observation at a time. It runs under the agent's lifetime: `signal` only
+   * ends the caller's wait. */
+  private observeHostAttempts(signal: AbortSignal): Promise<void> {
+    const observe = this.adapters.release?.observeHostAttempts;
     if (!observe) return Promise.resolve();
-    if (!this.observingAgentAttempts) {
+    if (!this.observingHostAttempts) {
       const observation = observe(this.lifetime).finally(() => {
-        this.observingAgentAttempts = undefined;
+        this.observingHostAttempts = undefined;
       });
       observation.catch(() => undefined);
-      this.observingAgentAttempts = observation;
+      this.observingHostAttempts = observation;
     }
-    return waitWithSignal(this.observingAgentAttempts, signal);
-  }
-
-  /** Records on a settled release maintenance the data links a later finish of its update applied. */
-  async recordFinishLinks(
-    maintenanceId: string,
-    result: "unchanged" | "applied" | "failed",
-  ): Promise<void> {
-    await this.change(maintenanceId, { type: "release_finish_hardlinks", result });
+    return waitWithSignal(this.observingHostAttempts, signal);
   }
 
   /** Removes the exited helper containers of the maintenance's attempts once

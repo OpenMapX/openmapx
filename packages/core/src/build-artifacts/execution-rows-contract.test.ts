@@ -147,7 +147,10 @@ describe("execution rows version 1", () => {
     expect(rows.owns(DRAINING_KEY)).toBe(false);
   });
 
-  describe("a finish or revert root settled without an attempt", () => {
+  // The agent no longer admits `release.finish` or `release.revert`: the
+  // host operator's CLI finishes and reverts an update. A row an earlier agent
+  // settled with the retired receipt is read, but never as settled.
+  describe("a finish or revert root an earlier agent settled without an attempt", () => {
     const REVERT_KEY = "opk1_t1_0001a236bbb140_CQkJCQkJCQkJCQkJCQkJCQ";
     const installations: ReturnType<typeof openControlInstallation>[] = [];
     afterEach(() => {
@@ -167,7 +170,7 @@ describe("execution rows version 1", () => {
       return { installation, row };
     }
 
-    it("reads the version-1 journal's release-attempt-not-written receipt as a settlement without effect", async () => {
+    it("refuses the version-1 journal's retired release-attempt-not-written receipt closed", async () => {
       const { installation, row } = await agentRecords(
         fixture(journalDir, "jobs-release-not-written.json"),
       );
@@ -177,9 +180,13 @@ describe("execution rows version 1", () => {
         updateId: "8b4a5f6e-7d8c-49ba-8d9e-8f7a6b5c4d32",
         leaseId: "4b3c2d1e-0f9a-48b7-a6c5-d4e3f2a1b0c9",
       });
-      await expect(
-        verifyControlEffectSettlement(installation, row.admission.execution),
-      ).resolves.toMatchObject({ outcome: "failed_without_effect", publication: "not_started" });
+      const refused = await verifyControlEffectSettlement(
+        installation,
+        row.admission.execution,
+      ).catch((error: unknown) => error);
+      // Its root stays fenced until the operator resolves it on the host.
+      expect(refused).toBeInstanceOf(ZodError);
+      expect((refused as ZodError).issues).toEqual([expect.objectContaining({ path: ["kind"] })]);
     });
 
     it("fails a settlement whose receipt kind this release does not know closed", async () => {

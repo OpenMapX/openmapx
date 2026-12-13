@@ -81,12 +81,7 @@ export function createRegistryResourcePolicy(options: {
   trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<
     OpsResourcePolicy,
-    | "allowBackup"
-    | "allowRelease"
-    | "allowRegion"
-    | "allowCountry"
-    | "allowDataType"
-    | "allowCatalogRevision"
+    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
   >;
 }): OpsResourcePolicy {
   const services = new Set(options.serviceIds);
@@ -127,7 +122,6 @@ export function createRegistryResourcePolicy(options: {
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
     allowPreparedRun: () => false,
     allowCandidate: () => false,
-    allowRelease: options.resourceAuthority?.allowRelease ?? (() => false),
     allowRegion: options.resourceAuthority?.allowRegion ?? (() => false),
     allowCountry: options.resourceAuthority?.allowCountry ?? (() => false),
     allowDataType: options.resourceAuthority?.allowDataType ?? (() => false),
@@ -175,10 +169,6 @@ function claimedResourcePolicy(
       operation.kind === "motis.primary.promote" && id === operation.preparedRunId,
     allowCandidate: (id) =>
       operation.kind === "feedProxy.validateAndReload" && id === operation.candidateId,
-    allowRelease: (kind, id) =>
-      operation.kind === "release.images.pull" &&
-      kind === operation.kind &&
-      id === operation.releaseId,
     allowRegion: (kind, id) =>
       "regionId" in operation &&
       operation.regionId !== undefined &&
@@ -203,7 +193,6 @@ function registryPreflightPolicy(ordinary: OpsResourcePolicy): OpsResourcePolicy
     allowBackup: () => true,
     allowPreparedRun: () => true,
     allowCandidate: () => true,
-    allowRelease: () => true,
     allowRegion: () => true,
     allowDataType: () => true,
     allowCatalogRevision: () => true,
@@ -259,12 +248,7 @@ export function createRegistryResourceClaimer(options: {
   registryRevision?: string;
   resourceAuthority?: Pick<
     OpsResourcePolicy,
-    | "allowBackup"
-    | "allowRelease"
-    | "allowRegion"
-    | "allowCountry"
-    | "allowDataType"
-    | "allowCatalogRevision"
+    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
   >;
 }): OpsResourceClaimer {
   const registeredServiceIds = new Set(options.serviceIds);
@@ -424,12 +408,7 @@ export function createProductionRegistryResourceClaimer<
   trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<
     OpsResourcePolicy,
-    | "allowBackup"
-    | "allowRelease"
-    | "allowRegion"
-    | "allowCountry"
-    | "allowDataType"
-    | "allowCatalogRevision"
+    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
   >;
   enabledServiceIds?: (
     services: readonly Service[],

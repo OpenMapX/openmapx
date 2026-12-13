@@ -69,10 +69,6 @@ import {
 } from "./configuration-operation-records";
 import { preparedConfigurationRecordSchema } from "./configuration-preparation-records";
 import {
-  CONFIGURATION_RELEASE_IMAGE_NAMES,
-  configurationReleaseSelectionSchema,
-} from "./configuration-release-downloads";
-import {
   configurationApplyResultSchema,
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
@@ -91,7 +87,6 @@ import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
 import {
   RELEASE_MAINTENANCE_BUDGET_MS,
-  releasePlanRecordSchema,
   releaseProgressStatusSchema,
   releaseUpdateStatusSchema,
 } from "./release-helper-records";
@@ -213,11 +208,8 @@ export const OPS_OPERATION_KINDS = [
   "service.logs.follow",
   "dawarich.provisioning.inspect",
   "release.resolve",
-  "release.images.pull",
   "release.inspect",
   "release.status",
-  "release.finish",
-  "release.revert",
   "backup.list",
   "backup.create",
   "backup.restore",
@@ -377,17 +369,11 @@ export const OPS_KIND_POLICIES = {
   "service.logs": sync("api", 30_000, 1024 * 1024),
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
   "dawarich.provisioning.inspect": sync("api", 30_000),
+  // Checking for a release and reading updates. Downloading, applying,
+  // finishing and reverting a release are the host operator's CLI commands.
   "release.resolve": asyncEffect("api", 2 * 60_000),
-  // Half an hour for the release's five images, up to eleven minutes for the
-  // plan and stopping its helper, and the rest for the images the plan names.
-  "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.status": sync("api", 15_000, 256 * 1024),
-  // The operation launches a helper attempt and ends; its root stays held
-  // until the attempt's outcome is known, for up to 26 hours. Never lowered:
-  // every later agent re-validates a root an earlier agent admitted against it.
-  "release.finish": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
-  "release.revert": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   // A full store of backups with their components and labels; never lowered.
   "backup.list": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
   // A large instance's dump and archives take hours, its restore as long.
@@ -687,19 +673,9 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   kindOnly("dawarich.provisioning.inspect"),
   kindOnly("release.resolve"),
-  // Downloads the checked release's images ahead of any maintenance, so a registry
-  // outage fails an update before it has stopped or changed anything.
-  z.strictObject({
-    kind: z.literal("release.images.pull"),
-    releaseId: configurationReleaseSelectionSchema.shape.releaseId,
-    manifestDigest: configurationReleaseSelectionSchema.shape.manifestDigest,
-  }),
   kindOnly("release.inspect"),
   // The newest update, or the one named.
   z.strictObject({ kind: z.literal("release.status"), updateId: z.uuid().optional() }),
-  // Finishes or reverts the open update with an attempt of the candidate's helper.
-  z.strictObject({ kind: z.literal("release.finish"), updateId: z.uuid() }),
-  z.strictObject({ kind: z.literal("release.revert"), updateId: z.uuid() }),
   z.strictObject({
     kind: z.literal("backup.list"),
     /** The last backup of the previous page; the page lists only names after it. */
@@ -1055,7 +1031,6 @@ export interface OpsResourcePolicy {
   ) => PolicyResult;
   allowPreparedRun?: (preparedRunId: string) => PolicyResult;
   allowCandidate?: (candidateId: string) => PolicyResult;
-  allowRelease?: (kind: "release.images.pull", releaseId: string) => PolicyResult;
   allowRegion?: (kind: OpsOperationKind, regionId: string) => PolicyResult;
   allowCountry?: (kind: "data.update", countryCode: string) => PolicyResult;
   allowDataType?: (dataTypeId: string) => PolicyResult;
@@ -1115,8 +1090,6 @@ export async function authorizeOpsResources(
       return allowed(policy.allowPreparedRun?.(operation.preparedRunId));
     case "feedProxy.validateAndReload":
       return allowed(policy.allowCandidate?.(operation.candidateId));
-    case "release.images.pull":
-      return allowed(policy.allowRelease?.(operation.kind, operation.releaseId));
     case "stack.render":
     case "serviceSelection.apply":
     case "serviceConfig.apply":
@@ -1413,8 +1386,8 @@ const releaseInspectionSchema = z.strictObject({
   availableSequence: z.number().int().positive().safe().optional(),
   relation: z.enum(RELEASE_RELATIONS).optional(),
   /**
-   * Information for the Updates page only; enforcement is the agent's
-   * `release_refused` at `release.images.pull` and at prepare.
+   * Information for the Updates page only; the host operator's `update
+   * apply` enforces it.
    */
   refusal: z
     .strictObject({
@@ -1690,27 +1663,6 @@ export const OPS_RESULT_SCHEMAS = {
     }),
   }),
   "release.resolve": release,
-  "release.images.pull": z.strictObject({
-    images: z
-      .array(
-        z.strictObject({
-          image: z.enum(CONFIGURATION_RELEASE_IMAGE_NAMES),
-          imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-        }),
-      )
-      .max(CONFIGURATION_RELEASE_IMAGE_NAMES.length),
-    /**
-     * What the candidate's release helper planned: the images it pinned and
-     * the services the update will recreate. An agent that ran no plan leaves
-     * it out.
-     */
-    plan: z
-      .strictObject({
-        images: releasePlanRecordSchema.shape.images,
-        recreate: releasePlanRecordSchema.shape.recreate,
-      })
-      .optional(),
-  }),
   "release.inspect": releaseInspectionSchema,
   "release.status": z.strictObject({
     /** The update's record without the candidate's manifest; null when no update was recorded. */
@@ -1753,9 +1705,6 @@ export const OPS_RESULT_SCHEMAS = {
       })
       .optional(),
   }),
-  /** The attempt the agent launched; its outcome is read through `release.status`. */
-  "release.finish": z.strictObject({ attemptId: z.uuid() }),
-  "release.revert": z.strictObject({ attemptId: z.uuid() }),
   /**
    * One page of the store, in code-unit order of the backup names. Every
    * other field describes the whole store and is the same on every page.
@@ -2541,7 +2490,6 @@ export function opsResourceId(operation: OpsOperation): string {
   if ("integrationId" in operation) return operation.integrationId;
   if ("regionId" in operation && operation.regionId) return operation.regionId;
   if ("dataTypeId" in operation) return operation.dataTypeId;
-  if ("releaseId" in operation) return operation.releaseId;
   if ("revisionId" in operation) return operation.revisionId;
   return operation.kind;
 }

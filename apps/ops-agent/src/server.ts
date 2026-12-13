@@ -240,12 +240,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         lifetime: maintenanceLifetime.signal,
         ...(options.now ? { now: options.now } : {}),
         otherActiveOperations: () => otherActiveOperations(table, activeStreams),
-        rootOperationActive: (operationKey) =>
-          table.count(
-            (job) =>
-              job.operationKey === operationKey &&
-              ["queued", "running", "termination_pending"].includes(job.state),
-          ) > 0,
         async runStepOperation(operation, context, payload) {
           const fingerprint = opsOperationFingerprint(operation);
           const claimed = await resourceClaimer.claim(operation, fingerprint, context.signal, {
@@ -283,11 +277,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     }
     if (maintenanceRuntime && operation.kind === "configurationMaintenance.settle")
       return maintenanceRuntime.settle(operation, context);
-    if (
-      maintenanceRuntime &&
-      (operation.kind === "release.finish" || operation.kind === "release.revert")
-    )
-      return maintenanceRuntime.releaseRecovery(operation, context);
     return dispatch(operation, runtime, context);
   };
   const audit = (

@@ -4,10 +4,8 @@ import { releaseCommitRevisionId } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
-import { testExecution } from "./__fixtures__/execution";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
-import { classify } from "./admission";
 import { hostGenerationState } from "./release-launcher";
 
 // The agent reads the fingerprint with `docker compose exec`, outside the
@@ -176,7 +174,7 @@ describe("the running release the launcher records for an update", () => {
   });
 });
 
-describe("pulling and planning a newer release on a host that runs a pinned one", () => {
+describe("a host that runs a pinned release", () => {
   const ids = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
 
   async function pinnedHost(configImage: (id: string, served: string) => string) {
@@ -203,34 +201,8 @@ describe("pulling and planning a newer release on a host that runs a pinned one"
         Labels: { ...value.row.Labels, "com.docker.compose.service": id },
       })),
     );
-    vi.stubEnv("OPENMAPX_RELEASE", "main");
-    vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "ghcr.io/openmapx/release-manifest");
-    const candidate = release("checked-release-01", "9", 1000);
-    const cached = services.cacheReleaseManifest(value.infraDir, candidate, { ociDigest: null });
-    const references = Object.values(candidate.images) as string[];
-    value.setUnpulledImages(references);
-    value.setImagePullProcess(async (reference) => {
-      value.setImageIdentity(reference, `sha256:${"e".repeat(64)}`);
-    });
-    const pull = () =>
-      value.runtime["release.images.pull"](
-        {
-          kind: "release.images.pull",
-          releaseId: candidate.release,
-          manifestDigest: cached.manifestDigest,
-        },
-        {
-          execution: testExecution(),
-          signal: new AbortController().signal,
-          emitLog: vi.fn(),
-          claim: {} as never,
-        } as never,
-      );
-    return { host: value, pull, references };
+    return { host: value };
   }
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
 
   it("serves the release-pinned services with the running release's images", async () => {
     const { host } = await pinnedHost((_id, served) => served);
@@ -238,27 +210,5 @@ describe("pulling and planning a newer release on a host that runs a pinned one"
     expect(host.serviceImage("ops-agent")).toBe(pins["ops-agent"]);
     expect(host.serviceImage("api")).toBe(pins.api);
     expect(host.serviceImage("motis")).toBe("example/motis:1");
-  });
-
-  it("cannot identify the agent's own container when it runs the manifest's own tag", async () => {
-    const { pull } = await pinnedHost((id) => `example/${id}:1`);
-    const failure = await pull().then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect((failure as Error).message).toBe(
-      "The running operations agent's container could not be identified",
-    );
-    expect(classify(failure).errorClass).toBe("runtime");
-  });
-
-  it("plans the update once the containers run the images their generation names", async () => {
-    const { host, pull, references } = await pinnedHost((_id, served) => served);
-    const result = await pull();
-    expect(result.plan).toEqual({
-      images: references,
-      recreate: ["data-manager", "api", "ops-agent"],
-    });
-    expect(host.calls.filter((args) => args[0] === "run")).toHaveLength(1);
   });
 });

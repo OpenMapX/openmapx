@@ -35,7 +35,7 @@ import { configurationCandidateSource } from "../configuration-candidate-source"
 import { configurationPayloadSource } from "../data-transit-resource-source";
 import { dispatchOpsOperation, type OpsRuntime } from "../runtime";
 import { testExecution } from "./execution";
-import { createDefaultFixedCli, inspectReleaseAuthority } from "../administrative-runtime";
+import { createDefaultFixedCli } from "../administrative-runtime";
 import { runContainedProcess } from "../docker-runtime";
 
 export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
@@ -441,10 +441,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
         { ignoredIds: retiredIds },
       ) ?? new Set(),
     trustedData,
-    resourceAuthority: {
-      allowRelease: (kind, releaseId) =>
-        kind === "release.images.pull" && inspectReleaseAuthority(root, releaseId),
-    },
     ownedServices: productionOwnedServices(ownerRuntime),
     serviceMetadata: (ss) => ss.map((s) => ({ ...s, buildable: false,
       creationDependencies:services.serviceCreationDependencyIds(ss.map(value=>value.selectionAuthority),[s.serviceId]) })),

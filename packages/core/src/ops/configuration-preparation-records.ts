@@ -5,7 +5,6 @@ import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { strictlyAscending } from "../utils/strictlyAscending";
 import { protectedConfigurationReconcileIdsSchema } from "./configuration-handoff-records";
-import { configurationReleaseSelectionSchema } from "./configuration-release-downloads";
 import { coordinatorLifecycleMetadataSchema } from "./coordinator-lifecycle-records";
 import { configurationSnapshotSchema, trustedConfigurationPayloadSchema } from "./trusted-config";
 
@@ -62,13 +61,8 @@ export const platformConfigurationIntentSchema = z
     configuration: platformConfigurationSchema,
     affectedServiceIds: z.array(id).max(256).refine(strictlyAscending),
     reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),
-    release: configurationReleaseSelectionSchema.optional(),
-    /**
-     * A converge: an apply without changes whose recreated services the agent
-     * takes from their drift against the current generation, not from
-     * `affectedServiceIds`, which is then empty.
-     */
-    converge: z.literal(true).optional(),
+    // A platform change never selects, applies or converges a release: those
+    // are the host operator's CLI commands. The strict object refuses both.
     expectedDesiredRowVersion: z
       .string()
       .regex(/^\d{1,10}$/)

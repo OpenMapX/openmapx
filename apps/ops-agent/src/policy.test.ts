@@ -289,12 +289,11 @@ describe("operation-specific authority policy", () => {
     expect(trustedClaims).toEqual([]);
   });
 
-  it("uses agent-owned release and backup authority without a caller snapshot", async () => {
+  it("uses agent-owned backup authority without a caller snapshot", async () => {
     const trustedClaims: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: [],
       resourceAuthority: {
-        allowRelease: (_kind, releaseId) => releaseId === "release-123",
         allowBackup: (_kind, backupId) => backupId === "pre-update-job-1",
       },
       trustedData: {
@@ -305,18 +304,15 @@ describe("operation-specific authority policy", () => {
       },
     });
     const signal = new AbortController().signal;
-    for (const operation of [
-      { kind: "release.images.pull", releaseId: "release-123", manifestDigest: "a".repeat(64) },
-      { kind: "backup.create", backupId: "pre-update-job-1" },
-    ] as const) {
-      await expect(claimer.claim(operation, "r".repeat(64), signal)).resolves.not.toBeNull();
-    }
     await expect(
       claimer.claim(
-        { kind: "release.images.pull", releaseId: "other", manifestDigest: "a".repeat(64) },
-        "s".repeat(64),
+        { kind: "backup.create", backupId: "pre-update-job-1" },
+        "r".repeat(64),
         signal,
       ),
+    ).resolves.not.toBeNull();
+    await expect(
+      claimer.claim({ kind: "backup.create", backupId: "other" }, "s".repeat(64), signal),
     ).resolves.toBeNull();
     expect(trustedClaims).toEqual([]);
   });

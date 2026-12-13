@@ -61,6 +61,23 @@ function leaseOf(result: unknown): string {
 }
 
 describe("lease operations for data-manager", () => {
+  it.each([
+    "release.apply",
+    "release.finish",
+    "release.revert",
+    "configurationMaintenance.prepare",
+  ])("prevents a data job from posing as %s", async (ownerKind) => {
+    await expect(
+      runLeaseOperation(installation, store(), "data-manager", {
+        kind: "lease.acquire",
+        owner: owner("data-manager"),
+        ownerKind,
+        targets: ["osrm"],
+      }),
+    ).rejects.toBeInstanceOf(LeaseRefused);
+    expect(store().list()).toEqual([]);
+  });
+
   it("acquires for data-manager's own execution on registered targets only", async () => {
     expect(await acquire(owner("data-manager"), ["osrm"])).toMatchObject({
       outcome: "acquired",

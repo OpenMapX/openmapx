@@ -50,7 +50,6 @@ const allowAllResources: OpsResourcePolicy = {
   allowBackup: () => true,
   allowPreparedRun: () => true,
   allowCandidate: () => true,
-  allowRelease: () => true,
   allowRegion: () => true,
   allowDataType: () => true,
   allowTrustedRevision: () => true,

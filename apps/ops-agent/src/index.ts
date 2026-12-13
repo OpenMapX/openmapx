@@ -12,7 +12,6 @@ import {
   createDefaultFixedCli,
   inspectBackupAuthority,
   inspectDataTypeAuthority,
-  inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
   removeRestoreTestLeftovers,
   runScheduledBackupRetention,
@@ -356,7 +355,6 @@ async function main(): Promise<void> {
             allowDataType: async (dataTypeId) =>
               inspectDataTypeAuthority((await authorityLoader()).services, dataTypeId),
             allowCatalogRevision: () => false,
-            allowRelease: (_kind, releaseId) => inspectReleaseAuthority(config.rootDir, releaseId),
           },
         }),
         journal,

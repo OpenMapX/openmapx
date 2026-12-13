@@ -96,38 +96,31 @@ describe("agent journal version 1", () => {
     expect(journal.foreignRecords()).toEqual([]);
   });
 
-  it("reads the version-1 journal's finish and revert rows as this release's own", async () => {
+  // The agent no longer admits `release.finish` or `release.revert`; the host
+  // operator's CLI finishes and reverts an update. An earlier agent's rows of
+  // either are kept as another release's rows: never this release's own, and
+  // one that had not finished fails as needing recovery.
+  it("keeps the version-1 journal's finish and revert rows as another release's", async () => {
     const journal = await openOpsJobJournal(journalCopy("jobs-release-roots.json"), { now });
-    const revert = journal.records().find((job) => job.operation.kind === "release.revert");
-    if (!revert) throw Error("Fixture row missing");
-    // The agent that opens a journal fails what was running as interrupted;
-    // the root it admitted for 26 hours stays valid.
-    expect(revert).toMatchObject({ state: "failed", interrupted: true });
-    expect(revert.deadlineAt - revert.admittedAt).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
-    const finish = journal.records().find((job) => job.operation.kind === "release.finish");
-    expect(finish).toMatchObject({
-      state: "succeeded",
-      result: { attemptId: "7a3f4e5d-6c7b-48a9-9c8d-7e6f5a4b3c21" },
-    });
-    expect(finish && finish.deadlineAt - finish.admittedAt).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
-    expect(journal.foreignRecords()).toEqual([]);
+    expect(journal.records()).toEqual([]);
+    expect(
+      journal.foreignRecords().map(({ operationId, state, recoveryRequired }) => ({
+        operationId,
+        state,
+        recoveryRequired,
+      })),
+    ).toEqual([
+      { operationId: "job1_releaseRevertRoot0001", state: "failed", recoveryRequired: true },
+      { operationId: "job1_releaseFinishRoot0001", state: "succeeded", recoveryRequired: false },
+    ]);
   });
 
-  it("reads the version-1 journal's revert root settled without an attempt as this release's own", async () => {
+  it("keeps the version-1 journal's revert root settled without an attempt as another release's", async () => {
     const journal = await openOpsJobJournal(journalCopy("jobs-release-not-written.json"), { now });
-    const [revert] = journal.records();
-    expect(revert).toMatchObject({
-      state: "failed",
-      interrupted: true,
-      operation: { kind: "release.revert" },
-      execution: {
-        progress: {
-          phase: "settled",
-          settlement: { receipt: { kind: "release-attempt-not-written" } },
-        },
-      },
-    });
-    expect(journal.foreignRecords()).toEqual([]);
+    expect(journal.records()).toEqual([]);
+    expect(journal.foreignRecords()).toMatchObject([
+      { operationId: "job1_releaseRevertRoot0001", state: "failed", recoveryRequired: true },
+    ]);
   });
 
   it("reads a journal a later release wrote and keeps its unknown fields when it rewrites it", async () => {

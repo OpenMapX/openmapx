@@ -17,7 +17,6 @@ import {
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import type { ConfigurationReleaseSnapshot } from "../../../packages/core/src/build-artifacts/configuration-release-snapshot";
 import { retainConfigurationGenerationNonCommit } from "../../../packages/core/src/build-artifacts/execution-record";
 import { configurationGenerationNonCommitForError } from "../../../packages/core/src/services/configuration-generation";
 import {
@@ -29,10 +28,6 @@ import {
 } from "./configuration-candidate-source";
 import { inspectConfigurationHandoffPrerequisite } from "./configuration-handoff";
 import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-runtime";
-import {
-  preflightConfigurationRelease,
-  verifyFrozenConfigurationRelease,
-} from "./configuration-release-preflight";
 import { configurationPolicyRevision } from "./configured-resource-authority";
 import {
   type DockerRuntimeOptions,
@@ -40,11 +35,7 @@ import {
   imagePullRunner,
   runContainedProcess,
 } from "./docker-runtime";
-import {
-  assertMaintenanceGenerationStep,
-  readMaintenancePlan,
-  readPreparedMaintenanceRelease,
-} from "./maintenance-source";
+import { assertMaintenanceGenerationStep, readMaintenancePlan } from "./maintenance-source";
 import type { OwnedServiceResolver } from "./owned-services";
 import type { OpsExecutionContext, OpsRuntime, OpsTrustedClaim } from "./runtime";
 import { OpsHostUpdateRequiredError } from "./runtime";
@@ -556,37 +547,6 @@ export function installTrustedConfigurationRuntime(
             ).stdout,
         });
       }
-      const releaseSelection = candidate.record.privatePlatformIntent?.release;
-      // Once the maintenance holds its data fence the release is frozen and
-      // already on the host, so this re-check never contacts the registry.
-      let frozenRelease: ConfigurationReleaseSnapshot | undefined;
-      if (releaseSelection) {
-        const reading = openControlInstallation({
-          infraDir: options.infraDir,
-          role: "ops-agent",
-          serviceIds: services.map((service) => service.manifest.id),
-        });
-        try {
-          frozenRelease = readPreparedMaintenanceRelease(reading, candidate.record.maintenanceId);
-        } finally {
-          closeControlInstallation(reading);
-        }
-      }
-      if (releaseSelection && frozenRelease)
-        await verifyFrozenConfigurationRelease({
-          selection: releaseSelection,
-          frozen: frozenRelease,
-          execFile: options.execFile ?? runContainedProcess,
-          signal: context.signal,
-        });
-      else if (releaseSelection)
-        await preflightConfigurationRelease({
-          infraDir: options.infraDir,
-          selection: releaseSelection,
-          execFile: options.execFile ?? runContainedProcess,
-          signal: context.signal,
-          fingerprintRetryForMs: 0,
-        });
     }
     if (plan.length > 256) throw Error("Configuration preview budget exceeded");
     let coordinatorState: ConfigurationHardlinksPreview["coordinatorState"] = "not_required";

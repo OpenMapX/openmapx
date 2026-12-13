@@ -20,12 +20,7 @@ import {
 const readCheckedConfigurationRelease = (
   infraDir: string,
   input: { releaseId: string; manifestDigest: string },
-) =>
-  services.readCheckedConfigurationRelease(
-    infraDir,
-    input,
-    services.readAppliedReleaseSelection(infraDir),
-  );
+) => services.readCheckedConfigurationRelease(infraDir, input, services.releaseSelection());
 let root: string, directory: string, raw: string, manifestDigest: string;
 const releaseId = "checked-release-01";
 beforeEach(() => {

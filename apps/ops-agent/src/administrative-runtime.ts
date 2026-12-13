@@ -660,22 +660,6 @@ function stateOwner(uid?: number): number | undefined {
   return uid ?? process.geteuid?.();
 }
 
-/** Whether the agent has checked a release with this id, for a release operation's resource. */
-export function inspectReleaseAuthority(rootDir: string, releaseId: string): boolean {
-  try {
-    const infraDir = infraDirectory(rootDir);
-    const selection = coreServices.readAppliedReleaseSelection(infraDir);
-    return (
-      selection.kind !== "local" &&
-      coreServices
-        .cachedReleases(infraDir, selection.imagePrefix)
-        .some(({ manifest }) => manifest.release === releaseId)
-    );
-  } catch {
-    return false;
-  }
-}
-
 function withBackupStoreLock<T>(
   rootDir: string,
   run: () => Promise<T>,
@@ -924,7 +908,7 @@ export function createDefaultReleaseEffects(
     });
   /** The release last checked for the configured selector, which an update can apply. */
   const available = () => {
-    const configured = coreServices.readAppliedReleaseSelection(infraDir);
+    const configured = coreServices.releaseSelection();
     if (configured.kind === "local") return undefined;
     const check = coreServices.checkedRelease(infraDir, configured.selector, { uid });
     if (!check) return undefined;
@@ -1010,7 +994,7 @@ export function createDefaultReleaseEffects(
     }
   };
   const inspectRelease = async (): Promise<OpsResultFor<"release.inspect">> => {
-    const configured = coreServices.readAppliedReleaseSelection(infraDir);
+    const configured = coreServices.releaseSelection();
     // The applied generation's pin is the current release.
     const applied = coreServices.readAppliedRelease(infraDir);
     const checked = available();
@@ -1020,9 +1004,8 @@ export function createDefaultReleaseEffects(
     const relation =
       applied && checked ? coreServices.releaseRelation(applied, checked) : undefined;
     const fingerprint = checked ? await readInspectFingerprint() : null;
-    // `release.inspect.refusal` is information for the Updates page only;
-    // enforcement is the agent's `release_refused` at `release.images.pull`
-    // and at prepare.
+    // The Updates page displays this refusal. The host checks eligibility
+    // independently when the operator runs update apply.
     const refusal =
       applied && checked
         ? coreServices.releaseRefusal({
@@ -1108,7 +1091,7 @@ export function createDefaultReleaseEffects(
       await inspectRelease();
     },
     resolve: async (context) => {
-      const selection = coreServices.readAppliedReleaseSelection(join(rootDir, "infra", "docker"));
+      const selection = coreServices.releaseSelection();
       if (selection.kind === "local") throw new coreServices.ReleaseChannelDisabledError();
       let resolved: coreServices.ResolvedReleaseManifest;
       try {
