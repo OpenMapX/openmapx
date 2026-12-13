@@ -182,6 +182,8 @@ it("explains that safe mode holds an installed integration back", async () => {
   expect(within(header).getByRole("img", { name: "Not loaded: safe mode" })).toBeInTheDocument();
   const notice = screen.getByRole("status");
   expect(notice).toHaveTextContent("Not loaded: the API runs in safe mode.");
+  expect(notice).toHaveTextContent("Only the host operator can leave safe mode.");
+  expect(notice).toHaveTextContent("Open the integration list for recovery instructions.");
   expect(within(notice).getByRole("link", { name: "Open the integration list" })).toHaveAttribute(
     "href",
     "/admin/integrations",

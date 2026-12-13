@@ -508,7 +508,7 @@ function integrationName(integrationId: string): string {
 
 function attentionDetail(current: SafeModeState): string {
   if (current.reason === "env")
-    return "OPENMAPX_SAFE_MODE=1 is set for the API, so no installed extension is loaded. To leave safe mode, remove the variable from infra/docker/.env, then run openmapx compose up on the host, which recreates the api container with the changed environment.";
+    return "OPENMAPX_SAFE_MODE=1 is set for the API, so no installed extension is loaded. Ask the host operator to check that disabled services are no longer selected, remove the variable from infra/docker/.env, then run openmapx compose up on the host to recreate the API container.";
   if (current.reason === "automatic" && current.integrationId)
     return `The API stopped three times within ten minutes while ${integrationName(current.integrationId)} (${current.integrationId}) was loading or running, so no installed extension is loaded. Ask the host operator to check the logs and disable or update the affected extension before running openmapx control safe-mode off.`;
   if (current.reason === "automatic")

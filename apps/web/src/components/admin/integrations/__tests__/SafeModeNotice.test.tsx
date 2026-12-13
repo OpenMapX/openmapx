@@ -94,7 +94,7 @@ it("names the integration automatic safe mode blames", async () => {
     ),
   );
   expect(notice).toHaveTextContent(
-    "Disable or update the extension Acme Places belongs to before you leave safe mode",
+    "Ask the host operator to disable or update the extension that provides Acme Places",
   );
   expectHostRecovery(notice);
 });
@@ -123,6 +123,7 @@ it("explains automatic safe mode that names no integration", async () => {
   );
   // A crash in built-in code is counted too, without a name.
   expect(notice).toHaveTextContent("The crashes name no extension.");
+  expect(notice).toHaveTextContent("Ask the host operator to check the end of the API log.");
   expect(notice).toHaveTextContent("If it names none, the cause may be in OpenMapX itself.");
   expect(notice).not.toHaveTextContent("while  was loading");
   expectHostRecovery(notice);

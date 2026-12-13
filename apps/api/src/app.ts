@@ -483,8 +483,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       { integrationId: boot.integrationId },
       "The API stopped three times within ten minutes while installed code ran; starting in automatic safe mode",
     );
-  // Read once, before any integration loads; it holds until it is left or the
-  // API restarts without it.
+  // Read safe mode before any integration loads. It holds for this API process.
   const safeMode = initSafeMode(process.env, runtimeDir);
   if (safeMode.active)
     server.log.warn(
