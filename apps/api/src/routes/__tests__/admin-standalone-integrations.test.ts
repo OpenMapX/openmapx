@@ -72,7 +72,7 @@ describe("admin standalone integrations", () => {
   it.each(retired)(
     "does not serve POST %s, even to an authenticated administrator",
     async (url, payload) => {
-      expect(app.hasRoute({ method: "POST", url })).toBe(false);
+      expect(app.findRoute({ method: "POST", url })).toBeNull();
       const response = await app.inject({ method: "POST", url, headers: idempotency, payload });
       expect(response.statusCode).toBe(404);
       expect(runnerCalls).not.toHaveBeenCalled();
