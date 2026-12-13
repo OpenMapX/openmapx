@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { z } from "zod";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
@@ -125,6 +126,66 @@ export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
   return coreServices.readBackupKeyFingerprints(repoPaths(rootDir).infraDir);
 }
 
+/** A host update's id, as `update apply` draws it: a lowercase UUID. */
+const HOST_UPDATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function isHostUpdateId(value: unknown): value is string {
+  return typeof value === "string" && HOST_UPDATE_ID.test(value);
+}
+
+/**
+ * The update whose pre-update backup `manifest` is, by its labels: the job a
+ * backup labelled `pre-update` names, when that is an update id. Labels stay
+ * with a backup that was renamed or imported. The agent's pre-update backups
+ * name their API job, whose dump holds no host update's fence.
+ */
+export function preUpdateBackupUpdateId(manifest: Pick<BackupManifest, "labels">): string | null {
+  const { purpose, job } = coreServices.BACKUP_RESERVED_LABELS;
+  const label = (key: string) =>
+    Object.hasOwn(manifest.labels, key) ? manifest.labels[key] : undefined;
+  const updateId = label(job);
+  return label(purpose) === "pre-update" && isHostUpdateId(updateId) ? updateId : null;
+}
+
+const preparedFenceSchema = z.strictObject({
+  maintenanceId: z.string(),
+  candidateId: z.string(),
+  fenceId: z.string(),
+  operationKey: z.string(),
+  executor: z.string().nullable(),
+  principal: z.string().nullable(),
+});
+
+type PreparedConfigurationFence = z.infer<typeof preparedFenceSchema>;
+
+export interface HostUpdateBackupDatabaseState extends coreServices.BackupDatabaseState {
+  readonly preparedFences: readonly PreparedConfigurationFence[];
+}
+
+/** Parses the one row {@link coreServices.HOST_UPDATE_BACKUP_DATABASE_STATE_SQL} returns. */
+function parseHostUpdateBackupDatabaseState(stdout: string): HostUpdateBackupDatabaseState {
+  const line = stdout.trim();
+  const cut = line.lastIndexOf("|");
+  const listing = line.slice(cut + 1);
+  const unexpected = () =>
+    new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
+  if (cut < 0 || !/^(?:[0-9a-f]{2})*$/.test(listing)) throw unexpected();
+  const state = coreServices.parseBackupDatabaseState(line.slice(0, cut));
+  let fences: PreparedConfigurationFence[] = [];
+  if (listing !== "") {
+    try {
+      fences = z
+        .array(preparedFenceSchema)
+        .min(1)
+        .max(2)
+        .parse(JSON.parse(Buffer.from(listing, "hex").toString("utf8")));
+    } catch {
+      throw unexpected();
+    }
+  }
+  return { ...state, preparedFences: fences };
+}
+
 /**
  * The platform database's state, in one read-only `psql -c`: the newest
  * applied migration, the data-manager fence, a restore's pending erasure
@@ -133,6 +194,27 @@ export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
 export async function readBackupDatabaseState(
   rootDir?: string,
 ): Promise<coreServices.BackupDatabaseState> {
+  return readDatabaseState(rootDir, coreServices.BACKUP_DATABASE_STATE_SQL, (stdout) =>
+    coreServices.parseBackupDatabaseState(stdout),
+  );
+}
+
+/** {@link readBackupDatabaseState} with the prepared fences, for a host update's pre-update backup. */
+export async function readHostUpdateBackupDatabaseState(
+  rootDir?: string,
+): Promise<HostUpdateBackupDatabaseState> {
+  return readDatabaseState(
+    rootDir,
+    coreServices.HOST_UPDATE_BACKUP_DATABASE_STATE_SQL,
+    parseHostUpdateBackupDatabaseState,
+  );
+}
+
+async function readDatabaseState<T>(
+  rootDir: string | undefined,
+  sql: string,
+  parse: (stdout: string) => T,
+): Promise<T> {
   const run = cliComposeRunner(rootDir);
   try {
     const { stdout } = await run(
@@ -149,11 +231,11 @@ export async function readBackupDatabaseState(
         "-F",
         "|",
         "-c",
-        coreServices.BACKUP_DATABASE_STATE_SQL,
+        sql,
       ],
       {},
     );
-    return coreServices.parseBackupDatabaseState(stdout);
+    return parse(stdout);
   } catch (error) {
     throw new Error(
       `Database state unavailable: ${(error as Error).message}; postgis must be running`,

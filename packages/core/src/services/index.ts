@@ -300,6 +300,7 @@ export {
   type ComposeRunner,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  HOST_UPDATE_BACKUP_DATABASE_STATE_SQL,
   INSTALLED_EXTENSIONS_SQL,
   parseBackupDatabaseState,
   parseInstalledExtensionsOutput,
