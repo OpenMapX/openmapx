@@ -1395,6 +1395,43 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     expect(client.cancel).not.toHaveBeenCalled();
   });
 
+  it.each(["complete", "abandon"] as const)(
+    "keeps an undelivered %s settlement open for recovery past its deadline",
+    async (outcome) => {
+      const ctx = context();
+      const client = agentClient("configurationMaintenance.settle");
+      const save = ctx.checkpoint;
+      ctx.checkpoint = async (...args) => {
+        await save(...args);
+        throw Error("process stopped after reservation");
+      };
+      await expect(
+        executeAdminJobOperation(
+          ctx,
+          { kind: "configurationMaintenance.settle", maintenanceId, outcome },
+          "configuration-maintenance.settle",
+          { client: client as never, durableIdentity: maintenanceId },
+        ),
+      ).rejects.toThrow();
+      ctx.checkpoint = save;
+      const [reserved] = Object.values(readProjection(ctx.protocol).operations);
+      assert(reserved?.attempt && !reserved.operationId);
+      const deadline = reserved.attempt.requestedDeadlineAt;
+      const cancel = (now: number) =>
+        cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
+          context: ctx,
+          now: () => now,
+        });
+      await expect(cancel(deadline)).resolves.toBe("pending");
+      await expect(cancel(deadline + NEVER_ADMITTED_GRACE_MS)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(readProjection(ctx.protocol).operations[reserved.operationKey]).toEqual(reserved);
+      expect(client.cancel).not.toHaveBeenCalled();
+      expect(client.execute).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends no other operation the job reserved before the abort", async () => {
     const ctx = abortedContext();
     const client = agentClient("backup.delete");

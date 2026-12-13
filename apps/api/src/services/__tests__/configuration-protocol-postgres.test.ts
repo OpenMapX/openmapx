@@ -779,6 +779,71 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(heldTargets(host.infraDir)).toEqual([]);
     }, 180000);
 
+    it("rejoins the reserved completion after a crash and a late cancel", async () => {
+      const dmRow = await coordinator();
+      const ctx = await job();
+      let revisionId = "";
+      replaceOnRecreate(dmRow, () => revisionId);
+      stopAfter(ctx, () => operations(ctx, "configurationMaintenance.settle").length === 1);
+      await expect(
+        owned(ctx, async () => {
+          const candidate = await credentialCandidate(ctx, "synthetic-reserved-completion");
+          revisionId = candidate.revisionId;
+          await prospective.persistAndApplyProspectiveConfiguration(candidate, {
+            coordinatorMode: "require-running",
+            signal: ctx.signal,
+          });
+        }),
+      ).rejects.toThrow("API stopped");
+      const { cancelAdminJobOperations, executeAdminJobOperation, readProjection } = await import(
+        "../admin-job-ops"
+      );
+      const reserved = Object.values(readProjection(ctx.protocol).operations).find(
+        (operation) => operation.kind === "configurationMaintenance.settle",
+      );
+      assert(reserved && !reserved.operationId);
+      expect(admitted("configurationMaintenance.settle")).toHaveLength(0);
+      await fixture.db
+        .update(schema.adminJob)
+        .set({
+          status: "cancel_pending",
+          protocol: sql`${schema.adminJob.protocol} || jsonb_build_object('cancelRequestedAt', now()::text)`,
+        })
+        .where(eq(schema.adminJob.id, ctx.jobId));
+      await reclaim(ctx);
+      const maintenanceId = agentRecord(ctx).maintenanceId;
+      // Even if a concurrent cancellation read the row before the completion
+      // was reserved, its later attempt to reserve abandonment must lose.
+      await expect(
+        executeAdminJobOperation(
+          ctx,
+          { kind: "configurationMaintenance.settle", maintenanceId, outcome: "abandon" },
+          "configuration-maintenance.settle",
+          { durableIdentity: `${maintenanceId}:abandon` },
+        ),
+      ).rejects.toThrow("Administrative job ownership changed");
+      await expect(
+        cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, undefined, {
+          context: ctx,
+          jobId: ctx.jobId,
+        }),
+      ).resolves.toBe("completed");
+      await fixture.db
+        .update(schema.adminJob)
+        .set({ status: "running" })
+        .where(eq(schema.adminJob.id, ctx.jobId));
+      const resumed = await owned(ctx, () => prospective.resumeConfigurationCandidate());
+      expect(resumed).toMatchObject({
+        configuration: { outcome: "committed", revisionId, followUp: "complete" },
+      });
+      expect(
+        admitted("configurationMaintenance.settle").map((record) => record.operationKey),
+      ).toEqual([reserved.operationKey]);
+      expect(admitted("configurationMaintenance.apply")).toHaveLength(1);
+      expect(agentRecord(ctx)).toMatchObject({ state: "settled", fenceOutcome: "applied" });
+      expect(heldTargets(host.infraDir)).toEqual([]);
+    }, 180000);
+
     it("lets the step in flight end after a cancel and settles once the job runs again", async () => {
       const dmRow = await coordinator();
       const ctx = await job(),

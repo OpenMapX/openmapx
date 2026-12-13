@@ -36,6 +36,7 @@ import {
 } from "./admin-job-parent";
 import {
   ADMIN_JOB_LOG_LIMITS,
+  cancelRequestedAt,
   hasOpenCandidate,
   JobOwnershipLost,
   JobStepAllocationConflict,
@@ -1037,7 +1038,7 @@ export type AdminJobCancellationOutcome = "canceled" | "completed" | "already_te
 export async function cancelAdminJobOperations(
   result: unknown,
   protocol: unknown,
-  client: Pick<ApiOpsClient, "cancel" | "status" | "lookup"> = createApiOpsClient(),
+  client: ApiOpsClient = createApiOpsClient(),
   options: CancelAdminJobOperationsOptions = {},
 ): Promise<AdminJobCancellationOutcome> {
   const projection = readProjection(options.context?.protocol ?? protocol, result);
@@ -1116,7 +1117,11 @@ export async function cancelAdminJobOperations(
       : AbortSignal.timeout(2_000);
   for (const operation of pending) {
     if (operation.phase === "refused") {
-      outcomes.push(operation.canceledBeforeAdmission ? "contained" : "already_terminal");
+      outcomes.push(
+        canCancel(operation) && operation.canceledBeforeAdmission
+          ? "contained"
+          : "already_terminal",
+      );
       continue;
     }
     if (operation.terminal && operation.receiptDelivery) {
@@ -1131,7 +1136,7 @@ export async function cancelAdminJobOperations(
       outcomes.push(
         receipt.state === "succeeded"
           ? "succeeded"
-          : receipt.terminationRequestedAt !== undefined
+          : canCancel(operation) && receipt.terminationRequestedAt !== undefined
             ? "contained"
             : "already_terminal",
       );
@@ -1161,17 +1166,35 @@ export async function cancelAdminJobOperations(
         operation.fingerprint = found.fingerprint;
         operation.deadlineAt = found.deadlineAt;
       } catch (error) {
-        // A reservation the job never sent, for instance because the cancel
-        // aborted it first: the agent does not know it, and once its deadline
-        // has passed it never will. Nothing ran, so the cancel contained it.
         const deadlineAt = entryRequestedDeadlineAt(operation);
         if (
           !(error instanceof OpsClientError) ||
           error.errorClass !== "not_found" ||
-          deadlineAt === undefined ||
-          (options.now ?? Date.now)() < deadlineAt + NEVER_ADMITTED_GRACE_MS
+          deadlineAt === undefined
         )
           return "pending";
+        const now = (options.now ?? Date.now)();
+        if (operation.operation.kind === "configurationMaintenance.settle") {
+          // A crash between reservation and delivery leaves the fence held.
+          // Rejoin only this job's own settlement, using the original attempt
+          // and deadline. An expired key needs recovery, never cancellation.
+          if (now >= deadlineAt + NEVER_ADMITTED_GRACE_MS)
+            throw new JobObservationPending("recovery_required");
+          if (now >= deadlineAt) return "pending";
+          const ctx = options.context;
+          if (
+            !ctx ||
+            operation.attempt?.apiJobId !== ctx.jobId ||
+            cancelRequestedAt(ctx.protocol) === undefined ||
+            ctx.protocol?.candidate?.maintenanceId !== operation.operation.maintenanceId
+          )
+            throw new JobObservationPending("recovery_required");
+          await observeOperation(ctx, projection, operation, client, {}, false, true);
+          outcomes.push("succeeded");
+          continue;
+        }
+        // A forward step that never reached the agent can no longer start.
+        if (now < deadlineAt + NEVER_ADMITTED_GRACE_MS) return "pending";
         operation.phase = "refused";
         operation.terminal = true;
         operation.errorClass = "expired";
@@ -1281,7 +1304,8 @@ export async function cancelAdminJobOperations(
     outcomes.push(
       status.state === "succeeded"
         ? "succeeded"
-        : status.terminationRequestedAt !== undefined || sawTerminationPending
+        : canCancel(operation) &&
+            (status.terminationRequestedAt !== undefined || sawTerminationPending)
           ? "contained"
           : "already_terminal",
     );
