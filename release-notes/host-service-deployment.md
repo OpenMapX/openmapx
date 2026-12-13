@@ -16,4 +16,4 @@ Host operators, administrators and clients that used these deployment controls.
 
 Follow [Manage services](../docs/docs/install/managing-services.md) to change the selection, pull images or update a service. Update Data Manager with the [application release](../docs/docs/install/upgrading.md).
 
-Use a fresh installation for this pre-beta change. The migration rejects existing `compose.start` and `service.image.pull` jobs and `service.selection.update`, `service.image.pull` and `service.update` audit entries.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or data migration path from pre-beta, including through backup and restore.
