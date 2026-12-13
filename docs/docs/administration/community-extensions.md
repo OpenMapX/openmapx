@@ -107,7 +107,7 @@ Open **Admin → Activity** and inspect the original job. Admin can show progres
 | Service never became healthy | Inspect the service logs, memory, required settings, data preparation and dependency health.                                                       |
 | Pending recovery             | Read which rollback steps failed. Fix those conditions and use **Retry recovery** after automatic retries finish. Check for services left stopped. |
 
-Failed installs and updates attempt rollback. If undoing the change fails, the job retains ownership and retries after 2, 10 and 30 minutes. It cannot be cancelled. Further installs, updates and changes to the affected extension can be blocked until recovery finishes. If the selection names a service that disappeared, restore it or correct the selection before retrying.
+Failed installs and updates attempt rollback. If undoing the change fails, the job retains ownership and retries after 2, 10 and 30 minutes. It cannot be cancelled. Until recovery finishes, you cannot install or update any extension or make other lifecycle changes to the affected extension. If the selection names a service that disappeared, restore it or correct the selection before retrying.
 
 If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.md). Safe mode skips extension code in the API but leaves service containers running. Offline disable requires a running PostGIS service.
 

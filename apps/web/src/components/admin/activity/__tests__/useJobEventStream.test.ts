@@ -98,17 +98,36 @@ describe("cancelable on a live status update", () => {
     }
   });
 
-  it("follows the status again once the update ends the pending recovery", () => {
+  it("keeps a host job non-cancelable when its rollback ends", () => {
     expect(
       reduceJobEvent(pending(), "status", {
         type: "status",
         status: "running",
         result: { ...recovering, rollback: { outcome: "complete", leftBehind: [] } },
       })?.cancelable,
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it.each([
+    "extension.install",
+    "extension.enable",
+    "extension.disable",
+    "extension.remove",
+    "extension.purge",
+  ] as const)("respects the server's non-cancelable snapshot when %s starts", (type) => {
+    const queued = job({ type, status: "queued", cancelable: false });
     expect(
-      reduceJobEvent(job({ cancelable: false }), "status", { type: "status", status: "running" })
-        ?.cancelable,
+      reduceJobEvent(queued, "status", { type: "status", status: "running" })?.cancelable,
+    ).toBe(false);
+  });
+
+  it("keeps an ordinary queued job cancelable when it starts", () => {
+    expect(
+      reduceJobEvent(
+        job({ type: "service.restart", status: "queued", cancelable: true }),
+        "status",
+        { type: "status", status: "running" },
+      )?.cancelable,
     ).toBe(true);
   });
 });

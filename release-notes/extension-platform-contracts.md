@@ -8,10 +8,10 @@ The extension contracts, the API database and the operations agent's records
 gain what installed extension code will need. Apart from the stored attention
 list below, nothing uses the additions yet.
 
-The API database baseline gains twelve tables: `extension_migration`,
+The API database baseline gains eleven tables including `extension_migration`,
 `integration_task_run`, `extension_setting`, `extension_name_claim`,
 `extension_catalog_source`, `extension_revocation_snapshot`,
-`extension_advisory_ack`, `subject_erasure_pending`,
+`subject_erasure_pending`,
 `integration_subject_handler`, `attention_item`, `attention_observation` and
 `attention_notification`. An installed extension records whether it is enabled
 and the grants an administrator approved; the database refuses an approved-grants

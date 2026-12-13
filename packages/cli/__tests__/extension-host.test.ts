@@ -236,15 +236,27 @@ describe("operator admission through the installed API", () => {
       const counts = () => ["SIGINT", "SIGTERM"].map((sig) => process.listenerCount(sig));
       const originalCounts = counts();
       let aborted = false;
+      let stillHandling = false;
       mocks.run.mockImplementationOnce(async (_cmd, _args, options) => {
         // Invoke only the command's own hook. Never signal the test process.
         const interrupt = process.listeners(signal).find((handler) => !before.includes(handler));
-        interrupt?.(signal);
+        // signal-exit, used by execa, checks the remaining listeners here.
+        // If only its own listener remains, it re-raises the signal.
+        if (interrupt)
+          process
+            .rawListeners(signal)
+            .find(
+              (handler) =>
+                handler === interrupt || ("listener" in handler && handler.listener === interrupt),
+            )
+            ?.call(process, signal);
+        stillHandling = !!interrupt && process.listeners(signal).includes(interrupt);
         aborted = options.cancelSignal?.aborted === true;
         return { exitCode: 0, stdout: accepted };
       });
       await expect(installHostExtension(target)).rejects.toThrow(/Activity/);
       expect(aborted).toBe(true);
+      expect(stillHandling).toBe(true);
       expect(counts()).toEqual(originalCounts);
       expect(mocks.run).toHaveBeenCalledTimes(1);
       expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {

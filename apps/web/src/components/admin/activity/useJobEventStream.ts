@@ -51,11 +51,14 @@ export function reduceJobEvent(
       if (!parsed.success || !state || state.source !== "application") return state;
       const { type: _, ...update } = parsed.data;
       const next = { ...state, ...update };
-      // The event carries no `cancelable`: derive it as the platform does, so
-      // a job finishing its rollback is never offered for cancellation.
+      // Only a server snapshot can grant cancellation. A status event can
+      // revoke it, but carries no indication that a host job became cancelable.
       return {
         ...next,
-        cancelable: CANCELABLE_STATUSES.has(update.status) && pendingRecovery(next) === null,
+        cancelable:
+          state.cancelable &&
+          CANCELABLE_STATUSES.has(update.status) &&
+          pendingRecovery(next) === null,
       };
     }
     case "end": {

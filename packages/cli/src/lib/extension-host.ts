@@ -129,8 +129,10 @@ async function send(request: HostExtensionRequest) {
   let response: HostExtensionResponse;
   const interrupted = new AbortController();
   const stop = () => interrupted.abort();
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  // Keep the listeners until execa has settled. With once(), signal-exit
+  // can see only its own listener and re-raise the signal before we audit.
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
   try {
     const cancelSignal = options.cancelSignal
       ? AbortSignal.any([options.cancelSignal, interrupted.signal])
