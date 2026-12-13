@@ -64,7 +64,6 @@ describe("ops-agent startup authority gate", () => {
     let trusted: ReadonlySet<string> | null = null;
     const claimer = createProductionRegistryResourceClaimer({
       services: authorityServices,
-      integrationIds: [],
       trustedData: denyAllTrustedOpsData,
       enabledServiceIds: () => trusted ?? enabled,
     });

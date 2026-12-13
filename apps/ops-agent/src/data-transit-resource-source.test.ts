@@ -111,7 +111,6 @@ async function fixture(
     issued = await control.issueControlChildPhase(authority, { ...slot, lease });
   const claimer = createProductionRegistryResourceClaimer({
     services: [{ serviceId: "motis-feed-proxy", isBuiltIn: true, enabled: true }],
-    integrationIds: [],
     trustedData: createDataTransitTrustedOpsDataSource(agent, { claim: async () => null }),
   });
   let calls = 0;

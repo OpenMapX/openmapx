@@ -69,7 +69,6 @@ export async function ownedComposePathRuntime() {
         isBuiltIn: service.isBuiltIn,
         selectionAuthority: service,
       })),
-      integrationIds: [...authority.integrationSchemas.keys()],
     }));
   const initial = await snapshot();
   const claimer = createProductionRegistryResourceClaimer({

@@ -6,7 +6,4 @@ export type DeleteAdminIntegrationCredential200Database =
 
 export const DeleteAdminIntegrationCredential200Database = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

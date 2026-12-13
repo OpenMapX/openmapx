@@ -1,7 +1,18 @@
 import { canonicalFeedCredentialMap } from "@openmapx/transitous-core/feed-credentials";
 import z from "zod/v4";
+import { configurationApplyResultSchema } from "../../../ops/configuration-result-records";
 import { type AdminOperation, adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
-import { integrationHostApplyEvidenceSchema } from "../integration-admin/application";
+
+const transitHostApplyEvidenceSchema = z.union([
+  ...configurationApplyResultSchema.options.map((schema) =>
+    schema.extend({ registryUpdateFailed: z.boolean() }),
+  ),
+  z.strictObject({
+    outcome: z.literal("unknown"),
+    reason: z.literal("transport_or_result"),
+    registryUpdateFailed: z.boolean(),
+  }),
+]);
 
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const currentRevision = z
@@ -89,7 +100,7 @@ export const transitCredentialsSchema = z.strictObject({
 });
 export const feedCredentialApplyResultSchema = z.strictObject({
   credentialsRevision: revision,
-  configuration: integrationHostApplyEvidenceSchema,
+  configuration: transitHostApplyEvidenceSchema,
 });
 const responses = {
   ...adminCommonResponses,

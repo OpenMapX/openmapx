@@ -7,7 +7,4 @@ export type SetAdminIntegrationBinding200Reason =
 export const SetAdminIntegrationBinding200Reason = {
   integration_disabled: "integration_disabled",
   reload_failed: "reload_failed",
-  ownership_changed: "ownership_changed",
-  authority_unavailable: "authority_unavailable",
-  reconciliation_required: "reconciliation_required",
 } as const;

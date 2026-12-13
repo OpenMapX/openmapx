@@ -121,41 +121,16 @@ export const preparedConfigurationRecordSchema = z.strictObject({
   privatePlatformIntent: platformConfigurationIntentSchema.optional(),
   privateCoordinatorLifecycle: coordinatorLifecycleMetadataSchema.optional(),
   privateCoordinatorSource: configurationSourcesInspectionSchema.optional(),
-  // Private authenticated recovery data, counted in the existing 768KiB cell.
-  // No raw process environment, backend/provider objects or new authority.
-  privateIntegrationReload: z
+  // Only the API compares these digests. Never persist its resolved integration
+  // configuration or decrypted credentials alongside host recovery data.
+  privateStagedMigration: z
     .strictObject({
       version: z.literal(1),
-      services: z.array(z.unknown()).max(256),
-      integrations: z
-        .array(
-          z.strictObject({
-            id,
-            directory: z.string().min(1).max(4096),
-            manifest: z.unknown(),
-            isBuiltIn: z.boolean(),
-          }),
-        )
-        .max(256),
-      values: z.record(
-        id,
-        z.record(
-          key,
-          z.strictObject({
-            value: z.unknown(),
-            source: z.enum(["default", "database", "extension", "vault", "config.json", "env"]),
-          }),
-        ),
-      ),
-      bindings: z.record(id, z.record(z.string().min(1).max(128), id)).optional(),
-      stagedMigration: z
-        .strictObject({
-          version: z.literal(1),
-          kind: z.enum(["migration", "credentials"]),
-          previewId: z.uuid(),
-          integrationIds: z.array(id).max(256),
-        })
-        .optional(),
+      kind: z.enum(["migration", "credentials"]),
+      previewId: z.uuid(),
+      integrationIds: z.array(id).max(256),
+      overlayDigest: z.string().regex(/^[a-f0-9]{64}$/),
+      reloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .optional(),
   maintenanceId: z.uuid().nullable(),

@@ -545,7 +545,7 @@ describe("ops-agent trusted configuration runtime", () => {
     );
   });
 
-  it("refreshes the authority snapshot when a service is installed and an integration or service is removed", async () => {
+  it("refreshes the authority snapshot when a service is installed and removed", async () => {
     const paths = fixture();
     const community = service("community-live");
     community.isBuiltIn = false;
@@ -601,40 +601,6 @@ describe("ops-agent trusted configuration runtime", () => {
       enabledServiceIds: ["community-live"],
     });
     expect(readFileSync(paths.compose, "utf8")).toContain("community-live:");
-
-    const applyIntegration = async (suffix: string) => {
-      const configRevision = `cfg1_${suffix.repeat(43)}`;
-      const config = {
-        ...(await configurationSource(runtime, paths.infraDir)),
-        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-        kind: "integrationConfig.apply" as const,
-        integrationId: "integration-live",
-        revisionId: configRevision,
-        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      };
-      return dispatchOpsOperation(runtime, config, {
-        execution: testExecution(),
-        signal: new AbortController().signal,
-        emitLog: vi.fn(),
-        claim: claim(
-          config,
-          payload({
-            serviceConfigs: [{ serviceId: "community-live", values: {} }],
-          }),
-          { authorityRevision: configurationPolicyRevision(authority.revisionId) },
-        ),
-      });
-    };
-    await expect(applyIntegration("h")).resolves.toMatchObject({ outcome: "committed" });
-    authority = {
-      ...authority,
-      revisionId: "authority-integration-removed",
-      integrationSchemas: new Map(),
-    };
-    await expect(applyIntegration("j")).resolves.toMatchObject({
-      outcome: "not_committed",
-      reason: "failed",
-    });
 
     authority = {
       revisionId: "authority-removed",

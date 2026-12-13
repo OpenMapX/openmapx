@@ -73716,10 +73716,7 @@
                             "database": {
                               "type": "string",
                               "enum": [
-                                "retained",
-                                "restored",
-                                "conflict",
-                                "unknown"
+                                "retained"
                               ]
                             },
                             "runtime": {
@@ -73747,128 +73744,7 @@
                               "type": "string",
                               "enum": [
                                 "integration_disabled",
-                                "reload_failed",
-                                "ownership_changed",
-                                "authority_unavailable",
-                                "reconciliation_required"
-                              ]
-                            },
-                            "hostApply": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "committed"
-                                      ]
-                                    },
-                                    "revisionId": {
-                                      "type": "string",
-                                      "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                    },
-                                    "enabledServiceIds": {
-                                      "maxItems": 256,
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string",
-                                        "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                                      }
-                                    },
-                                    "followUp": {
-                                      "type": "string",
-                                      "enum": [
-                                        "complete",
-                                        "failed"
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "revisionId",
-                                    "enabledServiceIds",
-                                    "followUp",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "not_committed"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "conflict",
-                                        "busy",
-                                        "failed"
-                                      ]
-                                    },
-                                    "currentRevisionId": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "unknown"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "transport_or_result"
-                                      ]
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                }
+                                "reload_failed"
                               ]
                             }
                           },
@@ -75656,10 +75532,7 @@
                     "database": {
                       "type": "string",
                       "enum": [
-                        "retained",
-                        "restored",
-                        "conflict",
-                        "unknown"
+                        "retained"
                       ]
                     },
                     "runtime": {
@@ -75687,128 +75560,7 @@
                       "type": "string",
                       "enum": [
                         "integration_disabled",
-                        "reload_failed",
-                        "ownership_changed",
-                        "authority_unavailable",
-                        "reconciliation_required"
-                      ]
-                    },
-                    "hostApply": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "committed"
-                              ]
-                            },
-                            "revisionId": {
-                              "type": "string",
-                              "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                            },
-                            "enabledServiceIds": {
-                              "maxItems": 256,
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              }
-                            },
-                            "followUp": {
-                              "type": "string",
-                              "enum": [
-                                "complete",
-                                "failed"
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "revisionId",
-                            "enabledServiceIds",
-                            "followUp",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "not_committed"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "conflict",
-                                "busy",
-                                "failed"
-                              ]
-                            },
-                            "currentRevisionId": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "unknown"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "transport_or_result"
-                              ]
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        }
+                        "reload_failed"
                       ]
                     }
                   },
@@ -77058,10 +76810,7 @@
                     "database": {
                       "type": "string",
                       "enum": [
-                        "retained",
-                        "restored",
-                        "conflict",
-                        "unknown"
+                        "retained"
                       ]
                     },
                     "runtime": {
@@ -77089,128 +76838,7 @@
                       "type": "string",
                       "enum": [
                         "integration_disabled",
-                        "reload_failed",
-                        "ownership_changed",
-                        "authority_unavailable",
-                        "reconciliation_required"
-                      ]
-                    },
-                    "hostApply": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "committed"
-                              ]
-                            },
-                            "revisionId": {
-                              "type": "string",
-                              "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                            },
-                            "enabledServiceIds": {
-                              "maxItems": 256,
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              }
-                            },
-                            "followUp": {
-                              "type": "string",
-                              "enum": [
-                                "complete",
-                                "failed"
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "revisionId",
-                            "enabledServiceIds",
-                            "followUp",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "not_committed"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "conflict",
-                                "busy",
-                                "failed"
-                              ]
-                            },
-                            "currentRevisionId": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "unknown"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "transport_or_result"
-                              ]
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        }
+                        "reload_failed"
                       ]
                     }
                   },
@@ -103436,10 +103064,7 @@
                             "database": {
                               "type": "string",
                               "enum": [
-                                "retained",
-                                "restored",
-                                "conflict",
-                                "unknown"
+                                "retained"
                               ]
                             },
                             "runtime": {
@@ -103467,128 +103092,7 @@
                               "type": "string",
                               "enum": [
                                 "integration_disabled",
-                                "reload_failed",
-                                "ownership_changed",
-                                "authority_unavailable",
-                                "reconciliation_required"
-                              ]
-                            },
-                            "hostApply": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "committed"
-                                      ]
-                                    },
-                                    "revisionId": {
-                                      "type": "string",
-                                      "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                    },
-                                    "enabledServiceIds": {
-                                      "maxItems": 256,
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string",
-                                        "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                                      }
-                                    },
-                                    "followUp": {
-                                      "type": "string",
-                                      "enum": [
-                                        "complete",
-                                        "failed"
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "revisionId",
-                                    "enabledServiceIds",
-                                    "followUp",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "not_committed"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "conflict",
-                                        "busy",
-                                        "failed"
-                                      ]
-                                    },
-                                    "currentRevisionId": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "unknown"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "transport_or_result"
-                                      ]
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                }
+                                "reload_failed"
                               ]
                             }
                           },
@@ -110676,10 +110180,7 @@
                             "database": {
                               "type": "string",
                               "enum": [
-                                "retained",
-                                "restored",
-                                "conflict",
-                                "unknown"
+                                "retained"
                               ]
                             },
                             "runtime": {
@@ -110707,128 +110208,7 @@
                               "type": "string",
                               "enum": [
                                 "integration_disabled",
-                                "reload_failed",
-                                "ownership_changed",
-                                "authority_unavailable",
-                                "reconciliation_required"
-                              ]
-                            },
-                            "hostApply": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "committed"
-                                      ]
-                                    },
-                                    "revisionId": {
-                                      "type": "string",
-                                      "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                    },
-                                    "enabledServiceIds": {
-                                      "maxItems": 256,
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string",
-                                        "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                                      }
-                                    },
-                                    "followUp": {
-                                      "type": "string",
-                                      "enum": [
-                                        "complete",
-                                        "failed"
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "revisionId",
-                                    "enabledServiceIds",
-                                    "followUp",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "not_committed"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "conflict",
-                                        "busy",
-                                        "failed"
-                                      ]
-                                    },
-                                    "currentRevisionId": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "cleanupFailed": {
-                                      "type": "boolean"
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "cleanupFailed",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "outcome": {
-                                      "type": "string",
-                                      "enum": [
-                                        "unknown"
-                                      ]
-                                    },
-                                    "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "transport_or_result"
-                                      ]
-                                    },
-                                    "registryUpdateFailed": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "outcome",
-                                    "reason",
-                                    "registryUpdateFailed"
-                                  ],
-                                  "additionalProperties": false
-                                }
+                                "reload_failed"
                               ]
                             }
                           },
@@ -111643,10 +111023,7 @@
                     "database": {
                       "type": "string",
                       "enum": [
-                        "retained",
-                        "restored",
-                        "conflict",
-                        "unknown"
+                        "retained"
                       ]
                     },
                     "runtime": {
@@ -111674,128 +111051,7 @@
                       "type": "string",
                       "enum": [
                         "integration_disabled",
-                        "reload_failed",
-                        "ownership_changed",
-                        "authority_unavailable",
-                        "reconciliation_required"
-                      ]
-                    },
-                    "hostApply": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "committed"
-                              ]
-                            },
-                            "revisionId": {
-                              "type": "string",
-                              "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                            },
-                            "enabledServiceIds": {
-                              "maxItems": 256,
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              }
-                            },
-                            "followUp": {
-                              "type": "string",
-                              "enum": [
-                                "complete",
-                                "failed"
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "revisionId",
-                            "enabledServiceIds",
-                            "followUp",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "not_committed"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "conflict",
-                                "busy",
-                                "failed"
-                              ]
-                            },
-                            "currentRevisionId": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "unknown"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "transport_or_result"
-                              ]
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        }
+                        "reload_failed"
                       ]
                     }
                   },
@@ -112908,10 +112164,7 @@
                     "database": {
                       "type": "string",
                       "enum": [
-                        "retained",
-                        "restored",
-                        "conflict",
-                        "unknown"
+                        "retained"
                       ]
                     },
                     "runtime": {
@@ -112939,128 +112192,7 @@
                       "type": "string",
                       "enum": [
                         "integration_disabled",
-                        "reload_failed",
-                        "ownership_changed",
-                        "authority_unavailable",
-                        "reconciliation_required"
-                      ]
-                    },
-                    "hostApply": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "committed"
-                              ]
-                            },
-                            "revisionId": {
-                              "type": "string",
-                              "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                            },
-                            "enabledServiceIds": {
-                              "maxItems": 256,
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              }
-                            },
-                            "followUp": {
-                              "type": "string",
-                              "enum": [
-                                "complete",
-                                "failed"
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "revisionId",
-                            "enabledServiceIds",
-                            "followUp",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "not_committed"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "conflict",
-                                "busy",
-                                "failed"
-                              ]
-                            },
-                            "currentRevisionId": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "cleanupFailed": {
-                              "type": "boolean"
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "cleanupFailed",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "outcome": {
-                              "type": "string",
-                              "enum": [
-                                "unknown"
-                              ]
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "transport_or_result"
-                              ]
-                            },
-                            "registryUpdateFailed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "outcome",
-                            "reason",
-                            "registryUpdateFailed"
-                          ],
-                          "additionalProperties": false
-                        }
+                        "reload_failed"
                       ]
                     }
                   },

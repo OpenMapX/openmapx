@@ -312,7 +312,6 @@ async function main(): Promise<void> {
           isBuiltIn: service.isBuiltIn,
           selectionAuthority: service,
         })),
-        integrationIds: [...authority.integrationSchemas.keys()],
         retiredServiceIds: [...retiredServiceIds(authority)],
       };
     };
@@ -323,7 +322,6 @@ async function main(): Promise<void> {
         leaseStore,
         resourceClaimer: createProductionRegistryResourceClaimer({
           services: initialPolicyAuthority.services,
-          integrationIds: initialPolicyAuthority.integrationIds,
           loadAuthority: policyAuthority,
           ownedServices: productionOwnedServices(runtime),
           serviceMetadata: (authorityServices) =>

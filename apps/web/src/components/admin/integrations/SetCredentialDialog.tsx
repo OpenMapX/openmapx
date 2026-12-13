@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
+import { bindingOrCredentialRefused } from "@/lib/admin/integrationErrors";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { CredentialSetupGuide } from "./CredentialSetupGuide";
 
@@ -98,7 +99,11 @@ export function SetCredentialDialog({
         if (applied.runtime === "applied") onClose();
         else setReceipt(applied);
       } catch (err) {
-        if (owner.active) setError(adminErrorText(err, t("failedToSaveCredential")));
+        if (owner.active) {
+          if (draft.current?.scope === scope && bindingOrCredentialRefused(err))
+            draft.current.key = crypto.randomUUID();
+          setError(adminErrorText(err, t("failedToSaveCredential")));
+        }
         throw err;
       }
     },

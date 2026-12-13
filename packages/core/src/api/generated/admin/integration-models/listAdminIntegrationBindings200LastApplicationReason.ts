@@ -7,7 +7,4 @@ export type ListAdminIntegrationBindings200LastApplicationReason =
 export const ListAdminIntegrationBindings200LastApplicationReason = {
   integration_disabled: "integration_disabled",
   reload_failed: "reload_failed",
-  ownership_changed: "ownership_changed",
-  authority_unavailable: "authority_unavailable",
-  reconciliation_required: "reconciliation_required",
 } as const;

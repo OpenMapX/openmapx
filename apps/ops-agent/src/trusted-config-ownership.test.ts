@@ -135,7 +135,6 @@ describe("trusted configuration ownership and outcomes", () => {
     "stack.render",
     "serviceSelection.apply",
     "serviceConfig.apply",
-    "integrationConfig.apply",
     "vault.apply",
   ] as const)(
     "rejects a captured %s payload after a completed writer before any desired-selection effect",
@@ -171,7 +170,6 @@ describe("trusted configuration ownership and outcomes", () => {
           ...(kind === "serviceConfig.apply" || kind === "vault.apply"
             ? { serviceId: "alpha" }
             : {}),
-          ...(kind === "integrationConfig.apply" ? { integrationId: "demo" } : {}),
         } as OpsOperation;
         return dispatchOpsOperation(runtime, operation, {
           execution: testExecution(),
@@ -464,7 +462,6 @@ describe("authenticated conditional configuration admission", () => {
       });
       const claimer = createRegistryResourceClaimer({
         serviceIds: ["alpha"],
-        integrationIds: [],
         trustedData: configurationPayloadSource,
       });
       const runtime = createUnavailableRuntime();

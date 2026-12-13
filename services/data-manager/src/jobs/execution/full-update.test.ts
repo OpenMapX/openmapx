@@ -253,7 +253,6 @@ it.skipIf(
           isBuiltIn: s.isBuiltIn,
           selectionAuthority: s,
         })),
-        integrationIds: [],
         loadAuthority: async () => {
           const a = await host.loadAuthority();
           return {
@@ -265,7 +264,6 @@ it.skipIf(
               isBuiltIn: s.isBuiltIn,
               selectionAuthority: s,
             })),
-            integrationIds: [],
           };
         },
         enabledServiceIds: () => new Set(["data-manager", "motis", "osrm"]),

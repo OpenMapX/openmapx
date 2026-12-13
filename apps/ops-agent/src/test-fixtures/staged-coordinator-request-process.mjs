@@ -95,7 +95,6 @@ const policyAuthority = async () => {
       isBuiltIn: s.isBuiltIn,
       selectionAuthority: s,
     })),
-    integrationIds: [...a.integrationSchemas.keys()],
   };
 };
 const authority = await policyAuthority();
@@ -139,7 +138,6 @@ const app = buildOpsAgentServer({
   tokens: { api: input.token, "data-manager": Buffer.alloc(32, 23).toString("base64url") },
   resourceClaimer: createProductionRegistryResourceClaimer({
     services: authority.services,
-    integrationIds: authority.integrationIds,
     loadAuthority: policyAuthority,
     trustedData: createDataTransitTrustedOpsDataSource(installation, configurationPayloadSource),
     resourceAuthority: {

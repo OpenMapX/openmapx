@@ -139,7 +139,6 @@ const app = buildOpsAgentServer({
       enabled: true,
       isBuiltIn: true,
     })),
-    integrationIds: [],
     trustedData: createDataTransitTrustedOpsDataSource(installation, configurationPayloadSource),
   }),
 });

@@ -655,13 +655,9 @@ export async function retainConfigurationGenerationNonCommit(
   if (
     handle.installation.fixedChildId ||
     handle.installation.installation.role !== "ops-agent" ||
-    ![
-      "stack.render",
-      "serviceSelection.apply",
-      "serviceConfig.apply",
-      "integrationConfig.apply",
-      "vault.apply",
-    ].includes(handle.kind) ||
+    !["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
+      handle.kind,
+    ) ||
     !("revisionId" in operation) ||
     !("expectedCurrentRevisionId" in operation) ||
     handle.execution.operationKey !== actual.operationKey ||

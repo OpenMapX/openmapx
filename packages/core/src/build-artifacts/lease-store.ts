@@ -362,7 +362,6 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "stack.render",
     "serviceSelection.apply",
     "serviceConfig.apply",
-    "integrationConfig.apply",
     "vault.apply",
   ],
   "maintenance-hardlinks": ["configuration.hardlinks.apply"],

@@ -58,7 +58,6 @@ import { parseBusyHolder } from "./busy-holder";
 import {
   configurationGenerationRevisionSchema,
   configurationHardlinksApplyOperationSchema,
-  integrationConfigApplyOperationSchema,
   serviceConfigApplyOperationSchema,
   serviceIdSchema,
   serviceRecreateIsolatedOperationSchema,
@@ -248,7 +247,6 @@ export const OPS_OPERATION_KINDS = [
   "serviceSelection.apply",
   "serviceSelection.inspect",
   "serviceConfig.apply",
-  "integrationConfig.apply",
   "vault.apply",
   "data.inspect",
   "data.downloadOsm",
@@ -425,7 +423,6 @@ export const OPS_KIND_POLICIES = {
   "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "serviceSelection.inspect": sync("api", 15_000),
   "serviceConfig.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "integrationConfig.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "vault.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "data.inspect": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
   "data.downloadOsm": asyncEffect("api", 24 * 3600_000),
@@ -846,7 +843,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   serviceSelectionApplyOperationSchema,
   kindOnly("serviceSelection.inspect"),
   serviceConfigApplyOperationSchema,
-  integrationConfigApplyOperationSchema,
   vaultApplyOperationSchema,
   z.strictObject({
     kind: z.literal("data.inspect"),
@@ -917,24 +913,15 @@ export type OpsOperation = z.infer<typeof opsOperationSchema>;
 export type TrustedConfigurationApplyOperation = Extract<
   OpsOperation,
   {
-    kind:
-      | "stack.render"
-      | "serviceSelection.apply"
-      | "serviceConfig.apply"
-      | "integrationConfig.apply"
-      | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply" | "serviceConfig.apply" | "vault.apply";
   }
 >;
 export function isTrustedConfigurationApplyOperation(
   operation: OpsOperation,
 ): operation is TrustedConfigurationApplyOperation {
-  return [
-    "stack.render",
-    "serviceSelection.apply",
-    "serviceConfig.apply",
-    "integrationConfig.apply",
-    "vault.apply",
-  ].includes(operation.kind);
+  return ["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
+    operation.kind,
+  );
 }
 
 const opsRequestSchema = z.strictObject({
@@ -1073,7 +1060,6 @@ export interface OpsResourcePolicy {
   allowCountry?: (kind: "data.update", countryCode: string) => PolicyResult;
   allowDataType?: (dataTypeId: string) => PolicyResult;
   allowCatalogRevision?: (kind: "data.generateApiKeys", catalogRevisionId: string) => PolicyResult;
-  allowIntegration?: (integrationId: string) => PolicyResult;
   allowTrustedRevision?: (kind: OpsOperationKind, revisionId: string) => PolicyResult;
 }
 const NEVER_MANAGE = new Set(["ops-agent", "traefik"]);
@@ -1133,15 +1119,9 @@ export async function authorizeOpsResources(
       return allowed(policy.allowRelease?.(operation.kind, operation.releaseId));
     case "stack.render":
     case "serviceSelection.apply":
-      return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
     case "serviceConfig.apply":
     case "vault.apply":
       return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
-    case "integrationConfig.apply":
-      return (
-        (await allowed(policy.allowIntegration?.(operation.integrationId))) &&
-        allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId))
-      );
     case "service.build":
       return (
         operation.regionId === undefined ||
@@ -1998,7 +1978,6 @@ export const OPS_RESULT_SCHEMAS = {
     roots: z.array(serviceIdSchema).max(256),
   }),
   "serviceConfig.apply": revision,
-  "integrationConfig.apply": revision,
   "vault.apply": revision,
   "data.inspect": dataInspectionResultSchema,
   "data.downloadOsm": data,

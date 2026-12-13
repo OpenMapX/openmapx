@@ -7,6 +7,19 @@ export const INTEGRATION_SETTINGS_NOT_APPLIED =
   "These settings were not applied. Nothing was saved, and the previous settings remain active.";
 export const INTEGRATION_SETTINGS_NOT_ACTIVE =
   "The settings were saved, but the integrations could not be reloaded with them. The previous settings stay active until a reload succeeds.";
+export const INTEGRATION_BINDING_NOT_APPLIED =
+  "This binding was not applied. Nothing was saved, and the previous service is still in use.";
+export const INTEGRATION_BINDING_NOT_ACTIVE =
+  "The binding was saved, but the integrations could not be reloaded with it. The previous service stays in use until a reload succeeds.";
+export const INTEGRATION_BINDING_REPLACED =
+  "The binding was changed again after this request saved it. Check the current binding.";
+
+/** A binding change that saved nothing: the route answers 409 with the message. */
+export class IntegrationBindingNotApplied extends Error {
+  constructor() {
+    super(INTEGRATION_BINDING_NOT_APPLIED);
+  }
+}
 
 const count = z.number().int().nonnegative();
 const reloadSummarySchema = z.strictObject({
@@ -32,7 +45,7 @@ export type IntegrationSettingsResult = z.infer<typeof integrationSettingsResult
 
 /** The job's public result. Credential receipts also feed the latest-application view. */
 export function integrationSettingsJobResult(
-  kind: "credential" | "config",
+  kind: "credential" | "config" | "binding",
   result: IntegrationSettingsResult,
 ): Record<string, unknown> {
   return {

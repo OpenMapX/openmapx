@@ -26,7 +26,6 @@ const allowAll: OpsResourcePolicy = {
   allowRelease: () => true,
   allowRegion: () => true,
   allowDataType: () => true,
-  allowIntegration: () => true,
   allowTrustedRevision: () => true,
 };
 const pull: OpsOperation = {

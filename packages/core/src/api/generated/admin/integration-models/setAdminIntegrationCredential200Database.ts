@@ -6,7 +6,4 @@ export type SetAdminIntegrationCredential200Database =
 
 export const SetAdminIntegrationCredential200Database = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

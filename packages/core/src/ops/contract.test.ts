@@ -37,6 +37,7 @@ import {
   OpsContractError,
   type OpsOperation,
   type OpsRole,
+  opsOperationSchema,
   opsResourceId,
   parseBoundedOpsResult,
   parseBoundedReceivedOpsResult,
@@ -523,15 +524,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     revisionId: "config_20260823",
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
-  "integrationConfig.apply": {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-    kind: "integrationConfig.apply",
-    integrationId: "routing",
-    revisionId: "config_20260823",
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  },
   "vault.apply": {
     expectedCurrentRevisionId: null,
     expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
@@ -836,6 +828,20 @@ describe("ops contract", () => {
     ] as const)
       expect(OPS_KIND_POLICIES[kind].timeoutMs).toBe(timeoutMs);
   });
+  it("rejects attempts to apply an integration setting as a host operation", () => {
+    const { serviceId: _, ...apply } = samples["serviceConfig.apply"] as Extract<
+      OpsOperation,
+      { kind: "serviceConfig.apply" }
+    >;
+    expect(
+      opsOperationSchema.safeParse({
+        ...apply,
+        kind: "integrationConfig.apply",
+        integrationId: "routing",
+      }).success,
+    ).toBe(false);
+  });
+
   it("freezes one strict schema for every inventoried typed effect", () => {
     expect(Object.keys(samples).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     for (const operation of Object.values(samples)) {

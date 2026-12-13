@@ -49,7 +49,7 @@ export function savedRowIntents(
         },
       ]
     : [];
-  if (platform && !state.record.privateIntegrationReload?.stagedMigration) return fixed;
+  if (platform && !state.record.privateStagedMigration) return fixed;
   if (!rows || !sourceRows) throw Error("Original prospective desired state required");
   if (state.record.privateCoordinatorLifecycle) {
     // The unchanged full desired snapshot is recorded truthfully, without a

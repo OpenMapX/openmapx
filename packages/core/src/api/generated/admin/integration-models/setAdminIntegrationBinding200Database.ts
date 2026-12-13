@@ -6,7 +6,4 @@ export type SetAdminIntegrationBinding200Database =
 
 export const SetAdminIntegrationBinding200Database = {
   retained: "retained",
-  restored: "restored",
-  conflict: "conflict",
-  unknown: "unknown",
 } as const;

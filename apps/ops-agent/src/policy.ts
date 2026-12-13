@@ -78,7 +78,6 @@ export function createRegistryResourcePolicy(options: {
     creationDependencies?: readonly string[];
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
-  integrationIds: Iterable<string>;
   trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<
     OpsResourcePolicy,
@@ -91,7 +90,6 @@ export function createRegistryResourcePolicy(options: {
   >;
 }): OpsResourcePolicy {
   const services = new Set(options.serviceIds);
-  const integrations = new Set(options.integrationIds);
   return {
     allowGlobal: () => true,
     allowService: async (kind, serviceId) => {
@@ -134,7 +132,6 @@ export function createRegistryResourcePolicy(options: {
     allowCountry: options.resourceAuthority?.allowCountry ?? (() => false),
     allowDataType: options.resourceAuthority?.allowDataType ?? (() => false),
     allowCatalogRevision: options.resourceAuthority?.allowCatalogRevision ?? (() => false),
-    allowIntegration: (integrationId) => integrations.has(integrationId),
     allowTrustedRevision: () => false,
   };
 }
@@ -146,7 +143,6 @@ function requiresTrustedSource(operation: OpsOperation): boolean {
     case "stack.render":
     case "serviceSelection.apply":
     case "serviceConfig.apply":
-    case "integrationConfig.apply":
     case "vault.apply":
       return true;
     default:
@@ -259,7 +255,6 @@ export function createRegistryResourceClaimer(options: {
   enabledServiceIds?: () => ReadonlySet<string>;
   /** Services of recorded repositories this release cannot run; only their removal is admitted. */
   retiredServiceIds?: ReadonlySet<string>;
-  integrationIds: Iterable<string>;
   trustedData: TrustedOpsDataSource;
   registryRevision?: string;
   resourceAuthority?: Pick<
@@ -426,7 +421,6 @@ export function createProductionRegistryResourceClaimer<
     buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
-  integrationIds: Iterable<string>;
   trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<
     OpsResourcePolicy,
@@ -444,7 +438,6 @@ export function createProductionRegistryResourceClaimer<
   loadAuthority?: () => Promise<{
     revisionId: string;
     services: readonly Service[];
-    integrationIds: readonly string[];
     retiredServiceIds?: readonly string[];
   }>;
 }): OpsResourceClaimer {
@@ -459,7 +452,6 @@ export function createProductionRegistryResourceClaimer<
       ownedServices: options.ownedServices,
       serviceMetadata: options.serviceMetadata?.(builtIns),
       enabledServiceIds: () => options.enabledServiceIds?.(builtIns, new Set()) ?? initialEnabled,
-      integrationIds: options.integrationIds,
       trustedData: options.trustedData,
       resourceAuthority: options.resourceAuthority,
     });
@@ -477,17 +469,14 @@ export function createProductionRegistryResourceClaimer<
         new Set([...authority.services.map((service) => service.serviceId), ...retired]).size !==
           authority.services.length + retired.length ||
         authority.services.length > 256 ||
-        authority.integrationIds.length > 256 ||
         authority.services.some(
           (service) =>
             !id.test(service.serviceId) ||
             typeof service.enabled !== "boolean" ||
             typeof service.isBuiltIn !== "boolean",
         ) ||
-        authority.integrationIds.some((integrationId) => !id.test(integrationId)) ||
         new Set(authority.services.map((service) => service.serviceId)).size !==
-          authority.services.length ||
-        new Set(authority.integrationIds).size !== authority.integrationIds.length
+          authority.services.length
       ) {
         return null;
       }
@@ -509,7 +498,6 @@ export function createProductionRegistryResourceClaimer<
         enabledServiceIds: () =>
           options.enabledServiceIds?.(authority.services, retiredServiceIds) ?? initialEnabled,
         retiredServiceIds,
-        integrationIds: authority.integrationIds,
         trustedData,
         registryRevision: authority.revisionId,
         resourceAuthority: options.resourceAuthority,

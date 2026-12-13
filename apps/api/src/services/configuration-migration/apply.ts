@@ -162,7 +162,7 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             });
             let failurePhase: "reload" | "retirement" = "reload";
             try {
-              const reloaded = await reloadProspectiveIntegrations(candidate);
+              const reloaded = await reloadProspectiveIntegrations(candidate, receipt.application);
               await ctx.checkpoint({
                 ...ctx.checkpointResult,
                 integrationReload: {
