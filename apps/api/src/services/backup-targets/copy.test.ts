@@ -47,6 +47,7 @@ const state = vi.hoisted(() => ({
   opened: 0,
   activeJobs: [] as Array<{ type: string; payload: unknown }>,
   releaseOpen: false,
+  releaseLeaseHeld: false,
   runs: [] as Array<{ ok: boolean; error: string | null }>,
   openError: null as Error | null,
   readStatus: null as number | null,
@@ -76,7 +77,12 @@ vi.mock("../backup-status", () => ({
 }));
 vi.mock("../backup-job-reads", () => ({ readActiveJobs: async () => state.activeJobs }));
 vi.mock("../release-status", () => ({
-  readReleaseStatus: async () => ({ update: null, progress: null, open: state.releaseOpen }),
+  readReleaseStatus: async () => ({
+    update: null,
+    progress: null,
+    open: state.releaseOpen,
+    releaseLeaseHeld: state.releaseLeaseHeld,
+  }),
 }));
 vi.mock("../../db", () => ({
   db: {
@@ -169,6 +175,7 @@ beforeEach(() => {
   state.opened = 0;
   state.activeJobs = [];
   state.releaseOpen = false;
+  state.releaseLeaseHeld = false;
   state.runs = [];
   state.openError = null;
   state.readStatus = null;
@@ -257,6 +264,15 @@ describe("handleBackupCopyJob", () => {
   it("reports an interruption when export.open is refused during an open host update", async () => {
     state.openError = new Error("The backup is claimed by an update");
     state.releaseOpen = true;
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^interrupted by update$/,
+    );
+    expect(target().calls()).toEqual(["check", "list"]);
+  });
+
+  it("treats a refused export as interrupted during host update preparation", async () => {
+    state.releaseLeaseHeld = true;
+    state.openError = new Error("busy");
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       /^interrupted by update$/,
     );

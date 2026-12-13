@@ -289,14 +289,14 @@ function isLongBackupJob(job: TickJob): boolean {
 async function enqueueCopy(
   deps: BackupsTickDeps,
   inventory: BackupInventory,
-  releaseOpen: boolean | null,
+  releaseBusy: boolean | null,
   signal: AbortSignal,
 ): Promise<void> {
   const instanceId = inventory.instanceId;
   const newest = newestCopyable(inventory.backups);
   if (instanceId === null || newest === null) return;
   const current = await deps.activeJobs();
-  if (current.some(holdsCopyBack) || releaseOpen !== false) return;
+  if (current.some(holdsCopyBack) || releaseBusy !== false) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
   const copy = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
@@ -365,7 +365,7 @@ const WEEK_MS = 7 * 86_400_000;
 async function enqueueWeeklyRestoreTest(
   deps: BackupsTickDeps,
   inventory: BackupInventory,
-  releaseOpen: boolean | null,
+  releaseBusy: boolean | null,
   verifyRuns: readonly VerifyRun[],
   now: Date,
 ): Promise<void> {
@@ -383,7 +383,7 @@ async function enqueueWeeklyRestoreTest(
   const newest = newestCopyable(inventory.backups);
   if (newest === null) return;
   const current = await deps.activeJobs();
-  if (current.some(holdsCopyBack) || releaseOpen !== false) return;
+  if (current.some(holdsCopyBack) || releaseBusy !== false) return;
   try {
     await deps.enqueue(
       "backup.verify.run",
@@ -416,7 +416,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     return;
   }
   const [activeJobs, status] = await Promise.all([deps.activeJobs(), deps.readReleaseStatus()]);
-  const releaseOpen = "unavailable" in status ? null : status.open;
+  // The host can hold all services before publishing a record and after closing it.
+  // An open update without a running command still allows unrelated retention deletes.
+  const releaseBusy =
+    "unavailable" in status ? null : status.open || status.releaseLeaseHeld === true;
   const now = deps.now();
   const failures: unknown[] = [];
 
@@ -433,7 +436,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       // A queued or running scheduled backup holds the maintenance slot; a newer slot waits for it.
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
-      releaseOpen === false &&
+      releaseBusy === false &&
       !(await slotBeforeInstall(deps, slot)) &&
       !(await deps.scheduleSlotServed(slot))
     ) {
@@ -449,7 +452,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   try {
-    if (releaseOpen !== null && !("unavailable" in status)) {
+    if (!("unavailable" in status) && !status.releaseLeaseHeld) {
       const current = await deps.activeJobs();
       if (!current.some(holdsRetentionBack)) {
         // A backup a copy or verification reads would hold its delete for a
@@ -497,7 +500,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   const targetNotSetUp = targetId !== null && deps.activeTargetNotSetUp();
   try {
     if (targetId !== null && !targetNotSetUp)
-      await enqueueCopy(deps, inventory, releaseOpen, signal);
+      await enqueueCopy(deps, inventory, releaseBusy, signal);
   } catch (error) {
     failures.push(error);
   }
@@ -509,7 +512,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
     monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
     if (settings.verifyWeekly === true && !signal.aborted)
-      await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);
+      await enqueueWeeklyRestoreTest(deps, inventory, releaseBusy, verifyRuns, now);
   } catch (error) {
     failures.push(error);
   }

@@ -17,6 +17,7 @@ import {
   reportedReleaseUpdate,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { releaseRootHeld } from "./host-release-admission";
 import { readMaintenance } from "./maintenance";
 import { runningReleaseHelperAttempts, type Source } from "./maintenance-source";
 import { releaseRootHolds, releaseRootNotes } from "./release-root-notes";
@@ -28,6 +29,8 @@ export interface ReleaseStatusDeps {
   infraDir: string;
   /** The attempt ids that release helper containers counting as running name in their label. */
   runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
+  /** Whether release admission is currently blocking backup operations. */
+  releaseLeaseHeld(): boolean;
   /** A host command executes in its own launcher, without a labelled helper. */
   hostLease(
     id: string,
@@ -94,6 +97,7 @@ export async function releaseStatus(
   let progress: ReleaseProgress | null;
   let open: boolean;
   let revertRequired: boolean;
+  let leaseHeld: boolean;
   let hostAttempt: OpsResultFor<"release.status">["hostAttempt"];
   try {
     const running = await deps.runningHelperAttempts(signal);
@@ -129,11 +133,15 @@ export async function releaseStatus(
       if (openUpdate && openUpdate.update.updateId !== update.updateId)
         throw new Error("The open update changed during inspection");
     }
+    // A preparing apply has a lease but no record to finish or revert yet.
+    // Never attribute that lease to an earlier update or change its open flag.
+    leaseHeld = operation.updateId === undefined && deps.releaseLeaseHeld();
     if (update === null)
       return {
         update: null,
         progress: null,
         open: false,
+        ...(leaseHeld ? { releaseLeaseHeld: true as const } : {}),
         ...currentEngineHolds(deps.infraDir),
         ...environmentChanged(deps.infraDir),
       };
@@ -152,6 +160,7 @@ export async function releaseStatus(
     update: reportedReleaseUpdate(update),
     progress: progress === null ? null : reportedReleaseProgress(progress),
     open,
+    ...(leaseHeld ? { releaseLeaseHeld: true as const } : {}),
     ...(hostAttempt ? { hostAttempt } : {}),
     ...(revertRequired ? { revertRequired } : {}),
     ...(hardlinks === undefined ? {} : { hardlinks }),
@@ -246,13 +255,15 @@ export function installReleaseStatusRuntime(
   },
 ): void {
   const { installation } = options;
+  const leases = () =>
+    openLeaseStore({
+      directory: leaseStoreDirectory(options.infraDir),
+      purpose: "release-status",
+    });
   const deps: ReleaseStatusDeps = {
     infraDir: options.infraDir,
-    hostLease: (id) =>
-      openLeaseStore({
-        directory: leaseStoreDirectory(options.infraDir),
-        purpose: "release-status",
-      }).get(id),
+    hostLease: (id) => leases().get(id),
+    releaseLeaseHeld: () => releaseRootHeld(leases()),
     launcherRunning: services.dockerContainerRunning,
     runningHelperAttempts: (signal) => runningReleaseHelperAttempts(options.execFile, signal),
     ...(installation

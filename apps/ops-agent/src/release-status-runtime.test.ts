@@ -47,6 +47,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const deps = (): ReleaseStatusDeps => ({
   infraDir,
   hostLease: () => undefined,
+  releaseLeaseHeld: () => false,
   launcherRunning: async () => {
     throw Error("unexpected lookup");
   },
@@ -125,6 +126,41 @@ function maintenanceRelease(value: { hardlinks: "unchanged" | "applied" | "faile
 }
 
 describe("release.status", () => {
+  it.each([false, true])(
+    "reports a held release lease before publication (previous update %s)",
+    async (previous) => {
+      if (previous) writeUpdate(u1, progress("committed"));
+      const result = await releaseStatus(
+        { ...deps(), releaseLeaseHeld: () => true },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      );
+      expect(
+        parseReceivedOpsResult("release.status", parseOpsResult("release.status", result)),
+      ).toMatchObject({
+        open: false,
+        releaseLeaseHeld: true,
+      });
+      expect(result.update?.updateId ?? null).toBe(previous ? u1 : null);
+      expect(result).not.toHaveProperty("hostAttempt");
+    },
+  );
+
+  it("fails closed if the release lease cannot be read", async () => {
+    await expect(
+      releaseStatus(
+        {
+          ...deps(),
+          releaseLeaseHeld: () => {
+            throw Error("unreadable lease");
+          },
+        },
+        { kind: "release.status" },
+        AbortSignal.timeout(5000),
+      ),
+    ).rejects.toMatchObject({ errorClass: "recovery_required" });
+  });
+
   it.each([
     [true, null, "running"],
     [false, null, "stopped"],

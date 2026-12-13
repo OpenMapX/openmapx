@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { releaseRootHeld } from "./admission";
+import { releaseRootHeld } from "./host-release-admission";
 
 describe("host release activity before an update record exists", () => {
   it.each(["release.apply", "release.finish", "release.revert"])(

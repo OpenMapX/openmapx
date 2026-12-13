@@ -18,7 +18,7 @@ export async function activeBackupInterruption(): Promise<"update" | "handoff" |
       readActiveJobs(),
       readReleaseStatus({ maxAgeMs: 0 }),
     ]);
-    if ("unavailable" in status || status.open) return "update";
+    if ("unavailable" in status || status.open || status.releaseLeaseHeld) return "update";
     return activeJobs.some((job) => job.type === "platform.apply") ? "handoff" : null;
   } catch {
     return "update";

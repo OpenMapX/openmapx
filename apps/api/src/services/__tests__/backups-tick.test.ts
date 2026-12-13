@@ -143,11 +143,16 @@ const jobs = (rows: FakeJob[]) => {
     error: row.error ?? null,
   }));
 };
-const releaseStatus = (value: { open: boolean; update?: { backupId: string } }) => {
+const releaseStatus = (value: {
+  open: boolean;
+  releaseLeaseHeld?: true;
+  update?: { backupId: string };
+}) => {
   state.release = {
     update: value.update ? ({ backupId: value.update.backupId } as ReleaseStatus["update"]) : null,
     progress: null,
     open: value.open,
+    releaseLeaseHeld: value.releaseLeaseHeld,
   } as ReleaseStatus;
 };
 const releaseStatusUnavailable = () => {
@@ -556,6 +561,27 @@ describe("runBackupsTick", () => {
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.schedule.run")).toEqual([]);
     expect(raisedKeys()).not.toContain("backup-stale");
+  });
+
+  it("waits for the release lease before scheduling a backup during host update preparation", async () => {
+    releaseStatus({ open: false, releaseLeaseHeld: true });
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    releaseStatus({ open: false });
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
+  });
+
+  it("waits for the release lease before pruning during host update preparation", async () => {
+    settings({ scheduleEnabled: false });
+    inventoryWithPreUpdate(["pre-update-a", "pre-update-b", "pre-update-c", "pre-update-d"]);
+    releaseStatus({ open: false, releaseLeaseHeld: true });
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    releaseStatus({ open: false });
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run").length).toBeGreaterThan(0);
   });
 
   it("enqueues retention deletes once, without an actor, and keeps the backup an open update names", async () => {
@@ -1062,7 +1088,9 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
 
-  it("enqueues no copy while an update is active", async () => {
+  it("enqueues no copy while a release lease is held or an update is open", async () => {
+    releaseStatus({ open: false, releaseLeaseHeld: true });
+    await runBackupsTick(deps, signal);
     releaseStatus({ open: true });
     await runBackupsTick(deps, signal);
     releaseStatusUnavailable();
@@ -1251,6 +1279,8 @@ describe("runBackupsTick, verify step", () => {
       expect(await tickAt(THURSDAY_W49)).toEqual([]);
     }
     jobs([]);
+    releaseStatus({ open: false, releaseLeaseHeld: true });
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
     releaseStatus({ open: true });
     expect(await tickAt(THURSDAY_W49)).toEqual([]);
     releaseStatusUnavailable();

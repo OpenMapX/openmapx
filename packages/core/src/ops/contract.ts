@@ -1673,6 +1673,8 @@ export const OPS_RESULT_SCHEMAS = {
     open: z.boolean(),
     /** The revert advanced too far for finish to be safe. */
     revertRequired: z.boolean().optional(),
+    /** A release lease can block backup work before the update is published or after it ends. */
+    releaseLeaseHeld: z.literal(true).optional(),
     /** Newest host attempt while its lease still holds the services, even after an outcome. */
     hostAttempt: z.enum(["running", "stopped", "unverified"]).optional(),
     /**
