@@ -42,20 +42,10 @@ export class JobObservationPending extends Error {
   }
 }
 
-/** Standalone acquisition inputs are public metadata; ownership and request MACs are not. */
-export function publicAdminJobPayload(type: string, payload: unknown): unknown {
-  if (!["standalone.preview", "standalone.install", "standalone.remove"].includes(type)) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
-    return Object.fromEntries(
-      Object.entries(payload).filter(([key]) => key !== "_maintenanceRequest"),
-    );
-  }
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-  const fields =
-    type === "standalone.preview"
-      ? ["source"]
-      : type === "standalone.install"
-        ? ["inspectionId", "expectedContentDigest", "operationId"]
-        : ["integrationId", "expectedContentDigest", "operationId"];
-  return Object.fromEntries(Object.entries(payload).filter(([key]) => fields.includes(key)));
+/** A retained maintenance request stays private; the rest of the payload is public. */
+export function publicAdminJobPayload(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => key !== "_maintenanceRequest"),
+  );
 }

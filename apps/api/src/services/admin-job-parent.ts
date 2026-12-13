@@ -18,19 +18,6 @@ export { type ApiJobChildAttempt, apiJobChildAttemptSchema } from "@openmapx/cor
 import type { ApiJobChildAttempt } from "@openmapx/core/ops";
 
 function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
-  if (ctx.jobType === "standalone.remove")
-    return (
-      opsExecutionBudget("integration.inspectOwnership").processMs +
-      opsExecutionBudget("integration.remove").processMs +
-      opsExecutionBudget("integration.settle").processMs +
-      60000
-    );
-  if (ctx.jobType === "standalone.install")
-    return (
-      opsExecutionBudget("integration.install").processMs +
-      opsExecutionBudget("integration.settle").processMs +
-      60000
-    );
   if (ctx.jobType === "extension.remove") return 24 * 60 * 60_000;
   // Its payload names no manifest to size it from, and it pulls images.
   if (ctx.jobType === "extension.enable") return 24 * 60 * 60_000;

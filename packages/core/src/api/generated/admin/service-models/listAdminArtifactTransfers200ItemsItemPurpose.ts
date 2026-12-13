@@ -7,5 +7,4 @@ export type ListAdminArtifactTransfers200ItemsItemPurpose =
 export const ListAdminArtifactTransfers200ItemsItemPurpose = {
   "prepared-artifact": "prepared-artifact",
   "instance-migration": "instance-migration",
-  "integration-artifact": "integration-artifact",
 } as const;

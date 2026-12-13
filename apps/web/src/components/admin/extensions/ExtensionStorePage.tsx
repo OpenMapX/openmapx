@@ -76,7 +76,6 @@ import { useClientPagination } from "../shared/tableHooks";
 import { InstallOnHost, ManageOnHostDialog, PurgeOnHost } from "./ExtensionHostCommands";
 import { ExtensionSettingsDialog } from "./ExtensionSettingsDialog";
 import { AdvisoryText, SecurityChip } from "./extensionSecurity";
-import { StandaloneInstallDialog } from "./StandaloneInstallDialog";
 import { StandaloneIntegrationsPanel } from "./StandaloneIntegrationsPanel";
 
 type Trust = AdminInstalledExtension["sourceTrust"];
@@ -1029,9 +1028,6 @@ function ExtensionStoreContent() {
   return (
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("extensions")} subtitle={t("browseInstallAndManageCommunity")} />
-      <Box>
-        <StandaloneInstallDialog />
-      </Box>
       <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={t("extensionManagement")}>
         <Tab id="extensions-tab-0" aria-controls="extensions-panel-0" label={t("browse")} />
         <Tab id="extensions-tab-1" aria-controls="extensions-panel-1" label={t("installed")} />

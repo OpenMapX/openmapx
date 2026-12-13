@@ -1347,24 +1347,6 @@ export async function cancelAdminJobOperations(
   if (backend === "contained" || latestBackend === "contained") outcomes.push("contained");
   else if (backend === "already_terminal" || latestBackend === "already_terminal")
     outcomes.push("already_terminal");
-  const standaloneResult = options.context?.checkpointResult ?? result;
-  if (
-    standaloneResult &&
-    typeof standaloneResult === "object" &&
-    "_standalone" in standaloneResult
-  ) {
-    const { hasVerifiedStandaloneRestoration } = await import(
-      "./standalone-integrations/settlement-checkpoint"
-    );
-    if (
-      await hasVerifiedStandaloneRestoration(
-        standaloneResult,
-        options.context?.protocol ?? protocol,
-        options.jobId,
-      )
-    )
-      return "canceled";
-  }
   if (outcomes.includes("contained")) return "canceled";
   return outcomes.every((outcome) => outcome === "succeeded") ? "completed" : "already_terminal";
 }

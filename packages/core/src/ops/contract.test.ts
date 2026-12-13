@@ -188,41 +188,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     previewFingerprint: "b".repeat(64),
     expectedCurrentRevisionId: null,
   },
-  "integration.inventory": { kind: "integration.inventory" },
-  "integration.inspectOwnership": {
-    kind: "integration.inspectOwnership",
-    integrationId: "fixture",
-    expectedContentDigest: "a".repeat(64),
-    ownerId: "admin",
-    operationId: "81a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-  },
-  "integration.remove": {
-    kind: "integration.remove",
-    transactionId: "81a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-    expectedContentDigest: "a".repeat(64),
-  },
-  "integration.inspectInstall": {
-    kind: "integration.inspectInstall",
-    ownerId: "admin",
-    source: {
-      kind: "artifact",
-      url: "https://example.com/integration.tar.gz",
-      sha256: "a".repeat(64),
-    },
-  },
-  "integration.install": {
-    kind: "integration.install",
-    ownerId: "admin",
-    inspectionId: "91a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-    expectedContentDigest: "a".repeat(64),
-    operationId: "81a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-  },
-  "integration.settle": {
-    kind: "integration.settle",
-    transactionId: "91a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-    decision: "commit",
-    expectedContentDigest: "a".repeat(64),
-  },
   "artifactTransfer.validate": {
     kind: "artifactTransfer.validate",
     stageId: transferClaim.stageId,

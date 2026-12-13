@@ -89,10 +89,6 @@ import {
 } from "./release-helper-records";
 import { engineHoldSchema, releaseRootHoldSchema } from "./release-holds";
 import {
-  standaloneIntegrationOperationSchemas,
-  standaloneIntegrationResultSchemas,
-} from "./standalone-integrations";
-import {
   configurationPayloadDigest,
   parseTrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
@@ -151,12 +147,6 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
 export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 80 * 1024;
 
 export const OPS_OPERATION_KINDS = [
-  "integration.inventory",
-  "integration.inspectOwnership",
-  "integration.remove",
-  "integration.inspectInstall",
-  "integration.install",
-  "integration.settle",
   "artifactTransfer.create",
   "artifactTransfer.validate",
   "artifactTransfer.previewImport",
@@ -304,12 +294,6 @@ const RENDER_TIMEOUT_MS = 15 * 60_000 + 120_000;
 const LIFECYCLE_TIMEOUT_MS = 10 * 60_000 + 30_000;
 
 export const OPS_KIND_POLICIES = {
-  "integration.inventory": sync("api", 60_000, 1024 * 1024),
-  "integration.inspectOwnership": asyncEffect("api", 10 * 60_000),
-  "integration.remove": asyncEffect("api", 10 * 60_000),
-  "integration.inspectInstall": asyncEffect("api", 10 * 60_000),
-  "integration.install": asyncEffect("api", 10 * 60_000),
-  "integration.settle": asyncEffect("api", 60_000),
   "artifactTransfer.create": sync("api", 30_000),
   "artifactTransfer.validate": asyncEffect("api", 72 * 3600_000),
   "artifactTransfer.previewImport": sync("api", 120_000, 768 * 1024),
@@ -554,7 +538,6 @@ const serviceOperation = <T extends OpsOperationKind>(kind: T) =>
   z.strictObject({ kind: z.literal(kind), serviceId: serviceIdSchema });
 
 export const opsOperationSchema = z.discriminatedUnion("kind", [
-  ...standaloneIntegrationOperationSchemas,
   ...artifactTransferOperationSchemas,
   kindOnly("docker.status"),
   kindOnly("stack.status"),
@@ -762,10 +745,9 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("catalogIntegration.inspect"),
     source: integrationSourceSchema,
   }),
-  // Installs the archive as `<integration store>/<integrationId>`. The previous
-  // copy is kept until the transaction is settled. Without `extensionId` the
-  // operator installs it (the host CLI). The owner is bookkeeping, not a
-  // boundary: the API and the fixed CLI share the `api` principal.
+  // A package keeps the previous copy until settlement. Without extensionId,
+  // the host CLI commits at publication. The API and CLI share the api
+  // principal, so ownership alone cannot authenticate a host request.
   z.strictObject({
     kind: z.literal("catalogIntegration.publish"),
     integrationId: serviceIdSchema,
@@ -1430,7 +1412,6 @@ export {
 };
 
 export const OPS_RESULT_SCHEMAS = {
-  ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
   "docker.status": z.strictObject({
     reachable: z.boolean(),

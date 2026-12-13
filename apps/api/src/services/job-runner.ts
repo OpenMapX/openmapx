@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
-import { canonicalJson } from "@openmapx/core/ops";
 import { and, asc, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
@@ -121,8 +120,7 @@ function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
   return (
     Object.keys(projection.operations).length === 0 &&
     Object.keys(projection.steps).length === 0 &&
-    checkpoint?._dataExecutions === undefined &&
-    checkpoint?._standalone === undefined
+    checkpoint?._dataExecutions === undefined
   );
 }
 
@@ -193,9 +191,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.enable",
   "extension.disable",
   "extension.purge",
-  "standalone.remove",
-  "standalone.preview",
-  "standalone.install",
   "backup.operation.run",
   "backup.schedule.run",
   "data.operation.run",
@@ -283,19 +278,6 @@ function hasRetainedQueuedCoordinator(job: { payload: unknown; protocol: unknown
   return Boolean(job.payload) && readAdminJobProtocol(job.protocol).candidate !== undefined;
 }
 
-export class RetainedJobConflict extends Error {}
-/** Routing only: the handler checks the original request and its checkpoint before continuing. */
-function hasRetainedStandalone(job: { type: string; result: unknown }) {
-  const value = job.result as {
-    _standalone?: { body?: unknown };
-    _standaloneSettled?: unknown;
-  } | null;
-  return (
-    ["standalone.install", "standalone.remove"].includes(job.type) &&
-    value?._standaloneSettled !== true &&
-    typeof value?._standalone?.body === "string"
-  );
-}
 class JobPersistenceUnavailable extends Error {}
 
 /** Rejoin original extension receipts only; a nested service completion is not
@@ -388,69 +370,6 @@ class AdminJobRunner {
   /** Looks for queued work now, for jobs a caller's transaction has just committed. */
   wake(): void {
     this.schedulePump();
-  }
-
-  /** Two fixed standalone producers share actor/key serialization and immutable request identity. */
-  async enqueueStandalone(
-    type: "standalone.preview" | "standalone.install" | "standalone.remove",
-    payload: Record<string, unknown>,
-    actorId: string,
-    key: string,
-  ): Promise<{ jobId: string; operationId: string }> {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
-      throw new RetainedJobConflict("Invalid mutation key");
-    const digest = createHash("sha256")
-      .update("openmapx-standalone-request-v1\0")
-      .update(canonicalJson({ type, payload, actorId }))
-      .digest("hex");
-    const accepted = await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${"standalone:" + actorId + ":" + key},0))`,
-      );
-      const rows = await tx
-        .select()
-        .from(adminJob)
-        .where(
-          and(
-            sql`${adminJob.payload}->>'_standaloneActor' = ${actorId}`,
-            sql`${adminJob.payload}->>'_standaloneKey' = ${key}`,
-          ),
-        )
-        .limit(2);
-      if (rows.length) {
-        const old = itemAt(rows, 0),
-          retained = old.payload as Record<string, unknown>;
-        if (
-          rows.length !== 1 ||
-          old.type !== type ||
-          retained._requestDigest !== digest ||
-          typeof retained.operationId !== "string"
-        )
-          throw new RetainedJobConflict("Mutation key belongs to a different standalone request");
-        return { jobId: old.id, operationId: retained.operationId };
-      }
-      const operationId = randomUUID();
-      const [created] = await tx
-        .insert(adminJob)
-        .values({
-          type,
-          status: "queued",
-          createdByUserId: actorUserIdOrNull(actorId),
-          payload: {
-            ...payload,
-            ownerId: actorId,
-            operationId,
-            _standaloneActor: actorId,
-            _standaloneKey: key,
-            _requestDigest: digest,
-          },
-        })
-        .returning({ id: adminJob.id });
-      if (!created) throw new JobPersistenceUnavailable("Administrative job unavailable");
-      return { jobId: created.id, operationId };
-    });
-    this.schedulePump();
-    return accepted;
   }
 
   private async immediate<T>(
@@ -1266,7 +1185,6 @@ class AdminJobRunner {
         (hasRetainedImmediateConfiguration(job) ||
           hasRetainedQueuedCoordinator(job) ||
           retainedMaintenanceJob(job) ||
-          hasRetainedStandalone(job) ||
           hasRetainedExtensionWorkflow(job));
     const active = (UNMETERED_ADMIN_JOB_TYPES as readonly string[]).includes(job.type)
       ? this.unmeteredActive
@@ -1344,22 +1262,14 @@ class AdminJobRunner {
     const retainedImmediate =
         observe && hasRetainedImmediateConfiguration({ type, payload, protocol }),
       retainedQueuedCoordinator = observe && hasRetainedQueuedCoordinator({ payload, protocol }),
-      retainedStandalone = observe && hasRetainedStandalone({ type, result: checkpointResult }),
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
       retainedMaintenance = observe && retainedMaintenanceJob({ type, payload }),
       retainedConfiguration =
-        retainedImmediate ||
-        retainedQueuedCoordinator ||
-        retainedStandalone ||
-        retainedMaintenance ||
-        retainedExtension,
+        retainedImmediate || retainedQueuedCoordinator || retainedMaintenance || retainedExtension,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
-        : retainedQueuedCoordinator ||
-            retainedStandalone ||
-            retainedMaintenance ||
-            retainedExtension
+        : retainedQueuedCoordinator || retainedMaintenance || retainedExtension
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)
@@ -1678,7 +1588,7 @@ class AdminJobRunner {
           await pending("recovery_required");
           return;
         }
-        if (current.status === "cancel_pending" && !retainedStandalone) {
+        if (current.status === "cancel_pending") {
           const original = jobCheckpoint(current.result, current.protocol);
           const artifactObservation =
             retainedMaintenance &&

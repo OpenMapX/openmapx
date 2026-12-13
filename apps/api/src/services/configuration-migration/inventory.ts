@@ -75,7 +75,21 @@ export async function configurationMigrationInventory() {
           capability,
           serviceId,
         })),
-      installations: installations.entries,
+      // Admin lists damaged and unfinished entries for diagnosis. They must
+      // not become installation prerequisites on the destination.
+      installations: installations.entries
+        .filter(
+          (entry) =>
+            entry.denialReason === null &&
+            (entry.ownership === "standalone" || entry.ownership === "extension"),
+        )
+        .map((entry) => ({
+          ...entry,
+          version:
+            entry.version ??
+            read.integrations.find((item) => item.id === entry.integrationId)?.manifest.version ??
+            null,
+        })),
       prerequisites: [],
     };
     const fields: Array<{

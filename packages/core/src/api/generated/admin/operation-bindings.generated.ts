@@ -676,15 +676,6 @@ export async function importAdminArtifactTransferRequest<T>(
 ): Promise<T> {
   return importAdminArtifactTransferBound<T>(url, options);
 }
-const installAdminStandaloneIntegrationBound = bindAdminOperation(
-  "installAdminStandaloneIntegration",
-);
-export async function installAdminStandaloneIntegrationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return installAdminStandaloneIntegrationBound<T>(url, options);
-}
 const inviteAdminAccountBound = bindAdminOperation("inviteAdminAccount");
 export async function inviteAdminAccountRequest<T>(
   url: string,
@@ -1008,15 +999,6 @@ export async function previewAdminPlatformConfigurationRequest<T>(
 ): Promise<T> {
   return previewAdminPlatformConfigurationBound<T>(url, options);
 }
-const previewAdminStandaloneIntegrationBound = bindAdminOperation(
-  "previewAdminStandaloneIntegration",
-);
-export async function previewAdminStandaloneIntegrationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminStandaloneIntegrationBound<T>(url, options);
-}
 const previewAdminTransitCredentialsBound = bindAdminOperation("previewAdminTransitCredentials");
 export async function previewAdminTransitCredentialsRequest<T>(
   url: string,
@@ -1072,15 +1054,6 @@ export async function removeAdminExtensionSourceRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return removeAdminExtensionSourceBound<T>(url, options);
-}
-const removeAdminStandaloneIntegrationBound = bindAdminOperation(
-  "removeAdminStandaloneIntegration",
-);
-export async function removeAdminStandaloneIntegrationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return removeAdminStandaloneIntegrationBound<T>(url, options);
 }
 const renderAdminComposeConfigurationBound = bindAdminOperation("renderAdminComposeConfiguration");
 export async function renderAdminComposeConfigurationRequest<T>(

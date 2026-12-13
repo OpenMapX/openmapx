@@ -137,11 +137,7 @@ export async function withArtifactStream<T>(
       direction: options.body ? "upload" : "download",
       byteCap: options.body
         ? (options.contentLength ??
-          (input.purpose === "integration-artifact"
-            ? 200 * 1024 ** 2
-            : input.purpose === "instance-migration"
-              ? 64 * 1024 ** 2
-              : 1024 ** 4))
+          (input.purpose === "instance-migration" ? 64 * 1024 ** 2 : 1024 ** 4))
         : stage.bytes,
       ...(input.claim ? { claim: input.claim } : {}),
       attemptId: randomUUID(),

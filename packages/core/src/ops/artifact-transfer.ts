@@ -5,11 +5,7 @@ const count = z.number().int().nonnegative().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const owner = z.string().min(1).max(128);
 const key = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
-export const transferPurposeSchema = z.enum([
-  "prepared-artifact",
-  "instance-migration",
-  "integration-artifact",
-]);
+export const transferPurposeSchema = z.enum(["prepared-artifact", "instance-migration"]);
 export const transferDirectionSchema = z.enum(["upload", "download"]);
 export const transferStageSchema = z.strictObject({
   stageId: z.uuid(),
@@ -31,13 +27,7 @@ export const transferStageSchema = z.strictObject({
   expiresAt: z.iso.datetime(),
   cleanup: z.enum(["pending", "complete", "failed"]),
 });
-export const stageClaimUseSchema = z.enum([
-  "inspect-integration",
-  "install-integration",
-  "validate-build",
-  "import-build",
-  "read-migration",
-]);
+export const stageClaimUseSchema = z.enum(["validate-build", "import-build", "read-migration"]);
 export const stageClaimIdentitySchema = z.strictObject({
   executionId: z.string().regex(/^job1_[A-Za-z0-9_-]{16,64}$/),
   operationKey: key,
@@ -87,7 +77,6 @@ export const claimTransferStageSchema = inspectTransferStageSchema.extend({
   use: stageClaimUseSchema,
   identity: stageClaimIdentitySchema,
   expectedSha256: digest,
-  inspection: stageInspectionBindingSchema.optional(),
 });
 export const artifactImportPreviewSchema = z.strictObject({
   stageId: z.uuid(),
@@ -245,11 +234,9 @@ export type StageClaimSettlement = z.infer<typeof stageClaimSettlementSchema>;
 export type CreateTransferStage = z.infer<typeof createTransferStageSchema>;
 export type ClaimTransferStage = z.infer<typeof claimTransferStageSchema>;
 export function stagePurposeAllowsUse(purpose: TransferPurpose, use: StageClaimUse): boolean {
-  return purpose === "integration-artifact"
-    ? ["inspect-integration", "install-integration"].includes(use)
-    : purpose === "prepared-artifact"
-      ? ["validate-build", "import-build"].includes(use)
-      : use === "read-migration";
+  return purpose === "prepared-artifact"
+    ? ["validate-build", "import-build"].includes(use)
+    : use === "read-migration";
 }
 
 export type ArtifactImportPreview = z.infer<typeof artifactImportPreviewSchema>;

@@ -43,7 +43,6 @@
   "apps/api/src/services/__tests__/platform-configuration-runtime-postgres.test.ts": 43.56,
   "apps/api/src/services/integration-application.test.ts": 22.71,
   "apps/api/src/account/account-provisioning-postgres.test.ts": 132.32,
-  "apps/api/src/services/standalone-integrations/install.test.ts": 165.53,
   "apps/api/src/account/admin-invariant-postgres.test.ts": 23.59,
   "apps/api/src/services/__tests__/health-history.integration.test.ts": 67.97,
   "apps/api/src/services/extension-workflow-postgres.test.ts": 30.57,

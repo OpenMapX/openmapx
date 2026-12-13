@@ -853,12 +853,6 @@ function receiptSettlement(
         !result.outcome ||
         ["applied", "unchanged", "committed"].includes(result.outcome) ||
         (handle.kind === "transitousLock.approve" && result.outcome === "activated") ||
-        // These closed results settle their own awaited filesystem leaf. A
-        // published install still holds its component lock until API bookkeeping
-        // selects the separate commit/restore operation.
-        (handle.kind === "integration.install" && result.outcome === "published") ||
-        (handle.kind === "integration.remove" && result.outcome === "removed") ||
-        (handle.kind === "integration.settle" && result.outcome === "restored") ||
         (handle.kind === "catalogIntegration.settle" &&
           ["commit", "rollback"].includes(result.outcome)) ||
         (handle.kind === "serviceRepository.settle" &&

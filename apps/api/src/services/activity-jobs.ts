@@ -321,8 +321,7 @@ export async function listActivityJobs(options: {
         id: row.id,
         type: row.type,
         status: row.status,
-        payload:
-          row.source === "integration-task" ? null : publicAdminJobPayload(row.type, row.payload),
+        payload: row.source === "integration-task" ? null : publicAdminJobPayload(row.payload),
         error: row.error,
         progress: row.progress,
         createdBy,
@@ -405,7 +404,7 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       createdBy,
       initiator,
       result: activityAdminJobResult(job.result),
-      payload: publicAdminJobPayload(job.type, job.payload),
+      payload: publicAdminJobPayload(job.payload),
       source,
       actorLabel: applicationActor(createdBy, initiator).label,
       // A job finishing its rollback is recovered, never cancelled. Only the

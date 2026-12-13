@@ -43,37 +43,14 @@ import {
   opsOperationFingerprint,
   type StageClaimIdentity,
   type StageClaimSettlement,
-  type StageInspectionBinding,
   type TransferPurpose,
   type TransferStage,
 } from "@openmapx/core/ops";
-import {
-  assertIntegrationPublicationJournal,
-  closeIntegrationPublicationJournal,
-  createIntegrationPublicationJournal,
-  describeIntegrationPreparationRoot,
-  describeIntegrationPublication,
-  describePreparedIntegration,
-  discardIntegrationPreparation,
-  type IntegrationArtifactPreparationContext,
-  type IntegrationPublication,
-  type IntegrationPublicationJournal,
-  prepareIntegrationArtifact,
-  restorePreparedIntegration,
-} from "@openmapx/integration-framework/installer";
 import z from "zod/v4";
 import type { OpsExecutionContext } from "../runtime";
-import {
-  type StandaloneInspectionRecord,
-  type StandaloneOwnershipRecord,
-  type StandaloneTransactionRecord,
-  standaloneInspectionRecordSchema,
-  standaloneOwnershipRecordSchema,
-  standaloneTransactionRecordSchema,
-} from "../standalone-integration-records";
 import { acquireArtifactByteOwner } from "./byte-owner";
 import { inspectStageCleanup, removeStageCleanup } from "./cleanup";
-import { ArtifactTransferError, absent, failed } from "./errors";
+import { ArtifactTransferError, failed } from "./errors";
 import {
   type ArtifactTransferPolicy,
   DEFAULT_TRANSFER_POLICY,
@@ -104,11 +81,9 @@ export class ArtifactTransferStore {
   private readonly data: AnchoredDirectory;
   private readonly records: AnchoredDirectory;
   private readonly stages: StageRecords;
-  private readonly integrationRecords: AnchoredDirectory;
   private readonly byteOwners: AnchoredDirectory;
   private readonly byteOperations = new Set<Promise<void>>();
   private readonly purposeOwners = new Set<string>();
-  private readonly integrationJournals = new Map<string, IntegrationPublicationJournal>();
   private readonly streams = new Map<
     string,
     {
@@ -138,7 +113,6 @@ export class ArtifactTransferStore {
     this.data = new AnchoredDirectory(options.dataRoot, undefined, true);
     this.records = new AnchoredDirectory(options.privateRoot, undefined, true);
     this.stages = new StageRecords(this.records);
-    this.integrationRecords = this.records.directory("integrations", true, true);
     this.byteOwners = this.records.directory("byte-owners", true, true);
     this.capacity =
       options.capacity ??
@@ -158,11 +132,7 @@ export class ArtifactTransferStore {
   close() {
     if (this.streams.size || this.purposeOwners.size || this.byteOperations.size)
       throw Error("Transfer streams still owned");
-    for (const journal of this.integrationJournals.values())
-      closeIntegrationPublicationJournal(journal);
-    this.integrationJournals.clear();
     this.byteOwners.close();
-    this.integrationRecords.close();
     this.records.close();
     this.data.close();
   }
@@ -366,7 +336,6 @@ export class ArtifactTransferStore {
           directory: { dev: String(directory.stat.dev), ino: String(directory.stat.ino) },
           content: null,
           attempts: [],
-          integrationInspection: null,
           importPreview: null,
           claims: [],
         });
@@ -1587,286 +1556,12 @@ export class ArtifactTransferStore {
       directory.close();
     }
   }
-  private integrationContext(context: OpsExecutionContext) {
-    if (!context.controlAuthority) throw Error("Integration execution authority is required");
-    const authority = context.controlAuthority;
-    const operation = context.claim.operation;
-    if (
-      authority.installation.installation.role !== "ops-agent" ||
-      authority.execution.principal !== "api" ||
-      canonicalJson(authority.execution) !== canonicalJson(context.execution) ||
-      authority.kind !== operation.kind ||
-      opsOperationFingerprint(operation) !== authority.execution.operationFingerprint ||
-      ![
-        "integration.inspectInstall",
-        "integration.install",
-        "integration.settle",
-        "integration.inventory",
-        "integration.inspectOwnership",
-        "integration.remove",
-      ].includes(operation.kind)
-    )
-      throw Error("Integration execution authority does not match the retained operation");
-    return operation;
-  }
-  assertStandaloneContext(context: OpsExecutionContext): void {
-    this.integrationContext(context);
-  }
-  private readIntegrationRecord<T>(name: string, schema: z.ZodType<T>): T {
-    return schema.parse(JSON.parse(this.integrationRecords.read(name, 65536).toString("utf8")));
-  }
-  private writeIntegrationRecord(name: string, value: unknown, exclusive: boolean): void {
-    if (exclusive && this.integrationRecords.listBounded(2049).length >= 2048)
-      failed(507, "Integration purpose journal capacity reached");
-    const body = canonicalJson(value);
-    if (Buffer.byteLength(body) > 65536) failed(413, "Standalone integration record is too large");
-    this.integrationRecords.write(name, body, exclusive);
-  }
-  readStandaloneInspection(
-    context: OpsExecutionContext,
-    inspectionId: string,
-  ): StandaloneInspectionRecord {
-    const operation = this.integrationContext(context);
-    if (operation.kind !== "integration.install" || operation.inspectionId !== inspectionId)
-      throw Error("Standalone inspection read execution mismatch");
-    return this.stages.withWriter(() => {
-      const record = this.readIntegrationRecord(
-        `inspection-${id.parse(inspectionId)}.json`,
-        standaloneInspectionRecordSchema,
-      );
-      if (record.ownerId !== operation.ownerId) throw Error("Standalone inspection owner mismatch");
-      return record;
-    });
-  }
-  retainStandaloneInspection(
-    context: OpsExecutionContext,
-    input: StandaloneInspectionRecord,
-  ): void {
-    const operation = this.integrationContext(context),
-      record = standaloneInspectionRecordSchema.parse(input);
-    if (
-      operation.kind !== "integration.inspectInstall" ||
-      record.ownerId !== operation.ownerId ||
-      canonicalJson(record.source) !== canonicalJson(operation.source)
-    )
-      throw Error("Standalone inspection producer mismatch");
-    this.stages.withWriter(() =>
-      this.writeIntegrationRecord(
-        `inspection-${record.inspection.inspectionId}.json`,
-        record,
-        true,
-      ),
-    );
-  }
-  readStandaloneTransaction(
-    context: OpsExecutionContext,
-    transactionId: string,
-  ): StandaloneTransactionRecord {
-    const operation = this.integrationContext(context);
-    if (
-      (operation.kind !== "integration.install" || operation.operationId !== transactionId) &&
-      (operation.kind !== "integration.settle" || operation.transactionId !== transactionId)
-    )
-      throw Error("Standalone transaction read execution mismatch");
-    return this.stages.withWriter(() => {
-      const record = this.readIntegrationRecord(
-        `transaction-${id.parse(transactionId)}.json`,
-        standaloneTransactionRecordSchema,
-      );
-      if (operation.kind === "integration.install" && record.ownerId !== operation.ownerId)
-        throw Error("Standalone transaction ownership mismatch");
-      return record;
-    });
-  }
-  retainStandaloneTransaction(
-    context: OpsExecutionContext,
-    input: StandaloneTransactionRecord,
-    publication?: IntegrationPublication,
-  ): void {
-    const operation = this.integrationContext(context),
-      record = standaloneTransactionRecordSchema.parse(input);
-    if (operation.kind === "integration.install") {
-      if (
-        operation.operationId !== record.transactionId ||
-        operation.ownerId !== record.ownerId ||
-        operation.inspectionId !== record.inspection.inspection.inspectionId ||
-        operation.expectedContentDigest !== record.inspection.inspection.contentDigest ||
-        canonicalJson(context.execution) !== canonicalJson(record.installExecution)
-      )
-        throw Error("Standalone transaction producer mismatch");
-    } else if (
-      operation.kind !== "integration.settle" ||
-      operation.transactionId !== record.transactionId ||
-      operation.expectedContentDigest !== record.inspection.inspection.contentDigest
-    )
-      throw Error("Standalone transaction settlement mismatch");
-    if (publication) {
-      assertIntegrationPublicationJournal(publication, this.standalonePublicationJournal(context));
-      record.publication = describeIntegrationPublication(publication);
-    } else if (operation.kind !== "integration.install" || record.publication !== null)
-      throw Error("Actual standalone publication producer required");
-    this.stages.withWriter(() => {
-      const name = `transaction-${record.transactionId}.json`;
-      let previous: StandaloneTransactionRecord | null = null;
-      try {
-        previous = this.readIntegrationRecord(name, standaloneTransactionRecordSchema);
-      } catch (error) {
-        if (!absent(error)) throw error;
-      }
-      if (previous) {
-        const { publication: _old, ...old } = previous,
-          { publication: _new, ...next } = record;
-        if (canonicalJson(old) !== canonicalJson(next))
-          throw Error("Immutable standalone transaction changed");
-        if (!publication) throw Error("Standalone transaction already exists");
-      }
-      this.writeIntegrationRecord(name, record, previous === null);
-    });
-  }
-  standalonePendingInventory() {
-    return this.stages.withWriter(() => {
-      const entries: Array<{
-        integrationId: string;
-        version: string | null;
-        contentDigest: string | null;
-        valid: boolean;
-        denialReason: string;
-        pendingTransactionId: string;
-      }> = [];
-      for (const name of this.integrationRecords.listBounded(2048)) {
-        if (/^ownership-[a-f0-9-]{36}\.json$/.test(name)) {
-          const record = this.readIntegrationRecord(name, standaloneOwnershipRecordSchema);
-          if (!["committed", "restored"].includes(record.phase))
-            entries.push({
-              integrationId: record.integrationId,
-              version: record.componentVersion,
-              contentDigest: record.contentDigest,
-              valid: false,
-              pendingTransactionId: record.transactionId,
-              denialReason: `Transaction ${record.transactionId} holds this component. Reconcile its original Activity job.`,
-            });
-        } else if (/^transaction-[a-f0-9-]{36}\.json$/.test(name)) {
-          const record = this.readIntegrationRecord(name, standaloneTransactionRecordSchema);
-          if (
-            !record.publication ||
-            !["committed", "restored"].includes(record.publication.outcome)
-          )
-            entries.push({
-              integrationId: record.inspection.inspection.integrationId,
-              version: record.inspection.inspection.version,
-              contentDigest: record.inspection.inspection.contentDigest,
-              valid: false,
-              pendingTransactionId: record.transactionId,
-              denialReason: `Transaction ${record.transactionId} holds this component. Reconcile its original Activity job.`,
-            });
-        }
-      }
-      return entries;
-    });
-  }
-  readStandaloneOwnership(
-    context: OpsExecutionContext,
-    transactionId: string,
-  ): StandaloneOwnershipRecord {
-    const op = this.integrationContext(context);
-    if (
-      (op.kind !== "integration.inspectOwnership" || op.operationId !== transactionId) &&
-      (op.kind !== "integration.remove" || op.transactionId !== transactionId) &&
-      (op.kind !== "integration.settle" || op.transactionId !== transactionId)
-    )
-      throw Error("Ownership execution mismatch");
-    return this.stages.withWriter(() => {
-      const record = this.readIntegrationRecord(
-        `ownership-${id.parse(transactionId)}.json`,
-        standaloneOwnershipRecordSchema,
-      );
-      if (op.kind === "integration.inspectOwnership" && record.ownerId !== op.ownerId)
-        throw Error("Ownership installation or actor mismatch");
-      return record;
-    });
-  }
-  retainStandaloneOwnership(context: OpsExecutionContext, input: StandaloneOwnershipRecord): void {
-    const record = standaloneOwnershipRecordSchema.parse(input),
-      op = this.integrationContext(context);
-    if (op.kind === "integration.inspectOwnership") {
-      if (
-        op.operationId !== record.transactionId ||
-        op.integrationId !== record.integrationId ||
-        op.ownerId !== record.ownerId ||
-        op.expectedContentDigest !== record.contentDigest ||
-        canonicalJson(context.execution) !== canonicalJson(record.inspectionExecution) ||
-        record.phase !== "inspected"
-      )
-        throw Error("Ownership inspection producer mismatch");
-    } else if (op.kind === "integration.remove") {
-      if (
-        op.transactionId !== record.transactionId ||
-        op.expectedContentDigest !== record.contentDigest ||
-        canonicalJson(context.execution) !== canonicalJson(record.removeExecution) ||
-        !["remove_requested", "removed"].includes(record.phase)
-      )
-        throw Error("Removal producer mismatch");
-    } else if (
-      op.kind !== "integration.settle" ||
-      op.transactionId !== record.transactionId ||
-      op.expectedContentDigest !== record.contentDigest ||
-      op.decision !== record.decision
-    )
-      throw Error("Ownership settlement producer mismatch");
-    this.stages.withWriter(() => {
-      const name = `ownership-${record.transactionId}.json`;
-      let previous: StandaloneOwnershipRecord | null = null;
-      try {
-        previous = this.readIntegrationRecord(name, standaloneOwnershipRecordSchema);
-      } catch (error) {
-        if (!absent(error)) throw error;
-      }
-      if (previous) {
-        const { phase: _p, decision: _d, removeExecution: _e, ...before } = previous,
-          { phase: _n, decision: _nd, removeExecution: _ne, ...after } = record;
-        if (
-          canonicalJson(before) !== canonicalJson(after) ||
-          (previous.removeExecution &&
-            canonicalJson(previous.removeExecution) !== canonicalJson(record.removeExecution)) ||
-          (previous.decision && previous.decision !== record.decision) ||
-          (["committed", "restored"].includes(previous.phase) &&
-            canonicalJson(previous) !== canonicalJson(record))
-        )
-          throw Error("Immutable ownership transaction changed");
-      }
-      this.writeIntegrationRecord(name, record, previous === null);
-    });
-  }
-  standalonePublicationJournal(context: OpsExecutionContext): IntegrationPublicationJournal {
-    const operation = this.integrationContext(context);
-    const transactionId =
-      operation.kind === "integration.install"
-        ? operation.operationId
-        : operation.kind === "integration.settle"
-          ? operation.transactionId
-          : null;
-    if (!transactionId) throw Error("Expected standalone publication execution");
-    let journal = this.integrationJournals.get(transactionId);
-    if (!journal) {
-      journal = createIntegrationPublicationJournal({
-        directory: this.integrationRecords,
-        coordination: this.records,
-        transactionId,
-      });
-      this.integrationJournals.set(transactionId, journal);
-    }
-    return journal;
-  }
   async claimStage(
     input: ClaimTransferStage,
     context?: OpsExecutionContext,
   ): Promise<ArtifactStageClaim> {
     if (!context) failed(409, "Artifact purpose consumer is not installed for this operation");
-    const operation = ["artifactTransfer.validate", "artifactTransfer.import"].includes(
-      context.claim.operation.kind,
-    )
-      ? this.preparedContext(context)
-      : this.integrationContext(context);
+    const operation = this.preparedContext(context);
     this.admit();
     return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, input.purpose);
@@ -1877,10 +1572,7 @@ export class ArtifactTransferStore {
         executionDeadlineAt: new Date(context.execution.deadlineAt).toISOString(),
       };
       if (
-        input.purpose !==
-          (["artifactTransfer.validate", "artifactTransfer.import"].includes(operation.kind)
-            ? "prepared-artifact"
-            : "integration-artifact") ||
+        input.purpose !== "prepared-artifact" ||
         canonicalJson(input.identity) !== canonicalJson(identity)
       )
         failed(409, "Artifact claim execution mismatch");
@@ -1934,30 +1626,6 @@ export class ArtifactTransferStore {
           meta.claims.some((record) => record.settlement === null)
         )
           failed(409, "Prepared import preview mismatch");
-      } else if (operation.kind === "integration.inspectInstall") {
-        if (
-          operation.ownerId !== input.ownerId ||
-          operation.source.kind !== "uploaded-artifact" ||
-          operation.source.stageId !== input.stageId ||
-          operation.source.expectedSha256 !== input.expectedSha256 ||
-          input.use !== "inspect-integration" ||
-          !["uploaded", "ready"].includes(meta.stage.state) ||
-          meta.claims.some((record) => record.settlement === null)
-        )
-          failed(409, "Integration inspection claim mismatch");
-      } else if (operation.kind === "integration.install") {
-        if (
-          operation.ownerId !== input.ownerId ||
-          input.use !== "install-integration" ||
-          meta.stage.state !== "ready" ||
-          !meta.integrationInspection ||
-          !input.inspection ||
-          canonicalJson(meta.integrationInspection) !== canonicalJson(input.inspection) ||
-          operation.inspectionId !== meta.integrationInspection.inspectionId ||
-          operation.expectedContentDigest !== meta.integrationInspection.validationFingerprint ||
-          Date.parse(meta.integrationInspection.expiresAt) <= this.now()
-        )
-          failed(409, "Integration installation inspection mismatch");
       } else failed(409, "This operation cannot claim uploaded bytes");
       // A prepared copy does not excuse mutation of its pinned upload. Check
       // the original descriptor tuple again before granting installation.
@@ -1985,22 +1653,8 @@ export class ArtifactTransferStore {
         sha256: meta.stage.sha256,
         bytes: meta.stage.bytes,
       };
-      meta.claims.push({
-        claim,
-        settlement: null,
-        preparation:
-          operation.kind === "integration.install"
-            ? (meta.claims.find(
-                (record) =>
-                  record.settlement?.outcome === "validated" &&
-                  record.settlement.inspection.inspectionId === operation.inspectionId,
-              )?.preparation ?? null)
-            : null,
-        transactionId: operation.kind === "integration.install" ? operation.operationId : null,
-      });
-      meta.stage.state = ["inspect-integration", "validate-build"].includes(input.use)
-        ? "validating"
-        : "claimed";
+      meta.claims.push({ claim, settlement: null, preparation: null });
+      meta.stage.state = input.use === "validate-build" ? "validating" : "claimed";
       this.stages.save(meta);
       return claim;
     });
@@ -2016,185 +1670,6 @@ export class ArtifactTransferStore {
         (record) => canonicalJson(record.claim.identity) === canonicalJson(input.identity),
       );
       return entry ? { claim: entry.claim, settlement: entry.settlement } : null;
-    });
-  }
-  async validateIntegrationArtifact(
-    context: OpsExecutionContext,
-    preparation: IntegrationArtifactPreparationContext,
-  ) {
-    const operation = this.integrationContext(context);
-    if (
-      operation.kind !== "integration.inspectInstall" ||
-      operation.source.kind !== "uploaded-artifact"
-    )
-      throw Error("Expected an uploaded integration inspection execution");
-    const identity = {
-      executionId: context.execution.executionId,
-      operationKey: context.execution.operationKey,
-      fingerprint: context.execution.fingerprint,
-      executionDeadlineAt: new Date(context.execution.deadlineAt).toISOString(),
-    };
-    const claim = await this.claimStage(
-      {
-        stageId: operation.source.stageId,
-        ownerId: operation.ownerId,
-        purpose: "integration-artifact",
-        use: "inspect-integration",
-        identity,
-        expectedSha256: operation.source.expectedSha256,
-      },
-      context,
-    );
-    const prior = this.stages.withWriter(() =>
-      this.claimRecord(this.owned(claim.stageId, claim.ownerId), claim.claimId),
-    );
-    if (prior.settlement) {
-      if (prior.settlement.outcome !== "validated" || !prior.preparation)
-        failed(409, "Integration validation has already settled");
-      const root = describeIntegrationPreparationRoot(preparation);
-      discardIntegrationPreparation(preparation);
-      return {
-        claim,
-        inspection: prior.settlement.inspection,
-        prepared: await restorePreparedIntegration({
-          rootDir: root,
-          receipt: prior.preparation,
-          signal: context.signal,
-        }),
-      };
-    }
-    try {
-      const prepared = await this.withClaimedIntegrationArtifact(
-        { claim, signal: context.signal },
-        async (input) =>
-          prepareIntegrationArtifact(
-            {
-              source: input.source,
-              expectedSha256: input.sha256,
-              maxArtifactBytes: 200 * 1024 ** 2,
-              maxExpandedBytes: 200 * 1024 ** 2,
-              signal: input.signal,
-            },
-            preparation,
-          ),
-      );
-      const receipt = describePreparedIntegration(prepared);
-      const inspection: StageInspectionBinding = {
-        inspectionId: randomUUID(),
-        stageId: claim.stageId,
-        sha256: claim.sha256,
-        bytes: claim.bytes,
-        policyRevision: this.revision,
-        validationFingerprint: prepared.contentDigest,
-        expiresAt: new Date(
-          Math.min(
-            this.now() + 600000,
-            Date.parse(
-              this.stages.withWriter(() => this.stages.load(claim.stageId).stage.expiresAt),
-            ),
-          ),
-        ).toISOString(),
-      };
-      this.stages.withWriter(() => {
-        const meta = this.owned(claim.stageId, claim.ownerId);
-        const record = this.claimRecord(meta, claim.claimId);
-        if (record.settlement || meta.stage.state !== "validating")
-          failed(409, "Integration validation ownership changed");
-        record.preparation = receipt;
-        record.settlement = { outcome: "validated", inspection };
-        meta.integrationInspection = inspection;
-        meta.stage.state = "ready";
-        this.stages.save(meta);
-      });
-      return { claim, inspection, prepared };
-    } catch (error) {
-      this.stages.withWriter(() => {
-        const meta = this.owned(claim.stageId, claim.ownerId);
-        const record = this.claimRecord(meta, claim.claimId);
-        if (!record.settlement) {
-          record.settlement = { outcome: "failed", receiptId: claim.claimId };
-          meta.stage.state = "failed";
-          this.stages.save(meta);
-        }
-      });
-      throw error;
-    }
-  }
-  async claimIntegrationArtifactInstall(
-    context: OpsExecutionContext,
-    inspection: StageInspectionBinding,
-  ) {
-    const operation = this.integrationContext(context);
-    if (operation.kind !== "integration.install")
-      throw Error("Expected integration install execution");
-    return this.claimStage(
-      {
-        stageId: inspection.stageId,
-        ownerId: operation.ownerId,
-        purpose: "integration-artifact",
-        use: "install-integration",
-        identity: {
-          executionId: context.execution.executionId,
-          operationKey: context.execution.operationKey,
-          fingerprint: context.execution.fingerprint,
-          executionDeadlineAt: new Date(context.execution.deadlineAt).toISOString(),
-        },
-        expectedSha256: inspection.sha256,
-        inspection,
-      },
-      context,
-    );
-  }
-  async settleIntegrationArtifact(
-    context: OpsExecutionContext,
-    claim: ArtifactStageClaim,
-    publication: IntegrationPublication,
-  ): Promise<TransferStage> {
-    const operation = this.integrationContext(context);
-    assertIntegrationPublicationJournal(publication, this.standalonePublicationJournal(context));
-    const receipt = describeIntegrationPublication(publication);
-    if (
-      operation.kind !== "integration.settle" ||
-      operation.transactionId !== receipt.transactionId ||
-      operation.expectedContentDigest !== receipt.preparation.contentDigest ||
-      (operation.decision === "commit"
-        ? receipt.outcome !== "committed"
-        : receipt.outcome !== "restored")
-    )
-      throw Error("Integration publication has not settled under this original execution");
-    return this.stages.withWriter(() => {
-      const meta = this.owned(claim.stageId, claim.ownerId, "integration-artifact");
-      const record = meta.claims.find(
-        (entry) => canonicalJson(entry.claim) === canonicalJson(claim),
-      );
-      if (
-        !record ||
-        record.claim.use !== "install-integration" ||
-        record.transactionId !== receipt.transactionId ||
-        !record.preparation ||
-        canonicalJson(record.preparation) !== canonicalJson(receipt.preparation)
-      )
-        failed(409, "Integration stage publication ownership mismatch");
-      const settlement: StageClaimSettlement =
-        operation.decision === "commit"
-          ? { outcome: "consumed", receiptId: receipt.transactionId }
-          : { outcome: "released", evidence: "restored" };
-      if (record.settlement) {
-        if (canonicalJson(record.settlement) !== canonicalJson(settlement))
-          failed(409, "Integration stage already settled differently");
-        return meta.stage;
-      }
-      if (meta.stage.state !== "claimed")
-        failed(409, "Integration stage is not held by its original installation");
-      record.settlement = settlement;
-      meta.stage.state =
-        operation.decision === "commit"
-          ? "consumed"
-          : Date.parse(meta.stage.expiresAt) > this.now()
-            ? "ready"
-            : "expired";
-      this.stages.save(meta);
-      return meta.stage;
     });
   }
   async settleStageClaim(_input: {
@@ -2270,26 +1745,6 @@ export class ArtifactTransferStore {
         releaseStream();
       }
     }
-  }
-  async withClaimedIntegrationArtifact<T>(
-    input: { claim: ArtifactStageClaim; signal: AbortSignal },
-    run: (input: {
-      source: AsyncIterable<Uint8Array>;
-      signal: AbortSignal;
-      bytes: number;
-      sha256: string;
-    }) => Promise<T>,
-  ): Promise<T> {
-    if (input.claim.purpose !== "integration-artifact" || input.claim.use !== "inspect-integration")
-      failed(409, "Expected integration inspection claim");
-    return this.withStageFile(input, async (file, signal) => {
-      const source = claimedFileBytes(file, signal, input.claim.bytes);
-      try {
-        return await run({ source, signal, bytes: input.claim.bytes, sha256: input.claim.sha256 });
-      } finally {
-        await source.return(undefined);
-      }
-    });
   }
 }
 

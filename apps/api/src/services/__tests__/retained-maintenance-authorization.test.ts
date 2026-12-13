@@ -55,5 +55,5 @@ it.each([
   expect(effect).not.toHaveBeenCalled();
 });
 it("omits the maintenance request record from public Activity payloads", () => {
-  expect(publicAdminJobPayload("backup.prune", context().payload)).toEqual(body);
+  expect(publicAdminJobPayload(context().payload)).toEqual(body);
 });

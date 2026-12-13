@@ -75,8 +75,7 @@ policy responses still report `activationVersion`.
 Local integration directories without an owner record can no longer be adopted:
 the admin endpoint `POST /api/admin/standalone-integrations/:id/adopt`, the
 Activity job type `standalone.adopt` and the `legacy_unknown` provenance kind
-are gone. Such a directory can still be removed, or installed again through
-**Install integration** so that its source is recorded. In the local
+are gone. The host operator can remove such a directory or reinstall a reviewed archive with `openmapx integrations install` so that its source is recorded. In the local
 integration inventory, `provenance` is `null` instead of `legacy_unknown` when
 no standalone install recorded a source, and entries no longer carry
 `adoptable`. Assisted privacy requests no longer accept the `username` subject

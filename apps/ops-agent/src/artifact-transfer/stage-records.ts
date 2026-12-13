@@ -6,18 +6,16 @@ import {
   artifactStageClaimSchema,
   canonicalJson,
   stageClaimSettlementSchema,
-  stageInspectionBindingSchema,
   transferStageSchema,
 } from "@openmapx/core/ops";
 import z from "zod/v4";
 import { absent, failed } from "./errors";
 
 const id = z.uuid();
-const integrationClaimRecordSchema = z.strictObject({
+const claimRecordSchema = z.strictObject({
   claim: artifactStageClaimSchema,
   settlement: stageClaimSettlementSchema.nullable(),
   preparation: z.record(z.string(), z.unknown()).nullable(),
-  transactionId: z.uuid().nullable(),
 });
 const metaSchema = z.strictObject({
   stage: transferStageSchema,
@@ -41,7 +39,6 @@ const metaSchema = z.strictObject({
       ctimeNs: z.string(),
     })
     .nullable(),
-  integrationInspection: stageInspectionBindingSchema.nullable().default(null),
   importPreview: z
     .strictObject({
       preview: artifactImportPreviewSchema,
@@ -50,7 +47,7 @@ const metaSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  claims: z.array(integrationClaimRecordSchema).max(8).default([]),
+  claims: z.array(claimRecordSchema).max(8).default([]),
   attempts: z
     .array(
       z.strictObject({

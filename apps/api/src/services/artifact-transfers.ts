@@ -165,12 +165,14 @@ export class AdminArtifactTransfers {
     ownerId: string,
     key: string,
     input: {
-      purpose: "prepared-artifact" | "instance-migration" | "integration-artifact";
+      purpose: "prepared-artifact" | "instance-migration";
       direction: "upload";
       declaredBytes: number;
       expectedSha256?: string;
     },
   ) {
+    if (input.purpose !== "prepared-artifact" && input.purpose !== "instance-migration")
+      throw new AdminArtifactTransferError(400);
     return this.execute({
       kind: "artifactTransfer.create",
       ...input,

@@ -332,7 +332,7 @@ describe("recoverAgentIntegrations", () => {
     ]);
   });
 
-  it("reports rows the agent does not record, except a standalone installation's", async () => {
+  it("reports every database row missing from the installed store", async () => {
     agentAnswers([
       snapshot([{ integrationId: "intg-ok", extensionId: "bundle-y" }], ["intg-one", "local-only"]),
     ]);
@@ -341,7 +341,7 @@ describe("recoverAgentIntegrations", () => {
       { id: "intg-one", installationKind: "catalog" },
       // No directory and no record in the agent's store.
       { id: "intg-gone", installationKind: "catalog" },
-      // Installed outside the agent's store by a standalone installation.
+      // Even inconsistent old rows cannot stand in for an agent record.
       { id: "local-only", installationKind: "standalone" },
       { id: "local-elsewhere", installationKind: "standalone" },
     ]);
@@ -353,6 +353,8 @@ describe("recoverAgentIntegrations", () => {
     expect(log.warn.mock.calls.map(([message]) => message)).toEqual([
       'Integration "intg-one" is not recorded by the operations agent; it is not loaded until it is reinstalled',
       'Integration "intg-gone" is not recorded by the operations agent; it is not loaded until it is reinstalled',
+      'Integration "local-only" is not recorded by the operations agent; it is not loaded until it is reinstalled',
+      'Integration "local-elsewhere" is not recorded by the operations agent; it is not loaded until it is reinstalled',
     ]);
     expect(requests("installedIntegrations.inspect")).toHaveLength(1);
     expect(executeMock).toHaveBeenCalledTimes(1);

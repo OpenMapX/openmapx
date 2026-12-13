@@ -76,6 +76,21 @@ it("generated SDK streams through real admin/API and typed/raw agent paths, enfo
     credentials: "omit",
     headerInterceptor: () => ({ "x-fixture-session": "admin", Origin: "https://web.example" }),
   });
+  // A signed-in administrator cannot stage executable code through the
+  // general transfer route, even with an otherwise valid upload request.
+  const before = audit.length;
+  const rejected = await app.inject({
+    method: "POST",
+    url: "/api/admin/artifact-transfers",
+    headers: {
+      "x-fixture-session": "admin",
+      origin: "https://web.example",
+      "idempotency-key": "retired-integration",
+    },
+    payload: { purpose: "integration-artifact", direction: "upload", declaredBytes: 4 },
+  });
+  expect(rejected.statusCode).toBe(400);
+  expect(audit).toHaveLength(before);
   const bytes = new Uint8Array([0, 255, 192, 128]);
   const result = await createAdminArtifactTransfer(
     { purpose: "prepared-artifact", direction: "upload", declaredBytes: 4 },

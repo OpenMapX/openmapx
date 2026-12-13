@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db";
-import {
-  installedExtension,
-  installedExtensionComponent,
-  installedIntegration,
-} from "../db/schema";
+import { installedIntegration } from "../db/schema";
 import { processLogger } from "../process-logger";
 import { JobObservationPending } from "./admin-job-failure";
 import { executeAdminJobOperation } from "./admin-job-ops";
@@ -20,10 +16,9 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-c
  *
  * The agent owns the integration store, which the API mounts read-only at
  * `custom_integrations`: it fetches and validates integration
- * archives, swaps an integration's files in, keeps the previous copy until a
- * change is settled and records the SHA-256 of every file it installed. The
- * API decides what to install and records it; nothing here writes the host
- * filesystem. What the API loads comes from the agent's records, which it
+ * archives, swaps the files and records the SHA-256 of every file. The host
+ * operator approves installs. For packages, the API worker also settles the
+ * change after the database commit. The API loads the agent's records, which it
  * mounts read-only, so loading needs no running agent.
  */
 
@@ -64,13 +59,13 @@ export function inspectIntegration(
 }
 
 /**
- * Install an integration archive; the agent keeps the previous copy until the
+ * Install a package integration. The agent keeps the previous copy until the
  * transaction is settled. The result is returned as the agent gave it: the
  * caller records the transaction before it checks the reported id, so a
  * mismatching answer can still be rolled back.
  */
 export function publishIntegration(
-  request: { integrationId: string; source: IntegrationSource; extensionId?: string },
+  request: { integrationId: string; source: IntegrationSource; extensionId: string },
   options: OperationOptions,
 ): Promise<OpsResultFor<"catalogIntegration.publish">> {
   return executeAdminJobOperation(
@@ -98,7 +93,7 @@ export async function settleIntegration(
 }
 
 export async function removeIntegration(
-  request: { integrationId: string; extensionId?: string },
+  request: { integrationId: string; extensionId: string },
   options: OperationOptions,
 ): Promise<OpsResultFor<"catalogIntegration.remove">> {
   const result = await executeAdminJobOperation(
@@ -255,9 +250,8 @@ export interface IntegrationRecoveryOutcome {
  *
  * With a job, an `installed_integration` row the agent does not record is
  * reported, and so is a directory in its store that no row names; neither is
- * loaded until it is reinstalled. A standalone installation is managed outside
- * the agent's store, so its row is never reported. Must not run while an
- * extension change is in progress.
+ * loaded until it is reinstalled. A host install needs only an agent record.
+ * Must not run while an extension change is in progress.
  */
 export async function recoverAgentIntegrations(
   options: {
@@ -342,25 +336,9 @@ export async function recoverAgentIntegrations(
 
   if (!options.ctx) return outcome;
   const recorded = new Set(snapshot.integrations.map((entry) => entry.integrationId));
-  const rows = await db
-    .select({
-      id: installedIntegration.id,
-      installationKind: installedExtension.installationKind,
-    })
-    .from(installedIntegration)
-    .leftJoin(
-      installedExtensionComponent,
-      and(
-        eq(installedExtensionComponent.kind, "integration"),
-        eq(installedExtensionComponent.componentId, installedIntegration.id),
-      ),
-    )
-    .leftJoin(
-      installedExtension,
-      eq(installedExtension.id, installedExtensionComponent.extensionId),
-    );
+  const rows = await db.select({ id: installedIntegration.id }).from(installedIntegration);
   for (const row of rows) {
-    if (recorded.has(row.id) || row.installationKind === "standalone") continue;
+    if (recorded.has(row.id)) continue;
     log.warn(
       `Integration "${row.id}" is not recorded by the operations agent; it is not loaded until it is reinstalled`,
     );

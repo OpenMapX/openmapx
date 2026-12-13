@@ -315,7 +315,7 @@ The bundler validates the document, including its configuration. Use `--input` a
 
 ## Test in a local development host
 
-Start with a disposable instance. In [Admin → Extensions → Install integration](../administration/community-extensions.md#standalone-integrations), upload `demo-weather.tar.gz` and review the ID and digest. After installation, check `GET /api/capabilities` for `demo-weather`. This confirms registration. The template has no separate weather page or route.
+Start with a disposable instance. Review the ID and digest of `demo-weather.tar.gz`, then [install the archive on the host](../administration/community-extensions.md#standalone-integrations) and restart the API. After installation, check `GET /api/capabilities` for `demo-weather`. This confirms registration. The template has no separate weather page or route.
 
 For a [development API](./development-setup.md) running directly on the host, stop the API and check that `OPS_AGENT_URL` is unset and no operations agent is running. Otherwise the CLI can install through the agent. From the example project in the same shell, return to the repository and install locally.
 

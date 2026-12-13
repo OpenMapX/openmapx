@@ -19,10 +19,12 @@ import { eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import { ArtifactTransferStore } from "../../../../ops-agent/src/artifact-transfer/store";
+import {
+  IntegrationStore,
+  installIntegrationRuntime,
+} from "../../../../ops-agent/src/integration-store";
 import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
 import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
-import { installStandaloneIntegrationRuntime } from "../../../../ops-agent/src/standalone-integration-runtime";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
 const state = vi.hoisted(() => ({
@@ -63,8 +65,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     let host: Awaited<ReturnType<typeof ownedServiceHost>>,
       agent: ReturnType<typeof buildOpsAgentServer>,
       api: ReturnType<typeof Fastify>,
-      installation: ReturnType<typeof openControlInstallation>,
-      store: ArtifactTransferStore;
+      installation: ReturnType<typeof openControlInstallation>;
     const password = "synthetic-migration-password-1234";
     let credentialed = false;
     /** Signs in the migration administrator, as the host CLI's session file holds one. */
@@ -136,12 +137,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           }),
         );
       }
-      store = new ArtifactTransferStore({
-        dataRoot: join(host.root, "stages"),
-        privateRoot: join(host.root, "stage-meta"),
-        capacity: () => ({ bytes: 2 * 1024 ** 3, inodes: 100000 }),
+      const store = new IntegrationStore({
+        rootDir: host.root,
+        uid: process.getuid?.() ?? 0,
+        builtInIds: () => new Set(["alpha", "beta"]),
       });
-      installStandaloneIntegrationRuntime(host.runtime, { rootDir: host.root, store });
+      await store.recover();
+      installIntegrationRuntime(host.runtime, store);
       installation = openControlInstallation({
         infraDir: host.infraDir,
         role: "ops-agent",
@@ -188,7 +190,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await api?.close();
       await agent?.close();
       if (installation) closeControlInstallation(installation);
-      store?.close();
       await state.fixture?.stop();
       if (host) rmSync(host.root, { recursive: true, force: true });
       vi.unstubAllEnvs();
@@ -209,6 +210,22 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         prerequisites: [],
       };
     }
+    it("shows a stray directory in Admin without requiring it at the migration destination", async () => {
+      const stray = join(services.agentStatePaths(host.infraDir).customIntegrations, "hand-placed");
+      mkdirSync(stray, { recursive: true });
+      try {
+        const { standaloneInventory } = await import("../standalone-integrations/ownership");
+        expect((await standaloneInventory()).entries).toContainEqual(
+          expect.objectContaining({ integrationId: "hand-placed", ownership: "unmanaged" }),
+        );
+        const { configurationMigrationInventory } = await import("./inventory");
+        const { document } = await configurationMigrationInventory();
+        expect(document.installations).toEqual([]);
+      } finally {
+        rmSync(stray, { recursive: true, force: true });
+      }
+    });
+
     it("does not schedule a protected handoff for an empty service entry or rewrite an unchanged setting", async () => {
       const { jobRunner } = await import("../job-runner");
       const imported = document("service-preview");
