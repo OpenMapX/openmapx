@@ -96,7 +96,7 @@ it("authenticates before streaming, preserves binary bytes, refuses purpose and 
           "Content-Type": "application/octet-stream",
           "x-openmapx-artifact-capability": issueArtifactStreamCapability(token, {
             ...input,
-            purpose: "integration-artifact",
+            purpose: "instance-migration",
           }),
         },
       })

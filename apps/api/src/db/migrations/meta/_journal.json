@@ -78,6 +78,13 @@
       "when": 1797183398966,
       "tag": "0010_retire_extension_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797185013817,
+      "tag": "0011_retire_standalone_jobs",
+      "breakpoints": true
     }
   ]
 }

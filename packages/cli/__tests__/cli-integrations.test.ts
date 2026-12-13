@@ -269,6 +269,65 @@ describe("integrations install without the operations agent", () => {
     vi.restoreAllMocks();
   });
 
+  it.each(["install", "remove"])(
+    "never falls back to checkout files under the launcher for %s",
+    async (action) => {
+      vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+      vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+      vi.stubEnv("INIT_CWD", tmp);
+      mkdirSync(join(tmp, "integration"));
+      writeFileSync(
+        join(tmp, "integration", "manifest.json"),
+        JSON.stringify({ ...baseManifest, id: "from-operator" }),
+      );
+      if (action === "remove")
+        writeIntegration("custom_integrations", "from-operator", {
+          ...baseManifest,
+          id: "from-operator",
+        });
+      const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(process, "exit").mockImplementation(() => {
+        throw Error("refused");
+      });
+      const program = new Command();
+      registerIntegrationsCommands(program);
+      await expect(
+        program.parseAsync(
+          ["integrations", action, action === "install" ? "integration" : "from-operator"],
+          { from: "user" },
+        ),
+      ).rejects.toThrow("refused");
+      expect(err.mock.calls.flat().join(" ")).toMatch(/operations agent/i);
+      expect(existsSync(join(tmp, "custom_integrations", "from-operator", "manifest.json"))).toBe(
+        action === "remove",
+      );
+    },
+  );
+
+  it("packages a source from the operator's directory and prints the archive hash", async () => {
+    const operator = join(tmp, "operator");
+    mkdirSync(join(operator, "src-int"), { recursive: true });
+    writeFileSync(
+      join(operator, "src-int", "manifest.json"),
+      JSON.stringify({ ...baseManifest, id: "from-operator" }),
+    );
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    vi.stubEnv("INIT_CWD", operator);
+    const out = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw Error("refused");
+    });
+    const program = new Command();
+    registerIntegrationsCommands(program);
+    await program.parseAsync(["integrations", "package", "src-int", "--out", "bundle.tgz"], {
+      from: "user",
+    });
+    expect(out.mock.calls.flat().join(" ")).toContain(sha256(join(operator, "bundle.tgz")));
+  });
+
   it("resolves a local directory source against the operator's directory", async () => {
     const operator = join(tmp, "home-op");
     mkdirSync(join(operator, "src-int"), { recursive: true });

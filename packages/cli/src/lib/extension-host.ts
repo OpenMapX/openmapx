@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   type AdminExtensionInstallRequest,
   type AdminExtensionPreviewRequest,
@@ -11,11 +10,13 @@ import {
 } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
-import { stackContainers } from "../release-helper/plan";
-import { helperDocker } from "../release-helper/render";
 import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
 import { hostOnlyRefusal } from "./host-only";
+import {
+  installedCommandContainer,
+  withInstalledCommandSignals,
+} from "./installed-command-container";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
@@ -50,34 +51,10 @@ function checkUpdate(infraDir: string) {
   if (services.openReleaseUpdate(infraDir)) throw new HostExtensionError(REFUSALS["update-open"]);
 }
 
-/** Never send even a preview URL to another Compose project's container.
- * An unrelated configuration change can leave the same API running. Match
- * its image to the applied configuration and exec by the inspected full id. */
 async function installedApi(infraDir: string): Promise<string> {
   checkUpdate(infraDir);
-  const revision = services.currentConfigurationGeneration(infraDir);
-  if (!revision) throw new HostExtensionError(UNAVAILABLE);
-  const file = services.configurationGenerationComposeFile(infraDir, revision);
-  const reference = services.configurationImageReference(readFileSync(file, "utf8"), "api");
-  const pin = services.readServiceReleaseImageSelection(infraDir, "api").imageReference;
-  if (pin !== null && pin !== reference) throw new HostExtensionError(UNAVAILABLE);
-  const containers = (await stackContainers(infraDir)).filter((c) => c.serviceId === "api");
-  const api = containers[0];
-  const id = api?.containerId;
-  if (containers.length !== 1 || !api || !id || !/^[0-9a-f]{64}$/.test(id))
-    throw new HostExtensionError(UNAVAILABLE);
-  const image = await helperDocker(["image", "inspect", "--format", "{{.Id}}", reference]);
-  if (!/^sha256:[0-9a-f]{64}$/.test(image) || image !== api.imageId)
-    throw new HostExtensionError(UNAVAILABLE);
-  const status = await helperDocker([
-    "container",
-    "inspect",
-    "--format",
-    "{{.State.Health.Status}}",
-    id,
-  ]);
-  if (status !== "healthy" || services.currentConfigurationGeneration(infraDir) !== revision)
-    throw new HostExtensionError(UNAVAILABLE);
+  const id = await installedCommandContainer(infraDir, "api");
+  if (!id) throw new HostExtensionError(UNAVAILABLE);
   checkUpdate(infraDir);
   return id;
 }
@@ -127,43 +104,35 @@ async function send(request: HostExtensionRequest) {
     }
   };
   let response: HostExtensionResponse;
-  const interrupted = new AbortController();
-  const stop = () => interrupted.abort();
-  // Keep the listeners until execa has settled. With once(), signal-exit
-  // can see only its own listener and re-raise the signal before we audit.
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
   try {
-    const cancelSignal = options.cancelSignal
-      ? AbortSignal.any([options.cancelSignal, interrupted.signal])
-      : interrupted.signal;
-    const result = await execa(
-      "docker",
-      [
-        "exec",
-        "-i",
-        "-e",
-        `OPENMAPX_EXTENSION_DEADLINE_AT=${deadline}`,
-        id,
-        "node",
-        "--max-old-space-size=192",
-        "--import",
-        "tsx/esm",
-        "/app/apps/api/dist/extension-host.js",
-      ],
-      {
-        ...options,
-        cancelSignal,
-        env: services.composeEnvironment(),
-        extendEnv: false,
-        input,
-        maxBuffer: HOST_EXTENSION_RESPONSE_BYTES,
-        stderr: "ignore",
-        reject: false,
-      },
+    const result = await withInstalledCommandSignals(options.cancelSignal, (cancelSignal) =>
+      execa(
+        "docker",
+        [
+          "exec",
+          "-i",
+          "-e",
+          `OPENMAPX_EXTENSION_DEADLINE_AT=${deadline}`,
+          id,
+          "node",
+          "--max-old-space-size=192",
+          "--import",
+          "tsx/esm",
+          "/app/apps/api/dist/extension-host.js",
+        ],
+        {
+          ...options,
+          cancelSignal,
+          env: services.composeEnvironment(),
+          extendEnv: false,
+          input,
+          maxBuffer: HOST_EXTENSION_RESPONSE_BYTES,
+          stderr: "ignore",
+          reject: false,
+        },
+      ),
     );
     if (
-      cancelSignal.aborted ||
       result.exitCode !== 0 ||
       typeof result.stdout !== "string" ||
       Buffer.byteLength(result.stdout) > HOST_EXTENSION_RESPONSE_BYTES
@@ -179,9 +148,6 @@ async function send(request: HostExtensionRequest) {
     recordFailure();
     // The request may already have committed. Never retry a lost response.
     throw new HostExtensionError(request.action === "preview" ? REFUSALS.unavailable : UNKNOWN);
-  } finally {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
   }
   if (response.outcome === "refused") {
     recordFailure(response.reason);

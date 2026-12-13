@@ -141,13 +141,13 @@ it("enables cancellation for the sink download after its save picker resolves", 
   expect(content).toHaveBeenCalledTimes(1);
   expect(writable.close).not.toHaveBeenCalled();
 });
-it("keeps prepared validation and import actions off integration upload stages", async () => {
+it("keeps prepared validation and import actions off instance migration upload stages", async () => {
   transferResponses([
-    { ...downloadable, purpose: "integration-artifact", direction: "upload", state: "uploaded" },
+    { ...downloadable, purpose: "instance-migration", direction: "upload", state: "uploaded" },
     {
       ...downloadable,
       stageId: "eaa852c6-c4cf-40b4-89b3-e6f74a7b722a",
-      purpose: "integration-artifact",
+      purpose: "instance-migration",
       direction: "upload",
     },
     { ...downloadable, stageId: "bdc999c3-44fa-4a5f-834e-06851f0bb93e", direction: "upload" },

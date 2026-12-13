@@ -35,9 +35,8 @@ import { OpsAgentBusyError, type OpsRuntime } from "./runtime";
  * The API mounts the records read-only and trusts an installed file only
  * while its bytes match the record.
  *
- * Installing is a transaction: the previous copy moves to
- * `.agent-backup-<id>-<transaction>` until the API settles it, because only
- * the API knows whether the rest of the extension change committed.
+ * A host install commits when its new record is durable. A package keeps
+ * the previous copy until the API settles the extension change.
  */
 
 const INTEGRATION_ID = COMPONENT_ID_PATTERN;
@@ -337,12 +336,9 @@ export class IntegrationStore {
    * extension. A directory the agent holds no record of is never taken over by
    * an extension; the operator, who installed it by hand, may replace it.
    *
-   * This is bookkeeping, not a security boundary. It keeps one extension, or a
-   * manual install, from replacing another's integration by accident. The API
-   * and the fixed CLI reach the agent as the same `api` principal, so the API
-   * can act as the operator by leaving out `extensionId`; it is the admin and
-   * may install any artifact anyway. What the agent enforces is that every
-   * installed file is one it verified and recorded.
+   * The API and the fixed CLI use the same agent principal. Ownership
+   * prevents accidental replacement. The API must restrict its callers
+   * separately because the credential alone cannot identify an operator.
    */
   private assertOwner(
     integrationId: string,
@@ -409,7 +405,7 @@ export class IntegrationStore {
   /**
    * Startup recovery: drop staging directories, undo transactions interrupted
    * before their files were in place, and drop backups no transaction refers
-   * to. Published transactions wait for the API to settle them.
+   * to. Published package transactions wait for the API to settle them.
    */
   async recover(): Promise<void> {
     await this.serialize(async () => {
@@ -525,8 +521,15 @@ export class IntegrationStore {
           version: INTEGRATION_RECORD_VERSION,
           integrationId,
           ...next,
-          pending: { ...pending, phase: "published" },
+          // A package must still commit its database transaction. A host
+          // install has no further owner to acknowledge this publication.
+          pending: extensionId === null ? null : { ...pending, phase: "published" },
         });
+        if (extensionId === null) {
+          prepared = null;
+          if (pending.replaced)
+            this.discardAfterPublish(this.backupPath(integrationId, pending.transactionId));
+        }
         return {
           integrationId,
           transactionId: pending.transactionId,
@@ -536,9 +539,20 @@ export class IntegrationStore {
         if (prepared?.pending) this.restorePrevious(prepared, prepared.pending);
         throw error;
       } finally {
-        rmSync(staged.work, { recursive: true, force: true });
+        this.discardAfterPublish(staged.work);
       }
     });
+  }
+
+  /** Recovery retries both kinds of leftover. Cleanup cannot change the
+   * outcome already recorded for the caller. */
+  private discardAfterPublish(path: string): void {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      syncDirectory(this.custom);
+    } catch {
+      process.emitWarning("Integration store cleanup deferred until recovery");
+    }
   }
 
   settle(

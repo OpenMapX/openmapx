@@ -46,7 +46,6 @@ import {
   productionReleaseEffects,
 } from "./production-runtime";
 import { agentLogLine, describeServiceFilesAtStart } from "./service-files-at-start";
-import { installStandaloneIntegrationRuntime } from "./standalone-integration-runtime";
 import {
   afterValidatedServiceAuthority,
   dropRetiredSelectionRoots,
@@ -274,11 +273,6 @@ async function main(): Promise<void> {
         loadAuthority: authorityLoader,
       });
     } else if ("reason" in transferPolicy) console.error(transferPolicy.reason);
-    if (controlStartup.installation)
-      installStandaloneIntegrationRuntime(runtime, {
-        rootDir: config.rootDir,
-        store: artifactTransfers,
-      });
     const releaseEffects = productionReleaseEffects(runtime);
     const backupReads = productionBackupReads(runtime);
     // A prune that found the store busy runs again an hour later, until it runs.

@@ -57,11 +57,25 @@ Consult the [OpenConditions repository](https://github.com/OpenConditions/openco
 
 ## Standalone integrations
 
-For a single integration without `extension.json`, choose **Install integration**. Use an HTTPS repository with an optional ref, a direct HTTPS artifact URL with its SHA-256, or a local `.tar.gz` archive. The archive and extracted files are each limited to 200 MiB. Links, unsafe paths, unbundled backend source and incompatible protocols are refused.
+For a single integration without `extension.json`, use the host CLI. **Admin → Extensions → Local integrations** lists recorded installations and directories with missing or conflicting records. A directory alone does not let the API load code.
 
-Choose **Review source** and verify the ID, version, digest and resolved commit before installing. The review lasts ten minutes. An upload belongs to the administrator who prepared it. The job installs with community trust and tracks the original source.
+Review the archive and its source before installing it. A backend integration runs inside the API and can access instance data and credentials. Web code runs in visitors' browsers. Verify the SHA-256 against a value you trust. A checksum identifies the archive but cannot establish who published it.
 
-**Local integrations** also lists CLI installs and files with missing or unknown ownership. A directory without an owner must be installed again through **Install integration** before the panel can manage it. **Remove** requires confirmation of the reviewed digest. If ownership or files changed, inspect the original job before taking further action. A pending change holds the component until the host can confirm installation or rollback.
+Check that the operations agent is running and healthy. Replace `<artifact>` with the local path or a direct HTTPS URL without credentials, a query string or a fragment. Replace `<sha256>` with the 64 hexadecimal digits of the reviewed archive’s SHA-256.
+
+```bash
+openmapx integrations install <artifact> --artifact --sha256 <sha256>
+openmapx services restart api
+```
+
+The archive and extracted files are each limited to 200 MiB. Links, unsafe paths, unbundled backend source and incompatible protocols are refused. Check **Local integrations** for the installation and **Integrations** for its load status. If the command loses its response, check **Local integrations** and the host audit at `infra/docker/state/ops-agent/control-audit.jsonl` before trying again.
+
+To remove a standalone integration, verify its ID in **Local integrations**, then run the following commands. For code owned by an extension, [manage the extension](#uninstalling-and-what-happens-to-the-data) instead.
+
+```bash
+openmapx integrations remove <id>
+openmapx services restart api
+```
 
 ## Update or change settings {/* #updating-uninstalling-and-the-kill-switch */}
 

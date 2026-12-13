@@ -99,17 +99,11 @@
       "extensionVolumes.inspect",
       "extensionVolumes.remove",
       "host.storage.inspect",
-      "integration.inspectInstall",
-      "integration.inspectOwnership",
-      "integration.install",
-      "integration.inventory",
       "installedIntegrations.inspect",
       "catalogIntegration.inspect",
       "catalogIntegration.publish",
       "catalogIntegration.remove",
       "catalogIntegration.settle",
-      "integration.remove",
-      "integration.settle",
       "release.inspect",
       "release.resolve",
       "release.status",
@@ -518,24 +512,6 @@
         "artifactTransfer.previewImport",
         "artifactTransfer.capabilities"
       ]
-    },
-    {
-      "id": "api.standalone-integration-installation",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/standalone-integrations/install.ts",
-        "apps/ops-agent/src/standalone-integration-runtime.ts#installStandaloneIntegrationRuntime"
-      ],
-      "typedKinds": ["integration.inspectInstall", "integration.install", "integration.settle"]
-    },
-    {
-      "id": "api.standalone-integration-ownership",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/standalone-integrations/ownership.ts#handleStandaloneOwnership",
-        "apps/ops-agent/src/standalone-ownership-runtime.ts#installStandaloneOwnershipRuntime"
-      ],
-      "typedKinds": ["integration.inventory", "integration.inspectOwnership", "integration.remove"]
     },
     {
       "id": "api.backup-prune",

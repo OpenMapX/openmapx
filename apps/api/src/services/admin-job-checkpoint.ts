@@ -15,8 +15,6 @@ import {
   splitJobCheckpoint,
 } from "./admin-job-state";
 
-import { assertStandaloneSettlementCheckpoint } from "./standalone-integrations/settlement-checkpoint";
-
 const equal = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
 /**
  * Checkpoints a job that records agent operations: the result and the
@@ -65,14 +63,6 @@ export async function checkpointOwnedAdminJob(
         return { conflict: true as const, result: current, protocol: currentProtocol };
       if (Object.keys(old.steps).length >= 64 || Object.keys(old.operations).length >= 64)
         return { capacity: true as const, result: current, protocol: currentProtocol };
-      const settlement =
-        ["standalone.install", "standalone.remove"].includes(row.type) &&
-        operation.operation?.kind === "integration.settle"
-          ? operation.operation
-          : undefined;
-      const standaloneSettlement = settlement !== undefined;
-      if (settlement)
-        await assertStandaloneSettlementCheckpoint({ ...row, result: current }, settlement, tx);
       // Cancellation never authorizes a forward phase. Only the settlement of
       // this job's own configuration maintenance may still be sent.
       const body = operation.operation,
@@ -93,13 +83,8 @@ export async function checkpointOwnedAdminJob(
         )
       )
         throw new JobOwnershipLost();
-      if (row.status !== "running" && !standaloneSettlement && !cancelledMaintenanceSettlement)
-        throw new JobOwnershipLost();
-      if (
-        currentProtocol.cancelRequestedAt !== undefined &&
-        !standaloneSettlement &&
-        !cancelledMaintenanceSettlement
-      )
+      if (row.status !== "running" && !cancelledMaintenanceSettlement) throw new JobOwnershipLost();
+      if (currentProtocol.cancelRequestedAt !== undefined && !cancelledMaintenanceSettlement)
         throw new JobOwnershipLost();
       if (current._parentExecution && !equal(current._parentExecution, candidate._parentExecution))
         return { conflict: true as const, result: current, protocol: currentProtocol };

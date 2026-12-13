@@ -1,105 +1,146 @@
+import { standaloneInventoryEntrySchema } from "@openmapx/core/api-contracts";
 import { expect, it } from "vitest";
+import type { AgentInstalledIntegration } from "../agent-integrations";
 import { mergeStandaloneInventory } from "./inventory";
 
-it("merges filesystem and database ownership without catalog availability or invented provenance", () => {
-  const files = [
-    {
-      integrationId: "cli-installed",
-      version: "1.0.0",
-      contentDigest: "a".repeat(64),
-      valid: true,
-      denialReason: null,
-    },
-    {
-      integrationId: "invalid-code",
-      version: null,
-      contentDigest: null,
-      valid: false,
-      denialReason: "Unsupported executable integration",
-    },
-  ];
-  const rows = [{ id: "database-only", installedVersion: "2.0" }];
-  const entries = mergeStandaloneInventory({
-    files,
-    integrations: rows,
-    parents: [],
-    components: [],
-  });
-  expect(entries.find((x) => x.integrationId === "cli-installed")).toMatchObject({
-    ownership: "unmanaged",
+function recorded(overrides: Partial<AgentInstalledIntegration> = {}): AgentInstalledIntegration {
+  return {
+    integrationId: "trail",
+    status: "ok",
     extensionId: null,
-    provenance: null,
-    removable: true,
-  });
-  expect(entries.find((x) => x.integrationId === "cli-installed")).not.toHaveProperty("adoptable");
-  expect(entries.find((x) => x.integrationId === "invalid-code")).toMatchObject({
-    removable: false,
-  });
-  expect(entries.find((x) => x.integrationId === "database-only")).toMatchObject({
-    ownership: "conflict",
-    version: "2.0",
-    contentDigest: null,
-    removable: false,
-  });
-});
-it("resolves the owner from the component link alone", () => {
-  const f = {
-    integrationId: "fixture",
-    version: "1.0",
-    contentDigest: "c".repeat(64),
-    valid: true,
-    denialReason: null,
+    files: [{ path: "manifest.json", sha256: "b".repeat(64) }],
+    source: {
+      kind: "artifact",
+      url: "https://example.org/private/archive.tar.gz",
+      sha256: "a".repeat(64),
+    },
+    pending: null,
+    reason: null,
+    ...overrides,
   };
-  const parentId = "local-11111111-1111-4111-8111-111111111111";
-  const [owned] = mergeStandaloneInventory({
-    files: [f],
-    integrations: [{ id: "fixture", installedVersion: "1.0" }],
-    parents: [{ id: parentId, installationKind: "standalone", provenance: { kind: "source" } }],
-    components: [{ kind: "integration", componentId: "fixture", extensionId: parentId }],
-  });
-  expect(owned).toMatchObject({
+}
+const empty = { integrations: [], parents: [], components: [] };
+const catalog = {
+  integrations: [{ id: "trail", installedVersion: "1.2.0" }],
+  parents: [{ id: "outdoors" }],
+  components: [{ componentId: "trail", extensionId: "outdoors" }],
+};
+const snapshot = (entry: AgentInstalledIntegration) => ({ integrations: [entry], unrecorded: [] });
+
+it("reports the host record, never publishes the source URL or labels an archive digest as the tree", () => {
+  const [entry] = mergeStandaloneInventory({ ...empty, snapshot: snapshot(recorded()) });
+  expect(standaloneInventoryEntrySchema.parse(entry)).toEqual({
+    integrationId: "trail",
     ownership: "standalone",
-    extensionId: parentId,
-    provenance: "source",
-    removable: true,
+    extensionId: null,
+    version: null,
+    provenance: "artifact",
+    removable: false,
+    contentDigest: null,
     denialReason: null,
   });
-  // Without a component link the same row and parent are not an owner record.
-  const [unlinked] = mergeStandaloneInventory({
-    files: [f],
-    integrations: [{ id: "fixture", installedVersion: "1.0" }],
-    parents: [{ id: parentId, installationKind: "standalone", provenance: { kind: "source" } }],
-    components: [],
-  });
-  expect(unlinked).toMatchObject({ ownership: "unmanaged", extensionId: null, provenance: null });
+  expect(JSON.stringify(entry)).not.toContain("private");
 });
-it("refuses foreign or inconsistent owners and preserves catalog-owned rows", () => {
-  const f = {
-    integrationId: "fixture",
-    version: "1.0",
-    contentDigest: "b".repeat(64),
-    valid: true,
-    denialReason: null,
-  };
-  const catalog = mergeStandaloneInventory({
-    files: [f],
-    integrations: [{ id: "fixture", installedVersion: "1.0" }],
-    parents: [{ id: "catalog", installationKind: "catalog", provenance: null }],
-    components: [{ kind: "integration", componentId: "fixture", extensionId: "catalog" }],
+it("distinguishes a host upload from an unrecorded directory without offering removal", () => {
+  const entries = mergeStandaloneInventory({
+    ...empty,
+    snapshot: {
+      integrations: [recorded({ source: { kind: "upload", sha256: "a".repeat(64) } })],
+      unrecorded: ["old"],
+    },
   });
-  expect(catalog[0]).toMatchObject({ ownership: "extension", removable: false });
-  const missingParent = mergeStandaloneInventory({
-    files: [f],
-    integrations: [{ id: "fixture", installedVersion: "1.0" }],
-    parents: [],
-    components: [{ kind: "integration", componentId: "fixture", extensionId: "catalog" }],
+  expect(entries).toMatchObject([
+    {
+      integrationId: "old",
+      ownership: "unmanaged",
+      provenance: null,
+      removable: false,
+      denialReason: expect.stringMatching(/record/i),
+    },
+    {
+      integrationId: "trail",
+      ownership: "standalone",
+      provenance: "uploaded-artifact",
+      removable: false,
+    },
+  ]);
+});
+it("reports a package owner and version only when installation, component and record agree", () => {
+  const [entry] = mergeStandaloneInventory({
+    ...catalog,
+    snapshot: snapshot(recorded({ extensionId: "outdoors" })),
   });
-  expect(missingParent[0]).toMatchObject({ ownership: "conflict", removable: false });
-  const missingRow = mergeStandaloneInventory({
-    files: [f],
-    integrations: [],
-    parents: [{ id: "catalog", installationKind: "catalog", provenance: null }],
-    components: [{ kind: "integration", componentId: "fixture", extensionId: "catalog" }],
+  expect(entry).toMatchObject({
+    ownership: "extension",
+    extensionId: "outdoors",
+    version: "1.2.0",
+    provenance: null,
+    removable: false,
   });
-  expect(missingRow[0]).toMatchObject({ ownership: "conflict", removable: false });
+});
+it.each([
+  { label: "missing parent", rows: { ...catalog, parents: [] } },
+  { label: "missing installation", rows: { ...catalog, integrations: [] } },
+  { label: "missing component", rows: { ...catalog, components: [] } },
+  {
+    label: "duplicate components",
+    rows: { ...catalog, components: [...catalog.components, ...catalog.components] },
+  },
+  {
+    label: "foreign owner",
+    rows: { ...catalog, components: [{ componentId: "trail", extensionId: "other" }] },
+  },
+])("flags a $label as a conflict", ({ rows }) => {
+  const [entry] = mergeStandaloneInventory({
+    ...rows,
+    snapshot: snapshot(recorded({ extensionId: "outdoors" })),
+  });
+  expect(entry).toMatchObject({
+    ownership: "conflict",
+    removable: false,
+    denialReason: expect.any(String),
+  });
+});
+it("does not claim a host install for a database-only integration or a conflicting component", () => {
+  for (const files of [{ integrations: [], unrecorded: [] }, snapshot(recorded())]) {
+    expect(mergeStandaloneInventory({ ...catalog, snapshot: files })[0]).toMatchObject({
+      ownership: "conflict",
+      removable: false,
+    });
+  }
+});
+it("explains interrupted and damaged records without leaking their files or transactions", () => {
+  for (const [changes, text] of [
+    [{ pending: { transactionId: `itx1_${"c".repeat(24)}` } }, /unfinished/i],
+    [{ status: "needs_reinstall" }, /reinstall/i],
+  ] as const) {
+    const [entry] = mergeStandaloneInventory({ ...empty, snapshot: snapshot(recorded(changes)) });
+    expect(standaloneInventoryEntrySchema.parse(entry)).toMatchObject({
+      removable: false,
+      denialReason: expect.stringMatching(text),
+    });
+    expect(JSON.stringify(entry)).not.toMatch(/itx1_|manifest.json/);
+  }
+});
+
+it("explains an unfinished package install before its component rows exist", () => {
+  const [entry] = mergeStandaloneInventory({
+    ...empty,
+    snapshot: snapshot(
+      recorded({ extensionId: "outdoors", pending: { transactionId: `itx1_${"c".repeat(24)}` } }),
+    ),
+  });
+  expect(entry).toMatchObject({
+    extensionId: "outdoors",
+    removable: false,
+    denialReason: expect.stringMatching(/unfinished/i),
+  });
+});
+
+it("names an unambiguous owner even when the record is missing", () => {
+  const [entry] = mergeStandaloneInventory({
+    ...catalog,
+    snapshot: { integrations: [], unrecorded: [] },
+  });
+  expect(entry).toMatchObject({ extensionId: "outdoors", ownership: "conflict", removable: false });
 });

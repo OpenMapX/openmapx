@@ -7,5 +7,4 @@ export type UploadAdminArtifactTransferContent200Purpose =
 export const UploadAdminArtifactTransferContent200Purpose = {
   "prepared-artifact": "prepared-artifact",
   "instance-migration": "instance-migration",
-  "integration-artifact": "integration-artifact",
 } as const;

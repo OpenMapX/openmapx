@@ -98,9 +98,6 @@ export const ADMIN_JOB_TYPES = [
   "service.restart",
   "service.start",
   "service.stop",
-  "standalone.install",
-  "standalone.preview",
-  "standalone.remove",
   "system.diagnostics.collect",
   "system.update",
 ] as const;

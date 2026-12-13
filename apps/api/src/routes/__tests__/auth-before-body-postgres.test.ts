@@ -14,7 +14,13 @@ const PASSWORD = "synthetic-password-1234";
 const MIB = 1024 * 1024;
 const BODY_LIMIT_PROBE = "/api/body-limit-probe";
 const BODY_METHODS = ["post", "put", "patch", "delete"];
-const AUTHENTICATED_LEVELS = new Set(["session", "admin", "service"]);
+// Review removals against the OpenAPI diff. A gain at one access level must
+// not hide a lost probe at another.
+const MINIMUM_PROBES_BY_LEVEL = new Map([
+  ["session", 35],
+  ["admin", 87],
+  ["service", 7],
+]);
 
 interface Operation {
   method: string;
@@ -35,7 +41,7 @@ function authenticatedBodyOperations(): Operation[] {
   for (const [path, methods] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(methods)) {
       const level = String(operation["x-openmapx-auth"]);
-      if (!BODY_METHODS.includes(method) || !AUTHENTICATED_LEVELS.has(level)) continue;
+      if (!BODY_METHODS.includes(method) || !MINIMUM_PROBES_BY_LEVEL.has(level)) continue;
       operations.push({
         method: method.toUpperCase(),
         url: path.replace(/\{[^}]+\}/g, "00000000-0000-4000-8000-000000000000"),
@@ -165,11 +171,11 @@ describeDatabase("authentication before the request body, through createApp()", 
     }
   }, 60_000);
 
-  it("probes the whole authenticated surface", () => {
-    expect(operations.length).toBeGreaterThan(130);
-    expect(new Set(operations.map((operation) => operation.level))).toEqual(
-      new Set(AUTHENTICATED_LEVELS),
-    );
+  it("covers the authenticated routes at each access level", () => {
+    for (const [level, minimum] of MINIMUM_PROBES_BY_LEVEL) {
+      const probes = operations.filter((operation) => operation.level === level);
+      expect(probes.length, level).toBeGreaterThanOrEqual(minimum);
+    }
   });
 
   // Malformed JSON is the probe: a 400 proves the body was parsed first.
@@ -231,14 +237,33 @@ describeDatabase("authentication before the request body, through createApp()", 
       remoteAddress: freshAddress(),
     });
     expect(control.statusCode).toBe(200);
+    const digest = "a".repeat(64);
     for (const [method, url, body, status] of [
       ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }, 404],
       ["POST", "/api/admin/services/images/pull", { serviceIds: ["motis"] }, 404],
       ["POST", "/api/admin/compose/up", {}, 404],
       ["POST", "/api/admin/compose/down", {}, 404],
       ["POST", "/api/admin/services/bulk-action", { action: "update", serviceIds: ["motis"] }, 400],
+      [
+        "POST",
+        "/api/admin/standalone-integrations/preview",
+        { source: { kind: "artifact", url: "https://example.org/fixture.tgz", sha256: digest } },
+        404,
+      ],
+      [
+        "POST",
+        "/api/admin/standalone-integrations/install",
+        { inspectionId: randomUUID(), expectedContentDigest: digest },
+        404,
+      ],
+      [
+        "POST",
+        "/api/admin/standalone-integrations/fixture/remove",
+        { expectedContentDigest: digest },
+        404,
+      ],
     ] as const) {
-      if (status === 404) expect(app.server.hasRoute({ method, url }), url).toBe(false);
+      if (status === 404) expect(app.server.findRoute({ method, url }), url).toBeNull();
       const response = await send({ method, url }, JSON.stringify(body), {
         ...headers,
         "idempotency-key": randomUUID(),

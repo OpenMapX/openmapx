@@ -188,13 +188,13 @@ Use these commands for individual integration artifacts. Manage components insta
 | Command                         | Effect                                                                                                                         |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `integrations scaffold <id>`    | In a checkout, create a [built-in integration](./writing-an-integration.md) with `--domain <domain>`, then run `pnpm install`. |
-| `integrations list`             | List community integrations. Use `--include-built-in` to include the bundled set.                                              |
-| `integrations validate [id]`    | Check one manifest or all manifests.                                                                                           |
-| `integrations package <source>` | Write a validated archive using `--out <file>`.                                                                                |
-| `integrations install [source]` | Install trusted local or Git code or an artifact. Check `--ref`, `--artifact` and `--sha256` in the installed version's help.  |
+| `integrations list`             | List community integrations in a checkout. Use `--include-built-in` to include the bundled set.                                |
+| `integrations validate [id]`    | Check one or all manifests in a checkout.                                                                                      |
+| `integrations package <source>` | Write a validated archive using `--out <file>` and print its SHA-256.                                                          |
+| `integrations install [source]` | Install trusted local or Git code (`--ref`) or a reviewed archive (`--artifact --sha256 <hash>`).                              |
 | `integrations remove <id>`      | Remove a manually installed integration.                                                                                       |
 
-Restart the API after changing a standalone integration. The [integration contract](./integration-system.md) explains what runs with server or browser privileges.
+The installed launcher requires a healthy operations agent. Use **Admin → Extensions → Local integrations** for the installed inventory. [Review the archive](../administration/community-extensions.md#standalone-integrations) before installing it and restart the API after changing a standalone integration. The [integration contract](./integration-system.md) explains what runs with server or browser privileges.
 
 ## External authoring commands {/* #openmapx-ext-scaffold */}
 

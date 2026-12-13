@@ -21,6 +21,8 @@ import { type Command, Option } from "commander";
 import kleur from "kleur";
 import {
   agentContainerRunning,
+  INTEGRATION_COMMAND_EXIT,
+  IntegrationInspectionRefused,
   installThroughAgentContainer,
   installThroughLocalAgent,
   removeThroughAgentContainer,
@@ -29,6 +31,7 @@ import {
 } from "../lib/agent-integrations";
 import { log, table } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
+import { sha256File } from "../lib/sha256-file";
 
 export function listIntegrations(opts: { rootDir?: string; includeBuiltIn?: boolean } = {}) {
   const paths = repoPaths(opts.rootDir);
@@ -133,6 +136,14 @@ function agentArtifactSource(source: string | undefined, sha256: string | undefi
   return { kind: "artifact" as const, url: source, sha256: sha256.toLowerCase() };
 }
 
+/** Only a development checkout can load a direct installation. */
+function requireCheckout(): void {
+  if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined || process.env.OPS_AGENT_URL?.trim())
+    throw new Error(
+      "The operations agent must be running to change installed integrations. No checkout files were changed.",
+    );
+}
+
 export function registerIntegrationsCommands(program: Command): void {
   const integrations = program
     .command("integrations")
@@ -170,7 +181,7 @@ export function registerIntegrationsCommands(program: Command): void {
 
   integrations
     .command("list")
-    .description("List installed community integrations")
+    .description("List community integrations in a development checkout")
     .option("--include-built-in", "Also list built-in integrations under integrations/")
     .action((options: { includeBuiltIn?: boolean }) => {
       const rows = listIntegrations({ includeBuiltIn: options.includeBuiltIn });
@@ -218,6 +229,7 @@ export function registerIntegrationsCommands(program: Command): void {
             log.dim("  openmapx services restart api");
             return;
           }
+          requireCheckout();
           // A local artifact or directory is a path the operator typed; Git sources and URLs pass unchanged.
           const remote =
             /^([a-z][a-z0-9+.-]*:\/\/|git@)/i.test(source) ||
@@ -239,7 +251,11 @@ export function registerIntegrationsCommands(program: Command): void {
           );
         } catch (err) {
           log.err(`install failed: ${(err as Error).message}`);
-          process.exit(1);
+          process.exit(
+            err instanceof IntegrationInspectionRefused
+              ? INTEGRATION_COMMAND_EXIT.inspectionRefused
+              : 1,
+          );
         }
       },
     );
@@ -252,7 +268,11 @@ export function registerIntegrationsCommands(program: Command): void {
       try {
         if (runsInAgent()) {
           const removed = await removeThroughLocalAgent(id);
-          log.ok(removed ? `Removed ${kleur.bold(id)}` : `${kleur.bold(id)} was not installed`);
+          if (!removed) {
+            process.exitCode = INTEGRATION_COMMAND_EXIT.alreadyAbsent;
+            return;
+          }
+          log.ok(`Removed ${kleur.bold(id)}`);
           return;
         }
         if (await agentContainerRunning()) {
@@ -260,6 +280,7 @@ export function registerIntegrationsCommands(program: Command): void {
           log.dim("(restart the api service to deactivate)");
           return;
         }
+        requireCheckout();
         const result = removeIntegration({ rootDir: paths.root, id });
         log.ok(`Removed ${kleur.bold(id)}`);
         log.dim(result.directory);
@@ -272,7 +293,7 @@ export function registerIntegrationsCommands(program: Command): void {
 
   integrations
     .command("validate [id]")
-    .description("Validate one community integration manifest, or all if omitted")
+    .description("Validate one or all community integration manifests in a development checkout")
     .action((id: string | undefined) => {
       const paths = repoPaths();
       const targets: string[] = [];
@@ -305,19 +326,20 @@ export function registerIntegrationsCommands(program: Command): void {
 
   integrations
     .command("package <source>")
-    .description("Create a .tar.gz artifact for admin/production installs")
+    .description("Create a .tar.gz artifact for review and installation on the host")
     .requiredOption("--out <file>", "Artifact output path")
     .action(async (source: string, options: { out: string }) => {
       const paths = repoPaths();
       try {
         const result = await packageIntegration({
           rootDir: paths.root,
-          source,
-          outFile: options.out,
+          source: resolveInvocationPath(source),
+          outFile: resolveInvocationPath(options.out),
           onLog: streamLog,
         });
         log.ok(`Packaged integration ${kleur.bold(result.id)}`);
         log.dim(result.artifactPath);
+        log.info(`SHA-256 ${await sha256File(result.artifactPath)}`);
       } catch (err) {
         log.err(`package failed: ${(err as Error).message}`);
         process.exit(1);

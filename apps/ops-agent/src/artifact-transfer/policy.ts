@@ -81,10 +81,6 @@ export function loadArtifactTransferPolicy(
 export function purposeByteLimit(policy: ArtifactTransferPolicy, purpose: string): number {
   return Math.min(
     policy.maxUploadBytes,
-    purpose === "integration-artifact"
-      ? 200 * 1024 ** 2
-      : purpose === "instance-migration"
-        ? 64 * 1024 ** 2
-        : policy.maxUploadBytes,
+    purpose === "instance-migration" ? 64 * 1024 ** 2 : policy.maxUploadBytes,
   );
 }

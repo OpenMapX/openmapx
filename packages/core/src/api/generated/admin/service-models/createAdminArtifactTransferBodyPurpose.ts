@@ -7,5 +7,4 @@ export type CreateAdminArtifactTransferBodyPurpose =
 export const CreateAdminArtifactTransferBodyPurpose = {
   "prepared-artifact": "prepared-artifact",
   "instance-migration": "instance-migration",
-  "integration-artifact": "integration-artifact",
 } as const;

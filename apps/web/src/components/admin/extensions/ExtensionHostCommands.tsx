@@ -32,6 +32,17 @@ export const EXTENSION_HOST_COMMANDS = {
   purge: "openmapx ext purge <id>",
 } as const;
 
+/**
+ * The host commands that install and remove a standalone integration. Fixed
+ * text only: an integration id, version or digest the server sends is never
+ * put into a command.
+ */
+export const STANDALONE_HOST_COMMANDS = {
+  install: "openmapx integrations install <artifact> --artifact --sha256 <sha256>",
+  remove: "openmapx integrations remove <id>",
+  restartApi: "openmapx services restart api",
+} as const;
+
 /** Collapsed host instructions under a summary line, like the other admin pages' host steps. */
 function HostDetails({ summary, children }: { summary: string; children: ReactNode }) {
   return (
@@ -74,6 +85,38 @@ export function InstallOnHost() {
         {t.rich("directInstallTrust", { strong: (chunks) => <strong>{chunks}</strong> })}
       </Typography>
       <GuideLink />
+    </HostDetails>
+  );
+}
+
+/**
+ * How a standalone integration is installed from a reviewed prebuilt archive
+ * or removed on the host, and the API restart that loads the change.
+ */
+export function StandaloneOnHost() {
+  const t = useTranslations("adminExtensions");
+  return (
+    <HostDetails summary={t("standaloneOnHost")}>
+      <Alert severity="warning" variant="outlined">
+        <Typography variant="body2">{t("communityIntegrationCodeRunsInApi")}</Typography>
+        <Typography variant="body2" sx={{ mt: 0.5 }}>
+          {t("communityIntegrationCodeRunsInBrowser")}
+        </Typography>
+      </Alert>
+      <Typography variant="body2">{t("standaloneInstallOnHost")}</Typography>
+      <HostCommand command={STANDALONE_HOST_COMMANDS.install} />
+      <Typography variant="body2">{t("standaloneRemoveOnHost")}</Typography>
+      <HostCommand command={STANDALONE_HOST_COMMANDS.remove} />
+      <Typography variant="body2">{t("standaloneRestartApi")}</Typography>
+      <HostCommand command={STANDALONE_HOST_COMMANDS.restartApi} />
+      <Link
+        href="https://docs.openmapx.org/administration/community-extensions/#standalone-integrations"
+        target="_blank"
+        rel="noopener"
+        variant="body2"
+      >
+        {t("standaloneHostGuide")}
+      </Link>
     </HostDetails>
   );
 }

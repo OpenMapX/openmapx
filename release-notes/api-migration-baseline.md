@@ -72,15 +72,9 @@ records each repository's owner. The stored auth policy no longer has a constant
 activation version column: a stored policy is the activation. The admin API's
 policy responses still report `activationVersion`.
 
-Local integration directories without an owner record can no longer be adopted:
-the admin endpoint `POST /api/admin/standalone-integrations/:id/adopt`, the
-Activity job type `standalone.adopt` and the `legacy_unknown` provenance kind
-are gone. Such a directory can still be removed, or installed again through
-**Install integration** so that its source is recorded. In the local
-integration inventory, `provenance` is `null` instead of `legacy_unknown` when
-no standalone install recorded a source, and entries no longer carry
-`adoptable`. Assisted privacy requests no longer accept the `username` subject
-locator type; OpenMapX accounts have no usernames.
+The API skips local integration directories without a readable installation record. Admin lists them for diagnosis. The adoption endpoint, `standalone.adopt` job type and `adoptable` field are gone. The inventory reports `provenance: null` when no source was recorded. Follow the [host installation instructions](../docs/docs/administration/community-extensions.md#standalone-integrations) to install a reviewed archive.
+
+Assisted privacy requests no longer accept the `username` subject locator type because OpenMapX accounts have no usernames.
 
 Secret system settings, such as the SMTP password, live encrypted in a new
 `system_secret` table instead of in clear in `system_setting`; its updater is
@@ -127,11 +121,6 @@ development databases. No released installation exists.
 
 ## Required action
 
-Install fresh with an empty database volume. The API refuses to start on a
-database created before this change and reports
-`schema "data_manager" already exists`; there is no upgrade path. Recreate
-local development databases and apply the migrations again.
+Install beta from scratch with an empty database and new instance storage. Pre-beta installations cannot be upgraded or migrated, including through backup and restore. Use a fresh database and apply the migrations for local development too.
 
-Later schema changes are made the usual way: once a release containing this
-baseline is installed anywhere, each change adds an incremental migration and
-the baseline is never regenerated again.
+Starting with beta, subsequent schema changes use incremental migrations to preserve installed data.

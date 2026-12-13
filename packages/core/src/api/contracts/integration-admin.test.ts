@@ -55,9 +55,6 @@ const inventory = [
   ["applyAdminCredentialTransfer", "POST", "/api/admin/credential-transfer/apply"],
 
   ["listAdminStandaloneIntegrations", "GET", "/api/admin/standalone-integrations"],
-  ["removeAdminStandaloneIntegration", "POST", "/api/admin/standalone-integrations/:id/remove"],
-  ["previewAdminStandaloneIntegration", "POST", "/api/admin/standalone-integrations/preview"],
-  ["installAdminStandaloneIntegration", "POST", "/api/admin/standalone-integrations/install"],
   ["listAdminIntegrations", "GET", "/api/admin/integrations"],
   ["getAdminIntegration", "GET", "/api/admin/integrations/:id"],
   ["listAdminIntegrationEnvVars", "GET", "/api/admin/integrations/env-vars"],
@@ -239,11 +236,7 @@ const detail = {
 function success(
   id: Exclude<
     keyof typeof contracts.integrationAdminOperations,
-    | "previewAdminStandaloneIntegration"
-    | "installAdminStandaloneIntegration"
-    | "listAdminStandaloneIntegrations"
-    | "removeAdminStandaloneIntegration"
-    | "acknowledgeAdminAttention"
+    "listAdminStandaloneIntegrations" | "acknowledgeAdminAttention"
   >,
   value: unknown,
 ) {
@@ -715,24 +708,20 @@ describe("integration administration canonical producer contracts", () => {
   });
 });
 
-it.each(["previewAdminStandaloneIntegration", "installAdminStandaloneIntegration"] as const)(
-  "retains standalone durable acceptance for %s",
-  (id) => {
-    const op = contracts.integrationAdminOperations[id];
-    expect(
-      op.responses[202].schema.parse({
-        jobId: "568ce225-448a-4a8f-86c3-3994d4c6d8a9",
-        operationId: "99b22375-7d2c-486c-a2f5-d92391ceda2a",
-      }),
-    ).toEqual({
-      jobId: "568ce225-448a-4a8f-86c3-3994d4c6d8a9",
-      operationId: "99b22375-7d2c-486c-a2f5-d92391ceda2a",
-    });
-    expect(op.request.headers.safeParse({ "idempotency-key": "fixture-operation" }).success).toBe(
-      true,
-    );
-  },
-);
+it("keeps local integration inventory read-only", () => {
+  const ops = contracts.integrationAdminOperations;
+  expect(ops.listAdminStandaloneIntegrations.method).toBe("GET");
+  for (const id of [
+    "previewAdminStandaloneIntegration",
+    "installAdminStandaloneIntegration",
+    "removeAdminStandaloneIntegration",
+  ]) {
+    expect(ops).not.toHaveProperty(id);
+  }
+  expect(
+    Object.values(ops).filter((op) => op.path.startsWith("/api/admin/standalone-integrations")),
+  ).toEqual([ops.listAdminStandaloneIntegrations]);
+});
 
 describe("attention list contracts", () => {
   it("bounds stored translation codes and parameter values", () => {
