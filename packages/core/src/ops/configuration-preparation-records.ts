@@ -4,7 +4,6 @@ import { COMPONENT_ID_PATTERN } from "../component-id";
 import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { strictlyAscending } from "../utils/strictlyAscending";
-import { protectedConfigurationReconcileIdsSchema } from "./configuration-handoff-records";
 import { coordinatorLifecycleMetadataSchema } from "./coordinator-lifecycle-records";
 import { configurationSnapshotSchema, trustedConfigurationPayloadSchema } from "./trusted-config";
 
@@ -60,9 +59,9 @@ export const platformConfigurationIntentSchema = z
     expectedCurrentRevisionId: revision.nullable(),
     configuration: platformConfigurationSchema,
     affectedServiceIds: z.array(id).max(256).refine(strictlyAscending),
-    reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),
-    // A platform change never selects, applies or converges a release: those
-    // are the host operator's CLI commands. The strict object refuses both.
+    // A platform change never selects, applies or converges a release, and
+    // never reconciles protected services it does not affect: those are the
+    // host operator's CLI commands. The strict object refuses all three.
     expectedDesiredRowVersion: z
       .string()
       .regex(/^\d{1,10}$/)
@@ -103,14 +102,7 @@ export const preparedConfigurationRecordSchema = z.strictObject({
   parentDeadlineAt: z.number().int().nonnegative().safe(),
   affectedServiceIds: z.array(id).max(256),
   apiFollowUp: z
-    .enum([
-      "none",
-      "service-apply",
-      "integration-reload",
-      "coordinator-apply",
-      "coordinator-update",
-      "platform-apply",
-    ])
+    .enum(["none", "service-apply", "integration-reload", "coordinator-apply", "platform-apply"])
     .optional(),
   privatePlatformIntent: platformConfigurationIntentSchema.optional(),
   privateCoordinatorLifecycle: coordinatorLifecycleMetadataSchema.optional(),

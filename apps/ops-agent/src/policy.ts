@@ -53,11 +53,8 @@ export function serviceActionForOperation(kind: OpsOperationKind): ServiceAction
     case "service.recreateIsolated":
     case "service.remove":
       return "apply";
-    case "service.image.stage":
     case "service.pull":
       return "pull";
-    case "service.update":
-      return "update";
     case "service.build":
       return "build";
     case "service.logs":
@@ -114,9 +111,7 @@ export function createRegistryResourcePolicy(options: {
         decision.available &&
         (kind === "coreService.restart"
           ? decision.workflow === "core-restart"
-          : kind === "service.image.stage"
-            ? decision.execution === "direct" || decision.workflow === "image-stage"
-            : decision.execution === "direct")
+          : decision.execution === "direct")
       );
     },
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
@@ -299,39 +294,17 @@ export function createRegistryResourceClaimer(options: {
             snapshot,
             action,
           );
-          // A coordinator pull is only the first step of its update, which names
-          // its candidate; a bare data-manager pull stays unavailable.
-          const checkedCoordinatorUpdate =
-            operation.kind === "service.pull" &&
-            operation.serviceId === "data-manager" &&
-            !!operation.candidateId &&
-            decideServiceAction(
-              {
-                revisionId: options.registryRevision ?? "registry-v1",
-                services: [service],
-                enabledServiceIds: options.enabledServiceIds?.() ?? registeredServiceIds,
-              },
-              snapshot,
-              "update",
-            ).workflow === "coordinator-update";
           if (
             !registeredServiceIds.has(operation.serviceId) ||
             (!decision.available &&
-              !checkedCoordinatorUpdate &&
               !(
                 operation.kind === "service.remove" &&
                 !service.isBuiltIn &&
                 decision.reason === "disabled"
               )) ||
             (decision.execution !== "direct" &&
-              !checkedCoordinatorUpdate &&
-              !(operation.kind === "service.image.stage" && decision.workflow === "image-stage") &&
               !(operation.kind === "coreService.restart" && decision.workflow === "core-restart") &&
-              !(
-                owner?.maintenanceStep &&
-                (operation.kind === "service.recreate" ||
-                  operation.kind === "service.recreateIsolated")
-              ))
+              !(owner?.maintenanceStep && operation.kind === "service.recreate"))
           )
             return null;
           if (

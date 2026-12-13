@@ -64,6 +64,13 @@
       "when": 1797174336434,
       "tag": "0008_retire_admin_restore",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797177942420,
+      "tag": "0009_retire_admin_deployment",
+      "breakpoints": true
     }
   ]
 }

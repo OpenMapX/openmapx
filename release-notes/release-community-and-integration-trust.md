@@ -30,10 +30,7 @@ clone and pull with umask `022`.
   them. One it did not install, or whose files changed, is left out and
   reported in the agent's startup log and in **Run diagnostics**.
 
-It also fixes trusted configuration requests (applying settings, the service
-selection or secrets from the admin panel): the agent bound each request to one
-form of its authority revision and checked another, so every request ended
-"not committed".
+It also fixes applying settings and secrets from the admin panel. The agent bound each request to one form of its authority revision and checked another, so every request ended "not committed".
 
 ## Who is affected
 

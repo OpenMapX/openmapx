@@ -1,5 +1,4 @@
 import z from "zod/v4";
-import { adminCountSchema } from "../admin";
 
 export const adminServiceDeploymentSchema = z.strictObject({
   selfHosted: z.boolean(),
@@ -8,19 +7,6 @@ export const adminServiceDeploymentSchema = z.strictObject({
   hostDir: z.string().nullable(),
   composeRendered: z.boolean(),
   infraDir: z.string(),
-});
-export const adminServiceHardlinksSchema = z.strictObject({
-  applied: z.boolean(),
-  linked: adminCountSchema,
-  skipped: adminCountSchema,
-  pruned: adminCountSchema,
-  entries: adminCountSchema,
-  via: z.string().optional(),
-});
-export const adminServiceComposeStartedSchema = z.strictObject({
-  ok: z.boolean(),
-  stdout: z.string(),
-  hardlinks: adminServiceHardlinksSchema,
 });
 export const ADMIN_COMPOSE_REVISION_HEADER = "x-openmapx-current-configuration";
 export const adminComposeRenderInputSchema = z.strictObject({
@@ -107,8 +93,6 @@ export const adminServiceSharedMobilitySchema = z.strictObject({
 });
 
 export type AdminServiceDeployment = z.infer<typeof adminServiceDeploymentSchema>;
-export type AdminServiceHardlinks = z.infer<typeof adminServiceHardlinksSchema>;
-export type AdminServiceComposeStarted = z.infer<typeof adminServiceComposeStartedSchema>;
 export type AdminDawarichSecretState = z.infer<typeof adminDawarichSecretStateSchema>;
 export type AdminDawarichStatus = z.infer<typeof adminDawarichStatusSchema>;
 export type AdminDawarichProvision = z.infer<typeof adminDawarichProvisionSchema>;

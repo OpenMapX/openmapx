@@ -6,6 +6,7 @@ import { cliControlContext, completeCliCommand } from "../lib/control-context";
 import { dockerComposeStream } from "../lib/docker";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { refuseInAgent } from "../lib/host-only";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { expandPresets, PRESET_HELP, UnknownPresetError } from "../lib/presets";
@@ -208,6 +209,7 @@ export function registerServicesCommands(program: Command): void {
     .command("enable <ids...>")
     .description(`Persistently add services to ${SERVICE_SELECTION_FILE}`)
     .action(async (ids: string[]) => {
+      refuseInAgent("services enable");
       try {
         const state = await enableSelectedServices(ids);
         const applied = await getServiceSelectionSummary();
@@ -227,6 +229,7 @@ export function registerServicesCommands(program: Command): void {
     .command("disable <ids...>")
     .description(`Persistently remove services from ${SERVICE_SELECTION_FILE}`)
     .action(async (ids: string[]) => {
+      refuseInAgent("services disable");
       try {
         const state = await disableSelectedServices(ids);
         const applied = await getServiceSelectionSummary();
@@ -444,6 +447,7 @@ export function registerServicesCommands(program: Command): void {
         ids: string[],
         options: { preset?: string; deps?: boolean; expectedConfigurationRevision?: string },
       ) => {
+        refuseInAgent("services update");
         const allIds = mergeIdsWithPresets(ids, options.preset);
         if (allIds.length === 0) {
           log.err("No services selected. Pass <ids...> or --preset.");

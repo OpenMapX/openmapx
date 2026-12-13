@@ -42,7 +42,6 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",
   "artifactTransfer.import",
   "artifactTransfer.export",
-  "stack.start",
   "stack.stop",
   "coreService.restart",
   "service.start",
@@ -51,7 +50,6 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   "service.remove",
   "service.recreate",
   "service.recreateIsolated",
-  "service.update",
   "serviceRepository.remove",
   // Must not race a start of the owning service; the other extension
   // resource kinds touch no container and claim nothing.
@@ -127,19 +125,10 @@ const motisLeaf: KindSettlement = { completesAfterCancel: onlyFor("data-manager"
 
 const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
   "coreService.restart": { beginsOwnEffect: always },
-  "service.image.stage": { beginsOwnEffect: always, refusesBeforeEffectOnError: true },
   "backup.prune": {
     beginsOwnEffect: always,
     refusesBeforeEffectOnError: true,
     completesAfterCancel: onlyFor("api"),
-  },
-  // The fixed DM pull runtime performs its source/target-index checks under
-  // writer -> release lock, then begins immediately before Docker.
-  "service.pull": {
-    beginsOwnEffect: (operation) =>
-      operation.kind === "service.pull" &&
-      operation.serviceId === "data-manager" &&
-      !!operation.candidateId,
   },
   "services.buildAll": { dropsFailureResultOnSuccess: true },
   // A cancelled maintenance ends with the step that was in flight.

@@ -36,11 +36,7 @@ import {
   prepareAdminJobOperationRoot,
   readProjection,
 } from "./admin-job-ops";
-import {
-  issueApiJobChildAssertion,
-  prepareApiJobChildAttempt,
-  prepareApiJobRoot,
-} from "./admin-job-parent";
+import { issueApiJobChildAssertion, prepareApiJobChildAttempt } from "./admin-job-parent";
 import {
   type AdminJobCandidate,
   type CandidatePhase,
@@ -108,7 +104,6 @@ import {
   assertCoordinatorLifecycleIntent,
   assertRetainedCoordinatorLifecycleProvenance,
   type CoordinatorLifecycleIntent,
-  coordinatorPullStepAddress,
 } from "./coordinator-lifecycle";
 import { capturedBindingState } from "./integration-binding-state";
 import type { JobContext } from "./job-runner";
@@ -275,8 +270,7 @@ async function concludeWithoutChange(
 }
 /**
  * Gives up a candidate whose rows were not saved: a prepared maintenance is
- * settled `abandon` (unused), a coordinator pull never sent is closed, and the
- * agent drops the record.
+ * settled `abandon` (unused) and the agent drops the record.
  */
 async function abandonCandidate(
   candidate: ValidatedConfigurationCandidate,
@@ -405,67 +399,16 @@ export async function persistAndApplyProspectiveConfiguration(
   };
 }
 
-/** Before the first preparation attempt: the coordinator pull and the
- * old-revision coordinator prerequisite; then the agent's preparation. */
+/** Before the first preparation attempt: the old-revision coordinator
+ * prerequisite; then the agent's preparation. */
 async function prepareMaintenance(candidate: ValidatedConfigurationCandidate): Promise<void> {
   const state = candidate.state,
     { job } = administrativeConfigurationState(state.writer),
     record = state.record;
   const prepareKey = guaranteed(record.prepareOperationKey, "preparation step");
   if (!readProjection(job.protocol).operations[prepareKey]?.attempt) {
-    // A coordinator update pulls its image first, as an ordinary keyed step
-    // that names the candidate; the maintenance commits what it pulled.
-    const lifecycle = record.privateCoordinatorLifecycle;
-    const pullStep =
-      lifecycle?.action === "update"
-        ? coordinatorPullStepAddress(job.jobId, lifecycle.originalOrdinal)
-        : undefined;
-    const pull = async (step: string) => {
-      try {
-        await executeAdminJobOperation(
-          job,
-          {
-            kind: "service.pull",
-            serviceId: "data-manager",
-            expectedConfigurationRevisionId: guaranteed(
-              candidate.expectedCurrentRevisionId,
-              "expected revision",
-            ),
-            candidateId: candidate.candidateId,
-          },
-          "configuration.coordinator-pull",
-          {
-            operationKey: step,
-            // Under the candidate's parent, which its maintenance preparation shares.
-            preparedRoot: prepareApiJobRoot(
-              {
-                ...job,
-                checkpointResult: {
-                  ...job.checkpointResult,
-                  _parentExecution: {
-                    operationKey: record.parentOperationKey,
-                    fingerprint: record.parentFingerprint,
-                    deadlineAt: record.parentDeadlineAt,
-                  },
-                },
-              },
-              "service.pull",
-              step,
-            ),
-          },
-        );
-      } catch (error) {
-        if (error instanceof ApiOpsError && error.errorClass !== "recovery_required")
-          throw new CandidateRefused("Original coordinator pull failed before maintenance");
-        throw error;
-      }
-    };
-    // A pull sent before a restart is observed before the coordinator's state is read.
-    const pullSent = pullStep !== undefined && hasRetainedAdminJobOperation(job, pullStep);
-    if (pullStep && pullSent) await pull(pullStep);
-    await prepareMaintenanceCoordinator(candidate, state, pullSent);
-    if (pullStep && !pullSent) await pull(pullStep);
-    // A candidate that expired while its image downloaded acquires no maintenance.
+    await prepareMaintenanceCoordinator(candidate, state);
+    // A candidate that expired while its coordinator started acquires no maintenance.
     if (Date.parse(record.snapshot.expiresAt) <= Date.now())
       throw new CandidateRefused("Configuration candidate expired");
   }
@@ -1212,7 +1155,7 @@ export async function prepareProspectiveConfiguration(input: {
           (platformIntent
             ? "platform-apply"
             : coordinator
-              ? (`coordinator-${coordinator.action}` as const)
+              ? "coordinator-apply"
               : input.followUp) ?? (migration ? "integration-reload" : "none");
         const root = maintenanceId
           ? prepareAdminJobOperationRoot(
@@ -1228,21 +1171,13 @@ export async function prepareProspectiveConfiguration(input: {
             )
           : prepareAdminJobOperationRoot(owner.job, kind, input.operationKey);
         const coordinatorLifecycle = coordinator
-          ? coordinator.action === "apply"
-            ? {
-                version: 1 as const,
-                serviceId: "data-manager" as const,
-                action: "apply" as const,
-                originalOrdinal: null,
-                noDeps: false as const,
-              }
-            : {
-                version: 1 as const,
-                serviceId: "data-manager" as const,
-                action: "update" as const,
-                originalOrdinal: guaranteed(coordinator.originalOrdinal, "coordinator ordinal"),
-                noDeps: coordinator.noDeps,
-              }
+          ? {
+              version: 1 as const,
+              serviceId: "data-manager" as const,
+              action: "apply" as const,
+              originalOrdinal: null,
+              noDeps: false as const,
+            }
           : undefined;
         const applyOperationKey = maintenanceId
           ? controlChildOperationKey(root.operationKey, "configuration-commit", 0)
@@ -1576,12 +1511,11 @@ async function coordinatorState(candidate: ValidatedConfigurationCandidate, stat
 }
 
 /** The old-revision coordinator a maintenance needs is started outside the
- * maintenance, before its preparation. A coordinator update observes the old
- * coordinator it already found running and never starts it after the pull. */
+ * maintenance, before its preparation. A coordinator Apply leaves the old
+ * coordinator it already found running as it is. */
 async function prepareMaintenanceCoordinator(
   candidate: ValidatedConfigurationCandidate,
   state: CandidateState,
-  pullSent: boolean,
 ): Promise<void> {
   if (
     !state.record.maintenanceId ||
@@ -1600,24 +1534,8 @@ async function prepareMaintenanceCoordinator(
   job.signal.throwIfAborted();
   if (Date.parse(state.record.snapshot.expiresAt) <= Date.now())
     throw new CandidateRefused("Configuration candidate expired");
-  const lifecycle = state.record.privateCoordinatorLifecycle,
-    projection = readProjection(job.protocol);
-  if (lifecycle && pullSent) {
-    if (projection.operations[fixed.root.operationKey])
-      await executeAdminJobOperation(
-        job,
-        fixed.operation,
-        "configuration-maintenance.coordinator",
-        {
-          operationKey: fixed.stepAddress,
-          preparedRoot: fixed.root,
-        },
-      );
-    if ((await coordinatorState(candidate, state)) !== "running")
-      throw new JobObservationPending("recovery_required");
+  if (state.record.privateCoordinatorLifecycle && state.preview?.coordinatorState === "running")
     return;
-  }
-  if (lifecycle && state.preview?.coordinatorState === "running") return;
   await executeAdminJobOperation(job, fixed.operation, "configuration-maintenance.coordinator", {
     operationKey: fixed.stepAddress,
     preparedRoot: fixed.root,

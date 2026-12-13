@@ -17,8 +17,7 @@ The administrative and data job tables share one vocabulary, listed in
   data-manager execution API return these values unchanged; the former
   `success`, `ok`, `error`, `partial` and `canceled` are gone.
 - Administrative job types follow `<area>.<object>.<verb>`. Renamed:
-  `service.core-restart` → `service.core.restart`, `service.images.pull` →
-  `service.image.pull`, `service.bulk` → `service.batch.run`, `data.operation` →
+  `service.core-restart` → `service.core.restart`, `service.bulk` → `service.batch.run`, `data.operation` →
   `data.operation.run`, `backup.operation` → `backup.operation.run` and
   `system.diagnostics` → `system.diagnostics.collect`.
 - A data job records what started it in `trigger` (`api`, `agent`, `cli`,

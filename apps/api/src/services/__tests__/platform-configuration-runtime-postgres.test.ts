@@ -91,7 +91,7 @@ vi.mock("../service-registry", () => ({
   getServiceRegistry: () => state.registry ?? { list: () => state.services },
 }));
 
-type Mode = "platform" | "launch-reply-lost" | "resource" | "release-denied";
+type Mode = "platform" | "launch-reply-lost" | "release-denied";
 
 const IDS = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
 /** The attempt file a `docker run` of a candidate's release helper names. */
@@ -139,7 +139,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await state.fixture?.stop();
     });
 
-    it.each<Mode>(["platform", "launch-reply-lost", "resource", "release-denied"])(
+    it.each<Mode>(["platform", "launch-reply-lost", "release-denied"])(
       "%s: applies an ordinary change through one maintenance",
       async (mode) => {
         // A host installed from a release, with a newer checked release cached.
@@ -397,14 +397,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               await previewAdminPlatformConfiguration(
                 {
                   expectedCurrentRevisionId: host.initial.revisionId,
-                  changes:
-                    mode === "resource"
-                      ? { version: 1 as const }
-                      : {
-                          version: 1 as const,
-                          backupRetentionDays: { source: "database", value: 14 },
-                        },
-                  ...(mode === "resource" ? { reconcileServiceIds: ["ops-agent" as const] } : {}),
+                  changes: { version: 1, backupRetentionDays: { source: "database", value: 14 } },
                 },
                 headers,
                 { client },
@@ -516,6 +509,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             expect(runningRelease).toMatch(/^[a-f0-9]{64}$/);
             expect(runningRelease).not.toBe(checkedRelease.manifestDigest);
             const refusals = [
+              // A no-op settings preview cannot name a protected service to recreate.
+              await post("/api/admin/platform/configuration/preview", {
+                expectedCurrentRevisionId: host.initial.revisionId,
+                changes: { version: 1 },
+                reconcileServiceIds: ["ops-agent"],
+              }),
               // A checked release selected through the platform preview.
               await post("/api/admin/platform/configuration/preview", {
                 expectedCurrentRevisionId: host.initial.revisionId,
@@ -541,7 +540,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
                 release: checkedRelease,
               }),
             ];
-            expect(refusals.map(({ status }) => status)).toEqual([400, 400, 400]);
+            expect(refusals.map(({ status }) => status)).toEqual([400, 400, 400, 400]);
             // The retired system update route no longer exists.
             expect(
               (
@@ -560,10 +559,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           }
 
           const reviewed = await review();
-          if (mode === "resource") {
-            expect(reviewed.preview.configuration).toEqual({ version: 1 });
-            expect(reviewed.preview.affectedServiceIds).toEqual(["ops-agent"]);
-          }
+          expect(reviewed.preview).not.toHaveProperty("reconcileServiceIds");
           expect(reviewed.preview).not.toHaveProperty("release");
           expect(reviewed.preview.values).not.toHaveProperty("releaseSelector");
           const accepted = await apply();
@@ -615,8 +611,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             host.calls
               .filter((args) => args[0] === "compose" && args.includes("up"))
               .map((args) => args.at(-1)),
-          ).toEqual(mode === "resource" ? ["ops-agent"] : protectedTargets);
-          if (mode !== "resource") expect(await readDesiredPlatform()).toHaveLength(1);
+          ).toEqual(protectedTargets);
+          expect(await readDesiredPlatform()).toHaveLength(1);
           // The ordinary change downloads nothing and leaves the running release.
           expect(pulls()).toEqual([]);
           if (release) {

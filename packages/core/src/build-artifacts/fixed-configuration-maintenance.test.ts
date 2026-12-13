@@ -141,7 +141,7 @@ it("rebuilds the same plan from the frozen coordinator image", () => {
   const source = input();
   const coordinatorImage = {
     action: "apply" as const,
-    noDeps: false,
+    noDeps: false as const,
     imageReference: "example/data-manager:1",
     imageId: `sha256:${"e".repeat(64)}`,
     releaseSelectionDigest: "f".repeat(64),
@@ -153,6 +153,24 @@ it("rebuilds the same plan from the frozen coordinator image", () => {
   });
   expect(rebuilt.planDigest).toBe(plan.planDigest);
   expect(rebuilt.steps).toEqual(plan.steps);
+});
+
+it("never freezes a coordinator update's pulled image or an isolated coordinator recreate", () => {
+  const apply = {
+    action: "apply" as const,
+    noDeps: false as const,
+    imageReference: "example/data-manager:1",
+    imageId: `sha256:${"e".repeat(64)}`,
+    releaseSelectionDigest: "f".repeat(64),
+  };
+  for (const coordinatorImage of [
+    { ...apply, action: "update" },
+    { ...apply, action: "update", noDeps: true },
+    { ...apply, noDeps: true },
+  ])
+    expect(() =>
+      buildFixedConfigurationMaintenancePlan({ ...input(), coordinatorImage } as never),
+    ).toThrow();
 });
 
 it("plans a complete 13-service stack's release in one step and refuses a handoff beside it", () => {

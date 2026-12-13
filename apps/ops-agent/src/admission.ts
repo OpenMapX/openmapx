@@ -15,7 +15,6 @@ import {
   replaceControlRegisteredServiceIds,
   retainAdmittedControlExecution,
   retainDataUpdatePlan,
-  retainFixedServiceLifecyclePlan,
   retainFixedSingleDataPlan,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
@@ -71,7 +70,6 @@ import {
   OpsNotWiredError,
   type OpsRuntime,
 } from "./runtime";
-import { prepareServiceUpdateAdmission } from "./service-lifecycle-runtime";
 import { LEASED_KINDS } from "./settlement";
 
 export const DEFAULT_BODY_LIMIT = 32 * 1024;
@@ -423,11 +421,8 @@ export function createAdmission(options: {
       }
       const policy = OPS_KIND_POLICIES[operation.kind];
       const operationFingerprint = opsOperationFingerprint(operation);
-      if (
-        operation.kind === "service.pull" &&
-        operation.serviceId === "data-manager" &&
-        !operation.candidateId
-      )
+      // Data-manager's image is pulled on the host, never by the agent.
+      if (operation.kind === "service.pull" && operation.serviceId === "data-manager")
         throw new OpsExecutionFailure("configuration_prerequisite", {});
       let controlAdmission: ReturnType<typeof inspectControlAdmission> | undefined;
       const parentHeader = request.headers["x-openmapx-parent-execution"];
@@ -755,12 +750,9 @@ export function createAdmission(options: {
                       ]),
                     ]
                   : "serviceId" in operation &&
-                      ![
-                        "service.start",
-                        "service.recreate",
-                        "service.recreateIsolated",
-                        "service.update",
-                      ].includes(operation.kind)
+                      !["service.start", "service.recreate", "service.recreateIsolated"].includes(
+                        operation.kind,
+                      )
                     ? [operation.serviceId]
                     : controlRegisteredServiceIds(options.controlInstallation));
             } catch (error) {
@@ -832,15 +824,6 @@ export function createAdmission(options: {
                 job.operation.kind === "data.update"
                   ? prepareDataUpdateAdmission(runtime, executionFor(job), job.operation, targets)
                   : undefined;
-              const lifecyclePlan =
-                job.operation.kind === "service.update"
-                  ? prepareServiceUpdateAdmission(
-                      runtime,
-                      executionFor(job),
-                      job.operation,
-                      targets,
-                    )
-                  : undefined;
               const authority = await retainAdmittedControlExecution(options.controlInstallation, {
                 execution: executionFor(job),
                 operation: job.operation,
@@ -858,14 +841,12 @@ export function createAdmission(options: {
                       ],
                     }
                   : {}),
-                ...(lifecyclePlan ? { reservations: [lifecyclePlan.rootReservation] } : {}),
                 ...(maintenancePlan ? { reservations: maintenancePlan.reservations } : {}),
               });
               if (fixedDataPlan) retainFixedSingleDataPlan(authority, fixedDataPlan);
               if (dataUpdatePlan) retainDataUpdatePlan(authority, dataUpdatePlan);
               if (preparedArtifactImport)
                 retainArtifactImportPlan(authority, preparedArtifactImport);
-              if (lifecyclePlan) retainFixedServiceLifecyclePlan(authority, lifecyclePlan);
               table.authorities.set(job.operationId, authority);
               if (LEASED_KINDS.has(job.operation.kind)) {
                 const lease = await acquireArtifactTargetLease({

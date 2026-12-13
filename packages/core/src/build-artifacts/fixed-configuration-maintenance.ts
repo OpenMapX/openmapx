@@ -45,9 +45,11 @@ const ids = z
   .max(256)
   .refine(strictlyAscending);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+// The coordinator Apply's image, as the current generation names it; the
+// maintenance never pulls or updates data-manager's image.
 const coordinatorImageSchema = z.strictObject({
-  action: z.enum(["apply", "update"]),
-  noDeps: z.boolean(),
+  action: z.literal("apply"),
+  noDeps: z.literal(false),
   imageReference: servicePullResultSchema.shape.imageReference,
   imageId: servicePullResultSchema.shape.imageId,
   releaseSelectionDigest: servicePullResultSchema.shape.releaseSelectionDigest,
@@ -321,11 +323,10 @@ export function buildFixedConfigurationMaintenancePlan(
       handoff.serviceIds.some((id) => !serviceIds.includes(id) || recreates.includes(id)))
   )
     throw Error("Fixed protected handoff scope conflict");
-  if (
-    input.coordinatorImage &&
-    (canonicalJson(recreates) !== '["data-manager"]' ||
-      (input.coordinatorImage.action === "apply" && input.coordinatorImage.noDeps))
-  )
+  const coordinatorImage = input.coordinatorImage
+    ? coordinatorImageSchema.parse(input.coordinatorImage)
+    : undefined;
+  if (coordinatorImage && canonicalJson(recreates) !== '["data-manager"]')
     throw Error("Fixed coordinator image expectation conflict");
   if (
     recreates.length !== input.recreateServiceIds.length ||
@@ -358,7 +359,7 @@ export function buildFixedConfigurationMaintenancePlan(
     intents.push({
       phase: "maintenance-recreate",
       operation: {
-        kind: input.coordinatorImage?.noDeps ? "service.recreateIsolated" : "service.recreate",
+        kind: "service.recreate",
         serviceId,
         expectedConfigurationRevisionId: operation.revisionId,
         maintenanceId: operation.maintenanceId,
@@ -386,7 +387,7 @@ export function buildFixedConfigurationMaintenancePlan(
         version: 1,
         binding,
         serviceIds,
-        ...(input.coordinatorImage ? { coordinatorImage: input.coordinatorImage } : {}),
+        ...(coordinatorImage ? { coordinatorImage } : {}),
         ...(handoff ? { handoff } : {}),
         steps: intents.map((step, ordinal) => ({ ...step, ordinal, serviceIds })),
       }),
@@ -480,7 +481,7 @@ export function buildFixedConfigurationMaintenancePlan(
       candidateRecordDigest: input.candidateRecordDigest,
       sourceAuthorityRevision: input.sourceAuthorityRevision,
       previewDigest: input.previewDigest,
-      ...(input.coordinatorImage ? { coordinatorImage: input.coordinatorImage } : {}),
+      ...(coordinatorImage ? { coordinatorImage } : {}),
       ...(handoff ? { handoff, nestedHandoff } : {}),
       serviceIds,
       planDigest,
@@ -520,9 +521,7 @@ export function assertFixedConfigurationMaintenancePlan(
   if (!first || first.phase !== "configuration-commit")
     throw Error("Missing fixed generation step");
   const recreateServiceIds = plan.steps.flatMap((step) =>
-    step.operation.kind === "service.recreate" || step.operation.kind === "service.recreateIsolated"
-      ? [step.operation.serviceId]
-      : [],
+    step.operation.kind === "service.recreate" ? [step.operation.serviceId] : [],
   );
   const rebuilt = buildFixedConfigurationMaintenancePlan({
     prepare: plan.prepare,

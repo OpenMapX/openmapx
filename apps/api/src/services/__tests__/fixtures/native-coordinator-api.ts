@@ -1,5 +1,6 @@
-/** Actual queued API producer/reconciler. Only its owning test controls HTTP
- * reply delivery and kills this native process; no DB/service/authority mocks.
+/** Actual queued data-manager Apply producer/reconciler. Only its owning test
+ * controls HTTP reply delivery and kills this native process; no
+ * DB/service/authority mocks.
  * `update-request` hands the owning test's `system.update` payload to the
  * production producer, which takes only a check: a forged release payload
  * must be refused before the job runner writes or asks the agent anything. */
@@ -8,7 +9,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "../../../db";
-import { handleServiceBulkJob } from "../../admin-job-handlers";
 import { serviceApply } from "../../admin-ops";
 import { jobRunner } from "../../job-runner";
 import { initServiceRegistry } from "../../service-registry";
@@ -16,12 +16,10 @@ import { initServiceRegistry } from "../../service-registry";
 let body = "";
 for await (const chunk of process.stdin) body += chunk;
 const input = JSON.parse(body) as {
-  action: "apply" | "update" | "update-request" | "reconcile";
+  action: "apply" | "update-request" | "reconcile";
   actorId?: string;
   updatePayload?: unknown;
   jobId?: string;
-  serviceIds?: string[];
-  noDeps?: boolean;
   filesystemFault?: "after-retirement-unlink";
 };
 if (input.filesystemFault !== undefined && input.filesystemFault !== "after-retirement-unlink")
@@ -67,7 +65,6 @@ try {
     action: "apply",
     ...(await serviceApply(ctx.payload.service as string, ctx)),
   }));
-  jobRunner.register("service.batch.run", handleServiceBulkJob);
   let id: string;
   if (input.action === "reconcile") {
     if (typeof input.jobId !== "string" || !/^[a-f0-9-]{36}$/.test(input.jobId))
@@ -90,21 +87,13 @@ try {
         input.actorId,
       );
     } else {
-      if (input.action !== "apply" && input.action !== "update")
-        throw Error("Invalid fixture action");
-      id =
-        input.action === "apply"
-          ? await jobRunner.enqueueMaintenance(
-              "service.apply",
-              { service: "data-manager" },
-              "native-coordinator-admin",
-              randomUUID(),
-            )
-          : await jobRunner.enqueue("service.batch.run", {
-              action: "update",
-              serviceIds: input.serviceIds ?? ["data-manager"],
-              ...(input.noDeps ? { noDeps: true } : {}),
-            });
+      if (input.action !== "apply") throw Error("Invalid fixture action");
+      id = await jobRunner.enqueueMaintenance(
+        "service.apply",
+        { service: "data-manager" },
+        "native-coordinator-admin",
+        randomUUID(),
+      );
     }
     process.stdout.write(JSON.stringify({ event: "queued", jobId: id }) + "\n");
     const until = Date.now() + 240000;

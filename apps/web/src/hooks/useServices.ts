@@ -139,35 +139,11 @@ export function useServiceHealthCheck() {
     serviceOrThrow(sdk.checkAdminServices(undefined, { client })),
   );
 }
-export function useServiceSelectionSave() {
-  return useServiceWrite({ kind: "catalog" }, (client, selectedRoots: string[]) =>
-    serviceOrThrow(
-      sdk.setAdminServiceSelection(
-        { selectedRoots },
-        { "idempotency-key": crypto.randomUUID() },
-        { client },
-      ),
-    ),
-  );
-}
 export function useServicesBulkAction() {
   return useServiceWrite(
     { kind: "catalog" },
     (client, body: AdminServicesBulkAction, key) =>
       serviceOrThrow(sdk.runAdminServicesBulkAction(body, { "idempotency-key": key }, { client })),
     true,
-  );
-}
-export function useServiceImageStage() {
-  return useServiceWrite(
-    { kind: "catalog" },
-    (client, values: { serviceIds: string[]; idempotencyKey: string }) =>
-      serviceOrThrow(
-        sdk.pullAdminServiceImages(
-          { serviceIds: values.serviceIds },
-          { "idempotency-key": values.idempotencyKey },
-          { client },
-        ),
-      ),
   );
 }

@@ -9,6 +9,4 @@ export const GetAdminService200ActionsPullWorkflow = {
   "core-restart": "core-restart",
   "system-update": "system-update",
   "coordinator-apply": "coordinator-apply",
-  "coordinator-update": "coordinator-update",
-  "image-stage": "image-stage",
 } as const;

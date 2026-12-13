@@ -73,7 +73,7 @@ function admit(operation: OpsOperation, reserve = false, serviceIds = targets) {
             version: 1,
             phase: "lifecycle",
             ordinal: 0,
-            kind: "service.update",
+            kind: operation.kind,
             recipient: "fixed-cli",
             serviceIds,
             operationFingerprint,
@@ -127,7 +127,7 @@ it.each(["begun", "bound", "issued"])(
           ? await start()
           : await admit(
               {
-                kind: "service.update",
+                kind: "service.start",
                 serviceId: "motis",
                 expectedConfigurationRevisionId: revision,
               },
@@ -143,7 +143,7 @@ it.each(["begun", "bound", "issued"])(
       if (boundary === "issued") {
         const childKey = randomUUID(),
           operation = {
-            kind: "service.update" as const,
+            kind: "service.start" as const,
             serviceId: "motis",
             expectedConfigurationRevisionId: revision,
           };

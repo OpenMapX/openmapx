@@ -1073,13 +1073,6 @@ export async function pruneAdminServiceBackupsRequest<T>(
 ): Promise<T> {
   return pruneAdminServiceBackupsBound<T>(url, options);
 }
-const pullAdminServiceImagesBound = bindAdminOperation("pullAdminServiceImages");
-export async function pullAdminServiceImagesRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return pullAdminServiceImagesBound<T>(url, options);
-}
 const purgeAdminExtensionBound = bindAdminOperation("purgeAdminExtension");
 export async function purgeAdminExtensionRequest<T>(
   url: string,
@@ -1259,33 +1252,12 @@ export async function setAdminServiceCredentialRequest<T>(
 ): Promise<T> {
   return setAdminServiceCredentialBound<T>(url, options);
 }
-const setAdminServiceSelectionBound = bindAdminOperation("setAdminServiceSelection");
-export async function setAdminServiceSelectionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return setAdminServiceSelectionBound<T>(url, options);
-}
-const startAdminComposeBound = bindAdminOperation("startAdminCompose");
-export async function startAdminComposeRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return startAdminComposeBound<T>(url, options);
-}
 const startAdminReauthenticationBound = bindAdminOperation("startAdminReauthentication");
 export async function startAdminReauthenticationRequest<T>(
   url: string,
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return startAdminReauthenticationBound<T>(url, options);
-}
-const stopAdminComposeBound = bindAdminOperation("stopAdminCompose");
-export async function stopAdminComposeRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return stopAdminComposeBound<T>(url, options);
 }
 const streamAdminActivityJobEventsBound = bindAdminStreamOperation("streamAdminActivityJobEvents");
 export async function streamAdminActivityJobEventsRequest<T>(

@@ -927,7 +927,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     return parseStackStatus(result.stdout);
   };
   const preparedCreation = async (
-    operation: { expectedConfigurationRevisionId: string; serviceId?: string },
+    operation: { expectedConfigurationRevisionId: string; serviceId: string },
     context: OpsExecutionContext,
     // The Compose commands to run in order, given the generation's Compose
     // configuration, which is read once and only when asked for.
@@ -937,8 +937,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     services.assertNoRestoreInProgress(options.stack.infraDir);
     // The executing agent cannot outlive replacing itself; the self-update
     // handoff replaces these services from a helper container instead.
-    if (operation.serviceId && refusesServiceCreation(operation.serviceId))
-      throw new Error("Service action denied");
+    if (refusesServiceCreation(operation.serviceId)) throw new Error("Service action denied");
     if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
     if (context.controlAuthority) await assertControlExecutionForward(context.controlAuthority);
     try {
@@ -957,7 +956,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
                 followUp: "not_started",
                 failure: {
                   reason: "revision_conflict",
-                  failedServiceIds: operation.serviceId ? [operation.serviceId] : [],
+                  failedServiceIds: [operation.serviceId],
                 },
               },
             });
@@ -977,15 +976,9 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
             operation.serviceId !== "data-manager" &&
             list.some((command) => !command.includes("--no-deps"))
           ) {
-            const targets = operation.serviceId
-              ? [operation.serviceId]
-              : services.readAppliedComposeServiceIds(
-                  options.stack.infraDir,
-                  operation.expectedConfigurationRevisionId,
-                );
             if (
               services
-                .composeCreationDependencyIds(await configuration(), targets)
+                .composeCreationDependencyIds(await configuration(), [operation.serviceId])
                 .includes("data-manager")
             )
               throw Error("Coordinator maintenance required before service creation");
@@ -1005,7 +998,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
               await changed(command, context, LIFECYCLE_TIMEOUT_MS, true);
             } catch (error) {
               const wait = command.indexOf("--wait-timeout");
-              if (wait >= 0 && operation.serviceId)
+              if (wait >= 0)
                 context.emitLog(
                   "stderr",
                   `The dependencies ${command.slice(command.indexOf("--no-recreate") + 1).join(", ")} did not start or become healthy within ${command[wait + 1]} seconds; ${operation.serviceId} was not replaced`,
@@ -1032,33 +1025,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
         throw error.cause;
       throw error;
     }
-  };
-  runtime["stack.start"] = async (operation, context) => {
-    // A generation an earlier release rendered can still name services this
-    // release retired; only their removal may touch them.
-    const retired = (await options.retiredServiceIds?.()) ?? new Set<string>();
-    const selected = () =>
-      services
-        .readAppliedComposeServiceIds(
-          options.stack.infraDir,
-          operation.expectedConfigurationRevisionId,
-        )
-        .filter((id) => !retired.has(id));
-    // The coordinator, and the services the agent never replaces, keep their
-    // containers here; their replacements use the dedicated guarded paths.
-    const kept = (id: string) => id === "data-manager" || refusesServiceCreation(id);
-    return preparedCreation(operation, context, () => {
-      const ids = selected();
-      if (ids.length === 0) throw Error("No enabled services to start");
-      if (!ids.some(kept)) return [[...composePrefix(), "up", "-d", "--no-deps", ...ids]];
-      // Start only the protected containers as-is. Starting an ordinary
-      // stopped container here could run its old image before replacement.
-      const ordinary = ids.filter((id) => !kept(id));
-      return [
-        [...composePrefix(), "up", "-d", "--no-recreate", "--no-deps", ...ids.filter(kept)],
-        ...(ordinary.length ? [[...composePrefix(), "up", "-d", "--no-deps", ...ordinary]] : []),
-      ];
-    });
   };
   // One service's start or recreate replaces no other service and never runs
   // the target's old container. Compose would otherwise also replace each

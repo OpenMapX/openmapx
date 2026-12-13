@@ -209,6 +209,30 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         prerequisites: [],
       };
     }
+    it("does not schedule a protected handoff for an empty service entry or rewrite an unchanged setting", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const imported = document("service-preview");
+      imported.serviceConfigs = [
+        { serviceId: "ops-agent", config: {} },
+        { serviceId: "optional", config: { label: "set" } },
+      ];
+      await state.fixture.db
+        .insert(serviceConfig)
+        .values({ serviceId: "optional", config: { label: "set" } });
+      try {
+        const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
+          actorId: "migration-admin",
+          operationKey: createDurableOpsKey("migration.test.no-op", randomUUID()),
+          document: imported,
+        });
+        expect(preview.denials).toEqual([]);
+        expect(preview.platform).toBeUndefined();
+        expect(preview.changes.filter((change) => change.scope === "service-config")).toEqual([]);
+        expect(preview.changes).toContainEqual(expect.objectContaining({ id: "alpha" }));
+      } finally {
+        await state.fixture.db.delete(serviceConfig).where(eq(serviceConfig.serviceId, "optional"));
+      }
+    }, 90000);
     it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
       await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
       const { jobRunner } = await import("../job-runner");

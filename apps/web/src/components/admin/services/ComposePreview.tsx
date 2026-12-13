@@ -8,20 +8,37 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { useComposePreview } from "@/hooks/useComposePreview";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
-import { invalidateServiceAdministration, serviceOrThrow } from "@/lib/admin/serviceAdmin";
+import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useAdminToast } from "../shared/AdminToast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 
+/** The fixed host commands that start and stop the whole stack. */
+const HOST_STACK_COMMANDS = {
+  start: "openmapx compose up",
+  stop: "openmapx compose down",
+} as const;
+
+const code = (chunks: ReactNode) => (
+  <Typography component="code" sx={{ userSelect: "all" }}>
+    {chunks}
+  </Typography>
+);
+
+/**
+ * Previews the generated Compose configuration and generates it. Starting
+ * and stopping the whole stack runs on the host; this view names the fixed
+ * commands and never builds one from a server value.
+ */
 export function ComposePreview() {
   const { client, apiUrl } = useActivityClient();
   return <ComposePreviewView key={apiUrl} client={client} apiUrl={apiUrl} />;
@@ -29,12 +46,10 @@ export function ComposePreview() {
 
 function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityClient>) {
   const t = useTranslations("adminServices");
-  const queryClient = useQueryClient();
   const showToast = useAdminToast();
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const { data, isLoading, error } = useComposePreview();
   const owner = useAdminMutationOwner(client, apiUrl);
-  const composeUpIntent = useRef<string | null>(null);
   const register = useServiceJobRegistration();
   const [renderIntent, setRenderIntent] = useState<{
     revisionId: string | null;
@@ -67,28 +82,6 @@ function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityCli
     },
   });
 
-  const composeUp = useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const execution = owner;
-      const effect = { kind: "compose" } as const;
-      const idempotencyKey = composeUpIntent.current ?? crypto.randomUUID();
-      composeUpIntent.current = idempotencyKey;
-      try {
-        const result = await serviceOrThrow(
-          sdk.startAdminCompose({ "idempotency-key": idempotencyKey }, undefined, { client }),
-        );
-        if (!result.ok) throw new AdminDisplayError(t("composeUpFailed"));
-        composeUpIntent.current = null;
-        void invalidateServiceAdministration(queryClient, apiUrl, effect);
-        if (execution.active) showToast(t("stackStartedUseGuardedApply"));
-        return result;
-      } catch (error) {
-        if (execution.active) showToast(adminErrorText(error, t("composeUpFailed")), "error");
-        throw error;
-      }
-    },
-  });
   if (isLoading) {
     return (
       <Box
@@ -147,11 +140,7 @@ function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityCli
       >
         <Button
           variant="outlined"
-          disabled={
-            renderOnly.isPending ||
-            composeUp.isPending ||
-            data?.expectedCurrentRevisionId === undefined
-          }
+          disabled={renderOnly.isPending || data?.expectedCurrentRevisionId === undefined}
           onClick={() => {
             if (data?.expectedCurrentRevisionId !== undefined)
               setRenderIntent({
@@ -162,33 +151,21 @@ function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityCli
         >
           {t("generateConfiguration")}
         </Button>
-        <Button
-          variant="contained"
-          onClick={() => composeUp.mutate()}
-          disabled={composeUp.isPending || renderOnly.isPending}
-        >
-          {composeUp.isPending ? t("starting") : t("composeUp")}
-        </Button>
       </Stack>
       <Alert severity="info" sx={{ mb: 2 }}>
-        {t("composeUpStartsTheSelected")}
-      </Alert>
-      <Alert severity="info" sx={{ mb: 2 }}>
-        {t.rich("fullShutdown", {
-          command: "openmapx compose down",
-          code: (chunks) => (
-            <Typography component="code" sx={{ userSelect: "all" }}>
-              {chunks}
-            </Typography>
-          ),
-        })}
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          {t.rich("composeUpStartsTheSelected", { command: HOST_STACK_COMMANDS.start, code })}
+        </Typography>
+        <Typography variant="body2">
+          {t.rich("fullShutdown", { command: HOST_STACK_COMMANDS.stop, code })}
+        </Typography>
         <Stack direction="row" sx={{ gap: 1, mt: 1, flexWrap: "wrap" }}>
           <Button
             size="small"
             onClick={async () => {
               try {
                 if (!navigator.clipboard) throw new AdminDisplayError(t("clipboardUnavailable"));
-                await navigator.clipboard.writeText("openmapx compose down");
+                await navigator.clipboard.writeText(HOST_STACK_COMMANDS.stop);
                 if (owner.active) showToast(t("copiedHostShutdownCommand"));
               } catch {
                 if (owner.active) showToast(t("selectAndCopyTheDisplayed"), "error");

@@ -11,10 +11,7 @@ import {
   HOST_PATH_PATTERN,
   MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
-import {
-  MAX_DATABASE_ROLE_SCHEMAS,
-  serviceImageReferenceSchema,
-} from "@openmapx/extension-contracts/service";
+import { MAX_DATABASE_ROLE_SCHEMAS } from "@openmapx/extension-contracts/service";
 import {
   catalogProposalInputSchema,
   catalogProposalSchema,
@@ -190,7 +187,6 @@ export const OPS_OPERATION_KINDS = [
   "configuration.candidate.retain",
   "configuration.candidate.read",
   "configuration.candidate.discard",
-  "stack.start",
   "stack.stop",
   "service.start",
   "service.stop",
@@ -199,9 +195,7 @@ export const OPS_OPERATION_KINDS = [
   "service.recreate",
   "service.recreateIsolated",
   "service.pull",
-  "service.image.stage",
   "service.remove",
-  "service.update",
   "service.build",
   "services.buildAll",
   "service.logs",
@@ -351,7 +345,6 @@ export const OPS_KIND_POLICIES = {
   "configuration.candidate.read": sync("api", 15_000, OPS_MAX_RESULT_BYTES),
   "configuration.candidate.discard": sync("api", 15_000),
   "stack.render": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "stack.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "stack.stop": asyncEffect("api", 5 * 60_000),
   "service.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.stop": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
@@ -360,9 +353,7 @@ export const OPS_KIND_POLICIES = {
   "service.recreate": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.recreateIsolated": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.pull": asyncEffect("api", 15 * 60_000),
-  "service.image.stage": asyncEffect("api", 15 * 60000, 16384),
   "service.remove": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.update": asyncEffect("api", 15 * 60_000),
   "service.build": asyncEffect("api", 12 * 3600_000),
   "services.buildAll": asyncEffect("api", 24 * 3600_000, 64 * 1024),
   "service.logs": sync("api", 30_000, 1024 * 1024),
@@ -617,10 +608,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("configuration.failure.inspect"),
     attemptedRevisionId: configurationGenerationRevisionSchema,
   }),
-  z.strictObject({
-    kind: z.literal("stack.start"),
-    expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
-  }),
   kindOnly("stack.stop"),
   z.strictObject({
     kind: z.literal("service.start"),
@@ -637,18 +624,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   serviceRecreateOperationSchema,
   serviceRecreateIsolatedOperationSchema,
   servicePullOperationSchema,
-  z.strictObject({
-    kind: z.literal("service.image.stage"),
-    serviceId: serviceIdSchema,
-    expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
-  }),
   serviceOperation("service.remove"),
-  z.strictObject({
-    kind: z.literal("service.update"),
-    serviceId: serviceIdSchema,
-    expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
-    noDeps: z.boolean().optional(),
-  }),
   z.strictObject({
     kind: z.literal("service.build"),
     serviceId: serviceIdSchema,
@@ -1038,8 +1014,7 @@ export async function authorizeOpsResources(
       (NEVER_MANAGE.has(operation.serviceId) &&
         operation.kind !== "coreService.restart" &&
         operation.kind !== "service.logs" &&
-        operation.kind !== "service.logs.follow" &&
-        operation.kind !== "service.image.stage") ||
+        operation.kind !== "service.logs.follow") ||
       !(await allowed(policy.allowService?.(operation.kind, operation.serviceId)))
     )
       return false;
@@ -1577,7 +1552,6 @@ export const OPS_RESULT_SCHEMAS = {
     platform: platformConfigurationSchema.optional(),
   }),
   "stack.render": revision,
-  "stack.start": changed,
   "stack.stop": changed,
   "service.start": changed,
   "service.stop": changed,
@@ -1592,24 +1566,10 @@ export const OPS_RESULT_SCHEMAS = {
   "service.remove": changed.extend({
     retainedVolumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
   }),
-  "service.update": z.strictObject({
-    changed: z.literal(true),
-    revisionId: configurationGenerationRevisionSchema,
-  }),
   "service.build": completed,
   "services.buildAll": z.strictObject({
     completedServiceIds: z.array(serviceIdSchema).max(256),
     failedServiceIds: z.array(serviceIdSchema).max(256),
-  }),
-  "service.image.stage": z.strictObject({
-    revisionId: configurationGenerationRevisionSchema,
-    requestedReference: serviceImageReferenceSchema,
-    stagedReference: serviceImageReferenceSchema,
-    imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-    releaseSelectionDigest: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .nullable(),
   }),
   "service.logs": z.strictObject({
     lines: z

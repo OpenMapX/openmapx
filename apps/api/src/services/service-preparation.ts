@@ -1,10 +1,5 @@
 import type { CoordinatorMode, ServicePreparationResult } from "@openmapx/core/ops";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
-import {
-  executeAdminJobOperation,
-  hasRetainedAdminJobOperation,
-  retainedAdminJobOperation,
-} from "./admin-job-ops";
 import { readAdminJobProtocol } from "./admin-job-state";
 import {
   currentAdministrativeConfigurationWriter,
@@ -29,16 +24,12 @@ import {
 } from "./trusted-config-outcome";
 import { applyTrustedConfiguration } from "./trusted-configuration-producer";
 
-/** Fixed current queued DM producer. A nominal intent, unchanged full candidate
- * and the existing maintenance persister own the entire continuation. */
-export async function applyCoordinatorService(
-  ctx: JobContext,
-  originalOrdinal: number | null,
-  expectedCurrentRevisionId?: string,
-) {
-  const operationKey = coordinatorLifecycleOperationKey(ctx.jobId, originalOrdinal),
+/** Fixed current queued DM Apply producer. A nominal intent, unchanged full
+ * candidate and the existing maintenance persister own the entire continuation. */
+export async function applyCoordinatorService(ctx: JobContext) {
+  const operationKey = coordinatorLifecycleOperationKey(ctx.jobId),
     retained = readAdminJobProtocol(ctx.protocol).candidate;
-  // A batch that moved on to its next candidate keeps this step's outcome.
+  // A step whose candidate was already retired keeps its recorded outcome.
   const finished = (
     ctx.checkpointResult?._configurationOutcomes as Record<string, unknown> | undefined
   )?.[operationKey];
@@ -63,15 +54,10 @@ export async function applyCoordinatorService(
             createDurableOpsKey("configuration.coordinator-current", operationKey),
             { signal: ctx.signal },
           );
-          if (
-            !current.revisionId ||
-            (expectedCurrentRevisionId !== undefined &&
-              current.revisionId !== expectedCurrentRevisionId)
-          )
+          if (!current.revisionId)
             throw new AdminJobFailure("Coordinator current configuration changed", {});
           const intent = await prepareCoordinatorLifecycleIntent(
               currentAdministrativeConfigurationWriter(),
-              originalOrdinal,
             ),
             candidate = await prepareProspectiveConfiguration({
               actorId: ctx.jobId,
@@ -104,58 +90,6 @@ export async function applyCoordinatorService(
 }
 
 export type { CoordinatorMode, ServicePreparationResult } from "@openmapx/core/ops";
-
-/** Bulk and single Update carry the exact prior target's own final revision. */
-export async function updatePreparedService(
-  ctx: JobContext,
-  serviceId: string,
-  revisionId: string,
-  noDeps = false,
-) {
-  const address = createDurableOpsKey("admin-job.service.update", `${ctx.jobId}:${serviceId}`);
-  if (hasRetainedAdminJobOperation(ctx, address)) {
-    const original = retainedAdminJobOperation(ctx, address);
-    if (
-      original?.kind !== "service.update" ||
-      original.serviceId !== serviceId ||
-      original.expectedConfigurationRevisionId !== revisionId ||
-      (original.noDeps ?? false) !== noDeps
-    )
-      throw new JobObservationPending("invalid_identity");
-    return executeAdminJobOperation(ctx, original, "admin-job.service.update", {
-      durableIdentity: serviceId,
-    });
-  }
-  const current = await executeAndWait(
-    createApiOpsClient(),
-    { kind: "configuration.inspect" },
-    createDurableOpsKey("admin-job.update.inspect", `${ctx.jobId}:${serviceId}`),
-    { signal: ctx.signal },
-  );
-  if (current.revisionId !== revisionId)
-    throw new AdminJobFailure("Configuration changed before the next Update target", {
-      serviceLifecycle: {
-        expectedRevisionId: revisionId,
-        seedRevisionId: revisionId,
-        finalRevisionId: null,
-        phase: "failed",
-        commit: "seed_committed",
-        followUp: "not_started",
-        failure: { reason: "revision_conflict", failedServiceIds: [serviceId] },
-      },
-    });
-  return executeAdminJobOperation(
-    ctx,
-    {
-      kind: "service.update",
-      serviceId,
-      expectedConfigurationRevisionId: revisionId,
-      ...(noDeps ? { noDeps } : {}),
-    },
-    "admin-job.service.update",
-    { durableIdentity: serviceId },
-  );
-}
 
 /** Publication is a seed/commit receipt, not proof of hardlinks or service application. */
 export async function publishServiceGeneration(

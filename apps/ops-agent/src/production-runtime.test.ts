@@ -6,7 +6,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -186,122 +185,6 @@ describe("assembled production service authority", () => {
       ),
     ).toBe(false);
   });
-  it("production service.update pulls then prepares and recreates", async () => {
-    const host = await fixture({
-      defaultCliEntry: fileURLToPath(new URL("./index.ts", import.meta.url)),
-      actualComposeConfig: true,
-    });
-    const bin = join(host.root, "fake-bin"),
-      trace = join(host.root, "docker-trace.jsonl");
-    mkdirSync(bin, { mode: 0o755 });
-    const docker = join(bin, "docker");
-    symlinkSync(
-      fileURLToPath(new URL("./__fixtures__/production-docker-io.mjs", import.meta.url)),
-      docker,
-    );
-    writeFileSync(join(bin, "docker-fixture.json"), JSON.stringify({ trace }));
-    for (const [key, value] of Object.entries({
-      PATH: `${bin}:${process.env.PATH}`,
-      OMX_PRODUCTION_TEST_DOCKER_TRACE: trace,
-      OPENMAPX_ROOT_DIR: host.root,
-      OPENMAPX_RELEASE: "local",
-      DOMAIN: "example.test",
-      POSTGRES_PASSWORD: "p".repeat(24),
-      BETTER_AUTH_SECRET: "a".repeat(32),
-      OPENMAPX_ENABLED_SERVICES: "",
-    }))
-      vi.stubEnv(key, value);
-    const installation = openControlInstallation({
-      infraDir: host.infraDir,
-      role: "ops-agent",
-      serviceIds: host.loaded.map((s) => s.manifest.id),
-    });
-    const journal = await openOpsJobJournal(services.agentStatePaths(host.infraDir).journal);
-    const app = buildOpsAgentServer({
-      tokens: {
-        api: host.token,
-        "data-manager": Buffer.alloc(32, 23).toString("base64url"),
-      },
-      runtime: host.runtime,
-      resourceClaimer: host.claimer,
-      journal,
-      controlInstallation: installation,
-    });
-    const operation = {
-      kind: "service.update",
-      serviceId: "motis",
-      expectedConfigurationRevisionId: host.initial.revisionId,
-    } as const;
-    const requestedDeadlineAt = Date.now() + 90000,
-      headers = { authorization: `Bearer ${host.token}`, "x-ops-protocol-version": "1" };
-    try {
-      const submitted = await app.inject({
-        method: "POST",
-        url: "/v1/operations",
-        headers,
-        payload: {
-          version: 1,
-          requestId: "ops1_productionUpdate0000001",
-          operationKey: createControlRootOperationKey({
-            notAfter: requestedDeadlineAt,
-            nonce: randomBytes(16),
-          }),
-          issuedAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + 20000).toISOString(),
-          execution: { requestedDeadlineAt },
-          operation,
-        },
-      });
-      expect(submitted.statusCode, submitted.body).toBe(202);
-      const id = submitted.json().result.operationId,
-        until = Date.now() + 45000;
-      let status: {
-        state: string;
-        result?: { changed: boolean; revisionId: string };
-        failureResult?: unknown;
-      } = { state: "pending" };
-      do {
-        status = (await app.inject({ method: "GET", url: `/v1/operations/${id}`, headers })).json()
-          .result;
-        if (!["succeeded", "failed", "timed_out"].includes(status.state))
-          await new Promise((resolve) => setTimeout(resolve, 20));
-      } while (!["succeeded", "failed", "timed_out"].includes(status.state) && Date.now() < until);
-      expect(status).toMatchObject({
-        state: "succeeded",
-        result: { changed: true, revisionId: expect.stringMatching(/^cfg1_/) },
-      });
-      expect(status.result?.revisionId).toBe(
-        services.currentConfigurationGeneration(host.infraDir),
-      );
-      expect(status.result?.revisionId).not.toBe(host.initial.revisionId);
-      const calls = readFileSync(trace, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[]);
-      // The CLI the agent runs replaces only the target, which has no
-      // dependencies to start first; it can never replace the agent itself.
-      // The update pulls the target's image again, by its rendered reference.
-      const effects = calls
-        .filter((args) => args.includes("pull") || args.includes("up"))
-        .map((args) => args.slice(args.includes("pull") ? -2 : args.indexOf("up")));
-      expect(effects).toEqual([
-        ["pull", "example/motis:1"],
-        ["up", "-d", "--force-recreate", "--no-deps", "motis"],
-      ]);
-      expect(calls.some((args) => args.includes("config"))).toBe(true);
-      expect(
-        JSON.parse(
-          readFileSync(
-            services.currentConfigurationFile(host.infraDir, services.SERVICE_SELECTION_FILE),
-            "utf8",
-          ),
-        ).selected,
-      ).toContain("motis");
-    } finally {
-      await app.close();
-      closeControlInstallation(installation);
-    }
-  }, 60000);
   it("refuses a declared indirect coordinator recreation at actual production registry admission", async () => {
     const host = await fixture({
         withCoordinator: true,
@@ -326,8 +209,9 @@ describe("assembled production service authority", () => {
     const inspect = { kind: "services.inspect" } as const,
       status = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect)),
       motis = status.services.find((service) => service.serviceId === "motis");
-    for (const action of ["start", "apply", "update"] as const)
+    for (const action of ["start", "apply"] as const)
       expect(motis?.actions[action]).toMatchObject({ available: false, reason: "unavailable" });
+    expect(motis?.actions.update).toMatchObject({ available: false, reason: "host_only" });
     expect(host.calls.some((args) => args.includes("up") || args.includes("pull"))).toBe(false);
   }, 60000);
   it("refuses a foreign native Compose dependency before an actual normal Start can recreate the coordinator", async () => {
@@ -705,8 +589,9 @@ describe("assembled production service authority", () => {
     const service = before.services.find((s) => s.serviceId === "motis");
     expect(service?.actions.stop.available).toBe(true);
     expect(service?.actions.logs.available).toBe(true);
-    for (const action of ["start", "restart", "update", "build", "pull", "apply"] as const)
+    for (const action of ["start", "restart", "build", "pull", "apply"] as const)
       expect(service?.actions[action]).toMatchObject({ available: false, reason: "disabled" });
+    expect(service?.actions.update).toMatchObject({ available: false, reason: "host_only" });
     const stop = { kind: "service.stop", serviceId: "motis" } as const;
     await dispatchOpsOperation(host.runtime, stop, await host.context(stop));
     const logs = { kind: "service.logs", serviceId: "motis", tail: 20 } as const;
@@ -1250,7 +1135,7 @@ it.runIf(installedCompose)(
 );
 
 describe("settlement and cancellation at the installed lifecycle boundary", () => {
-  it("releases a known-contained failing process and orders multi-service Start without deadlock", async () => {
+  it("releases a known-contained failing process and starts again without deadlock", async () => {
     const { host, start, remove, checkout } = await installedCommunity();
     let first = true;
     host.setCreatingProcess(async (_args, signal) => {
@@ -1266,12 +1151,8 @@ describe("settlement and cancellation at the installed lifecycle boundary", () =
     await expect(
       dispatchOpsOperation(host.runtime, start, await host.context(start)),
     ).rejects.toThrow("Contained process failed");
-    const global = {
-      kind: "stack.start",
-      expectedConfigurationRevisionId: currentRevision(host.infraDir),
-    } as const;
     await expect(
-      dispatchOpsOperation(host.runtime, global, await host.context(global)),
+      dispatchOpsOperation(host.runtime, start, await host.context(start)),
     ).resolves.toMatchObject({ changed: true });
     await expect(
       dispatchOpsOperation(host.runtime, remove, await host.context(remove)),

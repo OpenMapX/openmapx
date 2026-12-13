@@ -299,7 +299,6 @@ describe("owned service cleanup", () => {
       "service.recreate",
       "service.recreateIsolated",
       "service.pull",
-      "service.update",
       "service.build",
     ] as const)
       await expect(

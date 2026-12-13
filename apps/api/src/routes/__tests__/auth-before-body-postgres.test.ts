@@ -221,6 +221,35 @@ describeDatabase("authentication before the request body, through createApp()", 
     }
   });
 
+  it("refuses deployment requests from a signed-in administrator without creating a job", async () => {
+    const { cookie, userId } = await signIn("admin");
+    const headers = { cookie, origin: TRUSTED_ORIGIN };
+    const control = await app.server.inject({
+      method: "GET",
+      url: "/api/admin/jobs",
+      headers,
+      remoteAddress: freshAddress(),
+    });
+    expect(control.statusCode).toBe(200);
+    for (const [method, url, body, status] of [
+      ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }, 404],
+      ["POST", "/api/admin/services/images/pull", { serviceIds: ["motis"] }, 404],
+      ["POST", "/api/admin/compose/up", {}, 404],
+      ["POST", "/api/admin/compose/down", {}, 404],
+      ["POST", "/api/admin/services/bulk-action", { action: "update", serviceIds: ["motis"] }, 400],
+    ] as const) {
+      if (status === 404) expect(app.server.hasRoute({ method, url }), url).toBe(false);
+      const response = await send({ method, url }, JSON.stringify(body), {
+        ...headers,
+        "idempotency-key": randomUUID(),
+      });
+      expect(response.statusCode, url).toBe(status);
+    }
+    expect(
+      await fixture.sql`SELECT id FROM admin_job WHERE created_by_user_id = ${userId}`,
+    ).toEqual([]);
+  });
+
   it("refuses an administrator route to a signed-in ordinary user before the body", async () => {
     const account = await signIn("user");
     const response = await send({ method: "POST", url: "/api/admin/accounts" }, "{", {

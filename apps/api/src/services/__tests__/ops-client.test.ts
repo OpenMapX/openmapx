@@ -79,7 +79,6 @@ describe("API ops client construction", () => {
 
 describe("bounded async ops helpers", () => {
   it.each([
-    "stack.start",
     "service.start",
     "service.stop",
     "service.restart",

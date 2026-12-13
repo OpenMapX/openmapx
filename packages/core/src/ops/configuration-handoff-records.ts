@@ -9,12 +9,6 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/);
 export const protectedConfigurationServiceIdSchema = z.enum(PROTECTED_CONFIGURATION_SERVICE_IDS);
 export type ProtectedConfigurationServiceId = z.infer<typeof protectedConfigurationServiceIdSchema>;
-/** Explicit reconciliation of already-saved protected settings, never a new image selection. */
-export const protectedConfigurationReconcileIdsSchema = z
-  .array(protectedConfigurationServiceIdSchema)
-  .min(1)
-  .max(PROTECTED_CONFIGURATION_SERVICE_IDS.length)
-  .refine(strictlyAscending);
 /** A release is applied by the candidate's release helper, never by this handoff. */
 export const configurationHandoffModeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("configuration") }),

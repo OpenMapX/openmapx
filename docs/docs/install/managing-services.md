@@ -11,7 +11,7 @@ Open **Admin → System → Services** on a self-hosted instance. Search by name
 
 ## Service selection
 
-**System → Deployment** shows the services you requested (roots) and everything they require (the effective selection). Compare this with what Docker is running.
+Change the service selection on the host. **Admin → System → Deployment** shows the requested services (roots), everything they require (the effective selection) and where the selection came from. Compare it with the running containers.
 
 ```bash
 openmapx services list --capability geocoder
@@ -19,21 +19,21 @@ openmapx services selected
 openmapx services status
 ```
 
-To add Photon, for example, check its [index and memory requirements](../guides/geocoders.md#photon) and configure its region **before first start**. Use **Services and root controls → Enable** or add it from the host.
+To add Photon, for example, check its [index and memory requirements](../guides/geocoders.md#photon) and configure its region **before first start**. Run these commands from the instance directory.
 
 ```bash
 openmapx services enable photon
 openmapx services selected
 ```
 
-Enabling adds the root and its dependencies. Saving a selection leaves running containers unchanged. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup. [Tachyon](../guides/geocoders.md#tachyon) needs a country index before you start it.
+Enabling adds the root and its dependencies. Running containers stay unchanged until you apply the selection. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup. [Tachyon](../guides/geocoders.md#tachyon) needs a country index before you start it.
 
 ```bash
 openmapx services start photon
 openmapx services logs photon --tail 100
 ```
 
-After the index is ready, [configure the geocoding integration](../guides/geocoders.md) and test a known address. To retire Photon, switch consumers to a working provider, stop it while it is still selected, then remove its root.
+After the index is ready, run `openmapx services start api` to apply the new selection to the API. This can briefly interrupt requests. Then [configure the geocoding integration](../guides/geocoders.md) and test a known address. To retire Photon, switch consumers to a working provider, stop it while it is still selected, then remove its root.
 
 ```bash
 openmapx services stop photon
@@ -54,13 +54,14 @@ An action preset groups service IDs for a command. For example, `openmapx servic
 | ------------------------------ | ---------------------------------- | ----------------------------------------------------------------------- |
 | Apply a configuration change   | `openmapx services start photon`   | Renders, applies data links and starts the target with current settings |
 | Restart an unchanged container | `openmapx services restart photon` | Keeps the existing image and environment                                |
+| Download an image              | `openmapx compose pull photon`     | Leaves the running container unchanged                                  |
 | Refresh an engine image        | `openmapx services update photon`  | Pulls and recreates the target, keeping application release pins        |
 | Shut down the stack            | `openmapx compose down`            | Stops the web panel and removes containers, keeping volumes             |
 | Start the selection            | `openmapx compose up`              | Renders and starts the enabled stack                                    |
 
-To change the application release, [review it in Admin and apply it on the host](./upgrading.md). **Stage selected images** only downloads images. An update starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. Avoid `compose down --volumes` unless you intend to destroy persistent data.
+Run image pulls and updates on the host. `services update` interrupts the named services. It starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. To change the application release or update Data Manager, [review the release in Admin and apply it on the host](./upgrading.md).
 
-In the panel, select services and review the exact targets before confirming a bulk action. Follow the job in **Activity** until it finishes. If interrupted, check which services actually ran before repeating the action. **Build All** in the panel reviews enabled buildable services. The host command `services build-all` can include unselected engines. Prefer [explicit builds](./preparing-data.md#building-prepared-artifacts).
+In **System → Services**, check the targets before you start, stop, restart or build several services. Selecting rows only chooses targets for that action. Follow the job in **Activity** until it finishes. If interrupted, check which services actually ran before repeating the action. **Build All** in the panel reviews enabled buildable services. The host command `services build-all` can include unselected engines. Prefer [explicit builds](./preparing-data.md#building-prepared-artifacts).
 
 <span id="config" />
 
@@ -82,7 +83,7 @@ Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for buil
 
 `openmapx compose render` writes a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. The CLI preserves settings and credentials from the last published configuration. It cannot retrieve an unpublished database edit. Never edit generated YAML.
 
-In the panel **Compose Up** preserves existing Data Manager and operations agent containers. Follow the action on the service page or **System → Deployment** for protected changes. Full shutdown requires host access.
+To start the whole selection, run `openmapx compose up` on the host. This can recreate containers whose configuration changed. Check `openmapx services status` afterwards. To stop the stack, use `openmapx compose down`. Avoid `--volumes` unless you intend to destroy persistent data.
 
 ### Control record prune and interrupted shutdown
 

@@ -27,7 +27,7 @@ refuses anything else. Among the renamed actions: `integration.enabled` and
 `credential.set` and `credential.delete` are `integration.credential.set` and
 `integration.credential.delete`, `credentials.export` is `credential.export`,
 `settings.update` is `setting.update`, `service.health_check` is
-`service.health.check`, `service.images.pull` is `service.image.pull`,
+`service.health.check`,
 `user.sessions.revoke_all` is `user.session.revoke_all`, a bulk service action
 records the same action as a single one (`service.start`, `service.build`, …),
 every data operation records `data.operation.run` with the operation as its

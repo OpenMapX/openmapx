@@ -161,7 +161,7 @@ export async function serviceStart(
 export async function serviceApply(service: string, ctx: JobContext) {
   assertKnownService(service);
   if (service === "data-manager")
-    return (await import("./service-preparation")).applyCoordinatorService(ctx, null);
+    return (await import("./service-preparation")).applyCoordinatorService(ctx);
   const prepared = await prepareServiceGeneration(ctx, `apply:${service}`, {
     coordinatorMode: "ensure-running",
   });

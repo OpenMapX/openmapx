@@ -129,18 +129,8 @@ describe("production core restart workflow", () => {
             },
           });
         };
-        for (const kind of ["service.stop", "service.restart", "service.update"]) {
-          const denied = await submit({
-            kind,
-            serviceId,
-            ...(kind === "service.update"
-              ? {
-                  expectedConfigurationRevisionId: services.currentConfigurationGeneration(
-                    host.infraDir,
-                  ),
-                }
-              : {}),
-          });
+        for (const kind of ["service.stop", "service.restart"]) {
+          const denied = await submit({ kind, serviceId });
           expect(denied.statusCode).toBe(403);
         }
         const stale = await submit({

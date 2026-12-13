@@ -923,6 +923,27 @@ describe("admin job handlers", () => {
   });
 
   describe("bulk service operations", () => {
+    it.each(["update", "pull", "stage", "recreate"])(
+      "refuses a stored %s before any generation or service action",
+      async (action) => {
+        prepareGenerationMock.mockClear();
+        runAdminOperationMock.mockClear();
+        const checkpoint = vi.fn();
+        await expect(
+          handleServiceBulkJob({
+            jobId: "retired-bulk-job",
+            payload: { action, serviceIds: ["valhalla"] },
+            signal: new AbortController().signal,
+            log: vi.fn(),
+            setProgress: vi.fn(),
+            checkpoint,
+          }),
+        ).rejects.toThrow("Unsupported bulk service action");
+        expect(prepareGenerationMock).not.toHaveBeenCalled();
+        expect(runAdminOperationMock).not.toHaveBeenCalled();
+        expect(checkpoint).not.toHaveBeenCalled();
+      },
+    );
     it("prepares one full generation before bulk Start and carries it to deterministic target children", async () => {
       prepareGenerationMock.mockReset().mockResolvedValue({
         revisionId: preparedRevision,

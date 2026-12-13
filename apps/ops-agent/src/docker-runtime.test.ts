@@ -376,49 +376,7 @@ describe("fixed Docker runtime adapters", () => {
       ["image", "pull", "example/motis:1"],
     ]);
   });
-  it("starts a coordinator stack explicitly while preserving Data Manager and the executing agent", async () => {
-    const prepared = await preparedStack(["motis", "postgis", "data-manager", "ops-agent"]),
-      calls: string[][] = [];
-    const runtime = createDockerRuntime({
-      stack: prepared.stack,
-      fileExists: existsSync,
-      ownedServices,
-      execFile: async (_file, args) => {
-        calls.push([...args]);
-        return {
-          stdout: JSON.stringify({
-            services: {
-              motis: { depends_on: { "data-manager": {} } },
-              "data-manager": {},
-              postgis: {},
-              "ops-agent": {},
-            },
-          }),
-          stderr: "",
-        };
-      },
-    });
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
-      context(),
-    );
-    const starts = calls
-      .filter((args) => args.includes("up"))
-      .map((args) => args.slice(args.indexOf("up")));
-    expect(starts).toEqual([
-      ["up", "-d", "--no-recreate", "--no-deps", "postgis", "data-manager", "ops-agent"],
-      ["up", "-d", "--no-deps", "motis"],
-    ]);
-    expect(starts.filter((args) => !args.includes("--no-recreate")).flat()).not.toContain(
-      "data-manager",
-    );
-    expect(starts.filter((args) => !args.includes("--no-recreate")).flat()).not.toContain(
-      "ops-agent",
-    );
-  });
-
-  it("refuses a whole-stack start while a restore-instance run is open", async () => {
+  it("refuses a start, recreate or restart while a restore-instance run is open", async () => {
     const prepared = await preparedStack(["motis", "postgis"]),
       calls: string[][] = [];
     const runtime = createDockerRuntime({
@@ -445,12 +403,10 @@ describe("fixed Docker runtime adapters", () => {
     };
     services.writeRestoreInstanceState(prepared.stack.infraDir, open);
     const start = {
-      kind: "stack.start",
+      kind: "service.start",
+      serviceId: "motis",
       expectedConfigurationRevisionId: prepared.revisionId,
     } as const;
-    await expect(dispatchOpsOperation(runtime, start, context())).rejects.toThrow(
-      services.restoreInProgressMessage("b1"),
-    );
     for (const kind of ["service.start", "service.recreate"] as const) {
       await expect(
         dispatchOpsOperation(
@@ -469,93 +425,13 @@ describe("fixed Docker runtime adapters", () => {
       ...open,
       completedAt: "2026-12-02T10:00:00.000Z",
     });
-    await dispatchOpsOperation(runtime, start, context());
+    await dispatchOpsOperation(runtime, start, context("motis"));
     expect(calls.some((args) => args.includes("up"))).toBe(true);
     await dispatchOpsOperation(runtime, restart, context("motis"));
     expect(calls.some((args) => args.includes("restart"))).toBe(true);
   });
 
-  it("names only the frozen generated closure", async () => {
-    const prepared = await preparedStack(["motis", "tiles", "web"]),
-      calls: string[][] = [];
-    const runtime = createDockerRuntime({
-      stack: prepared.stack,
-      fileExists: existsSync,
-      ownedServices,
-      execFile: async (file, args, options) => {
-        calls.push([...args]);
-        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
-        return { stdout: "", stderr: "" };
-      },
-    });
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
-      context(),
-    );
-    expect(calls.filter((args) => args.includes("up")).map((args) => args.slice(-6))).toEqual([
-      ["up", "-d", "--no-deps", "motis", "tiles", "web"],
-    ]);
-  });
-
-  it("replaces no service the agent never replaces in a whole-stack start", async () => {
-    const ids = ["api", "motis", "ops-agent", "postgis", "redis", "web"];
-    const prepared = await preparedStack(ids),
-      calls: string[][] = [];
-    const runtime = createDockerRuntime({
-      stack: prepared.stack,
-      fileExists: existsSync,
-      ownedServices,
-      execFile: async (file, args) => {
-        calls.push([...args]);
-        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
-        return { stdout: "", stderr: "" };
-      },
-    });
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
-      context(),
-    );
-    const starts = calls
-      .filter((args) => args.includes("up"))
-      .map((args) => args.slice(args.indexOf("up")));
-    expect(starts).toHaveLength(2);
-    expect(starts[0]?.slice(0, 4)).toEqual(["up", "-d", "--no-recreate", "--no-deps"]);
-    expect(starts[0]?.slice(4)).toEqual(["api", "ops-agent", "postgis", "redis"]);
-    expect(starts[1]).toEqual(["up", "-d", "--no-deps", "motis", "web"]);
-  });
-
-  it("leaves services this release cannot run out of a whole-stack start", async () => {
-    const prepared = await preparedStack(["motis", "old-svc", "postgis", "ops-agent"]),
-      calls: string[][] = [];
-    const runtime = createDockerRuntime({
-      stack: prepared.stack,
-      fileExists: existsSync,
-      ownedServices,
-      retiredServiceIds: async () => new Set(["old-svc"]),
-      execFile: async (file, args) => {
-        calls.push([...args]);
-        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
-        return { stdout: "", stderr: "" };
-      },
-    });
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
-      context(),
-    );
-    const starts = calls
-      .filter((args) => args.includes("up"))
-      .map((args) => args.slice(args.indexOf("up")));
-    expect(starts).toEqual([
-      ["up", "-d", "--no-recreate", "--no-deps", "postgis", "ops-agent"],
-      ["up", "-d", "--no-deps", "motis"],
-    ]);
-  });
-
   it.each([
-    { kind: "stack.start", expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
     {
       kind: "service.start",
       serviceId: "motis",
@@ -577,17 +453,15 @@ describe("fixed Docker runtime adapters", () => {
   ] satisfies OpsOperation[])("allows the built-in shutdown grace for $kind", async (operation) => {
     const prepared = await preparedStack();
     const bound: OpsOperation =
-      operation.kind === "stack.start"
-        ? { kind: operation.kind, expectedConfigurationRevisionId: prepared.revisionId }
-        : operation.kind === "service.start" ||
-            operation.kind === "service.recreate" ||
-            operation.kind === "service.recreateIsolated"
-          ? {
-              kind: operation.kind,
-              serviceId: operation.serviceId,
-              expectedConfigurationRevisionId: prepared.revisionId,
-            }
-          : operation;
+      operation.kind === "service.start" ||
+      operation.kind === "service.recreate" ||
+      operation.kind === "service.recreateIsolated"
+        ? {
+            kind: operation.kind,
+            serviceId: operation.serviceId,
+            expectedConfigurationRevisionId: prepared.revisionId,
+          }
+        : operation;
     const runtime = createDockerRuntime({
       stack: prepared.stack,
       fileExists: () => false,
@@ -1745,17 +1619,6 @@ describe("fixed Docker runtime adapters", () => {
     });
     await expect(
       dispatchOpsOperation(runtime, { kind: "stack.stop" }, context()),
-    ).rejects.toMatchObject({ name: "OpsNotWiredError" });
-    await expect(
-      dispatchOpsOperation(
-        runtime,
-        {
-          kind: "service.update",
-          serviceId: "api",
-          expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-        },
-        context(),
-      ),
     ).rejects.toMatchObject({ name: "OpsNotWiredError" });
   });
 

@@ -291,7 +291,7 @@ it("refuses a child reservation that does not carry its operations", async () =>
   expect(effect).not.toHaveBeenCalled();
 });
 
-it.each(["service.image.pull", "backup.prune", "compose.render"] as const)(
+it.each(["backup.prune", "compose.render"] as const)(
   "resumes %s through its registered checked handler instead of finalizing one retained leaf",
   async (type) => {
     const handler = vi.fn(async (ctx) => {
@@ -324,14 +324,14 @@ it.each([false, true])(
   "reruns the handler of a reclaimed queued job that carries a configuration candidate (%s)",
   async (carried) => {
     const handler = vi.fn(async () => ({ continued: true }));
-    jobRunner.register("service.batch.run", handler);
+    jobRunner.register("service.apply", handler);
     const protocol = {
       execution,
       ...(carried
         ? {
             candidate: {
               phase: "rows_saved",
-              operationKey: coordinatorLifecycleOperationKey(jobId, 0),
+              operationKey: coordinatorLifecycleOperationKey(jobId),
             },
           }
         : {}),
@@ -339,8 +339,8 @@ it.each([false, true])(
     store.rows = [{ id: jobId, status: "running", result: {}, protocol }];
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "service.batch.run",
-      { action: "start", serviceIds: ["data-manager"] },
+      "service.apply",
+      { service: "data-manager" },
       {},
       protocol,
       new AbortController().signal,

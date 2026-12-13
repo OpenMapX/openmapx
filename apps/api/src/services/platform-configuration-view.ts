@@ -52,12 +52,10 @@ export async function previewPlatformConfiguration(input: {
   operationKey: string;
   expectedCurrentRevisionId: string | null;
   changes: services.PlatformConfiguration;
-  reconcileServiceIds?: readonly string[];
 }) {
   const parsed = adminPlatformPreviewInputSchema.parse({
       expectedCurrentRevisionId: input.expectedCurrentRevisionId,
       changes: input.changes,
-      ...(input.reconcileServiceIds ? { reconcileServiceIds: input.reconcileServiceIds } : {}),
     }),
     current = await source();
   if (parsed.expectedCurrentRevisionId !== current.revisionId) throw new PlatformPreviewConflict();
@@ -87,7 +85,6 @@ export async function previewPlatformConfiguration(input: {
       expectedCurrentRevisionId: parsed.expectedCurrentRevisionId,
       currentPlatform: current.platform,
       changes: parsed.changes,
-      ...(parsed.reconcileServiceIds ? { reconcileServiceIds: parsed.reconcileServiceIds } : {}),
       env: read.env,
       services: read.services,
       resolvedServiceConfigs: resolved.values,

@@ -4,26 +4,11 @@ impacts: [breaking, operator-action]
 
 ## What changes
 
-Service administration requests now enforce explicit, strict JSON shapes. Extra
-top-level fields and malformed values are rejected before the requested effect:
+Service administration requests reject malformed values and extra fields before the requested effect.
 
-- `PUT /api/admin/services/selection` requires `{ "selectedRoots": ["service-id"] }`.
-  The array must contain nonblank strings. An explicit `[]` remains a valid,
-  deliberate empty selection; an omitted field, `null`, a scalar, or invalid
-  array members are rejected.
-- `POST /api/admin/services/{id}/action` accepts only an `action` of `start`,
-  `stop`, `restart`, or `apply`. For `POST /api/admin/services/bulk-action`,
-  select services using `serviceIds`, `presetIds`, or both. The `start`, `stop`,
-  `restart`, and `update` actions require a nonempty selection. Only `update`
-  accepts the boolean `noDeps`. Only `build` accepts the optional booleans
-  `continueOnError` and `all` and the string `region`. A build requires a
-  selection or `all: true`. Omit `continueOnError` entirely for other actions.
-- Credential writes (`PUT /api/admin/services/{id}/credentials/{key}`) accept
-  only `{ "value": "nonblank secret" }`. The value must be a nonblank string;
-  its bytes are preserved. Config writes (`POST /api/admin/services/{id}/config`)
-  require `{ "config": { ... } }`, with a JSON object under `config`. Unknown,
-  read-only, secret, or invalid config fields remain subject to the service's
-  manifest validation; strict envelope validation does not replace it.
+- `POST /api/admin/services/{id}/action` accepts only an `action` of `start`, `stop`, `restart` or `apply`.
+- For `POST /api/admin/services/bulk-action`, select services using `serviceIds`, `presetIds` or both. The `start`, `stop` and `restart` actions require a nonempty selection. Only `build` accepts the optional booleans `continueOnError` and `all` and the string `region`. A build requires a selection or `all: true`.
+- Credential writes (`PUT /api/admin/services/{id}/credentials/{key}`) accept only `{ "value": "nonblank secret" }` and preserve the secret's bytes. Config writes (`POST /api/admin/services/{id}/config`) require `{ "config": { ... } }` with a JSON object under `config`. The manifest still determines which fields you can set and what values they accept.
 
 Failed service configuration activation can restore saved overrides only while
 that request still owns the exact database row version. Later edits are retained.
@@ -38,11 +23,11 @@ update operation; previews and audit details remain normalized.
 
 Administrators changing service configuration or running data operations,
 especially Full Update Pipeline jobs with a nonempty countries filter.
-Administrative scripts and external API callers that omit selection intent or send extra fields or malformed action, credential or configuration values must also update their requests.
+Administrative scripts and external API callers that omit the targets of an action or send extra fields or malformed action, credential or configuration values must also update their requests.
 
 ## Required action
 
-Before upgrading, update affected administrative callers to send the accepted shapes above. Send an explicit `selectedRoots` array, including `[]` when an empty selection is intended. Remove unsupported fields and use JSON booleans and arrays. Correct rejected requests before retrying.
+Before upgrading, update affected administrative callers to send the accepted shapes above. Remove unsupported fields and use JSON booleans and arrays. Correct rejected requests before retrying.
 
 After a failed configuration change, inspect the saved settings and applied host
 state before deciding how to reconcile them. A newer saved edit may have prevented

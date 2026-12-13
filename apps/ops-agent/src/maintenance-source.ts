@@ -17,7 +17,6 @@ import {
   protectedConfigurationServiceIdSchema,
   RELEASE_HELPER_CONTAINER_LABEL,
   type RetainedParentExecution,
-  servicePullResultSchema,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { MaintenanceFile } from "../../../packages/core/src/build-artifacts/maintenance-file";
@@ -32,7 +31,7 @@ import type { OpsJobJournal } from "./journal";
 import { readMaintenance } from "./maintenance";
 import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import { coordinatorCandidateMetadata, renderCoordinatorCandidate } from "./service-pull-runtime";
+import { renderCoordinatorCandidate } from "./service-pull-runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
 /** What the production runtime gives the maintenance planner and its step checks. */
@@ -62,14 +61,7 @@ export async function assertManagedCliConfigurationPreflight(
   operation: OpsOperation,
   context: OpsExecutionContext,
 ): Promise<void> {
-  if (
-    !(
-      operation.kind === "service.update" ||
-      operation.kind === "stack.start" ||
-      (operation.kind === "service.start" && operation.serviceId !== "data-manager")
-    )
-  )
-    return;
+  if (!(operation.kind === "service.start" && operation.serviceId !== "data-manager")) return;
   const source = sources.get(runtime),
     lease = context.ownedTargetLease;
   if (!source || !context.controlAuthority || !lease || context.artifactLease)
@@ -82,7 +74,7 @@ export async function assertManagedCliConfigurationPreflight(
 }
 
 /** What a maintenance's commit step puts in its generation: the release it
- * pins, if any, and the coordinator image it pulled or applies, if any. */
+ * pins, if any, and the coordinator image it applies, if any. */
 export function readMaintenancePlan(installation: ControlInstallation, maintenanceId: string) {
   const { release, coordinatorImage } = readMaintenance(installation, maintenanceId).plan;
   return { release, coordinatorImage };
@@ -127,8 +119,7 @@ export function assertOwnedMaintenanceRecreateRuntime(
   operation: OpsOperation,
   context: Pick<OpsExecutionContext, "controlAuthority" | "artifactLease">,
 ) {
-  if (operation.kind !== "service.recreate" && operation.kind !== "service.recreateIsolated")
-    throw Error("Maintenance recreate step required");
+  if (operation.kind !== "service.recreate") throw Error("Maintenance recreate step required");
   if (maintenanceStepOf(context, operation).step.phase !== "maintenance-recreate")
     throw Error("Maintenance recreate step changed");
 }
@@ -349,7 +340,6 @@ export async function planConfigurationMaintenance(
   }
   let coordinatorImage: FixedConfigurationMaintenancePlan["coordinatorImage"];
   if (coordinator) {
-    const fixed = coordinatorCandidateMetadata(candidate.record);
     // A used helper remains an exact settled original. An already-ready old
     // coordinator needs no Compose up and is observed again above.
     const helper = candidate.record.coordinatorPrerequisite;
@@ -357,50 +347,20 @@ export async function planConfigurationMaintenance(
       if (await installationState(input.installation).rows.read(helper.root.operationKey))
         await verifyMaintenanceCoordinatorPrerequisite(input.installation, candidate.record);
     }
-    if (fixed.action === "update") {
-      // The image this update pulled, as the agent's own journal recorded the
-      // result of the pull that names this candidate; the commit step records
-      // it in the generation.
-      const matches = input.journal
-        .records()
-        .filter(
-          (job) =>
-            job.role === "api" &&
-            job.operation.kind === "service.pull" &&
-            job.operation.serviceId === "data-manager" &&
-            job.operation.candidateId === candidate.record.candidateId,
-        );
-      const job = matches.length === 1 ? matches[0] : undefined;
-      if (job?.state !== "succeeded")
-        throw Error("Actual successful current coordinator pull required");
-      const pulled = servicePullResultSchema.parse(job.result);
-      if (
-        pulled.revisionId !== input.operation.expectedCurrentRevisionId ||
-        pulled.imageReference !== coordinator.imageReference ||
-        pulled.releaseSelectionDigest !== coordinator.releaseSelectionDigest
-      )
-        throw Error("Original pulled coordinator image source changed");
-      coordinatorImage = {
-        action: "update",
-        noDeps: fixed.noDeps,
-        imageReference: pulled.imageReference,
-        imageId: pulled.imageId,
-        releaseSelectionDigest: pulled.releaseSelectionDigest,
-      };
-    } else {
-      const observed = await source.execFile(
-        "docker",
-        ["image", "inspect", "--format", "{{.Id}}", coordinator.imageReference],
-        { signal: input.signal, timeout: 15000, maxBuffer: 4096 },
-      );
-      coordinatorImage = {
-        action: "apply",
-        noDeps: false,
-        imageReference: coordinator.imageReference,
-        imageId: observed.stdout.trim(),
-        releaseSelectionDigest: coordinator.releaseSelectionDigest,
-      };
-    }
+    // The Apply recreates data-manager from the image the generation already
+    // names; the commit step refuses another image under that reference.
+    const observed = await source.execFile(
+      "docker",
+      ["image", "inspect", "--format", "{{.Id}}", coordinator.imageReference],
+      { signal: input.signal, timeout: 15000, maxBuffer: 4096 },
+    );
+    coordinatorImage = {
+      action: "apply",
+      noDeps: false,
+      imageReference: coordinator.imageReference,
+      imageId: observed.stdout.trim(),
+      releaseSelectionDigest: coordinator.releaseSelectionDigest,
+    };
   }
   if (!coordinator && recreateServiceIds.includes("data-manager")) {
     verifyConfigurationSourceWitness({

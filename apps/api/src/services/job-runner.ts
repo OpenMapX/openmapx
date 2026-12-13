@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
-import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
+import { canonicalJson } from "@openmapx/core/ops";
 import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
@@ -69,6 +69,7 @@ import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
+import { requireBulkServiceAction } from "./service-batch-action";
 import { parseSystemUpdateCheck } from "./system-update-request";
 import {
   completeTrustedConfigurationApply,
@@ -204,8 +205,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "service.core.restart",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
-  "compose.start",
-  "service.image.pull",
   "backup.prune",
   "artifact.validate",
   "artifact.import",
@@ -278,21 +277,9 @@ function hasRetainedImmediateConfiguration(job: {
     /^opk1_[A-Za-z0-9_-]{16,64}$/.test(payload.operationKey)
   );
 }
-/** Routing only: a queued job that carries a configuration candidate or a
- * service batch runs its handler again on reclaim. Every step it
- * takes is keyed by the job, so a step already sent to the agent returns its
- * original operation, and its candidate continues from the recorded phase. */
-function hasRetainedQueuedCoordinator(job: {
-  type: string;
-  payload: unknown;
-  result: unknown;
-  protocol: unknown;
-}) {
-  const payload = job.payload as Record<string, unknown> | null;
-  if (!payload) return false;
-  const batch = (job.result as Record<string, unknown> | null)?._serviceUpdateBatch;
-  if (job.type === "service.batch.run" && payload.action === "update" && batch) return true;
-  return readAdminJobProtocol(job.protocol).candidate !== undefined;
+/** A queued configuration candidate resumes from its own recorded phase. */
+function hasRetainedQueuedCoordinator(job: { payload: unknown; protocol: unknown }) {
+  return Boolean(job.payload) && readAdminJobProtocol(job.protocol).candidate !== undefined;
 }
 
 export class RetainedJobConflict extends Error {}
@@ -358,6 +345,7 @@ class AdminJobRunner {
     protocol?: AdminJobProtocol,
   ): Promise<string> {
     if (type === "system.update") parseSystemUpdateCheck(payload);
+    if (type === "service.batch.run") requireBulkServiceAction(payload.action);
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
@@ -470,7 +458,6 @@ class AdminJobRunner {
         | "configuration.apply"
         | "platform.apply"
         | "service.apply"
-        | "compose.start"
         | "integration.binding.apply"
         | "configuration.migration.preview"
         | "configuration.migration.apply"
@@ -791,49 +778,6 @@ class AdminJobRunner {
           if (retained.followUp === "failed") outcome = { ...outcome, followUp: "failed" };
         }
         return { outcome, jobId };
-      },
-    );
-  }
-
-  startImmediateCompose(options: { actorId: string; operationKey: string; signal?: AbortSignal }) {
-    return this.immediate(
-      {
-        ...options,
-        type: "compose.start",
-        intent: { action: "compose.start", coordinatorMode: "ensure-running" },
-      },
-      async (ctx) => {
-        const { prepareServiceGeneration } = await import("./service-preparation");
-        const { executeAdminJobOperation } = await import("./admin-job-ops");
-        const prepared = await prepareServiceGeneration(ctx, "compose-start", {
-          coordinatorMode: "ensure-running",
-        });
-        let ok = true;
-        try {
-          await executeAdminJobOperation(
-            ctx,
-            { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
-            "admin-job.compose.start",
-          );
-        } catch (error) {
-          if (error instanceof JobObservationPending || error instanceof OpsObservationPending)
-            throw error;
-          ok = false;
-        }
-        const value = { ok, stdout: "", hardlinks: prepared.hardlinks };
-        return { value, result: { compose: value }, failed: !ok };
-      },
-      (result) => {
-        const value = result.compose as
-          | { ok?: boolean; stdout?: string; hardlinks?: unknown }
-          | undefined;
-        if (typeof value?.ok !== "boolean" || typeof value.stdout !== "string")
-          throw new JobObservationPending("recovery_required");
-        return {
-          ok: value.ok,
-          stdout: value.stdout,
-          hardlinks: hardlinkApplySummarySchema.parse(value.hardlinks),
-        };
       },
     );
   }
@@ -1387,9 +1331,7 @@ class AdminJobRunner {
     };
     const retainedImmediate =
         observe && hasRetainedImmediateConfiguration({ type, payload, protocol }),
-      retainedQueuedCoordinator =
-        observe &&
-        hasRetainedQueuedCoordinator({ type, payload, result: checkpointResult, protocol }),
+      retainedQueuedCoordinator = observe && hasRetainedQueuedCoordinator({ payload, protocol }),
       retainedStandalone = observe && hasRetainedStandalone({ type, result: checkpointResult }),
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),

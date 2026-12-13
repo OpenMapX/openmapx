@@ -15,6 +15,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
 import { RequiredServicesPanel } from "../integrations/RequiredServicesPanel";
@@ -107,41 +108,27 @@ it("does not expand reviewed Build All targets when the inventory refreshes", as
   });
 });
 
-it("confirms immutable image staging and reuses the request key after a lost response", async () => {
-  let attempts = 0;
-  const requests = setup((url) => {
-    if (url.pathname === "/api/admin/services/images/pull") {
-      attempts++;
-      return attempts === 1
-        ? Response.json({ error: "Connection interrupted" }, { status: 503 })
-        : Response.json({ ok: true, jobId: "staged-images" }, { status: 202 });
-    }
-    return undefined;
-  });
+it("offers start, stop, restart and build as bulk actions and nothing that stages or updates images", async () => {
+  const requests = setup();
   mount(<ServiceCatalog />);
   await screen.findByRole("link", { name: "Demo" });
   fireEvent.click(screen.getByRole("checkbox", { name: "Select demo" }));
-  await chooseAction("Stage selected images");
-  fireEvent.click(screen.getByRole("button", { name: "Stage selected images" }));
-  expect(
-    await screen.findByText(/Configured tags and running containers stay unchanged/),
-  ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Stage images" }));
-  await waitFor(() => expect(attempts).toBe(1));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Stage images" })).not.toBeDisabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Stage images" }));
-  await waitFor(() => expect(attempts).toBe(2));
-  const staged = requests.filter((request) => request.url.pathname.endsWith("/images/pull"));
-  expect(staged.map((request) => JSON.parse(String(request.init.body)))).toEqual([
-    { serviceIds: ["demo"] },
-    { serviceIds: ["demo"] },
+  fireEvent.click(screen.getByText("Pull or update images on the host"));
+  expect([...document.querySelectorAll("pre code")].map((node) => node.textContent)).toEqual([
+    "openmapx compose pull <service-id>",
+    "openmapx services update <service-id>",
   ]);
-  expect(new Headers(nth(staged, 0).init.headers).get("idempotency-key")).toBeTruthy();
-  expect(new Headers(nth(staged, 0).init.headers).get("idempotency-key")).toBe(
-    new Headers(nth(staged, 1).init.headers).get("idempotency-key"),
-  );
+  expect(screen.getByText(/Update Data Manager with the rest of OpenMapX/)).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Action" }));
+  const options = await screen.findAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual([
+    "Start Selected",
+    "Stop Selected",
+    "Restart Selected",
+    "Build Selected",
+  ]);
+  expect(screen.queryByText(/Stage selected images|Update selected/)).toBeNull();
+  expect(requests.some((request) => request.init.method === "POST")).toBe(false);
 });
 const acquisition = { state: "available", reason: null };
 let apiUrl = "http://admin.test";
@@ -473,17 +460,52 @@ describe("service administration visible behavior with the generated SDK", () =>
       expect(screen.queryByText(/Configuration saved/)).not.toBeInTheDocument();
     },
   );
-  it("preserves complete selection diagnostics and source lock without reinterpreting summary capabilities", async () => {
-    setup((url) =>
+  it("shows the selection read-only with fixed host commands and sends no write", async () => {
+    const hostile = "demo;$(touch /tmp/x)";
+    const requests = setup((url) =>
       url.pathname.endsWith("/selection")
-        ? Response.json({ ...selection, source: "env", envVarValue: "demo" })
+        ? Response.json({
+            ...selection,
+            source: "env",
+            envVarValue: hostile,
+            requestedIds: [hostile],
+            effectiveIds: [hostile, "dependency"],
+            missingIds: ["ghost"],
+          })
         : undefined,
     );
     mount(<ServiceSelectionEditor />);
-    expect(await screen.findByText("Requested: 1")).toBeInTheDocument();
-    expect(screen.getByText("Effective: 2")).toBeInTheDocument();
+    expect(await screen.findByText(`Requested: ${hostile}`)).toBeInTheDocument();
+    expect(screen.getByText(`Effective: ${hostile}, dependency`)).toBeInTheDocument();
+    expect(screen.getByText("Source: env")).toBeInTheDocument();
+    expect(screen.getByText(/Selection is controlled by OPENMAPX_SERVICES/)).toBeInTheDocument();
     expect(screen.getByText("Synthetic warning")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save Selection" })).toBeDisabled();
+    expect(screen.getByText("Missing service IDs: ghost")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Save Selection|Discard|Enable|Remove|Keep my edits/ }),
+    ).toBeNull();
+    // Fixed text with a placeholder: no service ID from the server is put into a command.
+    expect([...document.querySelectorAll("pre code")].map((node) => node.textContent)).toEqual([
+      "openmapx services enable <service-id>",
+      "openmapx services disable <service-id>",
+      "openmapx services start <service-id>",
+    ]);
+    expect(screen.getByRole("link", { name: "Service selection guide" })).toHaveAttribute(
+      "href",
+      "https://docs.openmapx.org/install/managing-services/#service-selection",
+    );
+    expect(requests.filter((request) => (request.init.method ?? "GET") !== "GET")).toEqual([]);
+  });
+  it("words an empty selection instead of leaving it blank", async () => {
+    setup((url) =>
+      url.pathname.endsWith("/selection")
+        ? Response.json({ ...selection, selectedRoots: [], requestedIds: [], effectiveIds: [] })
+        : undefined,
+    );
+    mount(<ServiceSelectionEditor />);
+    expect(await screen.findByText("Requested: None")).toBeInTheDocument();
+    expect(screen.getByText("Effective: None")).toBeInTheDocument();
   });
   it("fences a catalog health completion toast after origin replacement", async () => {
     const deferred = pending<Response>();
@@ -790,33 +812,6 @@ describe("service administration visible behavior with the generated SDK", () =>
     expect(await screen.findByText("3.0.0")).toBeInTheDocument();
     expect(screen.getByText(/1 total · 0 running · 1 stopped/)).toBeInTheDocument();
   });
-  it("saves deliberate empty selection and refreshes its full server summary", async () => {
-    let cleared = false;
-    const requests = setup((url, init) => {
-      if (!url.pathname.endsWith("/selection")) return undefined;
-      const summary = {
-        ...selection,
-        selectedRoots: [],
-        requestedIds: [],
-        effectiveIds: [],
-        warnings: ["Saved selection warning"],
-      };
-      if (init.method === "PUT") {
-        cleared = true;
-        return Response.json({ ok: true, revisionId: "synthetic-revision", summary });
-      }
-      return Response.json(cleared ? summary : selection);
-    });
-    mount(<ServiceSelectionEditor />);
-    await screen.findByDisplayValue("demo");
-    fireEvent.change(screen.getByLabelText("Selected root service IDs"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Selection" }));
-    expect(await screen.findByText("Saved selection warning")).toBeInTheDocument();
-    expect(screen.getByText("Effective: 0")).toBeInTheDocument();
-    expect(requests.find((r) => r.init.method === "PUT")?.init.body).toBe(
-      JSON.stringify({ selectedRoots: [] }),
-    );
-  });
 });
 
 it("uses capabilities for deselected running service cleanup", async () => {
@@ -1113,40 +1108,7 @@ it("filters enabled state and exact capabilities while exposing custom vocabular
   expect(screen.queryByRole("link", { name: "Other" })).toBeNull();
   expect(screen.getByText("Unrecognized capability vocabulary (1)")).toBeInTheDocument();
 });
-it("removes only an explicit root through the existing selection producer", async () => {
-  const requests = setup((url, init) =>
-    url.pathname.endsWith("/selection") && init.method === "PUT"
-      ? Response.json({
-          ok: true,
-          revisionId: "synthetic-revision",
-          summary: { ...selection, selectedRoots: [], requestedIds: [], effectiveIds: [] },
-        })
-      : undefined,
-  );
-  mount(<ServiceSelectionEditor />);
-  fireEvent.click(await screen.findByRole("button", { name: "Services and root controls" }));
-  await screen.findByRole("link", { name: "Demo" });
-  fireEvent.click(screen.getByRole("button", { name: "Remove demo root" }));
-  await waitFor(() =>
-    expect(
-      requests.some(
-        (request) => request.url.pathname.endsWith("/selection") && request.init.method === "PUT",
-      ),
-    ).toBe(true),
-  );
-  expect(
-    JSON.parse(
-      String(
-        requests.find(
-          (request) => request.url.pathname.endsWith("/selection") && request.init.method === "PUT",
-        )?.init.body,
-      ),
-    ),
-  ).toEqual({ selectedRoots: [] });
-  await waitFor(() => expect(toast).toHaveBeenCalledWith("Service selection saved"));
-});
-
-it("sends update dependency options and build options only on their corresponding action", async () => {
+it("sends build options only with Build Selected", async () => {
   const requests = setup((url, init) =>
     url.pathname === "/api/admin/services"
       ? Response.json({
@@ -1179,9 +1141,9 @@ it("sends update dependency options and build options only on their correspondin
   mount(<ServiceCatalog />);
   await screen.findByRole("link", { name: "OSRM" });
   fireEvent.click(screen.getByRole("checkbox", { name: "Select osrm" }));
-  await chooseAction("Update selected");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Update without starting dependencies" }));
-  fireEvent.click(screen.getByRole("button", { name: "Update selected" }));
+  await chooseAction("Restart Selected");
+  expect(screen.queryByRole("checkbox", { name: "Continue on build errors" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Restart Selected" }));
   await waitFor(() =>
     expect(
       requests.filter((request) => request.url.pathname.endsWith("/bulk-action")),
@@ -1201,21 +1163,16 @@ it("sends update dependency options and build options only on their correspondin
       .filter((request) => request.url.pathname.endsWith("/bulk-action"))
       .map((request) => JSON.parse(String(request.init.body))),
   ).toEqual([
-    { action: "update", serviceIds: ["osrm"], noDeps: true },
+    { action: "restart", serviceIds: ["osrm"] },
     { action: "build", serviceIds: ["osrm"], continueOnError: false },
   ]);
 });
 
 it.each(["file", "env"])(
-  "preserves required dependencies and %s-owned root selection",
+  "lists roots and required dependencies read-only for a %s selection",
   async (source) => {
-    const requests = setup((url, init) => {
-      if (url.pathname.endsWith("/selection"))
-        return Response.json(
-          init.method === "PUT"
-            ? { ok: true, revisionId: "synthetic", summary: selection }
-            : { ...selection, source },
-        );
+    const requests = setup((url) => {
+      if (url.pathname.endsWith("/selection")) return Response.json({ ...selection, source });
       if (url.pathname === "/api/admin/services")
         return Response.json({
           acquisition,
@@ -1275,22 +1232,17 @@ it.each(["file", "env"])(
       return undefined;
     });
     mount(<ServiceSelectionEditor />);
-    fireEvent.click(await screen.findByRole("button", { name: "Services and root controls" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Services and membership" }));
     await screen.findByRole("link", { name: "Dependency" });
-    expect(screen.getByRole("button", { name: "Required dependency" })).toBeDisabled();
-    const enable = screen.getByRole("button", { name: "Enable valhalla" });
-    if (source === "env") {
-      expect(enable).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Remove demo root" })).toBeDisabled();
-    } else {
-      fireEvent.click(enable);
-      await waitFor(() =>
-        expect(requests.some((request) => request.init.method === "PUT")).toBe(true),
-      );
-      expect(
-        JSON.parse(String(requests.find((request) => request.init.method === "PUT")?.init.body)),
-      ).toEqual({ selectedRoots: ["demo", "valhalla"] });
-    }
+    expect(within(screen.getByRole("row", { name: /Demo/ })).getByText("Root")).toBeVisible();
+    expect(
+      within(screen.getByRole("row", { name: /Dependency/ })).getByText("Required dependency"),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("row", { name: /Valhalla/ })).getByText("Disabled"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Enable|Remove|Required dependency/ })).toBeNull();
+    expect(requests.filter((request) => (request.init.method ?? "GET") !== "GET")).toEqual([]);
   },
 );
 

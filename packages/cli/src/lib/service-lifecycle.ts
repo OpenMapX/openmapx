@@ -242,7 +242,7 @@ export async function runCliServiceLifecycle(options: {
   if (!inherited) await pruneHostControlRecords(installation);
   const admittedAt = Date.now(),
     deadlineAt = admittedAt + ops.opsExecutionBudget(operation.kind).processMs;
-  const operationFingerprint = ops.opsOperationFingerprint(operation);
+  const operationFingerprint = ops.hostServiceLifecycleFingerprint(operation);
   const execution = inherited?.authority.execution ?? {
     executor: "host-cli" as const,
     principal: "host-cli" as const,
@@ -613,7 +613,7 @@ export async function runCliServiceLifecycle(options: {
   /**
    * Runs in the process that recorded the failure, after every Docker effect has been
    * awaited. Only a hardlink child issued to data-manager can still be running, so
-   * that case keeps its fence for `services recover-update`. The caller rethrows the
+   * that case keeps its fence for `control resolve`. The caller rethrows the
    * original failure, which a release failing here must not replace.
    */
   const releaseAfterContainedFailure = async () => {
@@ -696,13 +696,10 @@ export async function runCliServiceLifecycle(options: {
       await control.retainControlEffectReceipt(authority, {
         outcome: "committed",
         publication: "committed",
-        receipt: {
-          kind: "ops-result",
-          result:
-            options.action === "update"
-              ? { changed: true, revisionId: verified.finalRevisionId }
-              : { changed: true },
-        },
+        receipt:
+          options.action === "update"
+            ? { kind: "host-service-update", revisionId: verified.finalRevisionId }
+            : { kind: "ops-result", result: { changed: true } },
       });
       await control.settleArtifactTargetLeaseChild(
         lease,
