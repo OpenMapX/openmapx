@@ -18,8 +18,7 @@ capabilities, privileged mode, a logging driver, platform services
 (`requests.platformServices`, `postgis` and `overpass` only), to be reachable
 by the platform (`requests.reachableByPlatform`), a network with the other
 services of its extension (`requests.peerServices`) and database roles
-(`requests.database`). Each is a grant the administrator approves in the
-review; validation no longer refuses them. The approved grants are recorded
+(`requests.database`). The host operator reviews and approves these grants. The approved grants are recorded
 with the extension's service repository, and a service is rendered only while
 every grant it derives is approved. `bindMounts` stay refused for community
 services, and a host path that is, lies inside or contains the OpenMapX
@@ -110,14 +109,9 @@ is refused before anything changes. The extension ids `catalog`, `install`,
 `install-preview`, `installed`, `refresh-catalog`, `retained`, `sources` and
 `update` are reserved.
 
-Uninstalling an extension still removes its containers, repositories,
-integrations and networks. Whether its settings, database roles and schemas,
-volumes and name claims are kept, so a reinstall finds them again, or deleted
-is the administrator's choice at uninstall; see the note "Extension store,
-trust and lifecycle" (`extension-store-lifecycle.md`). Before an extension's
-data can be removed, a database that a restore kept beside `openmapx`
-(`openmapx__previous`) must be dropped if an extension's role still owns
-anything in it.
+Removing an extension deletes its containers, repositories, integrations and networks. The host operator must choose whether to keep its settings, database roles and schemas, volumes and name claims for a later install (`--keep-data`) or delete them permanently (`--remove-data`).
+
+If a restore left an `openmapx__previous` database and an extension role still owns objects there, removal of the extension’s data is blocked. Confirm the restored database works and the old one is no longer needed before dropping it.
 
 ### Health and failures
 
@@ -128,15 +122,10 @@ health check must be healthy; one without must be seen running, unchanged,
 for 30 seconds. A container that Docker restarts fails the wait at once (a
 service with a health check at its third restart). A failed install or update
 is rolled back. When an undo step cannot finish, the job stays pending
-recovery, retries after 2, 10 and 30 minutes, and every other extension
-change is refused meanwhile with a message naming that job; after the
-automatic retries, **Retry recovery** on the job in Activity or
-`pnpm openmapx extensions recover <jobId>` tries again. A job finishing its
-rollback cannot be cancelled: Activity offers no **Cancel** for it and the API
-answers `409 JOB_RECOVERY_PENDING`, also after an API restart.
+recovery and retries after 2, 10 and 30 minutes. Until recovery finishes, installs and updates are blocked for all extensions. Other lifecycle changes are blocked for the affected extension. After automatic retries finish, fix the reported problem and use **Retry recovery** in Activity or run `openmapx ext recover <jobId> --session-file <path>` with an administrator session.
 
 A rollback undoes only the job's own change. It removes from the service
-selection only the services the job added, keeping a change an administrator
+selection only the services the job added, keeping a change the host operator
 made since; a service deselected since is left stopped instead of restarted
 and named in the job's log and result. When the selection names a service
 that is no longer installed, the rollback stops pending recovery and names it
@@ -161,13 +150,7 @@ installed extension already provides warns about it.
 
 ### OpenConditions
 
-Install OpenConditions `0.10.0` from the extension store. Follow the
-[OpenConditions installation instructions](../docs/docs/administration/community-extensions.md#installing-openconditions)
-for a fresh setup and the settings to keep or remove.
-
-When updating from `0.9.0`, keep the database, instance ID and secrets.
-Approve the new `openconditions_federation` database role and let the updated
-ingest service apply the migrations before enabling federation.
+Follow the [OpenConditions installation instructions](../docs/docs/administration/community-extensions.md#installing-openconditions) on the host. Review the `openconditions_federation` database role and let the ingest service apply its migrations before enabling federation.
 
 ### Other changes
 
@@ -205,9 +188,7 @@ ingest service apply the migrations before enabling federation.
   `IDEMPOTENCY_KEY_REUSED`), and `POST /api/admin/jobs/:id/retry-recovery`.
 - New refusal codes: `MANAGED_BY_EXTENSION_SETTING`, `MANAGED_BY_PLATFORM`,
   `INVALID_EXTENSION_SETTING`, `IDEMPOTENCY_KEY_REUSED`.
-- `POST /api/admin/jobs/:id/cancel` answers `409 JOB_RECOVERY_PENDING` for an
-  extension job pending recovery, and the job list and detail report such a
-  job with `cancelable: false`.
+- Activity reports `cancelable: false` for host extension jobs. The cancellation endpoint returns `409 JOB_RECOVERY_PENDING` during rollback recovery and `409 JOB_HOST_OWNED` for other host extension jobs.
 - In the `missingSettings` list that `REQUIRED_SETTINGS_MISSING` error bodies
   carry, each service's `keys` may now hold 512 keys instead of 64. The
   shared error schema of nearly every operation in the OpenAPI document widens
@@ -226,17 +207,11 @@ OpenMapX precedes this baseline.
 
 ## Who is affected
 
-Operators who install community extensions, and anyone running OpenConditions
-with an earlier version of OpenMapX; authors of community services and extensions;
-maintainers of clients of the extension administration API and of the admin
-service API; developers with a local database.
+Host operators, community service and extension authors, developers with local installations, and maintainers of clients for the extension and service administration APIs.
 
 ## Required action
 
-- Operators: review each install and update in the new review and supply its
-  fingerprint and required settings; replace `--host-port-confirmation` with
-  `--confirmation`. For OpenConditions, install or update to `0.10.0` from the store as
-  described above. Change
+- Review each install and update on the host. Supply the fingerprint with `--confirmation` and provide any required settings. Change
   `OPENMAPX_EXTENSIONS_SUBNET` only when `10.231.0.0/24` collides with a
   network the host uses; the next configuration apply recreates the network
   and its containers. A community repository placed by hand is no longer
@@ -248,9 +223,5 @@ service API; developers with a local database.
   from `/run/secrets/<connectionKey>`. A host that runs community services must
   compare `missingGrants(manifest, approved)` with its approvals, because
   validation alone no longer refuses host privileges.
-- API client maintainers: send `confirmation` (and `settings`) instead of
-  `hostPortConfirmation`, use `POST /api/admin/extensions/:id/update`, read
-  `grants` instead of `requiresBuiltIn`, send an `Idempotency-Key` with
-  settings changes, and handle the new codes and the `health` field.
-- Developers: recreate local development databases; a database created before
-  the regenerated baseline cannot be migrated.
+- API clients must leave package changes to the [host operator](../docs/docs/administration/community-extensions.md#use-the-cli). Read `grants` instead of `requiresBuiltIn`, send an `Idempotency-Key` with settings changes, and handle the new codes and the `health` field.
+- Install beta from scratch with an empty database and new instance storage. Pre-beta installations cannot be upgraded or migrated.

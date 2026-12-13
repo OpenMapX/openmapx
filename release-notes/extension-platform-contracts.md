@@ -4,9 +4,7 @@ impacts: [breaking, migration]
 
 ## What changes
 
-The extension contracts, the API database and the operations agent's records
-gain what installed extension code will need. Apart from the stored attention
-list below, nothing uses the additions yet.
+The extension contracts, the API database and the operations agent's records track installed extension code and its approved access.
 
 The API database baseline gains eleven tables including `extension_migration`,
 `integration_task_run`, `extension_setting`, `extension_name_claim`,
@@ -14,7 +12,7 @@ The API database baseline gains eleven tables including `extension_migration`,
 `subject_erasure_pending`,
 `integration_subject_handler`, `attention_item`, `attention_observation` and
 `attention_notification`. An installed extension records whether it is enabled
-and the grants an administrator approved; the database refuses an approved-grants
+and the grants the host operator approved. The database refuses an approved-grants
 value that is not an object of distinct, sorted lists. An installed extension
 component can record its resolved commit and image digest. Service and
 integration configuration, their secrets and capability bindings can record
@@ -34,8 +32,7 @@ The PostGIS entrypoint lets the API's database role create schemas named
 `ext_<id>`, reserved for installed integrations, or rename a schema to such a name,
 besides `data_manager` and `drizzle`.
 
-The operations agent's community repository records carry the approved grants
-(`{}` until grants ship), and a record may be up to 1 MiB. An integration may
+The operations agent's community repository records carry the approved grants, and a record may be up to 1 MiB. An integration may
 hold 1,024 files instead of 128. An install is refused when the files and
 source URLs of all installed integrations would exceed what one inspection can
 report, and a refused install now names its reason instead of a generic
@@ -44,7 +41,7 @@ message.
 `GET /api/admin/attention` lists stored attention items and
 `POST /api/admin/attention/:key/acknowledge` acknowledges one, recorded in the
 audit log as `attention.acknowledge`. Stored items appear first in the admin
-overview's attention list. Nothing raises one yet.
+overview's attention list. A critical advisory in the revocation feed raises an item for an affected installed extension.
 
 Extension manifests change in breaking ways:
 
@@ -52,9 +49,7 @@ Extension manifests change in breaking ways:
 - Service manifests lose `exposure.proxy.authRequired`, and the proxy object refuses unknown keys. A device path is at most 255 characters. `ownsSchema` must start with a letter and have at most 63 characters.
 - Extension manifests lose `readiness`. A `config[]` entry has a lowerCamel `key` and a `targets` list instead of one `target`.
 
-A service manifest's `requests`, an extension's `config[]` and
-`services[].optional` are accepted and have no effect until grants and
-extension settings ship.
+Review service requests and extension settings with the [host commands](../docs/docs/administration/community-extensions.md#use-the-cli).
 
 ## Who is affected
 
@@ -64,10 +59,7 @@ integration, service or extension manifest that uses a removed field or the old
 
 ## Required action
 
-A new installation needs no action. A database or operations agent state
-created by an earlier development build cannot be upgraded: recreate the
-database volume and the agent state and apply the migrations again. No released
-version precedes this baseline.
+Install beta from scratch with an empty database and new instance storage. Pre-beta installations cannot be upgraded or migrated.
 
 Extension authors: replace `config[].target` with `targets: [{ component, key }]`,
 write `config[].key` in lowerCamel, replace `"panel": true` with `"panel": {}`,

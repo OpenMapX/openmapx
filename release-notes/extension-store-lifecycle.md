@@ -139,11 +139,8 @@ of other catalogs.
 
 ## Required action
 
-- Development databases created from the earlier baseline must be recreated:
-  drop the local database and apply the migrations again. No released
-  installation exists.
-- Add the catalog sources you had added under **Admin → Extensions → Sources**
-  again; they are no longer read from Redis.
+- Install beta from scratch with an empty database and new instance storage. Pre-beta installations cannot be upgraded or migrated.
+- Configure any additional catalogs under **Admin → Extensions → Sources** on the new installation.
 - Decide whether `extensions.catalogSource` stays `latest`. Set it to `pinned`
   (on the default catalog's row under **Sources**) if the offered verified
   entries should change only with an OpenMapX release.

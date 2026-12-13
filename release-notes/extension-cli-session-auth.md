@@ -7,7 +7,7 @@ impacts: [breaking, security, operator-action]
 The API no longer has a local administrator shortcut. A request from the API's
 loopback address with the `X-OpenMapX-Local-Admin` header used to count as an
 administrator without a session. Every admin request now needs a signed-in
-administrator's session, and audit entries always name that administrator.
+administrator's session. Audit entries for Admin requests name that administrator. The host records extension changes separately without a browser session.
 `OPENMAPX_LOCAL_ADMIN_TOKEN` and `OPENMAPX_DISABLE_LOCALHOST_AUTH` are removed.
 
 `openmapx ext browse`, `list`, `retained`, `prereleases` and `recover` take `--session-file <path>`. Supply a private file you own, mode `0600`, with one link, containing only a signed-in full administrator's Better Auth session cookie. The cookie goes only to the HTTPS API origin, `https://DOMAIN` unless `--api-origin` names another, and
