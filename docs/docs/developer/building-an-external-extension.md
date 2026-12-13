@@ -324,10 +324,10 @@ cd -
 pnpm openmapx integrations install "$work/demo-weather.tar.gz" --artifact
 ```
 
-Expect a warning about direct installation. Check the printed directory under `custom_integrations/` before starting the API. Point this process at that directory because the API normally reads the agent’s separate store.
+Expect a warning about direct installation. Check the printed directory under `custom_integrations/` before starting the API. A direct installation has no operations agent record, so the API loads it only when you point this process at that directory and trust the checkout explicitly. A production API ignores `OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS` and loads only what the operations agent recorded.
 
 ```bash
-OPENMAPX_CUSTOM_INTEGRATIONS_DIR="$PWD/custom_integrations" pnpm -C apps/api dev
+OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS=1 OPENMAPX_CUSTOM_INTEGRATIONS_DIR="$PWD/custom_integrations" pnpm -C apps/api dev
 ```
 
 To test a reading, first replace the sample endpoint with one you have permission to query. In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather can fall back to another provider after a failure. Request a public location from the development API or substitute the managed instance’s HTTPS origin.

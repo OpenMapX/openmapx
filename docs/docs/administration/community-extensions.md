@@ -39,7 +39,7 @@ The service rating (1–8) describes declared access. Read the factors even for 
 
 OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and waits for them before loading integrations. Optional services remain stopped. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
 
-The operations agent checks installed files against its records. Avoid editing the managed repositories, manifests or bundles on disk. A changed service manifest can prevent the agent from starting. A changed integration can be left out of the running host. Check **System → Health** and agent logs, preserve recovery state and restore the matching installation or reinstall from a trusted source.
+The API reads the installation records from a read-only mount each time it loads integrations. It checks files against their recorded digests as it reads them. If the records directory is missing or unreadable, built-in integrations remain available and installed integrations are skipped. Avoid editing managed repositories, manifests or bundles on disk. A changed service manifest can prevent the operations agent from starting. Check **System → Health** and the API and agent logs. If a repair finished after API startup, reload integrations so the API reads the restored records. Preserve recovery state and restore the matching installation or reinstall from a trusted source if files are still missing or damaged.
 
 ## Add OpenConditions {/* #example-openconditions */}
 

@@ -6,12 +6,12 @@ import { processLogger } from "./process-logger";
 /**
  * Reads files from installed integration directories.
  *
- * With an operations agent, the agent owns the integration store the API
+ * The operations agent owns the integration store the API
  * mounts at `custom_integrations` and records
  * the SHA-256 of every file it installed there. The API reads a file from such
  * a directory only when it is one of those files and its bytes still match;
  * anything else is ignored with a warning. Directories outside the agent's
- * (built-in integrations, or every directory in host development) are read as
+ * (built-in integrations, or an explicitly trusted checkout) are read as
  * they are.
  */
 
@@ -57,7 +57,7 @@ function underVerifiedRoot(directory: string): boolean {
 /**
  * The POSIX paths the operations agent recorded for an integration directory,
  * or null when the directory is not verified and is read as it is. A
- * directory under a verified root that the agent did not report has none.
+ * directory under a verified root without a record has none.
  */
 export function verifiedIntegrationPaths(directory: string): string[] | null {
   const root = resolve(directory);
@@ -69,8 +69,8 @@ export function verifiedIntegrationPaths(directory: string): string[] | null {
 /**
  * The SHA-256 the operations agent recorded for each POSIX path of an
  * integration directory, or null when the directory is not verified and is
- * read as it is. A directory under a verified root that the agent did not
- * report has an empty map, like its empty path list.
+ * read as it is. A directory under a verified root without a
+ * record has an empty map, like its empty path list.
  */
 export function integrationFileDigests(directory: string): ReadonlyMap<string, string> | null {
   const root = resolve(directory);

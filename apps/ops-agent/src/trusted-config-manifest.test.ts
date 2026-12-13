@@ -23,12 +23,15 @@ describe("trusted configuration deployment handoff", () => {
     const user = `\${UID:?UID must be set, run openmapx compose render}:\${GID:?GID must be set, run openmapx compose render}`;
     expect(api.manifest.container.user).toBe(user);
     expect(agent.manifest.container.user).toBe(user);
-    // The payload travels in the authenticated request; the API mounts no
-    // part of the agent's state but the integrations it loads.
+    // The API can read installed files and verify them against their records.
+    // It may not write either directory or mount any other agent state.
     const apiAgentState = (api.manifest.bindMounts ?? [])
-      .map((mount) => mount.source)
-      .filter((source) => source.startsWith("@infra:state/ops-agent"));
-    expect(apiAgentState).toEqual(["@infra:state/ops-agent/custom-integrations"]);
+      .filter(({ source }) => source.startsWith("@infra:state/ops-agent"))
+      .map(({ source, readOnly }) => ({ source, readOnly }));
+    expect(apiAgentState).toEqual([
+      { source: "@infra:state/ops-agent/custom-integrations", readOnly: true },
+      { source: "@infra:state/ops-agent/integrations", readOnly: true },
+    ]);
     expect(
       Object.keys(api.manifest.container.environment ?? {}).filter((key) =>
         key.startsWith("OPS_TRUSTED_CONFIG"),

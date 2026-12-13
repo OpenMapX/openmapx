@@ -100,7 +100,7 @@ import {
 } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
-import { readLoadableIntegrations } from "./services/agent-integrations";
+import { installedIntegrationTrust, readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
 import { handleBackupCopyJob } from "./services/backup-targets/copy";
@@ -438,8 +438,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // Integration framework
   // Built-ins are loaded from the immutable API image. Installed integrations
   // are loaded from the bind-mounted host directory the operations agent owns
-  // and the API only reads. With an agent, only integrations it reports intact
-  // are loaded, and their files are checked against the digests it recorded.
+  // and the API only reads. Only integrations the agent recorded intact are
+  // loaded, and their files are checked against the digests it recorded. The
+  // records are read from a fixed read-only mount, so no running agent is
+  // needed and no path setting decides what is trusted.
   const runtimeRootDir = join(import.meta.dirname ?? ".", "..", "..", "..");
   const integrationsDir = join(runtimeRootDir, "integrations");
   // The container always names its mount; an API run from the host checkout
@@ -451,16 +453,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // extension, and those whose declared protocols it cannot run.
   setDisabledExtensionResolver(disabledIntegrationIds);
   setCompatibilityResolver(integrationIncompatibility);
-  setInstalledIntegrationResolver(() =>
-    readLoadableIntegrations({
-      // The agent was unreachable and now reports a different set.
-      onChange: () => {
-        reloadIntegrations().catch((err) =>
-          server.log.warn(err, "Reloading integrations the operations agent reported failed"),
-        );
-      },
-    }),
+  const installedTrust = installedIntegrationTrust(
+    process.env,
+    join(runtimeRootDir, "infra", "docker"),
   );
+  if (installedTrust.kind === "checkout")
+    server.log.warn(
+      "Installed integrations are loaded from the checkout as they are, without the operations agent's records",
+    );
+  setInstalledIntegrationResolver(() => readLoadableIntegrations(installedTrust));
   // Register core-owned id-scheme views (OSM, Wikidata, social platforms,
   // internal handles). Integrations can re-register their own schemes in
   // their setup functions — registration is idempotent.

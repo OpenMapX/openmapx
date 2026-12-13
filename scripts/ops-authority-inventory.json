@@ -378,7 +378,6 @@
         "apps/api/src/services/agent-integrations.ts#settleIntegration",
         "apps/api/src/services/agent-integrations.ts#removeIntegration",
         "apps/api/src/services/agent-integrations.ts#readInstalledIntegrations",
-        "apps/api/src/services/agent-integrations.ts#readLoadableIntegrations",
         "apps/api/src/services/agent-integrations.ts#recoverAgentIntegrations",
         "apps/api/src/services/extension-installer.ts#installExtension",
         "apps/api/src/services/extension-installer.ts#removeExtension",

@@ -1,12 +1,18 @@
 /**
- * Installed (non-built-in) integrations with and without an operations agent.
- * With an agent, only integrations it reports intact are loaded, and every
- * file read from them must match the digest the agent recorded. Without one
- * (host development), the directory is scanned as it is.
+ * The API checks installed files against recorded digests on every load.
+ * Only explicitly trusted development checkouts can skip the records.
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -25,6 +31,7 @@ import {
 } from "./integration-host.js";
 import { describedFile } from "./integration-web-files";
 import { processLogger } from "./process-logger";
+import { readLoadableIntegrations } from "./services/agent-integrations";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
 const MANIFEST = {
@@ -54,7 +61,7 @@ function write(path: string, content: string): void {
   writeFileSync(join(directory, path), content);
 }
 
-/** What the agent would report for the files currently in the integration directory. */
+/** Installation digests for the files currently in the integration directory. */
 function recordedFiles(): Array<{ path: string; sha256: string }> {
   const files: Array<{ path: string; sha256: string }> = [];
   const visit = (relativeDirectory: string) => {
@@ -74,7 +81,7 @@ function recordedFiles(): Array<{ path: string; sha256: string }> {
   return files;
 }
 
-function agentReports(installed: AgentInstalledIntegration[] | null) {
+function resolveInstalled(installed: AgentInstalledIntegration[] | null) {
   const resolver = vi.fn(async () => installed);
   setInstalledIntegrationResolver(resolver);
   return resolver;
@@ -103,7 +110,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe("installed integrations without an operations agent", () => {
+describe("installed integrations in a development checkout", () => {
   it("scopes private access to the agent-recorded package and retires pooled clients on reload and shutdown", async () => {
     const server = createServer((_req, res) =>
       res.writeHead(200, { "content-type": "application/json" }).end("{}"),
@@ -135,7 +142,7 @@ describe("installed integrations without an operations agent", () => {
       "dist/backend/index.mjs",
       "export function setup(ctx) { globalThis.__omxHttpClient = ctx.http; }",
     );
-    agentReports([
+    resolveInstalled([
       { integrationId: "delta", extensionId: "weather-package", files: recordedFiles() },
     ]);
     try {
@@ -149,7 +156,7 @@ describe("installed integrations without an operations agent", () => {
       await expect(current.get(url)).resolves.toEqual({});
       await shutdownIntegrations();
       await expect(current.get(url)).rejects.toThrow(/disposed/);
-      agentReports([
+      resolveInstalled([
         { integrationId: "delta", extensionId: "another-package", files: recordedFiles() },
       ]);
       await start();
@@ -169,7 +176,7 @@ describe("installed integrations without an operations agent", () => {
   });
   it.each([
     ["no resolver", () => setInstalledIntegrationResolver(null)],
-    ["a resolver that reports no agent", () => agentReports(null)],
+    ["a resolver that trusts the checkout", () => resolveInstalled(null)],
   ])("scans the directory as it is (%s)", async (_label, setup) => {
     setup();
     // Files nothing recorded are read as they are.
@@ -249,13 +256,13 @@ describe("installed integrations without an operations agent", () => {
   });
 });
 
-describe("installed integrations with an operations agent", () => {
+describe("installed integrations with a records resolver", () => {
   beforeEach(() => {
     vi.spyOn(processLogger, "warn").mockImplementation(() => {});
   });
 
-  it("loads an integration the agent reports intact and reads its recorded files", async () => {
-    const resolver = agentReports([{ integrationId: "delta", files: recordedFiles() }]);
+  it("loads an intact installation and reads its recorded files", async () => {
+    const resolver = resolveInstalled([{ integrationId: "delta", files: recordedFiles() }]);
     const app = await start();
 
     const delta = getIntegration("delta");
@@ -268,15 +275,15 @@ describe("installed integrations with an operations agent", () => {
     expect(preview.body).toBe(PREVIEW);
   });
 
-  it("does not load a directory the agent does not report", async () => {
-    agentReports([]);
+  it("does not load a directory without a matching installation", async () => {
+    resolveInstalled([]);
     await start();
     expect(getIntegration("delta")).toBeUndefined();
   });
 
   it("loads none of them when the installed list is unavailable", async () => {
     setInstalledIntegrationResolver(async () => {
-      throw new Error("agent unavailable");
+      throw new Error("records unavailable");
     });
     await start();
     expect(getIntegration("delta")).toBeUndefined();
@@ -285,7 +292,7 @@ describe("installed integrations with an operations agent", () => {
   it("skips an integration whose manifest changed since the agent installed it", async () => {
     const files = recordedFiles();
     write("manifest.json", JSON.stringify({ ...MANIFEST, version: "6.6.6" }));
-    agentReports([{ integrationId: "delta", files }]);
+    resolveInstalled([{ integrationId: "delta", files }]);
 
     await start();
 
@@ -297,7 +304,7 @@ describe("installed integrations with an operations agent", () => {
     write("strings/de.json", JSON.stringify({ title: "tampered" }));
     write("strings/fr.json", JSON.stringify({ title: "unlisted" }));
     write("preview.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>');
-    agentReports([{ integrationId: "delta", files }]);
+    resolveInstalled([{ integrationId: "delta", files }]);
 
     const app = await start();
 
@@ -330,7 +337,7 @@ describe("installed integrations with an operations agent", () => {
         "export function setup(ctx) { globalThis.__omxInstalledEntry = ctx.config.greeting; }",
       ].join("\n"),
     );
-    agentReports([{ integrationId: "delta", files: recordedFiles() }]);
+    resolveInstalled([{ integrationId: "delta", files: recordedFiles() }]);
 
     try {
       await start();
@@ -360,7 +367,7 @@ describe("installed integrations with an operations agent", () => {
     write("dist/backend/index.mjs", bundle("installed"));
     const files = recordedFiles();
     write("dist/backend/index.mjs", bundle("rewritten"));
-    agentReports([{ integrationId: "delta", files }]);
+    resolveInstalled([{ integrationId: "delta", files }]);
 
     try {
       await start();
@@ -381,8 +388,8 @@ describe("installed integrations with an operations agent", () => {
     }
   });
 
-  it("asks the agent again on every reload", async () => {
-    const resolver = agentReports([{ integrationId: "delta", files: recordedFiles() }]);
+  it("reads the installation list again on every reload", async () => {
+    const resolver = resolveInstalled([{ integrationId: "delta", files: recordedFiles() }]);
     await start();
     expect(getIntegration("delta")).toBeDefined();
 
@@ -391,5 +398,125 @@ describe("installed integrations with an operations agent", () => {
 
     expect(resolver).toHaveBeenCalledTimes(2);
     expect(getIntegration("delta")).toBeUndefined();
+  });
+});
+
+describe("installed integrations from the operations agent's records", () => {
+  const UPLOAD = { kind: "upload", sha256: "c".repeat(64) };
+  let infraDir: string;
+  let recordsDir: string;
+  const previousUrl = process.env.OPS_AGENT_URL;
+
+  function installation(files: Array<{ path: string; sha256: string }>) {
+    return { extensionId: null, status: "ok", reason: null, source: UPLOAD, files };
+  }
+
+  function writeRecord(integrationId: string, record: Record<string, unknown>) {
+    const path = join(recordsDir, `${integrationId}.json`);
+    writeFileSync(path, JSON.stringify({ version: 1, integrationId, pending: null, ...record }), {
+      mode: 0o600,
+    });
+    chmodSync(path, 0o600);
+  }
+
+  function recordInstalled(integrationId = "delta") {
+    writeRecord(integrationId, installation(recordedFiles()));
+  }
+
+  beforeEach(() => {
+    vi.spyOn(processLogger, "warn").mockImplementation(() => {});
+    vi.spyOn(processLogger, "error").mockImplementation(() => {});
+    infraDir = mkdtempSync(join(tmpdir(), "omx-installed-records-"));
+    recordsDir = join(infraDir, "state", "ops-agent", "integrations");
+    mkdirSync(recordsDir, { recursive: true, mode: 0o700 });
+    chmodSync(recordsDir, 0o700);
+    // A cold start: no operations agent is configured or reachable.
+    delete process.env.OPS_AGENT_URL;
+    setInstalledIntegrationResolver(() =>
+      readLoadableIntegrations({ kind: "records", directory: recordsDir }),
+    );
+  });
+
+  afterEach(() => {
+    rmSync(infraDir, { recursive: true, force: true });
+    if (previousUrl === undefined) delete process.env.OPS_AGENT_URL;
+    else process.env.OPS_AGENT_URL = previousUrl;
+  });
+
+  it("loads a recorded integration on a cold start without an operations agent", async () => {
+    recordInstalled();
+    const app = await start();
+
+    expect(getIntegration("delta")).toMatchObject({ isBuiltIn: false, loadState: "loaded" });
+    const preview = await app.inject({ method: "GET", url: "/api/integrations/delta/preview" });
+    expect(preview.statusCode).toBe(200);
+  });
+
+  it("does not load a directory without a record", async () => {
+    await start();
+    expect(getIntegration("delta")).toBeUndefined();
+  });
+
+  it("loads nothing when the records are missing", async () => {
+    recordInstalled();
+    rmSync(recordsDir, { recursive: true });
+    await start();
+    expect(getIntegration("delta")).toBeUndefined();
+  });
+
+  it("does not load an integration whose manifest was tampered with, and ignores tampered files", async () => {
+    write("strings/fr.json", JSON.stringify({ title: "Delta (fr)" }));
+    recordInstalled();
+    write("strings/de.json", JSON.stringify({ title: "tampered" }));
+    write("strings/it.json", JSON.stringify({ title: "unrecorded" }));
+    await start();
+    expect(Object.keys(getIntegration("delta")?.strings ?? {}).sort()).toEqual(["en", "fr"]);
+
+    write("manifest.json", JSON.stringify({ ...MANIFEST, version: "6.6.6" }));
+    await reloadIntegrations();
+    expect(getIntegration("delta")).toBeUndefined();
+  });
+
+  it("stops loading an integration once its record is removed or marked for reinstallation", async () => {
+    recordInstalled();
+    await start();
+    expect(getIntegration("delta")).toBeDefined();
+
+    writeRecord("delta", {
+      ...installation([]),
+      status: "needs_reinstall",
+      reason: "Its manifest.json no longer matches what the operations agent installed.",
+      source: null,
+    });
+    await reloadIntegrations();
+    expect(getIntegration("delta")).toBeUndefined();
+
+    recordInstalled();
+    await reloadIntegrations();
+    expect(getIntegration("delta")).toBeDefined();
+    rmSync(join(recordsDir, "delta.json"));
+    await reloadIntegrations();
+    expect(getIntegration("delta")).toBeUndefined();
+  });
+
+  it("does not load new files a prepared transaction swapped in, and loads a published one", async () => {
+    const previous = recordedFiles();
+    write("manifest.json", JSON.stringify({ ...MANIFEST, version: "2.0.0" }));
+    const next = recordedFiles();
+    const pending = (phase: "prepared" | "published") => ({
+      transactionId: `itx1_${"a".repeat(24)}`,
+      phase,
+      replaced: true,
+      previous: installation(previous),
+      next: installation(next),
+    });
+    writeRecord("delta", { ...installation(previous), pending: pending("prepared") });
+    await start();
+    expect(getIntegration("delta")).toBeUndefined();
+
+    writeRecord("delta", { ...installation(next), pending: pending("published") });
+    await reloadIntegrations();
+    expect(getIntegration("delta")).toMatchObject({ loadState: "loaded" });
+    expect(getIntegration("delta")?.manifest.version).toBe("2.0.0");
   });
 });

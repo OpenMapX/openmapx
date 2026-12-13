@@ -121,6 +121,8 @@ describeDatabase("authentication before the request body, through createApp()", 
     vi.stubEnv("OSM_WEB_URL", CLOSED_LOCAL_URL);
     vi.stubEnv("OSM_DISCOVERY_URL", `${CLOSED_LOCAL_URL}/.well-known/openid-configuration`);
     vi.stubEnv("OPENMAPX_CUSTOM_INTEGRATIONS_DIR", customIntegrations);
+    // A checkout directory without the operations agent's records, trusted explicitly.
+    vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
 
     const { createApp } = await import("../../app");
     // Integration setup may request its upstreams; keep this suite off the

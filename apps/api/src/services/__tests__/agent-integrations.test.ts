@@ -1,4 +1,16 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDbMock, type DbMock } from "../../test/db.js";
 import type { JobContext } from "../job-runner";
 
@@ -372,75 +384,305 @@ describe("recoverAgentIntegrations", () => {
   });
 });
 
+describe("installedIntegrationTrust", () => {
+  const checkoutInfra = "/srv/checkout/infra/docker";
+
+  it("matches the API's one read-only mount of the agent's records directory", () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "..", "..", "..", "..", "..", "services", "api", "service.json"),
+        "utf8",
+      ),
+    ) as {
+      bindMounts: Array<{ source: string; target: string; readOnly?: boolean; optional?: boolean }>;
+    };
+    const target = integrations.DEPLOYED_INTEGRATION_RECORDS_DIR;
+    const records = manifest.bindMounts.filter(
+      (mount) => mount.source === "@infra:state/ops-agent/integrations",
+    );
+    // A fixed target, mounted always and read-only.
+    expect(records).toEqual([
+      { source: "@infra:state/ops-agent/integrations", target, readOnly: true },
+    ]);
+    // Nothing else of the agent's state but its integration store and these records.
+    expect(
+      manifest.bindMounts
+        .filter((mount) => mount.source.startsWith("@infra:state/"))
+        .map((mount) => mount.source)
+        .sort(),
+    ).toEqual([
+      "@infra:state/ops-agent/custom-integrations",
+      "@infra:state/ops-agent/integrations",
+    ]);
+  });
+
+  it("reads the fixed records mount in a deployed API, with or without an agent URL", () => {
+    for (const env of [
+      { NODE_ENV: "production" },
+      { NODE_ENV: "production", OPS_AGENT_URL: "http://openmapx-ops-agent:4300" },
+      // A path override moves where files are read, never where trust comes from.
+      { NODE_ENV: "production", OPENMAPX_CUSTOM_INTEGRATIONS_DIR: "/tmp/elsewhere" },
+    ]) {
+      expect(integrations.installedIntegrationTrust(env, checkoutInfra)).toEqual({
+        kind: "records",
+        directory: integrations.DEPLOYED_INTEGRATION_RECORDS_DIR,
+      });
+    }
+  });
+
+  it("refuses the checkout opt-in in a deployed API", () => {
+    const error = vi.spyOn(processLogger, "error").mockImplementation(() => {});
+    expect(
+      integrations.installedIntegrationTrust(
+        { NODE_ENV: "production", [integrations.TRUST_CHECKOUT_INTEGRATIONS_ENV]: "1" },
+        checkoutInfra,
+      ),
+    ).toEqual({ kind: "records", directory: integrations.DEPLOYED_INTEGRATION_RECORDS_DIR });
+    expect(error).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining(integrations.TRUST_CHECKOUT_INTEGRATIONS_ENV),
+    );
+    error.mockRestore();
+  });
+
+  it("verifies against the checkout's records in development unless the checkout is trusted explicitly", () => {
+    // No agent URL is not an opt-in.
+    expect(
+      integrations.installedIntegrationTrust({ NODE_ENV: "development" }, checkoutInfra),
+    ).toEqual({ kind: "development", infraDir: checkoutInfra });
+    expect(integrations.installedIntegrationTrust({}, checkoutInfra)).toEqual({
+      kind: "development",
+      infraDir: checkoutInfra,
+    });
+    expect(
+      integrations.installedIntegrationTrust(
+        { NODE_ENV: "development", [integrations.TRUST_CHECKOUT_INTEGRATIONS_ENV]: "true" },
+        checkoutInfra,
+      ),
+    ).toEqual({ kind: "development", infraDir: checkoutInfra });
+    expect(
+      integrations.installedIntegrationTrust(
+        { NODE_ENV: "development", [integrations.TRUST_CHECKOUT_INTEGRATIONS_ENV]: "1" },
+        checkoutInfra,
+      ),
+    ).toEqual({ kind: "checkout" });
+  });
+});
+
 describe("readLoadableIntegrations", () => {
   const previousUrl = process.env.OPS_AGENT_URL;
+  const MANIFEST_SHA = "d".repeat(64);
+  const NEXT_SHA = "e".repeat(64);
+  const files = [{ path: "manifest.json", sha256: MANIFEST_SHA }];
+  const nextFiles = [{ path: "manifest.json", sha256: NEXT_SHA }];
+  let infraDir: string;
+  let recordsDir: string;
+  let warn: ReturnType<typeof vi.spyOn>;
+  let error: ReturnType<typeof vi.spyOn>;
+
+  function installation(overrides: Record<string, unknown> = {}) {
+    return {
+      extensionId: null,
+      status: "ok",
+      reason: null,
+      source: { kind: "upload", sha256: SHA },
+      files,
+      ...overrides,
+    };
+  }
+
+  function writeRecord(integrationId: string, record: unknown, name = `${integrationId}.json`) {
+    const path = join(recordsDir, name);
+    writeFileSync(path, typeof record === "string" ? record : JSON.stringify(record), {
+      mode: 0o600,
+    });
+    chmodSync(path, 0o600);
+  }
+
+  function record(integrationId: string, overrides: Record<string, unknown> = {}) {
+    return { version: 1, integrationId, ...installation(), pending: null, ...overrides };
+  }
+
+  const read = () =>
+    integrations.readLoadableIntegrations({ kind: "records", directory: recordsDir });
+
+  beforeEach(() => {
+    infraDir = mkdtempSync(join(tmpdir(), "omx-integration-records-"));
+    recordsDir = join(infraDir, "state", "ops-agent", "integrations");
+    mkdirSync(recordsDir, { recursive: true, mode: 0o700 });
+    chmodSync(recordsDir, 0o700);
+    delete process.env.OPS_AGENT_URL;
+    warn = vi.spyOn(processLogger, "warn").mockImplementation(() => {});
+    error = vi.spyOn(processLogger, "error").mockImplementation(() => {});
+  });
+
   afterEach(() => {
-    vi.useRealTimers();
+    warn.mockRestore();
+    error.mockRestore();
+    rmSync(infraDir, { recursive: true, force: true });
     if (previousUrl === undefined) delete process.env.OPS_AGENT_URL;
     else process.env.OPS_AGENT_URL = previousUrl;
   });
 
-  it("returns null without an operations agent, so the directory is scanned", async () => {
-    delete process.env.OPS_AGENT_URL;
-    await expect(integrations.readLoadableIntegrations()).resolves.toBeNull();
+  it("scans the directory only for an explicitly trusted checkout", async () => {
+    await expect(integrations.readLoadableIntegrations({ kind: "checkout" })).resolves.toBeNull();
     expect(executeMock).not.toHaveBeenCalled();
   });
 
-  it("offers only the integrations the agent reports intact", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8080";
-    const warn = vi.spyOn(processLogger, "warn").mockImplementation(() => {});
-    const files = [{ path: "manifest.json", sha256: SHA }];
-    agentAnswers([
-      snapshot(
-        [
-          { integrationId: "intg-one", files, extensionId: "weather-package" },
-          { integrationId: "intg-two", status: "needs_reinstall", reason: "manifest changed" },
-        ],
-        ["stray"],
-      ),
-    ]);
-
-    await expect(integrations.readLoadableIntegrations()).resolves.toEqual([
-      { integrationId: "intg-one", files, extensionId: "weather-package" },
-    ]);
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ integrationId: "intg-two" }),
-      expect.stringContaining("manifest changed"),
-    );
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ integrationId: "stray" }),
-      expect.stringContaining("did not install it"),
-    );
-    warn.mockRestore();
+  it("allows an empty development checkout without trusting unrecorded integrations", async () => {
+    rmSync(recordsDir, { recursive: true });
+    const trust = integrations.installedIntegrationTrust({ NODE_ENV: "development" }, infraDir);
+    await expect(integrations.readLoadableIntegrations(trust)).resolves.toEqual([]);
+    expect(error).not.toHaveBeenCalled();
   });
 
-  it("keeps the last reported list while the agent is unreachable and retries after a minute", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8080";
-    vi.useFakeTimers();
-    const warn = vi.spyOn(processLogger, "warn").mockImplementation(() => {});
-    const files = [{ path: "manifest.json", sha256: SHA }];
-    agentAnswers([snapshot([{ integrationId: "intg-one", files }])]);
-    await integrations.readLoadableIntegrations();
-    executeMock.mockRejectedValueOnce(new Error("connection refused"));
-    const onChange = vi.fn();
+  it("offers the recorded integrations on a cold start without an operations agent", async () => {
+    writeRecord("intg-one", record("intg-one", { extensionId: "weather-package" }));
+    writeRecord("intg-two", record("intg-two"));
 
-    await expect(integrations.readLoadableIntegrations({ onChange })).resolves.toEqual([
-      {
-        integrationId: "intg-one",
-        files: [{ path: "manifest.json", sha256: SHA }],
-        extensionId: null,
-      },
+    await expect(read()).resolves.toEqual([
+      { integrationId: "intg-one", extensionId: "weather-package", files },
+      { integrationId: "intg-two", extensionId: null, files },
     ]);
-    expect(warn).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.stringContaining("loaded as last reported"),
+    expect(executeMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer an integration the agent marked for reinstallation", async () => {
+    writeRecord(
+      "intg-one",
+      record("intg-one", {
+        status: "needs_reinstall",
+        reason: "manifest changed",
+        source: null,
+        files: [],
+      }),
     );
 
-    agentAnswers([snapshot([{ integrationId: "intg-three" }])]);
-    await vi.advanceTimersByTimeAsync(59_000);
-    expect(onChange).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+    await expect(read()).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ integrationId: "intg-one" }),
+      expect.stringContaining("manifest changed"),
+    );
+  });
+
+  it.each([
+    ["malformed JSON", "{"],
+    ["an unsupported version", JSON.stringify({ ...record("intg-one"), version: 2 })],
+    ["another integration's id", JSON.stringify(record("intg-two"))],
+    [
+      "a digest that is not SHA-256",
+      JSON.stringify(record("intg-one", { files: [{ path: "manifest.json", sha256: "x" }] })),
+    ],
+  ])("does not offer a record with %s", async (_label, contents) => {
+    writeRecord("intg-one", contents);
+    writeRecord("intg-two", record("intg-two"));
+    const loadable = await read();
+    expect((loadable ?? []).map((entry) => entry.integrationId)).toEqual(["intg-two"]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ integrationId: "intg-one" }),
+      expect.stringContaining("record"),
+    );
+  });
+
+  it("does not offer a record another user wrote or others may change", async () => {
+    writeRecord("intg-one", record("intg-one"));
+    chmodSync(join(recordsDir, "intg-one.json"), 0o666);
+    await expect(read()).resolves.toEqual([]);
+  });
+
+  it("offers nothing when the records directory is missing", async () => {
+    rmSync(recordsDir, { recursive: true });
+    await expect(read()).resolves.toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining("no installed integration is loaded"),
+    );
+  });
+
+  it.each([
+    ["is reachable by others", () => chmodSync(recordsDir, 0o755)],
+    [
+      "is a link",
+      () => {
+        const real = join(infraDir, "elsewhere");
+        renameSync(recordsDir, real);
+        symlinkSync(real, recordsDir);
+      },
+    ],
+  ])("offers nothing when the records directory %s", async (_label, change) => {
+    writeRecord("intg-one", record("intg-one"));
+    change();
+    await expect(read()).resolves.toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining("no installed integration is loaded"),
+    );
+  });
+
+  it("offers nothing when the records belong to another user", async () => {
+    writeRecord("intg-one", record("intg-one"));
+    await expect(
+      integrations.readLoadableIntegrations(
+        { kind: "records", directory: recordsDir },
+        { uid: (process.geteuid?.() ?? 0) + 1 },
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it("stops offering a removed integration on the next read, with no cached list", async () => {
+    writeRecord("intg-one", record("intg-one"));
+    await expect(read()).resolves.toHaveLength(1);
+    rmSync(join(recordsDir, "intg-one.json"));
+    await expect(read()).resolves.toEqual([]);
+    // An unreachable agent changes nothing: it is never asked.
+    process.env.OPS_AGENT_URL = "http://ops-agent:8080";
+    executeMock.mockRejectedValue(new Error("connection refused"));
+    await expect(read()).resolves.toEqual([]);
+    expect(executeMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a prepared fresh install out and the previous files of a prepared replacement", async () => {
+    const pending = (previous: unknown) => ({
+      transactionId: PENDING,
+      phase: "prepared",
+      replaced: previous !== null,
+      previous,
+      next: installation({ files: nextFiles }),
+    });
+    writeRecord(
+      "intg-one",
+      record("intg-one", {
+        status: "needs_reinstall",
+        reason: "It is being installed.",
+        source: null,
+        files: [],
+        pending: pending(null),
+      }),
+    );
+    writeRecord("intg-two", record("intg-two", { pending: pending(installation()) }));
+
+    await expect(read()).resolves.toEqual([
+      { integrationId: "intg-two", extensionId: null, files },
+    ]);
+  });
+
+  it("offers the new files of a published transaction", async () => {
+    writeRecord(
+      "intg-one",
+      record("intg-one", {
+        files: nextFiles,
+        pending: {
+          transactionId: PENDING,
+          phase: "published",
+          replaced: true,
+          previous: installation(),
+          next: installation({ files: nextFiles }),
+        },
+      }),
+    );
+
+    await expect(read()).resolves.toEqual([
+      { integrationId: "intg-one", extensionId: null, files: nextFiles },
+    ]);
   });
 });
