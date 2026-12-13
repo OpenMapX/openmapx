@@ -18,7 +18,6 @@ import { useAdminFormat } from "@/lib/admin/adminFormat";
 
 const RELEASES_URL = "https://github.com/openmapx/openmapx/releases/tag/v";
 const COMPARE_URL = "https://github.com/openmapx/openmapx/compare/";
-const UPDATE_GUIDE_URL = "https://docs.openmapx.org/install/upgrading/";
 /** The impacts a release note may declare; any other value is shown as written. */
 const KNOWN_IMPACTS = new Set(["breaking", "migration", "security", "operator-action"]);
 /**
@@ -373,7 +372,7 @@ function UpdateGuideLink() {
   const t = useTranslations("adminSystem.maintenance");
   return (
     <Link
-      href={UPDATE_GUIDE_URL}
+      href="https://docs.openmapx.org/install/upgrading/"
       target="_blank"
       rel="noopener noreferrer"
       variant="body2"
