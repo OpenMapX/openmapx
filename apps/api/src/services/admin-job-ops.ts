@@ -1044,7 +1044,10 @@ export async function cancelAdminJobOperations(
   client: ApiOpsClient = createApiOpsClient(),
   options: CancelAdminJobOperationsOptions = {},
 ): Promise<AdminJobCancellationOutcome> {
-  const projection = readProjection(options.context?.protocol ?? protocol, result);
+  // The runner re-reads the job after claiming it. A concurrent cancellation
+  // may have reserved cleanup since the context was created.
+  const latestProtocol = protocol ?? options.context?.protocol;
+  const projection = readProjection(latestProtocol, result);
   const pending = Object.values(projection.operations);
   const backend = await cancelAdminDataChildren(result, pending, options);
   // Reconcile every known root even when a backend sibling remains pending.
@@ -1201,7 +1204,7 @@ export async function cancelAdminJobOperations(
           throw new JobObservationPending("recovery_required");
         if (now >= deadlineAt) return "pending";
         const ctx = options.context;
-        const current = readAdminJobProtocol(protocol ?? ctx?.protocol);
+        const current = readAdminJobProtocol(latestProtocol);
         if (
           !ctx ||
           operation.attempt?.apiJobId !== ctx.jobId ||

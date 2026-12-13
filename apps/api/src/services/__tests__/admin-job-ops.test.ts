@@ -1396,7 +1396,7 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
   });
 
   it.each(["complete", "abandon"] as const)(
-    "keeps an undelivered %s settlement open for recovery past its deadline",
+    "observes settlement (%s) reserved after claim and keeps it open past its deadline",
     async (outcome) => {
       const ctx = context();
       const client = agentClient("configurationMaintenance.settle");
@@ -1413,24 +1413,27 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
           { client: client as never, durableIdentity: maintenanceId },
         ),
       ).rejects.toThrow();
-      ctx.checkpoint = save;
+      ctx.checkpoint = vi.mocked(save).mockClear();
       const [reserved] = Object.values(readProjection(ctx.protocol).operations);
       assert(reserved?.attempt && !reserved.operationId);
       const deadline = reserved.attempt.requestedDeadlineAt;
-      const cancel = (now: number) =>
-        cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
-          context: ctx,
-          now: () => now,
-        });
-      ctx.protocol = {
+      // The cancellation reserved its settlement after the observer claimed
+      // the job. Only the newly read row contains the reservation and cancel.
+      const current = {
         ...ctx.protocol,
         cancelRequestedAt: new Date().toISOString(),
         candidate: { maintenanceId: ctx.jobId } as AdminJobProtocol["candidate"],
       };
+      ctx.protocol = {};
+      const cancel = (now: number) =>
+        cancelAdminJobOperations(ctx.checkpointResult, current, client as never, {
+          context: ctx,
+          now: () => now,
+        });
       await expect(cancel(deadline - 1)).rejects.toMatchObject({ reason: "recovery_required" });
       expect(client.execute).not.toHaveBeenCalled();
       client.lookup.mockClear();
-      ctx.protocol.candidate = { maintenanceId } as AdminJobProtocol["candidate"];
+      current.candidate = { maintenanceId } as AdminJobProtocol["candidate"];
       // The agent can receive the retry after its deadline even when the API
       // starts it just before. A lost reply leaves the same key observable.
       client.execute.mockRejectedValueOnce(new OpsClientError("timeout"));
@@ -1447,7 +1450,8 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
       await expect(cancel(deadline + NEVER_ADMITTED_GRACE_MS)).rejects.toMatchObject({
         reason: "recovery_required",
       });
-      expect(readProjection(ctx.protocol).operations[reserved.operationKey]).toEqual(reserved);
+      expect(readProjection(current).operations[reserved.operationKey]).toEqual(reserved);
+      expect(ctx.checkpoint).not.toHaveBeenCalled();
       expect(client.cancel).not.toHaveBeenCalled();
       expect(client.execute).toHaveBeenCalledTimes(1);
     },
