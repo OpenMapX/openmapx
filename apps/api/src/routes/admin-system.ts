@@ -191,7 +191,9 @@ async function updateState(): Promise<StatusUpdateFields> {
   const outcome = progress?.outcome ?? null;
   const backupId = update?.backupId ?? null;
   const createdAt =
-    backupId && (status.open || outcome === "reverted") ? await backupCreatedAt(backupId) : null;
+    backupId && status.hostAttempt !== "running" && (status.open || outcome === "reverted")
+      ? await backupCreatedAt(backupId)
+      : null;
   return {
     update: update
       ? {
@@ -201,6 +203,7 @@ async function updateState(): Promise<StatusUpdateFields> {
           outcome,
           phase: progress?.phase ? progress.phase : null,
           open: status.open,
+          ...(status.hostAttempt ? { hostAttempt: status.hostAttempt } : {}),
           ...(status.open && status.revertRequired ? { revertRequired: true } : {}),
           failedService: progress?.failedService ?? null,
           message: progress?.message ?? null,

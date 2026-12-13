@@ -131,6 +131,7 @@ function everyPlan(): Plan[] {
     planUpdateAttention(input({ status: outcome("partial", U1) })),
     planUpdateAttention(input({ status: outcome("unknown", U1) })),
     planUpdateAttention(input({ status: outcome("partial", U1, { revertRequired: true }) })),
+    planUpdateAttention(input({ status: { ...outcome("committed", U1), hostAttempt: "stopped" } })),
     planUpdateAttention(input({ status: withHolds([hold]) })),
     planUpdateAttention(
       input({
@@ -228,6 +229,62 @@ describe("planUpdateAttention", () => {
       }),
     );
     expect(second.reportedUpdateId).toBe(U2);
+  });
+
+  it.each([null, "unknown", "partial", "committed"] as const)(
+    "never raises a false interruption during a live host attempt with %s progress",
+    (value) => {
+      const plan = planUpdateAttention(
+        input({
+          status: {
+            ...outcome(value, U1, { open: value !== "committed" }),
+            hostAttempt: "running",
+          },
+        }),
+      );
+      expect(keys(plan)).not.toContain("platform-update-partial");
+      expect(keys(plan)).not.toContain("platform-update-recovery");
+      expect(keys(plan)).not.toContain("platform-update-host-held");
+      expect(plan.resolve).toContain("platform-update-recovery");
+      expect(plan.resolve).toContain("platform-update-partial");
+    },
+  );
+  it.each(["partial", "unknown", null] as const)(
+    "preserves open update alerts when the launcher cannot be verified (%s)",
+    (value) => {
+      const plan = planUpdateAttention(
+        input({ status: { ...outcome(value, U1, { open: true }), hostAttempt: "unverified" } }),
+      );
+      expect(keys(plan)).not.toContain("platform-update-host-held");
+      for (const key of ["platform-update-partial", "platform-update-recovery"]) {
+        expect(keys(plan)).not.toContain(key);
+        expect(plan.resolve).not.toContain(key);
+      }
+    },
+  );
+  it("keeps a closed host attempt visible until its lease is released", () => {
+    const committed = outcome("committed", U1);
+    const held = planUpdateAttention(input({ status: { ...committed, hostAttempt: "stopped" } }));
+    expect(held.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-host-held",
+        severity: "critical",
+        detail: expect.stringContaining("openmapx update finish"),
+      }),
+    );
+    const uncertain = planUpdateAttention(
+      input({ status: { ...committed, hostAttempt: "unverified" } }),
+    );
+    expect(uncertain.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-host-held",
+        detail: expect.stringContaining("openmapx update status"),
+      }),
+    );
+    expect(uncertain.raise[0]?.detail).not.toContain("update finish");
+    expect(planUpdateAttention(input({ status: committed })).resolve).toContain(
+      "platform-update-host-held",
+    );
   });
 
   it("raises partial and recovery as critical conditions and resolves them on committed or reverted", () => {

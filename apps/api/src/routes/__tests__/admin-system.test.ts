@@ -388,6 +388,21 @@ describe("admin system routes", () => {
       expect(body).toMatchObject({ update: null, lastUpdateUnreadable: true });
     });
 
+    it.each(["running", "unverified", "stopped"])(
+      "reports a %s host launcher without leaking its identity",
+      async (hostAttempt) => {
+        readReleaseStatus.mockResolvedValueOnce({
+          update: recordedUpdate("pre-update-1"),
+          progress: progressOf("committed"),
+          open: false,
+          hostAttempt,
+        });
+        const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+        expect(body.update).toMatchObject({ hostAttempt, open: false, outcome: "committed" });
+        expect(body.update).not.toHaveProperty("launcherContainerId");
+      },
+    );
+
     it("reports when an interrupted revert must continue instead of finishing the update", async () => {
       readReleaseStatus.mockResolvedValueOnce({
         update: recordedUpdate("pre-update-1"),

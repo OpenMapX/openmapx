@@ -23,7 +23,7 @@ import {
   getAdminSystemStatus,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
-import type { AdminSystemImage } from "@openmapx/core/api-contracts";
+import type { AdminSystemImage, AdminSystemUpdate } from "@openmapx/core/api-contracts";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import {
@@ -135,6 +135,15 @@ function submissionError(error: unknown): unknown {
   );
 }
 
+// A live host apply keeps the guard open to block unrelated host changes.
+function isUpdateRunning(update: AdminSystemUpdate | null | undefined): boolean {
+  return Boolean(
+    update &&
+      (update.hostAttempt === "running" ||
+        (!update.hostAttempt && !update.open && update.outcome === null)),
+  );
+}
+
 function digest(value: string | null): string {
   if (!value) return "—";
   return value.replace(/^sha256:/, "").slice(0, 12);
@@ -201,11 +210,13 @@ export function SystemMaintenance() {
 
   const statusQuery = useQuery({
     ...systemStatusQueryOptions(client, apiUrl),
-    // A running update moves through its steps wherever the host started it.
-    refetchInterval: (query) => {
-      const running = query.state.data?.update;
-      return trackedJob || (running && !running.open && running.outcome === null) ? 5_000 : false;
-    },
+    // Keep checking after a temporary failure to inspect the launcher.
+    refetchInterval: (query) =>
+      trackedJob ||
+      query.state.data?.update?.hostAttempt === "unverified" ||
+      isUpdateRunning(query.state.data?.update)
+        ? 5_000
+        : false,
   });
 
   const jobQuery = useQuery({
@@ -292,9 +303,10 @@ export function SystemMaintenance() {
   const trackedStatus = jobQuery.data?.status ?? "queued";
   const updateCount = status?.images.filter((image) => image.updateAvailable).length ?? 0;
   const update = status?.update ?? null;
-  const updateOpen = Boolean(update?.open);
-  // A recorded update without an outcome that is not open has a helper running it.
-  const updating = Boolean(update && !update.open && update.outcome === null);
+  const updating = isUpdateRunning(update);
+  const hostHeld =
+    update?.hostAttempt === "unverified" || (update?.hostAttempt === "stopped" && !update.open);
+  const updateOpen = Boolean(update?.open && !updating && !hostHeld);
   const updateUnreadable = Boolean(status?.lastUpdateUnreadable);
   // The host can apply a checked release that brings changes and that nothing refuses.
   const hostCandidate =
@@ -303,6 +315,7 @@ export function SystemMaintenance() {
     offersUpdate(release) &&
     !release.refusal &&
     !updating &&
+    !hostHeld &&
     !updateUnreadable &&
     (updateCount > 0 || release.availableReleaseId !== release.currentReleaseId)
       ? { releaseId: release.availableReleaseId, digest: release.availableDigest }
@@ -350,9 +363,25 @@ export function SystemMaintenance() {
 
       {update && updating && <UpdatePhases update={update} />}
 
-      {update && !updateOpen && update.outcome && <UpdateOutcomeBanner update={update} />}
+      {update && hostHeld && (
+        <Alert severity="warning" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <AlertTitle>{t("hostHeld")}</AlertTitle>
+          <Typography variant="body2">{t.rich("hostHeldStatus", { code })}</Typography>
+          {update.hostAttempt === "stopped" && (
+            <Typography variant="body2">{t.rich("hostHeldFinish", { code })}</Typography>
+          )}
+        </Alert>
+      )}
+      {update && !updateOpen && !updating && !hostHeld && update.outcome && (
+        <>
+          <UpdateOutcomeBanner update={update} />
+          {update.outcome === "committed" && (
+            <Typography variant="body2">{t.rich("dataLinkHint", { code })}</Typography>
+          )}
+        </>
+      )}
 
-      {!updateOpen && (
+      {!updateOpen && !hostHeld && (
         <Paper
           id="release-selector"
           component="section"
@@ -420,7 +449,7 @@ export function SystemMaintenance() {
               {t("driftUnknown")}
             </Typography>
           )}
-          {driftCount > 0 && (
+          {!updating && driftCount > 0 && (
             <Box>
               <Typography variant="body2">{t("driftCount", { count: driftCount })}</Typography>
               <Typography variant="body2">{t.rich("convergeHint", { code })}</Typography>
@@ -517,6 +546,7 @@ export function SystemMaintenance() {
                   checking ||
                   !status?.deployment.maintenanceReady ||
                   updating ||
+                  hostHeld ||
                   Boolean(rejection?.until)
                 }
                 onClick={() => check.mutate()}

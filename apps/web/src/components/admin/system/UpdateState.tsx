@@ -501,14 +501,23 @@ export function OpenUpdatePanel({
             <Typography component="h3" variant="subtitle2">
               {t("returnTo", { release: update.fromRelease })}
             </Typography>
-            <Alert severity="warning" sx={{ minWidth: 0 }}>
-              <Typography variant="body2">{t("revertBackup", { backup: backup.name })}</Typography>
-              <Typography variant="body2">
-                {backup.createdAt
-                  ? t("revertConfirmation", { createdAt: backup.createdAt })
-                  : t("revertConfirmationNoTime", { backup: backup.name })}
-              </Typography>
-            </Alert>
+            {update.revertRequired &&
+            ["revert-restored", "revert-release-services", "revert-start", "soaking"].includes(
+              update.phase ?? "",
+            ) ? (
+              <Alert severity="info">{t("alreadyRestored")}</Alert>
+            ) : (
+              <Alert severity="warning" sx={{ minWidth: 0 }}>
+                <Typography variant="body2">
+                  {t("revertBackup", { backup: backup.name })}
+                </Typography>
+                <Typography variant="body2">
+                  {backup.createdAt
+                    ? t("revertConfirmation", { createdAt: backup.createdAt })
+                    : t("revertConfirmationNoTime", { backup: backup.name })}
+                </Typography>
+              </Alert>
+            )}
             {revertEnvironmentChanged === true && (
               <Alert severity="warning" sx={{ minWidth: 0 }}>
                 <AlertTitle>{t("revertEnvironmentTitle")}</AlertTitle>
@@ -538,7 +547,6 @@ export function OpenUpdatePanel({
             {t("noRevertBackup")}
           </Typography>
         ) : null}
-        <Typography variant="body2">{t.rich("dataLinkHint", { code })}</Typography>
         <UpdateGuideLink />
       </Stack>
     </Paper>

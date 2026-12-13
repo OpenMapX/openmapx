@@ -171721,6 +171721,14 @@
                             "revertRequired": {
                               "type": "boolean"
                             },
+                            "hostAttempt": {
+                              "type": "string",
+                              "enum": [
+                                "running",
+                                "stopped",
+                                "unverified"
+                              ]
+                            },
                             "failedService": {
                               "anyOf": [
                                 {

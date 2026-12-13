@@ -39,6 +39,7 @@ export const UPDATE_ATTENTION_KEYS = {
   rolledBack: "platform-update-rolled-back",
   partial: "platform-update-partial",
   recovery: "platform-update-recovery",
+  hostHeld: "platform-update-host-held",
   unreadable: "platform-update-unreadable",
   rootHeldPrefix: "platform-update-root-held:",
   engineHoldPrefix: "engine-data-format:",
@@ -190,6 +191,9 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
   plan.resolve.push(K.unreadable);
 
   const { update, open } = status;
+  const running = status.hostAttempt === "running";
+  const unverified = status.hostAttempt === "unverified";
+  const heldAfterClose = !open && (status.hostAttempt === "stopped" || unverified);
   const progress =
     status.progress && update && status.progress.updateId === update.updateId
       ? status.progress
@@ -237,7 +241,8 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
   }
   if (outcome === "committed") plan.resolve.push(K.failed, K.rolledBack);
 
-  if (update && outcome === "partial")
+  // A transient Docker inspection failure cannot establish or clear an interruption.
+  if (update && !running && !unverified && outcome === "partial")
     plan.raise.push(
       item(
         K.partial,
@@ -247,10 +252,10 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         { occurrenceRef: update.updateId, params: { to } },
       ),
     );
-  else if (!update || outcome === "committed" || outcome === "reverted")
+  else if (running || !update || outcome === "committed" || outcome === "reverted")
     plan.resolve.push(K.partial);
 
-  if (update && open && outcome !== "partial")
+  if (update && !running && !unverified && open && outcome !== "partial")
     plan.raise.push(
       item(
         K.recovery,
@@ -260,7 +265,21 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         { occurrenceRef: update.updateId, params: { to } },
       ),
     );
-  else if (!open) plan.resolve.push(K.recovery);
+  else if (!open || running) plan.resolve.push(K.recovery);
+
+  if (update && heldAfterClose)
+    plan.raise.push(
+      item(
+        K.hostHeld,
+        "critical",
+        `The update to ${to} still holds the services`,
+        unverified
+          ? "Data jobs may still be paused. Run `openmapx update status` on the host. Check that the command has stopped before releasing the services."
+          : "The update closed, but data jobs may still be paused. Run `openmapx update status` on the host. If no update is open and the launcher has stopped, run `openmapx update finish` to release the services.",
+        { occurrenceRef: update.updateId, params: { to } },
+      ),
+    );
+  else plan.resolve.push(K.hostHeld);
 
   for (const hold of status.heldRoots ?? [])
     plan.raise.push(

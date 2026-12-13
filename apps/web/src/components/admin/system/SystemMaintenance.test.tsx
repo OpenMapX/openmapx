@@ -80,19 +80,22 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
+  interval: vi.fn(),
   status: null as Record<string, unknown> | null,
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useMutation: () => ({ mutate: mocks.mutate, isPending: false }),
-  useQuery: (options: { queryKey: unknown[] }) =>
-    options.queryKey[1] === "system"
-      ? {
-          data: mocks.status ?? systemStatus,
-          isError: false,
-        }
-      : { data: undefined, isError: false },
+  useQuery: (options: {
+    queryKey: unknown[];
+    refetchInterval?: (query: unknown) => number | false;
+  }) => {
+    if (options.queryKey[1] !== "system") return { data: undefined, isError: false };
+    const data = mocks.status ?? systemStatus;
+    mocks.interval(options.refetchInterval?.({ state: { data } }));
+    return { data, isError: false };
+  },
 }));
 
 /** Answers the status query with the fixture plus these fields; `release` is merged. */
@@ -113,6 +116,7 @@ afterEach(() => {
   cleanup();
   mocks.status = null;
   mocks.mutate.mockClear();
+  mocks.interval.mockClear();
   systemStatus.deployment.maintenanceReady = true;
   nth(systemStatus.images, 1).status = "up-to-date";
   nth(systemStatus.images, 1).updateAvailable = false;
@@ -317,13 +321,11 @@ describe("the Updates page", () => {
     );
     expect(within(panel).getByRole("heading", { name: "Finish update" })).toBeVisible();
     expect(panel).toHaveTextContent(
-      "Run openmapx update finish to continue the update to 1.1.0. New data jobs stay paused until the update closes.",
+      "Run openmapx update finish to continue the update to 1.1.0. New data jobs stay paused until the host releases the services.",
     );
     expect(within(panel).getByRole("heading", { name: "Return to 1.0.0" })).toBeVisible();
     expect(panel).toHaveTextContent("Run openmapx update revert and confirm when it asks.");
-    expect(panel).toHaveTextContent(
-      "If the command says the data links were not applied, run openmapx data link once Data Manager answers.",
-    );
+    expect(shownCommands(container)).not.toContain("openmapx data link");
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByText(/Configured channel/)).toBeNull();
@@ -616,6 +618,48 @@ describe("the Updates page", () => {
     expect(screen.queryByText(/no update/i)).toBeNull();
   });
 
+  it("keeps polling after Docker cannot verify a launcher without offering a recovery action", async () => {
+    status({ update: { ...openPartial, hostAttempt: "unverified" } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    const { container } = render(<SystemMaintenance />);
+    expect(mocks.interval).toHaveBeenLastCalledWith(5000);
+    expect(shownCommands(container)).toContain("openmapx update status");
+    expect(shownCommands(container)).not.toContain("openmapx update finish");
+    expect(shownCommands(container)).not.toContain("openmapx update revert");
+  });
+  it("shows a live host attempt as progress even while the host guard is open", async () => {
+    status({ update: { ...openPartial, hostAttempt: "running", phase: "migrating" } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    const { container } = render(<SystemMaintenance />);
+    expect(screen.getByText("Updating from 1.0.0 to 1.1.0")).toBeVisible();
+    expect(shownCommands(container)).not.toContain("openmapx update finish");
+    expect(shownCommands(container)).not.toContain("openmapx update revert");
+    expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+  });
+  it.each(["stopped", "unverified"])(
+    "explains a closed update with a %s host launcher",
+    async (hostAttempt) => {
+      status({ update: { ...openPartial, open: false, outcome: "committed", hostAttempt } });
+      const { SystemMaintenance } = await import("./SystemMaintenance");
+      const { container } = render(<SystemMaintenance />);
+      expect(screen.getByText(/Data jobs may still be paused/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+      expect(shownCommands(container)).toContain("openmapx update status");
+      expect(shownCommands(container).includes("openmapx update finish")).toBe(
+        hostAttempt === "stopped",
+      );
+      expect(shownCommands(container)).not.toContain("openmapx update revert");
+      expect(hostSteps()).toBeNull();
+    },
+  );
+  it("does not warn of a second restore after the database has already been restored", async () => {
+    status({ update: { ...openPartial, phase: "revert-start", revertRequired: true } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    const { container } = render(<SystemMaintenance />);
+    expect(screen.getByText(/database has already been restored/i)).toBeVisible();
+    expect(screen.queryByText(/This restores the pre-update backup/)).toBeNull();
+    expect(shownCommands(container)).toContain("openmapx update revert");
+  });
   it("lists the steps of a running update with their state", async () => {
     status({ update: { ...openPartial, open: false, outcome: null, phase: "migrating" } });
     const { SystemMaintenance } = await import("./SystemMaintenance");
@@ -672,8 +716,11 @@ describe("the Updates page", () => {
   ])("shows the outcome banner after the update: %o", async (fields, text) => {
     status({ update: { ...openPartial, open: false, ...fields } });
     const { SystemMaintenance } = await import("./SystemMaintenance");
-    render(<SystemMaintenance />);
+    const { container } = render(<SystemMaintenance />);
     expect(screen.getByText(text)).toBeVisible();
+    expect(shownCommands(container).includes("openmapx data link")).toBe(
+      fields.outcome === "committed",
+    );
     expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
   });
 });

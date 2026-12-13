@@ -1673,6 +1673,8 @@ export const OPS_RESULT_SCHEMAS = {
     open: z.boolean(),
     /** The revert advanced too far for finish to be safe. */
     revertRequired: z.boolean().optional(),
+    /** Newest host attempt while its lease still holds the services, even after an outcome. */
+    hostAttempt: z.enum(["running", "stopped", "unverified"]).optional(),
     /**
      * Whether the committed generation's data links were applied after the
      * update's maintenance settled; null until then, absent when that

@@ -66,6 +66,8 @@ export const adminSystemUpdateSchema = z.strictObject({
   open: z.boolean(),
   /** An interrupted revert has passed the point where finish is allowed. */
   revertRequired: z.boolean().optional(),
+  /** Newest host attempt while its lease still holds the services, even after an outcome. */
+  hostAttempt: z.enum(["running", "stopped", "unverified"]).optional(),
   failedService: z.string().max(128).nullable(),
   message: z.string().max(1024).nullable(),
   backup: z
