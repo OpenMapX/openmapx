@@ -14,6 +14,11 @@ import { agentStatePaths } from "../agent-state";
 import { prepareAgentStores } from "../agent-stores";
 import { checkoutMountedAt } from "../checkout-layout";
 import { acquireConfigurationOwnership } from "../configuration-ownership";
+import {
+  integrationRecordsDirectory,
+  readIntegrationRecords,
+  readIntegrationRecordsAt,
+} from "../integration-records";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -53,13 +58,29 @@ describe("the checkout, as the operations agent tells", () => {
     prepareAgentStores(infraDir);
     chmodSync(paths.community, 0o755);
     prepareAgentStores(infraDir);
-    for (const store of [paths.community, paths.customIntegrations]) {
+    for (const store of [
+      paths.community,
+      paths.customIntegrations,
+      integrationRecordsDirectory(infraDir),
+    ]) {
       expect(readdirSync(store)).toEqual([]);
       expect(statSync(store).mode & 0o777).toBe(0o700);
     }
     rmSync(paths.customIntegrations, { recursive: true });
     symlinkSync(stack("narrow").root, paths.customIntegrations);
     expect(() => prepareAgentStores(infraDir)).toThrow(/is not its own directory/);
+  });
+
+  it("allows a fresh host without records but requires a real directory at the API mount", () => {
+    const { infraDir } = stack("narrow");
+    const directory = integrationRecordsDirectory(infraDir);
+    expect(readIntegrationRecords(infraDir)).toEqual({ records: new Map(), unreadable: [] });
+    expect(() => readIntegrationRecordsAt(directory)).toThrow(
+      expect.objectContaining({ code: "ENOENT" }),
+    );
+    symlinkSync(stack("narrow").root, directory);
+    expect(() => prepareAgentStores(infraDir)).toThrow(/is not its own directory/);
+    expect(() => readIntegrationRecordsAt(directory)).toThrow(/directory rejected/);
   });
 
   it("without it, a writer takes only the lock in the agent's state, so a read-only infra/docker is no obstacle", async () => {

@@ -471,6 +471,7 @@ export {
   MAX_TOTAL_RECORDED_FILES,
   parseIntegrationRecord,
   readIntegrationRecords,
+  readIntegrationRecordsAt,
   recordedInventoryBytes,
   recordedSourceBytes,
   sha256Hex,

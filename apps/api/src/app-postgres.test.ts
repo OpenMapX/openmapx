@@ -190,6 +190,8 @@ describeDatabase("the real application from createApp()", () => {
     vi.stubEnv("OSM_WEB_URL", CLOSED_LOCAL_URL);
     vi.stubEnv("OSM_DISCOVERY_URL", `${CLOSED_LOCAL_URL}/.well-known/openid-configuration`);
     vi.stubEnv("OPENMAPX_CUSTOM_INTEGRATIONS_DIR", customIntegrations);
+    // A checkout directory without the operations agent's records, trusted explicitly.
+    vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
     vi.stubEnv("RATE_LIMIT_PUBLIC_MAX", String(PUBLIC_RATE_LIMIT));
 
     vi.stubGlobal("setInterval", ((...args: Parameters<typeof setInterval>) => {

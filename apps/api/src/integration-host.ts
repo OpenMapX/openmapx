@@ -180,7 +180,7 @@ function normalizeIntegrationDirs(
   );
 }
 
-/** An installed integration the operations agent reports intact, with the digests of its files. */
+/** An installed integration recorded as intact, with the digests of its files. */
 export interface AgentInstalledIntegration {
   integrationId: string;
   /** Trusted owner recorded by the agent, never read from the integration manifest. */
@@ -189,9 +189,8 @@ export interface AgentInstalledIntegration {
 }
 
 /**
- * The installed integrations the operations agent reports loadable, injected
- * by app.ts. It resolves to null when no agent is configured (host
- * development); the custom directories are then scanned as they are.
+ * app.ts supplies installed integrations from verified records. Only an
+ * explicitly trusted development checkout scans directories without them.
  */
 let installedIntegrationResolver:
   | (() => Promise<readonly AgentInstalledIntegration[] | null>)
@@ -240,9 +239,7 @@ async function discoverManifests(dirs: NormalizedIntegrationDirectory[]): Promis
     extensionId?: string | null;
   }> = [];
 
-  // With an operations agent, an installed directory is loaded only when the
-  // agent reports it intact, and each file read from it is verified against
-  // the digests the agent recorded.
+  // Verify every installed file against its recorded digest before loading it.
   const installed = dirs.some((dir) => !dir.isBuiltIn)
     ? await resolveInstalledIntegrations()
     : null;

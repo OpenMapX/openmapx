@@ -49,6 +49,8 @@ describeDatabase("a start of createApp() after the third unclean exit", () => {
     vi.stubEnv("OSM_WEB_URL", CLOSED_LOCAL_URL);
     vi.stubEnv("OSM_DISCOVERY_URL", `${CLOSED_LOCAL_URL}/.well-known/openid-configuration`);
     vi.stubEnv("OPENMAPX_CUSTOM_INTEGRATIONS_DIR", customIntegrations);
+    // A checkout directory without the operations agent's records, trusted explicitly.
+    vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
     vi.stubEnv("OPENMAPX_API_RUNTIME_DIR", runtimeDir);
     vi.stubEnv("OPENMAPX_SAFE_MODE", "");
     // Integration setup may request its upstreams; keep this suite off the network.

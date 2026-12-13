@@ -262,6 +262,11 @@
       "target": "${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}",
       "readOnly": true,
       "optional": true
+    },
+    {
+      "source": "@infra:state/ops-agent/integrations",
+      "target": "/var/lib/openmapx/integration-records",
+      "readOnly": true
     }
   ],
   "volumes": [

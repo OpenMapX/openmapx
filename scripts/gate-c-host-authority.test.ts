@@ -152,6 +152,7 @@ describe("Gate C — host authority", () => {
     );
     expect(reaching.filter((entry) => !entry.startsWith(`${AUTHORITY_SERVICE} `))).toEqual([
       "api ./state/ops-agent/custom-integrations",
+      "api ./state/ops-agent/integrations",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);
@@ -165,6 +166,12 @@ describe("Gate C — host authority", () => {
     );
     expect(store).toHaveLength(1);
     expect(store[0]).toMatch(/\/app\/custom_integrations\}:ro$/);
+    // And the agent's records of them, at a fixed path, to verify every file.
+    expect(
+      (services.api?.volumes ?? []).filter((volume) =>
+        volume.startsWith("./state/ops-agent/integrations:"),
+      ),
+    ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
   });
 
@@ -248,35 +255,37 @@ describe("Gate C — host authority", () => {
     }
   });
 
-  it("lets the API mount the agent's integration store read-only, and no one else", () => {
-    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
-    try {
-      const manifest = (id: string, mounts: Array<{ source: string; readOnly?: boolean }>) => {
-        mkdirSync(join(root, "services", id), { recursive: true });
-        writeFileSync(
-          join(root, "services", id, "service.json"),
-          JSON.stringify({
-            id,
-            bindMounts: mounts.map((mount) => ({ ...mount, target: `/mnt/${id}` })),
-          }),
+  it.each(["@infra:state/ops-agent/custom-integrations", "@infra:state/ops-agent/integrations"])(
+    "allows only read-only API access to %s",
+    (store) => {
+      const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+      try {
+        const manifest = (id: string, mounts: Array<{ source: string; readOnly?: boolean }>) => {
+          mkdirSync(join(root, "services", id), { recursive: true });
+          writeFileSync(
+            join(root, "services", id, "service.json"),
+            JSON.stringify({
+              id,
+              bindMounts: mounts.map((mount) => ({ ...mount, target: `/mnt/${id}` })),
+            }),
+          );
+        };
+        manifest("api", [{ source: store, readOnly: true }, { source: store }]);
+        manifest("web", [{ source: store, readOnly: true }]);
+        manifest("data-manager", [{ source: store, readOnly: false }]);
+        expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
+          `service "data-manager" mounts the operations agent's state (${store})`,
+          `service "web" mounts the operations agent's state (${store})`,
+        ]);
+        manifest("api", [{ source: store, readOnly: false }]);
+        expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
+          `service "api" mounts the operations agent's state (${store})`,
         );
-      };
-      const store = "@infra:state/ops-agent/custom-integrations";
-      manifest("api", [{ source: store, readOnly: true }, { source: store }]);
-      manifest("web", [{ source: store, readOnly: true }]);
-      manifest("data-manager", [{ source: store, readOnly: false }]);
-      expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
-        `service "data-manager" mounts the operations agent's state (${store})`,
-        `service "web" mounts the operations agent's state (${store})`,
-      ]);
-      manifest("api", [{ source: store, readOnly: false }]);
-      expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
-        `service "api" mounts the operations agent's state (${store})`,
-      );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("refuses the removed shared admission directory anywhere in code, tests or scripts", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
@@ -284,6 +293,10 @@ describe("Gate C — host authority", () => {
       const name = [".admin", "target", "control"].join("-");
       mkdirSync(join(root, "packages", "core", "src"), { recursive: true });
       mkdirSync(join(root, "scripts", "node_modules", "dep"), { recursive: true });
+      const pods = join(root, "apps", "mobile", "ios", "Pods");
+      mkdirSync(pods, { recursive: true });
+      writeFileSync(join(pods, "generated.js"), `"${name}"\n`);
+      writeFileSync(join(root, "apps", "mobile", "source.ts"), `"${name}"\n`);
       writeFileSync(join(root, "packages", "core", "src", "lease.ts"), `const dir = "${name}";\n`);
       writeFileSync(join(root, "scripts", "smoke.sh"), `rmdir "$DATA/${name}"\n`);
       writeFileSync(join(root, "scripts", "node_modules", "dep", "index.js"), `"${name}"\n`);
@@ -293,7 +306,7 @@ describe("Gate C — host authority", () => {
           .filter((violation) => violation.detail.includes(name))
           .map((violation) => violation.file)
           .sort(),
-      ).toEqual(["packages/core/src/lease.ts", "scripts/smoke.sh"]);
+      ).toEqual(["apps/mobile/source.ts", "packages/core/src/lease.ts", "scripts/smoke.sh"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

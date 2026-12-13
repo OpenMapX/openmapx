@@ -17,8 +17,8 @@ import { canonicalExtensionLocator } from "./extension-schema";
  * The operations agent's records of the integrations it installed in its
  * integration store. Each record lists the SHA-256 of every file the agent
  * wrote there; readers trust an installed integration only while its bytes
- * match. The records live in the agent's own state directory, which no other
- * service mounts, so file modes in the store decide nothing.
+ * match. The API mounts the records directory read-only, separately from
+ * the installed files. File modes in the store do not establish trust.
  */
 
 export const INTEGRATION_RECORD_VERSION = 1;
@@ -297,15 +297,25 @@ export function readIntegrationRecords(
   uid: number = process.geteuid?.() ?? 0,
 ): IntegrationRecordsReading {
   const directory = integrationRecordsDirectory(infraDir);
-  const records = new Map<string, IntegrationRecord>();
-  const unreadable: string[] = [];
   try {
     lstatSync(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { records, unreadable };
+    // A fresh installation can have no records directory yet.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { records: new Map(), unreadable: [] };
     throw error;
   }
+  return readIntegrationRecordsAt(directory, uid);
+}
+
+/** Read the verified records from their directory. An absent mount is an error. */
+export function readIntegrationRecordsAt(
+  directory: string,
+  uid: number = process.geteuid?.() ?? 0,
+): IntegrationRecordsReading {
   assertOwnDirectory(directory, uid);
+  const records = new Map<string, IntegrationRecord>();
+  const unreadable: string[] = [];
   const files = readdirSync(directory).flatMap((name) => {
     const [, integrationId] = RECORD_FILE.exec(name) ?? [];
     return integrationId === undefined ? [] : [{ name, integrationId }];

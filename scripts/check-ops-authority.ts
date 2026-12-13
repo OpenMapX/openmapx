@@ -28,6 +28,8 @@ const AGENT_STATE = "infra/docker/state";
 const API_SERVICE = "api";
 /** The part of the agent's state the API may mount, read-only: the integrations the agent installed. */
 const AGENT_INTEGRATION_STORE = `${AGENT_STATE}/ops-agent/custom-integrations`;
+/** The agent's records of those integrations, which the API reads, read-only, to verify them. */
+const AGENT_INTEGRATION_RECORDS = `${AGENT_STATE}/ops-agent/integrations`;
 /** Data-manager's own private control records, which only it mounts. */
 const DATA_MANAGER_PRIVATE_STATE = `${AGENT_STATE}/data-manager/control`;
 /** Traefik reads, read-only, its dynamic directory and its static file in the applied generation. */
@@ -129,7 +131,7 @@ const SHARED_ADMISSION_DIRECTORY = [".admin", "target", "control"].join("-");
 const ADMISSION_SCAN_ROOTS = ["apps", "services", "packages", "scripts"];
 const ADMISSION_SCAN_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".json", ".sh", ".yml"];
 
-function walkAll(directory: string): string[] {
+function walkAll(root: string, directory: string): string[] {
   const files: string[] = [];
   let entries: string[];
   try {
@@ -139,9 +141,11 @@ function walkAll(directory: string): string[] {
   }
   for (const name of entries) {
     const path = join(directory, name);
+    // CocoaPods dependencies include header links into local build products.
+    if (name === "Pods" && path === join(root, "apps", "mobile", "ios", "Pods")) continue;
     if (statSync(path).isDirectory()) {
       if (["node_modules", "dist", ".turbo", ".next", "coverage"].includes(name)) continue;
-      files.push(...walkAll(path));
+      files.push(...walkAll(root, path));
     } else if (ADMISSION_SCAN_EXTENSIONS.some((extension) => name.endsWith(extension))) {
       files.push(path);
     }
@@ -342,7 +346,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
         });
       }
       // The agent's own state (job journal, configuration candidates, privacy
-      // scratch, stores). The API reads the integration store, Traefik its own
+      // scratch, stores). The API reads the integration store and its records, Traefik its own
       // files and web the update status, and nothing else; every other
       // service, data-manager above all, must not be able to reach
       // it, by whichever form of source. A source this gate cannot resolve is
@@ -356,7 +360,11 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           });
         } else if (
           reachesAgentState(path) &&
-          !(serviceId === API_SERVICE && path === AGENT_INTEGRATION_STORE && readOnly) &&
+          !(
+            serviceId === API_SERVICE &&
+            (path === AGENT_INTEGRATION_STORE || path === AGENT_INTEGRATION_RECORDS) &&
+            readOnly
+          ) &&
           !(serviceId === "traefik" && AGENT_TRAEFIK_FILES.has(path) && readOnly) &&
           !(serviceId === WEB_SERVICE && path === UPDATE_STATUS_STATE && readOnly) &&
           !(serviceId === "data-manager" && path === DATA_MANAGER_PRIVATE_STATE)
@@ -403,7 +411,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
   }
 
   for (const scanRoot of ADMISSION_SCAN_ROOTS) {
-    for (const file of walkAll(join(root, scanRoot))) {
+    for (const file of walkAll(root, join(root, scanRoot))) {
       if (readFileSync(file, "utf8").includes(SHARED_ADMISSION_DIRECTORY)) {
         violations.push({
           file: relative(root, file),

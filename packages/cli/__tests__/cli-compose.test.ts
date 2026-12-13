@@ -802,7 +802,7 @@ describe("renderComposeForRepo", () => {
     });
 
     const state = join(tmp, "infra", "docker", "state", "ops-agent");
-    for (const store of ["custom-integrations", "community"]) {
+    for (const store of ["custom-integrations", "community", "integrations"]) {
       expect(statSync(join(state, store)).mode & 0o777).toBe(0o700);
     }
     expect(readdirSync(join(state, "custom-integrations"))).toEqual([]);
@@ -813,6 +813,13 @@ describe("renderComposeForRepo", () => {
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
     );
     expect(yaml).not.toContain("/custom_integrations:${");
+    // The agent's integration records, at a fixed path no setting moves, never writable.
+    expect(api.volumes).toContain("../../integrations:/var/lib/openmapx/integration-records:ro");
+    // Of the agent's state (inside infra/docker/state/ops-agent), only these two.
+    expect(api.volumes?.filter((mount) => /^\.\.\/\.\.\/[^.]/.test(mount))).toEqual([
+      "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
+      "../../integrations:/var/lib/openmapx/integration-records:ro",
+    ]);
   });
 
   it("mounts only the Transitous API keys directory into data-manager, where it reads them", async () => {

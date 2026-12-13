@@ -32,8 +32,8 @@ import { OpsAgentBusyError, type OpsRuntime } from "./runtime";
  * read-only. It fetches each integration archive itself, checks its SHA-256,
  * validates and installs it as `<store>/<id>`, and records the SHA-256 of
  * every file it wrote in `infra/docker/state/ops-agent/integrations/<id>.json`.
- * Readers trust an installed integration only while its bytes match that
- * record, so file owners and modes in the store decide nothing.
+ * The API mounts the records read-only and trusts an installed file only
+ * while its bytes match the record.
  *
  * Installing is a transaction: the previous copy moves to
  * `.agent-backup-<id>-<transaction>` until the API settles it, because only

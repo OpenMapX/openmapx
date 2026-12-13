@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -20,9 +21,10 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-c
  * The agent owns the integration store, which the API mounts read-only at
  * `custom_integrations`: it fetches and validates integration
  * archives, swaps an integration's files in, keeps the previous copy until a
- * change is settled, records the SHA-256 of every file it installed, and
- * reports what is installed. The API decides what to install and records it;
- * nothing here writes the host filesystem.
+ * change is settled and records the SHA-256 of every file it installed. The
+ * API decides what to install and records it; nothing here writes the host
+ * filesystem. What the API loads comes from the agent's records, which it
+ * mounts read-only, so loading needs no running agent.
  */
 
 export type IntegrationSource = Extract<
@@ -127,95 +129,106 @@ export function readInstalledIntegrations(
 // What the integration host loads
 // ---------------------------------------------------------------------------
 
-/** An installed integration the agent reports intact, with the digest of every file it installed. */
+/** An installed integration the agent recorded intact, with the digest of every file it installed. */
 export interface LoadableIntegration {
   integrationId: string;
   extensionId: string | null;
   files: Array<{ path: string; sha256: string }>;
 }
 
-const LOADABLE_READ_TIMEOUT_MS = 15_000;
-const LOADABLE_RETRY_MS = 60_000;
+/** The deployed API has a fixed read-only mount for the records. */
+export const DEPLOYED_INTEGRATION_RECORDS_DIR = "/var/lib/openmapx/integration-records";
 
-/** The last loadable integrations the agent reported. */
-let lastLoadable: LoadableIntegration[] | null = null;
-/** What the integration host was last given, to tell whether a retry changed anything. */
-let servedFingerprint: string | null = null;
-let loadableRetry: NodeJS.Timeout | null = null;
+/**
+ * Set to `1` in an API run from a trusted checkout outside production to load
+ * every installed integration directory as it is, without the agent's
+ * records. A deployed API refuses it.
+ */
+export const TRUST_CHECKOUT_INTEGRATIONS_ENV = "OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS";
 
-function fingerprint(loadable: readonly LoadableIntegration[]): string {
-  return JSON.stringify(loadable);
+/**
+ * Where the integration host takes installed integrations from: the agent's
+ * records in `directory`, against which every file is verified, or, for an
+ * explicitly trusted checkout, the directory as it is.
+ */
+export type InstalledIntegrationTrust =
+  | { kind: "records"; directory: string }
+  | { kind: "development"; infraDir: string }
+  | { kind: "checkout" };
+
+/**
+ * A deployed API (`NODE_ENV=production`) always verifies against the records
+ * mounted at the fixed path, whether or not an agent is configured. Outside
+ * production the checkout's own records are used, unless the checkout is
+ * trusted explicitly.
+ */
+export function installedIntegrationTrust(
+  env: NodeJS.ProcessEnv,
+  checkoutInfraDir: string,
+): InstalledIntegrationTrust {
+  const trustCheckout = env[TRUST_CHECKOUT_INTEGRATIONS_ENV]?.trim() === "1";
+  if (env.NODE_ENV === "production") {
+    if (trustCheckout)
+      processLogger.error(
+        { component: "integrations" },
+        `${TRUST_CHECKOUT_INTEGRATIONS_ENV} is ignored in production; installed integrations are verified against the operations agent's records`,
+      );
+    return { kind: "records", directory: DEPLOYED_INTEGRATION_RECORDS_DIR };
+  }
+  return trustCheckout ? { kind: "checkout" } : { kind: "development", infraDir: checkoutInfraDir };
 }
 
-async function fetchLoadableIntegrations(): Promise<LoadableIntegration[]> {
-  const snapshot = await readInstalledIntegrations({
-    signal: AbortSignal.timeout(LOADABLE_READ_TIMEOUT_MS),
-  });
+/**
+ * The installed integrations the integration host may load: those whose
+ * record the agent wrote intact, with the files it recorded, which the host
+ * verifies as it reads them. Read afresh on every load; nothing is cached and
+ * the agent is not asked. A records directory that is missing or not the
+ * agent's own yields none. A trusted checkout returns null, and the directory
+ * is scanned as it is.
+ */
+export async function readLoadableIntegrations(
+  trust: InstalledIntegrationTrust,
+  options: { uid?: number } = {},
+): Promise<LoadableIntegration[] | null> {
+  if (trust.kind === "checkout") return null;
+  let reading: coreServices.IntegrationRecordsReading;
+  try {
+    // A fresh checkout may lack the host store. In production the missing
+    // mount is an installation error. Neither case authorizes a directory scan.
+    reading =
+      trust.kind === "development"
+        ? coreServices.readIntegrationRecords(trust.infraDir, options.uid)
+        : coreServices.readIntegrationRecordsAt(trust.directory, options.uid);
+  } catch (error) {
+    processLogger.error(
+      { component: "integrations", err: error },
+      "The operations agent's integration records cannot be read; no installed integration is loaded",
+    );
+    return [];
+  }
+  for (const integrationId of reading.unreadable) {
+    processLogger.warn(
+      { component: "integrations", integrationId },
+      "An installed integration is not loaded: its record cannot be read; it needs to be reinstalled",
+    );
+  }
   const loadable: LoadableIntegration[] = [];
-  for (const entry of snapshot.integrations) {
-    if (entry.status !== "ok") {
+  for (const record of reading.records.values()) {
+    if (record.status !== "ok") {
       processLogger.warn(
-        { component: "integrations", integrationId: entry.integrationId },
-        `An installed integration is not loaded: ${entry.reason ?? "it needs to be reinstalled"}`,
+        { component: "integrations", integrationId: record.integrationId },
+        `An installed integration is not loaded: ${record.reason ?? "it needs to be reinstalled"}`,
       );
       continue;
     }
     loadable.push({
-      integrationId: entry.integrationId,
-      files: entry.files,
-      extensionId: entry.extensionId,
+      integrationId: record.integrationId,
+      extensionId: record.extensionId,
+      files: record.files,
     });
   }
-  for (const integrationId of snapshot.unrecorded) {
-    processLogger.warn(
-      { component: "integrations", integrationId },
-      "A custom integration is not loaded: the operations agent did not install it",
-    );
-  }
   loadable.sort((left, right) => (left.integrationId < right.integrationId ? -1 : 1));
-  lastLoadable = loadable;
   return loadable;
-}
-
-function scheduleLoadableRetry(onChange?: () => void): void {
-  if (loadableRetry) return;
-  loadableRetry = setTimeout(() => {
-    loadableRetry = null;
-    fetchLoadableIntegrations().then(
-      (loadable) => {
-        if (fingerprint(loadable) !== servedFingerprint) onChange?.();
-      },
-      () => scheduleLoadableRetry(onChange),
-    );
-  }, LOADABLE_RETRY_MS);
-  loadableRetry.unref();
-}
-
-/**
- * The installed integrations the integration host may load: those the agent
- * reports intact. While the agent is unreachable the last reported list stays
- * in use and a retry is scheduled; `onChange` runs when a retry finds a
- * different list. An API run on the host without an agent configured
- * (development) returns null and scans the directory instead.
- */
-export async function readLoadableIntegrations(
-  options: { onChange?: () => void } = {},
-): Promise<LoadableIntegration[] | null> {
-  if (!process.env.OPS_AGENT_URL?.trim()) return null;
-  try {
-    await fetchLoadableIntegrations();
-  } catch (error) {
-    processLogger.warn(
-      { component: "integrations", err: error },
-      lastLoadable
-        ? "The operations agent is unreachable; installed integrations are loaded as last reported"
-        : "The operations agent is unreachable; installed integrations are not loaded yet",
-    );
-    scheduleLoadableRetry(options.onChange);
-  }
-  const served = lastLoadable ?? [];
-  servedFingerprint = fingerprint(served);
-  return served;
 }
 
 // ---------------------------------------------------------------------------
