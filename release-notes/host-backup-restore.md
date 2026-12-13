@@ -16,4 +16,4 @@ Administrators, host operators and clients that used the Admin restore endpoint.
 
 Replace calls to the Admin restore endpoint with the [host restore procedure](../docs/docs/administration/backup-and-restore.md#restoring). Verify the backup, review the targets and arrange downtime before restoring. Wait for any restore test to finish.
 
-Use a fresh installation for this pre-beta change. A database with old `backup.restore` audit entries cannot apply this migration.
+Install beta from scratch. There is no upgrade or data migration path from pre-beta, including through backup and restore.

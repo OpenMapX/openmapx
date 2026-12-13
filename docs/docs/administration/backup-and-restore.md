@@ -150,6 +150,8 @@ Check the output for encryption warnings. The filename alone does not establish 
 
 ## Restoring
 
+**Do not restore a pre-beta backup into beta.** This applies to individual services and full instance rebuilds. [Install beta from scratch](../install/getting-started.md).
+
 :::danger[Restore replaces live data]
 
 Changes since the backup will be lost on the selected targets. Restoring the OpenMapX database signs everyone out. Schedule downtime, take a fresh safety backup and avoid snapshots made during configuration changes. For a lost host or a different key set, use [Rebuild on a new host](#rebuild-on-a-new-host).
@@ -182,7 +184,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 ## Rebuild on a new host
 
-Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state.
+Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups.
 
