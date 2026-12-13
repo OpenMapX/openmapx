@@ -209,12 +209,12 @@ describe("administrative job operations broker", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "release.images.pull", operationId);
+    seedProjection(ctx, operationKey, "release.resolve", operationId);
     const client = {
       execute: vi.fn().mockResolvedValue({
         execution: "async",
         ...identity,
-        kind: "release.images.pull",
+        kind: "release.resolve",
         operationId,
         operationKey,
         state: "queued",
@@ -223,7 +223,7 @@ describe("administrative job operations broker", () => {
         ...identity,
         operationId,
         operationKey,
-        kind: "release.images.pull",
+        kind: "release.resolve",
         resourceId: "release-123",
         state: "failed",
         errorClass: "host_update_required",
@@ -242,16 +242,11 @@ describe("administrative job operations broker", () => {
       cancel: vi.fn(),
     };
     await expect(
-      executeAdminJobOperation(
-        ctx,
-        {
-          kind: "release.images.pull",
-          releaseId: "release-123",
-          manifestDigest: "a".repeat(64),
-        },
-        "admin-job.release.images.pull",
-        { client: client as never, operationKey, pollIntervalMs: 1 },
-      ),
+      executeAdminJobOperation(ctx, { kind: "release.resolve" }, "admin-job.release.resolve", {
+        client: client as never,
+        operationKey,
+        pollIntervalMs: 1,
+      }),
     ).rejects.toMatchObject({
       errorClass: "host_update_required",
       message: expect.stringContaining("host"),

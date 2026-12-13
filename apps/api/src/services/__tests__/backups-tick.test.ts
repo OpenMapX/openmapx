@@ -6,7 +6,6 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../active-maintenance-conflict";
 import type { BackupInventory } from "../backup-inventory";
-import { BACKUP_TICK_WAIT_JOB_TYPES } from "../backup-schedule";
 import {
   BACKUPS_TICK_TASK,
   type BackupsTickDeps,
@@ -42,13 +41,6 @@ vi.mock("../../db", async (importOriginal) => {
 type Entry = BackupInventory["backups"][number];
 
 const ACTIVE = new Set<AdminJobStatus>(["queued", "running", "cancel_pending"]);
-const MAINTENANCE = new Set([
-  "system.update",
-  "system.converge",
-  "system.revert",
-  "backup.schedule.run",
-]);
-
 interface FakeJob {
   type: string;
   status: AdminJobStatus;
@@ -240,8 +232,8 @@ const deps: BackupsTickDeps = {
     await Promise.resolve();
     if (state.enqueueError) throw state.enqueueError;
     if (
-      MAINTENANCE.has(type) &&
-      state.jobs.some((job) => isActive(job) && MAINTENANCE.has(job.type))
+      type === "backup.schedule.run" &&
+      state.jobs.some((job) => isActive(job) && job.type === type)
     )
       throw new ActiveMaintenanceConflict();
     state.nextId += 1;
@@ -368,11 +360,14 @@ describe("runBackupsTick", () => {
     expect(createdJobs("backup.schedule.run")).toHaveLength(1);
   });
 
-  it.each(BACKUP_TICK_WAIT_JOB_TYPES)("waits while %s is active", async (type) => {
-    jobs([{ type, status: "running", payload: { operation: "apply" } }]);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-  });
+  it.each(["platform.apply", "extension.install", "extension.remove", "backup.operation.run"])(
+    "waits while %s is active",
+    async (type) => {
+      jobs([{ type, status: "running", payload: { operation: "apply" } }]);
+      await runBackupsTick(deps, signal);
+      expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    },
+  );
 
   it("waits while release.status reports an open update, and while it cannot be read", async () => {
     releaseStatus({ open: true, update: { backupId: "pre-update-a" } });
@@ -390,10 +385,10 @@ describe("runBackupsTick", () => {
     expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
   });
 
-  it("does not wait for a running update check", async () => {
+  it("starts one scheduled backup even when an update check is running", async () => {
     jobs([{ type: "system.update", status: "running", payload: { operation: "check" } }]);
     await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
+    expect(state.jobs.filter((job) => job.type === "backup.schedule.run")).toHaveLength(1);
   });
 
   it("treats a maintenance-slot refusal as waiting", async () => {
@@ -748,12 +743,7 @@ describe("runBackupsTick", () => {
     },
   );
 
-  it.each([
-    { type: "system.update", payload: { operation: "apply" } },
-    { type: "system.converge", payload: {} },
-    { type: "system.revert", payload: {} },
-    { type: "extension.install", payload: { extensionId: "demo-ext" } },
-  ])("plans no retention delete while $type is active", async ({ type, payload }) => {
+  it("plans no retention delete while an extension install is active", async () => {
     inventoryWithScheduled(10);
     settings({ keepLocal: 3 });
     jobs([
@@ -763,7 +753,7 @@ describe("runBackupsTick", () => {
         payload: { slot: "2026-12-10T04:00:00.000Z" },
         finishedAt: "2026-12-10T04:30:00.000Z",
       },
-      { type, status: "running", payload },
+      { type: "extension.install", status: "running", payload: { extensionId: "demo-ext" } },
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.operation.run")).toEqual([]);
@@ -1073,10 +1063,7 @@ describe("runBackupsTick, copy step", () => {
   });
 
   it("enqueues no copy while an update is active", async () => {
-    jobs([{ type: "system.update", status: "running", payload: { operation: "apply" } }]);
-    await runBackupsTick(deps, signal);
     releaseStatus({ open: true });
-    jobs([]);
     await runBackupsTick(deps, signal);
     releaseStatusUnavailable();
     await runBackupsTick(deps, signal);
@@ -1259,7 +1246,6 @@ describe("runBackupsTick, verify step", () => {
       { type: "backup.verify.run", status: "queued" as const, payload: { name: "s2" } },
       { type: "backup.copy.run", status: "running" as const, payload: { name: "s2" } },
       { type: "platform.apply", status: "running" as const },
-      { type: "system.update", status: "running" as const, payload: { operation: "apply" } },
     ]) {
       jobs([active]);
       expect(await tickAt(THURSDAY_W49)).toEqual([]);

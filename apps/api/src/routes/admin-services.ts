@@ -405,7 +405,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           return { error: "Core service restart is not available" };
         }
       }
-      await refuseWhileUpdateOpen(type, payload, adminSession.user.id);
+      await refuseWhileUpdateOpen(type, adminSession.user.id);
       const jobId = await jobRunner.enqueueMaintenance(type, payload, adminSession.user.id, key);
       await writeAuditLog({
         actorId: adminSession.user.id,
@@ -547,7 +547,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
 
     const region = "region" in req.body ? req.body.region?.trim() || undefined : undefined;
-    await refuseWhileUpdateOpen("service.batch.run", {}, adminSession.user.id);
+    await refuseWhileUpdateOpen("service.batch.run", adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "service.batch.run",
       {
@@ -1006,7 +1006,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
     const busy = await backupStoreConflict(reply);
     if (busy) return busy;
-    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+    await refuseWhileUpdateOpen("backup.operation.run", adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
       payload,
@@ -1076,7 +1076,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
     let jobId: string;
     try {
-      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      await refuseWhileUpdateOpen("backup.operation.run", adminSession.user.id);
       jobId = await jobRunner.enqueueMaintenance(
         "backup.operation.run",
         payload,
@@ -1155,7 +1155,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
     let jobId: string;
     try {
-      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      await refuseWhileUpdateOpen("backup.operation.run", adminSession.user.id);
       jobId = await jobRunner.enqueueMaintenance(
         "backup.operation.run",
         payload,

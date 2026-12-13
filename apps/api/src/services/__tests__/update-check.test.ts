@@ -31,8 +31,6 @@ const store = vi.hoisted(() => ({
   row: null as Row | null,
   writes: [] as Partial<Row>[],
   activeJobs: new Set<string>(),
-  recoveryJobs: [] as Array<{ id: string; type: string }>,
-  lastConverge: null as Record<string, unknown> | null,
   installedAt: null as Date | null,
 }));
 const attention = vi.hoisted(() => ({
@@ -87,8 +85,6 @@ vi.mock("../update-check-store", () => ({
   },
   activeJobOfTypes: async (types: readonly string[]) =>
     types.some((type) => store.activeJobs.has(type)),
-  readRecoveryJobs: async () => store.recoveryJobs,
-  readLastConverge: async () => store.lastConverge,
   readInstalledAt: async () => store.installedAt,
 }));
 vi.mock("../attention", () => ({
@@ -217,8 +213,6 @@ beforeEach(() => {
   agent.statusError = null;
   agent.status = null;
   agent.inspection = null;
-  store.recoveryJobs = [];
-  store.lastConverge = null;
   store.installedAt = null;
   attention.events = [];
   attention.stored = [];
@@ -299,13 +293,24 @@ describe("when an update check is due", () => {
 });
 
 describe("a run of the update check", () => {
-  it("skips while a host-mutating or backup job is active, and reads release.status every run", async () => {
+  it("checks when a scheduled backup is active", async () => {
     due();
     store.activeJobs.add("backup.schedule.run");
     await runUpdateCheck({ signal });
+    expect(agentCalls().map((c) => c.kind)).toEqual([
+      "release.status",
+      "release.resolve",
+      "release.inspect",
+    ]);
+  });
+
+  it("skips for a manual check and a host change, and reads release.status every run", async () => {
+    due();
+    store.activeJobs.add("system.update");
+    await runUpdateCheck({ signal });
     expect(agentCalls().map((c) => c.kind)).toEqual(["release.status"]);
     store.activeJobs.clear();
-    store.activeJobs.add("system.converge");
+    store.activeJobs.add("service.apply");
     await runUpdateCheck({ signal });
     expect(agentCalls().map((c) => c.kind)).toEqual(["release.status", "release.status"]);
     expect(store.writes).toEqual([]);
@@ -622,11 +627,11 @@ describe("the update's attention items", () => {
     expect(store.row?.lastReportedUpdateId).toBeNull();
   });
 
-  it("raises recovery for a converge job the runner could not observe", async () => {
+  it("derives the items from the update's status and the check alone, reading no job", async () => {
     store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
-    store.recoveryJobs = [{ id: "job-9", type: "system.converge" }];
     await runUpdateCheck({ signal });
-    expect(attention.events).toContain("raise platform-update-recovery");
+    expect(attention.events).toContain("resolve platform-update-recovery");
+    expect(attention.events.some((event) => event.startsWith("raise "))).toBe(false);
   });
 
   it("raises the unreadable item when the agent cannot read the update's files", async () => {

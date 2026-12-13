@@ -3,7 +3,6 @@
 import type { PreviewAdminConfigurationMigration200PlatformConfiguration } from "./previewAdminConfigurationMigration200PlatformConfiguration";
 import type { PreviewAdminConfigurationMigration200PlatformOriginConsumers } from "./previewAdminConfigurationMigration200PlatformOriginConsumers";
 import type { PreviewAdminConfigurationMigration200PlatformReconcileServiceIdsItem } from "./previewAdminConfigurationMigration200PlatformReconcileServiceIdsItem";
-import type { PreviewAdminConfigurationMigration200PlatformRelease } from "./previewAdminConfigurationMigration200PlatformRelease";
 import type { PreviewAdminConfigurationMigration200PlatformRequiredConfirmation } from "./previewAdminConfigurationMigration200PlatformRequiredConfirmation";
 import type { PreviewAdminConfigurationMigration200PlatformSources } from "./previewAdminConfigurationMigration200PlatformSources";
 import type { PreviewAdminConfigurationMigration200PlatformValues } from "./previewAdminConfigurationMigration200PlatformValues";
@@ -37,7 +36,6 @@ export type PreviewAdminConfigurationMigration200Platform = {
    * @maxItems 6
    */
   reconcileServiceIds?: PreviewAdminConfigurationMigration200PlatformReconcileServiceIdsItem[];
-  release?: PreviewAdminConfigurationMigration200PlatformRelease;
   /** @maxLength 2048 */
   oldOrigin: string;
   /** @maxLength 2048 */

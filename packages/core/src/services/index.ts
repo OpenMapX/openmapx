@@ -217,7 +217,6 @@ export {
   readAppliedPlatformConfiguration,
   readAppliedPlatformValues,
   readAppliedRelease,
-  readAppliedReleaseSelection,
   readAppliedServiceIds,
   readAppliedServiceSelection,
   readAppliedTransitCredentialsRevision,

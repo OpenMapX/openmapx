@@ -13,6 +13,7 @@ export type GetAdminSystemStatus200Update = {
   outcome: GetAdminSystemStatus200UpdateOutcome;
   phase: string | null;
   open: boolean;
+  revertRequired?: boolean;
   failedService: string | null;
   message: string | null;
   backup: GetAdminSystemStatus200UpdateBackup;

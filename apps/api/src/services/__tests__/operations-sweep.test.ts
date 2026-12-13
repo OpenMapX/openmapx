@@ -357,9 +357,9 @@ describe("operations probe prefixes", () => {
 
 describe("monitoringPauseOf", () => {
   const job = (overrides: Record<string, unknown>) => ({
-    type: "system.update",
+    type: "backup.operation.run",
     status: "running",
-    payload: { operation: "apply" },
+    payload: { operation: "restore" },
     result: null,
     startedAt: new Date("2026-12-01T10:00:00.000Z"),
     createdAt: new Date("2026-12-01T09:00:00.000Z"),
@@ -370,7 +370,7 @@ describe("monitoringPauseOf", () => {
     expect(
       monitoringPauseOf([
         job({ startedAt: new Date("2026-12-01T11:00:00.000Z") }),
-        job({ type: "system.revert", startedAt: new Date("2026-12-01T10:30:00.000Z") }),
+        job({ status: "cancel_pending", startedAt: new Date("2026-12-01T10:30:00.000Z") }),
         job({
           type: "backup.operation.run",
           payload: { operation: "create" },
@@ -383,7 +383,7 @@ describe("monitoringPauseOf", () => {
   it("does not pause for checks, queued jobs or jobs that need recovery", () => {
     expect(
       monitoringPauseOf([
-        job({ payload: { operation: "check" } }),
+        job({ type: "system.update", payload: { operation: "check" } }),
         job({ status: "queued" }),
         job({ result: { observation: { reason: "recovery_required" } } }),
       ]),

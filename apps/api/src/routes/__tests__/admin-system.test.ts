@@ -1,6 +1,5 @@
 import { createApiClient } from "@openmapx/core";
 import { downloadAdminDiagnosticsReport } from "@openmapx/core/api-admin-sdk";
-import { AUDIT_ACTION_NAMES } from "@openmapx/core/api-contracts";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
@@ -134,42 +133,6 @@ vi.mock("../../services/release-status", () => ({
   readReleaseStatus: (...args: unknown[]) => readReleaseStatus(...args),
 }));
 
-type RetainedRow = {
-  id: string;
-  type: string;
-  protocol: { updateRequest?: { actorId: string; key: string } };
-};
-/** Jobs another request retained, which this route's enqueue calls do not show. */
-const concurrentRequests: RetainedRow[] = [];
-/** The jobs enqueued with a request identity, as the job table keeps them. */
-function retainedRequests(): RetainedRow[] {
-  return [
-    ...concurrentRequests,
-    ...enqueue.mock.calls.flatMap((call, index) => {
-      const protocol = call[4] as RetainedRow["protocol"] | undefined;
-      const result = enqueue.mock.settledResults[index];
-      return protocol?.updateRequest && result?.type === "fulfilled"
-        ? [{ id: result.value as string, type: call[0] as string, protocol }]
-        : [];
-    }),
-  ];
-}
-vi.mock("../../services/system-update-request", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../services/system-update-request")>();
-  return {
-    ...actual,
-    findSystemUpdateRequest: async (request: { actorId: string; key: string; digest: string }) =>
-      actual.matchSystemUpdateRequest(
-        request,
-        retainedRequests().filter(
-          (row) =>
-            row.protocol.updateRequest?.actorId === request.actorId &&
-            row.protocol.updateRequest?.key === request.key,
-        ),
-      ),
-  };
-});
-
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -183,7 +146,6 @@ afterAll(() => app?.close());
 afterEach(async () => {
   (await import("../../services/backup-status")).invalidateBackupInventory();
   enqueue.mockClear();
-  concurrentRequests.length = 0;
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
   readStorageStatus.mockReset().mockResolvedValue(roomyStorage);
@@ -194,10 +156,20 @@ afterEach(async () => {
   executeAndWait.mockClear();
 });
 
-describe("admin system routes", () => {
+describe("host-controlled release actions", () => {
+  const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+  const openRelease = {
+    update: {
+      updateId,
+      backupId: "pre-update-1",
+      from: { releaseId: "1.0.0" },
+      to: { releaseId: "1.1.0" },
+    },
+    progress: null,
+    open: true,
+  };
+
   it.each([
-    ["/admin/system/updates/check", {}],
-    ["/admin/system/converge", {}],
     [
       "/admin/system/updates/apply",
       {
@@ -207,11 +179,56 @@ describe("admin system routes", () => {
         expectedDigest: "a".repeat(64),
       },
     ],
-  ])("answers the enqueue's open-update refusal of %s with 409", async (url, payload) => {
+    ["/admin/system/updates/finish", { updateId }],
+    ["/admin/system/updates/revert", { updateId, confirmation: "REVERT OPENMAPX" }],
+    ["/admin/system/converge", {}],
+  ])("does not serve POST %s, even to an authenticated administrator", async (url, payload) => {
+    readReleaseStatus.mockResolvedValue(openRelease);
+    expect(app.hasRoute({ method: "POST", url })).toBe(false);
+    const response = await app.inject({
+      method: "POST",
+      url,
+      headers: { "idempotency-key": "update:1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70" },
+      payload,
+    });
+    expect(response.statusCode).toBe(404);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(findActive).not.toHaveBeenCalled();
+    expect(executeAndWait).not.toHaveBeenCalled();
+    expect(readReleaseStatus).not.toHaveBeenCalled();
+    expect(readStorageStatus).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("still checks for updates and reports the update status to an administrator", async () => {
+    readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
+    const checked = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+    expect(checked.statusCode).toBe(200);
+    expect(checked.json()).toEqual({ ok: true, jobId: "job-system-1" });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+      "system.update",
+      { operation: "check" },
+      session.user.id,
+    );
+
+    readReleaseStatus.mockResolvedValue(openRelease);
+    const status = await app.inject({ method: "GET", url: "/admin/system" });
+    expect(status.statusCode).toBe(200);
+    expect(status.json().update).toMatchObject({ updateId, open: true, toRelease: "1.1.0" });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("admin system routes", () => {
+  it("answers the enqueue's open-update refusal of an update check with 409", async () => {
     enqueue.mockRejectedValueOnce(
       new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
     );
-    const response = await app.inject({ method: "POST", url, payload });
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/system/updates/check",
+      payload: {},
+    });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
@@ -240,11 +257,6 @@ describe("admin system routes", () => {
   it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
-    ["/admin/system/converge", { serviceIds: ["api"] }],
-    [
-      "/admin/system/updates/apply",
-      { confirmation: "UPDATE OPENMAPX", createBackup: true, container: "api" },
-    ],
   ])("rejects forbidden effect fields on %s before enqueue", async (url, payload) => {
     const response = await app.inject({ method: "POST", url, payload });
     expect(response.statusCode).toBe(400);
@@ -374,6 +386,17 @@ describe("admin system routes", () => {
       readReleaseStatus.mockResolvedValueOnce({ unavailable: true, unreadable: true });
       const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
       expect(body).toMatchObject({ update: null, lastUpdateUnreadable: true });
+    });
+
+    it("reports when an interrupted revert must continue instead of finishing the update", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("unknown"),
+        open: true,
+        revertRequired: true,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.update).toMatchObject({ open: true, revertRequired: true });
     });
 
     it("reports an open update with its backup's time, its held roots and engine holds", async () => {
@@ -717,138 +740,9 @@ describe("admin system routes", () => {
     },
   );
 
-  it("requires an exact confirmation phrase before updating", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/apply",
-      payload: { confirmation: "update" },
-    });
-    expect(response.statusCode).toBe(400);
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it("queues and audits a backup-first update", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/apply",
-      payload: {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: true,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(enqueue).toHaveBeenCalledWith(
-      "system.update",
-      {
-        operation: "apply",
-        workflow: "guarded-release",
-        createBackup: true,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-      session.user.id,
-    );
-    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system.update" }));
-  });
-
-  describe("with an Idempotency-Key", () => {
-    const key = "update:0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
-    const body = {
-      confirmation: "UPDATE OPENMAPX",
-      createBackup: true,
-      releaseId: "release-123",
-      expectedDigest: "a".repeat(64),
-    };
-    const apply = (payload: Record<string, unknown>, idempotencyKey = key) =>
-      app.inject({
-        method: "POST",
-        url: "/admin/system/updates/apply",
-        headers: { "idempotency-key": idempotencyKey },
-        payload,
-      });
-
-    it("answers a replay with the job the first request started, while that job runs", async () => {
-      const first = await apply(body);
-      expect(first.statusCode).toBe(200);
-      expect(enqueue).toHaveBeenCalledWith(
-        "system.update",
-        expect.objectContaining({ operation: "apply", releaseId: "release-123" }),
-        session.user.id,
-        undefined,
-        {
-          updateRequest: {
-            actorId: session.user.id,
-            key,
-            digest: expect.stringMatching(/^[a-f0-9]{64}$/),
-          },
-        },
-      );
-      findActive.mockImplementation(async (type: string) =>
-        type === "system.update" ? { id: first.json().jobId } : null,
-      );
-
-      const replay = await apply(body);
-      expect(replay.statusCode).toBe(200);
-      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(audit).toHaveBeenCalledTimes(1);
-    });
-
-    it("answers a replay with the first job after that job ended, without a second update", async () => {
-      const first = await apply(body);
-      const replay = await apply(body);
-      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
-      expect(enqueue).toHaveBeenCalledTimes(1);
-    });
-
-    it("refuses the key with another body", async () => {
-      await apply(body);
-      const response = await apply({ ...body, createBackup: false });
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "Idempotency-Key belongs to another update request",
-      });
-      expect(enqueue).toHaveBeenCalledTimes(1);
-      expect(audit).toHaveBeenCalledTimes(1);
-    });
-
-    it("starts a new job for another key", async () => {
-      await apply(body);
-      const response = await apply(body, "update:1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70");
-      expect(response.statusCode).toBe(200);
-      expect(enqueue).toHaveBeenCalledTimes(2);
-    });
-
-    it("answers with the job a concurrent request under the same key started", async () => {
-      enqueue.mockImplementationOnce(async (...args: unknown[]) => {
-        // The concurrent request's job is retained before this one's insert fails.
-        concurrentRequests.push({
-          id: "job-concurrent",
-          type: "system.update",
-          protocol: args[4] as { updateRequest: { actorId: string; key: string } },
-        });
-        throw new ActiveMaintenanceConflict();
-      });
-      findActive.mockResolvedValueOnce(null);
-      const response = await apply(body);
-      expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ ok: true, jobId: "job-concurrent" });
-      expect(audit).not.toHaveBeenCalled();
-    });
-
-    it("refuses a malformed key before enqueue", async () => {
-      const response = await apply(body, "short");
-      expect(response.statusCode).toBe(400);
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-  });
-
   it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
-    ["/admin/system/updates/apply", {}],
   ])("answers an unauthenticated %s with 401 before validating its body", async (url, payload) => {
     const signedIn = await app.inject({ method: "POST", url, payload });
     expect(signedIn.statusCode).toBe(400);
@@ -861,334 +755,11 @@ describe("admin system routes", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("refuses impersonated release application before enqueue", async () => {
-    const original = session.user.id;
-    session.session.impersonatedBy = "another-admin";
-    try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/system/updates/apply",
-        payload: {
-          confirmation: "UPDATE OPENMAPX",
-          releaseId: "release-123",
-          expectedDigest: "a".repeat(64),
-        },
-      });
-      expect(response.statusCode).toBe(403);
-      expect(enqueue).not.toHaveBeenCalled();
-    } finally {
-      session.user.id = original;
-      session.session.impersonatedBy = null;
-    }
-  });
-
-  it("allows an operator to skip the optional backup", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/apply",
-      payload: {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: false,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-    });
+  it("runs no free-space preflight for an update check", async () => {
+    readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
     expect(response.statusCode).toBe(200);
-    expect(enqueue).toHaveBeenCalledWith(
-      "system.update",
-      {
-        operation: "apply",
-        workflow: "guarded-release",
-        createBackup: false,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-      session.user.id,
-    );
-    expect(audit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "system.update",
-        details: { createBackup: false, releaseId: "release-123", expectedDigest: "a".repeat(64) },
-      }),
-    );
-  });
-
-  describe("the update's free-space preflight", () => {
-    const apply = () =>
-      app.inject({
-        method: "POST",
-        url: "/admin/system/updates/apply",
-        payload: {
-          confirmation: "UPDATE OPENMAPX",
-          createBackup: true,
-          releaseId: "release-123",
-          expectedDigest: "a".repeat(64),
-        },
-      });
-    const enqueued = () => enqueue.mock.calls;
-
-    it("answers 409 with the preflight message before enqueuing", async () => {
-      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
-      const response = await apply();
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "The update was refused: the host's free space could not be read (timeout).",
-      });
-      expect(enqueued()).toEqual([]);
-      expect(audit).not.toHaveBeenCalled();
-    });
-
-    it("answers 409 naming the space docker lacks for twice the running release's images", async () => {
-      readStorageStatus.mockResolvedValue({
-        ...roomyStorage,
-        filesystems: [
-          { ...roomyFilesystem("data", ["docker"]), totalBytes: 10e9, freeBytes: 5e9 },
-          roomyFilesystem("state"),
-        ],
-      });
-      const response = await apply();
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error).toContain("5.0 GB free and needs 6.0 GB");
-      expect(enqueued()).toEqual([]);
-    });
-
-    it("hands the preflight's log to the job when docker was not measured", async () => {
-      readStorageStatus.mockResolvedValue({
-        ...roomyStorage,
-        filesystems: [roomyFilesystem("data"), roomyFilesystem("state")],
-      });
-      const response = await apply();
-      expect(response.statusCode).toBe(200);
-      expect(enqueue).toHaveBeenCalledWith(
-        "system.update",
-        expect.objectContaining({
-          preflightLog: [
-            "The docker filesystem was not measured; the image-size check was skipped.",
-          ],
-        }),
-        session.user.id,
-      );
-    });
-
-    it("runs no preflight for an update check", async () => {
-      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
-      const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-      expect(response.statusCode).toBe(200);
-      expect(readStorageStatus).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("converging drifted services", () => {
-    const post = (payload: Record<string, unknown>) =>
-      app.inject({ method: "POST", url: "/admin/system/converge", payload });
-
-    it("enqueues system.converge and records the audit action system.converge", async () => {
-      const response = await post({});
-      expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({ ok: true, jobId: expect.any(String) });
-      expect(enqueue).toHaveBeenCalledWith(
-        "system.converge",
-        { actorId: session.user.id },
-        session.user.id,
-      );
-      expect(audit).toHaveBeenLastCalledWith(
-        expect.objectContaining({ action: "system.converge", targetId: "openmapx" }),
-      );
-      expect(AUDIT_ACTION_NAMES).toContain("system.converge");
-    });
-
-    it("refuses while another maintenance job holds the maintenance slot", async () => {
-      findActive.mockImplementation(async (type: string) =>
-        type === "system.update" ? { id: "update-running", status: "running" } : null,
-      );
-      const response = await post({});
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "A maintenance operation is already active",
-        jobId: "update-running",
-      });
-      expect(enqueue).not.toHaveBeenCalled();
-      expect(audit).not.toHaveBeenCalled();
-    });
-
-    it("refuses while a backup runs", async () => {
-      findActive.mockImplementation(async (type: string) =>
-        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
-      );
-      const response = await post({});
-      expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe("backup-running");
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it("refuses with 409 while an update is open, and records nothing", async () => {
-      enqueue.mockRejectedValueOnce(
-        new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
-      );
-      const response = await post({});
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-      });
-      expect(enqueue).toHaveBeenCalledWith(
-        "system.converge",
-        { actorId: session.user.id },
-        session.user.id,
-      );
-      expect(audit).not.toHaveBeenCalled();
-    });
-
-    it("refuses an impersonated converge before enqueue", async () => {
-      session.session.impersonatedBy = "another-admin";
-      try {
-        expect((await post({})).statusCode).toBe(403);
-        expect(enqueue).not.toHaveBeenCalled();
-      } finally {
-        session.session.impersonatedBy = null;
-      }
-    });
-  });
-
-  describe("finishing or reverting an open update", () => {
-    const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
-    const openRelease = {
-      update: {
-        updateId,
-        backupId: "pre-update-1",
-        from: { releaseId: "1.0.0" },
-        to: { releaseId: "1.1.0" },
-      },
-      progress: null,
-      open: true,
-    };
-    const post = (url: string, payload: Record<string, unknown>) =>
-      app.inject({ method: "POST", url: `/admin/system/updates/${url}`, payload });
-    const revertBody = { updateId, confirmation: "REVERT OPENMAPX" };
-
-    it("refuses a backup-free revert before queuing and still admits finish", async () => {
-      readReleaseStatus.mockResolvedValue({
-        ...openRelease,
-        update: { ...openRelease.update, backupId: null },
-      });
-      const response = await post("revert", revertBody);
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error).toContain("openmapx update finish");
-      expect(enqueue).not.toHaveBeenCalled();
-      expect((await post("finish", { updateId })).statusCode).toBe(200);
-      expect(enqueue).toHaveBeenCalledTimes(1);
-    });
-
-    it("directs an interrupted revert back to revert without queuing a finish", async () => {
-      readReleaseStatus.mockResolvedValue({ ...openRelease, revertRequired: true });
-      const response = await post("finish", { updateId });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error).toContain("Admin → System → Updates");
-      expect(response.json().error).toContain("openmapx update revert");
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it("queues and audits the finish of the open update", async () => {
-      readReleaseStatus.mockResolvedValue(openRelease);
-      const response = await post("finish", { updateId });
-      expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ ok: true, jobId: "job-system-1" });
-      expect(readReleaseStatus).toHaveBeenCalledWith({ updateId });
-      expect(enqueue).toHaveBeenCalledWith(
-        "system.update",
-        { operation: "finish", updateId },
-        session.user.id,
-      );
-      expect(audit).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "system.update.finish", details: { updateId } }),
-      );
-    });
-
-    it("queues and audits the return to the previous release", async () => {
-      readReleaseStatus.mockResolvedValue(openRelease);
-      const response = await post("revert", revertBody);
-      expect(response.statusCode).toBe(200);
-      expect(enqueue).toHaveBeenCalledWith("system.revert", { updateId }, session.user.id);
-      expect(audit).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "system.revert", details: { updateId } }),
-      );
-    });
-
-    it("refuses revert without the confirmation and for an update that is not open", async () => {
-      readReleaseStatus.mockResolvedValue(openRelease);
-      expect((await post("revert", { updateId })).statusCode).toBe(400);
-      expect((await post("revert", { ...revertBody, confirmation: "revert" })).statusCode).toBe(
-        400,
-      );
-      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
-      const response = await post("revert", revertBody);
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "The update to 1.1.0 is not open, so it cannot be reverted.",
-      });
-      expect(enqueue).not.toHaveBeenCalled();
-      expect(audit).not.toHaveBeenCalled();
-    });
-
-    it("refuses to finish an update that is not open, or not recorded", async () => {
-      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
-      const closed = await post("finish", { updateId });
-      expect(closed.statusCode).toBe(409);
-      expect(closed.json()).toEqual({
-        error: "The update to 1.1.0 is not open, so it cannot be finished.",
-      });
-      readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
-      const missing = await post("finish", { updateId });
-      expect(missing.statusCode).toBe(409);
-      expect(missing.json()).toEqual({
-        error: `No update ${updateId} is recorded, so it cannot be finished.`,
-      });
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it("refuses when the agent does not say whether the update is open", async () => {
-      readReleaseStatus.mockResolvedValue({ unavailable: true });
-      const response = await post("finish", { updateId });
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({
-        error: "The operations agent did not report whether an update is open; try again.",
-      });
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ["finish", { updateId }],
-      ["revert", revertBody],
-    ])("refuses an impersonated %s before asking the agent", async (url, payload) => {
-      session.session.impersonatedBy = "another-admin";
-      try {
-        const response = await post(url, payload);
-        expect(response.statusCode).toBe(403);
-        expect(readReleaseStatus).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
-      } finally {
-        session.session.impersonatedBy = null;
-      }
-    });
-
-    it.each([
-      ["finish", { updateId: "not-a-uuid" }],
-      ["finish", { updateId, operation: "apply" }],
-      ["revert", { ...revertBody, createBackup: false }],
-    ])("rejects a malformed %s body", async (url, payload) => {
-      expect((await post(url, payload)).statusCode).toBe(400);
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it("refuses while another host-changing job is active", async () => {
-      readReleaseStatus.mockResolvedValue(openRelease);
-      findActive.mockImplementation(async (type: string) =>
-        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
-      );
-      const response = await post("revert", revertBody);
-      expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe("backup-running");
-      expect(enqueue).not.toHaveBeenCalled();
-    });
+    expect(readStorageStatus).not.toHaveBeenCalled();
   });
 
   it("names the deployment state when host maintenance is unavailable", async () => {
@@ -1217,25 +788,14 @@ describe("admin system routes", () => {
     expect(response.json().jobId).toBe("already-running");
   });
 
-  it.each([
-    ["/admin/system/updates/check", undefined],
-    [
-      "/admin/system/updates/apply",
-      {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: false,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-    ],
-  ])("answers 409 on %s when a concurrent request wins admission", async (url, payload) => {
+  it("answers 409 on an update check when a concurrent request wins admission", async () => {
     let lost = false;
     findActive.mockImplementation(async () => (lost ? { id: "winner", status: "queued" } : null));
     enqueue.mockImplementationOnce(async () => {
       lost = true;
       throw new ActiveMaintenanceConflict();
     });
-    const response = await app.inject({ method: "POST", url, payload });
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       error: "A maintenance operation is already active",
@@ -1245,12 +805,6 @@ describe("admin system routes", () => {
   });
 
   describe("while a backup job runs", () => {
-    const applyBody = () => ({
-      confirmation: "UPDATE OPENMAPX",
-      createBackup: false,
-      releaseId: "release-123",
-      expectedDigest: "a".repeat(64),
-    });
     function activeJob(activeType: string): string {
       const jobId = `${activeType}-job`;
       findActive.mockImplementation(async (type: string) =>
@@ -1258,58 +812,6 @@ describe("admin system routes", () => {
       );
       return jobId;
     }
-
-    it("answers an update requested during a scheduled backup with that job's id", async () => {
-      const jobId = activeJob("backup.schedule.run");
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/system/updates/apply",
-        payload: applyBody(),
-      });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe(jobId);
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    const openUpdateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
-    it.each([
-      ["/admin/system/converge", {}],
-      ["/admin/system/updates/finish", { updateId: openUpdateId }],
-      ["/admin/system/updates/revert", { updateId: openUpdateId, confirmation: "REVERT OPENMAPX" }],
-    ])("answers %s during a scheduled backup with that job's id", async (url, payload) => {
-      readReleaseStatus.mockResolvedValue({
-        update: {
-          updateId: openUpdateId,
-          from: { releaseId: "1.0.0" },
-          to: { releaseId: "1.1.0" },
-        },
-        progress: null,
-        open: true,
-      });
-      const jobId = activeJob("backup.schedule.run");
-      const response = await app.inject({ method: "POST", url, payload });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe(jobId);
-      expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it("names the scheduled backup when the slot's index refuses an update", async () => {
-      let lost = false;
-      findActive.mockImplementation(async (type: string) =>
-        lost && type === "backup.schedule.run" ? { id: "scheduled", status: "running" } : null,
-      );
-      enqueue.mockImplementationOnce(async () => {
-        lost = true;
-        throw new ActiveMaintenanceConflict();
-      });
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/system/updates/apply",
-        payload: applyBody(),
-      });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe("scheduled");
-    });
 
     it.each([
       ["backup.schedule.run", "/admin/system/diagnostics"],
@@ -1526,25 +1028,6 @@ describe("admin system routes", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it("rejects updates while another host-mutating job is active", async () => {
-    findActive.mockImplementation(async (type: string) =>
-      type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
-    );
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/apply",
-      payload: {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: false,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json().jobId).toBe("backup-running");
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
   it("returns the storage status to an administrator", async () => {
     const storage = {
       measuredAt: "2026-11-25T10:00:00.000Z",
@@ -1589,22 +1072,3 @@ describe("admin system routes", () => {
     );
   });
 });
-
-it.each([{ registry: "attacker.invalid" }, { createBackup: "false" }, { releaseId: 123 }])(
-  "rejects unknown or coerced fields before validation can discard/change them: %j",
-  async (extra) => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/apply",
-      payload: {
-        confirmation: "UPDATE OPENMAPX",
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-        createBackup: false,
-        ...extra,
-      },
-    });
-    expect(response.statusCode).toBe(400);
-    expect(enqueue).not.toHaveBeenCalled();
-  },
-);

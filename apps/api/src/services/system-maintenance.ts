@@ -3,45 +3,26 @@ import { executeAdminJobOperation } from "./admin-job-ops";
 import { collectDiagnosticsReport, storedReportBytes } from "./diagnostics-report";
 import { summarizeDiagnosticsReport } from "./diagnostics-report-summary";
 import type { JobContext } from "./job-runner";
-export async function handleSystemUpdateJob(ctx: JobContext): Promise<Record<string, unknown>> {
-  const payload = ctx.payload as {
-    operation?: "check" | "apply" | "finish";
-    createBackup?: boolean;
-    releaseId?: string;
-    expectedDigest?: string;
-  };
-  // A check reads only the small release manifest. Images are downloaded by
-  // an update, while the running services keep serving.
-  if (payload.operation === "check") {
-    await ctx.setProgress(10);
-    const release = await executeAdminJobOperation(
-      ctx,
-      { kind: "release.resolve" },
-      "admin-job.release.resolve",
-    );
-    await ctx.setProgress(60);
-    const inspection = await executeAdminJobOperation(
-      ctx,
-      { kind: "release.inspect" },
-      "admin-job.release.inspect",
-    );
-    await ctx.setProgress(100);
-    return { operation: "check", release: release.releaseId, ...inspection };
-  }
-  if (payload.operation === "finish") {
-    const { runSystemUpdateFinish } = await import("./system-revert");
-    return runSystemUpdateFinish(ctx);
-  }
-  if (payload.operation !== "apply") throw new Error("Unsupported system update operation");
+import { parseSystemUpdateCheck } from "./system-update-request";
 
-  if (
-    !payload.releaseId ||
-    typeof payload.expectedDigest !== "string" ||
-    !/^[a-f0-9]{64}$/.test(payload.expectedDigest)
-  )
-    throw new Error("Check a release before applying it");
-  const { runGuardedSystemRelease } = await import("./system-release-application");
-  return runGuardedSystemRelease(ctx);
+/** `system.update`: reads the release channel. It accepts only a check; the host applies updates. */
+export async function handleSystemUpdateJob(ctx: JobContext): Promise<Record<string, unknown>> {
+  parseSystemUpdateCheck(ctx.payload);
+  // A check reads only the small release manifest and the running release.
+  await ctx.setProgress(10);
+  const release = await executeAdminJobOperation(
+    ctx,
+    { kind: "release.resolve" },
+    "admin-job.release.resolve",
+  );
+  await ctx.setProgress(60);
+  const inspection = await executeAdminJobOperation(
+    ctx,
+    { kind: "release.inspect" },
+    "admin-job.release.inspect",
+  );
+  await ctx.setProgress(100);
+  return { operation: "check", release: release.releaseId, ...inspection };
 }
 
 export async function handleSystemDiagnosticsJob(

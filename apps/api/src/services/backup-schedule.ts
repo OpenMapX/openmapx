@@ -86,47 +86,13 @@ export function isoWeekStartOffset(date: Date, weeks: number): Date {
   return new Date(isoWeekStart(date).getTime() + weeks * WEEK_MS);
 }
 
-export const BACKUP_TICK_WAIT_JOB_TYPES = [
-  "system.update",
-  "system.converge",
-  "system.revert",
+const BACKUP_TICK_WAIT_JOB_TYPES: ReadonlySet<string> = new Set([
   "platform.apply",
   "extension.install",
   "extension.remove",
   "backup.operation.run",
-] as const;
+]);
 
-function isUpdateCheck(job: { type: string; payload: unknown }): boolean {
-  if (job.type !== "system.update") return false;
-  const payload = job.payload;
-  return (
-    typeof payload === "object" &&
-    payload !== null &&
-    (payload as { operation?: unknown }).operation === "check"
-  );
-}
-
-/** Whether an active job holds back the scheduled run: its type is in BACKUP_TICK_WAIT_JOB_TYPES, except a `system.update` with `operation: "check"`, which `updateActive` ignores too. */
-export function tickWaitsFor(job: { type: string; payload: unknown }): boolean {
-  return (
-    (BACKUP_TICK_WAIT_JOB_TYPES as readonly string[]).includes(job.type) && !isUpdateCheck(job)
-  );
-}
-
-/**
- * The one check for "an update is active": a queued or running `system.update` whose operation is not
- * `check`, `system.converge` or `system.revert`, or `release.status` reporting an open update. An unreadable status
- * (`releaseOpen: null`) counts as active.
- */
-export function updateActive(input: {
-  activeJobs: ReadonlyArray<{ type: string; payload: unknown }>;
-  releaseOpen: boolean | null;
-}): boolean {
-  if (input.releaseOpen !== false) return true;
-  return input.activeJobs.some(
-    (job) =>
-      (job.type === "system.update" && !isUpdateCheck(job)) ||
-      job.type === "system.converge" ||
-      job.type === "system.revert",
-  );
+export function tickWaitsFor(job: { type: string }): boolean {
+  return BACKUP_TICK_WAIT_JOB_TYPES.has(job.type);
 }

@@ -5,14 +5,12 @@ import type { PreviewAdminConfigurationMigrationBodyPlatformBackupRecipients } f
 import type { PreviewAdminConfigurationMigrationBodyPlatformBackupRetentionDays } from "./previewAdminConfigurationMigrationBodyPlatformBackupRetentionDays";
 import type { PreviewAdminConfigurationMigrationBodyPlatformDefaultRegion } from "./previewAdminConfigurationMigrationBodyPlatformDefaultRegion";
 import type { PreviewAdminConfigurationMigrationBodyPlatformDomain } from "./previewAdminConfigurationMigrationBodyPlatformDomain";
-import type { PreviewAdminConfigurationMigrationBodyPlatformReleaseSelector } from "./previewAdminConfigurationMigrationBodyPlatformReleaseSelector";
 import type { PreviewAdminConfigurationMigrationBodyPlatformVersion } from "./previewAdminConfigurationMigrationBodyPlatformVersion";
 
 export type PreviewAdminConfigurationMigrationBodyPlatform = {
   version: PreviewAdminConfigurationMigrationBodyPlatformVersion;
   domain?: PreviewAdminConfigurationMigrationBodyPlatformDomain;
   acmeEmail?: PreviewAdminConfigurationMigrationBodyPlatformAcmeEmail;
-  releaseSelector?: PreviewAdminConfigurationMigrationBodyPlatformReleaseSelector;
   defaultRegion?: PreviewAdminConfigurationMigrationBodyPlatformDefaultRegion;
   backupRetentionDays?: PreviewAdminConfigurationMigrationBodyPlatformBackupRetentionDays;
   backupRecipients?: PreviewAdminConfigurationMigrationBodyPlatformBackupRecipients;

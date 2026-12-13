@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { services as coreServices } from "@openmapx/core/server";
+import type { services as coreServices } from "@openmapx/core/server";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 import { readReleaseStatus } from "./release-status";
-import {
-  readSavedPlatformConfiguration,
-  readUpdateCheck,
-  type UpdateCheckRow,
-} from "./update-check-store";
+import { readUpdateCheck, type UpdateCheckRow } from "./update-check-store";
 
 const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
 
@@ -21,9 +17,8 @@ const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
  *   null. `error` is null while checking, otherwise the latest failure,
  *   at most 1000 characters, the agent's public message or its own
  *   diagnostic line with URLs, tokens and addresses blanked; a success
- *   clears it. `selector` is the channel of the applied platform
- *   configuration as the agent reads it, else the saved platform
- *   configuration's, else the host's own. `releaseId` is the newest release
+ *   clears it. `selector` is the channel reported by the host, or
+ *   "unknown" when it cannot be inspected. `releaseId` is the newest release
  *   the agent's cache holds for it, read without a registry request, or null
  *   when the agent cannot be read or has none.
  * - `lastCheckUnreadable` is present, and `lastCheck` null, when the check's
@@ -62,25 +57,6 @@ async function readCheckRow(): Promise<UpdateCheckRow | null | "unreadable"> {
     return await readUpdateCheck();
   } catch {
     return "unreadable";
-  }
-}
-
-/** The channel from the saved platform configuration, then the environment. */
-async function configuredSelector(): Promise<string> {
-  let saved: coreServices.PlatformConfiguration | undefined;
-  try {
-    const parsed = coreServices.platformConfigurationSchema.safeParse(
-      await readSavedPlatformConfiguration(),
-    );
-    saved = parsed.success ? parsed.data : undefined;
-  } catch {
-    saved = undefined;
-  }
-  try {
-    return coreServices.resolvePlatformConfiguration({ saved, env: process.env }).values
-      .releaseSelector;
-  } catch {
-    return "stable";
   }
 }
 
@@ -142,7 +118,7 @@ export async function readUpdateSummary(): Promise<ApiUpdateSummary> {
     ? {
         at: state.lastCheck.at,
         outcome: state.lastCheck.outcome,
-        selector: inspection?.configuredSelector ?? (await configuredSelector()),
+        selector: inspection?.configuredSelector ?? "unknown",
         releaseId: inspection?.availableReleaseId ?? null,
         lastSuccessAt: state.lastCheck.lastSuccessAt,
         error: state.lastCheck.error,

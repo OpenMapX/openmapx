@@ -1,16 +1,15 @@
-/** A platform or release change through the API's routes, the production
- * agent, data-manager's fence and the production configuration helper. Only
- * the session provider and Docker's executable I/O are substituted: the helper
- * the agent starts with `docker run` runs in this process with the same I/O.
- * A release is applied by the candidate's release helper, which is not part
- * of this process: its stand-in commits the release's generation and
- * recreates the planned services through the same I/O, as the helper does,
- * and records the helper's outcome. The database fingerprint a release is
- * checked against is the candidate's migration head. */
+/** A platform change through the API's routes, the production agent,
+ * data-manager's fence and the production configuration helper. Only the
+ * session provider and Docker's executable I/O are substituted: the helper the
+ * agent starts with `docker run` runs in this process with the same I/O.
+ * Release deployment belongs to host operators: on a host installed from a
+ * release with a checked candidate cached, a web administrator's release or
+ * channel request is refused before any preview, job, download or host
+ * effect, while an ordinary change still applies. */
 
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createApiClient } from "@openmapx/core";
 import {
   applyAdminPlatformConfiguration,
@@ -22,14 +21,8 @@ import {
   leaseStoreDirectory,
   openControlInstallation,
   openLeaseStore,
-  releaseCommitRevisionId,
 } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
-import {
-  type ReleaseOutcome,
-  releaseAttemptRecordSchema,
-  releasePlanRecordSchema,
-} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { eq, sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -76,7 +69,7 @@ vi.mock("../../db", () => ({
 }));
 vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
 // The agent reads the fingerprint with `docker compose exec`, outside the
-// substituted I/O: here the database is at the releases' migration head.
+// substituted I/O: here the database is at the release's migration head.
 vi.mock("@openmapx/core/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core/server")>();
   const { releaseProvenance: provenance } = await import(
@@ -98,18 +91,9 @@ vi.mock("../service-registry", () => ({
   getServiceRegistry: () => state.registry ?? { list: () => state.services },
 }));
 
-type Mode =
-  | "platform"
-  | "launch-reply-lost"
-  | "resource"
-  | "release"
-  | "release-slow-pull"
-  | "release-contained"
-  | "system-release"
-  | "system-release-pull-failure";
+type Mode = "platform" | "launch-reply-lost" | "resource" | "release-denied";
 
 const IDS = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
-const RELEASE_IMAGE = `sha256:${"e".repeat(64)}`;
 /** The attempt file a `docker run` of a candidate's release helper names. */
 const releaseAttemptFile = (args: readonly string[]) =>
   args[0] === "run"
@@ -117,12 +101,6 @@ const releaseAttemptFile = (args: readonly string[]) =>
         .find((value) => value.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT="))
         ?.slice("OPENMAPX_RELEASE_HELPER_ATTEMPT=".length)
     : undefined;
-/** The launch of a candidate's release helper in plan mode. */
-const planRun = (args: readonly string[]) =>
-  releaseAttemptFile(args)?.endsWith("/attempt.json") ?? false;
-/** The launch of a candidate's release helper for an update's attempt. */
-const updateRun = (args: readonly string[]) =>
-  /\/attempt-[1-9][0-9]*\.json$/.test(releaseAttemptFile(args) ?? "");
 
 /** A release manifest whose five images share one digest character. */
 function releaseManifest(id: string, digest: string, sourceSequence: number) {
@@ -143,7 +121,7 @@ function releaseManifest(id: string, digest: string, sourceSequence: number) {
 }
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
-  "platform and release changes through the configuration helper",
+  "platform changes through the configuration helper",
   () => {
     let pool: Awaited<ReturnType<typeof createPostgresFixturePool>>;
     beforeAll(async () => {
@@ -161,25 +139,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await state.fixture?.stop();
     });
 
-    it.each<Mode>([
-      "platform",
-      "launch-reply-lost",
-      "resource",
-      "release",
-      "release-slow-pull",
-      "system-release",
-      "system-release-pull-failure",
-      "release-contained",
-    ])(
-      "applies or holds a %s change through one maintenance",
+    it.each<Mode>(["platform", "launch-reply-lost", "resource", "release-denied"])(
+      "%s: applies an ordinary change through one maintenance",
       async (mode) => {
-        const release = mode.startsWith("release") || mode.startsWith("system-release"),
-          systemRelease = mode.startsWith("system-release");
+        // A host installed from a release, with a newer checked release cached.
+        const release = mode === "release-denied";
         const host = await ownedServiceHost({
           withCoordinator: true,
           selectedRoots: IDS,
-          // A host installed from a release runs it; an update records it as
-          // the release it returns to.
+          // A host installed from a release runs it.
           ...(release
             ? { runningRelease: releaseManifest("checked-runtime-release-00", "8", 999) }
             : {}),
@@ -235,22 +203,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           };
           services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
           releaseReferences = Object.values(manifest.images) as string[];
-          // The images reach the host only through the pull before maintenance.
+          // The images are not on the host; any download would be recorded.
           host.setUnpulledImages(releaseReferences);
-          host.setImagePullProcess(async (reference) => {
-            if (mode === "system-release-pull-failure")
-              throw Error("Named release pull process failure");
-            if (mode === "release-slow-pull" && !vi.isFakeTimers()) {
-              // The download takes longer than the preview's lifetime.
-              vi.useFakeTimers({ toFake: ["Date"] });
-              vi.setSystemTime(Date.now() + 11 * 60_000);
-            }
-            host.setImageIdentity(reference, RELEASE_IMAGE);
+          host.setImagePullProcess(async () => {
+            throw Error("A web request downloaded release images");
           });
         }
-        const protectedTargets = release
-          ? ["data-manager", "api", "ops-agent"]
-          : ["api", "ops-agent"];
+        const protectedTargets = ["api", "ops-agent"];
         const inspections: Parameters<typeof host.setRuntimeInspections>[0] = {};
         if (release) {
           for (const old of rows)
@@ -286,8 +245,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             compose = services.configurationGenerationComposeFile(host.infraDir, revision),
             row = {
               ...old,
-              Id: (id === "api" ? "a" : id === "data-manager" ? "c" : "b").repeat(64),
-              ...(release ? { Image: RELEASE_IMAGE, ConfigImage: config.services[id].image } : {}),
+              Id: (id === "api" ? "a" : "b").repeat(64),
+              ...(release ? { ConfigImage: config.services[id].image } : {}),
               Labels: {
                 ...old.Labels,
                 "com.docker.compose.project.working_dir": join(compose, ".."),
@@ -363,82 +322,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             closeControlInstallation(installation);
           }
         });
-        // The stand-in for the candidate's release helper of an update's attempt.
-        // Committed: it commits the release's generation under the attempt's
-        // revision and recreates the services the plan names, in its order.
-        // Contained: it stops before any effect, as when it finds the host
-        // unlike the update's original.
-        const releaseOutcomes: ReleaseOutcome[] = [];
+        // A candidate's release helper must never start.
+        const releaseHelperStarts: Record<string, string>[] = [];
         host.setReleaseHelperProcess(async (env) => {
-          const attemptFile = env.OPENMAPX_RELEASE_HELPER_ATTEMPT;
-          assert.isDefined(attemptFile, "the release helper has no attempt");
-          const attempt = releaseAttemptRecordSchema.parse(services.readReleaseRecord(attemptFile));
-          const update = services.readReleaseUpdate(host.infraDir, attempt.updateId);
-          const progress = (
-            fields: Partial<{
-              outcome: ReleaseOutcome;
-              phase: string;
-              committedRevisionId: string;
-              message: string;
-            }>,
-          ) =>
-            services.writeReleaseRecordAtomically(join(dirname(attemptFile), "progress.json"), {
-              version: attempt.version,
-              updateId: attempt.updateId,
-              attemptId: attempt.attemptId,
-              outcome: null,
-              phase: "verifying",
-              fingerprintBefore: null,
-              committedRevisionId: null,
-              failedService: null,
-              message: null,
-              services: [],
-              updatedAt: new Date().toISOString(),
-              ...fields,
-            });
-          if (mode === "release-contained") {
-            progress({ outcome: "contained", message: "The API container is not the release's" });
-            releaseOutcomes.push("contained");
-            return 0;
-          }
-          const plan = releasePlanRecordSchema.parse(
-            services.readReleaseRecord(
-              join(
-                services.releasePlanDirectory(host.infraDir, update.to.manifestDigest),
-                "plan.json",
-              ),
-            ),
-          );
-          const revisionId = releaseCommitRevisionId(update.updateId, attempt.attemptId);
-          await host.commitReleaseGeneration({
-            release: services.parseReleaseManifest(update.to.manifest, update.to.imagePrefix),
-            revisionId,
-            expectedCurrentRevisionId: update.from.revisionId,
-            ociDigest: update.to.ociDigest,
-          });
-          progress({ phase: "committed", committedRevisionId: revisionId });
-          const composePath = services.configurationGenerationComposeFile(
-            host.infraDir,
-            revisionId,
-          );
-          for (const serviceId of plan.recreate)
-            await host.execFile(
-              "docker",
-              [
-                ...services.stackComposeArgs({ infraDir: host.infraDir, composePath }),
-                "up",
-                "-d",
-                "--force-recreate",
-                "--no-deps",
-                "--pull",
-                "never",
-                serviceId,
-              ],
-              { signal: AbortSignal.timeout(60000), timeout: 60000, maxBuffer: 1 << 20 },
-            );
-          progress({ outcome: "committed", phase: "soaking", committedRevisionId: revisionId });
-          releaseOutcomes.push("committed");
-          return 0;
+          releaseHelperStarts.push(env);
+          return 1;
         });
         const installation = openControlInstallation({
           infraDir: host.infraDir,
@@ -510,14 +398,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
                 {
                   expectedCurrentRevisionId: host.initial.revisionId,
                   changes:
-                    release || mode === "resource"
+                    mode === "resource"
                       ? { version: 1 as const }
                       : {
                           version: 1 as const,
                           backupRetentionDays: { source: "database", value: 14 },
                         },
                   ...(mode === "resource" ? { reconcileServiceIds: ["ops-agent" as const] } : {}),
-                  ...(checkedRelease && !systemRelease ? { release: checkedRelease } : {}),
                 },
                 headers,
                 { client },
@@ -533,36 +420,21 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             };
             return reviewed;
           };
-          if (systemRelease) {
-            const { handleSystemUpdateJob } = await import("../system-maintenance");
-            jobRunner.register("system.update", handleSystemUpdateJob);
-          } else {
-            const reviewed = await review();
-            if (mode === "resource") {
-              expect(reviewed.preview.configuration).toEqual({ version: 1 });
-              expect(reviewed.preview.affectedServiceIds).toEqual(["ops-agent"]);
-            }
-          }
           const apply = async (): Promise<{ ok: true; jobId: string }> => {
-            if (!systemRelease) {
-              assert.isDefined(input, "the configuration was not reviewed");
-              return unwrapAdminResponse(
-                await applyAdminPlatformConfiguration(input, headers, { client }),
-              );
-            }
-            assert.isDefined(checkedRelease, "the release was not checked");
-            const response = await fetch(`${publicUrl}/api/admin/system/updates/apply`, {
+            assert.isDefined(input, "the configuration was not reviewed");
+            return unwrapAdminResponse(
+              await applyAdminPlatformConfiguration(input, headers, { client }),
+            );
+          };
+          /** An authenticated administrator's request as sent on the wire,
+           * past any client-side schema. */
+          const post = async (path: string, body: unknown) => {
+            const response = await fetch(`${publicUrl}${path}`, {
               method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                confirmation: "UPDATE OPENMAPX",
-                createBackup: false,
-                releaseId: checkedRelease.releaseId,
-                expectedDigest: checkedRelease.manifestDigest,
-              }),
+              headers: { "content-type": "application/json", "idempotency-key": operationKey },
+              body: JSON.stringify(body),
             });
-            expect(response.status).toBe(200);
-            return (await response.json()) as { ok: true; jobId: string };
+            return { status: response.status, body: await response.text() };
           };
           const readJob = async (jobId: string) =>
             itemAt(
@@ -610,121 +482,112 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               )?.maintenanceId;
             return readMaintenance(installation, String(id)).record;
           };
+          const pulls = () =>
+            host.calls.filter((args) => args[0] === "image" && args[1] === "pull");
           const untouched = async () => {
             expect(dm.preparePosts).toBe(0);
             expect(dm.settlePosts).toBe(0);
             await dm.assertDataAdmission();
-            expect(
-              journal
-                .records()
-                .some((record) => record.operation.kind.startsWith("configurationMaintenance")),
-            ).toBe(false);
+            expect(journal.records()).toEqual([]);
             expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
               host.initial.revisionId,
             );
-            // A release plan's helper writes only its plan, so it is no effect.
             expect(
               host.calls.some(
                 (args) =>
-                  (args[0] === "run" && !planRun(args)) ||
+                  args[0] === "run" ||
                   args.includes("up") ||
                   args.includes("stop") ||
                   args.includes("--force-recreate"),
               ),
             ).toBe(false);
+            expect(pulls()).toEqual([]);
+            expect(await state.fixture.db.select().from(schema.adminJob)).toEqual([]);
+            expect(
+              await state.fixture.db.select().from(schema.platformConfigurationPreview),
+            ).toEqual([]);
+            expect(await readDesiredPlatform()).toEqual([]);
           };
 
-          let accepted = await apply();
-          if (mode === "system-release-pull-failure") {
-            // The registry is unreachable. Images download before any
-            // maintenance, so the job fails with the installation untouched.
-            const failed = await settledJob(accepted.jobId, (status) => status === "failed");
-            expect(failed.status).toBe("failed");
-            await untouched();
-            expect(await readDesiredPlatform()).toEqual([]);
-            expect(
-              host.calls.filter((args) => args[0] === "image" && args[1] === "pull"),
-            ).toHaveLength(1);
-            return;
-          }
-          if (mode === "release-slow-pull") {
-            // The download outlasted the preview: the job fails after the pull,
-            // before maintenance or any other host effect.
-            let failed = await readJob(accepted.jobId);
-            for (let attempt = 0; failed.status !== "failed" && attempt < 600; attempt++) {
-              await new Promise((resolve) => setTimeout(resolve, 100));
-              failed = await readJob(accepted.jobId);
-            }
-            expect(failed.status).toBe("failed");
-            expect(failed.error).toContain("Create a new preview and apply again");
-            await untouched();
-            vi.useRealTimers();
-            // A new preview applies without downloading again.
-            operationKey = `opk1_${randomUUID().replaceAll("-", "")}`;
-            await review();
-            accepted = await apply();
-          }
-          // A repeated request under the same key returns the same job.
-          if (!systemRelease) expect(await apply()).toEqual(accepted);
-          const ended = async () => {
-            const job = await settledJob(
-              accepted.jobId,
-              (status) => !["queued", "running", "cancel_pending"].includes(status),
-            );
-            return {
-              job,
-              diagnostics: JSON.stringify({
-                error: job.error?.split("\n")[0]?.slice(0, 200),
-                configuration: (job.result as Record<string, unknown> | null)?.configuration,
-                helperOutcomes,
-                releaseOutcomes,
-                states: journal.records().map((value) => ({
-                  kind: value.operation.kind,
-                  state: value.state,
-                  errorClass: value.errorClass,
-                })),
+          // The release the host runs, recorded by its current generation.
+          const runningRelease = services.readAppliedRelease(host.infraDir)?.manifestDigest;
+          if (mode === "release-denied") {
+            assert.isDefined(checkedRelease, "the release was not checked");
+            expect(runningRelease).toMatch(/^[a-f0-9]{64}$/);
+            expect(runningRelease).not.toBe(checkedRelease.manifestDigest);
+            const refusals = [
+              // A checked release selected through the platform preview.
+              await post("/api/admin/platform/configuration/preview", {
+                expectedCurrentRevisionId: host.initial.revisionId,
+                changes: { version: 1 },
+                release: checkedRelease,
               }),
-            };
-          };
-          if (mode === "release-contained") {
-            // The release helper stops before any effect: the update ends
-            // contained, the maintenance settles the fence as contained and
-            // releases its targets, and the job fails with nothing changed.
-            const { job, diagnostics } = await ended();
-            expect(job.status, diagnostics).toBe("failed");
-            expect(job.result).toMatchObject({ configuration: { outcome: "not_committed" } });
-            expect(releaseOutcomes).toEqual(["contained"]);
-            expect(await maintenanceOf(accepted.jobId)).toMatchObject({
-              state: "settled",
-              generation: "not_committed",
-              followUp: "contained",
-              fenceOutcome: "contained",
-            });
-            expect(dm.settlePosts).toBe(1);
-            await dm.assertDataAdmission();
-            expect(heldTargets(host.infraDir)).toEqual([]);
-            expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
-              host.initial.revisionId,
-            );
+              // The release channel adopted as an application setting.
+              await post("/api/admin/platform/configuration/preview", {
+                expectedCurrentRevisionId: host.initial.revisionId,
+                changes: { version: 1, releaseSelector: { source: "database", value: "main" } },
+              }),
+              // An apply naming the release without a retained preview.
+              await post("/api/admin/platform/configuration/apply", {
+                expectedCurrentRevisionId: host.initial.revisionId,
+                previewFingerprint: "0".repeat(64),
+                confirmations: {
+                  domain: false,
+                  dnsTls: false,
+                  oauth: false,
+                  passkeys: false,
+                  alternateLogin: false,
+                },
+                release: checkedRelease,
+              }),
+            ];
+            expect(refusals.map(({ status }) => status)).toEqual([400, 400, 400]);
+            // The retired system update route no longer exists.
             expect(
-              host.calls.filter((args) => args[0] === "compose" && args.includes("up")),
-            ).toEqual([]);
-            expect(host.calls.filter(updateRun)).toHaveLength(1);
+              (
+                await post("/api/admin/system/updates/apply", {
+                  confirmation: "UPDATE OPENMAPX",
+                  createBackup: false,
+                  releaseId: checkedRelease.releaseId,
+                  expectedDigest: checkedRelease.manifestDigest,
+                })
+              ).status,
+            ).toBe(404);
+            await untouched();
+            expect(releaseHelperStarts).toEqual([]);
             expect(host.releaseHelperContainers()).toEqual([]);
-            return;
+            operationKey = `opk1_${randomUUID().replaceAll("-", "")}`;
           }
-          const { job, diagnostics } = await ended();
-          expect(job.status, diagnostics).toBe("succeeded");
-          // A system update ends with the release helper's outcome; a platform
-          // change with its configuration's.
-          expect(job.result).toMatchObject(
-            systemRelease
-              ? { outcome: "committed" }
-              : { configuration: { outcome: "committed", followUp: "complete" } },
+
+          const reviewed = await review();
+          if (mode === "resource") {
+            expect(reviewed.preview.configuration).toEqual({ version: 1 });
+            expect(reviewed.preview.affectedServiceIds).toEqual(["ops-agent"]);
+          }
+          expect(reviewed.preview).not.toHaveProperty("release");
+          expect(reviewed.preview.values).not.toHaveProperty("releaseSelector");
+          const accepted = await apply();
+          // A repeated request under the same key returns the same job.
+          expect(await apply()).toEqual(accepted);
+          const job = await settledJob(
+            accepted.jobId,
+            (status) => !["queued", "running", "cancel_pending"].includes(status),
           );
-          // A release is applied by the candidate's release helper alone.
-          expect(helperOutcomes).toEqual(release ? [] : ["applied"]);
-          expect(releaseOutcomes).toEqual(release ? ["committed"] : []);
+          const diagnostics = JSON.stringify({
+            error: job.error?.split("\n")[0]?.slice(0, 200),
+            configuration: (job.result as Record<string, unknown> | null)?.configuration,
+            helperOutcomes,
+            states: journal.records().map((value) => ({
+              kind: value.operation.kind,
+              state: value.state,
+              errorClass: value.errorClass,
+            })),
+          });
+          expect(job.status, diagnostics).toBe("succeeded");
+          expect(job.result).toMatchObject({
+            configuration: { outcome: "committed", followUp: "complete" },
+          });
+          expect(helperOutcomes).toEqual(["applied"]);
           const maintenance = await maintenanceOf(accepted.jobId);
           expect(maintenance).toMatchObject({
             state: "settled",
@@ -733,18 +596,18 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             fenceOutcome: "applied",
           });
           expect(maintenance.steps.at(-1)).toMatchObject({
-            phase: release ? "release-handoff" : "maintenance-handoff",
+            phase: "maintenance-handoff",
             outcome: "committed",
           });
           expect(dm.preparePosts).toBe(1);
           expect(dm.settlePosts).toBe(1);
           await dm.assertDataAdmission();
           expect(heldTargets(host.infraDir)).toEqual([]);
-          // One helper, recorded before it started, removed once it exited.
-          expect(host.calls.filter((args) => args[0] === "run" && !planRun(args))).toHaveLength(1);
-          expect(host.calls.filter(updateRun)).toHaveLength(release ? 1 : 0);
-          // A release is planned by the candidate's helper before any maintenance.
-          expect(host.calls.some(planRun)).toBe(release);
+          // One helper, recorded before it started, removed once it exited;
+          // never a candidate's release helper.
+          expect(host.calls.filter((args) => args[0] === "run")).toHaveLength(1);
+          expect(host.calls.filter((args) => releaseAttemptFile(args) !== undefined)).toEqual([]);
+          expect(releaseHelperStarts).toEqual([]);
           expect(host.helperContainers()).toEqual([]);
           expect(host.releaseHelperContainers()).toEqual([]);
           // Each target once, the agent last.
@@ -753,23 +616,20 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               .filter((args) => args[0] === "compose" && args.includes("up"))
               .map((args) => args.at(-1)),
           ).toEqual(mode === "resource" ? ["ops-agent"] : protectedTargets);
-          if (!release && mode !== "resource") expect(await readDesiredPlatform()).toHaveLength(1);
-          if (checkedRelease) {
-            const pulls = host.calls.filter((args) => args[0] === "image" && args[1] === "pull");
-            expect(pulls.map((args) => args.at(-1))).toEqual(releaseReferences);
+          if (mode !== "resource") expect(await readDesiredPlatform()).toHaveLength(1);
+          // The ordinary change downloads nothing and leaves the running release.
+          expect(pulls()).toEqual([]);
+          if (release) {
+            expect(services.readAppliedRelease(host.infraDir)?.manifestDigest).toBe(runningRelease);
             expect(
               rows
                 .filter((row) =>
                   protectedTargets.includes(row.Labels["com.docker.compose.service"]),
                 )
-                .every((row) => row.Image === RELEASE_IMAGE),
+                .every((row) => !releaseReferences.includes(row.ConfigImage)),
             ).toBe(true);
-            expect(services.readAppliedRelease(host.infraDir)?.manifestDigest).toBe(
-              checkedRelease.manifestDigest,
-            );
           }
         } finally {
-          vi.useRealTimers();
           await publicApi?.close();
           await dm.close();
           await app.close();

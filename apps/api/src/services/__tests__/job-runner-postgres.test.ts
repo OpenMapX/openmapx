@@ -16,6 +16,8 @@ import type { ApiOpsClient } from "../ops-client";
 const state = vi.hoisted(() => ({
   db: null as unknown as ReturnType<typeof drizzle<typeof schema>>,
   client: null as unknown as ApiOpsClient,
+  /** How many agent clients the code under test asked for. */
+  opsClients: 0,
 }));
 vi.mock("../../db", () => ({
   get db() {
@@ -24,7 +26,10 @@ vi.mock("../../db", () => ({
 }));
 vi.mock("../ops-client", async (original) => ({
   ...(await original<typeof import("../ops-client")>()),
-  createApiOpsClient: () => state.client,
+  createApiOpsClient: () => {
+    state.opsClients += 1;
+    return state.client;
+  },
 }));
 const { jobRunner } = await import("../job-runner");
 const {
@@ -148,30 +153,136 @@ describe.skipIf(
     ids.push(...found.map((job) => job.id));
     return found;
   };
+  // An update check's payload is exactly this and carries no marker, so a case
+  // finds the checks it made as the ones that were not there before it.
+  const CHECK = { operation: "check" } as const;
+  const updateChecks = async () =>
+    new Set(
+      (
+        await state.db
+          .select({ id: adminJob.id })
+          .from(adminJob)
+          .where(eq(adminJob.type, "system.update"))
+      ).map((job) => job.id),
+    );
+  const checksAfter = async (before: ReadonlySet<string>) => {
+    const found = [...(await updateChecks())].filter((id) => !before.has(id));
+    ids.push(...found);
+    return found;
+  };
+  /** An agent client that fails every request, as an unreachable agent does. */
+  const unreachableAgent = () =>
+    new Proxy({} as ApiOpsClient, {
+      get(_target, member) {
+        if (member === "then") return undefined;
+        throw Error("Agent unreachable in this fixture");
+      },
+    });
+  const forgedUpdatePayloads = [
+    [
+      "a guarded release apply",
+      {
+        operation: "apply",
+        workflow: "guarded-release",
+        createBackup: false,
+        releaseId: "forged-release",
+        expectedDigest: "a".repeat(64),
+      },
+    ],
+    ["an update finish", { operation: "finish" }],
+    ["an update revert", { operation: "revert", updateId: "00000000-0000-4000-8000-000000000000" }],
+    [
+      "a check carrying a release",
+      { operation: "check", releaseId: "forged-release", expectedDigest: "a".repeat(64) },
+    ],
+    ["a check carrying a request key", { operation: "check", idempotencyKey: "forged-key" }],
+    ["no operation", {}],
+  ] as const;
 
-  it("serializes retained update keys even after the first job leaves the active slot", async () => {
-    const admissionMarker = randomUUID();
-    const payload = { operation: "check", admissionMarker };
-    const protocol = {
-      updateRequest: { actorId: randomUUID(), key: randomUUID(), digest: "a".repeat(64) },
-    };
-    const enqueue = () => jobRunner.enqueue("system.update", payload, null, undefined, protocol);
-    const id = await enqueue();
-    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, id));
+  it("admits a new update check once the previous one ends, with no retained request to replay", async () => {
+    const before = await updateChecks();
+    const first = await jobRunner.enqueue("system.update", { ...CHECK }, null);
     const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
-    await expect(enqueue()).rejects.toBeInstanceOf(ActiveMaintenanceConflict);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+    await expect(jobRunner.enqueue("system.update", { ...CHECK }, null)).rejects.toBeInstanceOf(
+      ActiveMaintenanceConflict,
+    );
+    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, first));
+    const second = await jobRunner.enqueue("system.update", { ...CHECK }, null);
+    expect(second).not.toBe(first);
+    expect((await checksAfter(before)).sort()).toEqual([first, second].sort());
+    expect((await row(second)).payload).toEqual(CHECK);
+  });
+
+  it.each(forgedUpdatePayloads)(
+    "refuses %s before asking the agent or writing a job",
+    async (_name, payload) => {
+      const { UnsupportedSystemUpdateOperation } = await import("../system-update-request");
+      const { UpdateOpenUnknown } = await import("../open-update-guard");
+      const actor = randomUUID();
+      state.client = unreachableAgent();
+      const before = await updateChecks(),
+        clients = state.opsClients;
+      // Control: the same actor's plain check does reach the agent's open-update probe.
+      await expect(jobRunner.enqueue("system.update", { ...CHECK }, actor)).rejects.toBeInstanceOf(
+        UpdateOpenUnknown,
+      );
+      expect(state.opsClients).toBe(clients + 1);
+      await expect(
+        jobRunner.enqueue("system.update", structuredClone(payload), actor),
+      ).rejects.toBeInstanceOf(UnsupportedSystemUpdateOperation);
+      // A caller's transaction receives no insert either.
+      const insert = vi.fn();
+      await expect(
+        jobRunner.enqueue("system.update", structuredClone(payload), actor, {
+          insert,
+        } as unknown as Parameters<typeof jobRunner.enqueue>[3]),
+      ).rejects.toBeInstanceOf(UnsupportedSystemUpdateOperation);
+      expect(insert).not.toHaveBeenCalled();
+      expect(state.opsClients).toBe(clients + 1);
+      expect(await checksAfter(before)).toEqual([]);
+    },
+  );
+
+  it("fails an interrupted update check on restart, which frees the slot for the next check", async () => {
+    state.client = unreachableAgent();
+    const before = await updateChecks();
+    const interrupted = await jobRunner.enqueue("system.update", { ...CHECK }, null);
+    await state.db
+      .update(adminJob)
+      .set({ status: "running", protocol: { execution: { owner: randomUUID(), version: 1 } } })
+      .where(eq(adminJob.id, interrupted));
+    const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+    await expect(jobRunner.enqueue("system.update", { ...CHECK }, null)).rejects.toBeInstanceOf(
+      ActiveMaintenanceConflict,
+    );
+    await jobRunner.initialize();
+    const failed = await row(interrupted);
+    expect(failed).toMatchObject({
+      status: "failed",
+      error: "interrupted by restart",
+      finishedAt: expect.any(Date),
+    });
+    expect(failed.result).not.toHaveProperty("observation");
+    const next = await jobRunner.enqueue("system.update", { ...CHECK }, null);
+    expect((await row(next)).status).toBe("queued");
+    expect((await checksAfter(before)).sort()).toEqual([interrupted, next].sort());
   });
 
   it.each(["system.update", "system.diagnostics.collect"] as const)(
     "two concurrent %s requests create exactly one job",
     async (type) => {
       const admissionMarker = randomUUID();
+      const before = await updateChecks();
+      const payload = () => (type === "system.update" ? { ...CHECK } : { admissionMarker });
       const outcomes = await Promise.allSettled([
-        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
-        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
+        jobRunner.enqueue(type, payload(), null),
+        jobRunner.enqueue(type, payload(), null),
       ]);
-      expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+      const created =
+        type === "system.update"
+          ? await checksAfter(before)
+          : (await jobsMarked(admissionMarker)).map((job) => job.id);
+      expect(created).toHaveLength(1);
       expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
       const rejected = outcomes.find((outcome) => outcome.status === "rejected");
       const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
@@ -241,65 +352,57 @@ describe.skipIf(
     expect((await jobsMarked(admissionMarker)).length).toBe(4);
   });
 
-  it.each(["system.update", "system.converge", "system.revert"] as const)(
-    "admits %s beside queued, running and cancelling diagnostics",
-    async (type) => {
-      const admissionMarker = randomUUID();
-      try {
-        const diagnostics = await jobRunner.enqueue(
-          "system.diagnostics.collect",
-          { admissionMarker },
-          null,
-        );
-        for (const status of ["queued", "running", "cancel_pending"] as const) {
-          await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
-          const writer = await jobRunner.enqueue(
-            type,
-            { operation: "apply", admissionMarker },
-            null,
-          );
-          await state.db
-            .update(adminJob)
-            .set({ status: "succeeded" })
-            .where(eq(adminJob.id, writer));
-        }
-      } finally {
-        await jobsMarked(admissionMarker);
+  it("admits an update check beside queued, running and cancelling diagnostics", async () => {
+    const admissionMarker = randomUUID();
+    const before = await updateChecks();
+    try {
+      const diagnostics = await jobRunner.enqueue(
+        "system.diagnostics.collect",
+        { admissionMarker },
+        null,
+      );
+      for (const status of ["queued", "running", "cancel_pending"] as const) {
+        await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
+        const check = await jobRunner.enqueue("system.update", { ...CHECK }, null);
+        await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, check));
       }
-      expect(await jobsMarked(admissionMarker)).toHaveLength(4);
-    },
-  );
+    } finally {
+      await jobsMarked(admissionMarker);
+      await checksAfter(before);
+    }
+    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+    expect(await checksAfter(before)).toHaveLength(3);
+  });
 
   it("does not serialize other job types behind an active update", async () => {
     const admissionMarker = randomUUID();
-    await jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null);
+    const before = await updateChecks();
+    await jobRunner.enqueue("system.update", { ...CHECK }, null);
     const others = await Promise.all([
       jobRunner.enqueue("service.start", { admissionMarker }, null),
       jobRunner.enqueue("service.start", { admissionMarker }, null),
       jobRunner.enqueue("data.operation.run", { admissionMarker }, null),
     ]);
     expect(new Set(others).size).toBe(3);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(4);
+    expect(await jobsMarked(admissionMarker)).toHaveLength(3);
+    expect(await checksAfter(before)).toHaveLength(1);
   });
 
-  it("refuses an update while a scheduled backup holds the maintenance slot", async () => {
+  it("refuses update writes as unsupported, not busy, while a scheduled backup holds the slot", async () => {
     const admissionMarker = randomUUID();
     const slot = new Date().toISOString();
+    const before = await updateChecks();
     await jobRunner.enqueue("backup.schedule.run", { slot, admissionMarker }, null);
+    const { UnsupportedSystemUpdateOperation } = await import("../system-update-request");
     for (const operation of ["apply", "finish"])
-      await expect(
-        jobRunner.enqueue("system.update", { operation, admissionMarker }, null),
-      ).rejects.toThrow(/already active/);
-    await expect(jobRunner.enqueue("system.converge", { admissionMarker }, null)).rejects.toThrow(
-      /already active/,
-    );
-    await expect(
-      jobRunner.enqueue("system.revert", { updateId: randomUUID(), admissionMarker }, null),
-    ).rejects.toThrow(/already active/);
+      await expect(jobRunner.enqueue("system.update", { operation }, null)).rejects.toBeInstanceOf(
+        UnsupportedSystemUpdateOperation,
+      );
     await expect(
       jobRunner.enqueue("backup.schedule.run", { slot: `${slot}x`, admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+    expect(await checksAfter(before)).toEqual([]);
   });
 
   it.each([
@@ -309,12 +412,13 @@ describe.skipIf(
     ["an update check", "before"],
   ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
     const admissionMarker = randomUUID();
+    const before = await updateChecks();
     const enqueueBackup = () =>
       jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null);
     const enqueueReader = () =>
       reader === "diagnostics"
         ? jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null)
-        : jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null);
+        : jobRunner.enqueue("system.update", { ...CHECK }, null);
     try {
       if (order === "after") {
         await enqueueBackup();
@@ -326,8 +430,9 @@ describe.skipIf(
     } finally {
       // Registers every job this case made for removal, whatever happened.
       await jobsMarked(admissionMarker);
+      await checksAfter(before);
     }
-    expect(await jobsMarked(admissionMarker)).toHaveLength(2);
+    expect((await jobsMarked(admissionMarker)).length + (await checksAfter(before)).length).toBe(2);
   });
 
   it("admits a copy and a verification one at a time, beside a scheduled backup", async () => {

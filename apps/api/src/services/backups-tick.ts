@@ -43,7 +43,7 @@ import {
   type TickJob,
 } from "./backup-job-reads";
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
-import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
+import { isoWeekStart, mostRecentSlot, tickWaitsFor } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
@@ -218,17 +218,9 @@ function holdsBackupStore(job: TickJob): boolean {
   return operation === "create" || operation === "restore";
 }
 
-/**
- * Whether an active job holds retention back: one holding the backup store, an
- * update (which takes its own backup under the store lock) or an extension
- * install, which takes the backup before an extension update the same way.
- */
+/** Extension installs also take a backup under the store lock. */
 function holdsRetentionBack(job: TickJob): boolean {
-  return (
-    holdsBackupStore(job) ||
-    job.type === "extension.install" ||
-    updateActive({ activeJobs: [job], releaseOpen: false })
-  );
+  return holdsBackupStore(job) || job.type === "extension.install";
 }
 
 /**
@@ -304,7 +296,7 @@ async function enqueueCopy(
   const newest = newestCopyable(inventory.backups);
   if (instanceId === null || newest === null) return;
   const current = await deps.activeJobs();
-  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
+  if (current.some(holdsCopyBack) || releaseOpen !== false) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
   const copy = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
@@ -391,7 +383,7 @@ async function enqueueWeeklyRestoreTest(
   const newest = newestCopyable(inventory.backups);
   if (newest === null) return;
   const current = await deps.activeJobs();
-  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
+  if (current.some(holdsCopyBack) || releaseOpen !== false) return;
   try {
     await deps.enqueue(
       "backup.verify.run",
@@ -441,7 +433,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       // A queued or running scheduled backup holds the maintenance slot; a newer slot waits for it.
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
-      !updateActive({ activeJobs, releaseOpen }) &&
+      releaseOpen === false &&
       !(await slotBeforeInstall(deps, slot)) &&
       !(await deps.scheduleSlotServed(slot))
     ) {

@@ -2,7 +2,7 @@ import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import type { AdminJobType } from "@openmapx/core/jobs";
 import { readReleaseStatus } from "./release-status";
 
-/** An update is open; only finishing it or returning to the previous release goes on. */
+/** An update is open; the host operator finishes it or returns to the previous release. */
 export class UpdateOpenConflict extends Error {
   readonly statusCode = 409;
   readonly code = "update_open";
@@ -30,28 +30,25 @@ export class UpdateOpenUnknown extends Error {
 
 /**
  * The job types refused while an update is open: the shared host-changing
- * list, plus starting the whole stack (it renders a new generation and
+ * list, plus a competing release check, starting the whole stack (it renders a new generation and
  * starts it), restarting a core service and the administrator's backup
  * prune, which the list leaves out. The host CLI refuses its own prune the
  * same way.
  */
 const REFUSED_WHILE_OPEN = new Set<string>([
   ...HOST_MUTATING_JOB_TYPES,
+  "system.update",
   "compose.start",
   "service.core.restart",
   "backup.prune",
 ] satisfies AdminJobType[]);
 
-/** The jobs that end an open update. */
-function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): boolean {
-  return (type === "system.update" && payload.operation === "finish") || type === "system.revert";
-}
-
 /**
  * Refuses a host change an administrator asks for while an update is open:
- * every job in `HOST_MUTATING_JOB_TYPES`, starting the stack, restarting a
- * core service and pruning backups, except an update's finish and the return to
- * the previous release. Jobs the system enqueues without an actor
+ * every job in `HOST_MUTATING_JOB_TYPES`, checking for updates,
+ * starting the stack, restarting a core service and pruning backups. No
+ * administrator job ends an open update; the host's `openmapx update finish`
+ * and `openmapx update revert` do. Jobs the system enqueues without an actor
  * (retention deletes, watchdog restarts) need no configuration maintenance
  * and are not refused. Throws {@link UpdateOpenConflict}, or
  * {@link UpdateOpenUnknown} when the agent cannot tell.
@@ -62,10 +59,9 @@ function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): b
  */
 export async function refuseWhileUpdateOpen(
   type: AdminJobType,
-  payload: Record<string, unknown>,
   actorId: string | null,
 ): Promise<void> {
-  if (actorId === null || !REFUSED_WHILE_OPEN.has(type) || endsOpenUpdate(type, payload)) return;
+  if (actorId === null || !REFUSED_WHILE_OPEN.has(type)) return;
   const status = await readReleaseStatus();
   if ("unavailable" in status || (status.open && !status.update)) throw new UpdateOpenUnknown();
   if (status.open && status.update)

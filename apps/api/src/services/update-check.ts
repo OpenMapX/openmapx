@@ -3,7 +3,7 @@
  * reads the agent's `release.status`. A run asks the configured release
  * registry for the newest release on the channel (`release.resolve`) and
  * reads what the agent cached (`release.inspect`) only when
- * `updates.automaticCheck` is on, no host-changing or backup job is active,
+ * `updates.automaticCheck` is on, no conflicting job is active,
  * and the due time of {@link nextUpdateCheckAt} has passed: soon after the
  * process starts when the last attempt is unknown or more than a day older
  * than that start, otherwise a day after the last attempt plus up to an hour.
@@ -14,9 +14,7 @@
  * inspection only when that run checked.
  */
 import { randomBytes } from "node:crypto";
-import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import { filterText } from "@openmapx/core/diagnostics";
-import { BACKUP_JOB_TYPES } from "@openmapx/core/jobs";
 import {
   createControlRootOperationKey,
   OPS_PUBLIC_ERROR_MESSAGES,
@@ -44,12 +42,11 @@ import {
 } from "./release-status";
 import { registerPeriodicTask } from "./scheduler";
 import { resolveSetting } from "./settings";
+import { UPDATE_CHECK_BLOCKERS } from "./system-update-request";
 import { applyUpdateAttention, planUpdateAttention } from "./update-attention";
 import {
   activeJobOfTypes,
   readInstalledAt,
-  readLastConverge,
-  readRecoveryJobs,
   readUpdateCheck,
   writeUpdateCheck,
 } from "./update-check-store";
@@ -64,7 +61,6 @@ const FIRST_CHECK_MIN_MS = 30_000;
 const FIRST_CHECK_SPREAD_MS = 600_000;
 const DAILY_SPREAD_MS = 3_600_000;
 const LAST_ERROR_LENGTH = 1000;
-const WAITED_FOR_JOB_TYPES = [...HOST_MUTATING_JOB_TYPES, ...BACKUP_JOB_TYPES];
 
 let processStartedAt = new Date();
 let processSpread: number | undefined;
@@ -261,7 +257,7 @@ async function checkWhenDue(signal: AbortSignal): Promise<Inspection | null> {
   if ((await resolveSetting("updates.automaticCheck")) !== true) return null;
   const now = new Date();
   if (now < scheduledUpdateCheckAt(row?.lastAttemptAt ?? null)) return null;
-  if (await activeJobOfTypes(WAITED_FOR_JOB_TYPES)) return null;
+  if (await activeJobOfTypes(UPDATE_CHECK_BLOCKERS)) return null;
   const requestedDeadlineAt = now.getTime() + opsExecutionBudget("release.resolve").processMs;
   const operationKey = createControlRootOperationKey({
     notAfter: requestedDeadlineAt,
@@ -282,10 +278,8 @@ async function deriveUpdateAttention(
   status: ReleaseStatus | ReleaseStatusUnavailable,
   inspection: Inspection | null,
 ): Promise<void> {
-  const [row, recoveryJobs, lastConverge, installedAt, automaticCheck] = await Promise.all([
+  const [row, installedAt, automaticCheck] = await Promise.all([
     readUpdateCheck(),
-    readRecoveryJobs(),
-    readLastConverge(),
     readInstalledAt(),
     resolveSetting("updates.automaticCheck"),
   ]);
@@ -301,8 +295,6 @@ async function deriveUpdateAttention(
       lastReportedUpdateId,
       automaticCheck: automaticCheck === true,
     },
-    recoveryJobs,
-    lastConverge,
     now: new Date(),
   });
   await applyUpdateAttention(plan);

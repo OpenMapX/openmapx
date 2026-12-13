@@ -11,11 +11,9 @@ import type {
 import { bindAdminDownloadTarget } from "../../admin-sdk-transport";
 import {
   applyAdminPlatformConfigurationRequest,
-  applyAdminSystemUpdateRequest,
   checkAdminServicesRequest,
   checkAdminSystemUpdatesRequest,
   clearAdminCacheRequest,
-  convergeAdminSystemRequest,
   copyAdminServiceBackupRequest,
   createAdminArtifactTransferRequest,
   createAdminServiceBackupRequest,
@@ -27,7 +25,6 @@ import {
   downloadAdminServiceBackupRequest,
   exportAdminArtifactTransferRequest,
   exportAdminAuditLogRequest,
-  finishAdminSystemUpdateRequest,
   getAdminArtifactTransferCapabilitiesRequest,
   getAdminArtifactTransferRequest,
   getAdminBackupStatusRequest,
@@ -69,7 +66,6 @@ import {
   renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
   restoreAdminServiceBackupRequest,
-  revertAdminSystemUpdateRequest,
   rotateAdminDawarichOidcSecretRequest,
   runAdminOperationRequest,
   runAdminServiceActionRequest,
@@ -100,17 +96,6 @@ import type {
   ApplyAdminPlatformConfiguration503,
   ApplyAdminPlatformConfigurationBody,
   ApplyAdminPlatformConfigurationHeaders,
-  ApplyAdminSystemUpdate200,
-  ApplyAdminSystemUpdate400,
-  ApplyAdminSystemUpdate401,
-  ApplyAdminSystemUpdate403,
-  ApplyAdminSystemUpdate409,
-  ApplyAdminSystemUpdate413,
-  ApplyAdminSystemUpdate415,
-  ApplyAdminSystemUpdate429,
-  ApplyAdminSystemUpdate500,
-  ApplyAdminSystemUpdateBody,
-  ApplyAdminSystemUpdateHeaders,
   CheckAdminServices200,
   CheckAdminServices400,
   CheckAdminServices401,
@@ -139,16 +124,6 @@ import type {
   ClearAdminCache429,
   ClearAdminCache500,
   ClearAdminCacheBody,
-  ConvergeAdminSystem200,
-  ConvergeAdminSystem400,
-  ConvergeAdminSystem401,
-  ConvergeAdminSystem403,
-  ConvergeAdminSystem409,
-  ConvergeAdminSystem413,
-  ConvergeAdminSystem415,
-  ConvergeAdminSystem429,
-  ConvergeAdminSystem500,
-  ConvergeAdminSystemBody,
   CopyAdminServiceBackup200,
   CopyAdminServiceBackup400,
   CopyAdminServiceBackup401,
@@ -281,16 +256,6 @@ import type {
   ExportAdminAuditLog429,
   ExportAdminAuditLog500,
   ExportAdminAuditLogParams,
-  FinishAdminSystemUpdate200,
-  FinishAdminSystemUpdate400,
-  FinishAdminSystemUpdate401,
-  FinishAdminSystemUpdate403,
-  FinishAdminSystemUpdate409,
-  FinishAdminSystemUpdate413,
-  FinishAdminSystemUpdate415,
-  FinishAdminSystemUpdate429,
-  FinishAdminSystemUpdate500,
-  FinishAdminSystemUpdateBody,
   GetAdminArtifactTransfer200,
   GetAdminArtifactTransfer400,
   GetAdminArtifactTransfer401,
@@ -710,16 +675,6 @@ import type {
   RestoreAdminServiceBackup500,
   RestoreAdminServiceBackupBody,
   RestoreAdminServiceBackupHeaders,
-  RevertAdminSystemUpdate200,
-  RevertAdminSystemUpdate400,
-  RevertAdminSystemUpdate401,
-  RevertAdminSystemUpdate403,
-  RevertAdminSystemUpdate409,
-  RevertAdminSystemUpdate413,
-  RevertAdminSystemUpdate415,
-  RevertAdminSystemUpdate429,
-  RevertAdminSystemUpdate500,
-  RevertAdminSystemUpdateBody,
   RotateAdminDawarichOidcSecret200,
   RotateAdminDawarichOidcSecret400,
   RotateAdminDawarichOidcSecret401,
@@ -7709,106 +7664,6 @@ export const getAdminSystemStatus = async (
   });
 };
 
-export type convergeAdminSystemResponse200 = {
-  data: ConvergeAdminSystem200;
-  status: 200;
-};
-
-export type convergeAdminSystemResponse400 = {
-  data: ConvergeAdminSystem400;
-  status: 400;
-};
-
-export type convergeAdminSystemResponse401 = {
-  data: ConvergeAdminSystem401;
-  status: 401;
-};
-
-export type convergeAdminSystemResponse403 = {
-  data: ConvergeAdminSystem403;
-  status: 403;
-};
-
-export type convergeAdminSystemResponse409 = {
-  data: ConvergeAdminSystem409;
-  status: 409;
-};
-
-export type convergeAdminSystemResponse413 = {
-  data: ConvergeAdminSystem413;
-  status: 413;
-};
-
-export type convergeAdminSystemResponse415 = {
-  data: ConvergeAdminSystem415;
-  status: 415;
-};
-
-export type convergeAdminSystemResponse429 = {
-  data: ConvergeAdminSystem429;
-  status: 429;
-};
-
-export type convergeAdminSystemResponse500 = {
-  data: ConvergeAdminSystem500;
-  status: 500;
-};
-
-export type convergeAdminSystemResponseSuccess = convergeAdminSystemResponse200 & {
-  headers: Headers;
-};
-export type convergeAdminSystemResponseError = (
-  | convergeAdminSystemResponse400
-  | convergeAdminSystemResponse401
-  | convergeAdminSystemResponse403
-  | convergeAdminSystemResponse409
-  | convergeAdminSystemResponse413
-  | convergeAdminSystemResponse415
-  | convergeAdminSystemResponse429
-  | convergeAdminSystemResponse500
-) & {
-  headers: Headers;
-};
-
-export type convergeAdminSystemResponse =
-  | convergeAdminSystemResponseSuccess
-  | convergeAdminSystemResponseError;
-
-export const getConvergeAdminSystemUrl = () => {
-  return `/api/admin/system/converge`;
-};
-
-export const convergeAdminSystem = async (
-  convergeAdminSystemBody?: ConvergeAdminSystemBody,
-  options?: Parameters<typeof convergeAdminSystemRequest>[1],
-): Promise<convergeAdminSystemResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return convergeAdminSystemRequest<convergeAdminSystemResponse>(getConvergeAdminSystemUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(convergeAdminSystemBody),
-  });
-};
-
 export type runAdminSystemDiagnosticsResponse200 = {
   data: RunAdminSystemDiagnostics200;
   status: 200;
@@ -8098,110 +7953,6 @@ export const getAdminSystemStorage = async (
   );
 };
 
-export type applyAdminSystemUpdateResponse200 = {
-  data: ApplyAdminSystemUpdate200;
-  status: 200;
-};
-
-export type applyAdminSystemUpdateResponse400 = {
-  data: ApplyAdminSystemUpdate400;
-  status: 400;
-};
-
-export type applyAdminSystemUpdateResponse401 = {
-  data: ApplyAdminSystemUpdate401;
-  status: 401;
-};
-
-export type applyAdminSystemUpdateResponse403 = {
-  data: ApplyAdminSystemUpdate403;
-  status: 403;
-};
-
-export type applyAdminSystemUpdateResponse409 = {
-  data: ApplyAdminSystemUpdate409;
-  status: 409;
-};
-
-export type applyAdminSystemUpdateResponse413 = {
-  data: ApplyAdminSystemUpdate413;
-  status: 413;
-};
-
-export type applyAdminSystemUpdateResponse415 = {
-  data: ApplyAdminSystemUpdate415;
-  status: 415;
-};
-
-export type applyAdminSystemUpdateResponse429 = {
-  data: ApplyAdminSystemUpdate429;
-  status: 429;
-};
-
-export type applyAdminSystemUpdateResponse500 = {
-  data: ApplyAdminSystemUpdate500;
-  status: 500;
-};
-
-export type applyAdminSystemUpdateResponseSuccess = applyAdminSystemUpdateResponse200 & {
-  headers: Headers;
-};
-export type applyAdminSystemUpdateResponseError = (
-  | applyAdminSystemUpdateResponse400
-  | applyAdminSystemUpdateResponse401
-  | applyAdminSystemUpdateResponse403
-  | applyAdminSystemUpdateResponse409
-  | applyAdminSystemUpdateResponse413
-  | applyAdminSystemUpdateResponse415
-  | applyAdminSystemUpdateResponse429
-  | applyAdminSystemUpdateResponse500
-) & {
-  headers: Headers;
-};
-
-export type applyAdminSystemUpdateResponse =
-  | applyAdminSystemUpdateResponseSuccess
-  | applyAdminSystemUpdateResponseError;
-
-export const getApplyAdminSystemUpdateUrl = () => {
-  return `/api/admin/system/updates/apply`;
-};
-
-export const applyAdminSystemUpdate = async (
-  applyAdminSystemUpdateBody: ApplyAdminSystemUpdateBody,
-  headers?: ApplyAdminSystemUpdateHeaders,
-  options?: Parameters<typeof applyAdminSystemUpdateRequest>[1],
-): Promise<applyAdminSystemUpdateResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return applyAdminSystemUpdateRequest<applyAdminSystemUpdateResponse>(
-    getApplyAdminSystemUpdateUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(applyAdminSystemUpdateBody),
-    },
-  );
-};
-
 export type checkAdminSystemUpdatesResponse200 = {
   data: CheckAdminSystemUpdates200;
   status: 200;
@@ -8301,212 +8052,6 @@ export const checkAdminSystemUpdates = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
       body: JSON.stringify(checkAdminSystemUpdatesBody),
-    },
-  );
-};
-
-export type finishAdminSystemUpdateResponse200 = {
-  data: FinishAdminSystemUpdate200;
-  status: 200;
-};
-
-export type finishAdminSystemUpdateResponse400 = {
-  data: FinishAdminSystemUpdate400;
-  status: 400;
-};
-
-export type finishAdminSystemUpdateResponse401 = {
-  data: FinishAdminSystemUpdate401;
-  status: 401;
-};
-
-export type finishAdminSystemUpdateResponse403 = {
-  data: FinishAdminSystemUpdate403;
-  status: 403;
-};
-
-export type finishAdminSystemUpdateResponse409 = {
-  data: FinishAdminSystemUpdate409;
-  status: 409;
-};
-
-export type finishAdminSystemUpdateResponse413 = {
-  data: FinishAdminSystemUpdate413;
-  status: 413;
-};
-
-export type finishAdminSystemUpdateResponse415 = {
-  data: FinishAdminSystemUpdate415;
-  status: 415;
-};
-
-export type finishAdminSystemUpdateResponse429 = {
-  data: FinishAdminSystemUpdate429;
-  status: 429;
-};
-
-export type finishAdminSystemUpdateResponse500 = {
-  data: FinishAdminSystemUpdate500;
-  status: 500;
-};
-
-export type finishAdminSystemUpdateResponseSuccess = finishAdminSystemUpdateResponse200 & {
-  headers: Headers;
-};
-export type finishAdminSystemUpdateResponseError = (
-  | finishAdminSystemUpdateResponse400
-  | finishAdminSystemUpdateResponse401
-  | finishAdminSystemUpdateResponse403
-  | finishAdminSystemUpdateResponse409
-  | finishAdminSystemUpdateResponse413
-  | finishAdminSystemUpdateResponse415
-  | finishAdminSystemUpdateResponse429
-  | finishAdminSystemUpdateResponse500
-) & {
-  headers: Headers;
-};
-
-export type finishAdminSystemUpdateResponse =
-  | finishAdminSystemUpdateResponseSuccess
-  | finishAdminSystemUpdateResponseError;
-
-export const getFinishAdminSystemUpdateUrl = () => {
-  return `/api/admin/system/updates/finish`;
-};
-
-export const finishAdminSystemUpdate = async (
-  finishAdminSystemUpdateBody: FinishAdminSystemUpdateBody,
-  options?: Parameters<typeof finishAdminSystemUpdateRequest>[1],
-): Promise<finishAdminSystemUpdateResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return finishAdminSystemUpdateRequest<finishAdminSystemUpdateResponse>(
-    getFinishAdminSystemUpdateUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(finishAdminSystemUpdateBody),
-    },
-  );
-};
-
-export type revertAdminSystemUpdateResponse200 = {
-  data: RevertAdminSystemUpdate200;
-  status: 200;
-};
-
-export type revertAdminSystemUpdateResponse400 = {
-  data: RevertAdminSystemUpdate400;
-  status: 400;
-};
-
-export type revertAdminSystemUpdateResponse401 = {
-  data: RevertAdminSystemUpdate401;
-  status: 401;
-};
-
-export type revertAdminSystemUpdateResponse403 = {
-  data: RevertAdminSystemUpdate403;
-  status: 403;
-};
-
-export type revertAdminSystemUpdateResponse409 = {
-  data: RevertAdminSystemUpdate409;
-  status: 409;
-};
-
-export type revertAdminSystemUpdateResponse413 = {
-  data: RevertAdminSystemUpdate413;
-  status: 413;
-};
-
-export type revertAdminSystemUpdateResponse415 = {
-  data: RevertAdminSystemUpdate415;
-  status: 415;
-};
-
-export type revertAdminSystemUpdateResponse429 = {
-  data: RevertAdminSystemUpdate429;
-  status: 429;
-};
-
-export type revertAdminSystemUpdateResponse500 = {
-  data: RevertAdminSystemUpdate500;
-  status: 500;
-};
-
-export type revertAdminSystemUpdateResponseSuccess = revertAdminSystemUpdateResponse200 & {
-  headers: Headers;
-};
-export type revertAdminSystemUpdateResponseError = (
-  | revertAdminSystemUpdateResponse400
-  | revertAdminSystemUpdateResponse401
-  | revertAdminSystemUpdateResponse403
-  | revertAdminSystemUpdateResponse409
-  | revertAdminSystemUpdateResponse413
-  | revertAdminSystemUpdateResponse415
-  | revertAdminSystemUpdateResponse429
-  | revertAdminSystemUpdateResponse500
-) & {
-  headers: Headers;
-};
-
-export type revertAdminSystemUpdateResponse =
-  | revertAdminSystemUpdateResponseSuccess
-  | revertAdminSystemUpdateResponseError;
-
-export const getRevertAdminSystemUpdateUrl = () => {
-  return `/api/admin/system/updates/revert`;
-};
-
-export const revertAdminSystemUpdate = async (
-  revertAdminSystemUpdateBody: RevertAdminSystemUpdateBody,
-  options?: Parameters<typeof revertAdminSystemUpdateRequest>[1],
-): Promise<revertAdminSystemUpdateResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return revertAdminSystemUpdateRequest<revertAdminSystemUpdateResponse>(
-    getRevertAdminSystemUpdateUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(revertAdminSystemUpdateBody),
     },
   );
 };

@@ -60,13 +60,6 @@ export async function applyAdminPlatformConfigurationRequest<T>(
 ): Promise<T> {
   return applyAdminPlatformConfigurationBound<T>(url, options);
 }
-const applyAdminSystemUpdateBound = bindAdminOperation("applyAdminSystemUpdate");
-export async function applyAdminSystemUpdateRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return applyAdminSystemUpdateBound<T>(url, options);
-}
 const applyAdminTransitCredentialsBound = bindAdminOperation("applyAdminTransitCredentials");
 export async function applyAdminTransitCredentialsRequest<T>(
   url: string,
@@ -131,13 +124,6 @@ export async function completeAdminReauthenticationRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return completeAdminReauthenticationBound<T>(url, options);
-}
-const convergeAdminSystemBound = bindAdminOperation("convergeAdminSystem");
-export async function convergeAdminSystemRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return convergeAdminSystemBound<T>(url, options);
 }
 const copyAdminServiceBackupBound = bindAdminOperation("copyAdminServiceBackup");
 export async function copyAdminServiceBackupRequest<T>(
@@ -323,13 +309,6 @@ export async function extendPrivacyAdminCaseRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return extendPrivacyAdminCaseBound<T>(url, options);
-}
-const finishAdminSystemUpdateBound = bindAdminOperation("finishAdminSystemUpdate");
-export async function finishAdminSystemUpdateRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return finishAdminSystemUpdateBound<T>(url, options);
 }
 const getAdminAccountDeliveryBound = bindAdminOperation("getAdminAccountDelivery");
 export async function getAdminAccountDeliveryRequest<T>(
@@ -1186,13 +1165,6 @@ export async function retryAdminActivityJobRecoveryRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return retryAdminActivityJobRecoveryBound<T>(url, options);
-}
-const revertAdminSystemUpdateBound = bindAdminOperation("revertAdminSystemUpdate");
-export async function revertAdminSystemUpdateRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return revertAdminSystemUpdateBound<T>(url, options);
 }
 const rotateAdminDawarichOidcSecretBound = bindAdminOperation("rotateAdminDawarichOidcSecret");
 export async function rotateAdminDawarichOidcSecretRequest<T>(

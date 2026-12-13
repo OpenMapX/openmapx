@@ -90,19 +90,19 @@ export const adminJob = pgTable(
       .where(adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)),
     index("admin_job_created_by_user_id_idx").on(table.createdByUserId),
     index("admin_job_created_at_idx").on(table.createdAt),
-    // The update-check and update-apply requests share one host
-    // writer slot. The constant key makes the whole active set a single entry.
+    // One update check at a time. The constant key makes the whole active
+    // set a single entry.
     uniqueIndex(ACTIVE_SYSTEM_MAINTENANCE_INDEX)
       .on(sql`(true)`)
       .where(
         sql`${literalsIn(table.type, notBackupMaintenance)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
       ),
-    // A scheduled backup takes the slot from the update writers, but not from
-    // an update check. Diagnostics runs outside both maintenance indexes.
+    // One scheduled backup at a time, admitted beside an update check.
+    // Diagnostics runs outside both maintenance indexes.
     uniqueIndex(ACTIVE_BACKUP_MAINTENANCE_INDEX)
       .on(sql`(true)`)
       .where(
-        sql`${literalsIn(table.type, SYSTEM_MAINTENANCE_JOB_TYPES)} AND NOT (${table.type} = 'system.update' AND (${table.payload} ->> 'operation') IS NOT DISTINCT FROM 'check') AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
+        sql`${literalsIn(table.type, BACKUP_MAINTENANCE_JOB_TYPES)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
       ),
     // One long backup job at a time: a copy or a verification, each of which
     // can read a backup for hours. Neither holds the backup-store lock, so a

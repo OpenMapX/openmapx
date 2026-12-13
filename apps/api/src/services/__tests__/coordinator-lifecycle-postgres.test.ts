@@ -1715,6 +1715,63 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         .map((s) => JSON.parse(s) as string[]);
       expect(native.filter((a) => a.includes("--force-recreate"))).toHaveLength(0);
     }, 180000);
+    /** Starts the native API fixture on this test's database schema; the caller kills `children`. */
+    function startNativeApi(input: Record<string, unknown>, children: ReturnType<typeof spawn>[]) {
+      const databaseUrl = process.env.OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL;
+      assert.isDefined(databaseUrl, "the admin job test database is not configured");
+      const database = new URL(databaseUrl);
+      database.searchParams.set("search_path", fixture.schema);
+      const loader = createRequire(new URL("../../../package.json", import.meta.url)).resolve(
+          "tsx/esm",
+        ),
+        script = fileURLToPath(new URL("./fixtures/native-coordinator-api.ts", import.meta.url));
+      const args = ["--import", loader, script],
+        child = spawn(process.execPath, args, {
+          cwd: host.root,
+          env: { ...process.env, DATABASE_URL: database.toString(), NODE_ENV: "test" },
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      children.push(child);
+      let queued!: (id: string) => void,
+        settled!: (event: Record<string, unknown>) => void,
+        output = "";
+      const jobId = new Promise<string>((r) => {
+        queued = r;
+      });
+      const result = new Promise<Record<string, unknown>>((r) => {
+        settled = r;
+      });
+      child.stdout.on("data", (chunk) => {
+        output += chunk.toString();
+        const lines = output.split("\n");
+        // The last piece is the incomplete line the next chunk continues.
+        output = itemAt(lines.splice(-1, 1), 0);
+        for (const line of lines) {
+          const event = JSON.parse(line);
+          if (event.event === "queued") queued(event.jobId);
+          if (event.event === "result") settled(event);
+        }
+      });
+      child.stderr.on("data", () => {});
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolve, reject) => {
+          child.once("error", reject);
+          child.once("close", (code, signal) => {
+            console.info(
+              JSON.stringify({
+                proof: "native-coordinator-api-exit",
+                argv: [process.execPath, ...args],
+                code,
+                signal,
+              }),
+            );
+            resolve({ code, signal });
+          });
+        },
+      );
+      child.stdin.end(JSON.stringify(input));
+      return { child, jobId, result, exited };
+    }
     it.each([
       { action: "apply", point: "decision" },
       { action: "update", point: "decision" },
@@ -1738,58 +1795,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         if (!pullBoundary && point !== "candidate unlink")
           decisionReplyGate = { reached, release: reply };
         else if (pullBoundary) pullTerminalReplyGate = { reached, release: reply };
-        const databaseUrl = process.env.OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL;
-        assert.isDefined(databaseUrl, "the admin job test database is not configured");
-        const database = new URL(databaseUrl);
-        database.searchParams.set("search_path", fixture.schema);
-        const loader = createRequire(new URL("../../../package.json", import.meta.url)).resolve(
-            "tsx/esm",
-          ),
-          script = fileURLToPath(new URL("./fixtures/native-coordinator-api.ts", import.meta.url)),
-          children: ReturnType<typeof spawn>[] = [];
-        const start = (input: Record<string, unknown>) => {
-          const args = ["--import", loader, script],
-            child = spawn(process.execPath, args, {
-              cwd: host.root,
-              env: { ...process.env, DATABASE_URL: database.toString(), NODE_ENV: "test" },
-              stdio: ["pipe", "pipe", "pipe"],
-            });
-          children.push(child);
-          let queued!: (id: string) => void,
-            output = "";
-          const jobId = new Promise<string>((r) => {
-            queued = r;
-          });
-          child.stdout.on("data", (chunk) => {
-            output += chunk.toString();
-            const lines = output.split("\n");
-            // The last piece is the incomplete line the next chunk continues.
-            output = itemAt(lines.splice(-1, 1), 0);
-            for (const line of lines) {
-              const event = JSON.parse(line);
-              if (event.event === "queued") queued(event.jobId);
-            }
-          });
-          child.stderr.on("data", () => {});
-          const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-            (resolve, reject) => {
-              child.once("error", reject);
-              child.once("close", (code, signal) => {
-                console.info(
-                  JSON.stringify({
-                    proof: "native-coordinator-api-exit",
-                    argv: [process.execPath, ...args],
-                    code,
-                    signal,
-                  }),
-                );
-                resolve({ code, signal });
-              });
-            },
-          );
-          child.stdin.end(JSON.stringify(input));
-          return { child, jobId, exited };
-        };
+        const children: ReturnType<typeof spawn>[] = [];
+        const start = (input: Record<string, unknown>) => startNativeApi(input, children);
         const first = start({
           action,
           ...(point === "mixed pull" ? { serviceIds: ["motis", "data-manager"] } : {}),
@@ -1942,6 +1949,71 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       },
       240000,
     );
+    // The native producer once queued a guarded release apply here. The API now
+    // takes only an update check; applying, finishing and reverting are host
+    // operations, so their payloads must end before any write or agent request.
+    it("refuses forged release payloads in the native producer before a job, its own agent request or a host effect", async () => {
+      const children: ReturnType<typeof spawn>[] = [],
+        actorId = randomUUID(),
+        digest = "a".repeat(64),
+        forged = [
+          {
+            operation: "apply",
+            workflow: "guarded-release",
+            createBackup: false,
+            releaseId: "forged-release",
+            expectedDigest: digest,
+          },
+          { operation: "finish" },
+          { operation: "revert", updateId: randomUUID() },
+          // A check that carries release fields is not a check.
+          { operation: "check", releaseId: "forged-release", expectedDigest: digest },
+        ];
+      const candidates = () => (existsSync(host.candidates) ? readdirSync(host.candidates) : []),
+        trace = () => (existsSync(nativeTrace) ? readFileSync(nativeTrace, "utf8") : ""),
+        before = {
+          calls: host.calls.length,
+          candidates: candidates(),
+          trace: trace(),
+          generation: services.currentConfigurationGeneration(host.infraDir),
+        };
+      const arrivedBefore = Object.fromEntries(arrivals),
+        postedBefore = Object.fromEntries(posts);
+      try {
+        for (const updatePayload of forged) {
+          const native = startNativeApi(
+            { action: "update-request", actorId, updatePayload },
+            children,
+          );
+          const [result, exit] = await Promise.all([native.result, native.exited]);
+          expect(result, JSON.stringify(updatePayload)).toEqual({
+            event: "result",
+            state: "refused",
+            errorClass: "UnsupportedSystemUpdateOperation",
+          });
+          expect(exit).toEqual({ code: 2, signal: null });
+        }
+        expect(await fixture.db.select().from(schema.adminJob)).toEqual([]);
+        expect(await fixture.db.select().from(schema.adminJobLog)).toEqual([]);
+        expect({
+          calls: host.calls.length,
+          candidates: candidates(),
+          trace: trace(),
+          generation: services.currentConfigurationGeneration(host.infraDir),
+        }).toEqual(before);
+        // Each native start reads the community services once while loading its
+        // service registry. The refused producer itself asks the agent nothing.
+        const startupRead = (counts: Record<string, number>) => ({
+          ...counts,
+          "communityServices.inspect": (counts["communityServices.inspect"] ?? 0) + forged.length,
+        });
+        expect(Object.fromEntries(arrivals)).toEqual(startupRead(arrivedBefore));
+        expect(Object.fromEntries(posts)).toEqual(startupRead(postedBefore));
+      } finally {
+        for (const child of children)
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      }
+    }, 120000);
     describe.each(coordinatorReferenceCases)("$name", (references) => {
       scenario({ imageReferences: references });
       it("updates the coordinator while another service's reference names its image", async () => {

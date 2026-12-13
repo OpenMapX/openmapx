@@ -50,6 +50,13 @@
       "when": 1797084182163,
       "tag": "0006_retire_release_pin_job",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797167616758,
+      "tag": "0007_retire_host_update_jobs",
+      "breakpoints": true
     }
   ]
 }

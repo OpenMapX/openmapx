@@ -1009,7 +1009,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         applied.length > 0 &&
         !(await findRecordedExtensionSettingsRequest(actorId, idempotencyKey, digest))
       )
-        await refuseWhileUpdateOpen("service.apply", {}, actorId);
+        await refuseWhileUpdateOpen("service.apply", actorId);
       const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async (tx) => {
         let earlier = await findRecordedExtensionSettingsRequest(
           actorId,

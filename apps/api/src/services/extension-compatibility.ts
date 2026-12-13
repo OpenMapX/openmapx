@@ -240,10 +240,6 @@ export function reconcileExtensionState(): Promise<ExtensionReconciliation> {
 async function reconcileNow(): Promise<ExtensionReconciliation> {
   const notNow: ExtensionReconciliation = { disabled: [], resumed: [], retry: true };
   try {
-    // This process is still completing the update or returning to the
-    // release before it, and the agent may still hold its lease.
-    if (await jobRunner.findActive("system.update")) return notNow;
-    if (await jobRunner.findActive("system.revert")) return notNow;
     // An open update is finished or reverted first; one the agent cannot
     // report on may be open.
     const release = await readReleaseStatus();

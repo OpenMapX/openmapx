@@ -3,10 +3,6 @@ import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { canonicalJson } from "../ops/canonical-json";
 import { protectedConfigurationReconcileIdsSchema } from "../ops/configuration-handoff-records";
-import {
-  configurationReleaseSelectionSchema,
-  configurationReleaseServiceImagesSchema,
-} from "../ops/configuration-release-downloads";
 import { assertEncryptableRecipients } from "./backup-encryption";
 import { resolveProxyHost } from "./compose-renderer";
 import {
@@ -23,7 +19,6 @@ const revision = z
 const variables = {
   domain: "DOMAIN",
   acmeEmail: "ACME_EMAIL",
-  releaseSelector: "OPENMAPX_RELEASE",
   defaultRegion: "OPENMAPX_REGION",
   backupRetentionDays: "RETENTION_BACKUP_DAYS",
   backupRecipients: "BACKUP_RECIPIENTS",
@@ -43,7 +38,6 @@ export function buildPlatformConfigurationPreview(input: {
   reconcileServiceIds?: readonly string[];
   /** Finite staged migration selected services, joined into this same generation. */
   additionalServiceIds?: readonly string[];
-  release?: { releaseId: string; manifestDigest: string };
 }) {
   const currentRevisionId = revision.parse(input.currentRevisionId);
   if (revision.parse(input.expectedCurrentRevisionId) !== currentRevisionId)
@@ -82,16 +76,6 @@ export function buildPlatformConfigurationPreview(input: {
     canonicalJson(recipients) !== canonicalJson(input.currentPlatform?.backupRecipients ?? null)
   )
     assertEncryptableRecipients(recipients.value);
-  const release =
-    input.release === undefined
-      ? undefined
-      : configurationReleaseSelectionSchema.parse(input.release);
-  if (
-    release &&
-    (reconcileServiceIds ||
-      canonicalJson(configuration) !== canonicalJson({ version: 1, ...input.currentPlatform }))
-  )
-    throw Error("Apply platform settings separately from a checked release");
   const before = resolvePlatformConfiguration({ saved: input.currentPlatform, env: input.env });
   const after = resolvePlatformConfiguration({ saved: configuration, env: input.env });
   const changedFields = (Object.keys(variables) as (keyof typeof variables)[]).filter(
@@ -110,7 +94,6 @@ export function buildPlatformConfigurationPreview(input: {
       if (additional.includes(service.manifest.id)) return true;
       if (!service.isBuiltIn) return false;
       const m = service.manifest;
-      if (release) return Object.hasOwn(configurationReleaseServiceImagesSchema.shape, m.id);
       if (reconcileServiceIds?.includes(m.id as (typeof reconcileServiceIds)[number])) return true;
       const consumer = JSON.stringify({
         environment: m.container.environment,
@@ -157,11 +140,6 @@ export function buildPlatformConfigurationPreview(input: {
     ...(changedFields.includes("defaultRegion")
       ? ["Changing the default region does not rebuild prepared datasets."]
       : []),
-    ...(changedFields.includes("releaseSelector")
-      ? [
-          "Changing the release selector does not install that release. Check and apply it separately.",
-        ]
-      : []),
   ];
   const intent = {
     version: 1 as const,
@@ -175,7 +153,6 @@ export function buildPlatformConfigurationPreview(input: {
     sources: after.sources,
     affectedServiceIds,
     ...(reconcileServiceIds ? { reconcileServiceIds } : {}),
-    ...(release ? { release } : {}),
     oldOrigin,
     newOrigin,
     originConsumers,

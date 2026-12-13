@@ -20,7 +20,6 @@ import {
   PLATFORM_CONFIGURATION_SETTING,
   type PlatformConfigurationCommitInput,
 } from "./platform-configuration";
-import { platformJobMatchesPreview } from "./platform-configuration-job";
 import { PlatformPreviewConflict, readPlatformPreview } from "./platform-preview-store";
 import type {
   ProspectiveConfigurationOverlay,
@@ -64,8 +63,6 @@ function active(writer: AdministrativeConfigurationWriter) {
   if (
     ![
       "platform.apply",
-      "system.update",
-      "system.converge",
       "configuration.migration.apply",
       "configuration.migration.preview",
       "credential.import",
@@ -109,9 +106,7 @@ export function platformConfigurationParticipation(
  * size/queue budget. It never enters the public job payload or preview DTO. */
 export function retainedPlatformConfigurationIntent(writer: AdministrativeConfigurationWriter) {
   const state = stateFor(writer),
-    { preview } = state,
-    // The agent recreates what drifted; the preview of no changes affects nothing.
-    converge = active(writer).job.jobType === "system.converge";
+    { preview } = state;
   return {
     version: 1 as const,
     sourceSnapshot: structuredClone(state.sourceSnapshot),
@@ -126,8 +121,6 @@ export function retainedPlatformConfigurationIntent(writer: AdministrativeConfig
     ...(preview.reconcileServiceIds
       ? { reconcileServiceIds: [...preview.reconcileServiceIds] }
       : {}),
-    ...(preview.release ? { release: { ...preview.release } } : {}),
-    ...(converge ? { converge: true as const } : {}),
     expectedDesiredRowVersion: state.expectedDesiredRowVersion,
     confirmations: { ...state.input.confirmations },
     ...(state.authorization ? { authorization: { ...state.authorization } } : {}),
@@ -157,7 +150,6 @@ export function assertPlatformConfigurationSource(
     currentPlatform: source.platform,
     changes: p.configuration,
     ...(p.reconcileServiceIds ? { reconcileServiceIds: p.reconcileServiceIds } : {}),
-    ...(p.release ? { release: p.release } : {}),
     ...input,
     ...(state.additionalServiceIds ? { additionalServiceIds: state.additionalServiceIds } : {}),
   });
@@ -207,9 +199,7 @@ export async function preparePlatformConfigurationChange(
     { jobType } = owner.job,
     { sourceSnapshot } = retained;
   if (
-    (!migration &&
-      (!jobType ||
-        !platformJobMatchesPreview({ type: jobType, payload: owner.job.payload }, preview))) ||
+    (!migration && jobType !== "platform.apply") ||
     retained.consumedByJobId ||
     !sourceSnapshot ||
     retained.desiredRowVersion === undefined ||
@@ -376,7 +366,6 @@ export async function preparePlatformConfigurationChange(
           revisionId: candidate.revisionId,
           expectedAuthPolicyRevision: preview.authPolicyRevision,
           sourceRevision: preview.sourceRevision,
-          ...(preview.release ? { release: { ...preview.release } } : {}),
           expectedDesiredRowVersion: state.expectedDesiredRowVersion,
           ...state.input,
         },

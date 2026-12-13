@@ -829,7 +829,6 @@ export function renderServiceSnippet(
     const slots = {
       DOMAIN: "domain",
       ACME_EMAIL: "acmeEmail",
-      OPENMAPX_RELEASE: "releaseSelector",
       OPENMAPX_REGION: "defaultRegion",
       RETENTION_BACKUP_DAYS: "backupRetentionDays",
       BACKUP_RECIPIENTS: "backupRecipients",
@@ -841,7 +840,7 @@ export function renderServiceSnippet(
     };
     for (const [key, value] of Object.entries(snippet.environment)) {
       snippet.environment[key] = value.replace(
-        /\$\{(DOMAIN|ACME_EMAIL|OPENMAPX_RELEASE|OPENMAPX_REGION|RETENTION_BACKUP_DAYS|BACKUP_RECIPIENTS)(?::-[^}]*)?\}/g,
+        /\$\{(DOMAIN|ACME_EMAIL|OPENMAPX_REGION|RETENTION_BACKUP_DAYS|BACKUP_RECIPIENTS)(?::-[^}]*)?\}/g,
         (reference, variable: keyof typeof slots) => {
           const field = slots[variable];
           return ctx.platform?.[field]?.source === "database"

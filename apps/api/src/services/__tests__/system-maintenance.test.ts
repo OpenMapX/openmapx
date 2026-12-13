@@ -9,7 +9,6 @@ const executeAdminOperation = vi.fn(async (_ctx: JobContext, operation: { kind: 
     return { currentReleaseId: "release-old", availableReleaseId: "release-123" };
   return { releaseId: "release-123" };
 });
-const guardedRelease = vi.fn(async (_ctx: JobContext) => ({ phase: "complete" }));
 const builtReport = JSON.parse(
   readFileSync(
     new URL(
@@ -26,9 +25,7 @@ vi.mock("../diagnostics-report", () => ({
   storedReportBytes: storedBytes,
 }));
 vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: executeAdminOperation }));
-vi.mock("../system-release-application", () => ({ runGuardedSystemRelease: guardedRelease }));
 const { handleSystemDiagnosticsJob, handleSystemUpdateJob } = await import("../system-maintenance");
-const { JobObservationPending } = await import("../admin-job-failure");
 function context(payload: Record<string, unknown>): JobContext {
   return {
     jobId: "job-1",
@@ -40,13 +37,7 @@ function context(payload: Record<string, unknown>): JobContext {
   };
 }
 beforeEach(() => vi.clearAllMocks());
-const applyPayload = {
-  operation: "apply",
-  createBackup: true,
-  releaseId: "release-checked",
-  expectedDigest: "a".repeat(64),
-};
-describe("guarded system maintenance routing", () => {
+describe("system maintenance jobs", () => {
   it("checks only the release manifest and inspection", async () => {
     await expect(handleSystemUpdateJob(context({ operation: "check" }))).resolves.toEqual({
       operation: "check",
@@ -58,28 +49,22 @@ describe("guarded system maintenance routing", () => {
       "release.resolve",
       "release.inspect",
     ]);
-    expect(guardedRelease).not.toHaveBeenCalled();
-  });
-  it("delegates a checked update to the fixed configuration producer", async () => {
-    const ctx = context({ ...applyPayload, workflow: "guarded-release" });
-    await expect(handleSystemUpdateJob(ctx)).resolves.toEqual({ phase: "complete" });
-    expect(guardedRelease).toHaveBeenCalledExactlyOnceWith(ctx);
-    expect(executeAdminOperation).not.toHaveBeenCalled();
   });
   it.each([
-    { ...applyPayload, expectedDigest: "bad" },
-    { ...applyPayload, releaseId: undefined },
-  ])("refuses an unchecked release", async (payload) => {
-    await expect(
-      handleSystemUpdateJob(context({ ...payload, workflow: "guarded-release" })),
-    ).rejects.toThrow("Check a release");
-    expect(guardedRelease).not.toHaveBeenCalled();
-  });
-  it("does not fall back to legacy updates after a guarded failure", async () => {
-    guardedRelease.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
-    await expect(
-      handleSystemUpdateJob(context({ ...applyPayload, workflow: "guarded-release" })),
-    ).rejects.toBeInstanceOf(JobObservationPending);
+    {
+      operation: "apply",
+      createBackup: true,
+      releaseId: "release-checked",
+      expectedDigest: "a".repeat(64),
+      workflow: "guarded-release",
+    },
+    { operation: "finish", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
+    { operation: "check", releaseId: "release-checked" },
+    {},
+  ])("refuses an update request other than a check: %j", async (payload) => {
+    await expect(handleSystemUpdateJob(context(payload))).rejects.toThrow(
+      "Unsupported system update operation",
+    );
     expect(executeAdminOperation).not.toHaveBeenCalled();
   });
   it("uses the kind-only diagnostic operation", async () => {

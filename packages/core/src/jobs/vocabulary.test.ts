@@ -18,31 +18,21 @@ const job = (
   payload: unknown,
   extra: Partial<MonitoringPauseCandidate> = {},
 ): MonitoringPauseCandidate => ({ type, status: "running", payload, result: {}, ...extra });
-const apply = { operation: "apply" };
+const restore = { operation: "restore" };
 
 describe("administrative job vocabulary", () => {
   it.each([
-    { label: "an update apply", candidate: job("system.update", apply), expected: true },
-    {
-      label: "an update finish",
-      candidate: job("system.update", { operation: "finish" }),
-      expected: true,
-    },
-    {
-      label: "an update without a readable operation",
-      candidate: job("system.update", null),
-      expected: true,
-    },
     {
       label: "an update check",
       candidate: job("system.update", { operation: "check" }),
       expected: false,
     },
     {
-      label: "a restore",
-      candidate: job("backup.operation.run", { operation: "restore" }),
-      expected: true,
+      label: "an update without a readable operation",
+      candidate: job("system.update", null),
+      expected: false,
     },
+    { label: "a restore", candidate: job("backup.operation.run", restore), expected: true },
     {
       label: "a backup create",
       candidate: job("backup.operation.run", { operation: "create" }),
@@ -54,35 +44,40 @@ describe("administrative job vocabulary", () => {
       expected: false,
     },
     {
+      label: "a backup operation without a readable operation",
+      candidate: job("backup.operation.run", null),
+      expected: false,
+    },
+    {
       label: "a service restart",
       candidate: job("service.restart", { service: "valhalla" }),
       expected: false,
     },
     {
-      label: "a queued update",
-      candidate: job("system.update", apply, { status: "queued" }),
+      label: "a queued restore",
+      candidate: job("backup.operation.run", restore, { status: "queued" }),
       expected: false,
     },
     {
-      label: "an update being cancelled",
-      candidate: job("system.update", apply, { status: "cancel_pending" }),
+      label: "a restore being cancelled",
+      candidate: job("backup.operation.run", restore, { status: "cancel_pending" }),
       expected: true,
     },
     {
-      label: "a finished update",
-      candidate: job("system.update", apply, { status: "failed" }),
+      label: "a finished restore",
+      candidate: job("backup.operation.run", restore, { status: "failed" }),
       expected: false,
     },
     {
-      label: "an update resumed after an API restart",
-      candidate: job("system.update", apply, {
+      label: "a restore resumed after an API restart",
+      candidate: job("backup.operation.run", restore, {
         result: { observation: { state: "unknown", reason: "transport" } },
       }),
       expected: true,
     },
     {
-      label: "an update parked for recovery",
-      candidate: job("system.update", apply, {
+      label: "a restore parked for recovery",
+      candidate: job("backup.operation.run", restore, {
         result: { observation: { state: "unknown", reason: "recovery_required" } },
       }),
       expected: false,
@@ -95,9 +90,7 @@ describe("administrative job vocabulary", () => {
     expect(JOB_TYPES_WITH_OWN_ATTENTION).toEqual(
       expect.arrayContaining(["system.update", "backup.operation.run", "backup.prune"]),
     );
-    expect(MONITORING_PAUSE_JOB_TYPES).toEqual(
-      expect.arrayContaining(["system.update", "backup.operation.run"]),
-    );
+    expect(MONITORING_PAUSE_JOB_TYPES).toEqual(["backup.operation.run"]);
     for (const type of [...JOB_TYPES_WITH_OWN_ATTENTION, ...MONITORING_PAUSE_JOB_TYPES]) {
       expect(ADMIN_JOB_TYPES, type).toContain(type);
     }
@@ -120,28 +113,24 @@ describe("administrative job vocabulary", () => {
     for (const type of BACKUP_JOB_TYPES) expect(JOB_TYPES_WITH_OWN_ATTENTION).toContain(type);
   });
 
-  it("puts converge and revert in every list the update system names", () => {
+  it("names no retired update writer in any job list", () => {
     for (const list of [
       ADMIN_JOB_TYPES,
-      HOST_MUTATING_JOB_TYPES,
       SYSTEM_MAINTENANCE_JOB_TYPES,
       JOB_TYPES_WITH_OWN_ATTENTION,
       MONITORING_PAUSE_JOB_TYPES,
     ])
-      expect(list).toEqual(expect.arrayContaining(["system.converge", "system.revert"]));
+      for (const type of ["system.converge", "system.revert"])
+        expect(list as readonly string[]).not.toContain(type);
   });
 
-  it("shares the maintenance slot with the update types", () => {
-    expect(SYSTEM_MAINTENANCE_JOB_TYPES).toEqual(
-      expect.arrayContaining([
-        "system.update",
-        "system.converge",
-        "system.revert",
-        "backup.schedule.run",
-      ]),
-    );
-    for (const type of BACKUP_MAINTENANCE_JOB_TYPES)
-      expect(SYSTEM_MAINTENANCE_JOB_TYPES).toContain(type);
+  it("admits an update check and a scheduled backup, each in its own slot", () => {
+    expect(SYSTEM_MAINTENANCE_JOB_TYPES).toEqual(["system.update", "backup.schedule.run"]);
+    expect(BACKUP_MAINTENANCE_JOB_TYPES).toEqual(["backup.schedule.run"]);
+  });
+
+  it("keeps the update check's own attention, since its failures raise an update item", () => {
+    expect(JOB_TYPES_WITH_OWN_ATTENTION).toContain("system.update");
   });
 
   it("keeps diagnostics outside host mutation and maintenance admission", () => {
@@ -157,10 +146,5 @@ describe("administrative job vocabulary", () => {
   it("counts only the scheduled backup as holding the backup store, and a copy and a verification as the long jobs", () => {
     expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run"]);
     expect(BACKUP_LONG_JOB_TYPES).toEqual(["backup.copy.run", "backup.verify.run"]);
-  });
-
-  it.each(["system.converge", "system.revert"])("pauses monitoring while a %s job runs", (type) => {
-    expect(pausesMonitoring(job(type, {}))).toBe(true);
-    expect(pausesMonitoring(job(type, {}, { status: "queued" }))).toBe(false);
   });
 });

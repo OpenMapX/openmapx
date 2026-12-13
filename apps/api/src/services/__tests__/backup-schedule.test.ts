@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
-  BACKUP_TICK_WAIT_JOB_TYPES,
   DEFAULT_SLOT_UTC,
   isoWeekKey,
   isoWeekStart,
@@ -10,7 +9,6 @@ import {
   nextSlot,
   slotOffsetMinutes,
   tickWaitsFor,
-  updateActive,
 } from "../backup-schedule";
 
 const INSTANCE = "2b1f9a0e-0000-4000-8000-000000000000";
@@ -85,28 +83,8 @@ describe("backup schedule", () => {
     );
   });
 
-  it.each([
-    [[{ type: "system.update", payload: { operation: "apply" } }], false, true],
-    [[{ type: "system.update", payload: { operation: "check" } }], false, false],
-    [[{ type: "system.revert", payload: {} }], false, true],
-    [[{ type: "system.converge", payload: {} }], false, true],
-    [[], true, true],
-    [[], null, true],
-    [[], false, false],
-    [[{ type: "data.operation.run", payload: {} }], false, false],
-  ])("updateActive(%j, open %s) is %s", (activeJobs, releaseOpen, expected) => {
-    expect(updateActive({ activeJobs, releaseOpen })).toBe(expected);
-  });
-
-  it("does not wait for an update check, as updateActive does not", () => {
-    expect(tickWaitsFor({ type: "system.update", payload: { operation: "check" } })).toBe(false);
-    expect(tickWaitsFor({ type: "system.update", payload: { operation: "apply" } })).toBe(true);
-    expect(tickWaitsFor({ type: "platform.apply", payload: {} })).toBe(true);
-    expect(tickWaitsFor({ type: "data.operation.run", payload: {} })).toBe(false);
-  });
-
-  it.each(BACKUP_TICK_WAIT_JOB_TYPES)("waits for %s", (type) => {
-    expect(tickWaitsFor({ type, payload: null })).toBe(true);
+  it.each(["system.update", "data.operation.run"])("does not wait for %s", (type) => {
+    expect(tickWaitsFor({ type })).toBe(false);
   });
 
   it.each([

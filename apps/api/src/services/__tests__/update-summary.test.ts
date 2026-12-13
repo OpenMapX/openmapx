@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   rowError: null as Error | null,
-  platform: undefined as unknown,
-  platformError: null as Error | null,
 }));
 const executeAndWait = vi.hoisted(() => vi.fn());
 const readReleaseStatus = vi.hoisted(() => vi.fn());
@@ -13,10 +11,6 @@ vi.mock("../update-check-store", () => ({
   readUpdateCheck: async () => {
     if (store.rowError) throw store.rowError;
     return store.row;
-  },
-  readSavedPlatformConfiguration: async () => {
-    if (store.platformError) throw store.platformError;
-    return store.platform;
   },
 }));
 vi.mock("../release-status", () => ({ readReleaseStatus }));
@@ -54,8 +48,6 @@ beforeEach(() => {
     resolveOperationKey: null,
   };
   store.rowError = null;
-  store.platform = undefined;
-  store.platformError = null;
   vi.unstubAllEnvs();
   executeAndWait.mockReset();
   executeAndWait.mockResolvedValue({
@@ -125,18 +117,13 @@ describe("readUpdateSummary", () => {
     });
   });
 
-  it("falls back to the saved platform configuration's channel before the environment", async () => {
-    executeAndWait.mockResolvedValue({ availableReleaseId: "release-2" });
+  it("reports an unknown channel if the host does not supply one", async () => {
+    executeAndWait.mockRejectedValue(new Error("host unavailable"));
     vi.stubEnv("OPENMAPX_RELEASE", "main");
-    store.platform = {
-      version: 1,
-      releaseSelector: { source: "database", value: "preview" },
-    };
-    expect((await readUpdateSummary()).lastCheck?.selector).toBe("preview");
-    store.platform = undefined;
-    expect((await readUpdateSummary()).lastCheck?.selector).toBe("main");
-    store.platformError = new Error("database unavailable");
-    expect((await readUpdateSummary()).lastCheck?.selector).toBe("main");
+    expect((await readUpdateSummary()).lastCheck).toMatchObject({
+      selector: "unknown",
+      releaseId: null,
+    });
   });
 
   it("returns the rest of the summary when the check's row cannot be read", async () => {
