@@ -3,12 +3,18 @@ import type * as maplibregl from "maplibre-gl";
 import { assert, describe, expect, it } from "vitest";
 import {
   buildingExtrusionColor,
+  CLOSE_OPACITY,
+  CRUISE_BASE,
+  CRUISE_HEIGHT,
+  CRUISE_OPACITY,
   contactShadowPaint,
   EXTRUSION_BASE,
   EXTRUSION_COLOR,
   EXTRUSION_HEIGHT,
   findBuildingRoofColor,
   findBuildingSourceReference,
+  SKYLINE_FILTER,
+  SKYLINE_OPACITY,
 } from "../building-style";
 
 const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));
@@ -50,6 +56,7 @@ function evaluateColor(
 function evaluateNumber(
   expression: maplibregl.ExpressionSpecification,
   properties: Record<string, unknown>,
+  zoom = 17,
 ): number {
   const parsed = createExpression(expression, {
     type: "number",
@@ -59,7 +66,7 @@ function evaluateNumber(
   if (parsed.result !== "success") throw new Error(JSON.stringify(parsed.value));
   return (
     parsed.value as { evaluate: (globals: { zoom: number }, feature: unknown) => number }
-  ).evaluate({ zoom: 17 }, { type: "Polygon", properties });
+  ).evaluate({ zoom }, { type: "Polygon", properties });
 }
 
 function mapWithStyle(style: maplibregl.StyleSpecification): maplibregl.Map {
@@ -306,5 +313,41 @@ describe("3D building contact shadow", () => {
     expect(paint?.["line-width"]).toEqual(ramp);
     expect(paint?.["line-blur"]).toEqual(ramp);
     expect(paint?.["line-color"]).toBe("#000000");
+  });
+});
+
+describe("street and skyline handoff", () => {
+  it.each([
+    [{ render_height: 45 }, true],
+    [{ height: "64" }, true],
+    [{ "building:levels": 15 }, true],
+    [{ render_height: 44, height: 75 }, false],
+    [{ render_height: 166, hide_3d: true }, false],
+    [{ levels: "unknown" }, false],
+    [{}, false],
+  ] as const)("selects only visible tall structures %o", (properties, visible) => {
+    expect(evaluateNumber(["case", SKYLINE_FILTER, 1, 0], properties)).toBe(Number(visible));
+  });
+
+  it("keeps the driving foreground low on overscaled z17 and z18 tiles at camera zoom 16.612", () => {
+    for (const tileZoom of [16, 17, 18]) {
+      const part = { render_min_height: 8, render_height: 32 };
+      const height = evaluateNumber(CRUISE_HEIGHT, part, tileZoom);
+      const base = evaluateNumber(CRUISE_BASE, part, tileZoom);
+      expect(height).toBeGreaterThan(base);
+      expect(base / height).toBeCloseTo(8 / 32);
+      expect(height).toBeLessThanOrEqual(6);
+      expect(evaluateNumber(CRUISE_HEIGHT, { height: 190 }, tileZoom)).toBeLessThanOrEqual(6);
+      expect(evaluateNumber(CRUISE_HEIGHT, { height: 3 }, tileZoom)).toBeLessThan(3);
+    }
+  });
+
+  it("switches the single opaque driving pass by camera zoom alone", () => {
+    for (const zoom of [16.5, 16.612, 16.99, 17, 18]) {
+      expect(evaluateNumber(CRUISE_OPACITY, {}, zoom)).toBe(zoom < 17 ? 1 : 0);
+      expect(evaluateNumber(CLOSE_OPACITY, {}, zoom)).toBe(zoom < 17 ? 0 : 1);
+      expect(evaluateNumber(SKYLINE_OPACITY, {}, zoom)).toBe(0);
+    }
+    expect(evaluateNumber(SKYLINE_OPACITY, {}, 16.49)).toBe(1);
   });
 });

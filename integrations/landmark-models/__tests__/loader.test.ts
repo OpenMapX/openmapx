@@ -52,6 +52,94 @@ function fakeFetch(routes: Map<string, () => unknown>) {
 const PARIS: [number, number, number, number] = [2.28, 48.85, 2.31, 48.87];
 
 describe("LandmarkCatalogue", () => {
+  it("stops a detached query after shared coverage resolves, before asking for cells", async () => {
+    const fetchImpl = fakeFetch(new Map([[COVERAGE_URL, () => coverage("rev1")]]));
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    const controller = new AbortController();
+    const pending = catalogue.candidates(PARIS, 16, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains recent coverage but releases old cells during a long journey", async () => {
+    const cells = Array.from({ length: 140 }, (_, i) => `${2074 + i}/1409`);
+    const routes = new Map<string, () => unknown>([[COVERAGE_URL, () => coverage("rev", cells)]]);
+    for (const id of cells)
+      routes.set(`${API}/api/integrations/landmark-models/cells/${id}`, () => cell("rev", []));
+    const fetchImpl = fakeFetch(routes);
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    const { signal } = new AbortController();
+    const visit = async (x: number) => {
+      const lng = ((x + 0.5) / 4096) * 360 - 180;
+      await catalogue.candidates([lng, 48.86, lng, 48.86], 16, signal);
+    };
+    for (let i = 0; i < cells.length; i++) await visit(2074 + i);
+    fetchImpl.mockClear();
+    await visit(2074 + cells.length - 1);
+    await visit(2074);
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      `${API}/api/integrations/landmark-models/cells/2074/1409?r=rev`,
+    ]);
+  });
+
+  it.each(["status", "transport", "body"])(
+    "keeps both neighbours around a %s failure and retries only the missing cell",
+    async (failure) => {
+      const occupied = ["2074/1409", "2075/1409", "2076/1409"];
+      const url = (id: string) => `${API}/api/integrations/landmark-models/cells/${id}?r=rev`;
+      const middle = url("2075/1409");
+      let available = false;
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+        if (input === COVERAGE_URL) return Response.json(coverage("rev", occupied));
+        if (input === middle && !available) {
+          if (failure === "transport") throw new TypeError("disconnected");
+          if (failure === "body")
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError("body failed"));
+                },
+              }),
+            );
+          return new Response(null, { status: 503 });
+        }
+        if (input === url("2074/1409"))
+          return Response.json(cell("rev", [asset("A", [2.31, 48.86])]));
+        if (input === middle) return Response.json(cell("rev", [asset("B", [2.4, 48.86])]));
+        if (input === url("2076/1409"))
+          return Response.json(cell("rev", [asset("C", [2.48, 48.86])]));
+        throw new Error("unexpected cell");
+      });
+      const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl });
+      const { signal } = new AbortController();
+      const read = () => catalogue.candidates([2.3, 48.85, 2.5, 48.87], 16, signal);
+      const partial = await read();
+      expect(partial.complete).toBe(false);
+      expect(partial.candidates.map((c) => c.asset.id).sort()).toEqual(["A", "C"]);
+      available = true;
+      fetchImpl.mockClear();
+      const full = await read();
+      expect(full.complete).toBe(true);
+      expect(full.candidates.map((c) => c.asset.id).sort()).toEqual(["A", "B", "C"]);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([middle]);
+    },
+  );
+
+  it("propagates cancellation during cell retrieval without continuing to the next cell", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (input === COVERAGE_URL) return Response.json(coverage("rev", ["2074/1409", "2075/1409"]));
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl });
+    await expect(
+      catalogue.candidates([2.3, 48.85, 2.4, 48.87], 16, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("requests only occupied cells and passes r", async () => {
     const routes = new Map<string, () => unknown>([
       [COVERAGE_URL, () => coverage("rev1")],
@@ -81,7 +169,11 @@ describe("LandmarkCatalogue", () => {
     ]);
     const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fakeFetch(routes) as never });
     await catalogue.ensureCoverage();
-    const found = await catalogue.candidates(PARIS, 16, new AbortController().signal);
+    const { candidates: found } = await catalogue.candidates(
+      PARIS,
+      16,
+      new AbortController().signal,
+    );
     expect(found.map((c) => c.asset.id)).toEqual(["near", "far"]);
     expect(found[0]?.receipts).toEqual([{ sourceId: "src", name: "Source" }]);
   });
@@ -119,7 +211,11 @@ describe("LandmarkCatalogue", () => {
     await catalogue.candidates(west, 16, new AbortController().signal);
     // The API moves to a new release; the next new cell reveals it.
     revision = "rev2";
-    const found = await catalogue.candidates(both, 16, new AbortController().signal);
+    const { candidates: found } = await catalogue.candidates(
+      both,
+      16,
+      new AbortController().signal,
+    );
     expect(found.map((c) => c.asset.id).sort()).toEqual(["x", "y"]);
     fetchImpl.mockClear();
     await catalogue.candidates(both, 16, new AbortController().signal);

@@ -15,6 +15,7 @@ import { crossSection, type PaintPolygon, roadSurfaces } from "./derive/roads";
 import { metresPerUnit } from "./derive/units";
 import { LRU } from "./lru";
 import { CELL_CACHE_SIZE } from "./selection";
+import { TileQueue } from "./tile-queue";
 
 /**
  * Everything the map-details worker does, testable without a worker: fetch
@@ -48,7 +49,7 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { id: number; kind: "paint"; bytes: ArrayBuffer | null }
-  | { id: number; kind: "objects"; instances: Instances[] }
+  | { id: number; kind: "objects"; instances: Instances[]; partial?: boolean }
   | { id: number; kind: "lane-highlight"; answer: LaneHighlightAnswer }
   | { id: number; error: string };
 
@@ -65,8 +66,6 @@ const PAINT_EXTENT = 8192;
 const PAINT_MARGIN_UNITS = 32;
 /** The street tileset's roads buffer: 32 px of a 256 px tile. */
 const ROAD_BUFFER_FRACTION = 32 / 256;
-
-class Cancelled extends Error {}
 
 function expand(template: string, z: number, x: number, y: number): string {
   return template.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
@@ -192,6 +191,7 @@ function mergeInstances(sets: Instances[]): Instances[] {
   const byKind = new Map<string, Instances[]>();
   for (const set of sets) byKind.set(set.kind, [...(byKind.get(set.kind) ?? []), set]);
   return [...byKind.values()].map((group) => {
+    if (group.length === 1) return group[0] as Instances;
     const data = new Float32Array(group.reduce((sum, set) => sum + set.data.length, 0));
     let offset = 0;
     for (const set of group) {
@@ -207,57 +207,47 @@ function mergeInstances(sets: Instances[]): Instances[] {
 }
 
 export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
-  const streetBytes = new LRU<string, Promise<Uint8Array | null>>(128);
-  const basemapBytes = new LRU<string, Promise<Uint8Array | null>>(32);
+  const downloads = new TileQueue(fetchImpl);
+  const bytes = new LRU<string, Uint8Array | null>(160);
   const decoded = new LRU<string, DecodedTile>(48);
-  const paint16 = new LRU<string, Promise<PaintPolygon[] | null>>(64);
-  const cells = new LRU<string, Promise<Instances[]>>(CELL_CACHE_SIZE);
-  const active = new Set<number>();
-  const cancelled = new Set<number>();
-
-  const fetchBytes = (byteCache: LRU<string, Promise<Uint8Array | null>>, url: string) => {
-    const cached = byteCache.get(url);
-    if (cached) return cached;
-    const pending = (async () => {
-      const response = await fetchImpl(url);
-      if (response.status === 404 || response.status === 204) return null;
-      if (!response.ok) throw new Error(`Tile request failed with ${response.status}`);
-      return new Uint8Array(await response.arrayBuffer());
-    })();
-    byteCache.set(url, pending);
-    pending.catch(() => byteCache.delete(url));
-    return pending;
-  };
+  const paint16 = new LRU<string, PaintPolygon[] | null>(64);
+  const cells = new LRU<string, Instances[]>(CELL_CACHE_SIZE);
+  const active = new Map<number, AbortController>();
 
   const decodedTile = async (
-    byteCache: LRU<string, Promise<Uint8Array | null>>,
     url: string,
     layers: string[],
+    signal: AbortSignal,
+    lane = false,
   ): Promise<DecodedTile | null> => {
     const key = `${url}|${layers.join(",")}`;
     const hit = decoded.get(key);
     if (hit) return hit;
-    const bytes = await fetchBytes(byteCache, url);
-    if (!bytes) return null;
-    const tile = decodeLayers(bytes, layers);
-    decoded.set(key, tile);
+    const cached = bytes.get(url);
+    const data = cached === undefined ? await downloads.read(url, signal, lane) : cached;
+    signal.throwIfAborted();
+    // A co-consumer may have decoded the same download in the meantime.
+    const tile = data && (decoded.get(key) ?? decodeLayers(data, layers));
+    if (tile) decoded.set(key, tile);
+    bytes.set(url, data);
     return tile;
   };
 
-  const paintOf = (template: string, x: number, y: number) => {
+  const paintOf = async (template: string, x: number, y: number, signal: AbortSignal) => {
     const key = `${template}|${x}|${y}`;
     const cached = paint16.get(key);
-    if (cached) return cached;
-    const pending = (async () => {
-      const tile = await decodedTile(streetBytes, expand(template, 16, x, y), STREET_LAYERS);
-      return tile ? derivePaint(tile, x, y) : null;
-    })();
-    paint16.set(key, pending);
-    pending.catch(() => paint16.delete(key));
-    return pending;
+    if (cached !== undefined) return cached;
+    const tile = await decodedTile(expand(template, 16, x, y), STREET_LAYERS, signal);
+    signal.throwIfAborted();
+    const polygons = tile && (paint16.get(key) ?? derivePaint(tile, x, y));
+    paint16.set(key, polygons);
+    return polygons;
   };
 
-  const objectsOf = (request: Extract<WorkerRequest, { kind: "objects" }>) => {
+  const objectsOf = async (
+    request: Extract<WorkerRequest, { kind: "objects" }>,
+    signal: AbortSignal,
+  ) => {
     const key = [
       request.cellX,
       request.cellY,
@@ -266,69 +256,60 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
       request.basemapMaxzoom,
     ].join("|");
     const cached = cells.get(key);
-    if (cached) return cached;
-    const pending = (async () => {
-      const cell = { x: request.cellX, y: request.cellY };
-      // Forests and street objects come from different servers: one failing must not hide the other.
-      const forest = async (): Promise<Instances[]> => {
-        if (request.basemapTemplates.length === 0) return [];
-        const z = Math.max(0, Math.min(16, Math.floor(request.basemapMaxzoom)));
-        const shift = 2 ** (16 - z);
-        const bx = Math.floor(cell.x / shift);
-        const by = Math.floor(cell.y / shift);
-        const template = request.basemapTemplates[
-          (bx + by) % request.basemapTemplates.length
-        ] as string;
-        const basemap = await decodedTile(
-          basemapBytes,
-          expand(template, z, bx, by),
-          BASEMAP_LAYERS,
-        );
-        return basemap ? plantForest(basemap, { z, x: bx, y: by }, cell) : [];
-      };
-      const street = async (): Promise<Instances[]> => {
-        if (!request.streetTemplate) return [];
-        const tile = await decodedTile(
-          streetBytes,
-          expand(request.streetTemplate, 16, cell.x, cell.y),
-          STREET_LAYERS,
-        );
-        const [lng, lat] = tileCentre(16, cell.x, cell.y);
-        return tile ? streetObjects(tile, cell, isLeftHandTraffic(lng, lat)) : [];
-      };
-      const parts = await Promise.allSettled([forest(), street()]);
-      const failed = parts.filter((part) => part.status === "rejected");
-      if (failed.length === parts.length) throw (failed[0] as PromiseRejectedResult).reason;
-      // A partial cell is drawn but not kept, so the failed part is asked for again later.
-      if (failed.length > 0) queueMicrotask(() => cells.delete(key));
-      return mergeInstances(
-        parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
-      );
-    })();
-    cells.set(key, pending);
-    pending.catch(() => cells.delete(key));
-    return pending;
-  };
-
-  const check = (id: number) => {
-    if (cancelled.has(id)) throw new Cancelled();
+    if (cached) return { instances: cached, partial: false };
+    const cell = { x: request.cellX, y: request.cellY };
+    // Forests and street objects come from different servers: one failing must not hide the other.
+    const forest = async (): Promise<Instances[]> => {
+      const z = Math.max(0, Math.min(16, Math.floor(request.basemapMaxzoom)));
+      const shift = 2 ** (16 - z);
+      const bx = Math.floor(cell.x / shift);
+      const by = Math.floor(cell.y / shift);
+      const template = request.basemapTemplates[
+        (bx + by) % request.basemapTemplates.length
+      ] as string;
+      const basemap = await decodedTile(expand(template, z, bx, by), BASEMAP_LAYERS, signal);
+      signal.throwIfAborted();
+      return basemap ? plantForest(basemap, { z, x: bx, y: by }, cell) : [];
+    };
+    const street = async (template: string): Promise<Instances[]> => {
+      const tile = await decodedTile(expand(template, 16, cell.x, cell.y), STREET_LAYERS, signal);
+      signal.throwIfAborted();
+      const [lng, lat] = tileCentre(16, cell.x, cell.y);
+      return tile ? streetObjects(tile, cell, isLeftHandTraffic(lng, lat)) : [];
+    };
+    // A disabled source cannot turn a failed request into an empty success.
+    const sources: Promise<Instances[]>[] = [];
+    if (request.basemapTemplates.length) sources.push(forest());
+    if (request.streetTemplate) sources.push(street(request.streetTemplate));
+    const parts = await Promise.allSettled(sources);
+    signal.throwIfAborted();
+    const failed = parts.filter((part) => part.status === "rejected");
+    if (failed[0] && failed.length === parts.length) throw failed[0].reason;
+    // A partial cell is drawn but not kept, so the failed part is asked for again later.
+    const instances = mergeInstances(
+      parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
+    );
+    if (!failed.length) cells.set(key, instances);
+    return { instances, partial: failed.length > 0 };
   };
 
   return {
     async handle(request) {
       if (request.kind === "cancel") {
-        if (active.has(request.target)) cancelled.add(request.target);
+        active.get(request.target)?.abort();
         return null;
       }
       const { id } = request;
-      active.add(id);
+      const controller = new AbortController();
+      const { signal } = controller;
+      active.set(id, controller);
       try {
         if (request.kind === "paint") {
           const f = 2 ** (request.z - 16);
           const x16 = Math.floor(request.x / f);
           const y16 = Math.floor(request.y / f);
-          const polygons = await paintOf(request.streetTemplate, x16, y16);
-          check(id);
+          const polygons = await paintOf(request.streetTemplate, x16, y16, signal);
+          signal.throwIfAborted();
           if (!polygons) return { response: { id, kind: "paint", bytes: null }, transfer: [] };
           // Metres per z16 tile (one unit of a one-unit tile), then per requested tile.
           const size = metresPerUnit(16, y16, 1) / f;
@@ -362,15 +343,16 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
             await Promise.all(
               [...keys.values()].map(async ({ x, y }) => {
                 const tile = await decodedTile(
-                  streetBytes,
                   expand(request.streetTemplate, 16, x, y),
                   STREET_LAYERS,
+                  signal,
+                  true,
                 );
                 return tile ? [{ z: 16 as const, x, y, tile }] : [];
               }),
             )
           ).flat();
-          check(id);
+          signal.throwIfAborted();
           const answer = laneHighlight({
             tiles,
             wayId: request.wayId,
@@ -381,22 +363,29 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
           });
           return { response: { id, kind: "lane-highlight", answer }, transfer: [] };
         }
-        const instances = await objectsOf(request);
-        check(id);
+        const { instances, partial } = await objectsOf(request, signal);
+        signal.throwIfAborted();
         // Send copies: the cached arrays must never be transferred (and detached).
-        const copies = instances.map((set) => ({ ...set, data: set.data.slice() }));
+        const copies = instances.map((set) => ({
+          ...set,
+          data: set.data.slice(),
+          ...(set.signalNodes ? { signalNodes: set.signalNodes.slice() } : {}),
+        }));
         return {
-          response: { id, kind: "objects", instances: copies },
-          transfer: copies.map((set) => set.data.buffer),
+          response: { id, kind: "objects", instances: copies, ...(partial ? { partial } : {}) },
+          transfer: copies.flatMap((set) =>
+            set.signalNodes ? [set.data.buffer, set.signalNodes.buffer] : [set.data.buffer],
+          ),
         };
       } catch (error) {
         return {
-          response: { id, error: error instanceof Cancelled ? "cancelled" : String(error) },
+          response: { id, error: signal.aborted ? "cancelled" : String(error) },
           transfer: [],
         };
       } finally {
         active.delete(id);
-        cancelled.delete(id);
+        // A failed lane download can leave other tiles from that approach pending.
+        controller.abort();
       }
     },
   };

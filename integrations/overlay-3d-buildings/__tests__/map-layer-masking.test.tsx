@@ -115,6 +115,11 @@ describe("BuildingExtrusionLayer masking", () => {
     expect(fake.state.sources.has(MASKED_SOURCE_ID)).toBe(true);
     expect(fake.state.layers.get(LAYER_ID)?.source).toBe(MASKED_SOURCE_ID);
     expect(fake.state.layers.get(LAYER_ID)?.["source-layer"]).toBe("building");
+    expect(fake.state.layers.get("openmapx-3d-cruise")?.source).toBe(MASKED_SOURCE_ID);
+    expect(fake.state.layers.get("openmapx-3d-skyline")?.source).toBe(MASKED_SOURCE_ID);
+    fake.state.layers.delete("openmapx-3d-skyline");
+    act(() => fake.emit("styledata"));
+    expect(fake.state.layers.get("openmapx-3d-skyline")?.source).toBe(MASKED_SOURCE_ID);
     // Later changes do not swap the layer again.
     const adds = fake.state.counts.addLayer.get(LAYER_ID);
     act(() => useBuildingReplacementStore.getState().setReplacements("landmarks", [eiffel]));
@@ -136,6 +141,45 @@ describe("BuildingExtrusionLayer masking", () => {
     expect(source().tiles).toEqual([`openmapx-buildings://{z}/{x}/{y}?r=${revision}`]);
     // MapLibre's refreshTiles answers overzoomed tiles without calling the protocol again.
     expect(fake.state.refreshedTiles).toEqual([]);
+  });
+
+  it("reloads corrected feature IDs and outlines within the same bounds, once per revision", () => {
+    vi.useFakeTimers();
+    addBaseStyle(TILES);
+    render(<BuildingExtrusionLayer />);
+    const publish = (featureId: number, tip: number) => {
+      const [west, south, east, north] = eiffel.bbox;
+      act(() => {
+        const { setReplacements } = useBuildingReplacementStore.getState();
+        // The replacement model becomes ready before the removal debounce expires.
+        setReplacements("landmarks", []);
+        setReplacements("landmarks", [
+          {
+            ...eiffel,
+            featureIds: [featureId],
+            footprint: {
+              type: "MultiPolygon",
+              coordinates: [
+                [
+                  [
+                    [west, south],
+                    [east, south],
+                    [tip, north],
+                    [west, south],
+                  ],
+                ],
+              ],
+            },
+          },
+        ]);
+        vi.advanceTimersByTime(150);
+      });
+      return fake.state.sources.get(MASKED_SOURCE_ID)?.setTilesCalls;
+    };
+    expect(publish(2264135082, 2.2944)).toBe(1);
+    expect(publish(2264135092, 2.2944)).toBe(2);
+    expect(publish(2264135092, 2.2946)).toBe(3);
+    expect(publish(2264135092, 2.2946)).toBe(3);
   });
 
   it("does not reload when the replacements are unchanged", () => {

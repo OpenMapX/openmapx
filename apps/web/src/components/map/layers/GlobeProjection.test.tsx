@@ -5,10 +5,16 @@ import {
   registerOverlayEntry,
   runOverlayTransaction,
   useLayerStore,
+  useNavigationStore,
 } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
+import { Style } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { layerRegistrations } from "@/integration-api/map/layerStack";
+import {
+  addLayerInSlot,
+  layerRegistrations,
+  unregisterLayerSlot,
+} from "@/integration-api/map/layerStack";
 import {
   NEUTRAL_SCENE_LIGHT,
   NIGHT_SCENE_LIGHT,
@@ -29,6 +35,7 @@ const setProjection = vi.fn((value: unknown) => {
 const setSky = vi.fn((value: unknown) => {
   sky = value as typeof sky;
 });
+const HORIZON = "openmapx-mercator-horizon";
 const SKY_ID = "openmapx-globe-sky";
 
 const scheme = vi.hoisted(() => ({ mode: "dark" as "light" | "dark" }));
@@ -65,6 +72,11 @@ beforeEach(() => {
   fake = createFakeMap({ styleLoaded: true, baseLayers: [{ id: "labels", type: "symbol" }] });
   container = document.createElement("div");
   container.style.backgroundColor = "red";
+  Object.defineProperties(container, {
+    clientWidth: { value: 1000 },
+    clientHeight: { value: 800 },
+  });
+  useNavigationStore.setState({ status: "idle" });
   projection = { type: "mercator" };
   sky = {};
   Object.assign(fake.map, {
@@ -211,7 +223,8 @@ describe("GlobeProjection sky lifecycle", () => {
     });
   });
 
-  it("leaves the mercator sky alone", () => {
+  it("leaves a flat Mercator stylesheet's own sky untouched", () => {
+    sky = { "sky-color": "#113355" };
     useLayerStore.setState({ globeView: false, activeLayer: "default" });
     render(<GlobeProjection />);
     act(() =>
@@ -220,7 +233,130 @@ describe("GlobeProjection sky lifecycle", () => {
         sky: { skyColor: "#5d6fa8", horizonColor: "#e3b4a6", fogColor: "#c9c1d3" },
       }),
     );
-    expect(setSky).toHaveBeenLastCalledWith({ "atmosphere-blend": 0 });
+    expect(sky).toEqual({ "sky-color": "#113355" });
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+  });
+
+  it("restores both the authored sky and its effective defaults after tilted browsing", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const original = { "sky-color": "navy" };
+    const defaults: Record<string, unknown> = {
+      "sky-color": "#88C6FC",
+      "horizon-color": "#ffffff",
+      "fog-color": "#ffffff",
+      "fog-ground-blend": 0.5,
+      "horizon-fog-blend": 0.8,
+      "sky-horizon-blend": 0.8,
+      "atmosphere-blend": 0.8,
+    };
+    const cleared = {
+      "sky-color": "transparent",
+      "horizon-color": "transparent",
+      "fog-color": "transparent",
+      "fog-ground-blend": 1,
+      "atmosphere-blend": 0,
+    };
+    const evaluated: Record<string, unknown> = { ...defaults, ...original };
+    // MapLibre's real Style setter stores the supplied spec but the underlying
+    // Sky merges only present keys into the values used for drawing.
+    const style = {
+      _checkLoaded: () => {},
+      stylesheet: { sky: original },
+      getSky: Style.prototype.getSky,
+      setSky: Style.prototype.setSky,
+      sky: {
+        setSky(values: Record<string, unknown> = cleared) {
+          for (const [key, value] of Object.entries(values))
+            evaluated[key] = value === undefined ? defaults[key] : value;
+          return true;
+        },
+        updateTransitions: () => {},
+      },
+    };
+    Object.assign(fake.map, {
+      style,
+      getSky: style.getSky.bind(style),
+      setSky: style.setSky.bind(style),
+    });
+    fake.state.pitch = 60;
+    render(<GlobeProjection />);
+    expect(evaluated["horizon-color"]).toBe("#101828");
+    fake.state.pitch = 0;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getSky()).toStrictEqual(original);
+    expect(evaluated).toEqual({ ...defaults, ...original });
+  });
+
+  it("places the Mercator horizon below guidance and labels only while steeply tilted", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const original = { "atmosphere-blend": 0, "sky-color": "navy" };
+    sky = original;
+    addLayerInSlot(fake.map, { id: "route", type: "line", source: "route" }, "route-active");
+    const { unmount } = render(<GlobeProjection />);
+    try {
+      fake.state.pitch = 60;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getLayersOrder()).toEqual([HORIZON, "route", "labels"]);
+      expect(sky).toMatchObject({ "sky-color": "#0a0a1a", "horizon-color": "#101828" });
+      expect(container.style.backgroundColor).toBe("red");
+      expect(skies).toHaveLength(0);
+      setSky.mockClear();
+      act(() => {
+        fake.emit("pitch");
+        fake.emit("styledata");
+      });
+      expect(setSky).not.toHaveBeenCalled();
+      fake.state.pitch = 20;
+      act(() => fake.emit("pitch"));
+      expect(sky).toEqual(original);
+      expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+      expect(layerRegistrations().some((r) => r.id === HORIZON)).toBe(false);
+    } finally {
+      unmount();
+      unregisterLayerSlot("route");
+    }
+    expect(fake.state.handlers.get("pitch")?.size).toBe(0);
+  });
+
+  it("reuses the horizon through daylight changes and restores the replacement style on unmount", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "terrain" });
+    scheme.mode = "light";
+    useSceneLightStore.setState({ light: NEUTRAL_SCENE_LIGHT });
+    fake.state.pitch = 57;
+    const { unmount } = render(<GlobeProjection />);
+    expect(sky).toMatchObject({ "sky-color": "#88c6fc", "horizon-color": "#d6e8f7" });
+    act(() =>
+      useSceneLightStore.getState().publish({
+        ...NEUTRAL_SCENE_LIGHT,
+        preset: "golden",
+        sky: { skyColor: "#9cc1e6", horizonColor: "#ffd8ad", fogColor: "#ffe9d2" },
+      }),
+    );
+    expect(sky).toMatchObject({ "horizon-color": "#ffd8ad", "fog-color": "#ffe9d2" });
+    expect(fake.state.counts.addLayer.get(HORIZON)).toBe(1);
+    sky = { "fog-ground-blend": 0.8 };
+    act(() => {
+      fake.map.setStyle(null);
+    });
+    expect(fake.map.getLayer(HORIZON)).toBeDefined();
+    expect(sky).toMatchObject({ "sky-color": "#9cc1e6" });
+    unmount();
+    expect(sky).toEqual({ "fog-ground-blend": 0.8 });
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+  });
+
+  it("hands sky ownership to the globe and gives satellite its unmodified Mercator view", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    fake.state.pitch = 60;
+    const { unmount } = render(<GlobeProjection />);
+    expect(fake.map.getLayer(HORIZON)).toBeDefined();
+    act(() => useLayerStore.getState().setGlobeView(true));
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+    expect(fake.map.getLayer(SKY_ID)).toBeDefined();
+    act(() => useLayerStore.setState({ globeView: false, activeLayer: "satellite" }));
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+    expect(sky).toEqual({});
+    unmount();
   });
 
   it("leaves the satellite sky alone", () => {
@@ -435,5 +571,161 @@ describe("GlobeProjection sky lifecycle", () => {
     context.styleVersion++;
     rerender(<GlobeProjection />);
     expect(fake.state.cameraTransitions).toHaveLength(1);
+  });
+});
+
+describe("label hierarchy when browsing in 3D", () => {
+  const POI = "poi-level-3";
+  beforeEach(() => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const getStyle = fake.map.getStyle.bind(fake.map);
+    vi.spyOn(fake.map, "getStyle").mockImplementation(() => ({
+      ...getStyle(),
+      name: "OpenMapX Streets",
+    }));
+    fake.state.zoom = 17;
+    fake.state.pitch = 60;
+    fake.map.addSource("openmaptiles", { type: "vector", tiles: [] });
+    for (const id of [
+      POI,
+      "highway-name-major",
+      "poi-level-1",
+      "poi-landmark",
+      "poi-railway",
+      "route-markers",
+    ]) {
+      fake.map.addLayer({
+        id,
+        source: "openmaptiles",
+        "source-layer": "poi",
+        type: "symbol",
+        layout: { "text-field": "{name}", "icon-image": "poi" },
+        paint: { "text-opacity": 0.85 },
+      });
+    }
+  });
+
+  it("keeps major streets and guidance unchanged without any layer scans or restyling on pan", () => {
+    const { unmount } = render(<GlobeProjection />);
+    const steep = fake.map.getPaintProperty(POI, "text-opacity");
+    expect(steep).not.toBe(0.85);
+    for (const id of [
+      "highway-name-major",
+      "poi-level-1",
+      "poi-landmark",
+      "poi-railway",
+      "route-markers",
+    ])
+      expect(fake.map.getPaintProperty(id, "text-opacity")).toBe(0.85);
+    const reads = vi.spyOn(fake.map, "getStyle");
+    reads.mockClear();
+    const writes = vi.spyOn(fake.map, "setPaintProperty");
+    const query = vi.spyOn(fake.map, "queryRenderedFeatures");
+    act(() => {
+      for (let i = 0; i < 60; i++) {
+        fake.state.center.lng = i;
+        fake.emit("render");
+        fake.emit("move");
+        fake.emit("moveend");
+        fake.emit("styledata");
+        fake.emit("idle");
+      }
+    });
+    expect(query).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    fake.state.pitch = 45;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toEqual(steep);
+    unmount();
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.85);
+    expect(fake.map.getPaintProperty(POI, "icon-opacity")).toBeUndefined();
+  });
+
+  it.each([40, 55])(
+    "does not repeatedly relayout vector symbols when pitch oscillates around %i degrees",
+    (threshold) => {
+      fake.state.pitch = threshold - 5;
+      render(<GlobeProjection />);
+      const initial = fake.map.getPaintProperty(POI, "text-opacity");
+      fake.state.pitch = threshold + 0.1;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toEqual(initial);
+      const writes = vi.spyOn(fake.map, "setPaintProperty");
+      for (let i = 0; i < 20; i++) {
+        fake.state.pitch = threshold + (i % 2 ? 0.2 : -0.2);
+        act(() => {
+          fake.emit("pitch");
+          fake.emit("moveend");
+        });
+      }
+      expect(writes).not.toHaveBeenCalled();
+      fake.state.pitch = threshold - 5;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getPaintProperty(POI, "text-opacity")).toEqual(initial);
+    },
+  );
+
+  it("takes a new native baseline when a style diff reuses the same layer", () => {
+    const { unmount } = render(<GlobeProjection />);
+    fake.map.setPaintProperty(POI, "text-opacity", 0.67);
+    act(() => fake.emit("style.load"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.67);
+    unmount();
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.67);
+  });
+
+  it("respects a hosted style with similarly named layers", () => {
+    const style = fake.map.getStyle();
+    vi.mocked(fake.map.getStyle).mockReturnValue({ ...style, name: "Hosted" });
+    render(<GlobeProjection />);
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.85);
+  });
+
+  it("restores the new style on navigation, respects provider expressions and picks up late ambient labels", () => {
+    const { unmount } = render(<GlobeProjection />);
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.85);
+    act(() => {
+      fake.map.setStyle(null);
+    });
+    fake.map.addLayer({
+      id: POI,
+      source: "openmaptiles",
+      "source-layer": "poi",
+      type: "symbol",
+      layout: { "text-field": "{name}", "icon-image": "poi" },
+      paint: {
+        "text-opacity": 0.77,
+        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 18, 1],
+      },
+    });
+    fake.map.addLayer({
+      id: "ambient-places-labels",
+      source: "ambient-places-source",
+      "source-layer": "ambient_places",
+      type: "symbol",
+      layout: { "text-field": "{name}" },
+    });
+    act(() => fake.emit("styledata"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.77);
+    expect(fake.map.getPaintProperty(POI, "icon-opacity")).toEqual([
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      15,
+      0,
+      18,
+      1,
+    ]);
+    expect(fake.map.getPaintProperty("ambient-places-labels", "text-opacity")).toBeDefined();
+    act(() => useNavigationStore.setState({ status: "navigating" }));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.77);
+    expect(fake.map.getPaintProperty("ambient-places-labels", "text-opacity")).toBeUndefined();
+    act(() => useNavigationStore.setState({ status: "idle" }));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.77);
+    fake.state.pitch = 0;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.77);
+    unmount();
   });
 });

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import dark from "../../../public/styles/openmapx-dark.json";
 import streets from "../../../public/styles/openmapx-streets.json";
 import sprites from "../../../public/styles/sprite.json";
-import { ambientPlaceStyle } from "./ambientPlaceStyle";
+import { ambientPlaceStyle, secondaryLabelOpacity } from "./ambientPlaceStyle";
 
 const require = createRequire(import.meta.resolve("maplibre-gl/package.json"));
 const { createExpression, latest } = require("@maplibre/maplibre-gl-style-spec");
@@ -95,5 +95,29 @@ describe("ambient cartography with a hosted style", () => {
     expect(result.layout?.["icon-image"]).toBeUndefined();
     expect(result.paint?.["text-color"]).toBe("#9aa0a6");
     expect(result.layout?.["icon-allow-overlap"]).toBe(false);
+  });
+});
+
+describe("hierarchy of secondary labels in tilted browsing", () => {
+  it("preserves accessibility, top-rank POIs and landmark opacity while softening low ranks more at steep pitch", () => {
+    function opacity(id: string, steep: boolean, properties = {}) {
+      const expression = createExpression(
+        secondaryLabelOpacity(id, 0.8, steep),
+        "text-opacity",
+        latest.paint_symbol["text-opacity"],
+      );
+      expect(expression.result).toBe("success");
+      return expression.value.evaluate({ zoom: 17 }, { type: "Point", id: 12, properties });
+    }
+    const minor = opacity("poi-level-3", true);
+    expect(minor).toBeGreaterThan(0.45);
+    expect(minor).toBeLessThan(0.65);
+    expect(opacity("poi-level-3", true, { wheelchair: "yes" })).toBeCloseTo(0.8);
+    expect(opacity("poi-level-3", false)).toBeGreaterThan(minor);
+    expect(opacity("poi-level-2", true)).toBeGreaterThan(minor);
+    expect(opacity("house-number", true)).toBeLessThan(minor);
+    expect(opacity("ambient-places-labels", true)).toBeLessThan(0.8);
+    expect(opacity("ambient-places-landmarks", true)).toBeCloseTo(0.8);
+    expect(opacity("poi-level-1", true)).toBeCloseTo(0.8);
   });
 });

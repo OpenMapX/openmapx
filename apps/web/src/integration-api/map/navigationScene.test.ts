@@ -10,7 +10,19 @@ describe("navigationScene", () => {
     const state = useNavigationSceneStore.getState();
     expect(state.active).toBe(false);
     expect(state.highlightSpan).toBeNull();
-    expect(state.streetObjectsDrawn).toBe(false);
+    expect(state.drawnSignals.size).toBe(0);
+  });
+
+  it("ignores late reports while inactive and repeats of the same coverage", () => {
+    const store = useNavigationSceneStore.getState();
+    const keys = new Set(["8.00000,50.00000"]);
+    store.setDrawnSignals(keys);
+    expect(useNavigationSceneStore.getState()).toBe(store);
+    store.setActive(true);
+    store.setDrawnSignals(keys);
+    const drawn = useNavigationSceneStore.getState();
+    store.setDrawnSignals(new Set(keys));
+    expect(useNavigationSceneStore.getState()).toBe(drawn);
   });
 
   it("sceneSlot follows active", () => {
@@ -37,11 +49,12 @@ describe("navigationScene", () => {
     expect(highlightLanePath(span, route)).not.toBeNull();
   });
 
-  it("setActive(false) clears highlightSpan and streetObjectsDrawn", () => {
+  it("setActive(false) clears highlightSpan and drawnSignals", () => {
     const store = useNavigationSceneStore.getState();
     store.setActive(true);
     store.setHighlightSpan({ fromAlong: 100, toAlong: 220 });
-    store.setStreetObjectsDrawn(true);
+    store.setDrawnSignals(new Set(["8.00000,50.00000"]));
+    expect(useNavigationSceneStore.getState().drawnSignals.size).toBe(1);
     expect(useNavigationSceneStore.getState().highlightSpan).toEqual({
       fromAlong: 100,
       toAlong: 220,
@@ -50,6 +63,6 @@ describe("navigationScene", () => {
     const after = useNavigationSceneStore.getState();
     expect(after.active).toBe(false);
     expect(after.highlightSpan).toBeNull();
-    expect(after.streetObjectsDrawn).toBe(false);
+    expect(after.drawnSignals.size).toBe(0);
   });
 });

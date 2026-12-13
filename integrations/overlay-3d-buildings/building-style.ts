@@ -85,6 +85,41 @@ export const EXTRUSION_BASE: maplibregl.ExpressionSpecification = [
   0,
 ];
 
+const TALL: maplibregl.ExpressionSpecification = [">=", EXTRUSION_HEIGHT, 45];
+export const SKYLINE_FILTER: maplibregl.ExpressionSpecification = [
+  "all",
+  ["!=", ["get", "hide_3d"], true],
+  TALL,
+];
+
+/**
+ * At high pitch, GL JS can bind feature-dependent paint attributes at
+ * tile zoom 18 even with the camera at 16.6. Scale each building part as
+ * a unit, then select the opaque pass with a camera-only opacity step.
+ * This keeps the navigation foreground low even on overzoomed tiles.
+ */
+const CRUISE_SCALE: maplibregl.ExpressionSpecification = [
+  "min",
+  0.25,
+  ["/", 6, ["max", 1, EXTRUSION_HEIGHT]],
+];
+export const CRUISE_HEIGHT: maplibregl.ExpressionSpecification = [
+  "*",
+  EXTRUSION_HEIGHT,
+  CRUISE_SCALE,
+];
+export const CRUISE_BASE: maplibregl.ExpressionSpecification = ["*", EXTRUSION_BASE, CRUISE_SCALE];
+export const STREET_ZOOM = 16.5;
+export const SKYLINE_OPACITY: maplibregl.ExpressionSpecification = [
+  "step",
+  ["zoom"],
+  1,
+  STREET_ZOOM,
+  0,
+];
+export const CRUISE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 1, 17, 0];
+export const CLOSE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 0, 17, 1];
+
 const RGBA_CHANNELS = [0, 1, 2] as const;
 
 /**

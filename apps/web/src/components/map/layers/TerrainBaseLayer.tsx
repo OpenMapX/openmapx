@@ -11,6 +11,7 @@ import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useOfflinePackageActive } from "@/lib/offlineAreas";
 import { contourDemTileUrl, generatedContourUrl } from "./generatedContours";
 import {
+  syncTerrainContrast,
   syncTerrainStyle,
   TERRAIN_CONTOUR_LAYERS,
   type TerrainRelief,
@@ -23,7 +24,7 @@ import {
  * map, and the full relief with contours and 3D terrain on the Terrain base.
  * Raster bases cover the vector land cover, so they get none.
  */
-export function TerrainBaseLayer() {
+export function TerrainBaseLayer({ mountainous = false }: { mountainous?: boolean }) {
   const { mapRef, mapReady, styleVersion } = useMap();
   const env = useEnv();
   const activeLayer = useLayerStore((state) => state.activeLayer);
@@ -111,6 +112,17 @@ export function TerrainBaseLayer() {
     dark,
     attributions,
   ]);
+
+  // Paint changes must not restart DEM or contour worker setup.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || relief !== "full" || !mountainous) return;
+    const unsubscribe = subscribeStyleLoaded(map, () => syncTerrainContrast(map, true));
+    return () => {
+      unsubscribe();
+      syncTerrainContrast(map, false);
+    };
+  }, [mapReady, mapRef, relief, mountainous]);
 
   return null;
 }

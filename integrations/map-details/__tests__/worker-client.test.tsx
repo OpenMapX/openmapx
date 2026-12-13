@@ -24,7 +24,9 @@ describe("inline fallback", () => {
     vi.stubGlobal("fetch", fetchMock);
     const client = createMapDetailsWorker();
     expect(await client.paint(16, 1, 2, TEMPLATE)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledWith("https://maps.example/street/16/1/2.pbf");
+    expect(fetchMock).toHaveBeenCalledWith("https://maps.example/street/16/1/2.pbf", {
+      signal: expect.any(AbortSignal),
+    });
     expect(
       await client.objects({
         cellX: 1,
@@ -34,6 +36,32 @@ describe("inline fallback", () => {
         basemapMaxzoom: 14,
       }),
     ).toEqual([]);
+    client.dispose();
+  });
+
+  it("distinguishes partial object cells from failed and complete empty cells", async () => {
+    vi.stubGlobal("Worker", undefined);
+    let connected = false;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL) =>
+        new Response(null, {
+          status: !connected && String(input).includes("/street/") ? 503 : 404,
+        }),
+    );
+    const client = createMapDetailsWorker();
+    const query = {
+      cellX: 1,
+      cellY: 2,
+      streetTemplate: TEMPLATE,
+      basemapTemplates: [],
+      basemapMaxzoom: 14,
+    };
+    await expect(client.objects(query)).rejects.toThrow("503");
+    const mixed = { ...query, basemapTemplates: ["https://tiles.example/{z}/{x}/{y}.pbf"] };
+    expect(await client.objects(mixed)).toHaveProperty("partial", true);
+    connected = true;
+    expect(await client.objects(mixed)).toEqual([]);
     client.dispose();
   });
 
@@ -69,8 +97,28 @@ describe("inline fallback", () => {
     const pending = client.paint(16, 1, 2, TEMPLATE, controller.signal);
     controller.abort();
     expect(await pending).toBeNull();
-    // The inline work still finishes in the background; let it before fetch is unstubbed.
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await client.paint(16, 3, 4, TEMPLATE);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
+  it("aborts inline downloads on disposal even without a caller signal", async () => {
+    vi.stubGlobal("Worker", undefined);
+    let resolve: (response: Response) => void = () => {};
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Promise<Response>((done) => {
+          resolve = done;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createMapDetailsWorker();
+    const pending = client.paint(16, 1, 2, TEMPLATE);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    client.dispose();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    resolve(new Response(null, { status: 503 }));
+    expect(await pending).toBeNull();
   });
 });
 

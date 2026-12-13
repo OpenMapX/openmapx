@@ -13,7 +13,7 @@ import {
   updateRasterAcquisitionContributors,
 } from "@/integration-api/overlay/rasterMapContribution";
 
-const DEM = "openmapx-terrain-dem";
+export const TERRAIN_DEM = "openmapx-terrain-dem";
 const HILLSHADE_DEM = "openmapx-terrain-hillshade-dem";
 const CONTOURS = "openmapx-terrain-contours";
 const ELEVATION_TINT = "openmapx-terrain-elevation-tint";
@@ -79,7 +79,7 @@ export function terrainContourContributors(map: MapLibreMap): Attribution[] {
 }
 
 export function terrainDemContributors(map: MapLibreMap): Attribution[] {
-  return demMapContributors(map, DEM_LAYERS, DEM);
+  return demMapContributors(map, DEM_LAYERS, TERRAIN_DEM);
 }
 
 function ensureDemSource(
@@ -186,6 +186,38 @@ function syncSubtleRelief(
   }
 }
 
+const SHADE_STRENGTH = 0.35;
+const LIGHT_ALTITUDES = [30, 30, 30, 30];
+// MapLibre can cache the first frame after a style change in the terrain
+// tile texture. Apply the full contrast then. Light altitude already snaps.
+const IMMEDIATE_CONTRAST = { duration: 0, delay: 0 };
+
+function contourOpacity(mountainous: boolean): ExpressionSpecification {
+  const lower = mountainous ? 0.14 : 0.2;
+  return ["interpolate", ["linear"], ["zoom"], 9, lower, 13, lower * 2];
+}
+
+/** Keep the four cartographic light directions, strengthening the two
+ * northern lights without turning a flat surface into a highlight. */
+export function syncTerrainContrast(map: TerrainStyleMap, mountainous: boolean): void {
+  for (const [id, key, value] of [
+    [HILLSHADE, "hillshade-exaggeration", mountainous ? 0.55 : SHADE_STRENGTH],
+    [
+      HILLSHADE,
+      "hillshade-illumination-altitude",
+      mountainous ? [28, 32, 32, 28] : LIGHT_ALTITUDES,
+    ],
+    [CONTOUR_LINES, "line-opacity", contourOpacity(mountainous)],
+  ] as const) {
+    if (
+      map.getLayer(id) &&
+      JSON.stringify(map.getPaintProperty(id, key)) !== JSON.stringify(value)
+    ) {
+      map.setPaintProperty(id, key, value);
+    }
+  }
+}
+
 /** Keep relief below vector roads and labels, including after a style swap. */
 export function syncTerrainStyle(
   map: TerrainStyleMap,
@@ -201,7 +233,7 @@ export function syncTerrainStyle(
 ): void {
   if (relief !== "subtle") setLayersVisible(map, [RELIEF], false);
   if (relief !== "full") {
-    if (map.getTerrain()?.source === DEM) map.setTerrain(null);
+    if (map.getTerrain()?.source === TERRAIN_DEM) map.setTerrain(null);
     setLayersVisible(map, TERRAIN_LAYERS, false);
     if (relief === "subtle") syncSubtleRelief(map, demUrl, demEncoding, dark, contributors);
     return;
@@ -209,7 +241,7 @@ export function syncTerrainStyle(
 
   ensureDemSource(
     map,
-    DEM,
+    TERRAIN_DEM,
     {
       type: "raster-dem",
       url: demUrl,
@@ -290,7 +322,8 @@ export function syncTerrainStyle(
         source: HILLSHADE_DEM,
         paint: {
           "hillshade-method": "multidirectional",
-          "hillshade-exaggeration": 0.35,
+          "hillshade-exaggeration": SHADE_STRENGTH,
+          "hillshade-exaggeration-transition": IMMEDIATE_CONTRAST,
           "hillshade-shadow-color": dark
             ? ["#263443", "#304351", "#263443", "#304351"]
             : ["#687682", "#89947f", "#687682", "#89947f"],
@@ -298,7 +331,7 @@ export function syncTerrainStyle(
             ? ["#78848c", "#74868e", "#78848c", "#74868e"]
             : ["#ffffff", "#f5f4e9", "#ffffff", "#f5f4e9"],
           "hillshade-illumination-direction": [270, 315, 0, 45],
-          "hillshade-illumination-altitude": [30, 30, 30, 30],
+          "hillshade-illumination-altitude": LIGHT_ALTITUDES,
           "hillshade-accent-color": dark ? "#3e5260" : "#a8b4a2",
         },
       },
@@ -316,7 +349,8 @@ export function syncTerrainStyle(
         minzoom: 9,
         paint: {
           "line-color": dark ? "#b4a998" : "#786b60",
-          "line-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.2, 13, 0.4],
+          "line-opacity": contourOpacity(false),
+          "line-opacity-transition": IMMEDIATE_CONTRAST,
           "line-width": generatedContourUrl
             ? ["case", [">", ["get", "level"], 0], 1.1, 0.5]
             : ["case", [">=", ["get", "nth_line"], 5], 1.1, 0.5],
@@ -384,5 +418,6 @@ export function syncTerrainStyle(
       map.setPaintProperty(id, property, value);
     }
   }
-  if (map.getTerrain()?.source !== DEM) map.setTerrain({ source: DEM, exaggeration: 1 });
+  if (map.getTerrain()?.source !== TERRAIN_DEM)
+    map.setTerrain({ source: TERRAIN_DEM, exaggeration: 1 });
 }

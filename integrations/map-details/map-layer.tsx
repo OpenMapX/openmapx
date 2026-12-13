@@ -7,7 +7,6 @@ import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addLayerInSlot } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
-import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useOfflinePackageActive } from "@/integration-api/map/offlinePackage";
 import { useSceneLight } from "@/integration-api/map/sceneLight";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -15,7 +14,7 @@ import { useRenderedMapAttributions } from "@/integration-api/overlay/useRendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useMapDetailsActive } from "./activation";
 import { LaneHighlight } from "./lane-highlight";
-import { useMapDetailsObjects } from "./objects";
+import { MIN_ZOOM, useForestSource, useMapDetailsObjects } from "./objects";
 import { applyBasemapAdjustments, type BasemapRestore } from "./web/basemap-adjustments";
 import { ensurePaintProtocol, PAINT_SOURCE_ID, PAINT_TEMPLATE } from "./web/paint-protocol";
 import {
@@ -40,7 +39,7 @@ const DATA_SOURCE_ID = "osm-street-detail";
 
 /**
  * Forests, street objects and street paint in the 3D view (spec §6). The
- * worker and the street detail source are set up on first activation; the
+ * worker and the street detail source are set up on the first eligible view; the
  * paint source then stays and is only hidden while inactive.
  */
 export function MapDetailsLayer() {
@@ -58,6 +57,10 @@ export function MapDetailsLayer() {
   const tileJson = useRef<"idle" | "loading" | "done" | "failed">("idle");
   const wantsStreetDetail = streetDetailTilesUrl !== "" && !offline;
   const hasSource = wantsStreetDetail && template !== null;
+  // Lane guidance and paint still need the worker at z16, before navigation poles appear.
+  const eligible = active && zoom >= MIN_ZOOM;
+  const forest = useForestSource(map, eligible && mode === "full" && !satellite);
+  const needsWorker = eligible && (wantsStreetDetail || !!forest);
   const paintVisible = active && !satellite;
   const paintMode: PaintMode = mode === "navigation" ? "navigation" : "full";
   const live = useRef({
@@ -71,14 +74,14 @@ export function MapDetailsLayer() {
   });
   live.current = { scheme, pitchFade, paintVisible, template, client, paintFilter, paintMode };
 
-  // One worker for all derivation, from the first activation until unmount. A ref
+  // One worker for all derivation, from the first eligible view until unmount. A ref
   // owns it so a remounting effect (React's development double run) never leaks one.
   const workerRef = useRef<MapDetailsWorkerClient | null>(null);
   useEffect(() => {
-    if (!active || workerRef.current) return;
+    if (!needsWorker || workerRef.current) return;
     workerRef.current = createMapDetailsWorker();
     setClient(workerRef.current);
-  }, [active]);
+  }, [needsWorker]);
   useEffect(
     () => () => {
       workerRef.current?.dispose();
@@ -89,7 +92,7 @@ export function MapDetailsLayer() {
 
   // The street detail TileJSON, fetched once; a failure means no street detail (forests still plant).
   useEffect(() => {
-    if (!active || !wantsStreetDetail || tileJson.current !== "idle") return;
+    if (!eligible || !wantsStreetDetail || tileJson.current !== "idle") return;
     tileJson.current = "loading";
     const url = new URL(streetDetailTilesUrl, document.baseURI).href;
     let cancelled = false;
@@ -112,7 +115,7 @@ export function MapDetailsLayer() {
       cancelled = true;
       if (tileJson.current === "loading") tileJson.current = "idle";
     };
-  }, [active, wantsStreetDetail, streetDetailTilesUrl]);
+  }, [eligible, wantsStreetDetail, streetDetailTilesUrl]);
 
   // The paint source and layer, kept across style swaps.
   useEffect(() => {
@@ -174,14 +177,6 @@ export function MapDetailsLayer() {
     if (map?.getLayer(PAINT_LAYER_ID)) map.setFilter(PAINT_LAYER_ID, paintFilter);
   }, [map, paintFilter]);
 
-  // In 3D navigation the street objects draw the traffic signals, so the flat
-  // signal icons step aside — but only where street objects can draw at all.
-  const streetObjectsDrawn = active && mode === "navigation" && hasSource && zoom >= 16;
-  useEffect(() => {
-    useNavigationSceneStore.getState().setStreetObjectsDrawn(streetObjectsDrawn);
-  }, [streetObjectsDrawn]);
-  useEffect(() => () => useNavigationSceneStore.getState().setStreetObjectsDrawn(false), []);
-
   useEffect(() => {
     if (map?.getLayer(PAINT_LAYER_ID))
       map.setPaintProperty(PAINT_LAYER_ID, "fill-color", paintColour(scheme));
@@ -219,8 +214,10 @@ export function MapDetailsLayer() {
 
   useMapDetailsObjects({
     map,
-    active,
+    active: eligible,
+    forest,
     mode,
+    zoom,
     client,
     streetTemplate: hasSource ? template : null,
     satellite,

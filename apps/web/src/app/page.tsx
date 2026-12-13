@@ -16,8 +16,8 @@ import { LayerSelector } from "@/components/map/layer-selector/LayerSelector";
 import { CyclingBaseLayer } from "@/components/map/layers/CyclingBaseLayer";
 import { DataSourceLayer } from "@/components/map/layers/DataSourceLayer";
 import { FlightArcLayer } from "@/components/map/layers/FlightArcLayer";
-import { GlobeProjection } from "@/components/map/layers/GlobeProjection";
 import { ImportedGeometryLayer } from "@/components/map/layers/ImportedGeometryLayer";
+import { MapAtmosphere } from "@/components/map/layers/MapAtmosphere";
 import { MapLayerStack } from "@/components/map/layers/MapLayerStack";
 import { NavigationRouteLayer } from "@/components/map/layers/NavigationRouteLayer";
 import { NavManeuverArrowLayer } from "@/components/map/layers/NavManeuverArrowLayer";
@@ -29,7 +29,6 @@ import { RouteTrafficLayer } from "@/components/map/layers/RouteTrafficLayer";
 import { SavedPlacesLayer } from "@/components/map/layers/SavedPlacesLayer";
 import { SceneLighting } from "@/components/map/layers/SceneLighting";
 import { SelectedStopInfrastructureLayer } from "@/components/map/layers/SelectedStopInfrastructureLayer";
-import { TerrainBaseLayer } from "@/components/map/layers/TerrainBaseLayer";
 import { TimelineMapLayer } from "@/components/map/layers/TimelineMapLayer";
 import { TransitItineraryLayer } from "@/components/map/layers/TransitItineraryLayer";
 import { TransitRouteLayer } from "@/components/map/layers/TransitRouteLayer";
@@ -91,7 +90,7 @@ export default function HomePage() {
           <NavIncidentsProvider>
             <MapCanvas />
             <MapPaddingSync />
-            <GlobeProjection />
+            <MapAtmosphere />
             <SceneLighting />
             <BaseAttributions />
             <RasterBaseLayer
@@ -102,7 +101,6 @@ export default function HomePage() {
               maxzoom={20}
               attributions={SATELLITE_ATTRIBUTIONS}
             />
-            <TerrainBaseLayer />
             <CyclingBaseLayer />
             {/* Core layers (not integration-managed) */}
             <PlaceBoundaryLayer />

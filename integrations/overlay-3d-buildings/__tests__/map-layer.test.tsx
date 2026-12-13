@@ -11,12 +11,20 @@ import { layerRegistrations } from "@/integration-api/map/layerStack";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { act, createFakeMap, type FakeMap, render } from "@/test";
 import {
+  CLOSE_OPACITY,
   CONTACT_LAYER_ID,
+  CRUISE_OPACITY,
   findBuildingRoofColor,
   findBuildingSourceReference,
+  SKYLINE_OPACITY,
 } from "../building-style";
 import manifest from "../manifest.json";
 import { useBuildingsStore } from "../store";
+
+let reduced = false;
+vi.mock("@/integration-api/map/sceneQuality", () => ({
+  useReducedSceneDetail: () => reduced,
+}));
 
 let fake: FakeMap;
 let styleVersion = 0;
@@ -32,6 +40,8 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 
 import { BuildingExtrusionLayer } from "../map-layer";
 
+const CRUISE = "openmapx-3d-cruise";
+const SKYLINE = "openmapx-3d-skyline";
 const LAYER_ID = "openmapx-3d-buildings";
 const BUILDING_LAYER_ID = "base-buildings";
 const SYMBOL_LAYER_ID = "place-labels";
@@ -73,6 +83,7 @@ function addBaseStyle(): void {
 beforeEach(() => {
   useNavigationStore.setState({ status: "idle", mode: "driving" });
   useSettingsStore.setState({ navigation3d: false });
+  reduced = false;
   styleVersion = 0;
   fake = createFakeMap({ zoom: 16, pitch: 20, maxPitch: 70 });
   mapRef = { current: fake.map };
@@ -133,6 +144,39 @@ describe("BuildingExtrusionLayer scene slot", () => {
 });
 
 describe("BuildingExtrusionLayer", () => {
+  it("restores the sparse skyline after pressure, flat views, a style swap and a trip", () => {
+    const { rerender } = render(<BuildingExtrusionLayer />);
+    const visible = () => fake.map.getLayoutProperty(SKYLINE, "visibility");
+    expect(visible()).toBe("visible");
+    reduced = true;
+    rerender(<BuildingExtrusionLayer />);
+    expect(visible()).toBe("none");
+    fake.state.layers.delete(SKYLINE);
+    act(() => fake.emit("style.load"));
+    expect(visible()).toBe("none");
+    reduced = false;
+    rerender(<BuildingExtrusionLayer />);
+    expect(visible()).toBe("visible");
+    fake.state.pitch = 0;
+    act(() => fake.emit("pitch"));
+    expect(visible()).toBe("none");
+    fake.state.pitch = 52;
+    act(() => fake.emit("pitch"));
+    expect(visible()).toBe("visible");
+    act(() => useSettingsStore.setState({ navigation3d: true }));
+    act(() => useNavigationStore.setState({ status: "navigating" }));
+    expect(visible()).toBe("none");
+    act(() => useNavigationStore.setState({ status: "idle" }));
+    expect(visible()).toBe("visible");
+  });
+
+  it("does not serialize the entire style again for unrelated style events", () => {
+    render(<BuildingExtrusionLayer />);
+    const reads = vi.spyOn(fake.map, "getStyle");
+    for (let i = 0; i < 20; i++) fake.emit("styledata");
+    expect(reads).not.toHaveBeenCalled();
+  });
+
   it("draws a contact shadow just below the extrusions", () => {
     render(<BuildingExtrusionLayer />);
     expect(fake.state.layers.get(CONTACT_LAYER_ID)).toMatchObject({
@@ -272,24 +316,24 @@ describe("BuildingExtrusionLayer", () => {
       act(() => useNavigationStore.setState({ status: "idle" }));
     });
 
-    it("navigation scene keeps the browsing z16.5–17 fade", () => {
-      // An earlier fade in 3D navigation (from z15.5) kept the phone too busy
-      // for a 30-minute drive, so navigation fades buildings in as browsing does.
+    it("keeps the driving threshold and avoids a second extrusion pass at city speed", () => {
       render(<BuildingExtrusionLayer />);
       act(() => useNavigationSceneStore.getState().setActive(true));
-      const extrusion = fake.state.layers.get(LAYER_ID) as { minzoom?: number };
-      const contact = fake.state.layers.get(CONTACT_LAYER_ID) as { minzoom?: number };
-      expect(extrusion.minzoom).toBe(16.5);
-      expect(contact.minzoom).toBe(16.5);
-      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toEqual([
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        16.5,
-        0,
-        17,
-        1,
-      ]);
+      expect(fake.state.layers.get(LAYER_ID)?.minzoom).toBe(16.5);
+      expect(fake.state.layers.get(CONTACT_LAYER_ID)?.minzoom).toBe(16.5);
+      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toEqual(CLOSE_OPACITY);
+      expect(fake.state.paint.get(CRUISE)?.["fill-extrusion-opacity"]).toEqual(CRUISE_OPACITY);
+      expect(fake.map.getLayoutProperty(CRUISE, "visibility")).toBe("visible");
+      expect(fake.state.layers.get(CRUISE)?.filter).toEqual(
+        fake.state.layers.get(LAYER_ID)?.filter,
+      );
+      expect(fake.state.layers.get(CRUISE)?.minzoom).toBe(16.5);
+      expect(fake.state.layers.get(CRUISE)?.maxzoom).toBeUndefined();
+      expect(fake.map.getLayoutProperty(SKYLINE, "visibility")).toBe("none");
+      act(() => useNavigationSceneStore.getState().setActive(false));
+      expect(fake.map.getLayoutProperty(SKYLINE, "visibility")).toBe("visible");
+      expect(fake.map.getLayoutProperty(CRUISE, "visibility")).toBe("none");
+      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toBe(1);
     });
   });
 
@@ -353,7 +397,16 @@ describe("BuildingExtrusionLayer", () => {
     const layer = fake.state.layers.get(LAYER_ID);
     expect(useBuildingsStore.getState().panelOpen).toBe(true);
     expect(useBuildingsStore.getState().layerVisible).toBe(true);
-    expect(manifest.frontend.overlay.minZoom).toBe(layer?.minzoom);
+    expect(fake.state.layers.get(SKYLINE)).toMatchObject({
+      minzoom: manifest.frontend.overlay.minZoom,
+
+      source: "city",
+      "source-layer": "building",
+      type: "fill-extrusion",
+    });
+    expect(fake.state.layers.get(SKYLINE)?.maxzoom).toBeUndefined();
+    expect(fake.state.paint.get(SKYLINE)?.["fill-extrusion-opacity"]).toEqual(SKYLINE_OPACITY);
+    expect(manifest.frontend.overlay.minZoom).toBe(15.5);
     expect(layer?.source).toBe("city");
     expect(layer?.["source-layer"]).toBe("building");
     expect(layer?.type).toBe("fill-extrusion");

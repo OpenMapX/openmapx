@@ -38,17 +38,21 @@ describe("NavTrafficSignalsLayer", () => {
     expect(data.features).toHaveLength(2);
   });
 
-  it("2D traffic-light icons hide while street objects draw signals", () => {
+  it("keeps icons outside the grounded scene and restores all when navigation ends", () => {
     render(<NavTrafficSignalsLayer />);
-    const visibility = () => fake.map.getLayoutProperty("nav-traffic-signals", "visibility");
-    expect(visibility()).not.toBe("none");
-    act(() => {
-      useNavigationSceneStore.getState().setActive(true);
-      useNavigationSceneStore.getState().setStreetObjectsDrawn(true);
-    });
-    expect(visibility()).toBe("none");
-    act(() => useNavigationSceneStore.getState().setActive(false));
-    expect(visibility()).toBe("visible");
+    const icons = () =>
+      (
+        fake.state.sources.get(SOURCE)?.data as {
+          features: { geometry: { coordinates: number[] } }[];
+        }
+      ).features.map((f) => f.geometry.coordinates);
+    const store = useNavigationSceneStore.getState();
+    act(() => store.setActive(true));
+    expect(icons()).toHaveLength(2);
+    act(() => store.setDrawnSignals(new Set(["8.00000,50.00000", "8.02000,50.02000"])));
+    expect(icons()).toEqual([[8.01, 50.01]]);
+    act(() => store.setActive(false));
+    expect(icons()).toHaveLength(2);
   });
 
   it("keeps the signals and re-registers the icon across a style change", () => {

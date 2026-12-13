@@ -54,6 +54,14 @@ Use the **same** recording (record/replay in the `?navsim=1` panel) or the same 
 
 **Use 1× playback.** Faster playback changes the amount of work per second and distorts frame, battery and thermal measurements.
 
+## Compare adaptive and fixed detail
+
+Start with the default adaptive view. Repeat the same route with `?navsim=1&navperf=1&fixedDetail=1` to hold optional scene detail steady. This control requires `navperf=1` and keeps the device's existing object limits. Record the setting with the export. For browsing, repeat a tilted pan across a forest and a city with the same viewport, zoom, pitch and bearing. Include a stationary interval to check that the scene stops requesting frames.
+
+The tilted map samples a browser frame after each active render. Two consecutive five-second windows averaging over 40 ms per frame or with more than 10% of frames over 50 ms reduce optional work. Restoration requires four healthy windows averaging at most 36 ms with fewer than 2% over 50 ms, plus a settled camera. Only sampled frame intervals count. Waiting on an idle map does not advance recovery.
+
+Check that the early skyline, horizon, planted trees and landmark upgrades respond to load while the route, signals and lane guidance remain readable. Compare the same city approach at 14 m/s, including a turn behind a building. Check both sides of zoom 17 as traffic lights switch between flat icons and available 3D poles. Record frame timing, power and thermal results separately from counts of submitted geometry or cancelled requests.
+
 ## Device protocol
 
 ### Build and serve

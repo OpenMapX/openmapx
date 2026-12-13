@@ -4,6 +4,8 @@ import type { WorkerCore, WorkerRequest, WorkerResponse } from "./worker-core";
 
 /** What the objects layer asks the worker for one z16 cell. */
 export type ObjectsQuery = Omit<Extract<WorkerRequest, { kind: "objects" }>, "id" | "kind">;
+/** A partial result is drawable, but the next rebuild may need the missing source. */
+export type ObjectInstances = Instances[] & { partial?: boolean };
 export type LaneHighlightQuery = Omit<
   Extract<WorkerRequest, { kind: "lane-highlight" }>,
   "id" | "kind"
@@ -19,7 +21,7 @@ export interface MapDetailsWorkerClient {
     signal?: AbortSignal,
   ): Promise<ArrayBuffer | null>;
   /** Instances of a cell, or null when superseded. */
-  objects(query: ObjectsQuery, signal?: AbortSignal): Promise<Instances[] | null>;
+  objects(query: ObjectsQuery, signal?: AbortSignal): Promise<ObjectInstances | null>;
   /** The recommended lanes as polygons on the road, or null when superseded or disposed. */
   laneHighlight(
     query: LaneHighlightQuery,
@@ -41,15 +43,33 @@ export function absoluteTemplate(template: string, base: string): string {
   return new URL(tokens, base).href.replace(/__map_details_([zxy])__/g, "{$1}");
 }
 
-function inlineSend(): Send {
-  let core: Promise<WorkerCore> | undefined;
-  return async (request) => {
-    core ??= import("./worker-core").then(({ createWorkerCore }) =>
-      createWorkerCore((...args) => fetch(...args)),
-    );
-    const result = await (await core).handle(request);
-    return result?.response ?? null;
+function inlineWorker() {
+  let loading: Promise<WorkerCore> | undefined;
+  let core: WorkerCore | undefined;
+  const active = new Set<number>();
+  const cancel = (target: number) => {
+    if (active.delete(target)) void core?.handle({ kind: "cancel", id: 0, target });
   };
+  const send: Send = async (request) => {
+    if (request.kind === "cancel") {
+      cancel(request.target);
+      return null;
+    }
+    active.add(request.id);
+    try {
+      loading ??= import("./worker-core").then(({ createWorkerCore }) =>
+        createWorkerCore((...args) => fetch(...args)),
+      );
+      core = await loading;
+      // Superseded while the lazy chunk was loading.
+      if (!active.has(request.id)) return null;
+      const result = await core.handle(request);
+      return active.has(request.id) ? (result?.response ?? null) : null;
+    } finally {
+      active.delete(request.id);
+    }
+  };
+  return { send, dispose: () => active.forEach(cancel) };
 }
 
 /** One module worker for all derivation, with an inline fallback where workers are unavailable. */
@@ -58,7 +78,8 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
   let sequence = 0;
   let disposed = false;
   let worker: Worker | null = null;
-  let send: Send = inlineSend();
+  const inline = inlineWorker();
+  let send: Send = inline.send;
   const pending = new Map<number, (response: WorkerResponse | null) => void>();
 
   if (typeof Worker !== "undefined") {
@@ -73,7 +94,7 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
         // A broken worker falls back to deriving in this thread from now on.
         worker?.terminate();
         worker = null;
-        send = inlineSend();
+        send = inline.send;
         for (const resolve of pending.values()) resolve(null);
         pending.clear();
       };
@@ -160,7 +181,12 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
         },
         signal,
       );
-      return unwrap(response, (r) => ("kind" in r && r.kind === "objects" ? r.instances : []));
+      return unwrap(response, (r) => {
+        if (!("kind" in r) || r.kind !== "objects") return null;
+        const instances: ObjectInstances = r.instances;
+        if (r.partial) instances.partial = true;
+        return instances;
+      });
     },
     async laneHighlight(query, signal) {
       const response = await request(
@@ -180,6 +206,7 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
     },
     dispose() {
       disposed = true;
+      inline.dispose();
       worker?.terminate();
       worker = null;
       for (const resolve of pending.values()) resolve(null);

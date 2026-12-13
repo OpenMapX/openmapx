@@ -41,6 +41,8 @@ Use **Cycling**, **Hiking**, **Winter sports** or **Nautical** for specialist ma
 
 <span id="forests-street-objects-and-street-paint" />Turn on **3D view** and zoom in to see buildings and available landmarks. Select a landmark for details. Street furniture and road markings require [street detail tiles](../guides/map-tiles.md). Offline maps and the car display omit landmark models, forests and street details.
 
+In a tilted view, tall buildings with known heights can appear before the rest of the street. Distant place names become less prominent while you browse. On **Terrain**, the horizon and shading adapt to the elevation range in view. If rendering slows down, the map can temporarily reduce forest density and defer extra detail.
+
 The map credits visible models. Barrelman models are CC0. Open Landmarks models use CC BY 4.0 or their individual licenses. Placements use ODbL data from OpenStreetMap contributors. Operators can exclude individual entries under **3D landmarks → Hidden models** using one `provider-id:asset-id` per line.
 
 ## Map tools

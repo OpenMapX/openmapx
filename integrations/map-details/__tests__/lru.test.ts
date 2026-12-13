@@ -14,6 +14,15 @@ describe("LRU", () => {
     expect(cache.size).toBe(2);
   });
 
+  it("can check a retry deadline without promoting the entry", () => {
+    const cache = new LRU<string, number>(2);
+    cache.set("a", 1);
+    cache.set("b", 2);
+    expect(cache.peek("a")).toBe(1);
+    cache.set("c", 3);
+    expect(cache.has("a")).toBe(false);
+  });
+
   it("refreshes an entry on set and supports delete and clear", () => {
     const cache = new LRU<string, number>(2);
     cache.set("a", 1);

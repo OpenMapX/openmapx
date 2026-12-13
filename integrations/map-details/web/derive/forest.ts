@@ -30,6 +30,8 @@ export interface Instances {
   kind: ModelKind;
   count: number;
   data: Float32Array;
+  /** Original road-node x,y per signal pole, in the same cell metres as data. */
+  signalNodes?: Float32Array;
 }
 
 export const FOREST_SPACING_GROUND_M = 11;

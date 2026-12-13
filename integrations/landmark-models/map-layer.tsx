@@ -29,16 +29,18 @@ import {
   useSceneLight,
   useSceneLightStore,
 } from "@/integration-api/map/sceneLight";
+import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { mapTerrainProbe } from "@/integration-api/map/terrainProbe";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { areaOfInterest } from "./web/area";
+import { eligible } from "./web/area";
 import { acceptableHull, derivedHull, toReplacement } from "./web/footprint";
 import { groundHeight } from "./web/grounding";
 import { type Candidate, LandmarkCatalogue } from "./web/loader";
+import { viewOf, watchLandmarks } from "./web/refresh";
 import type { LandmarkScene, ModelLighting, PlacedModel } from "./web/scene";
 
 const OWNER = "landmark-models";
@@ -59,7 +61,6 @@ const TILT_THRESHOLD = 0.5;
 const MIN_ZOOM = 13;
 const DEFAULT_DETAIL_ZOOM = 17;
 const RELEASE_AFTER_MS = 30_000;
-const MOVE_DEBOUNCE_MS = 150;
 /**
  * Above the 3D buildings (order 5): translucent model parts write no depth,
  * so extrusions drawn after them would paint over them.
@@ -134,7 +135,8 @@ export function LandmarkModelsLayer(): null {
   const grounds = useRef(new Map<string, number>());
   const hulls = useRef(new Map<string, Polygonal | null>());
   const drawn = useRef<readonly string[]>([]);
-  const publishedKey = useRef("");
+  const publishedKey = useRef<string | null>("");
+  const placement = useRef<{ place(): void; updateQuality(): void } | null>(null);
   const map = mapRef.current;
 
   /** Placed models hide their buildings, whether or not they are in view right now. */
@@ -231,6 +233,8 @@ export function LandmarkModelsLayer(): null {
       if (!map.getLayer(LAYER_ID)) {
         const slot = sceneSlot(useNavigationSceneStore.getState().active);
         addLayerInSlot(map, scene.layer, slot, SLOT_ORDER);
+        // onRemove clears placement, and a moving map may never become idle.
+        placement.current?.place();
       }
     });
     return () => {
@@ -252,22 +256,39 @@ export function LandmarkModelsLayer(): null {
     scene.layer.setNight(light.night);
   }, [scene, light]);
 
+  // Adjust the resident scene without restarting catalogue work or disturbing its masks.
+  const reduced = useReducedSceneDetail();
+  const reducedRef = useRef(reduced);
+  useEffect(() => {
+    reducedRef.current = reduced;
+    placement.current?.updateQuality();
+  }, [reduced]);
+
   // Load the landmarks around the view and place the resident models.
   useEffect(() => {
     if (!map || !mapReady || !scene || !active) return;
     const probe = mapTerrainProbe(map);
-    let controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let candidates: Candidate[] = [];
+    let detail = new Set<string>();
+    let skippedForView = false;
+    let pendingDetailZoom = Infinity;
+
+    const wantsDetail = ({ asset }: Candidate, zoom: number) =>
+      !reducedRef.current &&
+      !!asset.models.detail &&
+      zoom >= (asset.detailZoom ?? DEFAULT_DETAIL_ZOOM);
 
     const place = () => {
-      const zoom = map.getZoom();
+      const { zoom, area } = viewOf(map);
       const placed: PlacedModel[] = [];
+      skippedForView = false;
       for (const candidate of candidates) {
         const { asset } = candidate;
-        const wantsDetail =
-          !!asset.models.detail && zoom >= (asset.detailZoom ?? DEFAULT_DETAIL_ZOOM);
-        const model = scene.models.best(asset.id, wantsDetail ? "detail" : "low");
+        if (!eligible(asset, area, zoom)) {
+          skippedForView = true;
+          continue;
+        }
+        const model = scene.models.best(asset.id, wantsDetail(candidate, zoom) ? "detail" : "low");
         if (!model) continue;
         let ground = groundHeight(asset, footprintOf(candidate, scene, hulls.current), probe);
         if (ground === "pending") {
@@ -300,50 +321,95 @@ export function LandmarkModelsLayer(): null {
       place();
     };
 
-    const refresh = async () => {
-      controller.abort();
-      controller = new AbortController();
-      const bounds = map.getBounds();
-      const center = map.getCenter();
-      const zoom = map.getZoom();
-      const area = areaOfInterest({
-        center: [center.lng, center.lat],
-        bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
-      });
-      try {
-        candidates = await catalogue.candidates(area, zoom, controller.signal);
-      } catch {
+    const updateModels = (found?: Candidate[]) => {
+      const { zoom, area } = viewOf(map);
+      // A quality change can coincide with a brief zoom dip. Keep the last
+      // catalogue selection until the next query, including its low meshes.
+      const visible = (found ?? candidates).filter(({ asset }) => eligible(asset, area, zoom));
+      const next = found ? visible : candidates;
+      const upgrades = new Set(
+        visible.filter((candidate) => wantsDetail(candidate, zoom)).map(({ asset }) => asset.id),
+      );
+      // Idle can restore placement before the scheduled refresh. Only a model
+      // update can reconcile upgrades deferred during a change in quality.
+      pendingDetailZoom = Infinity;
+      if (!found && !reducedRef.current) {
+        for (const { asset } of next) {
+          if (!asset.models.detail || upgrades.has(asset.id)) continue;
+          const threshold = Math.max(asset.minZoom, asset.detailZoom ?? DEFAULT_DETAIL_ZOOM);
+          pendingDetailZoom = Math.min(pendingDetailZoom, threshold);
+        }
+      }
+      // Catalogue cache hits retain the candidate objects. An unchanged order
+      // and level of detail need no new queue entries, even for evicted models.
+      if (
+        next.length === candidates.length &&
+        next.every(
+          (item, i) =>
+            item === candidates[i] && upgrades.has(item.asset.id) === detail.has(item.asset.id),
+        )
+      ) {
+        if (!found || skippedForView) place();
         return;
       }
-      byId.current = new Map(candidates.map((candidate) => [candidate.asset.id, candidate]));
-      candidates.forEach(({ asset }, index) => {
-        scene.models.request(asset.id, "low", asset.models.low, index);
-        if (asset.models.detail && zoom >= (asset.detailZoom ?? DEFAULT_DETAIL_ZOOM))
+      for (const { asset } of next) {
+        const previous = byId.current.get(asset.id)?.asset;
+        if (previous === asset) continue;
+        scene.models.discardSuperseded(asset.id, "low", asset.models.low);
+        scene.models.discardSuperseded(asset.id, "detail", asset.models.detail);
+        if (previous) {
+          grounds.current.delete(asset.id);
+          hulls.current.delete(asset.id);
+          publishedKey.current = null;
+        }
+      }
+      // A frame drawn before the catalogue changed still belongs to the old files.
+      const current = new Map(next.map((candidate) => [candidate.asset.id, candidate]));
+      drawn.current = drawn.current.filter((id) => current.get(id) === byId.current.get(id));
+      byId.current = current;
+      for (const id of grounds.current.keys())
+        if (!byId.current.has(id)) grounds.current.delete(id);
+      for (const id of hulls.current.keys()) if (!byId.current.has(id)) hulls.current.delete(id);
+      scene.models.cancelExcept(new Set(byId.current.keys()), upgrades);
+      next.forEach((candidate, index) => {
+        const { asset } = candidate;
+        const changed = candidate !== candidates[index];
+        if (
+          changed ||
+          (detail.has(asset.id) && !upgrades.has(asset.id) && eligible(asset, area, zoom))
+        )
+          scene.models.request(asset.id, "low", asset.models.low, index);
+        if (asset.models.detail && upgrades.has(asset.id) && (changed || !detail.has(asset.id)))
           scene.models.request(asset.id, "detail", asset.models.detail, index);
       });
-      scene.models.cancelExcept(new Set(byId.current.keys()));
+      candidates = next;
+      detail = upgrades;
       place();
     };
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), MOVE_DEBOUNCE_MS);
-    };
 
-    void catalogue
-      .ensureCoverage()
-      .then(refresh)
-      .catch(() => undefined);
+    // Reconsider deferred detail as well as placement before the catalogue
+    // skips a repeat view. A moving map can remain busy indefinitely.
+    const restorePlacement = () => {
+      if (skippedForView || map.getZoom() >= pendingDetailZoom) updateModels();
+    };
+    placement.current = { place, updateQuality: updateModels };
     const stopModels = scene.models.onChange(place);
-    map.on("moveend", schedule);
+    const stopCatalogue = watchLandmarks(
+      map,
+      catalogue,
+      updateModels,
+      restorePlacement,
+      () => useNavigationSceneStore.getState().active,
+    );
     // Re-ground as terrain tiles arrive; a coarse parent tile is replaced by the exact one.
     map.on("sourcedata", onSourceData);
     map.on("terrain", onTerrain);
     map.on("idle", place);
     return () => {
-      controller.abort();
-      clearTimeout(timer);
+      placement.current = null;
+      stopCatalogue();
       stopModels();
-      map.off("moveend", schedule);
+      scene.models.cancelExcept(new Set());
       map.off("sourcedata", onSourceData);
       map.off("terrain", onTerrain);
       map.off("idle", place);

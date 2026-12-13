@@ -13,6 +13,7 @@ import {
   toMapLibreLight,
   useSceneLightStore,
 } from "@/integration-api/map/sceneLight";
+import { monitorSceneQuality } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useGlobeLightingActive } from "./globe/globeLighting";
@@ -40,6 +41,15 @@ export function SceneLighting() {
   const threeDActive = useOverlayLayerVisible("3d-buildings");
   const night = dark && !satellite;
   const live = !night && realtime;
+
+  const map = mapReady ? mapRef.current : null;
+  useEffect(() => {
+    if (!map || !threeDActive) return;
+    // Keep an explicit full-quality control for the navigation thermal gate.
+    const qa = new URLSearchParams(window.location.search);
+    if (qa.get("navperf") === "1" && qa.get("fixedDetail") === "1") return;
+    return monitorSceneQuality(map);
+  }, [map, threeDActive]);
 
   const center = useMapCenter();
   const now = useSunClock(live && (globeView || threeDActive));

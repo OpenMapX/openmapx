@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { INSTANCE_STRIDE, type Instances, type ModelKind } from "../web/derive/forest";
 import { EARTH_CIRCUMFERENCE_M, tileCentreLat } from "../web/derive/units";
 import {
@@ -57,6 +57,14 @@ describe("visible cells", () => {
     ]);
     expect(cells).toHaveLength(400);
     expect(cells.some((c) => c.x === CELL.x && c.y === CELL.y)).toBe(true);
+  });
+
+  it("orders the worker queue from the foreground even below the cell cap", () => {
+    const cells = visibleCells(
+      [lngOf(CELL.x), latOf(CELL.y + 2), lngOf(CELL.x + 2), latOf(CELL.y)],
+      [lngOf(CELL.x + 1.6), latOf(CELL.y + 1.8)],
+    );
+    expect(cells[0]).toEqual({ x: CELL.x + 1, y: CELL.y + 1 });
   });
 
   it("keeps the cells under a steeply tilted camera's foreground, not the far horizon", () => {
@@ -141,6 +149,80 @@ describe("instance selection", () => {
     expect(conifers?.count).toBe(2);
     const usedCells = new Set(Array.from(conifers?.cell ?? []).map((i) => selection.cells[i]?.x));
     expect(usedCells).toEqual(new Set([CELL.x, CELL.x + 1]));
+  });
+
+  it("keeps the same equal-distance winner as the foreground queue turns", () => {
+    const bounds: [number, number, number, number] = [
+      lngOf(35198),
+      latOf(21493),
+      lngOf(35201),
+      latOf(21492),
+    ];
+    const centre = { lng: lngOf(35199), lat: latOf(21492.5) };
+    for (const focus of [35198.1, 35200.1]) {
+      const order = visibleCells(bounds, [lngOf(focus), centre.lat]);
+      const cells = new Map<string, Instances[]>();
+      for (const { x, y } of order)
+        if (y === 21492 && (x === 35198 || x === 35200))
+          cells.set(cellKey(x, y), [instances("signal", [[0, 50]])]);
+      expect([...cells.keys()][0]).toBe(cellKey(Math.floor(focus), 21492));
+      expect(selectInstances(cells, centre, { trees: 0, furniture: 1 }, 17).cells[0]?.x).toBe(
+        35198,
+      );
+    }
+  });
+
+  it("bounds sorting even when a nearer cell arrives last, preserving equal-distance order", () => {
+    const centre = SIZE / 2;
+    const trees = instances(
+      "conifer",
+      Array.from({ length: 10_000 }, (_, i) => [centre + 100 - (i % 100), centre]),
+    );
+    // Different headings make the equal-distance winners distinguishable.
+    for (let i = 0; i < trees.count; i++) trees.data[i * INSTANCE_STRIDE + 2] = i;
+    const cells = new Map([
+      [cellKey(CELL.x + 1, CELL.y), [instances("signal", [[10, 120]])]],
+      [cellKey(CELL.x, CELL.y), [trees, instances("signal", [[centre, centre]])]],
+    ]);
+    const sort = vi.spyOn(Array.prototype, "sort");
+    let selection: Selection;
+    let largest = 0;
+    try {
+      selection = selectInstances(cells, camera, { trees: 3, furniture: 1 }, 17);
+      largest = Math.max(
+        0,
+        ...sort.mock.contexts.filter(Array.isArray).map((array) => array.length),
+      );
+    } finally {
+      sort.mockRestore();
+    }
+    expect(largest).toBeLessThanOrEqual(4);
+    const chosen = selection.near.find((s) => s.kind === "conifer");
+    expect([chosen?.data[2], chosen?.data[10], chosen?.data[18]]).toEqual([99, 199, 299]);
+    expect(selection.cells.map((c) => c.x)).toEqual([CELL.x]);
+  });
+
+  it("thins the stable planted subset after the cap without removing mapped trees or signals", () => {
+    const trees = instances("broadleaf", [
+      [120, 120],
+      [121, 120],
+      [122, 120],
+      [123, 120],
+    ]);
+    trees.data[5] = 0;
+    trees.data[7] = 0;
+    trees.data[13] = 3;
+    trees.data[15] = 0;
+    trees.data[21] = 3;
+    trees.data[29] = 0;
+    trees.data[31] = 0;
+    const cells = new Map([[cellKey(CELL.x, CELL.y), [trees, instances("signal", [[90, 90]])]]]);
+    const reduced = selectInstances(cells, camera, { trees: 3, furniture: 1, reduced: true }, 17);
+    const kept = reduced.near.find((s) => s.kind === "broadleaf");
+    expect(kept?.count).toBe(2);
+    expect([kept?.data[0], kept?.data[8]]).toEqual([123, 122]);
+    expect(reduced.near.find((s) => s.kind === "signal")?.count).toBe(1);
+    expect(count(selectInstances(cells, camera, { trees: 3, furniture: 1 }, 17).near)).toBe(4);
   });
 
   it("leaves furniture out below zoom 17", () => {

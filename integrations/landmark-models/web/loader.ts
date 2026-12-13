@@ -1,7 +1,7 @@
 import type { Attribution } from "@openmapx/integration-framework";
 import { readCapturedContributors } from "@openmapx/mobility-core/contributors";
 import type { CellResponse, CoverageResponse, WireAsset } from "../wire";
-import { cellsInArea } from "./area";
+import { cellsInArea, eligible } from "./area";
 
 type Box = [number, number, number, number];
 
@@ -12,9 +12,13 @@ export interface Candidate {
 
 const ROUTE = "/api/integrations/landmark-models";
 const COVERAGE_MAX_AGE_MS = 5 * 60_000;
+// Hold two maximum-size areas for the journey.
+const MAX_CACHED_CELLS = 128;
 
-const intersects = (a: Readonly<Box>, b: Readonly<Box>) =>
-  a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+export interface CandidateResult {
+  candidates: Candidate[];
+  complete: boolean;
+}
 
 /**
  * The browser's view of the merged landmark catalogue: coverage, then the
@@ -62,20 +66,26 @@ export class LandmarkCatalogue {
     return this.pendingCoverage;
   }
 
-  /** Assets inside an area that show at this zoom, nearest to its centre first. */
-  async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<Candidate[]> {
-    const coverage = await this.ensureCoverage();
-    const occupied = new Set(coverage.occupied);
-    let stale = false;
-    const fetched = new Map<string, { revision: string; candidates: Candidate[] }>();
-    for (const cell of cellsInArea(area, occupied)) {
-      if (this.cells.has(cell)) continue;
+  private remember(cell: string, candidates: Candidate[]): void {
+    this.cells.delete(cell);
+    this.cells.set(cell, candidates);
+    if (this.cells.size > MAX_CACHED_CELLS)
+      this.cells.delete(this.cells.keys().next().value as string);
+  }
+
+  private async readCell(cell: string, revision: string, signal: AbortSignal) {
+    try {
       const response = await this.fetchImpl(
-        `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(coverage.revision)}`,
+        `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(revision)}`,
         { signal },
       );
-      if (!response.ok) continue;
+      signal.throwIfAborted();
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        return null;
+      }
       const body = (await response.json()) as CellResponse;
+      signal.throwIfAborted();
       const receipts = body.receipts.map((receipt) => readCapturedContributors([receipt])?.[0]);
       const candidates = body.assets.map((asset) => ({
         asset,
@@ -84,32 +94,62 @@ export class LandmarkCatalogue {
           return receipt ? [receipt] : [];
         }),
       }));
-      fetched.set(cell, { revision: body.revision, candidates });
-      if (body.revision === coverage.revision) this.cells.set(cell, candidates);
+      return { revision: body.revision, candidates };
+    } catch {
+      // A broken connection or unreadable cell leaves other cells usable.
+      signal.throwIfAborted();
+      return null;
+    }
+  }
+
+  /** Assets inside an area that show at this zoom, nearest to its centre first. */
+  async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<CandidateResult> {
+    const coverage = await this.ensureCoverage();
+    signal.throwIfAborted();
+    const needed = cellsInArea(area, new Set(coverage.occupied));
+    const answer = new Map<string, Candidate[]>();
+    let stale = false;
+    const fetched = new Map<string, { revision: string; candidates: Candidate[] }>();
+    for (const cell of needed) {
+      const cached = this.cells.get(cell);
+      if (cached) {
+        this.remember(cell, cached);
+        answer.set(cell, cached);
+      }
+    }
+    for (const cell of needed) {
+      if (answer.has(cell)) continue;
+      const result = await this.readCell(cell, coverage.revision, signal);
+      signal.throwIfAborted();
+      if (!result) continue;
+      const { candidates, revision } = result;
+      answer.set(cell, candidates);
+      fetched.set(cell, result);
+      if (revision === coverage.revision) this.remember(cell, candidates);
       else stale = true;
     }
-    // This call answers from what it has, whatever revision a cell came from.
-    const answer = new Map(this.cells);
-    for (const [cell, { candidates }] of fetched) answer.set(cell, candidates);
     if (stale) {
       const current = await this.loadCoverage(true);
+      signal.throwIfAborted();
       // Fresh answers of the new revision are kept; the rest are used once.
       for (const [cell, answer] of fetched)
-        if (answer.revision === current.revision) this.cells.set(cell, answer.candidates);
+        if (answer.revision === current.revision) this.remember(cell, answer.candidates);
     }
 
     const [west, south, east, north] = area;
     const center = [(west + east) / 2, (south + north) / 2] as const;
     const byId = new Map<string, Candidate>();
-    for (const cell of cellsInArea(area, occupied)) {
+    for (const cell of needed) {
       for (const candidate of answer.get(cell) ?? []) {
-        if (candidate.asset.minZoom > zoom) continue;
-        if (!intersects(candidate.asset.bounds, area)) continue;
+        if (!eligible(candidate.asset, area, zoom)) continue;
         byId.set(candidate.asset.id, candidate);
       }
     }
     const distance = (asset: WireAsset) =>
       Math.hypot(asset.anchor[0] - center[0], asset.anchor[1] - center[1]);
-    return [...byId.values()].sort((a, b) => distance(a.asset) - distance(b.asset));
+    return {
+      candidates: [...byId.values()].sort((a, b) => distance(a.asset) - distance(b.asset)),
+      complete: coverage.complete && !stale && answer.size === needed.length,
+    };
   }
 }

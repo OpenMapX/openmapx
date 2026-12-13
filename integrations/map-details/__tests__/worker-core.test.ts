@@ -39,8 +39,8 @@ function decodePaint(bytes: ArrayBuffer | null) {
 }
 
 /** A core whose answers to non-cancel requests are never null. */
-function coreWith(fetchImpl: ReturnType<typeof fakeFetch>) {
-  const core = createWorkerCore(fetchImpl as unknown as typeof fetch);
+function coreWith(fetchImpl: typeof fetch) {
+  const core = createWorkerCore(fetchImpl);
   return {
     cancel: (target: number) => core.handle({ id: 0, kind: "cancel", target }),
     async handle(request: Exclude<WorkerRequest, { kind: "cancel" }>) {
@@ -118,31 +118,195 @@ describe("worker core paint", () => {
     });
     expect(response).toEqual({ id: 3, kind: "paint", bytes: null });
   });
+});
 
-  it("stops a cancelled request before deriving", async () => {
-    let release: (r: Response) => void = () => {};
-    const fetchImpl = fakeFetch({
-      [STREET_URL]: () =>
-        new Promise<Response>((resolve) => {
-          release = resolve;
-        }),
+function pendingTiles() {
+  const calls: { url: string; signal?: AbortSignal | null; resolve(response: Response): void }[] =
+    [];
+  const core = coreWith(
+    (input, init) =>
+      new Promise<Response>((resolve) => {
+        // Deliberately allow an aborted transport to deliver its reply late.
+        calls.push({ url: String(input), signal: init?.signal, resolve });
+      }),
+  );
+  return { core, calls };
+}
+
+const paint = { id: 1, kind: "paint", z: 16, x: X, y: Y, streetTemplate: TEMPLATE } as const;
+const objects = {
+  id: 2,
+  kind: "objects" as const,
+  cellX: X,
+  cellY: Y,
+  streetTemplate: TEMPLATE,
+  basemapTemplates: [],
+  basemapMaxzoom: 14,
+};
+
+describe("worker tile acquisition", () => {
+  it.each([404, 503])(
+    "closes unused %i response bodies before releasing download slots",
+    async (status) => {
+      let open = 0;
+      let peak = 0;
+      const core = coreWith(async () => {
+        peak = Math.max(peak, ++open);
+        return new Response(
+          new ReadableStream({
+            async cancel() {
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              open--;
+            },
+          }),
+          { status },
+        );
+      });
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, id) => core.handle({ ...paint, id, x: X + id })),
+      );
+      expect(peak).toBeLessThanOrEqual(6);
+      expect(open).toBe(0);
+      for (const result of results)
+        expect(result.response).toMatchObject(
+          status === 404
+            ? { kind: "paint", bytes: null }
+            : { error: expect.stringContaining("503") },
+        );
+    },
+  );
+
+  it("bounds active downloads and drops cancelled queued cells before they start", async () => {
+    const { core, calls } = pendingTiles();
+    const cells = Array.from({ length: 49 }, (_, id) =>
+      core.handle({ ...objects, id, cellX: X + id }),
+    );
+    const started = calls.length;
+    expect(started).toBeGreaterThan(0);
+    expect(started).toBeLessThanOrEqual(6);
+    for (let id = 48; id >= 0; id--) await core.cancel(id);
+    expect(calls.every(({ signal }) => signal?.aborted)).toBe(true);
+    for (const call of calls) call.resolve(new Response(null, { status: 404 }));
+    const results = await Promise.all(cells);
+    expect(
+      results.every(({ response }) => "error" in response && response.error === "cancelled"),
+    ).toBe(true);
+    expect(calls).toHaveLength(started);
+  });
+
+  it("keeps a shared URL alive across paint, objects and sibling paint requests until the last consumer leaves", async () => {
+    const { core, calls } = pendingTiles();
+    const parent = core.handle(paint);
+    const child = core.handle({ ...paint, id: 3, z: 17, x: 2 * X + 1, y: 2 * Y });
+    const cell = core.handle(objects);
+    expect(calls).toHaveLength(1);
+    await core.cancel(1);
+    await core.cancel(3);
+    expect(calls[0]?.signal?.aborted).toBe(false);
+    calls[0]?.resolve(new Response(fixtureBytes(ALEXANDERPLATZ)));
+    expect((await cell).response).toMatchObject({
+      kind: "objects",
+      instances: expect.arrayContaining([expect.objectContaining({ count: expect.any(Number) })]),
     });
-    const core = coreWith(fetchImpl);
-    const pending = core.handle({
-      id: 4,
-      kind: "paint",
-      z: 16,
-      x: X,
-      y: Y,
-      streetTemplate: TEMPLATE,
-    });
-    await core.cancel(4);
-    release(new Response(fixtureBytes(ALEXANDERPLATZ)));
-    expect((await pending).response).toEqual({ id: 4, error: "cancelled" });
+    for (const result of await Promise.all([parent, child]))
+      expect(result.response).toMatchObject({ error: "cancelled" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("rejects orphaned work before reading its body and ignores a late reply during a retry", async () => {
+    const { core, calls } = pendingTiles();
+    const stale = core.handle(paint);
+    await core.cancel(1);
+    expect(calls[0]?.signal?.aborted).toBe(true);
+    const retry = core.handle({ ...paint, id: 2 });
+    const late = new Response(fixtureBytes(ALEXANDERPLATZ));
+    const read = vi.spyOn(late, "arrayBuffer");
+    calls[0]?.resolve(late);
+    expect((await stale).response).toEqual({ id: 1, error: "cancelled" });
+    expect(read).not.toHaveBeenCalled();
+    const shared = core.handle({ ...paint, id: 3 });
+    expect(calls).toHaveLength(2);
+    calls[1]?.resolve(new Response(null, { status: 404 }));
+    for (const result of await Promise.all([retry, shared]))
+      expect(result.response).toMatchObject({ kind: "paint", bytes: null });
+  });
+
+  it("releases both sources of a cancelled cell but keeps a shared forest parent", async () => {
+    const { core, calls } = pendingTiles();
+    const first = core.handle({ ...objects, basemapTemplates: [BASEMAP] });
+    const next = core.handle({ ...objects, id: 3, cellX: X ^ 1, basemapTemplates: [BASEMAP] });
+    expect(calls).toHaveLength(3);
+    await core.cancel(2);
+    expect(calls.filter(({ signal }) => signal?.aborted).map(({ url }) => url)).toEqual([
+      STREET_URL,
+    ]);
+    await core.cancel(3);
+    expect(calls.every(({ signal }) => signal?.aborted)).toBe(true);
+    for (const call of calls) call.resolve(new Response(null, { status: 404 }));
+    for (const result of await Promise.all([first, next]))
+      expect(result.response).toMatchObject({ error: "cancelled" });
+  });
+
+  it("retries a failed download without poisoning completed tile caches", async () => {
+    const { core, calls } = pendingTiles();
+    const failed = core.handle(paint);
+    expect(calls[0]?.signal).toBeInstanceOf(AbortSignal);
+    calls[0]?.resolve(new Response(null, { status: 503 }));
+    expect((await failed).response).toMatchObject({ error: expect.stringContaining("503") });
+    const retry = core.handle({ ...paint, id: 2 });
+    expect(calls).toHaveLength(2);
+    calls[1]?.resolve(new Response(fixtureBytes(ALEXANDERPLATZ)));
+    expect(decodePaint(paintBytes((await retry).response) ?? null).length).toBeGreaterThan(0);
   });
 });
 
 describe("worker core objects", () => {
+  it.each([
+    { source: "street", streetTemplate: TEMPLATE, basemapTemplates: [] },
+    { source: "forest", streetTemplate: null, basemapTemplates: [BASEMAP] },
+    { source: "street and forest", streetTemplate: TEMPLATE, basemapTemplates: [BASEMAP] },
+  ])(
+    "returns an error when all configured sources fail ($source)",
+    async ({ streetTemplate, basemapTemplates }) => {
+      const fetchImpl = vi.fn(async () => new Response(null, { status: 503 }));
+      const core = coreWith(fetchImpl);
+      const request = { ...objects, streetTemplate, basemapTemplates };
+      expect((await core.handle(request)).response).toMatchObject({
+        error: expect.stringContaining("503"),
+      });
+      fetchImpl.mockImplementation(async () => new Response(null, { status: 404 }));
+      expect((await core.handle(request)).response).toEqual({
+        id: objects.id,
+        kind: "objects",
+        instances: [],
+      });
+      const calls = fetchImpl.mock.calls.length;
+      await core.handle(request);
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it("retries the unavailable street source even when the forest tile was empty", async () => {
+    const street = vi.fn(async () => new Response(fixtureBytes(ALEXANDERPLATZ)));
+    street.mockRejectedValueOnce(new Error("disconnected"));
+    const fetchImpl = fakeFetch({ [STREET_URL]: street });
+    const core = coreWith(fetchImpl);
+    const request = { ...objects, basemapTemplates: [BASEMAP] };
+    expect((await core.handle(request)).response).toMatchObject({
+      kind: "objects",
+      instances: [],
+      partial: true,
+    });
+    const { response } = await core.handle(request);
+    expect(response).toMatchObject({
+      kind: "objects",
+      instances: expect.arrayContaining([expect.objectContaining({ kind: "signal" })]),
+    });
+    expect(response).not.toHaveProperty("partial");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl.mock.calls.at(-1)?.[0]).toBe(STREET_URL);
+  });
+
   it("serves paint and objects for one tile from a single street fetch", async () => {
     const fetchImpl = fakeFetch();
     const core = coreWith(fetchImpl);
@@ -169,6 +333,8 @@ describe("worker core objects", () => {
       "kind" in r && r.kind === "objects" ? r.instances : [];
     expect(decodePaint(paintBytes(paint.response) ?? null).length).toBeGreaterThan(0);
     expect(instances(objects.response).reduce((s, set) => s + set.count, 0)).toBeGreaterThan(10);
+    const signal = instances(objects.response).find((set) => set.kind === "signal");
+    expect(signal?.signalNodes).toHaveLength(2 * (signal?.count ?? 0));
     // A cached cell is served again intact: transfers never detach the cache.
     expect(instances(again.response)).toEqual(instances(objects.response));
     const streetCalls = fetchImpl.mock.calls.filter(([url]) => String(url) === STREET_URL);
@@ -192,7 +358,7 @@ describe("worker core objects with a failing basemap", () => {
       basemapTemplates: [BASEMAP],
       basemapMaxzoom: 14,
     });
-    expect("kind" in response && response.kind).toBe("objects");
+    expect(response).toMatchObject({ kind: "objects", partial: true });
     const instances = "kind" in response && response.kind === "objects" ? response.instances : [];
     expect(instances.reduce((sum, set) => sum + set.count, 0)).toBeGreaterThan(10);
   });
@@ -216,6 +382,27 @@ describe("worker core lane highlight", () => {
     classes: ["urban", "motorway"],
   });
 
+  it("promotes a queued street URL when lane guidance needs it and still serves the cell", async () => {
+    const { core, calls } = pendingTiles();
+    const backlog = Array.from({ length: 12 }, (_, i) =>
+      core.handle({ ...paint, id: i + 100, x: X + i + 1 }),
+    );
+    const cell = core.handle(objects);
+    const lanes = core.handle(request(1));
+    expect(calls.length).toBeLessThanOrEqual(6);
+    expect(calls.at(-1)?.url).toBe(STREET_URL);
+    for (let i = 0; i < backlog.length; i++) await core.cancel(i + 100);
+    for (const call of calls)
+      call.resolve(new Response(call.url === STREET_URL ? fixtureBytes(ALEXANDERPLATZ) : null));
+    expect((await lanes).response).toMatchObject({
+      kind: "lane-highlight",
+      answer: { reason: "no-way" },
+    });
+    expect((await cell).response).toMatchObject({ kind: "objects" });
+    expect(calls.filter(({ url }) => url === STREET_URL)).toHaveLength(1);
+    await Promise.all(backlog);
+  });
+
   it("reads the street tiles the approach passes and answers with a reason when the way is absent", async () => {
     const fetchMock = fakeFetch();
     const core = coreWith(fetchMock);
@@ -225,7 +412,7 @@ describe("worker core lane highlight", () => {
       kind: "lane-highlight",
       answer: { polygons: null, reason: "no-way" },
     });
-    expect(fetchMock).toHaveBeenCalledWith(STREET_URL);
+    expect(fetchMock).toHaveBeenCalledWith(STREET_URL, { signal: expect.any(AbortSignal) });
   });
 
   it("also reads a tile a sparse approach crosses between two vertices", async () => {
@@ -241,7 +428,7 @@ describe("worker core lane highlight", () => {
         [lngOf(X + 1), centre()[1]],
       ],
     });
-    expect(fetchMock).toHaveBeenCalledWith(STREET_URL);
+    expect(fetchMock).toHaveBeenCalledWith(STREET_URL, { signal: expect.any(AbortSignal) });
   });
 
   it("answers no-ids without street tiles", async () => {

@@ -1,18 +1,22 @@
 "use client";
 
 import { useColorScheme } from "@mui/material/styles";
-import { useLayerStore } from "@openmapx/core";
+import { lerpHex, useLayerStore, useNavigationStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addLayerInSlot, unregisterLayerSlot } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { type SceneLight, useSceneLight } from "@/integration-api/map/sceneLight";
+import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
+import { applySecondaryLabels } from "../ambientPlaceStyle";
+import { useTiltBand } from "../useTiltBand";
 import { type GlobeSkyContent, GlobeSkyLayer, type GlobeSkyOptions } from "./globe/GlobeSkyLayer";
 import { MILKY_WAY_ATTRIBUTION, NIGHT_LIGHTS_ATTRIBUTION } from "./globe/globeCredits";
 import { useGlobeLightingActive } from "./globe/globeLighting";
+import { MercatorHorizon } from "./globe/MercatorHorizon";
 
 type SkySpecification = Parameters<maplibregl.Map["setSky"]>[0];
 
@@ -146,7 +150,27 @@ function rgb(hex: string): [number, number, number] {
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
-export function GlobeProjection() {
+interface SkyOverride {
+  original: SkySpecification;
+  applied: SkySpecification;
+}
+
+function restoreSky(map: maplibregl.Map, override: SkyOverride | null): void {
+  // MapLibre 6 returns the stylesheet's sky by reference. A different one
+  // belongs to a replacement style and must never receive the old palette.
+  if (!override || !map.getStyle() || map.getSky() !== override.applied) return;
+  // Clearing the stylesheet first forces even a partial or empty authored
+  // spec to be reapplied. MapLibre's clear installs a transparent sky, not
+  // the style-spec defaults. Reset every overridden property on Sky itself
+  // before the final merge. Undefined tells PropertyValue to use its own
+  // default and is internal to this reset, never part of the authored spec.
+  if (override.original) map.style?.setSky();
+  const defaults = Object.fromEntries(Object.keys(override.applied).map((key) => [key, undefined]));
+  map.style?.sky.setSky(defaults, { validate: false });
+  map.setSky(override.original);
+}
+
+export function GlobeProjection({ mountainous = false }: { mountainous?: boolean }) {
   const { mapRef, mapReady, styleVersion } = useMap();
   const globeView = useLayerStore((s) => s.globeView);
   const globeCameraBehavior = useLayerStore((s) => s.globeCameraBehavior);
@@ -160,8 +184,21 @@ export function GlobeProjection() {
   // blends to flat mercator and the user wouldn't see the globe.
   const prevGlobeRef = useRef(false);
   const satellite = activeLayer === "satellite";
-  const sceneSky = useSceneLight((light) => light.sky);
+  const palette = useSceneLight((light) => light.sky);
+  const sceneSky = useMemo(
+    () =>
+      mountainous
+        ? { ...palette, horizonColor: lerpHex(palette.horizonColor, palette.skyColor, 0.35) }
+        : palette,
+    [palette, mountainous],
+  );
   const background = backgroundColor(activeLayer, sceneSky);
+  const tilt = useTiltBand(!globeView && (activeLayer === "default" || activeLayer === "terrain"));
+  const reduced = useReducedSceneDetail();
+  const tilted = tilt !== "flat";
+  const browsing = useNavigationStore((s) => s.status === "idle");
+  const horizon = useMemo(() => new MercatorHorizon(), []);
+  const override = useRef<SkyOverride | null>(null);
   const skyZoom = useSkyZoom(globeView);
   const [skyUnavailable, setSkyUnavailable] = useState(false);
   const [drawn, setDrawn] = useState<GlobeSkyContent>(NOTHING_DRAWN);
@@ -197,9 +234,13 @@ export function GlobeProjection() {
       if ((map.getProjection()?.type ?? "mercator") !== projection) {
         map.setProjection({ type: projection });
       }
-      const sky = globeView
-        ? getSky(activeLayer, isDark, ownSky, sceneSky)
-        : { "atmosphere-blend": 0 };
+      if (!globeView && !tilted) {
+        restoreSky(map, override.current);
+        override.current = null;
+        return;
+      }
+      const sky = getSky(activeLayer, isDark, ownSky, sceneSky);
+      if (!globeView) sky["atmosphere-blend"] = 0;
       const currentSky = map.getSky();
       if (
         Object.entries(sky).some(
@@ -207,7 +248,12 @@ export function GlobeProjection() {
             JSON.stringify(currentSky?.[key as keyof SkySpecification]) !== JSON.stringify(value),
         )
       ) {
+        const original =
+          override.current && override.current.applied === currentSky
+            ? override.current.original
+            : currentSky;
         map.setSky(sky);
+        override.current = { original, applied: sky };
       }
     };
 
@@ -219,6 +265,7 @@ export function GlobeProjection() {
     };
   }, [
     globeView,
+    tilted,
     activeLayer,
     isDark,
     ownSky,
@@ -228,6 +275,40 @@ export function GlobeProjection() {
     styleVersion,
     mapRef,
   ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    return () => {
+      restoreSky(map, override.current);
+      override.current = null;
+    };
+  }, [mapReady, mapRef]);
+
+  useEffect(() => {
+    horizon.setColor(rgb(sceneSky.horizonColor));
+  }, [horizon, sceneSky.horizonColor]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !tilted || reduced) return;
+    const unsubscribe = subscribeStyleLoaded(map, () => {
+      // Above the browsing scene, just below the time zone tint.
+      if (!map.getLayer(horizon.id)) addLayerInSlot(map, horizon, "area-overlays", 19);
+    });
+    return () => {
+      unsubscribe();
+      if (map.getLayer(horizon.id)) map.removeLayer(horizon.id);
+      horizon.onRemove();
+      unregisterLayerSlot(horizon.id);
+    };
+  }, [horizon, tilted, reduced, mapReady, mapRef]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !browsing || tilt === "flat") return;
+    return applySecondaryLabels(map, tilt === "steep");
+  }, [mapReady, mapRef, browsing, tilt]);
 
   // One sky layer while the globe is on: theme, base map, lighting and style
   // reloads update or re-add it rather than reloading its textures.
