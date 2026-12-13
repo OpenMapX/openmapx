@@ -54,7 +54,6 @@ async function newerCandidate() {
       domain: "localhost",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: release("1.2.0", "1", 12, 1_700_000_000_000),

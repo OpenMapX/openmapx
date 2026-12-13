@@ -188,7 +188,6 @@ describe("Gate C — host authority", () => {
         domain: "maps.example.test",
         selectedRoots: loaded.map((service) => service.manifest.id),
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
     });

@@ -381,7 +381,6 @@ it("imports an actual portable candidate through the production agent with desti
       domain: "example.test",
       selectedRoots: ["motis", "data-manager", "motis-staging", "motis-feed-proxy"],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [
         {
           serviceId: "data-manager",

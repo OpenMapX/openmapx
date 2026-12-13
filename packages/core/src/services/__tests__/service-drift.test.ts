@@ -74,7 +74,6 @@ async function commit(
       domain: "maps.example.test",
       selectedRoots,
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     imageIds: async () => recorded,

@@ -220,7 +220,6 @@ async function expectTrustedConfigurationCommitted(
   checkout: string,
   agent: RunningAgent,
   name: string,
-  overrides: Partial<TrustedConfigurationPayload>,
 ): Promise<void> {
   const infra = join(checkout, "infra", "docker");
   const tokenFile = join(infra, "secrets", "ops-agent-api-token");
@@ -233,9 +232,7 @@ async function expectTrustedConfigurationCommitted(
   const payload = {
     domain: `${name}.example.test`,
     serviceConfigs: [],
-    integrationConfigs: [],
     serviceSecrets: [],
-    ...overrides,
   };
   const sealed = prepareConfigurationCandidate({
     role: "api",
@@ -291,7 +288,7 @@ describe("a checkout written under umask 002", () => {
     expect(rendered.stdout, rendered.stderr).toContain("Rendered");
 
     const agent = await startAgent(checkout);
-    await expectTrustedConfigurationCommitted(checkout, agent, "umask-002-checkout", {});
+    await expectTrustedConfigurationCommitted(checkout, agent, "umask-002-checkout");
     agent.stop();
     // The explicitly hardened authority ancestors retain their operator modes;
     // source directories keep their original umask-002 permissions.
@@ -448,9 +445,13 @@ describe("integrations installed through the operations agent", () => {
       expect(existsSync(join(store, name)), name).toBe(false);
     }
 
-    await expectTrustedConfigurationCommitted(checkout, agent, "installed-integrations", {
-      integrationConfigs: [{ integrationId: "loose-modes", values: { region: "us" } }],
-    });
+    await expectTrustedConfigurationCommitted(checkout, agent, "installed-integrations");
+    const compose = readFileSync(
+      join(infra, services.CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
+      "utf8",
+    );
+    expect(compose).toContain("INTEGRATION_LOOSE_MODES_REGION");
+    expect(compose).not.toContain("INTEGRATION_BY_HAND_REGION");
     agent.stop();
   }, 120_000);
 });

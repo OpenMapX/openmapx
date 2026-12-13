@@ -125,9 +125,6 @@ export const trustedConfigurationPayloadSchema = z
         }),
       )
       .max(256),
-    integrationConfigs: z
-      .array(z.strictObject({ integrationId: serviceId, values: configValues }))
-      .max(256),
     serviceSecrets: z.array(z.strictObject({ serviceId, values: secretValues })).max(256),
   })
   .refine(
@@ -137,7 +134,6 @@ export const trustedConfigurationPayloadSchema = z
   )
   .refine((value) => value.defaultSelection === undefined || value.selectedRoots !== undefined)
   .refine((value) => uniqueBy(value.serviceConfigs, (entry) => entry.serviceId))
-  .refine((value) => uniqueBy(value.integrationConfigs, (entry) => entry.integrationId))
   .refine((value) => uniqueBy(value.serviceSecrets, (entry) => entry.serviceId));
 export type TrustedConfigurationPayload = z.infer<typeof trustedConfigurationPayloadSchema>;
 

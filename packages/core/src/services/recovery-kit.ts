@@ -70,7 +70,7 @@ type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
  * already holds the Postgres superuser password, so the kit is as sensitive
  * as the host.
  *
- * `{ "version": 1, "serviceConfigs", "integrationConfigs", "serviceSecrets",
+ * `{ "version": 1, "serviceConfigs", "serviceSecrets",
  * "osmQueryPrimaryEngine"?, "osmQueryAllowPublicOverpass"?, "transitCredentialsRevision"? }`, each field as the trusted configuration
  * payload holds it. A reader ignores other top-level fields.
  */
@@ -80,7 +80,6 @@ export const RECOVERY_KIT_CONFIGURATION_PATH = "configuration.json";
 export type RecoveryKitConfiguration = Pick<
   TrustedConfigurationPayload,
   | "serviceConfigs"
-  | "integrationConfigs"
   | "serviceSecrets"
   | "transitCredentialsRevision"
   | "osmQueryPrimaryEngine"
@@ -338,7 +337,6 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
     const applied = readAppliedConfiguration(infraDir);
     const configuration = {
       serviceConfigs: applied.serviceConfigs,
-      integrationConfigs: applied.integrationConfigs,
       serviceSecrets: applied.serviceSecrets,
       ...savedOsmQuerySettings(applied),
       ...(applied.transitCredentialsRevision
@@ -386,7 +384,6 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     throw invalid();
   const {
     serviceConfigs,
-    integrationConfigs,
     serviceSecrets,
     transitCredentialsRevision,
     osmQueryPrimaryEngine,
@@ -397,14 +394,12 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     ...(osmQueryAllowPublicOverpass === undefined ? {} : { osmQueryAllowPublicOverpass }),
     ...(osmQueryPrimaryEngine === undefined ? {} : { osmQueryPrimaryEngine }),
     serviceConfigs,
-    integrationConfigs,
     serviceSecrets,
     ...(transitCredentialsRevision === undefined ? {} : { transitCredentialsRevision }),
   });
   if (!parsed.success) throw invalid();
   return {
     serviceConfigs: parsed.data.serviceConfigs,
-    integrationConfigs: parsed.data.integrationConfigs,
     serviceSecrets: parsed.data.serviceSecrets,
     ...savedOsmQuerySettings(parsed.data),
     ...(parsed.data.transitCredentialsRevision

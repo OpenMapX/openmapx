@@ -53,7 +53,6 @@ const payload = {
   domain: "fixture.example.test",
   selectedRoots: ["photon"],
   serviceConfigs: [],
-  integrationConfigs: [],
   serviceSecrets: [],
 };
 const committed = {
@@ -80,9 +79,7 @@ function owner(): JobContext {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  ports.inspect
-    .mockReset()
-    .mockResolvedValue({ revisionId: previousRevisionId, integrationConfigDigests: [] });
+  ports.inspect.mockReset().mockResolvedValue({ revisionId: previousRevisionId });
   ports.prepare.mockReset().mockResolvedValue(candidate);
   ports.state.mockReset().mockReturnValue({
     payload,

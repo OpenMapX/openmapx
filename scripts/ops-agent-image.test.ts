@@ -286,7 +286,6 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       const payload = {
         domain: `${name}.example.test`,
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       };
       const sealed = prepareConfigurationCandidate({

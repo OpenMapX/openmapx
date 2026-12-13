@@ -114,7 +114,6 @@ function input(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput 
     domain: "maps.example.test",
     selectedRoots: ["alpha"],
     serviceConfigs: [],
-    integrationConfigs: [],
     serviceSecrets: [],
     ...overrides,
   };
@@ -161,7 +160,6 @@ describe("configuration generations", () => {
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();
     expect(readAppliedConfiguration(infraDir)).toEqual({
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     });
     const revision = "b".repeat(64);
@@ -312,12 +310,15 @@ describe("configuration generations", () => {
     const { infraDir } = checkout();
     const saved = {
       serviceConfigs: [{ serviceId: "beta", values: { PUBLIC_SETTING: "kept" } }],
-      integrationConfigs: [{ integrationId: "routing", values: { enabled: true } }],
       serviceSecrets: [{ serviceId: "beta", values: { PRIVATE_SETTING: "s3cret" } }],
     };
     await commitConfigurationGeneration({ infraDir, services, input: input(saved) });
 
     expect(readAppliedConfiguration(infraDir)).toEqual(saved);
+    const persisted = JSON.parse(
+      readFileSync(join(infraDir, CURRENT_CONFIGURATION, "resolved-config.generated.json"), "utf8"),
+    );
+    expect(persisted).not.toHaveProperty("integrationConfigs");
     const compose = readFileSync(
       join(infraDir, CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
       "utf8",

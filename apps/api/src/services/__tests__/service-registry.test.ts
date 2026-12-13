@@ -106,7 +106,6 @@ describe("initServiceRegistry", () => {
         domain: "localhost",
         selectedRoots: ["valhalla"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
     });
@@ -137,7 +136,6 @@ describe("initServiceRegistry", () => {
         domain: "localhost",
         selectedRoots: ["api", "valhalla"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
     });

@@ -468,7 +468,6 @@ describe("renderComposeForRepo", () => {
       services: ["ingest"],
       configuration: {
         serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
-        integrationConfigs: [],
         serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
       },
     });
@@ -1394,7 +1393,6 @@ describe("renderComposeForRepo and what the admin panel applied", () => {
         ...(transitCredentialsRevision ? { transitCredentialsRevision } : {}),
         selectedRoots: ["alpha"],
         serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
-        integrationConfigs: [],
         serviceSecrets: [{ serviceId: "ingest", values: { NH_API_KEY: "secret-value" } }],
       },
     });
@@ -1471,7 +1469,6 @@ it("keeps adopted platform slots across CLI renders and an invocation domain ove
       selectedRoots: ["alpha"],
       serviceConfigs: [],
       serviceSecrets: [],
-      integrationConfigs: [],
     },
   });
   const previousRoot = process.env.OPENMAPX_ROOT_DIR;

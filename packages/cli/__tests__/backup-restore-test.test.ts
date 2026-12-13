@@ -257,7 +257,6 @@ async function recordPostgisImage(id: string) {
       domain: "maps.example.test",
       selectedRoots: ["postgis"],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     imageIds: async () => ({ postgis: id }),

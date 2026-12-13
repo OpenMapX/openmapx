@@ -183,7 +183,6 @@ it("projects only validated non-secret platform ownership under the original rev
         selectedRoots: [],
         serviceConfigs: [],
         serviceSecrets: [],
-        integrationConfigs: [],
       },
     });
     const options = {

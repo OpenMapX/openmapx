@@ -57,7 +57,6 @@ const input = (overrides: Partial<ConfigurationInput> = {}): ConfigurationInput 
   domain: "maps.example.test",
   selectedRoots: ["alpha"],
   serviceConfigs: [],
-  integrationConfigs: [],
   serviceSecrets: [],
   ...overrides,
 });

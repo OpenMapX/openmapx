@@ -22,7 +22,6 @@ function payload(): TrustedConfigurationPayload {
     domain: "maps.example.test",
     selectedRoots: ["web", "redis"],
     serviceConfigs: [{ serviceId: "redis", values: { MEMORY_LIMIT: "256m" } }],
-    integrationConfigs: [{ integrationId: "routing", values: { enabled: true } }],
     serviceSecrets: [
       {
         serviceId: "redis",
@@ -197,11 +196,20 @@ describe("configuration payload", () => {
     ).toThrow();
   });
 
+  it("refuses integration settings in a host deployment payload", () => {
+    expect(() =>
+      parseTrustedConfigurationPayload({
+        ...payload(),
+        integrationConfigs: [{ integrationId: "routing", values: { enabled: true } }],
+      }),
+    ).toThrow();
+  });
+
   it("accepts bounded nested JSON config but rejects duplicate identities", () => {
     const nested = payload();
-    nested.integrationConfigs = [
+    nested.serviceConfigs = [
       {
-        integrationId: "routing",
+        serviceId: "routing",
         values: { profiles: [{ mode: "rail", options: ["fast", "accessible"] }] },
       },
     ];
@@ -212,13 +220,6 @@ describe("configuration payload", () => {
         serviceConfigs: [
           { serviceId: "redis", values: {} },
           { serviceId: "redis", values: {} },
-        ],
-      },
-      {
-        ...payload(),
-        integrationConfigs: [
-          { integrationId: "routing", values: {} },
-          { integrationId: "routing", values: {} },
         ],
       },
       {
@@ -291,9 +292,9 @@ describe("configuration payload", () => {
     expect(() =>
       parseTrustedConfigurationPayload({
         ...payload(),
-        integrationConfigs: [
+        serviceConfigs: [
           {
-            integrationId: "ev-charging",
+            serviceId: "ev-charging",
             values: {
               "at-econtrol-referer-domain": "maps.example.test",
               providers: [
@@ -304,7 +305,7 @@ describe("configuration payload", () => {
               ],
             },
           },
-          { integrationId: "routing-valhalla", values: { bidirectionalAlternates: true } },
+          { serviceId: "routing-valhalla", values: { bidirectionalAlternates: true } },
         ],
       }),
     ).not.toThrow();
@@ -318,13 +319,13 @@ describe("configuration payload", () => {
     ]) {
       const values = Object.create(
         null,
-      ) as TrustedConfigurationPayload["integrationConfigs"][number]["values"];
+      ) as TrustedConfigurationPayload["serviceConfigs"][number]["values"];
       values[hostileKey] = "blocked";
       expect(
         () =>
           parseTrustedConfigurationPayload({
             ...payload(),
-            integrationConfigs: [{ integrationId: "routing", values }],
+            serviceConfigs: [{ serviceId: "routing", values }],
           }),
         hostileKey,
       ).toThrow();

@@ -160,6 +160,8 @@ Built-in services must declare `subjectData`. Use `storesPersonalData: false`, `
 
 ## Configuration generation ownership and outcomes
 
+A deployment generation stores service settings, service secrets and platform settings needed to render the stack. The API reads integration settings from the database, vault and configured overrides. Compose passes through declared environment overrides without copying the resolved integration settings into the generation. Restoring those settings requires the database backup and its matching secrets key. The recovery kit's `configuration.json` alone cannot restore them.
+
 Both CLI rendering and operations-agent apply use the same writer. Read the current revision before preparing a complete snapshot and submit it as `expectedCurrentRevisionId`. A stale revision must conflict. A committed pointer can coexist with failed follow-up or cleanup. After a lost reply, reconcile the original operation before deciding whether to retry. See [operation recovery](./build-artifacts-control.md).
 
 Run `pnpm check-service-files`, `pnpm check-ops-authority` and the relevant renderer and validator tests. Check actual connectivity, resource limits, health, persistence and uninstall behavior on a disposable instance.

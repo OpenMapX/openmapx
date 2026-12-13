@@ -233,7 +233,6 @@ describe("owned service cleanup", () => {
         domain: "example.test",
         selectedRoots: ["motis", "old-svc"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       ownedServiceGenerations: [],
@@ -397,7 +396,6 @@ describe("owned service cleanup", () => {
         domain: "later.example.test",
         selectedRoots: ["motis"],
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       },
       imageIds: (references) =>

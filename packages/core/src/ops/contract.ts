@@ -1645,14 +1645,6 @@ export const OPS_RESULT_SCHEMAS = {
       .optional(),
     revisionId: configurationGenerationRevisionSchema.nullable(),
     platform: platformConfigurationSchema.optional(),
-    integrationConfigDigests: z
-      .array(
-        z.strictObject({
-          integrationId: serviceIdSchema,
-          digest: z.string().regex(/^[a-f0-9]{64}$/),
-        }),
-      )
-      .max(256),
   }),
   "stack.render": revision,
   "stack.start": changed,

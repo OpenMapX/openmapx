@@ -1078,7 +1078,6 @@ describe("step 2", () => {
       kitConfiguration: JSON.stringify({
         version: 1,
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [{ serviceId: "Bad Id", values: { SECRETS_KEY: "kit-secret-value" } }],
       }),
     });
@@ -1507,7 +1506,6 @@ describe("steps 4 to 9", () => {
             domain: "backup.example.test",
             selectedRoots: [],
             serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
-            integrationConfigs: [],
             serviceSecrets: [{ serviceId: "demo-store", values: storeSecrets }],
           },
         });
@@ -1529,7 +1527,6 @@ describe("steps 4 to 9", () => {
     ).resolves.toBe(0);
     const configuration = {
       serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
-      integrationConfigs: [],
       serviceSecrets: [{ serviceId: "demo-store", values: storeSecrets }],
     };
     expect(renderCalls.map((options) => options.configuration)).toEqual([
@@ -1547,7 +1544,6 @@ describe("steps 4 to 9", () => {
   it("keeps the kit configuration for the second render when resuming before step 8", async () => {
     const configuration = {
       serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
-      integrationConfigs: [],
       serviceSecrets: [{ serviceId: "demo-store", values: { SECRETS_KEY: "resumed-secret" } }],
     };
     await addBackup("b1", {
@@ -1574,7 +1570,6 @@ describe("steps 4 to 9", () => {
       kitConfiguration: JSON.stringify({
         version: 1,
         serviceConfigs: [],
-        integrationConfigs: [],
         serviceSecrets: [],
       }),
     });

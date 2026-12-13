@@ -109,7 +109,6 @@ function commitGeneration(holds: services.EngineHold[]) {
       domain: "maps.example.test",
       selectedRoots: ["postgis"],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: null,

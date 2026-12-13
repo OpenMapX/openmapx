@@ -76,7 +76,6 @@ function input(apps: readonly string[]): ConfigurationInput {
     domain: "maps.example.test",
     selectedRoots: ["traefik", ...apps],
     serviceConfigs: [],
-    integrationConfigs: [],
     serviceSecrets: [],
   };
 }

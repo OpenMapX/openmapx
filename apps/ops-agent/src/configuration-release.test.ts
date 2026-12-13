@@ -741,7 +741,6 @@ it("repeats the refusal at prepare", async () => {
       domain: "localhost",
       selectedRoots: [],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: current,

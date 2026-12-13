@@ -58,7 +58,6 @@ try {
     const payload = {
       domain: `${letter}.example.test`,
       serviceConfigs: [{ serviceId: "alpha", values: { LABEL: letter } }],
-      integrationConfigs: [],
       serviceSecrets: [],
     };
     mkdirSync(join(infraDir, "data"), { recursive: true, mode: 0o700 });

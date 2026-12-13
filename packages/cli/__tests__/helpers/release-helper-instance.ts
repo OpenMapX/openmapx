@@ -61,7 +61,6 @@ export async function commitGeneration(
       domain: "maps.example.org",
       selectedRoots: [...roots],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release,

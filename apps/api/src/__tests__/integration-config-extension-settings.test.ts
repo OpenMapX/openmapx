@@ -173,7 +173,7 @@ describe("extension settings reaching an integration", () => {
         { serviceId: "retained", ownerExtensionId: "demo", config: { VALUE: "private" } },
       ] as never,
       integrationRows: [
-        { integrationId: "oc", config: { region: "eu", newer: "private" } },
+        { integrationId: "oc", config: { region: "db-region", newer: "private" } },
         { integrationId: "missing", config: { region: "private" } },
       ] as never,
       serviceSecretRows: [
@@ -213,15 +213,21 @@ describe("extension settings reaching an integration", () => {
           TOKEN: "private",
           "capability-demo": "private",
         });
-        expect(payload.integrationConfigs).toEqual([
-          { integrationId: "oc", values: { region: "eu" } },
-        ]);
+        expect(payload).not.toHaveProperty("integrationConfigs");
+        expect(JSON.stringify(payload)).not.toContain("db-region");
+        const resolvedIntegration = await resolveIntegrationConfigWithSourcesStrict(
+          manifest,
+          directory,
+          read,
+        );
+        expect(resolvedIntegration.region?.value).toBe("db-region");
+        expect(resolvedIntegration).not.toHaveProperty("newer");
         await buildConfigurationInput(read);
       });
       expect(warn).toHaveBeenCalledTimes(8);
       const logs = JSON.stringify(warn.mock.calls);
       expect(logs).toContain("TRANSITOUS_API_KEYS");
-      for (const name of ["future", "FUTURE", "newer", "RETIRED", "missing", "absent", "gone"])
+      for (const name of ["future", "FUTURE", "RETIRED", "missing", "absent", "gone", "newer"])
         expect(logs).toContain(name);
       expect(logs).not.toContain("private");
     } finally {

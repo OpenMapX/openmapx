@@ -138,7 +138,6 @@ const input = {
   domain: "maps.example.test",
   selectedRoots: ["alpha"],
   serviceConfigs: [],
-  integrationConfigs: [],
   serviceSecrets: [{ serviceId: "alpha", values: { TOKEN: "synthetic-secret" } }],
 };
 

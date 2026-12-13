@@ -116,7 +116,6 @@ it("makes the agent's image present before Compose starts it", async () => {
       domain: "maps.example.test",
       selectedRoots: ["ops-agent"],
       serviceConfigs: [],
-      integrationConfigs: [],
       serviceSecrets: [],
     },
     release: null,

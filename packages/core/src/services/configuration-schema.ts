@@ -407,21 +407,15 @@ function matchesSchema(
 export function validateTrustedConfigurationValues(
   values: Record<string, unknown>,
   schema: Record<string, unknown> | undefined,
-  controlledKeys: Iterable<string> = [],
 ): boolean {
   try {
     const root = rootSchema(schema);
     assertTrustedConfigurationSchema(root);
     const { required: _required, ...rest } = root;
-    const properties = isRecord(rest.properties) ? { ...rest.properties } : {};
-    for (const key of controlledKeys) {
-      if (!safeKey(key)) rejected("configSchema.properties", key);
-      properties[key] ??= { type: "boolean" };
-    }
     return matchesSchema(values, {
       ...rest,
       type: "object",
-      properties,
+      properties: isRecord(rest.properties) ? rest.properties : {},
       additionalProperties: false,
     });
   } catch {
