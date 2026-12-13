@@ -199,7 +199,7 @@ async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promi
  * The configuration handoff of a platform apply's protected services, each
  * expected to run the image its running container runs; none without such a service.
  */
-export function protectedHandoff(
+function protectedHandoff(
   platform: { handoffId: string; previewFingerprint: string },
   serviceIds: readonly string[],
   originalContainers: readonly (Pick<OwnedServiceSnapshot, "serviceId" | "state"> & {
