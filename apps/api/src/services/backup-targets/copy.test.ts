@@ -240,9 +240,9 @@ describe("handleBackupCopyJob", () => {
     expect(target().calls()).not.toContain(`put ${ID}.b1.omxbackup.json`);
   });
 
-  it("fails with interrupted by update when the update prepares mid-stream", async () => {
+  it("reports an interruption when a host update is open and the stream ends early", async () => {
     agentStreamEndsEarly(100);
-    state.activeJobs = [{ type: "system.update", payload: { operation: "apply" } }];
+    state.releaseOpen = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       /^interrupted by update$/,
     );
@@ -254,11 +254,20 @@ describe("handleBackupCopyJob", () => {
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Connection reset$/);
   });
 
-  it("fails with interrupted by update when export.open is refused while an update prepares", async () => {
+  it("reports an interruption when export.open is refused during an open host update", async () => {
     state.openError = new Error("The backup is claimed by an update");
-    state.activeJobs = [{ type: "system.update", payload: { operation: "apply" } }];
+    state.releaseOpen = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       /^interrupted by update$/,
+    );
+    expect(target().calls()).toEqual(["check", "list"]);
+  });
+
+  it("keeps the export error when Admin is only checking for updates", async () => {
+    state.activeJobs = [{ type: "system.update", payload: { operation: "check" } }];
+    state.openError = new Error("Backup export failed");
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^Backup export failed$/,
     );
     expect(target().calls()).toEqual(["check", "list"]);
   });
