@@ -125,6 +125,7 @@ export async function prepareMigrationPlan(
         unset: [],
       });
     }
+    const changedServices: string[] = [];
     for (const entry of document.serviceConfigs) {
       unique(`service:${entry.serviceId}`);
       if (!read.services.some((s) => s.manifest.id === entry.serviceId)) {
@@ -142,10 +143,23 @@ export async function prepareMigrationPlan(
           denials.push(
             `service:${entry.serviceId}:${key}:${refusal("service", entry.serviceId, key)}`,
           );
+      // Naming a service must not request a recreate. Compare against stored
+      // values so explicitly pinning a default is still a configuration write.
+      const current = read.serviceRows.find((row) => row.serviceId === entry.serviceId)?.config;
+      const set = Object.fromEntries(
+        Object.entries(entry.config).filter(
+          ([key, value]) =>
+            !current ||
+            !Object.hasOwn(current, key) ||
+            canonicalJson(current[key]) !== canonicalJson(value),
+        ),
+      );
+      if (!Object.keys(set).length) continue;
+      changedServices.push(entry.serviceId);
       changes.push({
         kind: "service-config",
         serviceId: entry.serviceId,
-        set: entry.config,
+        set,
         unset: [],
       });
     }
@@ -242,9 +256,8 @@ export async function prepareMigrationPlan(
       });
     }
     let platformPreview: AdminPlatformPreview | undefined;
-    const additionalServiceIds = document.serviceConfigs
-      .filter((e) => read.services.some((s) => s.manifest.id === e.serviceId && s.enabled))
-      .map((e) => e.serviceId)
+    const additionalServiceIds = changedServices
+      .filter((id) => read.services.some((s) => s.manifest.id === id && s.enabled))
       .sort();
     if (
       (document.platform &&
@@ -327,9 +340,9 @@ export async function prepareMigrationPlan(
       settings,
       bindingVersions,
       ...(platformPreview ? { platformPreview, additionalServiceIds } : {}),
-      pendingServiceIds: document.serviceConfigs
-        .filter((e) => read.services.some((s) => s.manifest.id === e.serviceId && !s.enabled))
-        .map((e) => e.serviceId),
+      pendingServiceIds: changedServices.filter((id) =>
+        read.services.some((s) => s.manifest.id === id && !s.enabled),
+      ),
       denials,
       authPolicyRevision: policy.revision,
       settingsWitness: existingSettings
