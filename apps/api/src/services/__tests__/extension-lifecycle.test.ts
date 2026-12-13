@@ -80,6 +80,16 @@ const feedDocument = vi.hoisted(() => ({
   critical: [] as [string, { reason: string; maxVersion?: string }][],
   unverified: false,
 }));
+const catalogAdvisory = vi.hoisted(() => vi.fn());
+vi.mock("../extension-store", () => ({
+  getKillSwitch: async (options: { maxAgeMs: number }) => {
+    const { document, unverified } = await readRevocations(options);
+    const critical = new Map(document.critical);
+    const additional = catalogAdvisory();
+    if (additional) critical.set("maps", additional);
+    return { critical, removed: new Map(document.removed), unverified };
+  },
+}));
 vi.mock("../extension-revocations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-revocations")>()),
   readRevocations: vi.fn(async () => ({
@@ -93,8 +103,16 @@ vi.mock("../extension-revocations", async (importOriginal) => ({
 }));
 const enforceRevocations = vi.hoisted(() => vi.fn());
 vi.mock("../extension-revocation-check", () => ({ enforceRevocations }));
-vi.mock("../extension-state", () => ({
+// Legacy acknowledgement readers and writers must stay unused.
+const { acknowledgeAdvisory, acknowledgedAdvisoryKeys } = vi.hoisted(() => ({
+  acknowledgeAdvisory: vi.fn(async (_tx: unknown, id: string, key: string) => {
+    state.order.push("acknowledgeAdvisory");
+    state.acks.set(id, new Set([...(state.acks.get(id) ?? []), key]));
+  }),
   acknowledgedAdvisoryKeys: vi.fn(async (id: string) => new Set(state.acks.get(id) ?? [])),
+}));
+vi.mock("../extension-state", () => ({
+  acknowledgedAdvisoryKeys,
   installedExtensionRecord: vi.fn(async (id: string) => {
     const extension = state.extensions.get(id);
     return extension
@@ -112,10 +130,7 @@ vi.mock("../extension-state", () => ({
     state.enabled.set(id, enabled);
   }),
   installedExtensionIds: vi.fn(async () => [...state.extensions.keys()].sort()),
-  acknowledgeAdvisory: vi.fn(async (_tx: unknown, id: string, key: string) => {
-    state.order.push("acknowledgeAdvisory");
-    state.acks.set(id, new Set([...(state.acks.get(id) ?? []), key]));
-  }),
+  acknowledgeAdvisory,
 }));
 vi.mock("../extension-compatibility", () => ({
   extensionRequirements: vi.fn(async (id: string) => {
@@ -251,7 +266,7 @@ import {
 } from "../extension-lifecycle";
 import { claimedExtensionIds } from "../extension-name-claims";
 import { withExtensionChangeLock } from "../extension-recovery";
-import { advisoryKey } from "../extension-revocations";
+import { advisoryKey, readRevocations } from "../extension-revocations";
 import { setExtensionEnabled } from "../extension-state";
 import { ApiOpsError } from "../ops-client";
 
@@ -361,7 +376,7 @@ describe("disableExtension", () => {
       new Error('Job 7 has not finished undoing a change of extension "maps"'),
     );
     await expect(
-      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" }),
     ).rejects.toThrow("has not finished undoing");
     expect(state.enabled.get("maps")).toBe(false);
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
@@ -379,7 +394,7 @@ describe("disableExtension", () => {
     state.enabled.set("maps", true);
     vi.mocked(readCommunityServices).mockRejectedValueOnce(new Error("agent unreachable"));
     await expect(
-      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" }),
     ).rejects.toThrow("agent unreachable");
     expect(state.enabled.get("maps")).toBe(false);
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
@@ -389,7 +404,7 @@ describe("disableExtension", () => {
     state.enabled.set("maps", true);
     vi.mocked(dockerComposeAction).mockRejectedValueOnce(new Error("container removal failed"));
     await expect(
-      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" }),
     ).rejects.toThrow("container removal failed");
     expect(state.enabled.get("maps")).toBe(false);
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
@@ -399,7 +414,7 @@ describe("disableExtension", () => {
     state.enabled.set("maps", true);
     vi.mocked(renderAndPersistCompose).mockRejectedValueOnce(new Error("render refused"));
     await expect(
-      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" }),
     ).rejects.toThrow("render refused");
     expect(state.enabled.get("maps")).toBe(false);
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
@@ -690,18 +705,65 @@ describe("handleExtensionDisableJob", () => {
     expect(state.enabled.get("wx")).toBe(false);
   });
 
-  it("records a disable the system started in the audit log, with its reason and advisory", async () => {
-    const advisory = "c".repeat(64);
+  it("records a disable the platform started in the audit log, with its reason", async () => {
     await handleExtensionDisableJob({
       ...ctx,
-      payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: advisory },
+      payload: { id: "wx", actorId: null, reason: "incompatible" },
     } as JobContext);
     expect(writeAuditLog).toHaveBeenCalledWith({
       actorId: null,
       action: "extension.disable",
       targetId: "wx",
-      details: { jobId: ctx.jobId, reason: "advisory", advisoryKey: advisory },
+      details: { jobId: ctx.jobId, reason: "incompatible" },
     });
+    vi.mocked(writeAuditLog).mockClear();
+    state.enabled.set("wx", false);
+    await handleExtensionDisableJob({
+      ...ctx,
+      payload: { id: "wx", actorId: null, reason: "admin", resumeOnly: true },
+    } as JobContext);
+    expect(writeAuditLog).toHaveBeenCalledWith({
+      actorId: null,
+      action: "extension.disable",
+      targetId: "wx",
+      details: { jobId: ctx.jobId, reason: "admin" },
+    });
+  });
+
+  it("disables for the host without an actor, leaving the audit row to the host's admission", async () => {
+    await expect(
+      handleExtensionDisableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: null, reason: "admin" },
+      } as JobContext),
+    ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
+    expect(state.enabled.get("wx")).toBe(false);
+    expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("never lets a queued advisory disable stop an enabled extension", async () => {
+    await expect(
+      handleExtensionDisableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: "c".repeat(64) },
+      } as JobContext),
+    ).resolves.toMatchObject({ id: "wx", skipped: true });
+    expect(state.enabled.get("wx")).toBe(true);
+    expect(setExtensionEnabled).not.toHaveBeenCalled();
+    expect(reloadIntegrations).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("lets a queued advisory disable finish only a teardown already under way", async () => {
+    state.enabled.set("wx", false);
+    await expect(
+      handleExtensionDisableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: "c".repeat(64) },
+      } as JobContext),
+    ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
+    expect(reloadIntegrations).toHaveBeenCalled();
+    expect(state.enabled.get("wx")).toBe(false);
   });
 
   it("leaves the audit row of an administrator's disable to the route that queued it", async () => {
@@ -738,63 +800,64 @@ describe("enableExtension", () => {
     expect(state.enabled.get("maps")).toBe(false);
   });
 
-  it("refuses to enable when the revocation snapshot cannot be read", async () => {
+  it("rechecks a critical catalogue entry before writing the enabled state", async () => {
+    catalogAdvisory.mockReturnValueOnce({ reason: "unsafe package" });
+    await expect(enableExtension(ctx, { id: "maps", actorId: null })).rejects.toMatchObject({
+      code: "EXTENSION_REVOKED",
+    });
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("asks the feed afresh before it enables, falling back to the stored copy", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: 0 });
+  });
+
+  it("refuses to enable when neither the feed nor the stored copy can be read", async () => {
     feedDocument.unverified = true;
     await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toMatchObject({
       code: "EXTENSION_REVOCATION_UNVERIFIED",
-      message: "The stored revocation list could not be read. Try again in a few minutes.",
+      message:
+        "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.",
     });
     expect(state.enabled.get("maps")).toBe(false);
     expect(state.order).not.toContain("setExtensionEnabled");
   });
 
-  it("refuses to enable an extension a current advisory covers until that advisory is acknowledged", async () => {
+  it("refuses to enable an extension a current critical advisory covers, whatever was acknowledged", async () => {
+    const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
+    const key = advisoryKey("critical", "maps", advisory);
+    feedDocument.critical = [["maps", advisory]];
+    state.acks.set("maps", new Set([key]));
+    const legacy = { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: key };
+    await expect(
+      enableExtension(ctx, legacy as Parameters<typeof enableExtension>[1]),
+    ).rejects.toMatchObject({
+      code: "EXTENSION_REVOKED",
+      message:
+        'Extension "maps" is under a security advisory (credential theft) that covers version 1.2.0 and earlier; update it to a later version to enable it',
+    });
     feedDocument.critical = [["maps", { reason: "credential theft" }]];
-    const key = advisoryKey("critical", "maps", { reason: "credential theft" });
-    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
-      `Extension "maps" is under a security advisory (credential theft); acknowledge advisory ${key} to enable it`,
+    await expect(enableExtension(ctx, { id: "maps", actorId: null })).rejects.toThrow(
+      'Extension "maps" is under a security advisory (credential theft) that covers every version; it cannot be enabled',
     );
     expect(state.enabled.get("maps")).toBe(false);
     expect(state.order).not.toContain("setExtensionEnabled");
-    await enableExtension(ctx, { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: key });
-    expect(state.enabled.get("maps")).toBe(true);
-    expect(state.acks.get("maps")).toEqual(new Set([key]));
+    expect(acknowledgeAdvisory).not.toHaveBeenCalled();
+    expect(acknowledgedAdvisoryKeys).not.toHaveBeenCalled();
   });
 
-  it("enables without a new acknowledgement when the same advisory was acknowledged before", async () => {
-    feedDocument.critical = [["maps", { reason: "credential theft", maxVersion: "1.2.0" }]];
-    state.acks.set(
-      "maps",
-      new Set([
-        advisoryKey("critical", "maps", { reason: "credential theft", maxVersion: "1.2.0" }),
-      ]),
-    );
-    await enableExtension(ctx, { id: "maps", actorId: "u1" });
-    expect(state.enabled.get("maps")).toBe(true);
-  });
-
-  it("refuses again once the acknowledged advisory is widened", async () => {
-    state.acks.set(
-      "maps",
-      new Set([
-        advisoryKey("critical", "maps", { reason: "credential theft", maxVersion: "1.2.0" }),
-      ]),
-    );
+  it("checks the feed again when a job resumes after an earlier release journalled its check", async () => {
+    journal.on = true;
+    journal.steps.set("enable.compatibility", null);
     feedDocument.critical = [["maps", { reason: "credential theft" }]];
-    await expect(
-      enableExtension(ctx, {
-        id: "maps",
-        actorId: "u1",
-        acknowledgedAdvisoryKey: advisoryKey("critical", "maps", {
-          reason: "credential theft",
-          maxVersion: "1.2.0",
-        }),
-      }),
-    ).rejects.toThrow("is under a security advisory");
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toMatchObject({
+      code: "EXTENSION_REVOKED",
+    });
     expect(state.enabled.get("maps")).toBe(false);
   });
 
-  it("enables an extension the advisory no longer covers, and one only withdrawn", async () => {
+  it("enables an installed version newer than the advisory covers, and one only withdrawn", async () => {
     feedDocument.critical = [["maps", { reason: "credential theft", maxVersion: "1.1.0" }]];
     feedDocument.removed = [["wx", "abandoned"]];
     await enableExtension(ctx, { id: "maps", actorId: "u1" });
@@ -924,23 +987,22 @@ describe("enableExtension", () => {
     expect(state.enabled.get("maps")).toBe(false);
   });
 
-  it("stores the acknowledgement together with the enabled state", async () => {
-    await enableExtension(ctx, {
-      id: "maps",
-      actorId: "u1",
-      acknowledgedAdvisoryKey: "a".repeat(64),
-    });
-    expect(state.acks.get("maps")).toEqual(new Set(["a".repeat(64)]));
+  it("stores no acknowledgement, not even one a queued job carries", async () => {
+    const legacy = { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: "a".repeat(64) };
+    await enableExtension(ctx, legacy as Parameters<typeof enableExtension>[1]);
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(acknowledgeAdvisory).not.toHaveBeenCalled();
+    expect(state.acks.get("maps")).toBeUndefined();
   });
 
-  it("removes the containers it started and keeps the acknowledgement when the services do not become healthy", async () => {
+  it("removes the containers it started when the services do not become healthy", async () => {
     vi.mocked(waitForExtensionServicesHealthy).mockImplementationOnce(async () => {
       state.order.push("waitForExtensionServicesHealthy");
       throw new Error("maps-geocoder kept restarting");
     });
-    await expect(
-      enableExtension(ctx, { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: "b".repeat(64) }),
-    ).rejects.toThrow("maps-geocoder kept restarting");
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "maps-geocoder kept restarting",
+    );
     expect(
       vi
         .mocked(dockerComposeAction)
@@ -951,7 +1013,6 @@ describe("enableExtension", () => {
       ["maps-geocoder", expect.stringMatching(/^opk1_/)],
     ]);
     expect(state.enabled.get("maps")).toBe(false);
-    expect(state.acks.get("maps")).toEqual(new Set(["b".repeat(64)]));
     expect(state.order.slice(state.order.indexOf("waitForExtensionServicesHealthy"))).toEqual([
       "waitForExtensionServicesHealthy",
       "dockerComposeAction",
@@ -1220,20 +1281,17 @@ describe("handleExtensionEnableJob", () => {
     expect(state.enabled.get("wx")).toBe(true);
   });
 
-  it("brings the advisory notice up to date once the enabled state and the acknowledgement are stored", async () => {
+  it("brings the advisory notice up to date once the enabled state is stored", async () => {
     state.enabled.set("maps", false);
-    feedDocument.critical = [["maps", { reason: "credential theft" }]];
-    const key = advisoryKey("critical", "maps", { reason: "credential theft" });
     enforceRevocations.mockImplementationOnce(async () => {
       state.order.push("enforceRevocations");
       expect(state.enabled.get("maps")).toBe(true);
-      expect(state.acks.get("maps")).toEqual(new Set([key]));
     });
     await handleExtensionEnableJob({
       ...ctx,
-      payload: { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: key },
+      payload: { id: "maps", actorId: "u1" },
     } as JobContext);
-    // The stored copy is enough: the administrator has just read this advisory.
+    // The stored copy is enough: the job has just asked the feed.
     expect(enforceRevocations).toHaveBeenCalledWith({ only: "maps", exceptJobId: ctx.jobId });
     expect(state.order.indexOf("enforceRevocations")).toBeGreaterThan(
       state.order.lastIndexOf("setExtensionEnabled"),
@@ -1282,23 +1340,32 @@ describe("handleExtensionEnableJob", () => {
       /^Extension "maps" is under a security advisory \(stolen keys \[31m xxx/,
     );
     expect(message.length).toBeLessThan(700);
-    expect(message).toContain(
-      `acknowledge advisory ${advisoryKey("critical", "maps", { reason })} to enable it`,
-    );
+    expect(message).toMatch(/that covers every version; it cannot be enabled$/);
   });
 
-  it("refuses a payload without an extension or with a malformed acknowledgement", async () => {
+  it("refuses a payload without an extension", async () => {
     state.enabled.set("wx", false);
     await expect(
       handleExtensionEnableJob({ ...ctx, payload: { actorId: "u1" } } as JobContext),
     ).rejects.toThrow("extension enable job is missing id");
+    expect(state.enabled.get("wx")).toBe(false);
+  });
+
+  it("enables for the host without an actor and ignores an acknowledgement a queued job carries", async () => {
+    state.enabled.set("wx", false);
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { id: "wx", actorId: null } } as JobContext),
+    ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
+    expect(state.enabled.get("wx")).toBe(true);
+    state.enabled.set("wx", false);
     await expect(
       handleExtensionEnableJob({
         ...ctx,
         payload: { id: "wx", actorId: "u1", acknowledgedAdvisoryKey: "nope" },
       } as JobContext),
-    ).rejects.toThrow();
-    expect(state.enabled.get("wx")).toBe(false);
+    ).resolves.toMatchObject({ id: "wx" });
+    expect(acknowledgeAdvisory).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
   });
 });
 

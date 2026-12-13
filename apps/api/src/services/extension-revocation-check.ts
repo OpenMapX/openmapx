@@ -1,8 +1,9 @@
 /**
  * The daily read of the revocation feed and what it means for installed
- * extensions. Only the feed acts on an installed copy: a catalogue's own
- * denial block, the default catalogue's included, refuses installs and updates
- * but never disables what is installed. Nothing is uninstalled or deleted.
+ * extensions. The feed only informs: it raises and clears notices, and never
+ * disables, stops, uninstalls or deletes anything, whatever an old setting or
+ * an earlier acknowledgement says. A catalogue's own denial block, the default
+ * catalogue's included, blocks affected versions on install, update and enable. The daily task reads only the feed.
  */
 import { getIntegration } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
@@ -12,13 +13,8 @@ import { reconcileExtensionState } from "./extension-compatibility";
 import { criticalAdvisoryFor, mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { readExtensionPolicy } from "./extension-policy";
 import { advisoryKey, advisoryText, readRevocations } from "./extension-revocations";
-import {
-  acknowledgedAdvisoryKeys,
-  activeExtensionJobIds,
-  serializeExtensionChecks,
-} from "./extension-state";
+import { activeExtensionJobIds, serializeExtensionChecks } from "./extension-state";
 import { listInstalledExtensions } from "./extension-store";
-import { jobRunner } from "./job-runner";
 import { registerPeriodicTask } from "./scheduler";
 
 export const REVOCATION_CHECK_TASK_NAME = "extensions-revocation-check";
@@ -62,44 +58,53 @@ export function nextRevocationCheckDelayMs(input: {
 function boundText(maxVersion: string | undefined): string {
   return maxVersion === undefined
     ? " Affects every version."
-    : ` Affects version ${maxVersion} and earlier; update to a later version.`;
+    : ` Affects version ${maxVersion} and earlier.`;
 }
 
 /**
- * Applies the feed to installed extensions: a withdrawn one gets an item, one
- * a critical advisory covers gets an item and, with remote disable on, a
- * disable job, unless an administrator acknowledged that very advisory and
- * enabled it again. The denials are the feed's stored copy, fresh or stale,
- * so an earlier denial stays in force while the feed cannot be read. When the
- * stored copy cannot be read and no fresh answer replaced it, nothing is
- * changed: no item is raised or cleared and no disable is queued. An extension
- * an uninstall is removing is skipped so no notice is left behind after its
- * row is gone; one another job is changing still gets its attention items,
- * while that job finishes before any disable is queued; one whose only job is
- * a disable likewise gets its items without a second disable. `exceptJobId` is
- * the job that asks, which holds the extension itself.
+ * What the extension does now and what the host operator can do about it.
+ * Disabling and updating are host operations: the notice asks the host
+ * operator for them, and its link only opens the extensions page. Why a
+ * disabled extension is disabled is not recorded, so the text says only that
+ * it is.
+ */
+function guidanceText(state: "running" | "disabled" | "pending", bounded: boolean): string {
+  if (state === "running")
+    return bounded
+      ? " It is still running. Ask the host operator to disable it or update it to a safe version."
+      : " It is still running. Ask the host operator to disable it until a safe version is available.";
+  const now =
+    state === "pending"
+      ? " Disable is pending. Integration code is still loaded."
+      : " The extension is disabled.";
+  return bounded
+    ? `${now} Ask the host operator to update it to a safe version before it is enabled again.`
+    : now;
+}
+
+/**
+ * Applies the feed to installed extensions as notices: a withdrawn one gets a
+ * warning, one a critical advisory covers gets a critical notice for as long
+ * as the advisory covers its installed version. Neither queues a job. The
+ * advisories are the feed's stored copy, fresh or stale, so an earlier one
+ * stays shown while the feed cannot be read. When the stored copy cannot be
+ * read and no fresh answer replaced it, nothing is raised or cleared. An
+ * extension an uninstall is removing is skipped so no notice is left behind
+ * after its row is gone; `exceptJobId` is the job that asks, which holds the
+ * extension itself.
  */
 export async function enforceRevocations(
   options: { only?: string; maxAgeMs?: number; exceptJobId?: string } = {},
-): Promise<{ disabled: string[]; flagged: string[]; cleared: string[] }> {
+): Promise<{ flagged: string[]; cleared: string[] }> {
   const { only, maxAgeMs = Number.POSITIVE_INFINITY, exceptJobId } = options;
   return serializeExtensionChecks(async () => {
-    const result = { disabled: [] as string[], flagged: [] as string[], cleared: [] as string[] };
+    const result = { flagged: [] as string[], cleared: [] as string[] };
     const { document, unverified } = await readRevocations({ maxAgeMs });
     if (unverified) return result;
     const removed = new Map(document.removed);
     const kill = { critical: mergeCriticalAdvisories(document.critical) };
-    const { remoteDisable } = await readExtensionPolicy();
     const removing = await activeExtensionJobIds({
       types: ["extension.remove"],
-      ...(exceptJobId === undefined ? {} : { exceptJobId }),
-    });
-    const held = await activeExtensionJobIds({
-      types: ["extension.install", "extension.enable", "extension.purge"],
-      ...(exceptJobId === undefined ? {} : { exceptJobId }),
-    });
-    const disabling = await activeExtensionJobIds({
-      types: ["extension.disable"],
       ...(exceptJobId === undefined ? {} : { exceptJobId }),
     });
     for (const extension of await listInstalledExtensions()) {
@@ -131,61 +136,29 @@ export async function enforceRevocations(
       const advisory = criticalAdvisoryFor(kill, id, extension.installedVersion);
       if (advisory) {
         flagged = true;
-        const key = advisoryKey("critical", id, advisory);
-        const detail = `${advisoryText(advisory.reason)}${boundText(advisory.maxVersion)}`;
         const pending =
           !extension.enabled &&
           extension.components.some(
             ({ kind, componentId }) =>
               kind === "integration" && getIntegration(componentId)?.loadState === "loaded",
           );
-        const pendingText = " Disable is pending. Integration code is still loaded.";
-        // Only the advisory the administrator saw is acknowledged: a widened
-        // or edited one has another key and is acted on again. The last
-        // sentence says what the extension does now, whoever brought that
-        // about: why a disabled extension is disabled is not recorded.
-        if ((await acknowledgedAdvisoryKeys(id)).has(key)) {
-          await raiseAttention({
-            key: advisoryAttentionKey,
-            severity: "warning",
-            source: "extensions",
-            code: "extension-advisory",
-            params: { name },
-            title: `Security advisory for ${name}`,
-            detail: extension.enabled
-              ? `${detail} Re-enabled by an administrator.`
-              : pending
-                ? `${detail} An administrator acknowledged this advisory.${pendingText}`
-                : `${detail} An administrator acknowledged this advisory; the extension is disabled.`,
-            action: EXTENSIONS_ACTION,
-            occurrenceRef: `reenabled:${key}`,
-          });
-        } else {
-          let state = "";
-          if (!extension.enabled) state = pending ? pendingText : " The extension is disabled.";
-          else if (!remoteDisable)
-            state =
-              " Automatic disabling is turned off (extensions.remoteDisable), so it keeps running until an administrator disables, updates or uninstalls it.";
-          await raiseAttention({
-            key: advisoryAttentionKey,
-            severity: "critical",
-            source: "extensions",
-            code: "extension-advisory",
-            params: { name },
-            title: `Security advisory for ${name}`,
-            detail: `${detail}${state}`,
-            action: EXTENSIONS_ACTION,
-            occurrenceRef: key,
-          });
-          if (remoteDisable && extension.enabled && !disabling.has(id) && !held.has(id)) {
-            await jobRunner.enqueue(
-              "extension.disable",
-              { id, actorId: null, reason: "advisory", advisoryKey: key },
-              null,
-            );
-            result.disabled.push(id);
-          }
-        }
+        const state = extension.enabled ? "running" : pending ? "pending" : "disabled";
+        // One occurrence per advisory: a widened or edited one has another key
+        // and notifies again.
+        await raiseAttention({
+          key: advisoryAttentionKey,
+          severity: "critical",
+          source: "extensions",
+          code: "extension-advisory",
+          params: { name },
+          title: `Security advisory for ${name}`,
+          detail: `${advisoryText(advisory.reason)}${boundText(advisory.maxVersion)}${guidanceText(
+            state,
+            advisory.maxVersion !== undefined,
+          )}`,
+          action: EXTENSIONS_ACTION,
+          occurrenceRef: advisoryKey("critical", id, advisory),
+        });
       } else await resolveAttention(advisoryAttentionKey);
 
       if (flagged) result.flagged.push(id);
@@ -206,8 +179,9 @@ async function applyStoredRevocations(): Promise<void> {
 /**
  * One daily run: the feed is read when the check is on (the setting turns off
  * only this scheduled request; the reads that are part of an administrator's
- * action stay), then the stored copy is enforced and installed extensions are
- * reconciled with what this release can run. Each part runs on its own.
+ * action stay), then the stored copy's notices are brought up to date and
+ * installed extensions are reconciled with what this release can run. Each
+ * part runs on its own.
  */
 export async function runRevocationCheck(): Promise<void> {
   try {
@@ -274,7 +248,7 @@ export function registerExtensionRevocationCheck(
         logFailure("The time of the last revocation read could not be determined", err);
       }
       if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
-        // Browsing can postpone the network request, never enforcement or retries.
+        // Browsing can postpone the network request, never the notices or the reconciliation.
         await enforceAndReconcile();
         return;
       }

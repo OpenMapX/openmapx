@@ -213,13 +213,6 @@ export async function deleteApiDataManagerTransitSourcesSourceIdRequest<T>(
 ): Promise<T> {
   return deleteApiDataManagerTransitSourcesSourceIdBound<T>(url, options);
 }
-const disableAdminExtensionBound = bindAdminOperation("disableAdminExtension");
-export async function disableAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return disableAdminExtensionBound<T>(url, options);
-}
 const disableAdminIntegrationBound = bindAdminOperation("disableAdminIntegration");
 export async function disableAdminIntegrationRequest<T>(
   url: string,
@@ -251,13 +244,6 @@ export async function downloadAdminServiceBackupRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return downloadAdminServiceBackupBound<T>(url, options);
-}
-const enableAdminExtensionBound = bindAdminOperation("enableAdminExtension");
-export async function enableAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return enableAdminExtensionBound<T>(url, options);
 }
 const enableAdminIntegrationBound = bindAdminOperation("enableAdminIntegration");
 export async function enableAdminIntegrationRequest<T>(
@@ -690,13 +676,6 @@ export async function importAdminArtifactTransferRequest<T>(
 ): Promise<T> {
   return importAdminArtifactTransferBound<T>(url, options);
 }
-const installAdminExtensionBound = bindAdminOperation("installAdminExtension");
-export async function installAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return installAdminExtensionBound<T>(url, options);
-}
 const installAdminStandaloneIntegrationBound = bindAdminOperation(
   "installAdminStandaloneIntegration",
 );
@@ -1013,13 +992,6 @@ export async function previewAdminCredentialTransferRequest<T>(
 ): Promise<T> {
   return previewAdminCredentialTransferBound<T>(url, options);
 }
-const previewAdminExtensionInstallBound = bindAdminOperation("previewAdminExtensionInstall");
-export async function previewAdminExtensionInstallRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminExtensionInstallBound<T>(url, options);
-}
 const previewAdminOperationBound = bindAdminOperation("previewAdminOperation");
 export async function previewAdminOperationRequest<T>(
   url: string,
@@ -1073,13 +1045,6 @@ export async function pruneAdminServiceBackupsRequest<T>(
 ): Promise<T> {
   return pruneAdminServiceBackupsBound<T>(url, options);
 }
-const purgeAdminExtensionBound = bindAdminOperation("purgeAdminExtension");
-export async function purgeAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return purgeAdminExtensionBound<T>(url, options);
-}
 const refreshAdminExtensionCatalogBound = bindAdminOperation("refreshAdminExtensionCatalog");
 export async function refreshAdminExtensionCatalogRequest<T>(
   url: string,
@@ -1100,13 +1065,6 @@ export async function reloadAdminIntegrationsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return reloadAdminIntegrationsBound<T>(url, options);
-}
-const removeAdminExtensionBound = bindAdminOperation("removeAdminExtension");
-export async function removeAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return removeAdminExtensionBound<T>(url, options);
 }
 const removeAdminExtensionSourceBound = bindAdminOperation("removeAdminExtensionSource");
 export async function removeAdminExtensionSourceRequest<T>(
@@ -1286,13 +1244,6 @@ export async function testAdminIntegrationCredentialsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return testAdminIntegrationCredentialsBound<T>(url, options);
-}
-const updateAdminExtensionBound = bindAdminOperation("updateAdminExtension");
-export async function updateAdminExtensionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return updateAdminExtensionBound<T>(url, options);
 }
 const updateAdminExtensionSettingsBound = bindAdminOperation("updateAdminExtensionSettings");
 export async function updateAdminExtensionSettingsRequest<T>(

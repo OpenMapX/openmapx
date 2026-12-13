@@ -205,25 +205,29 @@ describe("shared smoke helpers", () => {
   });
   it("installs with the caller's options and waits for the queued job", () => {
     const run = sourced(
-      `admin_cli() { echo "args: $*"; echo "Install queued (job j9). Track it under Admin → Activity."; }; wait_for_job() { echo "waited $1"; }; install_extension https://example.org/extension.json --confirmation abc`,
+      `admin_cli() { return 1; }; openmapx() { echo "args: $*"; echo "Install queued (job j9). Track it under Admin → Activity."; }; wait_for_job() { echo "waited $1"; }; install_extension https://example.org/extension.json --confirmation abc`,
     );
     expect(run.stdout).toContain(
       "args: ext install https://example.org/extension.json --confirmation abc",
     );
     expect(run.stdout).toContain("waited j9");
-    const silent = sourced(`admin_cli() { echo "nothing"; }; install_extension demo`);
+    const silent = sourced(
+      `admin_cli() { return 1; }; openmapx() { echo "nothing"; }; install_extension demo`,
+    );
     expect(silent.stderr).toContain("ext install printed no job id");
   });
   it("reads the confirmation fingerprint from the preview", () => {
     const run = sourced(
-      `admin_cli() { printf '{\\n  "confirmation": "%s"\\n}\\n' "${"a".repeat(64)}"; }; extension_confirmation demo`,
+      `admin_cli() { return 1; }; openmapx() { printf '{\\n  "confirmation": "%s"\\n}\\n' "${"a".repeat(64)}"; }; extension_confirmation demo`,
     );
     expect(run.stdout.trim()).toBe("a".repeat(64));
     const line = sourced(
-      `admin_cli() { echo "Grants: none"; echo "Confirmation: ${"b".repeat(64)}"; }; extension_confirmation demo`,
+      `admin_cli() { return 1; }; openmapx() { echo "Grants: none"; echo "Confirmation: ${"b".repeat(64)}"; }; extension_confirmation demo`,
     );
     expect(line.stdout.trim()).toBe("b".repeat(64));
-    const none = sourced(`admin_cli() { echo "nothing"; }; extension_confirmation demo`);
+    const none = sourced(
+      `admin_cli() { return 1; }; openmapx() { echo "nothing"; }; extension_confirmation demo`,
+    );
     expect(none.stderr).toContain("ext preview printed no confirmation");
   });
   it("appends the session and the origin to every CLI call", () => {
@@ -331,12 +335,14 @@ describe("extension cases behind their switches", () => {
 
   it("reads the queued job of a lifecycle command and waits for it", () => {
     const run = sourced(
-      `admin_cli() { echo "args: $*"; echo "Disable queued (job j7)."; }; wait_for_job() { echo "waited $1"; }; extension_job extensions disable demo`,
+      `admin_cli() { return 1; }; openmapx() { echo "args: $*"; echo "Disable queued (job j7)."; }; wait_for_job() { echo "waited $1"; }; extension_job extensions disable demo`,
     );
     expect(run.status).toBe(0);
     expect(run.stdout).toContain("args: extensions disable demo");
     expect(run.stdout).toContain("waited j7");
-    const silent = sourced(`admin_cli() { echo "nothing"; }; extension_job extensions enable demo`);
+    const silent = sourced(
+      `admin_cli() { return 1; }; openmapx() { echo "nothing"; }; extension_job extensions enable demo`,
+    );
     expect(silent.status).not.toBe(0);
     expect(silent.stderr).toContain("extensions enable printed no job id");
   });
@@ -788,7 +794,8 @@ admin_api() {
       ;;
   esac
 }
-admin_cli() {
+admin_cli() { return 1; }
+openmapx() {
   printf '%s\\n' "$*" >> ${JSON.stringify(cliLog)}
   case "$1 $2" in
     "ext preview")

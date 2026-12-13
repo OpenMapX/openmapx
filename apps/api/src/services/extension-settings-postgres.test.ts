@@ -434,10 +434,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         getAdminSession: vi.fn().mockReturnValue(session),
         tryAdminSession: vi.fn().mockResolvedValue(session),
       }));
-      vi.doMock("../utils/rate-limit", () => ({
-        extensionPreviewLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-        storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-      }));
+      vi.doMock("../utils/rate-limit", () => ({}));
       vi.doMock("./job-runner", () => ({
         jobRunner: { enqueue: vi.fn(), enqueueMaintenance, wake: vi.fn() },
       }));

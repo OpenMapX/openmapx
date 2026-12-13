@@ -3,7 +3,7 @@ import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson } from "@openmapx/core/ops";
-import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -57,6 +57,7 @@ import {
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
+import { hostOwnedJob, isHostOwnedJob } from "./host-owned-jobs";
 import { IntegrationBindingConflict } from "./integration-application";
 import {
   IntegrationBindingNotApplied,
@@ -959,13 +960,22 @@ class AdminJobRunner {
     return (await this.requestCancellation(jobId)) === true;
   }
 
-  async requestCancellation(jobId: string): Promise<boolean | "pending" | "running-reload"> {
+  async requestCancellation(
+    jobId: string,
+  ): Promise<boolean | "pending" | "running-reload" | "host-owned"> {
     const canceledAt = new Date();
+    // Neither update ever matches a host-owned extension job, so a refusal
+    // writes, signals and asks the agent nothing.
     const queued = await db
       .update(adminJob)
       .set({ status: "cancelled", finishedAt: canceledAt })
       .where(
-        and(eq(adminJob.id, jobId), eq(adminJob.status, "queued"), noUnsettledManagedOperation()),
+        and(
+          eq(adminJob.id, jobId),
+          eq(adminJob.status, "queued"),
+          not(hostOwnedJob()),
+          noUnsettledManagedOperation(),
+        ),
       )
       .returning({ id: adminJob.id });
     if (queued.length > 0) {
@@ -987,6 +997,7 @@ class AdminJobRunner {
           eq(adminJob.id, jobId),
           inArray(adminJob.status, ["running", "cancel_pending"]),
           not(eq(adminJob.type, "integration.reload")),
+          not(hostOwnedJob()),
           not(committedSettings),
           // Its unfinished rollback holds changes only it can settle.
           not(extensionJobPendingRecovery()),
@@ -1005,7 +1016,8 @@ class AdminJobRunner {
           ),
         )
         .limit(1);
-      return reload ? "running-reload" : false;
+      if (reload) return "running-reload";
+      return (await isHostOwnedJob(jobId)) ? "host-owned" : false;
     }
     this.announce(jobId, "cancel_pending");
     const activeRun = this.activeRuns.get(jobId);
@@ -1860,6 +1872,22 @@ class AdminJobRunner {
       );
       if (claimed) await this.launchJob(claimed, true, signal);
     }
+    // A one-shot operator command commits in a different process. Wake the
+    // normal queue here so a lost reply or an otherwise idle API cannot
+    // strand the request. Only the pump claims new jobs.
+    if (signal?.aborted || this.pumpStopped || this.active.size >= this.maxConcurrent) return;
+    const [queued] = await db
+      .select({ id: adminJob.id })
+      .from(adminJob)
+      .where(
+        and(
+          inArray(adminJob.type, [...EXTENSION_WORKFLOW_JOB_TYPES]),
+          adminJobStatusIn(adminJob.status, ["queued"]),
+          isNull(adminJob.createdByUserId),
+        ),
+      )
+      .limit(1);
+    if (queued && !signal?.aborted) this.wake();
   }
 }
 

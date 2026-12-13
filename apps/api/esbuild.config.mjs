@@ -59,7 +59,8 @@ const noRelativeIntegrationsImports = {
 await build({
   // migrate.ts is the one-shot migration step `openmapx services update` runs
   // before it replaces the API container.
-  entryPoints: ["src/server.ts", "src/migrate.ts"],
+  // The host CLI passes one extension request on stdin to the installed API.
+  entryPoints: ["src/server.ts", "src/migrate.ts", "src/extension-host-worker.ts"],
   bundle: true,
   platform: "node",
   target: "node24",
@@ -67,4 +68,14 @@ await build({
   external,
   outdir: "dist",
   plugins: [noRelativeIntegrationsImports],
+});
+
+// Keep the deadline and memory protection ahead of all API module imports.
+await build({
+  entryPoints: ["src/extension-host.ts"],
+  bundle: false,
+  platform: "node",
+  target: "node24",
+  format: "esm",
+  outdir: "dist",
 });

@@ -1,36 +1,38 @@
 import { createInterface } from "node:readline/promises";
 import { ApiClientError } from "@openmapx/core";
 import {
-  disableAdminExtension,
-  enableAdminExtension,
-  installAdminExtension,
   listAdminExtensionCatalog,
   listAdminInstalledExtensions,
   listAdminRetainedExtensions,
-  previewAdminExtensionInstall,
-  purgeAdminExtension,
-  removeAdminExtension,
   retryAdminActivityJobRecovery,
   setAdminExtensionPrereleases,
   unwrapAdminResponse,
-  updateAdminExtension,
 } from "@openmapx/core/api-admin-sdk";
-import { ADVISORY_KEY_PATTERN } from "@openmapx/core/api-contracts";
+import type { AdminExtensionPreviewRequest } from "@openmapx/core/api-contracts";
 import type { Command } from "commander";
 import { type AdminSessionOptions, withAdminSessionOptions } from "../lib/admin-session";
 import {
   collectSettings,
   createExtensionAdminClient,
   EXTENSION_READ_TIMEOUT_MS,
-  EXTENSION_RESOLUTION_TIMEOUT_MS,
   printExtensionPreview,
+  queuedJobId,
   readSettingFromStandardInput,
   refuseSecretsOnCommandLine,
   repeatable,
   requireReviewedConfirmation,
-  retryLifecycleOnRateLimit,
   runExtensionAction,
+  runHostExtensionAction,
+  validatedPreview,
 } from "../lib/extension-admin";
+import {
+  changeHostExtension,
+  HostExtensionError,
+  installHostExtension,
+  previewHostExtension,
+  updateHostExtension,
+} from "../lib/extension-host";
+import { refuseInAgent } from "../lib/host-only";
 import { log, table } from "../lib/output";
 import { disableExtensionOffline } from "./extensions-offline";
 
@@ -40,89 +42,35 @@ const SET_HELP = "A setting of the extension; not for a secret one (repeatable)"
 const SET_FILE_HELP =
   "A setting read from a file, which a secret one needs; - reads standard input; exactly one trailing newline is removed (repeatable)";
 
-function selector(idOrUrl: string) {
+function selector(idOrUrl: string): AdminExtensionPreviewRequest {
   return /^https?:\/\//.test(idOrUrl) ? { manifestUrl: idOrUrl } : { id: idOrUrl };
 }
 
+/** Of a failed host operation, only the transport's operator-facing refusal is printed. */
+const hostRefusal = (error: unknown) =>
+  error instanceof HostExtensionError ? error.message : null;
+
 /**
- * Disables an extension through the API, as the administrator session in
- * `session`; returns the exit code. The job leaves the extension's
- * integrations out and stops its services.
+ * Reads the settings, takes a fresh review of `target` and checks the
+ * reviewed confirmation against it and that no secret came with `--set`,
+ * all before any setting is sent. The review is a check, never consent.
  */
-export async function disableExtensionOnline(
-  id: string,
-  session?: Partial<AdminSessionOptions>,
-): Promise<number> {
-  if (!session?.sessionFile) {
-    log.err(
-      "Pass --session-file to disable the extension through the API, or --offline to disable it without the API.",
-    );
-    return 1;
-  }
-  const sessionOptions = { ...session, sessionFile: session.sessionFile };
-  let jobId: string | undefined;
-  await runExtensionAction(async () => {
-    const client = createExtensionAdminClient(sessionOptions);
-    jobId = (
-      await retryLifecycleOnRateLimit(async () =>
-        unwrapAdminResponse(
-          await disableAdminExtension(id, undefined, {
-            client,
-            timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-          }),
-        ),
-      )
-    ).jobId;
-  });
-  if (jobId === undefined) return 1;
-  printQueuedJob("Disable", jobId);
-  return 0;
+async function reviewedChange(
+  target: AdminExtensionPreviewRequest,
+  opts: SettingsOptions & { confirmation: string },
+) {
+  const collected = collectSettings(opts.set, opts.setFile);
+  if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
+  const preview = validatedPreview(await previewHostExtension(target));
+  const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
+  refuseSecretsOnCommandLine(preview, collected);
+  const { settings } = collected;
+  return { confirmation, ...(settings ? { settings } : {}) };
 }
 
 function printQueuedJob(action: string, jobId: string): void {
   log.ok(`${action} queued (job ${jobId}).`);
   log.info("The job still has to finish. Follow it under Admin → Activity.");
-}
-
-/**
- * The validated parts of a refusal's payload a command words itself: the
- * advisory an enable must acknowledge, or the erasures a keep-data uninstall
- * waits for. Anything else is left to `runExtensionAction`.
- */
-function conflictPayload(error: unknown): {
-  advisory?: { key: string; reason: string; maxVersion: string | null };
-  pendingErasures?: number;
-} {
-  if (!(error instanceof ApiClientError) || error.status !== 409) return {};
-  const payload = (error.payload ?? {}) as {
-    advisory?: { key?: unknown; reason?: unknown; maxVersion?: unknown };
-    pendingErasures?: unknown;
-  };
-  const advisory = payload.advisory;
-  if (
-    advisory &&
-    typeof advisory.key === "string" &&
-    ADVISORY_KEY_PATTERN.test(advisory.key) &&
-    typeof advisory.reason === "string" &&
-    (advisory.maxVersion === null || typeof advisory.maxVersion === "string")
-  )
-    return {
-      advisory: { key: advisory.key, reason: advisory.reason, maxVersion: advisory.maxVersion },
-    };
-  if (
-    typeof payload.pendingErasures === "number" &&
-    Number.isInteger(payload.pendingErasures) &&
-    payload.pendingErasures > 0
-  )
-    return { pendingErasures: payload.pendingErasures };
-  return {};
-}
-
-/** The versions an advisory covers, in the platform's words. */
-function advisoryBound(maxVersion: string | null): string {
-  return maxVersion === null
-    ? " Affects every version."
-    : ` Affects version ${maxVersion} and earlier; update to a later version.`;
 }
 
 /**
@@ -145,24 +93,26 @@ async function confirmDeletion(question: string, yes: boolean | undefined): Prom
   }
 }
 
+/** Queues an enable, disable, removal or data removal on the host and says so. */
+async function changeOnHost(
+  request: Parameters<typeof changeHostExtension>[0],
+  action: string,
+): Promise<void> {
+  printQueuedJob(action, queuedJobId(await changeHostExtension(request)));
+}
+
 /** The state column of `extensions list`. */
 function stateOf(extension: {
   enabled: boolean;
   disabledReason: string | null;
   advisoryKey?: string | null;
-  advisoryAcknowledged?: boolean;
 }): string {
-  if (extension.enabled) {
-    if (extension.advisoryKey !== null && extension.advisoryKey !== undefined) {
-      return extension.advisoryAcknowledged
-        ? "enabled (advisory acknowledged)"
-        : "enabled (advisory)";
-    }
-    return "enabled";
-  }
-  if (extension.disabledReason === "advisory") return "disabled (advisory)";
+  if (extension.enabled)
+    return extension.advisoryKey === null || extension.advisoryKey === undefined
+      ? "enabled"
+      : "enabled (advisory)";
   if (extension.disabledReason === "incompatible") return "disabled (incompatible)";
-  return "disabled";
+  return extension.advisoryKey ? "disabled (advisory)" : "disabled";
 }
 
 export function registerExtCommands(program: Command): void {
@@ -171,73 +121,39 @@ export function registerExtCommands(program: Command): void {
     .alias("ext")
     .description("Browse and manage extensions (the unified store: integrations + services)");
 
+  // Enable, disable, remove and purge run on the host, through its own
+  // transport: no administrator session, API origin or HTTP request is involved.
   ext
     .command("disable <id>")
     .description(
-      "Disable an installed extension so the API leaves its integrations out at the next start",
+      "Queue disabling an installed extension on this host: its integrations are left out and its services stop",
     )
     .option(
       "--offline",
-      "Write the database directly, without the API (host only); restart the api service afterwards",
+      "Disable through PostgreSQL and stop the extension's services without the API. Restart the API afterward",
     )
-    // The session options of the other actions, optional here: --offline needs none.
-    .option(
-      "--session-file <path>",
-      "Operator-provided mode-0600 Better Auth session-cookie file (not with --offline)",
-    )
-    .option("--api-origin <origin>", "HTTPS API origin (default: https://DOMAIN)")
-    .option("--allow-loopback-http", "Allow HTTP only to a loopback origin for development")
-    .action(async (id: string, opts: Partial<AdminSessionOptions> & { offline?: boolean }) => {
-      const { offline, ...session } = opts;
-      process.exitCode = offline
-        ? await disableExtensionOffline(id)
-        : await disableExtensionOnline(id, session);
+    .action(async (id: string, opts: { offline?: boolean }) => {
+      refuseInAgent("ext disable");
+      if (opts.offline) {
+        process.exitCode = await disableExtensionOffline(id);
+        return;
+      }
+      await runHostExtensionAction(
+        () => changeOnHost({ action: "disable", target: { id } }, "Disable"),
+        hostRefusal,
+      );
     });
 
-  withAdminSessionOptions(ext.command("enable <id>"))
-    .description(
-      "Queue enabling an installed extension; under a security advisory, only with --acknowledge-advisory",
-    )
-    .option(
-      "--acknowledge-advisory <key>",
-      "Enable despite the security advisory with this key, which a refused enable prints",
-    )
-    .action((id: string, opts: AdminSessionOptions & { acknowledgeAdvisory?: string }) =>
-      runExtensionAction(async () => {
-        const key = opts.acknowledgeAdvisory;
-        if (key !== undefined && !ADVISORY_KEY_PATTERN.test(key)) {
-          log.err(
-            "An advisory key is 64 lower-case hexadecimal characters, as a refused enable prints it.",
-          );
-          process.exitCode = 1;
-          return;
-        }
-        const client = createExtensionAdminClient(opts);
-        let jobId: string;
-        try {
-          jobId = (
-            await retryLifecycleOnRateLimit(async () =>
-              unwrapAdminResponse(
-                await enableAdminExtension(id, key ? { acknowledgeAdvisory: key } : undefined, {
-                  client,
-                  timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-                }),
-              ),
-            )
-          ).jobId;
-        } catch (error) {
-          const { advisory } = conflictPayload(error);
-          if (!advisory) throw error;
-          log.err(
-            `Security advisory: ${JSON.stringify(advisory.reason).slice(1, -1)}${advisoryBound(advisory.maxVersion)}`,
-          );
-          log.err(`Re-run with --acknowledge-advisory ${advisory.key} to enable it anyway.`);
-          process.exitCode = 1;
-          return;
-        }
-        printQueuedJob("Enable", jobId);
-      }),
-    );
+  ext
+    .command("enable <id>")
+    .description("Queue enabling an installed extension on this host")
+    .action(async (id: string) => {
+      refuseInAgent("ext enable");
+      await runHostExtensionAction(
+        () => changeOnHost({ action: "enable", target: { id } }, "Enable"),
+        hostRefusal,
+      );
+    });
 
   withAdminSessionOptions(ext.command("browse"))
     .description("List catalog extensions")
@@ -349,27 +265,24 @@ export function registerExtCommands(program: Command): void {
       }),
     );
 
-  withAdminSessionOptions(ext.command("preview <idOrUrl>"))
+  // Review, install and update run on the host, through its own transport:
+  // no administrator session, API origin or HTTP request is involved.
+  ext
+    .command("preview <idOrUrl>")
     .description(
-      "Review the current extension snapshot: grants, host ports, required settings, changes and the confirmation fingerprint",
+      "Review the current extension snapshot on this host: grants, host ports, required settings, changes and the confirmation fingerprint",
     )
-    .action((idOrUrl: string, opts: AdminSessionOptions) =>
-      runExtensionAction(async () => {
-        const client = createExtensionAdminClient(opts);
-        printExtensionPreview(
-          unwrapAdminResponse(
-            await previewAdminExtensionInstall(selector(idOrUrl), {
-              client,
-              timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-            }),
-          ),
-        );
-      }),
-    );
+    .action(async (idOrUrl: string) => {
+      refuseInAgent("ext preview");
+      await runHostExtensionAction(async () => {
+        printExtensionPreview(validatedPreview(await previewHostExtension(selector(idOrUrl))));
+      }, hostRefusal);
+    });
 
-  withAdminSessionOptions(ext.command("install <idOrUrl>"))
+  ext
+    .command("install <idOrUrl>")
     .description(
-      "Check the review is still current, then queue an extension install by catalog id or extension.json URL",
+      "Check a fresh review against --confirmation, then queue an extension install by catalog id or extension.json URL",
     )
     .requiredOption(
       "--confirmation <fingerprint>",
@@ -377,79 +290,40 @@ export function registerExtCommands(program: Command): void {
     )
     .option("--set <key=value>", SET_HELP, repeatable)
     .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
-    .action(
-      (idOrUrl: string, opts: AdminSessionOptions & SettingsOptions & { confirmation: string }) =>
-        runExtensionAction(async () => {
-          const collected = collectSettings(opts.set, opts.setFile);
-          const client = createExtensionAdminClient(opts);
-          const options = { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS };
-          if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
-          const { settings } = collected;
-          const target = selector(idOrUrl);
-          const preview = unwrapAdminResponse(await previewAdminExtensionInstall(target, options));
-          const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
-          refuseSecretsOnCommandLine(preview, collected);
-          const { jobId } = await retryLifecycleOnRateLimit(async () =>
-            unwrapAdminResponse(
-              await installAdminExtension(
-                { ...target, confirmation, ...(settings ? { settings } : {}) },
-                options,
-              ),
-            ),
-          );
-          printQueuedJob("Install", jobId);
-        }),
-    );
+    .action(async (idOrUrl: string, opts: SettingsOptions & { confirmation: string }) => {
+      refuseInAgent("ext install");
+      await runHostExtensionAction(async () => {
+        const target = selector(idOrUrl);
+        const reviewed = await reviewedChange(target, opts);
+        const jobId = queuedJobId(await installHostExtension({ ...target, ...reviewed }));
+        printQueuedJob("Install", jobId);
+      }, hostRefusal);
+    });
 
-  withAdminSessionOptions(ext.command("update <id>"))
+  ext
+    .command("update <id>")
     .description(
-      "Queue an installed extension update to the catalog's current version; one that asks for anything new needs --confirmation of a fresh review",
+      "Check a fresh review of the same id against --confirmation, then queue an installed extension's update to the catalog's current version, backed up first",
     )
-    .option(
+    .requiredOption(
       "--confirmation <fingerprint>",
-      "The confirmation of the review you inspected with ext preview",
+      "The confirmation of the review you inspected with ext preview <id>",
     )
     .option("--set <key=value>", SET_HELP, repeatable)
     .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
-    .action((id: string, opts: AdminSessionOptions & SettingsOptions & { confirmation?: string }) =>
-      runExtensionAction(async () => {
-        const collected = collectSettings(opts.set, opts.setFile);
-        const client = createExtensionAdminClient(opts);
-        const options = { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS };
-        if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
-        const { settings } = collected;
-        // Without a confirmation, the job compares the update with what is
-        // approved and refuses one that asks for anything new; the review is
-        // still read when --set is given, to know which settings are secret.
-        const preview =
-          opts.confirmation !== undefined || collected.onCommandLine.length > 0
-            ? unwrapAdminResponse(await previewAdminExtensionInstall({ id }, options))
-            : undefined;
-        const confirmation =
-          opts.confirmation === undefined || !preview
-            ? undefined
-            : requireReviewedConfirmation(preview, opts.confirmation);
-        if (preview) refuseSecretsOnCommandLine(preview, collected);
-        const body = {
-          ...(confirmation ? { confirmation } : {}),
-          ...(settings ? { settings } : {}),
-        };
-        const { jobId } = await retryLifecycleOnRateLimit(async () =>
-          unwrapAdminResponse(
-            await updateAdminExtension(
-              id,
-              Object.keys(body).length > 0 ? body : undefined,
-              options,
-            ),
-          ),
-        );
+    .action(async (id: string, opts: SettingsOptions & { confirmation: string }) => {
+      refuseInAgent("ext update");
+      await runHostExtensionAction(async () => {
+        const reviewed = await reviewedChange({ id }, opts);
+        const jobId = queuedJobId(await updateHostExtension({ id, ...reviewed, backup: true }));
         printQueuedJob("Update", jobId);
-      }),
-    );
+      }, hostRefusal);
+    });
 
-  withAdminSessionOptions(ext.command("remove <id>"))
+  ext
+    .command("remove <id>")
     .description(
-      "Uninstall an extension: its containers always go; --keep-data keeps its data for a later install, --remove-data deletes it",
+      "Uninstall an extension on this host: its containers always go; --keep-data keeps its data for a later install, --remove-data deletes it",
     )
     .option("--keep-data", "Keep volumes, settings, credentials, database schemas and roles")
     .option(
@@ -458,74 +332,45 @@ export function registerExtCommands(program: Command): void {
     )
     .option("--yes", "Confirm --remove-data without the interactive prompt")
     .action(
-      (
-        id: string,
-        opts: AdminSessionOptions & { keepData?: boolean; removeData?: boolean; yes?: boolean },
-      ) =>
-        runExtensionAction(async () => {
-          if (Boolean(opts.keepData) === Boolean(opts.removeData)) {
-            log.err("Choose --keep-data or --remove-data.");
-            process.exitCode = 1;
-            return;
-          }
-          const data = opts.removeData ? "remove" : "keep";
-          if (
-            data === "remove" &&
-            !(await confirmDeletion(`Uninstall ${id} and delete its data?`, opts.yes))
-          ) {
-            process.exitCode = 1;
-            return;
-          }
-          const client = createExtensionAdminClient(opts);
-          let jobId: string;
-          try {
-            jobId = (
-              await retryLifecycleOnRateLimit(async () =>
-                unwrapAdminResponse(
-                  await removeAdminExtension(
-                    id,
-                    { data },
-                    { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS },
-                  ),
-                ),
-              )
-            ).jobId;
-          } catch (error) {
-            const { pendingErasures } = conflictPayload(error);
-            if (pendingErasures === undefined) throw error;
-            log.err(
-              `${pendingErasures} erasure request(s) are pending; enable the extension so they can run, or use --remove-data.`,
-            );
-            process.exitCode = 1;
-            return;
-          }
-          printQueuedJob("Remove", jobId);
-        }),
-    );
-
-  withAdminSessionOptions(ext.command("purge <id>"))
-    .description(
-      "Delete the data an uninstalled extension left behind (volumes, settings, generated secrets, database roles and schemas); cannot be undone",
-    )
-    .option("--yes", "Confirm without the interactive prompt")
-    .action((id: string, opts: AdminSessionOptions & { yes?: boolean }) =>
-      runExtensionAction(async () => {
-        if (!(await confirmDeletion(`Delete the kept data of ${id}?`, opts.yes))) {
+      async (id: string, opts: { keepData?: boolean; removeData?: boolean; yes?: boolean }) => {
+        refuseInAgent("ext remove");
+        if (Boolean(opts.keepData) === Boolean(opts.removeData)) {
+          log.err("Choose --keep-data or --remove-data.");
           process.exitCode = 1;
           return;
         }
-        const client = createExtensionAdminClient(opts);
-        const { jobId } = await retryLifecycleOnRateLimit(async () =>
-          unwrapAdminResponse(
-            await purgeAdminExtension(id, undefined, {
-              client,
-              timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-            }),
-          ),
+        const data = opts.removeData ? "remove" : "keep";
+        if (
+          data === "remove" &&
+          !(await confirmDeletion(`Uninstall ${id} and delete its data?`, opts.yes))
+        ) {
+          process.exitCode = 1;
+          return;
+        }
+        await runHostExtensionAction(
+          () => changeOnHost({ action: "remove", target: { id, data } }, "Remove"),
+          hostRefusal,
         );
-        printQueuedJob("Data removal", jobId);
-      }),
+      },
     );
+
+  ext
+    .command("purge <id>")
+    .description(
+      "Delete on this host the data an uninstalled extension left behind (volumes, settings, generated secrets, database roles and schemas); cannot be undone",
+    )
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (id: string, opts: { yes?: boolean }) => {
+      refuseInAgent("ext purge");
+      if (!(await confirmDeletion(`Delete the kept data of ${id}?`, opts.yes))) {
+        process.exitCode = 1;
+        return;
+      }
+      await runHostExtensionAction(
+        () => changeOnHost({ action: "purge", target: { id } }, "Data removal"),
+        hostRefusal,
+      );
+    });
 
   withAdminSessionOptions(ext.command("prereleases <id> <choice>"))
     .description("Offer an extension's pre-releases in the store (on) or not (off)")

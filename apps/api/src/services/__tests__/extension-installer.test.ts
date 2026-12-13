@@ -122,9 +122,7 @@ vi.mock("../extension-data-removal", async (actual) => ({
   removeExtensionData: vi.fn(async () => ({ removed: ["volume openmapx-bundle-x-data"] })),
 }));
 const pendingErasures = vi.hoisted(() => new Map<string, number>());
-const enforceRevocationsMock = vi.hoisted(() =>
-  vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
-);
+const enforceRevocationsMock = vi.hoisted(() => vi.fn(async () => ({ flagged: [], cleared: [] })));
 vi.mock("../extension-revocation-check", () => ({
   enforceRevocations: enforceRevocationsMock,
 }));
@@ -768,6 +766,23 @@ describe("installExtension", () => {
         confirmation: preview.confirmation ?? undefined,
       }),
     ).resolves.toEqual({ id: "bundle-x", components: 2 });
+  });
+
+  it("requires a fresh confirmation even when an update adds no grants", async () => {
+    installedState.manifest = MANIFEST;
+    const opts = { manifest: { ...MANIFEST, version: "2.0.0" }, sourceTrust: "community" as const };
+    const preview = await previewExtensionInstall(opts);
+    expect(preview.changes?.reviewRequired).toBe(false);
+    for (const confirmation of [undefined, "f".repeat(64)]) {
+      await expect(installExtension(makeCtx(), { ...opts, confirmation })).rejects.toThrow(
+        "This extension needs a fresh review and explicit confirmation",
+      );
+    }
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    await expect(
+      installExtension(makeCtx(), { ...opts, confirmation: preview.confirmation ?? undefined }),
+    ).resolves.toMatchObject({ id: "bundle-x" });
   });
 
   it("stops an update that adds a grant without a review, before any mutation", async () => {

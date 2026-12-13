@@ -1,5 +1,5 @@
 /**
- * What the extension administration routes decide before they queue a job, and
+ * What the host checks before queuing a lifecycle job, and
  * the state the installed list reports. Each answer is read now; the jobs check
  * again under the extension change lock before they change anything.
  */
@@ -8,15 +8,21 @@ import {
   type ComponentRequirement,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
-import { REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
-import { type FeedAdvisory, feedAdvisoryFor, readRevocations } from "./extension-revocations";
+import { criticalAdvisoryFor } from "./extension-critical-advisory";
+import { REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
+import {
+  advisoryKey,
+  type FeedAdvisory,
+  feedAdvisoryFor,
+  readRevocations,
+} from "./extension-revocations";
 import { findExtensionJobPendingRecovery } from "./extension-rollback-retry";
 import {
-  acknowledgedAdvisoryKeys,
   activeExtensionJobIds,
   extensionPendingErasures,
   installedExtensionRecord,
 } from "./extension-state";
+import { getKillSwitch } from "./extension-store";
 
 export type { ExtensionDisabledReason };
 
@@ -32,14 +38,15 @@ async function requirementsOf(
 export interface InstalledExtensionState {
   disabledReason: ExtensionDisabledReason | null;
   advisoryKey: string | null;
-  advisoryAcknowledged: boolean;
   pendingErasures: number;
 }
 
 /**
  * The state of each installed extension. The advisory comes from the stored
- * copy of the revocation feed, which is always readable; a catalogue's own
- * block never counts against an installed copy.
+ * copy of the revocation feed and is reported as it is; a catalogue's own
+ * block never counts against an installed copy. The feed never disables
+ * anything, so a disabled extension is disabled because this release cannot
+ * run it or because an operator disabled it, never because of an advisory.
  */
 export async function installedExtensionStates(
   installed: readonly { id: string; installedVersion: string; enabled: boolean }[],
@@ -50,19 +57,15 @@ export async function installedExtensionStates(
   const states = new Map<string, InstalledExtensionState>();
   for (const extension of installed) {
     const advisory = feedAdvisoryFor(document, extension.id, extension.installedVersion);
-    const advisoryAcknowledged = advisory
-      ? (await acknowledgedAdvisoryKeys(extension.id)).has(advisory.key)
-      : false;
     let disabledReason: ExtensionDisabledReason | null = null;
-    if (!extension.enabled) {
-      if (incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0)
-        disabledReason = "incompatible";
-      else disabledReason = advisory ? "advisory" : "admin";
-    }
+    if (!extension.enabled)
+      disabledReason =
+        incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0
+          ? "incompatible"
+          : "admin";
     states.set(extension.id, {
       disabledReason,
       advisoryKey: advisory?.key ?? null,
-      advisoryAcknowledged,
       pendingErasures: await extensionPendingErasures(extension.id),
     });
   }
@@ -74,7 +77,7 @@ export interface ExtensionAdminRefusal {
   status: 404 | 409;
   body:
     | { code: string; error: string }
-    | { code: "EXTENSION_ADVISORY_UNACKNOWLEDGED"; error: string; advisory: AdvisoryAnswer }
+    | { code: "EXTENSION_REVOKED"; error: string; advisory: AdvisoryAnswer }
     | { code: "EXTENSION_ERASURES_PENDING"; error: string; pendingErasures: number };
 }
 type AdvisoryAnswer = Pick<FeedAdvisory, "key" | "reason" | "maxVersion">;
@@ -110,14 +113,14 @@ export async function activeJobRefusal(id: string): Promise<ExtensionAdminRefusa
 }
 
 /**
- * Whether an enable may be queued, and with which acknowledgement. An
- * advisory already acknowledged is not asked for again; one the request
- * acknowledges is passed to the job only when it was needed.
+ * Whether an enable may be queued. An extension a current critical advisory
+ * from the catalogue or the feed covers is refused. A version
+ * newer than the advisory covers is not, and a withdrawal alone never stops
+ * an enable. The enable job asks the same again before it changes anything.
  */
 export async function admitEnable(
   id: string,
-  acknowledgeAdvisory: string | undefined,
-): Promise<{ refusal: ExtensionAdminRefusal } | { acknowledgedAdvisoryKey?: string }> {
+): Promise<{ refusal: ExtensionAdminRefusal } | Record<string, never>> {
   const extension = await installedExtensionRecord(id);
   if (extension?.installationKind !== "catalog")
     return { refusal: refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed") };
@@ -134,26 +137,35 @@ export async function admitEnable(
     };
   const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
   if (busy) return { refusal: busy };
-  const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
-  if (unverified)
+  // Afresh; the stored copy, the last answer this host could read, stands in
+  // when the feed cannot be read.
+  const kill = await getKillSwitch({ maxAgeMs: 0 });
+  if (kill.unverified)
     return {
-      refusal: refusal(409, "EXTENSION_REVOCATION_UNVERIFIED", REVOCATION_STORE_UNREADABLE_MESSAGE),
+      refusal: refusal(409, "EXTENSION_REVOCATION_UNVERIFIED", REVOCATION_UNVERIFIED_MESSAGE),
     };
-  const advisory = feedAdvisoryFor(document, id, extension.installedVersion);
-  if (!advisory || (await acknowledgedAdvisoryKeys(id)).has(advisory.key)) return {};
-  if (acknowledgeAdvisory === advisory.key) return { acknowledgedAdvisoryKey: advisory.key };
+  const advisory = criticalAdvisoryFor(kill, id, extension.installedVersion);
+  if (!advisory) return {};
   return {
     refusal: {
       status: 409,
       body: {
-        code: "EXTENSION_ADVISORY_UNACKNOWLEDGED",
-        error: "Extension is under a security advisory",
-        advisory: { key: advisory.key, reason: advisory.reason, maxVersion: advisory.maxVersion },
+        code: "EXTENSION_REVOKED",
+        error:
+          advisory.maxVersion === undefined
+            ? "Extension is under a security advisory that covers every version; it cannot be enabled"
+            : "Extension is under a security advisory that covers its installed version; update it to a later version to enable it",
+        advisory: {
+          key: advisoryKey("critical", id, advisory),
+          reason: advisory.reason,
+          maxVersion: advisory.maxVersion ?? null,
+        },
       },
     },
   };
 }
 
+/** An operator may disable an extension whatever the feed says of it. */
 export async function admitDisable(id: string): Promise<ExtensionAdminRefusal | null> {
   const extension = await installedExtensionRecord(id);
   if (extension?.installationKind !== "catalog")

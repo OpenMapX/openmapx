@@ -2,7 +2,7 @@ import z from "zod/v4";
 import { adminExtensionSecurityRatingSchema, adminExtensionTrustSchema } from "./common";
 
 const confirmationSchema = z.string().regex(/^[a-f0-9]{64}$/);
-/** Values an administrator enters for the extension's config[] entries, by key. */
+/** Values an operator enters for the extension's config[] entries, by key. */
 const settingsInput = z.record(z.string().max(64), z.string().max(16_384));
 
 /** Which extension to review: a catalog id or a direct manifest URL, nothing else. */
@@ -15,7 +15,7 @@ export const adminExtensionPreviewRequestSchema = z
     (input) => Boolean(input.id || input.manifestUrl),
     "Either id or manifestUrl is required",
   );
-/** An install the administrator reviewed: the preview's confirmation and the settings entered. */
+/** An install the host operator reviewed: the preview's confirmation and the settings entered. */
 export const adminExtensionInstallRequestSchema = z
   .strictObject({
     id: z.string().optional(),
@@ -27,15 +27,6 @@ export const adminExtensionInstallRequestSchema = z
     (input) => Boolean(input.id || input.manifestUrl),
     "Either id or manifestUrl is required",
   );
-export const adminExtensionUpdateRequestSchema = z
-  .strictObject({
-    /** Needed when the update asks for anything the installed version was not approved for. */
-    confirmation: confirmationSchema.optional(),
-    settings: settingsInput.optional(),
-    /** Absent means true: back up before the update changes anything. */
-    backup: z.boolean().optional(),
-  })
-  .optional();
 const settingTarget = z.union([
   z.strictObject({ component: z.string(), key: z.string() }),
   z.strictObject({ capability: z.string() }),
@@ -149,5 +140,4 @@ export const adminExtensionInstallPreviewSchema = z.strictObject({
 
 export type AdminExtensionPreviewRequest = z.infer<typeof adminExtensionPreviewRequestSchema>;
 export type AdminExtensionInstallRequest = z.infer<typeof adminExtensionInstallRequestSchema>;
-export type AdminExtensionUpdateRequest = z.infer<typeof adminExtensionUpdateRequestSchema>;
 export type AdminExtensionInstallPreview = z.infer<typeof adminExtensionInstallPreviewSchema>;

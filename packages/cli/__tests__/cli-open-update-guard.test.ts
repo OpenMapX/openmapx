@@ -10,6 +10,7 @@ import { registerBackupCommands } from "../src/commands/backup";
 import { registerComposeCommands, renderComposeForRepo } from "../src/commands/compose";
 import { registerControlCommands } from "../src/commands/control";
 import { registerDataCommands } from "../src/commands/data";
+import { registerExtCommands } from "../src/commands/ext";
 import { registerIntegrationsCommands } from "../src/commands/integrations";
 import { registerServicesCommands } from "../src/commands/services";
 import { registerSystemCommands } from "../src/commands/system";
@@ -142,6 +143,7 @@ function guardedProgram() {
     registerUpdateCommands,
     registerSystemCommands,
     registerIntegrationsCommands,
+    registerExtCommands,
     registerComposeCommands,
     registerControlCommands,
     registerDataCommands,
@@ -170,6 +172,14 @@ function guardedProgram() {
 }
 
 const refused = [
+  ["extensions", "disable", "example", "--offline"],
+  ["ext", "disable", "example"],
+  ["ext", "enable", "example"],
+  ["ext", "remove", "example", "--keep-data"],
+  ["ext", "purge", "example", "--yes"],
+  ["ext", "preview", "example"],
+  ["ext", "install", "example", "--confirmation", "a".repeat(64)],
+  ["ext", "update", "example", "--confirmation", "a".repeat(64)],
   ["compose", "render"],
   ["compose", "up"],
   ["compose", "pull"],

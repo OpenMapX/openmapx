@@ -10,26 +10,19 @@ const { readExtensionPolicy } = await import("../extension-policy");
 const { matchesDeclaredType, resolveSettingValues, SETTING_DEFS } = await import("../settings");
 
 describe("extension policy", () => {
-  it("reads the four extension settings by their keys", async () => {
+  it("reads store preferences without a switch to stop installed code", async () => {
     vi.mocked(resolveSettingValues).mockResolvedValue({
       "extensions.catalogSource": "pinned",
       "extensions.revocationCheck": false,
-      "extensions.remoteDisable": true,
       "extensions.prereleaseOptIn": ["demo"],
     });
     await expect(readExtensionPolicy({ database: null })).resolves.toEqual({
       catalogSource: "pinned",
       revocationCheck: false,
-      remoteDisable: true,
       prereleaseOptIn: ["demo"],
     });
     expect(resolveSettingValues).toHaveBeenCalledWith(
-      [
-        "extensions.catalogSource",
-        "extensions.revocationCheck",
-        "extensions.remoteDisable",
-        "extensions.prereleaseOptIn",
-      ],
+      ["extensions.catalogSource", "extensions.revocationCheck", "extensions.prereleaseOptIn"],
       { database: null },
     );
   });
@@ -46,7 +39,7 @@ describe("extension policy", () => {
     expect(matchesDeclaredType(source, "pinned")).toBe(true);
     expect(matchesDeclaredType(source, "weekly")).toBe(false);
     expect(byKey.get("extensions.revocationCheck")?.default).toBe(true);
-    expect(byKey.get("extensions.remoteDisable")?.default).toBe(true);
+    expect(byKey.has("extensions.remoteDisable")).toBe(false);
     const optIn = byKey.get("extensions.prereleaseOptIn");
     assert(optIn);
     expect(optIn.default).toEqual([]);

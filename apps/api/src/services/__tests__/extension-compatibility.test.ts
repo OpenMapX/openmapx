@@ -96,7 +96,7 @@ vi.mock("../../process-logger", () => ({
 
 const { extensionManifestRequirement, incompatibleRequirements, integrationIncompatibility } =
   await import("@openmapx/extension-contracts/platform");
-const { advisoryKey } = await import("../extension-revocations");
+const { readRevocations } = await import("../extension-revocations");
 const {
   extensionManifestIncompatibilities,
   extensionRequirements,
@@ -706,44 +706,42 @@ describe("reconcileExtensionState", () => {
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
-  it("resumes an advisory-covered disabled extension with reason advisory and its advisoryKey", async () => {
+  it("resumes a disabled extension a critical advisory covers as the administrator's, without a remote reason", async () => {
     const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
-    const key = advisoryKey("critical", "maps", advisory);
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     const rec = records.get("maps");
     if (rec) (rec as { installedVersion?: string }).installedVersion = "1.2.0";
     selectionRoots(["api", "maps-tiles"]);
     feedCritical.push(["maps", advisory]);
-    await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: ["maps"],
-      retry: false,
-    });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, resumeOnly: true, reason: "advisory", advisoryKey: key },
-      null,
-    );
+    vi.mocked(readRevocations).mockClear();
+    for (const unverified of [false, true]) {
+      feedState.unverified = unverified;
+      enqueue.mockClear();
+      await expect(reconcileExtensionState()).resolves.toEqual({
+        disabled: [],
+        resumed: ["maps"],
+        retry: false,
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        "extension.disable",
+        { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
+        null,
+      );
+    }
+    expect(readRevocations).not.toHaveBeenCalled();
   });
 
-  it("falls back to reason admin when resuming a disabled extension with an unverified revocation snapshot", async () => {
-    const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
-    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
-    const rec = records.get("maps");
-    if (rec) (rec as { installedVersion?: string }).installedVersion = "1.2.0";
+  it("never disables an enabled extension because a critical advisory covers it", async () => {
+    const advisory = { reason: "credential theft" };
+    installed([{ id: "maps", name: "Maps", enabled: true, services: ["maps-tiles"] }]);
     selectionRoots(["api", "maps-tiles"]);
     feedCritical.push(["maps", advisory]);
-    feedState.unverified = true;
     await expect(reconcileExtensionState()).resolves.toEqual({
       disabled: [],
-      resumed: ["maps"],
+      resumed: [],
       retry: false,
     });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
-      null,
-    );
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("finishes a disable whose retired service still has a container", async () => {

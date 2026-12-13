@@ -194,8 +194,23 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { listAdminExtensionCatalog, getAdminExtensionCatalogEntry, listAdminInstalledExtensions, previewAdminExtensionInstall, installAdminExtension, updateAdminExtension, removeAdminExtension, listAdminExtensionSources, addAdminExtensionSource, removeAdminExtensionSource, refreshAdminExtensionCatalog, enableAdminExtension, disableAdminExtension, purgeAdminExtension, listAdminRetainedExtensions, setAdminExtensionPrereleases } from "./extension-admin.generated";
-      import type { AdminExtensionInstallPreview, AdminInstalledExtension, AdminExtensionSource } from "../../contracts/extension-admin";
+      import { listAdminExtensionCatalog, getAdminExtensionCatalogEntry, listAdminInstalledExtensions, listAdminExtensionSources, addAdminExtensionSource, removeAdminExtensionSource, refreshAdminExtensionCatalog, listAdminRetainedExtensions, setAdminExtensionPrereleases } from "./extension-admin.generated";
+      import type { AdminInstalledExtension, AdminExtensionSource } from "../../contracts/extension-admin";
+      import * as extensions from "./extension-admin.generated";
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.previewAdminExtensionInstall;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.installAdminExtension;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.updateAdminExtension;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.removeAdminExtension;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.enableAdminExtension;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.disableAdminExtension;
+      // @ts-expect-error Only the host operator can request this action.
+      extensions.purgeAdminExtension;
       listAdminExtensionCatalog({q: "a & b", type: "fallback", sort: "fallback"}).then(response => {
         if (response.status === 200) {
           for (const entry of response.data.entries) {
@@ -212,32 +227,6 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       listAdminInstalledExtensions().then(response => {
         if (response.status === 200) { for (const extension of response.data.extensions) { const item: AdminInstalledExtension = extension; } }
       });
-      previewAdminExtensionInstall({id: "a", manifestUrl: "https://example.test"}).then(response => {
-        if (response.status === 200) { const preview: AdminExtensionInstallPreview = response.data; }
-      });
-      installAdminExtension({id: "a", confirmation: "a".repeat(64), settings: {instanceId: "x"}}).then(response => {
-        if (response.status === 202) {
-          const job: string = response.data.jobId;
-          // @ts-expect-error Accepted jobs have no synchronous success flag.
-          response.data.ok;
-        }
-        // @ts-expect-error Install acceptance is 202, never 200.
-        if (response.status === 200) { throw Error(); }
-      });
-      updateAdminExtension("id", undefined); updateAdminExtension("id", {confirmation: "a".repeat(64), backup: false});
-      // @ts-expect-error An install needs the confirmation of a review.
-      installAdminExtension({id: "a"});
-      // @ts-expect-error The host-port confirmation is gone.
-      updateAdminExtension("id", {hostPortConfirmation: "opaque"});
-      removeAdminExtension("id", {data: "keep"}); removeAdminExtension("id", {data: "remove"});
-      // @ts-expect-error An uninstall names what happens to the data.
-      removeAdminExtension("id", {});
-      // @ts-expect-error An uninstall names what happens to the data.
-      removeAdminExtension("id", undefined);
-      enableAdminExtension("id", undefined); enableAdminExtension("id", {acknowledgeAdvisory: "a".repeat(64)}).then(response => {
-        if (response.status === 409 && "advisory" in response.data) { const key: string = response.data.advisory.key; const bound: string | null = response.data.advisory.maxVersion; }
-      });
-      disableAdminExtension("id", undefined); purgeAdminExtension("id", {});
       listAdminRetainedExtensions().then(response => { if (response.status === 200) { for (const item of response.data.retained) { const id: string = item.extensionId; } } });
       setAdminExtensionPrereleases("id", {show: true});
       // @ts-expect-error The pre-release choice is a boolean.
@@ -246,12 +235,6 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       listAdminExtensionSources().then(response => { if (response.status === 200) { for (const entry of response.data.sources) { const source: AdminExtensionSource = entry; } } });
       addAdminExtensionSource({url: "https://example.test", label: "Synthetic"});
       removeAdminExtensionSource({url: "https://example.test"});
-      // @ts-expect-error Selector fields are strings.
-      installAdminExtension({id: 1});
-      // @ts-expect-error Unknown install fields are rejected.
-      installAdminExtension({id: "a", unexpected: true});
-      // @ts-expect-error Update null differs from absent body.
-      updateAdminExtension("id", null);
       // @ts-expect-error Source label is required.
       addAdminExtensionSource({url: "https://example.test"});
     `,
@@ -439,19 +422,19 @@ describe("SDK artifact gate", () => {
     const adopted = {
       paths: {
         ...document.paths,
-        "/api/admin/extensions/install": {
+        "/api/admin/extensions/refresh-catalog": {
           post: {
-            operationId: "installAdminExtension",
+            operationId: "refreshAdminExtensionCatalog",
             tags: ["extension-admin"],
             responses: {
-              202: {
-                description: "Accepted",
+              200: {
+                description: "Refreshed",
                 content: {
                   "application/json": {
                     schema: {
                       type: "object",
-                      properties: { jobId: { type: "string" } },
-                      required: ["jobId"],
+                      properties: { entries: { type: "number" } },
+                      required: ["entries"],
                     },
                   },
                 },
@@ -475,7 +458,7 @@ describe("SDK artifact gate", () => {
       },
     });
     expect(adminOperationBindings(adopted)).toContain(
-      'bindAdminOperation("installAdminExtension")',
+      'bindAdminOperation("refreshAdminExtensionCatalog")',
     );
     expect(selectTaggedDocument(adopted, "service-admin").paths).toEqual({});
   });

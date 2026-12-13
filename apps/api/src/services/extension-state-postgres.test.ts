@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adminJob } from "../db/admin-job-schema";
-import { extensionAdvisoryAck } from "../db/extension-lifecycle-schema";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
 
@@ -16,8 +15,6 @@ vi.mock("../db", () => ({
 }));
 
 import {
-  acknowledgeAdvisory,
-  acknowledgedAdvisoryKeys,
   activeExtensionJobIds,
   disabledIntegrationIds,
   extensionEnabled,
@@ -115,16 +112,5 @@ dbDescribe("extension state", () => {
         { kind: "service", componentId: "acme-tiles" },
       ],
     });
-  });
-
-  it("keeps one acknowledgement per advisory", async () => {
-    const db = state.fixture?.db;
-    if (!db) throw Error("no fixture");
-    const key = "a".repeat(64);
-    await db.transaction((tx) => acknowledgeAdvisory(tx, "acme", key));
-    await db.transaction((tx) => acknowledgeAdvisory(tx, "acme", key));
-    expect(await acknowledgedAdvisoryKeys("acme")).toEqual(new Set([key]));
-    expect(await db.select().from(extensionAdvisoryAck)).toHaveLength(1);
-    expect(await acknowledgedAdvisoryKeys("other")).toEqual(new Set());
   });
 });

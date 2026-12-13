@@ -19,7 +19,6 @@ import {
   type CommunityServicesSnapshot,
   readCommunityServices,
 } from "./community-service-inventory";
-import { feedAdvisoryFor, readRevocations } from "./extension-revocations";
 import {
   activeExtensionJobIds,
   installedExtensionManifests,
@@ -284,30 +283,16 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);
     } else result.retry = true;
-    const disable = (
-      id: string,
-      reason: ExtensionDisabledReason,
-      advisoryKey?: string,
-      resumeOnly = false,
-    ) =>
+    // Only this release's own verdict stops an extension; the revocation
+    // feed never does.
+    const disable = (id: string, reason: ExtensionDisabledReason, resumeOnly = false) =>
       attempt(`The disable of extension ${id} could not be queued`, () =>
         jobRunner.enqueue(
           "extension.disable",
-          {
-            id,
-            actorId: null,
-            reason,
-            ...(advisoryKey ? { advisoryKey } : {}),
-            ...(resumeOnly ? { resumeOnly } : {}),
-          },
+          { id, actorId: null, reason, ...(resumeOnly ? { resumeOnly } : {}) },
           null,
         ),
       );
-    let revocationsPromise: ReturnType<typeof readRevocations> | undefined;
-    const currentRevocations = () => {
-      revocationsPromise ??= readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
-      return revocationsPromise;
-    };
     // An extension whose only job is a disable (the revocation check's, say)
     // still gets its item, but no second disable.
     const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
@@ -356,20 +341,10 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
           : leftContainers.has(componentId) || (!environment && selected.has(componentId)),
       );
       if (unfinished) {
-        let reason: ExtensionDisabledReason = problem ? "incompatible" : "admin";
-        let advisoryKey: string | undefined;
-        if (!problem) {
-          const revocations = await currentRevocations();
-          if (!revocations.unverified) {
-            const advisory = feedAdvisoryFor(revocations.document, id, extension.installedVersion);
-            if (advisory) {
-              reason = "advisory";
-              advisoryKey = advisory.key;
-            }
-          }
-        }
+        // Why it was disabled is not recorded: an extension this release can
+        // run was disabled by an operator, whatever the feed says of it.
         if ((await activeExtensionJobIds()).has(id)) continue;
-        if (await disable(id, reason, advisoryKey, true)) result.resumed.push(id);
+        if (await disable(id, problem ? "incompatible" : "admin", true)) result.resumed.push(id);
       }
     }
     if (selection) {

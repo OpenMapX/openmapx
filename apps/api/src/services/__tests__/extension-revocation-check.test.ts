@@ -10,6 +10,7 @@ interface Installed {
 }
 
 const settings = vi.hoisted(() => new Map<string, boolean>());
+const policy = vi.hoisted(() => ({ failure: null as Error | null }));
 const acks = vi.hoisted(() => new Map<string, Set<string>>());
 const installedList = vi.hoisted(() => ({ value: [] as Installed[] }));
 const readRevocations = vi.hoisted(() => vi.fn());
@@ -27,13 +28,18 @@ vi.mock("../extension-revocations", async (importOriginal) => {
   return { advisoryKey: actual.advisoryKey, advisoryText: actual.advisoryText, readRevocations };
 });
 vi.mock("../../integration-host", () => ({ getIntegration: () => ({ loadState: "loaded" }) }));
+// The old switch and acknowledgements stay mocked so the tests can show the
+// feed ignores them.
 vi.mock("../extension-policy", () => ({
-  readExtensionPolicy: async () => ({
-    catalogSource: "latest",
-    revocationCheck: settings.get("extensions.revocationCheck") ?? true,
-    remoteDisable: settings.get("extensions.remoteDisable") ?? true,
-    prereleaseOptIn: [],
-  }),
+  readExtensionPolicy: async () => {
+    if (policy.failure) throw policy.failure;
+    return {
+      catalogSource: "latest",
+      revocationCheck: settings.get("extensions.revocationCheck") ?? true,
+      remoteDisable: settings.get("extensions.remoteDisable") ?? true,
+      prereleaseOptIn: [],
+    };
+  },
 }));
 vi.mock("../extension-state", () => ({
   acknowledgedAdvisoryKeys: async (id: string) => new Set(acks.get(id) ?? []),
@@ -101,6 +107,7 @@ const key = advisoryKey("critical", "maps", advisory);
 
 beforeEach(() => {
   settings.clear();
+  policy.failure = null;
   acks.clear();
   for (const mock of [
     readRevocations,
@@ -123,78 +130,86 @@ beforeEach(() => {
   reconcileExtensionState.mockResolvedValue({ disabled: [], resumed: [], retry: false });
 });
 
-describe("enforcing the revocation feed on installed copies", () => {
-  it("disables an installed extension the feed marks critical", async () => {
+const running =
+  "credential theft Affects version 1.2.0 and earlier. It is still running. Ask the host operator to disable it or update it to a safe version.";
+const stopped =
+  "credential theft Affects version 1.2.0 and earlier. The extension is disabled. Ask the host operator to update it to a safe version before it is enabled again.";
+
+describe("applying the revocation feed to installed copies", () => {
+  it("raises a critical notice for the host operator and queues no disable", async () => {
     installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: true }]);
     feed({ critical: [["maps", advisory]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: ["maps"],
-      flagged: ["maps"],
-      cleared: [],
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledWith({
+      key: "extension-advisory:maps",
+      source: "extensions",
+      code: "extension-advisory",
+      params: { name: "Maps" },
+      severity: "critical",
+      title: "Security advisory for Maps",
+      detail: running,
+      action: { label: "Open extensions", href: "/admin/extensions" },
+      occurrenceRef: key,
     });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, reason: "advisory", advisoryKey: key },
-      null,
-    );
+  });
+
+  it.each([
+    ["remote disable on, nothing acknowledged", true, false],
+    ["remote disable off, nothing acknowledged", false, false],
+    ["remote disable on, the advisory acknowledged", true, true],
+    ["remote disable off, the advisory acknowledged", false, true],
+  ])("queues no disable and raises the same notice with %s", async (_name, remote, acked) => {
+    setting("extensions.remoteDisable", remote);
+    if (acked) acks.set("maps", new Set([key]));
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledTimes(1);
     expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "extension-advisory:maps",
-        code: "extension-advisory",
-        params: { name: "Maps" },
-        severity: "critical",
-        title: "Security advisory for Maps",
-        detail: "credential theft Affects version 1.2.0 and earlier; update to a later version.",
-        occurrenceRef: key,
-      }),
+      expect.objectContaining({ severity: "critical", detail: running, occurrenceRef: key }),
     );
   });
 
-  it("only reports it when remote disable is turned off", async () => {
-    setting("extensions.remoteDisable", false);
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: [], flagged: ["maps"] });
+  it("applies the feed when the extension policy cannot be read", async () => {
+    policy.failure = new Error("settings unavailable");
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "extension-advisory:maps",
-        severity: "critical",
-        detail: expect.stringContaining("Automatic disabling is turned off"),
-        occurrenceRef: key,
-      }),
+      expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
     );
   });
 
-  it("does not disable again after the administrator re-enabled it", async () => {
-    acks.set("maps", new Set([key]));
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: [] });
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "extension-advisory:maps",
-        severity: "warning",
-        detail: expect.stringMatching(/ Re-enabled by an administrator\.$/),
-        occurrenceRef: `reenabled:${key}`,
-      }),
-    );
+  it("asks only which extensions an uninstall is removing, never which jobs hold them", async () => {
+    await enforceRevocations({ exceptJobId: "job-9" });
+    expect(activeExtensionJobIds.mock.calls).toEqual([
+      [{ types: ["extension.remove"], exceptJobId: "job-9" }],
+    ]);
   });
 
-  it("disables again when the advisory is widened after the acknowledgement", async () => {
+  it("asks to disable until a safe version exists when every version is affected", async () => {
     acks.set("maps", new Set([key]));
     feed({ critical: [["maps", { reason: "credential theft" }]] });
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+    expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
         severity: "critical",
-        detail: "credential theft Affects every version.",
+        detail:
+          "credential theft Affects every version. It is still running. Ask the host operator to disable it until a safe version is available.",
         occurrenceRef: advisoryKey("critical", "maps", { reason: "credential theft" }),
       }),
     );
   });
 
-  it("disables again when the advisory's reason is edited after the acknowledgement", async () => {
-    acks.set("maps", new Set([key]));
-    feed({ critical: [["maps", { ...advisory, reason: "credential theft and more" }]] });
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
+  it("gives an edited advisory its own occurrence and still queues no disable", async () => {
+    const edited = { ...advisory, reason: "credential theft and more" };
+    feed({ critical: [["maps", edited]] });
+    await enforceRevocations();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ occurrenceRef: advisoryKey("critical", "maps", edited) }),
+    );
+    expect(advisoryKey("critical", "maps", edited)).not.toBe(key);
   });
 
   it("warns when disabled code still serves during a pending teardown", async () => {
@@ -208,80 +223,73 @@ describe("enforcing the revocation feed on installed copies", () => {
       },
     ]);
     await enforceRevocations();
-    expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: expect.stringMatching(/still loaded/),
-      }),
-    );
-  });
-
-  it("raises the item but queues no job for an extension that is already disabled", async () => {
-    installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: false }]);
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: ["maps"],
-      cleared: [],
-    });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
-        key: "extension-advisory:maps",
         severity: "critical",
         detail:
-          "credential theft Affects version 1.2.0 and earlier; update to a later version. The extension is disabled.",
+          "credential theft Affects version 1.2.0 and earlier. Disable is pending. Integration code is still loaded. Ask the host operator to update it to a safe version before it is enabled again.",
         occurrenceRef: key,
       }),
     );
   });
 
-  it("does not say a disabled extension keeps running when remote disable is turned off", async () => {
-    setting("extensions.remoteDisable", false);
+  it.each([
+    ["remote disable on", true, false],
+    ["remote disable off", false, false],
+    ["an earlier acknowledgement", true, true],
+  ])("says an extension is disabled, whatever %s", async (_name, remote, acked) => {
+    setting("extensions.remoteDisable", remote);
+    if (acked) acks.set("maps", new Set([key]));
     installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: false }]);
-    await enforceRevocations();
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+    expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
+        key: "extension-advisory:maps",
         severity: "critical",
-        detail:
-          "credential theft Affects version 1.2.0 and earlier; update to a later version. The extension is disabled.",
+        detail: stopped,
         occurrenceRef: key,
       }),
     );
   });
 
-  it("says an acknowledged advisory's extension is disabled once an administrator disabled it again", async () => {
-    acks.set("maps", new Set([key]));
-    installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: false }]);
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: [] });
+  it("never mentions an administrator, re-enabling or automatic disabling", async () => {
+    for (const enabled of [true, false]) {
+      for (const acked of [false, true]) {
+        for (const remote of [true, false]) {
+          raiseAttention.mockClear();
+          acks.clear();
+          if (acked) acks.set("maps", new Set([key]));
+          setting("extensions.remoteDisable", remote);
+          installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled }]);
+          await enforceRevocations();
+          const [item] = raiseAttention.mock.calls.at(-1) ?? [];
+          expect(item.detail).toMatch(/Ask the host operator/);
+          expect(item.detail).not.toMatch(
+            /administrator|Re-enabled|Automatic disabling|remoteDisable/,
+          );
+          expect(item.occurrenceRef).toBe(key);
+        }
+      }
+    }
     expect(enqueue).not.toHaveBeenCalled();
-    expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "extension-advisory:maps",
-        severity: "warning",
-        detail:
-          "credential theft Affects version 1.2.0 and earlier; update to a later version. An administrator acknowledged this advisory; the extension is disabled.",
-        occurrenceRef: `reenabled:${key}`,
-      }),
-    );
   });
 
   it("shows a bounded reason without control characters and keeps the key of the feed's own text", async () => {
     const reason = `stolen\u0007 keys\u001b[31m\n${"x".repeat(5000)}`;
     feed({ critical: [["maps", { reason }]], removed: [["maps", reason]] });
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
-    const originalKey = advisoryKey("critical", "maps", { reason });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, reason: "advisory", advisoryKey: originalKey },
-      null,
-    );
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+    expect(enqueue).not.toHaveBeenCalled();
     const details = raiseAttention.mock.calls.map(([item]) => item as Record<string, string>);
     expect(details.map((item) => item.occurrenceRef)).toEqual([
       advisoryKey("removed", "maps", { reason }),
-      originalKey,
+      advisoryKey("critical", "maps", { reason }),
     ]);
     for (const item of details) {
       expect(item.detail?.startsWith("stolen keys [31m xxx")).toBe(true);
-      expect(item.detail?.length).toBeLessThanOrEqual(600);
+      // the 500-character reason, the bound and the guidance
+      expect(item.detail?.length).toBeLessThanOrEqual(650);
       // biome-ignore lint/suspicious/noControlCharactersInRegex: the test is about control characters
       expect(item.detail).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
     }
@@ -290,22 +298,23 @@ describe("enforcing the revocation feed on installed copies", () => {
   it("leaves a version above the bound alone and clears its items", async () => {
     installed([{ id: "maps", name: "Maps", installedVersion: "1.2.1", enabled: true }]);
     feed({ critical: [["maps", advisory]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: [],
-      cleared: ["maps"],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: ["maps"] });
     expect(resolveAttention).toHaveBeenCalledWith("extension-advisory:maps");
     expect(resolveAttention).toHaveBeenCalledWith("extension-withdrawn:maps");
   });
 
+  it("clears the notice once the feed lifts the advisory", async () => {
+    await enforceRevocations();
+    expect(raiseAttention).toHaveBeenCalledTimes(1);
+    feed({});
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: ["maps"] });
+    expect(resolveAttention).toHaveBeenCalledWith("extension-advisory:maps");
+    expect(raiseAttention).toHaveBeenCalledTimes(1);
+  });
+
   it("raises an item for a withdrawn extension and changes nothing else", async () => {
     feed({ removed: [["maps", "abandoned"]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: ["maps"],
-      cleared: [],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith({
       key: "extension-withdrawn:maps",
@@ -325,46 +334,37 @@ describe("enforcing the revocation feed on installed copies", () => {
     feed({});
     catalogBlock("default", { critical: [["maps", { reason: "catalogue only" }]] });
     catalogBlock("custom", { critical: [["maps", { reason: "not yours to deny" }]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: [],
-      cleared: ["maps"],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: ["maps"] });
     expect(getCatalogCached).not.toHaveBeenCalled();
   });
 
   it("counts an installed version that is not a semantic version as covered", async () => {
     installed([{ id: "maps", name: "Maps", installedVersion: "nightly", enabled: true }]);
     feed({ critical: [["maps", advisory]] });
-    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
-  });
-
-  it("raises items but queues no disable while another job of the extension is active", async () => {
-    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-      options?.types?.includes("extension.install") ? new Set(["maps"]) : new Set(),
-    );
-    feed({ critical: [["maps", advisory]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: ["maps"],
-      cleared: [],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
     expect(enqueue).not.toHaveBeenCalled();
-    expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
-    );
   });
 
-  it("skips raising items and queuing a disable while an uninstall of the extension is active", async () => {
+  it.each(["extension.install", "extension.enable", "extension.purge", "extension.disable"])(
+    "raises its items and queues nothing while an %s job of the extension is active",
+    async (type) => {
+      activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
+        options?.types?.includes(type) ? new Set(["maps"]) : new Set(),
+      );
+      await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(raiseAttention).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
+      );
+    },
+  );
+
+  it("skips raising items while an uninstall of the extension is active", async () => {
     activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
       options?.types?.includes("extension.remove") ? new Set(["maps"]) : new Set(),
     );
     feed({ critical: [["maps", advisory]] });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: [],
-      cleared: [],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: [] });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).not.toHaveBeenCalled();
     expect(resolveAttention).not.toHaveBeenCalled();
@@ -372,36 +372,22 @@ describe("enforcing the revocation feed on installed copies", () => {
 
   it("changes nothing and clears no attention items when the revocation snapshot is unverified", async () => {
     feed({}, { unverified: true, stale: true, fetchedAtMs: null });
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
-      flagged: [],
-      cleared: [],
-    });
+    await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: [] });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).not.toHaveBeenCalled();
     expect(resolveAttention).not.toHaveBeenCalled();
   });
 
-  it("raises its item but queues no second job while a disable of the extension is queued", async () => {
-    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-      options?.types?.includes("extension.disable") ? new Set(["maps"]) : new Set(),
-    );
-    await expect(enforceRevocations()).resolves.toEqual({
-      disabled: [],
+  it("keeps earlier advisories in force while the feed cannot be read", async () => {
+    feed({ critical: [["maps", advisory]] }, { stale: true });
+    await expect(enforceRevocations({ maxAgeMs: 0 })).resolves.toEqual({
       flagged: ["maps"],
       cleared: [],
     });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
+      expect.objectContaining({ severity: "critical", detail: running, occurrenceRef: key }),
     );
-  });
-
-  it("keeps earlier denials in force while the feed cannot be read", async () => {
-    feed({ critical: [["maps", advisory]] }, { stale: true });
-    await expect(enforceRevocations({ maxAgeMs: 0 })).resolves.toMatchObject({
-      disabled: ["maps"],
-    });
   });
 
   it("at start it reads the stored copy and makes no request", async () => {
@@ -421,20 +407,21 @@ describe("enforcing the revocation feed on installed copies", () => {
       ],
     });
     await expect(enforceRevocations({ only: "maps", maxAgeMs: 0 })).resolves.toEqual({
-      disabled: [],
       flagged: [],
       cleared: ["maps"],
     });
     expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: 0 });
   });
 
-  it("does not count the install job that asks as a job that holds the extension", async () => {
+  it("does not take the uninstall job that asks for one removing the extension", async () => {
     activeExtensionJobIds.mockImplementation(async (options?: { exceptJobId?: string }) =>
-      options?.exceptJobId === "install-1" ? new Set() : new Set(["maps"]),
+      options?.exceptJobId === "remove-1" ? new Set() : new Set(["maps"]),
     );
-    await expect(
-      enforceRevocations({ only: "maps", maxAgeMs: 0, exceptJobId: "install-1" }),
-    ).resolves.toMatchObject({ disabled: ["maps"] });
+    await expect(enforceRevocations({ only: "maps", exceptJobId: "remove-1" })).resolves.toEqual({
+      flagged: ["maps"],
+      cleared: [],
+    });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 });
 
@@ -469,7 +456,10 @@ describe("the daily revocation check", () => {
     await expect(runRevocationCheck()).resolves.toBeUndefined();
     expect(readRevocations).toHaveBeenNthCalledWith(1, { maxAgeMs: 0 });
     expect(readRevocations).toHaveBeenNthCalledWith(2, { maxAgeMs: Number.POSITIVE_INFINITY });
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
+    );
     expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
     expect(logged).toHaveBeenCalledWith(expect.objectContaining({ source: "extension-store" }));
   });
@@ -557,7 +547,7 @@ describe("the daily revocation check", () => {
     expect(runCheck).toHaveBeenCalledTimes(2);
   });
 
-  it("applies browsed snapshots to installed extensions and retries held jobs without network reads", async () => {
+  it("applies browsed snapshots to installed extensions without network reads and queues no disable", async () => {
     setting("extensions.revocationCheck", false);
     let now = 0;
     registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0 });
@@ -570,11 +560,10 @@ describe("the daily revocation check", () => {
     activeExtensionJobIds.mockResolvedValue(new Set());
     now += 300_000;
     await registered()?.run({ signal });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      expect.objectContaining({ id: "maps" }),
-      null,
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-advisory:maps", detail: running }),
     );
+    expect(enqueue).not.toHaveBeenCalled();
     expect(readRevocations).not.toHaveBeenCalledWith({ maxAgeMs: 0 });
   });
 

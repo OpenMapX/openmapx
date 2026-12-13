@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job, timestamp } from "@/components/admin/activity/__tests__/fixtures";
 import { AdminJobTray } from "@/components/admin/activity/AdminJobTray";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
-import { useInstallExtension } from "@/hooks/useExtensions";
+import { useUpdateExtensionSettings } from "@/hooks/useExtensions";
 import { useServiceAction } from "@/hooks/useServices";
 import { act, cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } from "@/test";
 import { deferred } from "@/test/extensionAdmin";
@@ -15,13 +15,13 @@ let apiUrl = "";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
 const caches: ReturnType<typeof createTestQueryClient>[] = [];
 function Caller() {
-  const ext = useInstallExtension();
+  const ext = useUpdateExtensionSettings();
   const svc = useServiceAction("demo");
   return (
     <>
       <button
         type="button"
-        onClick={() => ext.mutate({ id: "demo", confirmation: "b".repeat(64) })}
+        onClick={() => ext.mutate({ id: "demo", values: {}, idempotencyKey: "k".repeat(24) })}
       >
         Extension
       </button>
@@ -58,8 +58,8 @@ describe("one layout observer shared by extension and service adapters", () => {
       const observed: string[] = [];
       vi.stubGlobal("fetch", (raw: string) => {
         const url = new URL(raw);
-        if (url.pathname.endsWith("/install"))
-          return Response.json({ jobId: "ext-job" }, { status: 202 });
+        if (url.pathname.endsWith("/settings"))
+          return Response.json({ jobIds: ["ext-job"] }, { status: 202 });
         if (url.pathname.endsWith("/action")) return Response.json({ ok: true, jobId: "svc-job" });
         const id = url.pathname.split("/").at(-1) ?? "";
         observed.push(raw);
@@ -75,9 +75,11 @@ describe("one layout observer shared by extension and service adapters", () => {
         );
       });
       const { qc, view, rerender } = mount();
-      const extKey = ["admin", "extensions", "", "installed"],
+      // The settings request refreshes the extension list at once; the job's own
+      // effect refreshes what its components feed, such as the integrations.
+      const extKey = ["admin", "integrations", ""],
         svcKey = ["admin", "services", "", "list"],
-        other = ["admin", "extensions", "http://other.test", "installed"];
+        other = ["admin", "integrations", "http://other.test"];
       for (const k of [extKey, svcKey, other]) qc.setQueryData(k, {});
       const attentionKey = ["admin", "attention", ""];
       const otherAttention = ["admin", "attention", "http://other.test"];
@@ -115,17 +117,19 @@ describe("one layout observer shared by extension and service adapters", () => {
     const acceptance = deferred<Response>();
     let observed = false;
     vi.stubGlobal("fetch", (raw: string) => {
-      if (raw.endsWith("/install")) return acceptance.promise;
+      if (raw.endsWith("/settings")) return acceptance.promise;
       observed = true;
       return Response.json(job({ id: "ext-job", status: "succeeded" }));
     });
     const { view, rerender, qc } = mount();
-    const key = ["admin", "extensions", "", "installed"];
+    const key = ["admin", "integrations", ""];
     qc.setQueryData(key, {});
     fireEvent.click(screen.getByText("Extension"));
     await act(async () => {});
     rerender(view(false));
-    await act(async () => acceptance.resolve(Response.json({ jobId: "ext-job" }, { status: 202 })));
+    await act(async () =>
+      acceptance.resolve(Response.json({ jobIds: ["ext-job"] }, { status: 202 })),
+    );
     await waitFor(() => expect(qc.getQueryState(key)?.isInvalidated).toBe(true));
     expect(observed).toBe(true);
   });
@@ -133,7 +137,7 @@ describe("one layout observer shared by extension and service adapters", () => {
     const acceptance = deferred<Response>();
     let observed = false;
     vi.stubGlobal("fetch", (raw: string) => {
-      if (raw.endsWith("/install")) return acceptance.promise;
+      if (raw.endsWith("/settings")) return acceptance.promise;
       observed = true;
       return Response.json(job());
     });
@@ -144,7 +148,9 @@ describe("one layout observer shared by extension and service adapters", () => {
     rerender(view());
     apiUrl = "";
     rerender(view());
-    await act(async () => acceptance.resolve(Response.json({ jobId: "job-1" }, { status: 202 })));
+    await act(async () =>
+      acceptance.resolve(Response.json({ jobIds: ["job-1"] }, { status: 202 })),
+    );
     expect(observed).toBe(false);
   });
 });

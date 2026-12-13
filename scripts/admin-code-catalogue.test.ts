@@ -12,6 +12,7 @@ import {
   jobActorKey,
 } from "../apps/web/src/components/admin/activity/jobActorCatalog";
 import { ADMIN_REAUTH_PURPOSES } from "../packages/core/src/api/contracts/account-admin/reauth";
+import { hostExtensionRequestSchema } from "../packages/core/src/api/contracts/extension-host";
 import {
   AUDIT_ACTION_NAMES,
   AUDIT_ACTION_PATTERN,
@@ -519,6 +520,11 @@ function lookupValues(file: string, name: string): string[] {
 }
 
 const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
+  // The host handles preview, install and update separately before change().
+  "apps/api/src/services/extension-host-admission.ts `extension.${request.action}` as const": () =>
+    zodLiterals(hostExtensionRequestSchema, "action")
+      .filter((action) => !["preview", "install", "update"].includes(action))
+      .map((action) => `extension.${action}`),
   "apps/api/src/routes/admin-services.ts SERVICE_ACTION_AUDIT[action]": (file) =>
     lookupValues(file, "SERVICE_ACTION_AUDIT"),
   "apps/api/src/routes/ambient-places.ts audited[action]": (file) => lookupValues(file, "audited"),
@@ -541,8 +547,11 @@ function auditActions(): string[] {
   return sorted([...codes, ...hostSqlAuditActions()]);
 }
 
-/** The host CLI, which has no API code, writes a restore's audit row in SQL. */
-const HOST_SQL_AUDIT_WRITERS = ["packages/cli/src/lib/restore-replay.ts"];
+/** These host commands write an audit row directly when the API may be down. */
+const HOST_SQL_AUDIT_WRITERS = [
+  "packages/cli/src/lib/restore-replay.ts",
+  "packages/cli/src/commands/extensions-offline.ts",
+];
 
 function hostSqlAuditActions(): string[] {
   return HOST_SQL_AUDIT_WRITERS.flatMap((path) => {
@@ -551,6 +560,12 @@ function hostSqlAuditActions(): string[] {
     const actions = captures(
       text,
       /INSERT INTO admin_audit_log \(target_type, action, details\)\nVALUES \('[a-z_]+', '([a-z_.]+)'/g,
+    );
+    actions.push(
+      ...captures(
+        text,
+        /INSERT INTO admin_audit_log \(action, target_type, target_id, details\)\s+SELECT '([a-z_.]+)'/g,
+      ),
     );
     expect(actions, `${path} names each audit action it writes`).toHaveLength(inserts.length);
     expect(actions, `${path} writes an audit action`).not.toEqual([]);
@@ -799,6 +814,9 @@ describe("admin audit catalogue", () => {
   it("collects literal and derived audit actions", () => {
     expect(auditActions()).toEqual(
       expect.arrayContaining([
+        "extension.enable",
+        "extension.remove",
+        "extension.purge",
         "setting.test_email.send",
         "data.operation.run",
         "service.build",

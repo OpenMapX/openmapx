@@ -1,6 +1,5 @@
 import type {
   AdminExtensionCatalogEntry,
-  AdminExtensionInstallPreview,
   AdminInstalledExtension,
 } from "@openmapx/core/api-contracts";
 export const rating = {
@@ -35,43 +34,6 @@ export function catalogEntry(
     ...overrides,
   };
 }
-export function preview(
-  overrides: Partial<AdminExtensionInstallPreview> = {},
-): AdminExtensionInstallPreview {
-  return {
-    extension: { id: "demo", name: "Demo extension", version: "2" },
-    sourceTrust: "community",
-    sourceUrl: null,
-    changelog: null,
-    code: { backend: false, web: false },
-    integrations: [],
-    services: [
-      {
-        id: "service-demo",
-        name: "Demo service",
-        version: "2",
-        optional: false,
-        repositoryCommit: "a".repeat(40),
-        imageDigest: `sha256:${"c".repeat(64)}`,
-        grants: [],
-        hostPorts: [
-          { host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" },
-          { host: 5353, container: 53, protocol: "udp", bindAddress: "::" },
-        ],
-        securityRating: rating,
-      },
-    ],
-    databaseRoles: [],
-    missingHostPaths: [],
-    providedCapabilities: [],
-    settings: [],
-    changes: null,
-    warnings: [],
-    problems: [],
-    confirmation: "b".repeat(64),
-    ...overrides,
-  };
-}
 export function installed(
   overrides: Partial<AdminInstalledExtension> = {},
 ): AdminInstalledExtension {
@@ -92,7 +54,6 @@ export function installed(
     enabled: true,
     disabledReason: null,
     advisoryKey: null,
-    advisoryAcknowledged: false,
     pendingErasures: 0,
     showPrereleases: false,
     prereleaseAvailable: false,

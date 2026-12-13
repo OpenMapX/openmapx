@@ -2,11 +2,7 @@
 
 import type { ApiClient } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
-import type {
-  AdminExtensionCatalogQuery,
-  AdminExtensionInstallRequest,
-  AdminExtensionPreviewRequest,
-} from "@openmapx/core/api-contracts";
+import type { AdminExtensionCatalogQuery } from "@openmapx/core/api-contracts";
 import {
   type QueryClient,
   useMutation,
@@ -41,7 +37,7 @@ export function useRetainedExtensions({ enabled = true }: { enabled?: boolean } 
   const { client, apiUrl } = useActivityClient();
   return useQuery({ ...extensionAdminQueries(client, apiUrl).retained(), enabled });
 }
-type RemovalOperation = "extension" | "source" | "data";
+type RemovalOperation = "source";
 // View/observer disposal must not release an executing request. Each QueryClient
 // has its own ephemeral owners; weak keys do not retain disposed client instances.
 const removalOwners = new WeakMap<QueryClient, Set<string>>();
@@ -76,13 +72,10 @@ const CARRIES_ENTERED_SETTINGS = { networkMode: "always", gcTime: 0 } as const;
 
 function useExtensionWrite<T extends object, V = void>(
   run: (client: ApiClient, values: V) => Promise<T>,
-  binding?: ExtensionAdministrationClient,
   removal?: { operation: RemovalOperation; target: (values: V) => string },
 ) {
-  const local = useActivityClient();
-  const { client, apiUrl } = binding ?? local;
+  const { client, apiUrl } = useActivityClient();
   const qc = useQueryClient();
-  const register = useAdminJobRegistration();
   return useMutation({
     mutationKey: removal
       ? ["extension-removal", apiUrl, removal.operation]
@@ -98,14 +91,7 @@ function useExtensionWrite<T extends object, V = void>(
         : undefined;
       try {
         const result = await run(client, values);
-        if ("jobId" in result && typeof result.jobId === "string")
-          register({
-            client,
-            apiUrl,
-            jobId: result.jobId,
-            onSettled: () => invalidateExtensionAdministration(qc, apiUrl, "components"),
-          });
-        else await invalidateExtensionAdministration(qc, apiUrl, "snapshot");
+        await invalidateExtensionAdministration(qc, apiUrl, "snapshot");
         return result;
       } finally {
         release?.();
@@ -114,47 +100,6 @@ function useExtensionWrite<T extends object, V = void>(
   });
 }
 const options = (client: ApiClient) => ({ client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS });
-export function useInstallExtension(binding?: ExtensionAdministrationClient) {
-  return useExtensionWrite(
-    (client, body: AdminExtensionInstallRequest) =>
-      extensionOrThrow(sdk.installAdminExtension(body, options(client))),
-    binding,
-  );
-}
-export function usePreviewExtensionInstall(binding?: ExtensionAdministrationClient) {
-  const local = useActivityClient();
-  const { client, apiUrl } = binding ?? local;
-  return useMutation({
-    mutationKey: ["extension-preview", apiUrl],
-    retry: false,
-    mutationFn: (body: AdminExtensionPreviewRequest) =>
-      extensionOrThrow(sdk.previewAdminExtensionInstall(body, options(client))),
-  });
-}
-export function useUpdateExtension(binding?: ExtensionAdministrationClient) {
-  return useExtensionWrite(
-    (
-      client,
-      request: {
-        id: string;
-        confirmation?: string;
-        settings?: Record<string, string>;
-        /** Absent means the server's default: back up before the update changes anything. */
-        backup?: boolean;
-      },
-    ) => {
-      const { id, ...body } = request;
-      return extensionOrThrow(
-        sdk.updateAdminExtension(
-          id,
-          Object.keys(body).length > 0 ? body : undefined,
-          options(client),
-        ),
-      );
-    },
-    binding,
-  );
-}
 /** The `config[]` entries of an installed extension, with each non-secret value. */
 export function useExtensionSettings(id: string, { enabled = true }: { enabled?: boolean } = {}) {
   const { client, apiUrl } = useActivityClient();
@@ -217,7 +162,7 @@ function useExtensionRemoval<T extends object, V = string>(
         mutation.state.variables,
       ] as const,
   });
-  const mutation = useExtensionWrite(run, undefined, { operation, target });
+  const mutation = useExtensionWrite(run, { operation, target });
   return {
     ...mutation,
     isPendingFor: (id: string) =>
@@ -226,41 +171,6 @@ function useExtensionRemoval<T extends object, V = string>(
           origin === apiUrl && kind === operation && target(value as V) === id,
       ),
   };
-}
-/** Uninstalls an extension with the data choice the administrator made. */
-export function useRemoveExtension() {
-  return useExtensionRemoval(
-    "extension",
-    (client, request: { id: string; data: "keep" | "remove" }) =>
-      extensionOrThrow(
-        sdk.removeAdminExtension(request.id, { data: request.data }, options(client)),
-      ),
-    (request) => request.id,
-  );
-}
-/** Deletes the data an uninstalled extension left behind. */
-export function usePurgeExtensionData() {
-  return useExtensionRemoval("data", (client, id) =>
-    extensionOrThrow(sdk.purgeAdminExtension(id, undefined, options(client))),
-  );
-}
-export function useEnableExtension() {
-  return useExtensionWrite((client, request: { id: string; acknowledgeAdvisory?: string }) =>
-    extensionOrThrow(
-      sdk.enableAdminExtension(
-        request.id,
-        request.acknowledgeAdvisory
-          ? { acknowledgeAdvisory: request.acknowledgeAdvisory }
-          : undefined,
-        options(client),
-      ),
-    ),
-  );
-}
-export function useDisableExtension() {
-  return useExtensionWrite((client, id: string) =>
-    extensionOrThrow(sdk.disableAdminExtension(id, undefined, options(client))),
-  );
 }
 export function useSetExtensionPrereleases() {
   return useExtensionWrite((client, request: { id: string; show: boolean }) =>

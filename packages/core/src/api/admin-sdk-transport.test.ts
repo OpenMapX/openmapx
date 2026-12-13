@@ -14,32 +14,43 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("administration registry binding", () => {
-  it("binds extension acceptance to 202 and preserves absent optional update bodies", async () => {
+  it("preserves an absent optional body on an update check", async () => {
     const acquire = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.body).toBeUndefined();
       expect(new Headers(init.headers).has("content-type")).toBe(false);
-      return Response.json({ jobId: "extension-job" }, { status: 202 });
+      return Response.json({ ok: true, jobId: "check-job" });
     });
     vi.stubGlobal("fetch", acquire);
-    const update = bindAdminOperation("updateAdminExtension");
     await expect(
-      update("/api/admin/extensions/a%2Fb/update", {
+      bindAdminOperation("checkAdminSystemUpdates")("/api/admin/system/updates/check", {
         client,
         method: "POST",
         headers: { "content-type": "application/json" },
       }),
-    ).resolves.toMatchObject({ status: 202, data: { jobId: "extension-job" } });
+    ).resolves.toMatchObject({ status: 200, data: { ok: true, jobId: "check-job" } });
+    expect(acquire).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a 202 and a strict job list for a change to extension settings", async () => {
+    const update = bindAdminOperation("updateAdminExtensionSettings");
+    const send = () =>
+      update("/api/admin/extensions/a%2Fb/settings", {
+        client,
+        method: "PUT",
+        headers: { "idempotency-key": "synthetic-intent-0001", "content-type": "application/json" },
+        body: JSON.stringify({ values: { unit: "km" } }),
+      });
+    const data = { jobIds: ["extension-job"] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(data, { status: 202 })));
+    await expect(send()).resolves.toMatchObject({ status: 202, data });
     for (const response of [
-      Response.json({ jobId: "extension-job" }),
-      Response.json({ jobId: "" }, { status: 202 }),
-      Response.json({ jobId: "extension-job", ok: true }, { status: 202 }),
+      Response.json(data),
+      Response.json({ jobIds: [""] }, { status: 202 }),
+      Response.json({ ...data, ok: true }, { status: 202 }),
     ]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-      await expect(
-        update("/api/admin/extensions/a%2Fb/update", { client, method: "POST" }),
-      ).rejects.toBeInstanceOf(ApiContractError);
+      await expect(send()).rejects.toBeInstanceOf(ApiContractError);
     }
-    expect(acquire).toHaveBeenCalledTimes(1);
   });
 });
 

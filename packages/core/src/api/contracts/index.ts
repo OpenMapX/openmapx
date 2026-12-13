@@ -6,6 +6,7 @@ export * from "./configuration-ownership";
 export * from "./data-manager-admin/index";
 export * from "./error";
 export * from "./extension-admin/index";
+export * from "./extension-host";
 export * from "./garage";
 export * from "./host-maintenance";
 export * from "./integration-admin/index";

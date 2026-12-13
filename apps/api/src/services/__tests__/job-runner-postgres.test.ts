@@ -145,6 +145,25 @@ describe.skipIf(
     );
   const holdPump = () =>
     vi.spyOn(jobRunner as unknown as { pump(): Promise<void> }, "pump").mockResolvedValue();
+  it("wakes the API worker for a host extension request committed by another process", async () => {
+    const wake = vi.spyOn(jobRunner, "wake");
+    const controller = new AbortController();
+    controller.abort();
+    await jobRunner.reconcile();
+    expect(wake).not.toHaveBeenCalled();
+    const job = await seed("extension.install", {}, "queued");
+    await jobRunner.reconcile({}, controller.signal);
+    expect(wake).not.toHaveBeenCalled();
+    await jobRunner.reconcile();
+    expect(wake).toHaveBeenCalledTimes(1);
+    // Only the ordinary pump may claim it. Reconciliation never dispatches a
+    // fresh request as though it were a resumed, interrupted job.
+    expect((await row(job.id)).status).toBe("queued");
+    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, job.id));
+    await jobRunner.reconcile();
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
   const jobsMarked = async (marker: string) => {
     const found = await state.db
       .select()

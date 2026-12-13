@@ -4,27 +4,20 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import { makeRateLimitTierHook, uniformErrorHandler } from "../../server-wiring";
 import { mockAdminSession } from "../../test/auth";
 import { makeCsrfGuardHook } from "../../utils/csrf";
-import { extensionPreviewLimit, RateLimiter, storeInstallLimit } from "../../utils/rate-limit";
+import { RateLimiter } from "../../utils/rate-limit";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 import {
   extensionCatalogFixture as entry,
   extensionInstalledFixture as installed,
-  extensionOperationInventory as inventory,
   extensionManifestFixture as manifest,
-  extensionPreviewFixture as preview,
   extensionRatingFixture as rating,
+  extensionOperationInventory as served,
   extensionServiceFixture as service,
   extensionSourcesFixture as sources,
 } from "./helpers/extension-admin-fixtures";
 
 const session = mockAdminSession();
 const catalogEntry = { ...entry, catalogUrl: "https://example.test/catalog.json" };
-/** An install the administrator reviewed: the preview's confirmation and the required setting. */
-const installBody = {
-  id: entry.id,
-  confirmation: preview.confirmation ?? "",
-  settings: { instanceId: "maps.example.org" },
-};
 const getSession = vi.fn();
 vi.mock("../../auth", () => ({
   auth: { api: { getSession: (...args: unknown[]) => getSession(...args) } },
@@ -56,16 +49,8 @@ vi.mock("../../services/extension-store", () => ({
   listExtensionSources: (...a: unknown[]) => listSources(...a),
   addExtensionSource: (...a: unknown[]) => addSource(...a),
   removeExtensionSource: (...a: unknown[]) => removeSource(...a),
-  normalizeExtensionLocator: (url: string) => url,
   isExtensionCompatible: () => true,
   PLATFORM_VERSION: "1.0",
-}));
-const inspect = vi.fn();
-vi.mock("../../services/extension-preview", () => ({
-  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
-    preview: await inspect(...a),
-    targets: { services: new Map(), integrations: new Map() },
-  }),
 }));
 const enqueue = vi.fn();
 const audit = vi.fn();
@@ -105,26 +90,12 @@ vi.mock("../../services/extension-settings-request", async (original) => ({
 }));
 const registry = vi.fn();
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
-// What the lifecycle routes decide is tested with the routes; here every
-// request is admitted and every installed extension reports a plain state.
-const admitted = vi.fn();
+// Every installed extension reports a plain state here; the state itself is
+// tested with the routes.
 vi.mock("../../services/extension-admin-state", () => ({
-  admitEnable: async () => ({}),
-  admitDisable: async () => admitted(),
-  admitRemove: async () => admitted(),
-  admitPurge: async () => admitted(),
-  activeJobRefusal: async () => null,
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
-      rows.map(({ id }) => [
-        id,
-        {
-          disabledReason: null,
-          advisoryKey: null,
-          advisoryAcknowledged: false,
-          pendingErasures: 0,
-        },
-      ]),
+      rows.map(({ id }) => [id, { disabledReason: null, advisoryKey: null, pendingErasures: 0 }]),
     ),
 }));
 const retained = vi.fn();
@@ -140,7 +111,6 @@ vi.mock("../../services/extension-policy", () => ({
   readExtensionPolicy: async () => ({
     catalogSource: "latest",
     revocationCheck: true,
-    remoteDisable: true,
     prereleaseOptIn: [],
   }),
 }));
@@ -150,8 +120,6 @@ const recorded: { method: string; url: string; body: unknown; media: unknown }[]
 const registered: { method: unknown; url: string; id?: string }[] = [];
 beforeEach(async () => {
   vi.resetAllMocks();
-  storeInstallLimit.reset();
-  extensionPreviewLimit.reset();
   recorded.length = 0;
   registered.length = 0;
   getSession.mockResolvedValue(session);
@@ -164,10 +132,8 @@ beforeEach(async () => {
   listSources.mockResolvedValue(sources);
   addSource.mockResolvedValue(undefined);
   removeSource.mockResolvedValue(undefined);
-  inspect.mockResolvedValue(preview);
   enqueue.mockResolvedValue("job-synthetic-202");
   audit.mockResolvedValue(undefined);
-  admitted.mockResolvedValue(null);
   retained.mockResolvedValue(["kept"]);
   optIn.mockResolvedValue(undefined);
   registry.mockReturnValue({
@@ -215,8 +181,6 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllGlobals();
   floor.destroy();
-  storeInstallLimit.reset();
-  extensionPreviewLimit.reset();
   await app.close();
 });
 function client(headers: Record<string, string> = {}) {
@@ -228,6 +192,26 @@ function client(headers: Record<string, string> = {}) {
   });
 }
 const path = (suffix: string) => `/api/admin/extensions${suffix}`;
+/** An installed extension with one setting, which reaches the enabled service. */
+const settingsManifest = {
+  ...manifest,
+  id: entry.id,
+  config: [{ key: "label", targets: [{ component: "service:synthetic", key: "LABEL" }] }],
+};
+function useSettingsManifest() {
+  installedManifest.mockResolvedValue(settingsManifest);
+  saveSettings.mockResolvedValue([]);
+  const labelled = {
+    ...service,
+    configSchema: {
+      ...service.configSchema,
+      properties: { ...service.configSchema.properties, LABEL: { type: "string" } },
+    },
+  };
+  registry.mockReturnValue({
+    get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: labelled } : undefined),
+  });
+}
 
 describe("actual extension producers", () => {
   it("characterizes full current wire projections and real auth before adoption", async () => {
@@ -263,7 +247,6 @@ describe("actual extension producers", () => {
       enabled: true,
       disabledReason: null,
       advisoryKey: null,
-      advisoryAcknowledged: false,
       pendingErasures: 0,
       showPrereleases: false,
       prereleaseAvailable: false,
@@ -272,18 +255,24 @@ describe("actual extension producers", () => {
     });
     getSession.mockResolvedValue(null);
     expect(
-      (await app.inject({ method: "POST", url: path("/install"), payload: { wrong: true } }))
-        .statusCode,
+      (
+        await app.inject({
+          method: "PUT",
+          url: path(`/${encodeURIComponent(entry.id)}/prereleases`),
+          payload: { wrong: true },
+        })
+      ).statusCode,
     ).toBe(401);
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(optIn).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
-  it("adopts exactly eighteen operation identities on the actual plugin", () => {
-    expect(registered).toHaveLength(18);
+  it("adopts exactly the eleven served operation identities on the actual plugin", () => {
+    expect(registered).toHaveLength(11);
     expect(registered.map((r) => [r.method, r.url, r.id]).sort()).toEqual(
-      inventory.map(([method, suffix, id]) => [method, path(suffix), id]).sort(),
+      served.map(([method, suffix, id]) => [method, path(suffix), id]).sort(),
     );
   });
-  it("round trips all eighteen actual producers through final generated SDK and real ApiClient", async () => {
+  it("round trips all eleven actual producers through final generated SDK and real ApiClient", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const options = { client: client() };
     const list = await sdk.listAdminExtensionCatalog(
@@ -330,67 +319,6 @@ describe("actual extension producers", () => {
     expect(installedResult.data.extensions[0]?.components[0]?.securityRating).toEqual(rating);
     expect(installedResult.data.extensions[0]?.installedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(installedResult.data.extensions[0]).not.toHaveProperty("manifest");
-    expect(
-      await sdk.previewAdminExtensionInstall(
-        { id: entry.id, manifestUrl: "https://ignored.test" },
-        options,
-      ),
-    ).toMatchObject({ status: 200, data: preview });
-    expect(resolve).toHaveBeenLastCalledWith(catalogEntry);
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
-    expect(await sdk.installAdminExtension(installBody, options)).toMatchObject({
-      status: 202,
-      data: { jobId: "job-synthetic-202" },
-    });
-    expect(enqueue).toHaveBeenLastCalledWith(
-      "extension.install",
-      {
-        manifest,
-        sourceUrl: entry.manifest,
-        catalogUrl: catalogEntry.catalogUrl,
-        sourceTrust: "community",
-        actorId: session.user.id,
-        confirmation: preview.confirmation,
-        settings: [{ key: "instanceId", value: "maps.example.org" }],
-      },
-      session.user.id,
-    );
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
-    expect(await sdk.updateAdminExtension(entry.id, undefined, options)).toMatchObject({
-      status: 202,
-      data: { jobId: "job-synthetic-202" },
-    });
-    storeInstallLimit.reset();
-    expect(await sdk.removeAdminExtension(entry.id, { data: "keep" }, options)).toMatchObject({
-      status: 202,
-      data: { jobId: "job-synthetic-202" },
-    });
-    expect(enqueue).toHaveBeenLastCalledWith(
-      "extension.remove",
-      { id: entry.id, actorId: session.user.id, data: "keep" },
-      session.user.id,
-    );
-    storeInstallLimit.reset();
-    expect(
-      await sdk.enableAdminExtension(entry.id, { acknowledgeAdvisory: "e".repeat(64) }, options),
-    ).toMatchObject({ status: 202, data: { jobId: "job-synthetic-202" } });
-    expect(enqueue).toHaveBeenLastCalledWith(
-      "extension.enable",
-      { id: entry.id, actorId: session.user.id },
-      session.user.id,
-    );
-    storeInstallLimit.reset();
-    expect(await sdk.disableAdminExtension(entry.id, undefined, options)).toMatchObject({
-      status: 202,
-      data: { jobId: "job-synthetic-202" },
-    });
-    storeInstallLimit.reset();
-    expect(await sdk.purgeAdminExtension(entry.id, undefined, options)).toMatchObject({
-      status: 202,
-      data: { jobId: "job-synthetic-202" },
-    });
     expect(await sdk.listAdminRetainedExtensions(options)).toMatchObject({
       status: 200,
       data: { retained: [{ extensionId: "kept" }] },
@@ -419,23 +347,7 @@ describe("actual extension producers", () => {
       data: { entries: 1, warnings: [] },
     });
     expect(catalog).toHaveBeenLastCalledWith(true);
-    const settingsManifest = {
-      ...manifest,
-      id: entry.id,
-      config: [{ key: "label", targets: [{ component: "service:synthetic", key: "LABEL" }] }],
-    };
-    installedManifest.mockResolvedValue(settingsManifest);
-    saveSettings.mockResolvedValue([]);
-    const labelled = {
-      ...service,
-      configSchema: {
-        ...service.configSchema,
-        properties: { ...service.configSchema.properties, LABEL: { type: "string" } },
-      },
-    };
-    registry.mockReturnValue({
-      get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: labelled } : undefined),
-    });
+    useSettingsManifest();
     expect(await sdk.getAdminExtensionSettings(entry.id, options)).toMatchObject({
       status: 200,
       data: {
@@ -468,29 +380,23 @@ describe("actual extension producers", () => {
     expect(
       recorded.map((r) => `${r.method} ${new URL(r.url, "https://app.test").pathname}`).sort(),
     ).toEqual(
-      inventory
+      served
         .map(
           ([method, suffix]) =>
             `${method} ${path(suffix.replace(":id", encodeURIComponent(entry.id)))}`,
         )
         .sort(),
     );
-    for (const r of recorded.filter(
-      (r) =>
-        r.url.endsWith("/update") ||
-        r.url.endsWith("/disable") ||
-        r.url.endsWith("/purge") ||
-        r.url.endsWith("refresh-catalog"),
-    )) {
+    for (const r of recorded.filter((r) => r.url.endsWith("refresh-catalog"))) {
       expect(r.body == null).toBe(true);
       expect(r.media).toBeUndefined();
     }
     for (const r of recorded.filter((r) => r.body != null))
       expect(r.media).toBe("application/json");
-    // Install, update, remove, enable, disable and purge, and the apply a
-    // settings change enqueues.
-    expect(enqueue).toHaveBeenCalledTimes(7);
-    expect(audit).toHaveBeenCalledTimes(11);
+    // Only the apply a settings change enqueues; the pre-release choice, both
+    // source changes, the refresh and the settings change are audited.
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(5);
   });
 });
 
@@ -506,17 +412,6 @@ describe("extension contract boundaries", () => {
       expect(response.statusCode).toBe(500);
       expect(response.json()).not.toHaveProperty("entries");
     }
-    inspect.mockResolvedValueOnce({
-      ...preview,
-      services: [{ ...preview.services[0], securityRating: { score: 4 } }],
-    });
-    const response = await app.inject({
-      method: "POST",
-      url: path("/install-preview"),
-      payload: { id: entry.id },
-    });
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).not.toHaveProperty("services");
   });
   it("rejects malformed installed, source and accepted-job producer output", async () => {
     for (const bad of [
@@ -528,10 +423,16 @@ describe("extension contract boundaries", () => {
     }
     listSources.mockResolvedValueOnce([{ ...sources[0], isDefault: "true" }]);
     expect((await app.inject(path("/sources"))).statusCode).toBe(500);
+    useSettingsManifest();
     enqueue.mockResolvedValueOnce("");
     const sdk = await import("@openmapx/core/api-admin-sdk");
     expect(
-      await sdk.removeAdminExtension(entry.id, { data: "remove" }, { client: client() }),
+      await sdk.updateAdminExtensionSettings(
+        entry.id,
+        { values: { label: "Synthetic" } },
+        { "idempotency-key": "extension-settings-sdk-fixture-02" },
+        { client: client() },
+      ),
     ).toMatchObject({ status: 500 });
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
@@ -557,16 +458,17 @@ describe("extension contract boundaries", () => {
     // Body structure is validated by the actual producer; the bound transport
     // owns method/path/headers and validates the response. Null must stay null.
     const realOptions = { client: client() };
-    expect(await sdk.updateAdminExtension(entry.id, JSON.parse("null"), realOptions)).toMatchObject(
-      { status: 400 },
-    );
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
-    expect(await sdk.installAdminExtension({ ...installBody, id: "" }, realOptions)).toMatchObject({
+    expect(await sdk.refreshAdminExtensionCatalog(JSON.parse("null"), realOptions)).toMatchObject({
       status: 400,
     });
+    expect(
+      await sdk.setAdminExtensionPrereleases(entry.id, { show: JSON.parse('"on"') }, realOptions),
+    ).toMatchObject({ status: 400 });
+    expect(catalog).not.toHaveBeenCalled();
+    expect(optIn).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
-    expect(recorded.find((r) => r.url.endsWith("/update"))).toMatchObject({
+    expect(audit).not.toHaveBeenCalled();
+    expect(recorded.find((r) => r.url.endsWith("/refresh-catalog"))).toMatchObject({
       body: null,
       media: "application/json",
     });
@@ -636,146 +538,111 @@ describe("extension contract boundaries", () => {
       status: 404,
       data: { error: "Not found" },
     });
-    expect(await sdk.previewAdminExtensionInstall({ id: "missing" }, options)).toMatchObject({
+    installedManifest.mockResolvedValue(null);
+    expect(await sdk.getAdminExtensionSettings("missing", options)).toMatchObject({
       status: 404,
-    });
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
-    expect(
-      await sdk.installAdminExtension({ ...installBody, id: "missing" }, options),
-    ).toMatchObject({ status: 404 });
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
-    expect(await sdk.updateAdminExtension("missing", undefined, options)).toMatchObject({
-      status: 400,
-      data: { error: "Extension is not in any catalog source" },
+      data: { error: "Extension is not installed" },
     });
     expect(enqueue).not.toHaveBeenCalled();
-    detail.mockResolvedValue(catalogEntry);
-    storeInstallLimit.reset();
-    extensionPreviewLimit.reset();
+    useSettingsManifest();
     enqueue.mockRejectedValue(Error("synthetic dependency"));
-    expect(await sdk.installAdminExtension(installBody, options)).toMatchObject({
-      status: 500,
-    });
+    const failed = await sdk.updateAdminExtensionSettings(
+      entry.id,
+      { values: { label: "Synthetic" } },
+      { "idempotency-key": "extension-settings-sdk-fixture-03" },
+      options,
+    );
+    expect(failed).toMatchObject({ status: 500 });
+    expect(JSON.stringify(failed.data)).not.toContain("synthetic dependency");
     expect(enqueue).toHaveBeenCalledTimes(1);
     // Ambiguous transport failure cannot replay a mutation.
     const requests = vi.fn(async () => {
       throw Error("Synthetic disconnect");
     });
     vi.stubGlobal("fetch", requests);
-    await expect(sdk.removeAdminExtension(entry.id, { data: "keep" }, options)).rejects.toThrow();
+    await expect(
+      sdk.addAdminExtensionSource({ url: "https://example.test/custom", label: "Custom" }, options),
+    ).rejects.toThrow();
     expect(requests).toHaveBeenCalledTimes(1);
   });
-  it.each(["install", "install-preview"])(
-    "keeps real admin, JSON parser, CSRF, floor and %s limiter precedence",
-    async (operation) => {
-      const invoke = (payload: unknown, headers = {}) =>
-        app.inject({
-          method: "POST",
-          url: path(`/${operation}`),
-          payload: JSON.stringify(payload),
-          headers: { "content-type": "application/json", ...headers },
-          remoteAddress: "198.51.100.12",
-        });
-      getSession.mockResolvedValue(null);
-      expect((await invoke({ wrong: true })).statusCode).toBe(401);
-      getSession.mockResolvedValue({ ...session, user: { ...session.user, role: "user" } });
-      expect((await invoke({ wrong: true })).statusCode).toBe(403);
-      getSession.mockResolvedValue(session);
-      expect((await invoke({ wrong: true })).statusCode).toBe(400); // admitted invalid input spends original bucket
-      const limited = await invoke({ id: entry.id });
-      expect(limited.statusCode).toBe(429);
-      expect(limited.headers["retry-after"]).toMatch(/^\d+$/);
-      expect(limited.json()).toMatchObject({
-        error: "Too many requests",
-        retryAfter: expect.any(Number),
+  it("keeps real admin, JSON parser, CSRF and floor precedence for a mutation", async () => {
+    const invoke = (payload: unknown, headers = {}) =>
+      app.inject({
+        method: "POST",
+        url: path("/sources"),
+        payload: JSON.stringify(payload),
+        headers: { "content-type": "application/json", ...headers },
+        remoteAddress: "198.51.100.12",
       });
-      expect(resolve).not.toHaveBeenCalled();
-      getSession.mockResolvedValue(null);
-      expect((await invoke({ id: entry.id })).statusCode).toBe(401);
-      getSession.mockResolvedValue(session);
-      expect(
-        (
-          await app.inject({
-            method: "POST",
-            url: path("/install"),
-            payload: "{",
-            headers: { "content-type": "application/json" },
-          })
-        ).statusCode,
-      ).toBe(400);
-      expect(
-        (
-          await app.inject({
-            method: "POST",
-            url: path("/install"),
-            payload: "{",
-            headers: {
-              cookie: "synthetic=1",
-              origin: "https://evil.test",
-              "content-type": "application/json",
-            },
-          })
-        ).statusCode,
-      ).toBe(403);
-      expect(
-        (
-          await app.inject({
-            method: "POST",
-            url: path("/install"),
-            payload: "x",
-            headers: { "content-type": "application/x-synthetic" },
-          })
-        ).statusCode,
-      ).toBe(415);
-      expect((await invoke({ id: "x".repeat(5000) })).statusCode).toBe(413);
-      floor.destroy();
-      floor = new RateLimiter({ max: 1, windowMs: 60_000 });
-      expect(
-        (await app.inject({ url: path("/sources"), remoteAddress: "198.51.100.12" })).statusCode,
-      ).toBe(200);
-      getSession.mockResolvedValue(null);
-      expect(
-        (
-          await app.inject({
-            method: "POST",
-            url: path("/install"),
-            payload: "{",
-            remoteAddress: "198.51.100.12",
-            headers: { "content-type": "application/json" },
-          })
-        ).statusCode,
-      ).toBe(429);
-      expect(enqueue).not.toHaveBeenCalled();
-    },
-  );
+    getSession.mockResolvedValue(null);
+    expect((await invoke({ wrong: true })).statusCode).toBe(401);
+    getSession.mockResolvedValue({ ...session, user: { ...session.user, role: "user" } });
+    expect((await invoke({ wrong: true })).statusCode).toBe(403);
+    getSession.mockResolvedValue(session);
+    expect((await invoke({ wrong: true })).statusCode).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: path("/sources"),
+          payload: "{",
+          headers: { "content-type": "application/json" },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: path("/sources"),
+          payload: "{",
+          headers: {
+            cookie: "synthetic=1",
+            origin: "https://evil.test",
+            "content-type": "application/json",
+          },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: path("/sources"),
+          payload: "x",
+          headers: { "content-type": "application/x-synthetic" },
+        })
+      ).statusCode,
+    ).toBe(415);
+    expect((await invoke({ url: "x".repeat(5000), label: "Synthetic" })).statusCode).toBe(413);
+    floor.destroy();
+    floor = new RateLimiter({ max: 1, windowMs: 60_000 });
+    expect(
+      (await app.inject({ url: path("/sources"), remoteAddress: "198.51.100.12" })).statusCode,
+    ).toBe(200);
+    getSession.mockResolvedValue(null);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: path("/sources"),
+          payload: "{",
+          remoteAddress: "198.51.100.12",
+          headers: { "content-type": "application/json" },
+        })
+      ).statusCode,
+    ).toBe(429);
+    expect(addSource).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
   it("validates strict HTTP inputs and preserves optional absence/empty object while rejecting null", async () => {
     for (const [method, suffix, body] of [
-      ["POST", "/install", {}],
-      ["POST", "/install-preview", { id: "", manifestUrl: "" }],
-      ["POST", "/install", { id: 1 }],
-      ["POST", "/install", { id: entry.id, unknown: true }],
-      ["POST", "/id/update", null],
-      ["POST", "/id/update", { backup: "no" }],
-      ["POST", "/id/update", { hostPortConfirmation: "b".repeat(64) }],
-      ["POST", "/install", { id: entry.id }],
-      ["DELETE", "/id", null],
-      ["DELETE", "/id", { ignored: 1 }],
-      ["DELETE", "/id", {}],
-      ["DELETE", "/id", { data: "archive" }],
-      ["POST", "/id/enable", { acknowledgeAdvisory: "not-a-key" }],
-      ["POST", "/id/enable", { acknowledge: "e".repeat(64) }],
-      ["POST", "/id/disable", { reason: "advisory" }],
-      ["POST", "/id/purge", null],
       ["PUT", "/id/prereleases", {}],
       ["PUT", "/id/prereleases", { show: "on" }],
       ["POST", "/refresh-catalog", null],
       ["POST", "/sources", { url: "x", label: 1 }],
       ["DELETE", "/sources", { url: "x", ignored: 1 }],
     ] as const) {
-      storeInstallLimit.reset();
-      extensionPreviewLimit.reset();
       const response = await app.inject({
         method,
         url: path(suffix),
@@ -787,16 +654,8 @@ describe("extension contract boundaries", () => {
     expect((await app.inject(path("/catalog?q=a&q=b"))).statusCode).toBe(400);
     expect((await app.inject(path("/catalog?ignored=1"))).statusCode).toBe(400);
     expect(enqueue).not.toHaveBeenCalled();
-    for (const [method, suffix, status] of [
-      ["POST", "/id/update", 202],
-      ["POST", "/id/enable", 202],
-      ["POST", "/id/disable", 202],
-      ["POST", "/id/purge", 202],
-      ["POST", "/refresh-catalog", 200],
-    ] as const) {
+    for (const [method, suffix, status] of [["POST", "/refresh-catalog", 200]] as const) {
       for (const payload of [undefined, "{}"]) {
-        storeInstallLimit.reset();
-        extensionPreviewLimit.reset();
         expect(
           (
             await app.inject({
@@ -817,16 +676,15 @@ describe("extension contract boundaries", () => {
     getSession.mockResolvedValue({ ...session, user: { ...session.user, role: "user" } });
     expect(await sdk.listAdminExtensionSources(options)).toMatchObject({ status: 403 });
     getSession.mockResolvedValue(session);
-    expect(await sdk.previewAdminExtensionInstall({ id: entry.id }, options)).toMatchObject({
-      status: 200,
-    });
-    expect((await sdk.installAdminExtension(installBody, options)).status).toBe(202);
-    const limited = await sdk.installAdminExtension(installBody, options);
+    floor.destroy();
+    floor = new RateLimiter({ max: 1, windowMs: 60_000 });
+    expect(await sdk.listAdminExtensionSources(options)).toMatchObject({ status: 200 });
+    const limited = await sdk.listAdminExtensionSources(options);
     expect(limited).toMatchObject({
       status: 429,
       data: { error: "Too many requests", retryAfter: expect.any(Number) },
     });
     expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(listSources).toHaveBeenCalledTimes(1);
   });
 });

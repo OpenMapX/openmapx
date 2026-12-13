@@ -24,7 +24,6 @@ beforeEach(() => {
   settings.clear();
   setting("extensions.catalogSource", "latest");
   setting("extensions.revocationCheck", true);
-  setting("extensions.remoteDisable", true);
   setting("extensions.prereleaseOptIn", []);
 });
 afterEach(() => vi.unstubAllEnvs());

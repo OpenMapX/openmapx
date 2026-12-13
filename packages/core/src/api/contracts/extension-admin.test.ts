@@ -8,19 +8,12 @@ const inventory = [
   ["listAdminExtensionCatalog", "GET", "/catalog", 200, false, false],
   ["getAdminExtensionCatalogEntry", "GET", "/catalog/:id", 200, true, false],
   ["listAdminInstalledExtensions", "GET", "/installed", 200, false, false],
-  ["previewAdminExtensionInstall", "POST", "/install-preview", 200, true, false],
-  ["installAdminExtension", "POST", "/install", 202, true, true],
-  ["updateAdminExtension", "POST", "/:id/update", 202, true, true],
-  ["removeAdminExtension", "DELETE", "/:id", 202, true, true],
   ["listAdminExtensionSources", "GET", "/sources", 200, false, false],
   ["addAdminExtensionSource", "POST", "/sources", 200, false, false],
   ["removeAdminExtensionSource", "DELETE", "/sources", 200, false, false],
   ["refreshAdminExtensionCatalog", "POST", "/refresh-catalog", 200, false, false],
   ["getAdminExtensionSettings", "GET", "/:id/settings", 200, true, false],
   ["updateAdminExtensionSettings", "PUT", "/:id/settings", 202, true, true],
-  ["enableAdminExtension", "POST", "/:id/enable", 202, true, true],
-  ["disableAdminExtension", "POST", "/:id/disable", 202, true, true],
-  ["purgeAdminExtension", "POST", "/:id/purge", 202, true, true],
   ["listAdminRetainedExtensions", "GET", "/retained", 200, false, false],
   ["setAdminExtensionPrereleases", "PUT", "/:id/prereleases", 200, false, false],
 ] as const;
@@ -165,9 +158,9 @@ describe("complete extension administration contracts", () => {
       contracts.adminExtensionCatalogEntrySchema.safeParse({ ...entry, hasUpdate: null }).success,
     ).toBe(false);
   });
-  it("exports exactly the eighteen literal method/path/auth/status contracts", () => {
+  it("exports exactly the eleven literal method/path/auth/status contracts", () => {
     const operations = contracts.extensionAdminOperations;
-    expect(Object.keys(operations)).toHaveLength(18);
+    expect(Object.keys(operations)).toHaveLength(11);
     expect(Object.keys(operations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path, success, notFound, conflict] of inventory) {
       const operation = operations[id];
@@ -361,9 +354,9 @@ describe("complete extension administration contracts", () => {
       latestVersion: null,
       critical: null,
       enabled: false,
-      disabledReason: "advisory",
+      disabledReason: "admin",
       advisoryKey: "d".repeat(64),
-      advisoryAcknowledged: false,
+
       pendingErasures: 0,
       showPrereleases: false,
       prereleaseAvailable: false,
@@ -381,6 +374,7 @@ describe("complete extension administration contracts", () => {
     ).toEqual(rating);
     for (const patch of [
       { sourceTrust: "other" },
+      { advisoryAcknowledged: true },
       { installedAt: "yesterday" },
       { latestVersion: 1 },
       { critical: { reason: "advisory", extra: true } },
@@ -493,18 +487,6 @@ describe("complete extension administration contracts", () => {
       expect(contracts.adminExtensionPreviewRequestSchema.parse(input)).toEqual(input);
     for (const input of [{}, { id: "x", confirmation }, null])
       expect(contracts.adminExtensionPreviewRequestSchema.safeParse(input).success).toBe(false);
-    expect(contracts.adminExtensionUpdateRequestSchema.parse(undefined)).toBeUndefined();
-    expect(
-      contracts.adminExtensionUpdateRequestSchema.parse({ confirmation, backup: false }),
-    ).toEqual({ confirmation, backup: false });
-    for (const input of [
-      null,
-      { id: "x" },
-      { backup: "no" },
-      { confirmation: "" },
-      { hostPortConfirmation: confirmation },
-    ])
-      expect(contracts.adminExtensionUpdateRequestSchema.safeParse(input).success).toBe(false);
     expect(contracts.adminExtensionEmptyMutationSchema.parse(undefined)).toBeUndefined();
     expect(contracts.adminExtensionEmptyMutationSchema.parse({})).toEqual({});
     for (const input of [null, { extra: true }])

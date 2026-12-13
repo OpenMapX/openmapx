@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import type { services as coreServices } from "@openmapx/core/server";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema";
 import { createMigratedPostgresFixture } from "../test/postgres-fixture";
@@ -32,12 +34,15 @@ vi.mock("../db", () => ({
     return state.fixture.sql;
   },
 }));
+vi.mock("./release-status", () => ({ readReleaseStatus: async () => ({ open: false }) }));
 vi.mock("./extension-store", () => ({
+  normalizeExtensionLocator: (value: string) => value,
+  isExtensionCompatible: () => true,
+  resolveDirectExtensionManifest: async () =>
+    extension("operator-ext", "https://github.com/example/operator-demo.git", "operator-demo"),
   getKillSwitch: async () => ({ removed: new Map(), critical: new Map(), stale: false }),
 }));
-const enforceRevocations = vi.hoisted(() =>
-  vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
-);
+const enforceRevocations = vi.hoisted(() => vi.fn(async () => ({ flagged: [], cleared: [] })));
 vi.mock("./extension-revocation-check", () => ({ enforceRevocations }));
 vi.mock("../integration-host", () => ({
   getAllIntegrations: () => [],
@@ -157,7 +162,12 @@ vi.mock("./community-repositories", () => ({
 vi.mock("./service-registry", () => ({
   restoreEnabledServiceIds: () => undefined,
   getServiceRegistry: () => ({
-    list: () => [{ manifest: demoManifest("demo"), isBuiltIn: false, enabled: false }],
+    list: () =>
+      ["demo", "operator-demo"].map((id) => ({
+        manifest: demoManifest(id),
+        isBuiltIn: false,
+        enabled: false,
+      })),
     get: (id: string) => ({
       manifest: demoManifest(id),
       isBuiltIn: false,
@@ -170,19 +180,23 @@ vi.mock("./service-registry", () => ({
 
 const enabled = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1";
 
-function extension(id: string, repo = state.repository): coreServices.ExtensionManifest {
+function extension(
+  id: string,
+  repo = state.repository,
+  service = "demo",
+): coreServices.ExtensionManifest {
   return {
     id,
     name: id,
     version: "1.0.0",
     platform: "1.0",
-    services: [{ repo, service: "demo" }],
+    services: [{ repo, service }],
     config: [
       {
         key: "secretsKey",
         secret: true,
         generated: true,
-        targets: [{ component: "service:demo", key: "DEMO_SECRETS_KEY" }],
+        targets: [{ component: `service:${service}`, key: "DEMO_SECRETS_KEY" }],
       },
     ],
   } as coreServices.ExtensionManifest;
@@ -710,4 +724,159 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     expect(state.published).toEqual([]);
     expect(await rows("imposter-ext")).toEqual({ settings: [], claims: [], installed: [] });
   }, 60_000);
+  it("admits one host install, records its origin and lets the live worker claim it", async () => {
+    const fixture = state.fixture;
+    if (!fixture) throw Error("no fixture");
+    const { runHostExtensionCommand } = await import("./extension-host-command");
+    const { jobRunner } = await import("./job-runner");
+    const target = {
+      manifestUrl: "https://github.com/example/demo/releases/download/v1/extension.json",
+    };
+    const run = (request: unknown) =>
+      runHostExtensionCommand(
+        Readable.from([Buffer.from(JSON.stringify(request))]),
+        join(import.meta.dirname, "../db/migrations"),
+      );
+    const reviewed = await run({ action: "preview", target });
+    expect(reviewed).toMatchObject({
+      outcome: "preview",
+      preview: { problems: [], extension: { id: "operator-ext" } },
+    });
+    if (reviewed.outcome !== "preview") throw Error("no review");
+    const request = {
+      action: "install",
+      target: { ...target, confirmation: reviewed.preview.confirmation },
+    };
+    // Publishing requires the previous rollback to have finished, even
+    // when it belonged to a different extension and was parked at restart.
+    const [recovering] = await fixture.db
+      .insert(schema.adminJob)
+      .values({
+        type: "extension.install",
+        status: "running",
+        payload: { manifest: { id: "another-ext" } },
+        result: {
+          rollback: { outcome: "incomplete" },
+          observation: { reason: "recovery_required" },
+        },
+      })
+      .returning({ id: schema.adminJob.id });
+    if (!recovering) throw Error("missing interrupted install");
+    try {
+      expect(await run(request)).toEqual({ outcome: "refused", reason: "recovery" });
+      expect(
+        await fixture.db
+          .select()
+          .from(schema.adminAuditLog)
+          .where(eq(schema.adminAuditLog.targetId, "operator-ext")),
+      ).toEqual([]);
+    } finally {
+      await fixture.db.delete(schema.adminJob).where(eq(schema.adminJob.id, recovering.id));
+    }
+    const results = await Promise.all([run(request), run(request)]);
+    expect(results).toContainEqual({ outcome: "refused", reason: "busy" });
+    const queued = results.find((r) => r.outcome === "queued");
+    if (!queued) throw Error("Admission did not queue a job");
+    const { jobId } = queued;
+    const job = async () =>
+      (await fixture.db.select().from(schema.adminJob).where(eq(schema.adminJob.id, jobId)))[0];
+    expect(await job()).toMatchObject({
+      status: "queued",
+      type: "extension.install",
+      createdByUserId: null,
+      payload: { confirmation: request.target.confirmation, sourceTrust: "community" },
+    });
+    const audit = await fixture.db
+      .select()
+      .from(schema.adminAuditLog)
+      .where(eq(schema.adminAuditLog.targetId, "operator-ext"));
+    expect(audit).toEqual([
+      expect.objectContaining({
+        actorUserId: null,
+        action: "extension.install",
+        details: expect.objectContaining({ origin: "host", jobId }),
+      }),
+    ]);
+    expect(JSON.stringify(audit)).not.toContain(target.manifestUrl);
+    const handler = vi.fn(installer.handleExtensionInstallJob);
+    jobRunner.register("extension.install", handler);
+    // No HTTP request and no enqueue in the worker process. Its ordinary
+    // reconciliation pass notices the committed row.
+    await jobRunner.reconcile();
+    await vi.waitFor(async () => expect((await job())?.status).toMatch(/^(failed|succeeded)$/), {
+      timeout: 8000,
+    });
+    const done = await job();
+    expect({ status: done?.status, error: done?.error }).toMatchObject({
+      status: "succeeded",
+      error: null,
+    });
+    await jobRunner.reconcile();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect((await rows("operator-ext")).installed).toEqual([{ id: "operator-ext" }]);
+  }, 30_000);
+
+  it.each(["enable", "disable", "remove", "purge"] as const)(
+    "queues one host %s with its matching audit entry, even with concurrent requests",
+    async (action) => {
+      const fixture = state.fixture;
+      if (!fixture) throw Error("no fixture");
+      const { runHostExtensionCommand } = await import("./extension-host-command");
+      const id = `owned-${action}`;
+      if (action === "purge") {
+        await fixture.db.insert(schema.extensionNameClaim).values({
+          kind: "service",
+          name: "purge-example",
+          extensionId: id,
+          source: state.repository,
+        });
+      } else {
+        await fixture.db.insert(schema.installedExtension).values({
+          id,
+          name: id,
+          installedVersion: "1.0.0",
+          enabled: action !== "enable",
+          manifest: extension(id),
+        });
+      }
+      const target = action === "remove" ? { id, data: "keep" } : { id };
+      const run = () =>
+        runHostExtensionCommand(
+          Readable.from([Buffer.from(JSON.stringify({ action, target }))]),
+          join(import.meta.dirname, "../db/migrations"),
+        );
+      const replies = await Promise.all([run(), run()]);
+      expect(replies).toContainEqual({ outcome: "refused", reason: "busy" });
+      const queued = replies.find((reply) => reply.outcome === "queued");
+      if (!queued) throw Error("No queued request");
+      const jobs = await fixture.db
+        .select()
+        .from(schema.adminJob)
+        .where(
+          and(
+            eq(schema.adminJob.type, `extension.${action}`),
+            sql`${schema.adminJob.payload}->>'id' = ${id}`,
+          ),
+        );
+      expect(jobs).toMatchObject([
+        {
+          id: queued.jobId,
+          createdByUserId: null,
+          status: "queued",
+          payload: { ...target, actorId: null },
+        },
+      ]);
+      const audits = await fixture.db
+        .select()
+        .from(schema.adminAuditLog)
+        .where(eq(schema.adminAuditLog.targetId, id));
+      expect(audits).toMatchObject([
+        {
+          actorUserId: null,
+          action: `extension.${action}`,
+          details: { origin: "host", jobId: queued.jobId },
+        },
+      ]);
+    },
+  );
 });

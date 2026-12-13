@@ -126,6 +126,50 @@ integration("startup migration runner", () => {
     }
   }, 120_000);
 
+  it("retires the remote disable switch and overrides without losing extension state or audit history", async () => {
+    const url = await freshDatabase("extension_advisories");
+    const control = postgres(url, { max: 2 });
+    const previous = join(tempDir, "before-host-advisories");
+    cpSync(MIGRATIONS, previous, { recursive: true });
+    const journalPath = join(previous, "meta", "_journal.json");
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx <= 9);
+    writeFileSync(journalPath, JSON.stringify(journal));
+    const migrate = (migrationsFolder: string) =>
+      startMigrations({ session: session(url), control, migrationsFolder, log: recordingLogger() })
+        .done;
+    try {
+      await migrate(previous);
+      await control`INSERT INTO system_setting (key, value) VALUES
+        ('extensions.remoteDisable', 'true'), ('extensions.revocationCheck', 'false')`;
+      await control`INSERT INTO installed_extension (id, name, installed_version, enabled)
+        VALUES ('demo', 'Demo', '1.0.0', false)`;
+      await control`INSERT INTO extension_advisory_ack (extension_id, advisory_key)
+        VALUES ('demo', ${"d".repeat(64)})`;
+      await control`INSERT INTO admin_audit_log (action, target_type, target_id)
+        VALUES ('extension.enable', 'extension', 'demo')`;
+      await migrate(MIGRATIONS);
+      expect(
+        await control`SELECT key, value FROM system_setting WHERE key LIKE 'extensions.%'`,
+      ).toEqual([{ key: "extensions.revocationCheck", value: false }]);
+      await expect(control`INSERT INTO system_setting (key, value)
+        VALUES ('extensions.remoteDisable', 'false')`).rejects.toMatchObject({
+        constraint_name: "system_setting_key_check",
+      });
+      expect(await control`SELECT to_regclass('extension_advisory_ack') AS ack`).toEqual([
+        { ack: null },
+      ]);
+      expect(await control`SELECT enabled FROM installed_extension WHERE id = 'demo'`).toEqual([
+        { enabled: false },
+      ]);
+      expect(await control`SELECT action FROM admin_audit_log WHERE target_id = 'demo'`).toEqual([
+        { action: "extension.enable" },
+      ]);
+    } finally {
+      await control.end({ timeout: 5 });
+    }
+  }, 90000);
+
   it("waits for another instance's migration lock before migrating", async () => {
     const url = await freshDatabase("locked");
     const control = postgres(url, { max: 2 });

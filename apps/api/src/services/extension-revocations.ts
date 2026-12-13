@@ -326,9 +326,7 @@ function isUnprintable(code: number): boolean {
 /**
  * A reason as it is shown, and as it is stored outside the feed's own copy:
  * without control characters and at most `ADVISORY_TEXT_MAX_LENGTH` characters.
- * The denial itself and `advisoryKey` always use the reason as the feed gave
- * it, so a long or odd reason neither lifts a denial nor changes which
- * advisory an acknowledgement belongs to.
+ * Use the original feed entry for the identity of a scheduled warning.
  */
 export function advisoryText(reason: string): string {
   const characters = Array.from(reason, (character) =>
@@ -353,8 +351,8 @@ export interface FeedAdvisory {
 
 /**
  * The feed's critical advisory that covers `version` of extension `id`, the
- * widest when the feed lists several; null when none does. Only the feed acts
- * on an installed copy, never a catalogue's own block.
+ * widest when the feed lists several, or null if none does. The scheduled
+ * notices use the feed. Enabling also checks the catalogue.
  */
 export function feedAdvisoryFor(
   document: RevocationDocument,

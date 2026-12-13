@@ -163,7 +163,6 @@ vi.mock("../../services/admin-cli.js", () => ({
 // Rate limiter — no-op the preHandler
 vi.mock("../../utils/rate-limit.js", () => ({
   serviceActionLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   emailTestLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   publicApiLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   authLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },

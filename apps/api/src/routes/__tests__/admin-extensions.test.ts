@@ -15,11 +15,6 @@ vi.mock("../../utils/audit-log.js", () => ({
   writeAuditLog: (...a: unknown[]) => mockWriteAuditLog(...a),
 }));
 
-vi.mock("../../utils/rate-limit.js", () => ({
-  extensionPreviewLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-  storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
-}));
-
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
 const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
 const mockFindActive = vi.fn(async (_type: string): Promise<{ id: string } | null> => null);
@@ -35,83 +30,6 @@ vi.mock("../../services/job-runner.js", () => ({
     findActive: (type: string) => mockFindActive(type),
     wake: () => {},
   },
-}));
-
-const INSTALL_PREVIEW = {
-  extension: { id: "openconditions", name: "OpenConditions", version: "1.0.0" },
-  sourceTrust: "verified",
-  sourceUrl: "https://extensions.example.test/private/extension.json",
-  changelog: null,
-  code: { backend: false, web: false },
-  integrations: [],
-  services: [
-    {
-      id: "oc-ingest",
-      name: "OpenConditions ingest",
-      version: "1.0.0",
-      optional: false,
-      repositoryCommit: "a".repeat(40),
-      imageDigest: `sha256:${"c".repeat(64)}`,
-      grants: [
-        {
-          id: "platform-service:postgis",
-          kind: "platform-service",
-          subject: "postgis",
-          risk: "elevated",
-        },
-      ],
-      hostPorts: [
-        {
-          host: 8080,
-          container: 80,
-          protocol: "tcp",
-          bindAddress: "127.0.0.1",
-        },
-      ],
-      securityRating: {
-        score: 4,
-        grants: [],
-        hostPorts: 1,
-        secretCount: 0,
-        deploymentVariables: [],
-        factors: ["-1 publishes 1 host port(s)"],
-      },
-    },
-  ],
-  databaseRoles: [],
-  missingHostPaths: [],
-  providedCapabilities: [],
-  settings: [
-    {
-      key: "instanceId",
-      secret: false,
-      generated: false,
-      required: true,
-      hasValue: false,
-      targets: [{ component: "service:oc-ingest", key: "OPENCONDITIONS_INSTANCE_ID" }],
-    },
-    {
-      key: "relayToken",
-      secret: true,
-      generated: false,
-      required: false,
-      hasValue: false,
-      targets: [{ component: "service:oc-ingest", key: "RELAY_TOKEN" }],
-    },
-  ],
-  changes: null,
-  warnings: [],
-  problems: [] as string[],
-  confirmation: "b".repeat(64) as string | null,
-};
-const mockPreviewExtensionInstall = vi.fn().mockResolvedValue(INSTALL_PREVIEW);
-/** The inspected fields the review's settings go to; none unless a test gives some. */
-const mockReviewTargets = vi.fn(() => ({ services: new Map(), integrations: new Map() }));
-vi.mock("../../services/extension-preview.js", () => ({
-  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
-    preview: await mockPreviewExtensionInstall(...a),
-    targets: mockReviewTargets(),
-  }),
 }));
 
 vi.mock("@openmapx/core/server", async (original) => {
@@ -229,50 +147,25 @@ vi.mock("../../services/extension-store.js", () => ({
     catalogSource: await mockCatalogStatus(),
   }),
   resolveExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
-  resolveDirectExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
   isExtensionCompatible: vi.fn().mockReturnValue(true),
   listExtensionSources: vi.fn().mockResolvedValue([]),
   listInstalledExtensions: (...a: unknown[]) => mockListInstalled(...a),
   addExtensionSource: vi.fn().mockResolvedValue(undefined),
   removeExtensionSource: vi.fn().mockResolvedValue(undefined),
-  normalizeExtensionLocator: (url: string) => url,
   PLATFORM_VERSION: "1.0",
 }));
 
 /** Installed extensions as the state module sees them. */
 const lifecycle = vi.hoisted(() => ({
-  records: new Map<
-    string,
-    { installedVersion: string; enabled: boolean; installationKind?: "catalog" | "standalone" }
-  >(),
-  acks: new Map<string, Set<string>>(),
   pendingErasures: new Map<string, number>(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
   feedCritical: [] as [string, { reason: string; maxVersion?: string }][],
-  feedUnverified: false,
-  stuck: null as { id: string; extensionId: string | null } | null,
   retained: [] as string[],
-  activeJobs: new Set<string>(),
   revocationCheck: true,
   optIns: [] as string[],
 }));
 vi.mock("../../services/extension-state.js", () => ({
-  installedExtensionRecord: async (id: string) => {
-    const record = lifecycle.records.get(id);
-    return record
-      ? {
-          id,
-          name: id,
-          installationKind: "catalog",
-          manifest: null,
-          components: [],
-          ...record,
-        }
-      : null;
-  },
-  acknowledgedAdvisoryKeys: async (id: string) => new Set(lifecycle.acks.get(id) ?? []),
   extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
-  activeExtensionJobIds: async () => new Set(lifecycle.activeJobs),
 }));
 vi.mock("../../services/extension-compatibility.js", () => ({
   installedExtensionRequirements: async (ids: string[]) =>
@@ -286,11 +179,11 @@ vi.mock("../../services/extension-revocations.js", async (original) => ({
     lastAttemptAtMs: null,
     stale: false,
     changed: false,
-    unverified: lifecycle.feedUnverified,
+    unverified: false,
   }),
 }));
 vi.mock("../../services/extension-rollback-retry.js", () => ({
-  findExtensionJobPendingRecovery: async () => lifecycle.stuck,
+  findExtensionJobPendingRecovery: async () => null,
 }));
 vi.mock("../../services/extension-lifecycle.js", () => ({
   retainedExtensionIds: async () => lifecycle.retained,
@@ -304,7 +197,6 @@ vi.mock("../../services/extension-policy.js", () => ({
   readExtensionPolicy: async () => ({
     catalogSource: "latest",
     revocationCheck: lifecycle.revocationCheck,
-    remoteDisable: true,
     prereleaseOptIn: lifecycle.optIns,
   }),
 }));
@@ -319,17 +211,85 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(() => {
   vi.clearAllMocks();
-  lifecycle.records.clear();
-  lifecycle.acks.clear();
   lifecycle.pendingErasures.clear();
   lifecycle.requirements.clear();
   lifecycle.feedCritical = [];
-  lifecycle.feedUnverified = false;
-  lifecycle.stuck = null;
   lifecycle.retained = [];
-  lifecycle.activeJobs.clear();
   lifecycle.revocationCheck = true;
   lifecycle.optIns = [];
+});
+
+describe("host-controlled extension changes", () => {
+  const fetchSpy = vi.fn(async () => new Response(null, { status: 599 }));
+
+  it.each([
+    ["POST", "/admin/extensions/install-preview", { id: "openconditions" }],
+    [
+      "POST",
+      "/admin/extensions/install",
+      { id: "openconditions", confirmation: "b".repeat(64), settings: { instanceId: "inst-1" } },
+    ],
+    ["POST", "/admin/extensions/openconditions/update", { backup: false }],
+    ["POST", "/admin/extensions/openconditions/enable", { acknowledgeAdvisory: "e".repeat(64) }],
+    ["POST", "/admin/extensions/openconditions/disable", {}],
+    ["DELETE", "/admin/extensions/openconditions", { data: "keep" }],
+    ["POST", "/admin/extensions/openconditions/purge", {}],
+  ] as const)(
+    "does not serve %s %s, even to an authenticated administrator",
+    async (method, url, payload) => {
+      vi.stubGlobal("fetch", fetchSpy);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+
+      expect(app.hasRoute({ method, url })).toBe(false);
+      const response = await app.inject({ method, url, payload });
+
+      expect(response.statusCode).toBe(404);
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+      expect(mockFindActive).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+      expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+      expect(mockGetEntry).not.toHaveBeenCalled();
+      expect(mockResolveManifest).not.toHaveBeenCalled();
+      expect(mockInstalledManifest).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still lists what is installed and kept to an administrator", async () => {
+    mockListInstalled.mockResolvedValueOnce([
+      {
+        id: "openconditions",
+        name: "OpenConditions",
+        sourceTrust: "verified",
+        installedVersion: "1.0.0",
+        sourceUrl: null,
+        installedAt: new Date("2026-11-01T00:00:00Z"),
+        updatedAt: new Date("2026-11-01T00:00:00Z"),
+        enabled: false,
+        manifest: null,
+        components: [],
+      },
+    ]);
+    lifecycle.retained = ["gone"];
+
+    const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+    const retained = await app.inject({ method: "GET", url: "/admin/extensions/retained" });
+
+    expect(installed.statusCode).toBe(200);
+    expect(installed.json().extensions[0]).toMatchObject({
+      id: "openconditions",
+      enabled: false,
+      disabledReason: "admin",
+      advisoryKey: null,
+    });
+    expect(installed.json().extensions[0]).not.toHaveProperty("advisoryAcknowledged");
+    expect(retained.json()).toEqual({ retained: [{ extensionId: "gone" }] });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /admin/extensions/catalog", () => {
@@ -546,495 +506,6 @@ describe("GET /admin/extensions/catalog", () => {
   });
 });
 
-describe("POST /admin/extensions/install", () => {
-  it("gives the review the catalogue entry's changelog as the fallback for the manifest's", async () => {
-    const changelog = "https://example.test/releases/1.0.0";
-    mockGetEntry.mockResolvedValueOnce({ ...ENTRY, changelog });
-    mockResolveManifest.mockResolvedValueOnce({
-      ...MANIFEST,
-      changelog: "https://example.test/manifest-changelog",
-    });
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install-preview",
-      payload: { id: "openconditions" },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(callArg(mockPreviewExtensionInstall, 0, 0)).toMatchObject({
-      manifest: { changelog: "https://example.test/manifest-changelog" },
-      catalogChangelog: changelog,
-    });
-  });
-
-  it("previews the exact resolved extension before installation", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install-preview",
-      payload: { id: "openconditions" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual(INSTALL_PREVIEW);
-    expect(mockPreviewExtensionInstall).toHaveBeenCalledWith({
-      manifest: MANIFEST,
-      sourceUrl: ENTRY.manifest,
-      catalogUrl: ENTRY.catalogUrl,
-      sourceTrust: "verified",
-    });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("installs by catalog id and retains only a safe audit source summary", async () => {
-    vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", "A".repeat(43));
-    const secret = "relay-secret-value-that-must-not-leak";
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: {
-        id: "openconditions",
-        confirmation: "b".repeat(64),
-        settings: { instanceId: "maps.example.org", relayToken: secret },
-      },
-    });
-    expect(res.statusCode).toBe(202);
-    expect(res.json().jobId).toBe("job-ext-1");
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.install",
-      expect.objectContaining({
-        sourceTrust: "verified",
-        manifest: MANIFEST,
-        confirmation: "b".repeat(64),
-        settings: [
-          { key: "instanceId", value: "maps.example.org" },
-          { key: "relayToken", sealed: expect.objectContaining({ keyVersion: 1 }) },
-        ],
-      }),
-      fakeSession.user.id,
-    );
-    expect(JSON.stringify(callArg(mockEnqueue, 0, 1))).not.toContain(secret);
-    expect(
-      JSON.stringify((callArg(mockWriteAuditLog, 0, 0) as { details: unknown }).details),
-    ).not.toContain(secret);
-    const auditEntry = callArg(mockWriteAuditLog, 0, 0) as {
-      action: string;
-      details: Record<string, unknown>;
-    };
-    expect(auditEntry).toMatchObject({
-      action: "extension.install",
-      details: {
-        version: "1.0.0",
-        sourceTrust: "verified",
-        sourceUrl: {
-          host: "extensions.example.test",
-          digest: "cf94dbe3b601505f26ac39027507e188",
-        },
-        jobId: "job-ext-1",
-        grants: { "oc-ingest": ["platform-service:postgis"] },
-        settingKeys: ["instanceId", "relayToken"],
-      },
-    });
-    expect(JSON.stringify(auditEntry.details)).not.toMatch(/private\/extension/);
-  });
-
-  it("refuses an install without a confirmation through its schema", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: { id: "openconditions" },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("refuses an install whose required setting is missing", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: { id: "openconditions", confirmation: "b".repeat(64) },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({ error: "Required settings are missing: instanceId" });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("refuses an install whose confirmation is of another snapshot, or whose review lists problems", async () => {
-    const stale = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: {
-        id: "openconditions",
-        confirmation: "f".repeat(64),
-        settings: { instanceId: "x" },
-      },
-    });
-    expect(stale.statusCode).toBe(400);
-    expect(stale.json()).toEqual({
-      code: "EXTENSION_REVIEW_STALE",
-      error: "This extension needs a fresh review and explicit confirmation",
-    });
-    mockPreviewExtensionInstall.mockResolvedValueOnce({
-      ...INSTALL_PREVIEW,
-      problems: [
-        'Service "oc-ingest" has 600 configuration fields; a service may have at most 512',
-      ],
-      confirmation: null,
-    });
-    const refused = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: {
-        id: "openconditions",
-        confirmation: "b".repeat(64),
-        settings: { instanceId: "x" },
-      },
-    });
-    expect(refused.statusCode).toBe(400);
-    expect(refused.json().code).toBe("EXTENSION_REVIEW_PROBLEMS");
-    expect(refused.json().error).toContain("at most 512");
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  describe("a refusal raised before the review", () => {
-    it.each([
-      ["EXTENSION_ID_RESERVED", 'Id "catalog" is reserved by OpenMapX'],
-      [
-        "EXTENSION_NAME_OWNED",
-        "Component(s) already installed by another extension: service:oc-ingest",
-      ],
-      [
-        "EXTENSION_REPOSITORY_REJECTED",
-        "Service repository https://github.com/openconditions/openconditions was rejected: service.json: requests host path /var/run/docker.sock",
-      ],
-    ] as const)("tells the preview and the install why: %s", async (code, message) => {
-      const { ExtensionPreflightError } = await import("../../services/extension-errors.js");
-      mockPreviewExtensionInstall.mockRejectedValueOnce(new ExtensionPreflightError(message, code));
-      const preview = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(preview.statusCode).toBe(400);
-      expect(preview.json()).toEqual({ code, error: message });
-      mockPreviewExtensionInstall.mockRejectedValueOnce(new ExtensionPreflightError(message, code));
-      const install = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install",
-        payload: {
-          id: "openconditions",
-          confirmation: "b".repeat(64),
-          settings: { instanceId: "x" },
-        },
-      });
-      expect(install.statusCode).toBe(400);
-      expect(install.json()).toEqual({ code, error: message });
-      expect(mockEnqueue).not.toHaveBeenCalled();
-    });
-
-    it("names a component another extension installed, raised by the ownership check", async () => {
-      const { ExtensionComponentOwnershipError } = await import(
-        "../../services/extension-component-ownership.js"
-      );
-      mockPreviewExtensionInstall.mockRejectedValueOnce(
-        new ExtensionComponentOwnershipError(
-          "Component(s) already installed by another extension: service:oc-ingest",
-        ),
-      );
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(res.json()).toEqual({
-        code: "EXTENSION_NAME_OWNED",
-        error: "Component(s) already installed by another extension: service:oc-ingest",
-      });
-    });
-
-    it("tells a confirmed update why", async () => {
-      const { ExtensionPreflightError } = await import("../../services/extension-errors.js");
-      mockInstalledManifest.mockResolvedValue(MANIFEST);
-      onTestFinished(() => {
-        mockInstalledManifest.mockResolvedValue(null);
-      });
-      mockPreviewExtensionInstall.mockRejectedValueOnce(
-        new ExtensionPreflightError(
-          'Extension "openconditions" is delisted: abandoned',
-          "EXTENSION_REVOKED",
-        ),
-      );
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/openconditions/update",
-        payload: { confirmation: "b".repeat(64) },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({
-        code: "EXTENSION_REVOKED",
-        error: 'Extension "openconditions" is delisted: abandoned',
-      });
-    });
-
-    it("keeps an unexpected failure generic", async () => {
-      mockPreviewExtensionInstall.mockRejectedValueOnce(
-        new Error("connect ECONNREFUSED /run/openmapx/ops-agent.sock token=fixture-secret"),
-      );
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: "Unable to preview extension installation" });
-    });
-
-    it("says why a verified entry whose services are not pinned to commits cannot be installed", async () => {
-      const { ExtensionStoreError } = await import("../../services/extension-store-error.js");
-      mockResolveManifest.mockRejectedValueOnce(new ExtensionStoreError("unpinned_service_ref"));
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({
-        error: "Verified extension must pin every service to a full commit",
-      });
-    });
-
-    it("gives the catalogue's own admission refusal a code too", async () => {
-      mockKillSwitch.mockResolvedValueOnce({
-        removed: new Map([["openconditions", "abandoned"]]),
-        critical: new Map(),
-        stale: false,
-      });
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(res.json()).toEqual({ code: "EXTENSION_REVOKED", error: "Extension delisted" });
-    });
-
-    it("refuses for now when neither the stored revocation copy nor the feed could be read", async () => {
-      mockKillSwitch.mockResolvedValueOnce({
-        removed: new Map(),
-        critical: new Map(),
-        stale: true,
-        checkedAtMs: null,
-        unverified: true,
-      });
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install-preview",
-        payload: { id: "openconditions" },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({
-        code: "EXTENSION_REVOCATION_UNVERIFIED",
-        error:
-          "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.",
-      });
-    });
-  });
-
-  describe("a value its target field refuses", () => {
-    const targets = () => ({
-      services: new Map([
-        [
-          "oc-ingest",
-          {
-            configSchema: {
-              type: "object",
-              properties: {
-                OPENCONDITIONS_INSTANCE_ID: { type: "string", pattern: "^[a-z.]+$" },
-              },
-            },
-          },
-        ],
-      ]),
-      integrations: new Map(),
-    });
-    const refusal = {
-      code: "INVALID_EXTENSION_SETTING",
-      error: expect.stringMatching(
-        /^Setting "instanceId": service "oc-ingest" refuses it: "OPENCONDITIONS_INSTANCE_ID" /,
-      ),
-    };
-
-    it("is refused by the install before anything is queued, as the settings route refuses it", async () => {
-      mockReviewTargets.mockImplementationOnce(targets as never);
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/install",
-        payload: {
-          id: "openconditions",
-          confirmation: "b".repeat(64),
-          settings: { instanceId: "Not A Host 123" },
-        },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual(refusal);
-      expect(res.body).not.toContain("Not A Host 123");
-      expect(mockEnqueue).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-
-    it("is refused by an update, with or without a confirmation", async () => {
-      mockInstalledManifest.mockResolvedValue(MANIFEST);
-      onTestFinished(() => {
-        mockInstalledManifest.mockResolvedValue(null);
-      });
-      for (const payload of [
-        { confirmation: "b".repeat(64), settings: { instanceId: "Not A Host 123" } },
-        { settings: { instanceId: "Not A Host 123" } },
-      ]) {
-        mockReviewTargets.mockImplementationOnce(targets as never);
-        const res = await app.inject({
-          method: "POST",
-          url: "/admin/extensions/openconditions/update",
-          payload,
-        });
-        expect(res.statusCode).toBe(400);
-        expect(res.json()).toEqual(refusal);
-      }
-      expect(mockEnqueue).not.toHaveBeenCalled();
-    });
-  });
-
-  it("treats an empty optional value as not set, never storing an empty secret", async () => {
-    vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", "A".repeat(43));
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: {
-        id: "openconditions",
-        confirmation: "b".repeat(64),
-        settings: { instanceId: "maps.example.org", relayToken: "" },
-      },
-    });
-    expect(res.statusCode).toBe(202);
-    expect(callArg(mockEnqueue, 0, 1)).toMatchObject({
-      settings: [{ key: "instanceId", value: "maps.example.org" }],
-    });
-    const required = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: { id: "openconditions", confirmation: "b".repeat(64), settings: { instanceId: "" } },
-    });
-    expect(required.statusCode).toBe(400);
-    expect(required.json()).toEqual({ error: "Required settings are missing: instanceId" });
-  });
-
-  it("refuses to update an extension that is not installed", async () => {
-    mockInstalledManifest.mockResolvedValueOnce(null);
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/openconditions/update",
-    });
-    expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({ error: "Extension is not installed" });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("checks a confirmed update against its review and audits the grants it approves", async () => {
-    mockInstalledManifest.mockResolvedValue(MANIFEST);
-    try {
-      const stale = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/openconditions/update",
-        payload: { confirmation: "f".repeat(64), settings: { instanceId: "x" } },
-      });
-      expect(stale.statusCode).toBe(400);
-      expect(stale.json()).toEqual({
-        code: "EXTENSION_REVIEW_STALE",
-        error: "This extension needs a fresh review and explicit confirmation",
-      });
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/openconditions/update",
-        payload: { confirmation: "b".repeat(64), settings: { instanceId: "x" } },
-      });
-      expect(res.statusCode).toBe(202);
-      expect(mockEnqueue).toHaveBeenCalledTimes(1);
-      expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
-        action: "extension.update",
-        details: { grants: { "oc-ingest": ["platform-service:postgis"] } },
-      });
-    } finally {
-      mockInstalledManifest.mockResolvedValue(null);
-    }
-  });
-
-  it("enqueues an update without a review, and backup only when the body sets it", async () => {
-    mockInstalledManifest.mockResolvedValue(MANIFEST);
-    onTestFinished(() => {
-      mockInstalledManifest.mockResolvedValue(null);
-    });
-    const first = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/openconditions/update",
-    });
-    expect(first.statusCode).toBe(202);
-    expect(mockPreviewExtensionInstall).not.toHaveBeenCalled();
-    expect(callArg(mockEnqueue, 0, 1)).not.toHaveProperty("backup");
-    const second = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/openconditions/update",
-      payload: { backup: false },
-    });
-    expect(second.statusCode).toBe(202);
-    expect(callArg(mockEnqueue, 1, 1)).toMatchObject({ backup: false });
-    const invalid = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/openconditions/update",
-      payload: { backup: "no" },
-    });
-    expect(invalid.statusCode).toBe(400);
-    expect(mockEnqueue).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([{ holder: "backup.schedule.run", label: "A scheduled backup" }])(
-    "refuses an update that takes a backup behind $holder with a 409 naming it",
-    async ({ holder, label }) => {
-      mockInstalledManifest.mockResolvedValue(MANIFEST);
-      mockFindActive.mockImplementation(async (type) =>
-        type === holder ? { id: "holder-job" } : null,
-      );
-      onTestFinished(() => {
-        mockInstalledManifest.mockResolvedValue(null);
-        mockFindActive.mockImplementation(async () => null);
-      });
-      const refused = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/openconditions/update",
-      });
-      expect(refused.statusCode).toBe(409);
-      expect(refused.json()).toEqual({
-        error: `${label} is running; try again when it has finished`,
-        jobId: "holder-job",
-      });
-      expect(mockEnqueue).not.toHaveBeenCalled();
-      const withoutBackup = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/openconditions/update",
-        payload: { backup: false },
-      });
-      expect(withoutBackup.statusCode).toBe(202);
-    },
-  );
-
-  it("rejects a request with neither id nor manifestUrl", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/install",
-      payload: {},
-    });
-    expect(res.statusCode).toBe(400);
-  });
-});
-
 describe("extension source audit details", () => {
   it("summarizes both added and removed external source URLs", async () => {
     const sourceUrl =
@@ -1084,333 +555,8 @@ describe("extension source audit details", () => {
   });
 });
 
-describe("enabling, disabling, removing and purging", () => {
+describe("kept data, pre-releases and installed state", () => {
   const ADMIN_ID = fakeSession.user.id;
-  const disabled = (id: string, installedVersion = "1.0.0") =>
-    lifecycle.records.set(id, { installedVersion, enabled: false });
-
-  it("refuses to enable under an advisory until that advisory is acknowledged", async () => {
-    disabled("bad-ext");
-    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
-    const refused = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: {},
-    });
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json().code).toBe("EXTENSION_ADVISORY_UNACKNOWLEDGED");
-    expect(refused.json().error).toBe("Extension is under a security advisory");
-    const { advisory } = refused.json();
-    expect(advisory).toEqual({
-      key: expect.stringMatching(/^[a-f0-9]{64}$/),
-      reason: "advisory",
-      maxVersion: null,
-    });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-    const accepted = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: { acknowledgeAdvisory: advisory.key },
-    });
-    expect(accepted.statusCode).toBe(202);
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.enable",
-      { id: "bad-ext", actorId: ADMIN_ID, acknowledgedAdvisoryKey: advisory.key },
-      ADMIN_ID,
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "extension.enable",
-        targetId: "bad-ext",
-        details: { jobId: "job-ext-1", advisoryKey: advisory.key },
-      }),
-    );
-  });
-
-  it("refuses to enable when the revocation snapshot is unverified", async () => {
-    disabled("bad-ext");
-    lifecycle.feedUnverified = true;
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      code: "EXTENSION_REVOCATION_UNVERIFIED",
-      error: "The stored revocation list could not be read. Try again in a few minutes.",
-    });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("refuses an acknowledgement of another advisory than the current one", async () => {
-    disabled("bad-ext");
-    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: { acknowledgeAdvisory: "0".repeat(64) },
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json().advisory.reason).toBe("advisory");
-  });
-
-  it("enables without asking again when the advisory was acknowledged before", async () => {
-    disabled("bad-ext");
-    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
-    const { advisoryKey } = await import("../../services/extension-revocations.js");
-    lifecycle.acks.set(
-      "bad-ext",
-      new Set([advisoryKey("critical", "bad-ext", { reason: "advisory" })]),
-    );
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(202);
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.enable",
-      { id: "bad-ext", actorId: ADMIN_ID },
-      ADMIN_ID,
-    );
-  });
-
-  it("does not count a stored acknowledgement of an earlier, narrower advisory", async () => {
-    disabled("bad-ext");
-    const { advisoryKey } = await import("../../services/extension-revocations.js");
-    lifecycle.acks.set(
-      "bad-ext",
-      new Set([advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "0.9.0" })]),
-    );
-    lifecycle.feedCritical = [["bad-ext", { reason: "advisory", maxVersion: "1.0.0" }]];
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json().advisory).toEqual({
-      key: advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.0.0" }),
-      reason: "advisory",
-      maxVersion: "1.0.0",
-    });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("answers with a bounded reason free of control characters, under the key of the feed's own text", async () => {
-    disabled("bad-ext");
-    const reason = `stolen\u0007 keys\u001b[31m\n${"x".repeat(5000)}`;
-    lifecycle.feedCritical = [["bad-ext", { reason }]];
-    const { advisoryKey } = await import("../../services/extension-revocations.js");
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(409);
-    const { advisory } = response.json();
-    expect(advisory.key).toBe(advisoryKey("critical", "bad-ext", { reason }));
-    expect(advisory.reason.length).toBeLessThanOrEqual(500);
-    expect(advisory.reason.startsWith("stolen keys [31m xxx")).toBe(true);
-    expect(advisory.reason.endsWith("…")).toBe(true);
-    const accepted = await app.inject({
-      method: "POST",
-      url: "/admin/extensions/bad-ext/enable",
-      payload: { acknowledgeAdvisory: advisory.key },
-    });
-    expect(accepted.statusCode).toBe(202);
-  });
-
-  it("refuses a change of an extension while another change of it is queued or running", async () => {
-    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
-    disabled("off");
-    lifecycle.retained = ["gone"];
-    mockInstalledManifest.mockResolvedValue(MANIFEST);
-    onTestFinished(() => {
-      mockInstalledManifest.mockResolvedValue(null);
-    });
-    lifecycle.activeJobs = new Set(["maps", "off", "gone", "openconditions"]);
-    const attempts = [
-      { method: "POST", url: "/admin/extensions/maps/disable" },
-      { method: "POST", url: "/admin/extensions/off/enable" },
-      { method: "DELETE", url: "/admin/extensions/maps", payload: { data: "remove" } },
-      { method: "POST", url: "/admin/extensions/gone/purge" },
-      { method: "POST", url: "/admin/extensions/openconditions/update" },
-      {
-        method: "POST",
-        url: "/admin/extensions/install",
-        payload: {
-          id: "openconditions",
-          confirmation: "b".repeat(64),
-          settings: { instanceId: "maps.example.org" },
-        },
-      },
-    ] as const;
-    for (const attempt of attempts) {
-      const response = await app.inject(attempt);
-      expect([attempt.url, response.statusCode]).toEqual([attempt.url, 409]);
-      expect(response.json().code).toBe("EXTENSION_JOB_ACTIVE");
-      expect(response.json().error).toMatch(
-        /^Another change of extension "[a-z-]+" is queued or running; wait for it to finish \(see Activity\), then try again$/,
-      );
-    }
-    expect(mockEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("does not let a catalogue's own critical block stop an enable", async () => {
-    disabled("maps");
-    mockKillSwitch.mockResolvedValue({
-      removed: new Map(),
-      critical: new Map([["maps", { reason: "catalogue only" }]]),
-      stale: false,
-    });
-    try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/extensions/maps/enable",
-        payload: {},
-      });
-      expect(response.statusCode).toBe(202);
-    } finally {
-      mockKillSwitch.mockResolvedValue(emptyKill);
-    }
-  });
-
-  it("names each refusal of an enable with its reason", async () => {
-    const enable = (id: string) =>
-      app.inject({ method: "POST", url: `/admin/extensions/${id}/enable` });
-    expect((await enable("missing")).statusCode).toBe(404);
-    lifecycle.records.set("on", { installedVersion: "1.0.0", enabled: true });
-    expect((await enable("on")).json()).toEqual({
-      code: "EXTENSION_ALREADY_ENABLED",
-      error: "Extension is already enabled",
-    });
-    disabled("old");
-    lifecycle.requirements.set("old", [{ kind: "extension", id: "old", platform: "9.0" }]);
-    const incompatible = await enable("old");
-    expect(incompatible.statusCode).toBe(409);
-    expect(incompatible.json()).toEqual({
-      code: "EXTENSION_PLATFORM_UNSUPPORTED",
-      error: "This OpenMapX version cannot run the extension",
-    });
-    disabled("stuck");
-    lifecycle.stuck = { id: "job-9", extensionId: "stuck" };
-    const pending = await enable("stuck");
-    expect(pending.statusCode).toBe(409);
-    expect(pending.json()).toMatchObject({ code: "EXTENSION_RECOVERY_PENDING" });
-    expect(pending.json().error).toContain("Job job-9 has not finished undoing");
-    expect(mockEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("disables an enabled extension by the administrator's hand, and refuses otherwise", async () => {
-    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
-    const accepted = await app.inject({ method: "POST", url: "/admin/extensions/maps/disable" });
-    expect(accepted.statusCode).toBe(202);
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: ADMIN_ID, reason: "admin" },
-      ADMIN_ID,
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "extension.disable",
-        targetId: "maps",
-        details: { jobId: "job-ext-1", reason: "admin" },
-      }),
-    );
-    disabled("off");
-    const again = await app.inject({ method: "POST", url: "/admin/extensions/off/disable" });
-    expect(again.statusCode).toBe(409);
-    expect(again.json()).toEqual({
-      code: "EXTENSION_ALREADY_DISABLED",
-      error: "Extension is already disabled",
-    });
-    expect(
-      (await app.inject({ method: "POST", url: "/admin/extensions/missing/disable" })).statusCode,
-    ).toBe(404);
-  });
-
-  it("requires the data choice on uninstall", async () => {
-    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
-    expect(
-      (await app.inject({ method: "DELETE", url: "/admin/extensions/maps", payload: {} }))
-        .statusCode,
-    ).toBe(400);
-    const kept = await app.inject({
-      method: "DELETE",
-      url: "/admin/extensions/maps",
-      payload: { data: "keep" },
-    });
-    expect(kept.statusCode).toBe(202);
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.remove",
-      { id: "maps", actorId: ADMIN_ID, data: "keep" },
-      ADMIN_ID,
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "extension.remove",
-        targetId: "maps",
-        details: { jobId: "job-ext-1", data: "keep" },
-      }),
-    );
-  });
-
-  it("refuses keep-data while erasures are pending", async () => {
-    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
-    lifecycle.pendingErasures.set("maps", 3);
-    const response = await app.inject({
-      method: "DELETE",
-      url: "/admin/extensions/maps",
-      payload: { data: "keep" },
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      code: "EXTENSION_ERASURES_PENDING",
-      error: "Erasure requests for this extension's data are pending",
-      pendingErasures: 3,
-    });
-    const removed = await app.inject({
-      method: "DELETE",
-      url: "/admin/extensions/maps",
-      payload: { data: "remove" },
-    });
-    expect(removed.statusCode).toBe(202);
-  });
-
-  it("purges the data of an uninstalled extension, never of an installed one", async () => {
-    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: false });
-    const refused = await app.inject({ method: "POST", url: "/admin/extensions/maps/purge" });
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json()).toEqual({
-      code: "EXTENSION_INSTALLED",
-      error: 'Extension "maps" is installed; uninstall it with its data instead',
-    });
-    const nothingKept = await app.inject({ method: "POST", url: "/admin/extensions/gone/purge" });
-    expect(nothingKept.statusCode).toBe(404);
-    expect(nothingKept.json()).toEqual({
-      code: "EXTENSION_NOT_RETAINED",
-      error: 'No data of extension "gone" is kept',
-    });
-    expect(mockEnqueue).not.toHaveBeenCalled();
-    lifecycle.retained = ["gone"];
-    const accepted = await app.inject({ method: "POST", url: "/admin/extensions/gone/purge" });
-    expect(accepted.statusCode).toBe(202);
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      "extension.purge",
-      { id: "gone", actorId: ADMIN_ID },
-      ADMIN_ID,
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "extension.purge",
-        targetId: "gone",
-        details: { jobId: "job-ext-1" },
-      }),
-    );
-  });
 
   it("lists the extensions whose data an uninstall kept", async () => {
     lifecycle.retained = ["gone", "left"];
@@ -1482,13 +628,15 @@ describe("enabling, disabling, removing and purging", () => {
       response.json().extensions.map((extension: { id: string }) => [extension.id, extension]),
     );
     expect(byId.old).toMatchObject({ enabled: false, disabledReason: "incompatible" });
+    // The feed never disables anything: a disabled extension under an
+    // advisory was disabled by an operator, and the advisory is reported beside it.
     expect(byId.advised).toMatchObject({
       enabled: false,
-      disabledReason: "advisory",
+      disabledReason: "admin",
       advisoryKey: key,
-      advisoryAcknowledged: false,
       hasSettings: true,
     });
+    expect(byId.advised).not.toHaveProperty("advisoryAcknowledged");
     expect(byId.handoff).toMatchObject({
       disabledReason: "admin",
       advisoryKey: null,

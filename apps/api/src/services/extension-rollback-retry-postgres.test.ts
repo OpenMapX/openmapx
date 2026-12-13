@@ -136,11 +136,12 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
     );
   });
 
-  it("accepts cancellation while an install has no rollback outcome", async () => {
+  it("leaves an install with no rollback outcome to the host, which alone decides it", async () => {
     const id = await insertJob({ result: {}, protocol: {} });
     const { jobRunner } = await import("./job-runner");
-    expect(await jobRunner.requestCancellation(id)).toBe("pending");
-    expect((await read(id)).protocol.cancelRequestedAt).toEqual(expect.any(String));
+    expect(await retry.isExtensionJobPendingRecovery(id)).toBe(false);
+    expect(await jobRunner.requestCancellation(id)).toBe("host-owned");
+    expect((await read(id)).protocol).not.toHaveProperty("cancelRequestedAt");
   });
 
   it("does not offer the cancellation of a job pending recovery in Activity", async () => {
