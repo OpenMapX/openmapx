@@ -25,7 +25,7 @@ import {
   reloadIntegrations,
   type StagedIntegrationGeneration,
 } from "../integration-host";
-import { type AuditLogEntry, writeAuditLog } from "../utils/audit-log";
+import { writeAuditLog } from "../utils/audit-log";
 import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
 import {
@@ -43,6 +43,7 @@ import {
 import {
   type AdministrativeConfigurationWriter,
   ConfigurationWriteCommitUnknown,
+  type ConfigurationWriteTransaction,
   withAdministrativeConfigurationJob,
   withAdministrativeConfigurationRead,
   withAdministrativeConfigurationWriter,
@@ -87,29 +88,38 @@ export type IntegrationSettingsIntent = Identity &
   );
 
 /** Record the saved change once. Whether it is serving is reported separately. */
-function settingsAudit(intent: IntegrationSettingsIntent): AuditLogEntry {
+function writeSettingsAudit(tx: ConfigurationWriteTransaction, intent: IntegrationSettingsIntent) {
   const identity = {
     actorId: intent.actorId,
     targetId: intent.integrationId,
     request: intent.request,
   };
   if (intent.kind === "credential")
-    return {
-      ...identity,
-      action:
-        intent.action === "set" ? "integration.credential.set" : "integration.credential.delete",
-      details: { key: intent.key, database: "retained" },
-    };
+    return writeAuditLog(
+      {
+        ...identity,
+        action:
+          intent.action === "set" ? "integration.credential.set" : "integration.credential.delete",
+        details: { key: intent.key, database: "retained" },
+      },
+      tx,
+    );
   if (typeof intent.set.enabled === "boolean")
-    return {
+    return writeAuditLog(
+      {
+        ...identity,
+        action: intent.set.enabled ? "integration.enable" : "integration.disable",
+      },
+      tx,
+    );
+  return writeAuditLog(
+    {
       ...identity,
-      action: intent.set.enabled ? "integration.enable" : "integration.disable",
-    };
-  return {
-    ...identity,
-    action: "integration.config.update",
-    details: { keys: Object.keys(intent.set) },
-  };
+      action: "integration.config.update",
+      details: { keys: Object.keys(intent.set) },
+    },
+    tx,
+  );
 }
 
 /** The handler's own progress: `committed` is written with the rows, in their transaction. */
@@ -247,7 +257,7 @@ async function saveStagedSettings(
   overlay: Overlay,
   staged: Staged,
   generation: StagedIntegrationGeneration,
-  audit: AuditLogEntry,
+  intent: IntegrationSettingsIntent,
 ): Promise<void> {
   const target = generation.integrations.get(committed.integrationId);
   const wanted = staged.values[committed.integrationId]?.enabled?.value !== false;
@@ -274,7 +284,7 @@ async function saveStagedSettings(
       if (error instanceof ConfigurationRowConflict) throw new IntegrationConfigurationConflict();
       throw error;
     }
-    await writeAuditLog(audit, tx);
+    await writeSettingsAudit(tx, intent);
     const [owned] = await tx
       .update(schema.adminJob)
       .set(mergeJobCheckpoint({ _integrationSettings: committed }))
@@ -391,15 +401,7 @@ export async function runIntegrationSettingsChange(
           ),
         };
         const save = AsyncResource.bind((generation: StagedIntegrationGeneration) =>
-          saveStagedSettings(
-            writer,
-            ctx,
-            committed,
-            overlay,
-            staged,
-            generation,
-            settingsAudit(intent),
-          ),
+          saveStagedSettings(writer, ctx, committed, overlay, staged, generation, intent),
         );
         let saving = false,
           saved = false,
