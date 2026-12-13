@@ -54,8 +54,10 @@ it("refuses running reload cancellation and exposes pending data operations thro
   };
   // Only the persistence boundary is replaced. Real Drizzle queries, projections,
   // runner, event bus, routes, serializers and generated SDK all execute.
+  const updates: unknown[] = [];
   const database = drizzle(async (sql, params) => {
     if (sql.startsWith('update "admin_job"')) {
+      updates.push(params[0]);
       if (params[0] === "cancelled") return { rows: [] }; // The row is running, not queued.
       if (params[0] !== "cancel_pending") throw new Error(`Unexpected update: ${sql}`);
       if (row.type === "integration.reload" && params.includes(row.type)) return { rows: [] };
@@ -67,7 +69,8 @@ it("refuses running reload cancellation and exposes pending data operations thro
     if (sql.startsWith('select "id" from "admin_job"'))
       return {
         rows:
-          params.includes("integration.reload") && row.type === "integration.reload"
+          params.includes(row.type) &&
+          (row.type === "integration.reload" || row.type.startsWith("extension."))
             ? [[row.id]]
             : [],
       };
@@ -138,7 +141,28 @@ it("refuses running reload cancellation and exposes pending data operations thro
       data: { cancelable: false },
     });
 
+    // A host decision or local safety disable has no creator; only the host may
+    // end it. Admin refuses before any write, signal, agent request or audit.
+    row.type = "extension.disable";
+    row.payload = { id: "demo", actorId: null, reason: "incompatible" } as never;
+    updates.length = 0;
+    const hostOwned = await cancel();
+    expect(hostOwned.statusCode).toBe(409);
+    expect(hostOwned.json()).toEqual({
+      error: "This extension change belongs to the host operator and cannot be canceled here",
+      code: "JOB_HOST_OWNED",
+    });
+    expect(row.status).toBe("running");
+    expect(updates).toEqual([]);
+    expect(events).toEqual([]);
+    expect(cancelOperations).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    expect(await getAdminActivityJob(row.id, { source: "application" }, { client })).toMatchObject({
+      data: { cancelable: false },
+    });
+
     row.type = "data.operation.run";
+    row.payload = { operation: "link" };
     row.protocol.handler._dataExecutions.push({ state: "running" });
     const response = await cancel();
     expect(response.statusCode).toBe(200);

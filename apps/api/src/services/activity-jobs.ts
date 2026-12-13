@@ -30,6 +30,7 @@ import { type ActorSummary, resolveActors } from "../utils/resolve-actor";
 import { publicAdminJobPayload } from "./admin-job-failure";
 import { activityAdminJobResult } from "./diagnostics-report-summary";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
+import { hostOwnedJob, isHostOwnedJobType } from "./host-owned-jobs";
 
 export type ActivityJobSource = "application" | "data-manager" | "integration-task";
 export type ActivityJobFilter = "active" | "completed" | "failed";
@@ -171,7 +172,7 @@ function applicationSelect(filter?: ActivityJobFilter, type?: string) {
       startedAt: adminJob.startedAt,
       finishedAt: adminJob.finishedAt,
       cancelable:
-        sql<boolean>`${adminJobStatusIn(adminJob.status, CANCELABLE_APPLICATION_STATUSES)} AND NOT (${adminJob.type} = 'integration.reload' AND ${adminJob.status} = 'running') AND NOT ${extensionJobPendingRecovery()}`.as(
+        sql<boolean>`${adminJobStatusIn(adminJob.status, CANCELABLE_APPLICATION_STATUSES)} AND NOT (${adminJob.type} = 'integration.reload' AND ${adminJob.status} = 'running') AND NOT ${hostOwnedJob()} AND NOT ${extensionJobPendingRecovery()}`.as(
           "cancelable",
         ),
     })
@@ -407,10 +408,12 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       payload: publicAdminJobPayload(job.type, job.payload),
       source,
       actorLabel: applicationActor(createdBy, initiator).label,
-      // A job finishing its rollback is recovered, never cancelled.
+      // A job finishing its rollback is recovered, never cancelled. Only the
+      // host ends an extension lifecycle job.
       cancelable:
         CANCELABLE_APPLICATION_STATUSES.some((status) => status === job.status) &&
         !(job.type === "integration.reload" && job.status === "running") &&
+        !isHostOwnedJobType(job.type) &&
         !isPendingRecoveryRow(job),
       logs,
       stages: [],

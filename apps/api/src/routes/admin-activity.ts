@@ -9,6 +9,7 @@ import {
   isExtensionJobPendingRecovery,
   retryExtensionJobRecovery,
 } from "../services/extension-rollback-retry";
+import { isHostOwnedJob } from "../services/host-owned-jobs";
 import { jobRunner } from "../services/job-runner";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
@@ -22,6 +23,10 @@ export const registerActivityAdminRoute = createAdminRouteRegistrar(activityAdmi
 });
 
 const activityCancellationLimit = new RateLimiter({ max: 20, windowMs: 60000 });
+const HOST_OWNED_REFUSAL = {
+  error: "This extension change belongs to the host operator and cannot be canceled here",
+  code: "JOB_HOST_OWNED",
+} as const;
 
 export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
   declareRouteAuth(app, "admin");
@@ -60,10 +65,15 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
           error: "This job is finishing a rollback; retry its recovery instead",
           code: "JOB_RECOVERY_PENDING",
         });
+      // The stored job type decides, whatever source the request names. The
+      // runner's cancellation update refuses the same jobs.
+      if (await isHostOwnedJob(request.params.id))
+        return reply.status(409).send(HOST_OWNED_REFUSAL);
       const accepted =
         request.query.source === "data-manager"
           ? await cancelDataManagerActivityJob(request.params.id)
           : await jobRunner.requestCancellation(request.params.id);
+      if (accepted === "host-owned") return reply.status(409).send(HOST_OWNED_REFUSAL);
       if (accepted === "running-reload")
         return reply.status(409).send({ error: "A running integration reload cannot be canceled" });
       if (!accepted)

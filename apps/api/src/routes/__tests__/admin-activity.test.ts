@@ -26,6 +26,10 @@ vi.mock("../../services/extension-rollback-retry", () => ({
   retryExtensionJobRecovery: (...args: unknown[]) => retryRecovery(...args),
   isExtensionJobPendingRecovery: (...args: unknown[]) => pendingRecovery(...args),
 }));
+const hostOwned = vi.fn();
+vi.mock("../../services/host-owned-jobs", () => ({
+  isHostOwnedJob: (...args: unknown[]) => hostOwned(...args),
+}));
 const { adminActivityRoute } = await import("../admin-activity");
 
 function activityDetail(source = "application") {
@@ -85,6 +89,7 @@ beforeEach(() => {
   cancelData.mockReset().mockResolvedValue(false);
   retryRecovery.mockReset().mockResolvedValue("retried");
   pendingRecovery.mockReset().mockResolvedValue(false);
+  hostOwned.mockReset().mockResolvedValue(false);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -301,6 +306,44 @@ describe("Activity canonical producer", () => {
       expect(pendingRecovery).toHaveBeenCalledWith("0193e4a0-0000-7000-8001-000000000001");
       expect(cancel).not.toHaveBeenCalled();
       expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+  it("refuses to cancel a host-owned extension job before any cancellation or audit", async () => {
+    const app = await createAdminTestApp(adminActivityRoute);
+    const url = "/admin/jobs/0193e4a0-0000-7000-8001-000000000001/cancel";
+    const refusal = {
+      error: "This extension change belongs to the host operator and cannot be canceled here",
+      code: "JOB_HOST_OWNED",
+    };
+    try {
+      hostOwned.mockResolvedValue(true);
+      // The source query parameter cannot route around the stored job type.
+      for (const suffix of ["", "?source=application", "?source=data-manager"]) {
+        const res = await app.inject({ method: "POST", url: `${url}${suffix}` });
+        expect(res.statusCode, suffix).toBe(409);
+        expect(res.json(), suffix).toEqual(refusal);
+      }
+      expect(hostOwned).toHaveBeenCalledWith("0193e4a0-0000-7000-8001-000000000001");
+      expect(cancel).not.toHaveBeenCalled();
+      expect(cancelData).not.toHaveBeenCalled();
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+
+      // A job whose durable cancellation update the runner refuses is never audited.
+      hostOwned.mockResolvedValue(false);
+      cancel.mockResolvedValueOnce("host-owned");
+      const raced = await app.inject({ method: "POST", url });
+      expect(raced.statusCode).toBe(409);
+      expect(raced.json()).toEqual(refusal);
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+
+      // Unrelated jobs stay cancellable.
+      const accepted = await app.inject({ method: "POST", url });
+      expect(accepted.statusCode).toBe(200);
+      expect(mocks.writeAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "job.cancel" }),
+      );
     } finally {
       await app.close();
     }
