@@ -683,13 +683,6 @@ export async function inviteAdminAccountRequest<T>(
 ): Promise<T> {
   return inviteAdminAccountBound<T>(url, options);
 }
-const leaveAdminSafeModeBound = bindAdminOperation("leaveAdminSafeMode");
-export async function leaveAdminSafeModeRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return leaveAdminSafeModeBound<T>(url, options);
-}
 const listAdminActivityJobsBound = bindAdminOperation("listAdminActivityJobs");
 export async function listAdminActivityJobsRequest<T>(
   url: string,

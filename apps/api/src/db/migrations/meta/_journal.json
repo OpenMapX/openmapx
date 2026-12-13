@@ -85,6 +85,13 @@
       "when": 1797185013817,
       "tag": "0011_retire_standalone_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797205038021,
+      "tag": "0012_retire_admin_safe_mode_exit",
+      "breakpoints": true
     }
   ]
 }

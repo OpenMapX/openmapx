@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -9,7 +9,7 @@ import {
 } from "../../__tests__/support/integration-host-environment.js";
 import { installAdminRouteMocks } from "./admin-test-helpers.js";
 
-const { requireAdmin, writeAuditLog, session } = installAdminRouteMocks();
+const { requireAdmin, writeAuditLog } = installAdminRouteMocks();
 
 const { getIntegration, initIntegrations, shutdownIntegrations } = await import(
   "../../integration-host.js"
@@ -84,52 +84,44 @@ describe("safe mode administration", () => {
     });
   });
 
-  it("leaves safe mode and loads installed integrations", async () => {
+  it.each([
+    ["operator", '{"mode":"operator"}'],
+    ["automatic", '{"mode":"automatic","integrationId":"installed-demo"}'],
+    ["unreadable", "invalid marker"],
+    ["environment", null],
+  ] as const)(
+    "keeps %s safe mode active after a signed-in Admin tries to leave",
+    async (_, file) => {
+      await boot(file === null ? { OPENMAPX_SAFE_MODE: "1" } : {}, file);
+      const marker = join(runtimeDir, "boot-marker.json");
+      const crashes = JSON.stringify({ uncleanExits: [{ at: 123 }] });
+      writeFileSync(marker, crashes);
+      const state = await app.inject({ method: "GET", url: "/api/admin/safe-mode" });
+      expect(state.statusCode).toBe(200);
+      expect(state.json().active).toBe(true);
+      const request = { method: "POST" as const, url: "/api/admin/safe-mode/leave" };
+      const response = await app.inject(request);
+
+      expect(response.statusCode).toBe(404);
+      expect(app.findRoute(request)).toBeNull();
+      if (file !== null)
+        expect(readFileSync(join(runtimeDir, "safe-mode.json"), "utf8")).toBe(file);
+      expect(readFileSync(marker, "utf8")).toBe(crashes);
+      expect(getIntegration("installed-demo")?.loadState).toBe("safe-mode");
+      expect(isSafeModeActive()).toBe(true);
+      expect(getAttentionMocks().resolveAttention).not.toHaveBeenCalledWith("safe-mode");
+      expect(writeAuditLog).not.toHaveBeenCalled();
+      const listed = await app.inject({ method: "GET", url: "/api/admin/safe-mode" });
+      expect(listed.json()).toEqual(state.json());
+    },
+  );
+
+  it("requires an admin session to read status", async () => {
     await boot({}, '{"mode":"operator"}');
-    expect(getIntegration("installed-demo")?.loadState).toBe("safe-mode");
-
-    const response = await app.inject({ method: "POST", url: "/api/admin/safe-mode/leave" });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ active: false, reason: null, integrationId: null });
-    expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(false);
-    expect(getIntegration("installed-demo")?.loadState).toBe("loaded");
-    expect(isSafeModeActive()).toBe(false);
-    expect(getAttentionMocks().resolveAttention).toHaveBeenCalledWith("safe-mode");
-    expect(writeAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actorId: session.user.id,
-        action: "safe_mode.leave",
-        details: { reason: "operator", integrationId: null },
-      }),
+    requireAdmin.mockRejectedValueOnce(
+      Object.assign(new Error("Authentication required"), { statusCode: 401 }),
     );
-    const listed = await app.inject({ method: "GET", url: "/api/admin/safe-mode" });
-    expect(listed.json()).toEqual({ active: false, reason: null, integrationId: null });
-  });
-
-  it("refuses to leave safe mode the environment forces", async () => {
-    await boot({ OPENMAPX_SAFE_MODE: "1" }, null);
-
-    const response = await app.inject({ method: "POST", url: "/api/admin/safe-mode/leave" });
-
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({ error: "Safe mode is forced by OPENMAPX_SAFE_MODE" });
-    expect(getIntegration("installed-demo")?.loadState).toBe("safe-mode");
-    expect(isSafeModeActive()).toBe(true);
-    expect(writeAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("requires an admin session", async () => {
-    await boot({}, '{"mode":"operator"}');
-    for (const request of [
-      { method: "GET" as const, url: "/api/admin/safe-mode" },
-      { method: "POST" as const, url: "/api/admin/safe-mode/leave" },
-    ]) {
-      requireAdmin.mockRejectedValueOnce(
-        Object.assign(new Error("Authentication required"), { statusCode: 401 }),
-      );
-      expect((await app.inject(request)).statusCode).toBe(401);
-    }
+    expect((await app.inject({ method: "GET", url: "/api/admin/safe-mode" })).statusCode).toBe(401);
     expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(true);
     expect(isSafeModeActive()).toBe(true);
   });

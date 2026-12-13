@@ -16,8 +16,8 @@ export type IntegrationLoadState = "loaded" | "disabled" | "incompatible" | "fai
 export interface IntegrationLoadError {
   /**
    * The step at which loading stopped. `platform` means the host could not
-   * try the integration's code at all (its extension state could not be read,
-   * or the reload after leaving safe mode failed), so nothing points at it.
+   * try the integration's code, for example when it could not read the
+   * extension state.
    */
   phase: "import" | "migrate" | "setup" | "deadline" | "platform";
   message: string;

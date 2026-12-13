@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { isComponentId } from "@openmapx/core/component-id";
-import { describeThrown, loggableThrown } from "@openmapx/integration-framework";
+import { loggableThrown } from "@openmapx/integration-framework";
 import { processLogger } from "./process-logger";
 import { raiseAttention, resolveAttention } from "./services/attention";
 
@@ -26,13 +26,6 @@ export interface SafeModeState {
   active: boolean;
   reason: "env" | "operator" | "automatic" | null;
   integrationId: string | null;
-}
-
-export class SafeModeForcedError extends Error {
-  constructor() {
-    super("Safe mode is forced by OPENMAPX_SAFE_MODE");
-    this.name = "SafeModeForcedError";
-  }
 }
 
 export const SAFE_MODE_FILE = "safe-mode.json";
@@ -470,36 +463,11 @@ export function markCleanStop(): void {
   writeProcessBoot();
 }
 
-/** Forgets the unclean exits counted so far and keeps the rest of the marker. */
-function clearUncleanExits(runtimeDir: string): void {
-  if (boot?.runtimeDir === runtimeDir) {
-    writeProcessBoot([]);
-    return;
-  }
-  const path = join(runtimeDir, BOOT_MARKER_FILE);
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return;
-  }
-  try {
-    const marker = parseBootMarker(text);
-    writeFileDurably(path, `${JSON.stringify({ ...marker, uncleanExits: [] }, null, 2)}\n`);
-  } catch (error) {
-    warnMarkerOnce(error, "Could not write the boot marker; automatic safe mode is unavailable");
-  }
-}
-
 let state: SafeModeState = { ...INACTIVE };
-let runtimeDirectory = apiRuntimeDirectory();
 
 /** What safe mode needs of the integration host, which reads safe mode itself. */
 export interface SafeModeHost {
-  reload(): Promise<unknown>;
   integrationName(integrationId: string): string | undefined;
-  /** The reload after leaving failed: what safe mode held back is now a failed load. */
-  reloadFailed(message: string): void;
 }
 
 let host: SafeModeHost | null = null;
@@ -511,14 +479,13 @@ export function setSafeModeHost(next: SafeModeHost | null): void {
 
 /**
  * Reads the safe mode once, as the API starts and before any integration is
- * loaded. It holds for the life of the process: a reload keeps it, and only
- * `leaveSafeMode` or a restart without the file and the variable end it.
+ * loaded. Reloading integrations cannot clear it. A new process reads the
+ * current host setting again.
  */
 export function initSafeMode(
   env: NodeJS.ProcessEnv = process.env,
   runtimeDir: string = apiRuntimeDirectory(env),
 ): SafeModeState {
-  runtimeDirectory = runtimeDir;
   state =
     runtimeDir === refusedRuntimeDirectory && env.OPENMAPX_SAFE_MODE !== "1"
       ? { ...INACTIVE }
@@ -543,12 +510,12 @@ function attentionDetail(current: SafeModeState): string {
   if (current.reason === "env")
     return "OPENMAPX_SAFE_MODE=1 is set for the API, so no installed extension is loaded. To leave safe mode, remove the variable from infra/docker/.env, then run openmapx compose up on the host, which recreates the api container with the changed environment.";
   if (current.reason === "automatic" && current.integrationId)
-    return `The API stopped three times within ten minutes while ${integrationName(current.integrationId)} (${current.integrationId}) was loading or running, so no installed extension is loaded. Disable or update that extension, then leave safe mode.`;
+    return `The API stopped three times within ten minutes while ${integrationName(current.integrationId)} (${current.integrationId}) was loading or running, so no installed extension is loaded. Ask the host operator to check the logs and disable or update the affected extension before running openmapx control safe-mode off.`;
   if (current.reason === "automatic")
     // A crash in built-in code after installed code started counts too, so
     // this text does not take an extension's fault for granted.
-    return "OpenMapX stopped three times within ten minutes after installed extensions had started loading, so installed extensions were not loaded. The crashes name no extension: find the error OpenMapX stopped with at the end of the API log, disable or update the extension it names, then leave safe mode. If it names none, the cause may be in OpenMapX itself.";
-  return "Safe mode was turned on, so no installed extension is loaded. Leave it in the integration list, or run openmapx control safe-mode off on the host.";
+    return "OpenMapX stopped three times within ten minutes after installed extensions had started loading, so installed extensions were not loaded. Check the API log for the cause. Ask the host operator to address it before running openmapx control safe-mode off.";
+  return "Safe mode was turned on, so no installed extension is loaded. Only the host operator can leave safe mode with openmapx control safe-mode off.";
 }
 
 /**
@@ -578,7 +545,7 @@ export async function syncSafeModeAttention(): Promise<void> {
       params: { mode: automatic ? "automatic" : "operator" },
       title: automatic ? "Safe mode after repeated crashes" : "Safe mode is on",
       detail: attentionDetail(state),
-      action: { label: "Leave safe mode", href: "/admin/integrations" },
+      action: { label: "View safe mode details", href: "/admin/integrations" },
     });
   } catch (error) {
     processLogger.warn(
@@ -586,38 +553,4 @@ export async function syncSafeModeAttention(): Promise<void> {
       "Could not update the safe-mode attention item",
     );
   }
-}
-
-/**
- * Ends safe mode in this process and loads the installed integrations. The
- * file goes first, so a restart in the middle no longer starts in safe mode.
- * Safe mode the environment forces cannot be left here.
- */
-export async function leaveSafeMode(): Promise<SafeModeState> {
-  if (state.reason === "env") throw new SafeModeForcedError();
-  if (!state.active) return getSafeMode();
-  const reload = host?.reload;
-  if (!reload) throw new Error("The integration host is not running");
-  rmSync(join(runtimeDirectory, SAFE_MODE_FILE), { force: true });
-  // The unclean exits counted so far led to the safe mode being left; they
-  // must not turn it on again at the next start.
-  clearUncleanExits(runtimeDirectory);
-  state = { ...INACTIVE };
-  try {
-    await resolveAttention(SAFE_MODE_ATTENTION_KEY);
-  } catch (error) {
-    processLogger.warn(
-      { err: loggableThrown(error), key: SAFE_MODE_ATTENTION_KEY },
-      "Could not resolve the safe-mode attention item",
-    );
-  }
-  try {
-    await reload();
-  } catch (error) {
-    // The registry still holds the records safe mode held back; without
-    // this they would read as held back by a safe mode that is no longer on.
-    host?.reloadFailed(describeThrown(error));
-    throw error;
-  }
-  return getSafeMode();
 }

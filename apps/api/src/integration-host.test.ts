@@ -62,7 +62,6 @@ import {
   heldBackIntegrationLoads,
   initIntegrations,
   isEnabledIntegrationScheme,
-  markSafeModeRecordsFailed,
   reloadIntegrations,
   setCompatibilityResolver,
   setDisabledExtensionResolver,
@@ -3042,24 +3041,6 @@ describe("initIntegrations — loader", () => {
           loadError: { message: "could not read extension state" },
         });
         expect(isEnabledIntegrationScheme("held-safe")).toBe(true);
-      });
-
-      it("marks what safe mode held back as failed when the reload after leaving it fails", async () => {
-        writeGatedFixtures("marks what safe mode held back as failed");
-        initSafeMode({ OPENMAPX_SAFE_MODE: "1" }, runtimeDir);
-        await initIntegrations(makeApp(), [installed(), builtIn()]);
-
-        markSafeModeRecordsFailed("disk full");
-
-        expect(getIntegration("installed-demo")).toMatchObject({
-          enabled: false,
-          loadState: "failed",
-          loadError: {
-            phase: "platform",
-            message: "not loaded: the reload after leaving safe mode failed (disk full)",
-          },
-        });
-        expect(getIntegration("built-in-demo")?.loadState).toBe("loaded");
       });
 
       it("bounds a resolver that never settles", async () => {

@@ -481,11 +481,11 @@ describe("actual integration producers through generated SDK", () => {
         () => sdk.getAdminOverview(options),
         () => sdk.getAdminProviderOrder(options),
         () => sdk.getAdminSafeMode(options),
-        () => sdk.leaveAdminSafeMode(undefined, options),
       ];
       for (const call of cases)
         expect(await call(), call.toString()).toMatchObject({ status: 200 });
-      expect(cases).toHaveLength(22);
+      expect(cases).toHaveLength(21);
+      expect(sdk).not.toHaveProperty("leaveAdminSafeMode");
       expect((await sdk.getAdminSafeMode(options)).data).toEqual({
         active: false,
         reason: null,

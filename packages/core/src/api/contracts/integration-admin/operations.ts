@@ -308,17 +308,6 @@ export const integrationAdminOperations = {
     auth: "admin",
     responses: { ...common, 200: adminJson(adminSafeModeStateSchema) },
   },
-  leaveAdminSafeMode: {
-    method: "POST",
-    path: "/api/admin/safe-mode/leave",
-    auth: "admin",
-    request: { body: adminIntegrationEmptyMutationSchema },
-    responses: {
-      ...common,
-      200: adminJson(adminSafeModeStateSchema),
-      409: adminJson(httpErrorSchema),
-    },
-  },
   getAdminOverview: {
     method: "GET",
     path: "/api/admin/overview",
