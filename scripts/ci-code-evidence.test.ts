@@ -9,7 +9,14 @@ import {
 import { nth } from "./fixtures/nth.ts";
 
 const head = "a".repeat(40);
-const source = { head, number: 790, baseRef: "main", baseRepositoryId: 1171046573 };
+const source = {
+  head,
+  baseSha: "b".repeat(40),
+  policyDigest: "b".repeat(64),
+  number: 790,
+  baseRef: "main",
+  baseRepositoryId: 1171046573,
+};
 const current = {
   id: 300,
   workflow_id: 55,
@@ -137,6 +144,20 @@ describe("provider-bound code validation reuse", () => {
       expect(await find([run(100)], { 100: rows })).toBeNull();
     },
   );
+  it("ignores an edit displaced in the queue only if it never started a job", async () => {
+    const cancelled = run(200, { conclusion: "cancelled" });
+    expect((await find([cancelled, run(100)], { 200: [], 100: jobs(100) }))?.runId).toBe(100);
+    expect(await find([cancelled, run(100)], { 200: jobs(200), 100: jobs(100) })).toBeNull();
+    expect(
+      await find([{ ...cancelled, run_attempt: 2 }, run(100)], { 200: [], 100: jobs(100) }),
+    ).toBeNull();
+    expect(
+      await find([run(200, { status: "in_progress", conclusion: null }), run(100)], {
+        200: [],
+        100: jobs(100),
+      }),
+    ).toBeNull();
+  });
   it("fails closed on missing/ambiguous receipts and unknown newer runs", async () => {
     expect(await find([run(200), run(100)], { 200: [], 100: jobs(100) })).toBeNull();
     const rows = jobs(100);
@@ -150,6 +171,8 @@ describe("provider-bound code validation reuse", () => {
     { number: 791 },
     { baseRef: "release" },
     { baseRepositoryId: 2 },
+    { baseSha: "c".repeat(40) },
+    { policyDigest: "c".repeat(64) },
     { runId: 99 },
     { attempt: 2 },
   ])("rejects mismatched source provenance %j", async (changed) => {
@@ -193,9 +216,8 @@ describe("provider-bound code validation reuse", () => {
       }),
     ).toBeNull();
   });
-  it("binds base repository/ref while allowing normal base-branch advancement", () => {
-    const advancedBase = { ...source, baseSha: "new-main" };
-    expect(targetDigest(source)).toBe(targetDigest(advancedBase));
+  it("requires the exact comparison revision as well as the target branch", () => {
+    expect(() => targetDigest({ ...source, baseSha: "main" })).toThrow();
     expect(targetDigest(source)).not.toBe(targetDigest({ ...source, baseRef: "release" }));
   });
 });
@@ -262,11 +284,22 @@ describe("merge-queue validation reused by the push to main", () => {
     });
   });
 
-  it("falls back to an older green run when the newest is not reusable", async () => {
-    const failed = queueJobs(700, [{ name: "build", conclusion: "failure" }]);
+  it("does not hide a newer failed, incomplete or ambiguous check behind an older green", async () => {
+    const jobs = { 600: queueJobs(600), 700: queueJobs(700) };
+    for (const changed of [
+      { conclusion: "failure" },
+      { status: "queued" },
+      { status: "in_progress" },
+      { run_started_at: queueRun(600).run_started_at },
+      { run_started_at: null },
+    ])
+      expect(await lookup([queueRun(600), queueRun(700, changed)], jobs)).toBeNull();
     expect(
-      (await lookup([queueRun(600), queueRun(700)], { 600: queueJobs(600), 700: failed }))?.runId,
-    ).toBe(600);
+      await lookup([queueRun(600), queueRun(700)], {
+        ...jobs,
+        700: queueJobs(700, [{ name: "build", conclusion: "failure" }]),
+      }),
+    ).toBeNull();
   });
 
   it("refuses incomplete, red or foreign runs", async () => {

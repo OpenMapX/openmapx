@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { codeReceipt } from "./ci-code-evidence.mjs";
 
 const launcher = resolve(import.meta.dirname, "ci-impact-plan.mjs");
 
@@ -44,7 +43,7 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
   };
   git("init", "--quiet");
   write("README.md", "fixture");
-  write("scripts/ci-impact-rollout.json", JSON.stringify({ version: 1, approvedScopes }));
+  write("scripts/ci-impact-rollout.json", JSON.stringify({ version: 2, approvedScopes }));
   write(".gitignore", "event.json\noutput.txt\nbin/\nprovider.json\n");
   write(
     "bin/gh",
@@ -121,7 +120,7 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
           number: 12,
           state: "open",
           head: { sha: head },
-          base: { ref: "main", repo: { id: 66 } },
+          base: { sha: base, ref: "main", repo: { id: 66 } },
         },
         "repos/fixture/repo/actions/runs/500": { ...run, id: 500 },
         "repos/fixture/repo/actions/runs/100": run,
@@ -138,7 +137,7 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
               conclusion: "success",
               steps: [
                 {
-                  name: `CI source v1 ${JSON.stringify(codeReceipt({ code: true, head, number: 12, baseRepositoryId: 66, baseRef: "main", runId: 100, attempt: 1 }))}`,
+                  name: `CI source v1 ${JSON.stringify({ ...JSON.parse(select(head).entries.source ?? "null"), run: 100 })}`,
                   status: "completed",
                   conclusion: "success",
                 },
@@ -216,7 +215,7 @@ describe("complete immutable Git diff selection", () => {
     try {
       f.write(
         "scripts/ci-impact-rollout.json",
-        JSON.stringify({ version: 1, approvedScopes: ["docs"] }),
+        JSON.stringify({ version: 2, approvedScopes: ["docs"] }),
       );
       const policy = f.commit();
       f.write("docs/docs/page.md", "prose");
@@ -225,6 +224,24 @@ describe("complete immutable Git diff selection", () => {
       expect(plan.proposedScope).toBe("docs");
       expect(plan.scope).toBe("full");
       expect(Object.values(plan.jobs).every(Boolean)).toBe(true);
+    } finally {
+      f.close();
+    }
+  });
+  it("does not extend trusted client approval to new path families before rollout", () => {
+    const f = fixture();
+    try {
+      f.write(
+        "scripts/ci-impact-rollout.json",
+        JSON.stringify({ version: 1, approvedScopes: ["client"] }),
+      );
+      const previous = f.commit();
+      f.git("update-ref", "refs/remotes/origin/main", previous);
+      f.write("apps/mobile/modules/intake/ios/Inbox.swift", "import Foundation");
+      const head = f.commit();
+      const plan = f.select(head, "synchronize", {}, previous).plan;
+      expect(plan.proposedScope).toBe("client");
+      expect(plan.scope).toBe("full");
     } finally {
       f.close();
     }
@@ -280,6 +297,14 @@ describe("complete immutable Git diff selection", () => {
       const reused = f.select(head, "edited", { body: { from: "old" } });
       expect(reused.plan.code).toBe(false);
       expect(f.verify(reused.plan).status).toBe(0);
+      for (const changed of [{ runId: 99 }, { attempt: 2 }, { workflowId: 66 }]) {
+        expect(
+          f.verify({
+            ...reused.plan,
+            validationSource: { ...reused.plan.validationSource, ...changed },
+          }).status,
+        ).toBe(1);
+      }
       f.provider(head, { status: "in_progress", conclusion: null });
       expect(f.verify(reused.plan).status).toBe(1);
       expect(f.select(head, "edited", { body: { from: "old" } }).plan.code).toBe(true);
@@ -305,7 +330,16 @@ describe("complete immutable Git diff selection", () => {
       f.write("docs/docs/new.md", "prose");
       const candidate = f.commit();
       f.provider(candidate);
-      expect(f.select(candidate, "edited", { body: { from: "old" } }, head).plan.code).toBe(false);
+      expect(f.select(candidate, "edited", { body: { from: "old" } }).plan.code).toBe(false);
+      // Unrelated changes on main keep the same trusted policy for a stacked PR.
+      f.git("update-ref", "refs/remotes/origin/main", candidate);
+      expect(f.select(candidate, "edited", { body: { from: "old" } }).plan.code).toBe(false);
+      f.write("scripts/ci-impact-rollout.json", JSON.stringify({ version: 2, approvedScopes: [] }));
+      f.git("update-ref", "refs/remotes/origin/main", f.commit());
+      expect(f.select(candidate, "edited", { body: { from: "old" } }).plan.code).toBe(true);
+      f.git("update-ref", "refs/remotes/origin/main", head);
+      // The branch is still named main, but its tested merge input changed.
+      expect(f.select(candidate, "edited", { body: { from: "old" } }, head).plan.code).toBe(true);
       expect(f.select(head, "edited", { base: { ref: { from: "main" } } }).plan.scope).toBe("full");
     } finally {
       f.close();

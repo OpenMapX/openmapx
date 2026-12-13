@@ -4,21 +4,27 @@ import { createHash } from "node:crypto";
 export const sourcePrefix = "CI source v1 ";
 const sha = /^[a-f0-9]{40}$/;
 const positive = (value) => Number.isSafeInteger(value) && value > 0;
-export function targetDigest({ baseRepositoryId, baseRef }) {
-  if (!positive(baseRepositoryId) || typeof baseRef !== "string" || !baseRef.length)
+export function targetDigest({ baseRepositoryId, baseRef, baseSha, policyDigest }) {
+  if (
+    !positive(baseRepositoryId) ||
+    typeof baseRef !== "string" ||
+    !baseRef.length ||
+    !sha.test(baseSha) ||
+    !/^[a-f0-9]{64}$/.test(policyDigest)
+  )
     throw Error("Missing immutable PR target identity");
   return createHash("sha256")
-    .update(JSON.stringify([baseRepositoryId, baseRef]))
+    .update(JSON.stringify([baseRepositoryId, baseRef, baseSha, policyDigest]))
     .digest("hex");
 }
-export function codeReceipt({ code, head, number, baseRepositoryId, baseRef, runId, attempt }) {
+export function codeReceipt({ code, head, number, runId, attempt, ...target }) {
   if (typeof code !== "boolean" || !sha.test(head) || ![number, runId, attempt].every(positive))
     throw Error("Missing code validation source binding");
   return {
     v: 1,
     code,
     head,
-    target: targetDigest({ baseRepositoryId, baseRef }),
+    target: targetDigest(target),
     pr: number,
     run: runId,
     attempt,
@@ -66,6 +72,15 @@ export async function findReusableCodeValidation({ current, source, runs, readJo
       jobs.some((job) => job.run_id !== run.id || job.head_sha !== source.head)
     )
       return null;
+    // A later edit can displace an earlier one before any job starts.
+    // A cancelled rerun or a run that began work still invalidates reuse.
+    if (
+      run.status === "completed" &&
+      run.conclusion === "cancelled" &&
+      run.run_attempt === 1 &&
+      jobs.length === 0
+    )
+      continue;
     const selectors = jobs.filter((job) => job.name === "select required validation");
     if (
       selectors.length !== 1 ||
@@ -160,66 +175,66 @@ export async function findMergeQueueValidation({ current, head, runs, readJobs }
     !sha.test(head)
   )
     return null;
-  const candidates = runs
-    .filter(
-      (run) =>
-        run.id !== current.id &&
-        run.event === "merge_group" &&
-        run.head_sha === head &&
-        run.status === "completed" &&
-        run.conclusion === "success",
+  // An older success cannot overrule a later failed or unfinished check.
+  const candidates = runs.filter(
+    (run) => run.id !== current.id && run.event === "merge_group" && run.head_sha === head,
+  );
+  const started = (run) => Date.parse(run.run_started_at);
+  if (candidates.some((run) => !Number.isFinite(started(run)) || run.status !== "completed"))
+    return null;
+  const [run, previous] = candidates.sort((a, b) => started(b) - started(a));
+  if (
+    !run ||
+    (previous && started(previous) === started(run)) ||
+    run.conclusion !== "success" ||
+    !positive(run.id) ||
+    !positive(run.run_attempt) ||
+    run.workflow_id !== current.workflow_id ||
+    run.path !== current.path ||
+    typeof run.head_branch !== "string" ||
+    !run.head_branch.startsWith("gh-readonly-queue/main/")
+  )
+    return null;
+  const jobs = await readJobs(run.id);
+  if (
+    !Array.isArray(jobs) ||
+    !jobs.length ||
+    jobs.some(
+      (job) =>
+        job.run_id !== run.id ||
+        job.head_sha !== head ||
+        job.status !== "completed" ||
+        !["success", "skipped"].includes(job.conclusion),
     )
-    .sort((a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at));
-  for (const run of candidates) {
-    if (
-      !positive(run.id) ||
-      !positive(run.run_attempt) ||
-      run.workflow_id !== current.workflow_id ||
-      run.path !== current.path ||
-      typeof run.head_branch !== "string" ||
-      !run.head_branch.startsWith("gh-readonly-queue/main/")
-    )
-      continue;
-    const jobs = await readJobs(run.id);
-    if (
-      !Array.isArray(jobs) ||
-      !jobs.length ||
-      jobs.some(
-        (job) =>
-          job.run_id !== run.id ||
-          job.head_sha !== head ||
-          job.status !== "completed" ||
-          !["success", "skipped"].includes(job.conclusion),
-      )
-    )
-      continue;
-    const selectors = jobs.filter((job) => job.name === "select required validation");
-    const gates = jobs.filter((job) => job.name === "lint / types / test");
-    if (
-      selectors.length !== 1 ||
-      selectors[0].conclusion !== "success" ||
-      gates.length !== 1 ||
-      gates[0].conclusion !== "success" ||
-      gates[0].run_attempt !== run.run_attempt
-    )
-      continue;
-    return {
-      version: 1,
-      runId: run.id,
-      attempt: run.run_attempt,
-      workflowId: run.workflow_id,
-      head,
-    };
-  }
-  return null;
+  )
+    return null;
+  const selectors = jobs.filter((job) => job.name === "select required validation");
+  const gates = jobs.filter((job) => job.name === "lint / types / test");
+  if (
+    selectors.length !== 1 ||
+    selectors[0].conclusion !== "success" ||
+    gates.length !== 1 ||
+    gates[0].conclusion !== "success" ||
+    gates[0].run_attempt !== run.run_attempt
+  )
+    return null;
+  return {
+    version: 1,
+    runId: run.id,
+    attempt: run.run_attempt,
+    workflowId: run.workflow_id,
+    head,
+  };
 }
 
-export function sourceFromEvent(event) {
+export function sourceFromEvent(event, policyDigest) {
   const pr = event.pull_request;
   const source = {
     head: pr?.head?.sha,
     number: pr?.number ?? event.number,
     baseRef: pr?.base?.ref,
+    baseSha: pr?.base?.sha,
+    policyDigest,
     baseRepositoryId: pr?.base?.repo?.id,
   };
   if (!sha.test(source.head) || !positive(source.number)) throw Error("Missing PR source identity");
@@ -263,7 +278,8 @@ export async function resolveCodeEvidence({ repository, runId, source }) {
     pr.number === source.number &&
     pr.head?.sha === source.head &&
     pr.base?.repo?.id === source.baseRepositoryId &&
-    pr.base?.ref === source.baseRef;
+    pr.base?.ref === source.baseRef &&
+    pr.base?.sha === source.baseSha;
   if (!matches(api(`${prefix}/pulls/${source.number}`))) return null;
   const current = api(`${prefix}/actions/runs/${runId}`);
   if (!positive(current.workflow_id) || current.repository?.id !== source.baseRepositoryId)

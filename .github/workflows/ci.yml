@@ -17,10 +17,11 @@ on:
   schedule:
     - cron: "23 8 * * *"
 
-# Metadata events never cancel code work. Main validation uses per-job latest-
-# source concurrency; this workflow must never cancel an executing publication.
+# Let a title or body edit wait for this PR's running validation so it can
+# verify the result instead of starting another full matrix. A new revision
+# or base retarget still supersedes it. Publications keep separate run keys.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'code') || format('run-{0}', github.run_id) }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}
 
 permissions:
@@ -203,7 +204,7 @@ jobs:
   test-node:
     needs: select
     if: needs.select.outputs.code == 'true' && needs.select.outputs['test-node'] == 'true'
-    name: test (node, ${{ matrix.part }}/2)
+    name: test (node, ${{ matrix.part }}/3)
     concurrency:
       group: ci-validation-test-node-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}-${{ matrix.part }}
       cancel-in-progress: true
@@ -215,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,7 +228,7 @@ jobs:
       # coverage.yml workflow, not the PR gate. No OPENMAPX_SKIP_SLOW_CRYPTO:
       # that flag only compensates for v8 coverage instrumentation, so the
       # gate exercises the real crypto path.
-      - run: pnpm test --project node --shard=${{ matrix.part }}/2
+      - run: pnpm test --project node --shard=${{ matrix.part }}/3
 
   # The operations agent's own image with the mounts its manifest declares:
   # only infra/docker (read-only) with its state, data, secrets, backups and

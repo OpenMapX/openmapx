@@ -40,6 +40,9 @@ export const scopeSkippedJobs = {
   // module imports the translations: its unit tests run in test-node, and its
   // database partitions run on main before publication.
   client: ["database", "test-linux-user", "test-agent-image"],
+  // Provider and API code can affect persistence, including through the host.
+  // Keep the database partitions and both clients in the PR.
+  application: ["test-linux-user", "test-agent-image"],
 };
 export const selectiveScopes = Object.keys(scopeSkippedJobs).filter((scope) => scope !== "full");
 /** Database groups a pull request may leave to the merge queue. They take over
@@ -68,7 +71,19 @@ const docsProse = (path) => /^docs\/(?:docs|blog)\/.*\.md$/.test(path);
 const clientSource = (path) =>
   path.startsWith("apps/web/src/") ||
   path.startsWith("apps/mobile/src/") ||
+  /^apps\/mobile\/modules\/.*\.(?:kt|swift|tsx?)$/.test(path) ||
+  /^apps\/mobile\/modules\/.*\/src\/test\/resources\/.*\.json$/.test(path) ||
+  /^apps\/mobile\/(?:qa|compliance)\/.*\.(?:md|mts|ts)$/.test(path) ||
+  path === "apps/mobile/compliance/data-practices.json" ||
   /^packages\/i18n\/locales\/[^/]+\.json$/.test(path);
+const supportingProse = (path) => docsProse(path) || /^release-notes\/[^/]+\.md$/.test(path);
+// Both host suites import ops-client. The image embeds the transit registry,
+// manifests and migration journal. Keep these and shared packages on full CI.
+const applicationSource = (path) =>
+  (/^apps\/api\/src\/(?:routes|services)\/.*\.ts$/.test(path) &&
+    !path.startsWith("apps/api/src/services/ops-client")) ||
+  (/^integrations\/[a-z0-9-]+\/.*\.tsx?$/.test(path) &&
+    !path.startsWith("integrations/transit-dynamic-registry/"));
 function jobsForScope(scope) {
   if (!Object.hasOwn(scopeSkippedJobs, scope)) throw new Error("Unknown CI applicability scope");
   return Object.fromEntries(
@@ -79,7 +94,7 @@ const safePath = (path) =>
   typeof path === "string" &&
   !path.startsWith("/") &&
   !path.includes("\\") &&
-  !path.split("/").some((part) => part === ".." || !part);
+  !path.split("/").some((part) => part === "." || part === ".." || !part);
 
 /**
  * @param {object} options
@@ -98,6 +113,7 @@ const safePath = (path) =>
  * @param {string[]} [options.approvedMergeQueueGroups]
  * @param {boolean} [options.closedPr]
  * @param {string} [options.rolloutCommit]
+ * @param {string} [options.policyDigest]
  * @param {Record<string, unknown> | null} [options.validationSource]
  * @param {Record<string, unknown> | null} [options.mergeQueueSource]
  */
@@ -117,6 +133,7 @@ export function createImpactPlan({
   approvedMergeQueueGroups = [],
   closedPr = false,
   rolloutCommit = "",
+  policyDigest = "",
   validationSource = null,
   mergeQueueSource = null,
 }) {
@@ -138,9 +155,8 @@ export function createImpactPlan({
   if (
     event === "pull_request" &&
     !metadataOnly &&
-    action !== "edited" &&
     !baseChanged &&
-    ["opened", "synchronize", "reopened", "edited"].includes(action) &&
+    ["opened", "synchronize", "reopened"].includes(action) &&
     pathsComplete &&
     regularFiles &&
     Array.isArray(paths) &&
@@ -157,8 +173,14 @@ export function createImpactPlan({
       scope = "web";
     } else if (paths.every((path) => /^apps\/mobile\/src\/.*\.[jt]sx?$/.test(path))) {
       scope = "mobile";
-    } else if (paths.every((path) => clientSource(path) || docsProse(path))) {
-      scope = "client";
+    } else {
+      const source = paths.filter((path) => !supportingProse(path));
+      if (source.length && source.every(clientSource)) scope = "client";
+      else if (
+        source.length &&
+        source.every((path) => clientSource(path) || applicationSource(path))
+      )
+        scope = "application";
     }
   }
   const proposedScope = scope;
@@ -194,6 +216,7 @@ export function createImpactPlan({
         ? mergeQueueSource
         : null,
     rolloutCommit,
+    policyDigest,
     changedPathCount: paths?.length ?? 0,
     changedPathDigest: createHash("sha256")
       .update(JSON.stringify([...(paths ?? [])].sort()))
@@ -351,7 +374,7 @@ if (import.meta.main) {
       const plan = JSON.parse(process.env.CI_PLAN);
       verifyMetadataResults(plan, JSON.parse(process.env.CI_NEEDS));
       const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-      const source = sourceFromEvent(event);
+      const source = sourceFromEvent(event, plan.policyDigest);
       if (
         plan.head !== process.env.CI_HEAD ||
         plan.head !== source.head ||
@@ -365,7 +388,12 @@ if (import.meta.main) {
         runId: Number(process.env.GITHUB_RUN_ID),
         source,
       });
-      if (!evidence)
+      if (
+        !evidence ||
+        evidence.runId !== plan.validationSource.runId ||
+        evidence.attempt !== plan.validationSource.attempt ||
+        evidence.workflowId !== plan.validationSource.workflowId
+      )
         throw Error(
           "Successful current code validation is no longer reusable; full validation is required",
         );
@@ -408,32 +436,41 @@ if (import.meta.main) {
       let approvedScopes = [];
       let approvedMergeQueueGroups = [];
       let rolloutCommit = "";
+      let rolloutText = "",
+        metadataPolicy = "";
       try {
         // Approval is a reviewed default-branch input, never a PR opt-in.
         rolloutCommit = git("rev-parse", "origin/main").trim();
-        const rollout = JSON.parse(git("show", "origin/main:scripts/ci-impact-rollout.json"));
+        rolloutText = git("show", "origin/main:scripts/ci-impact-rollout.json");
+        const rollout = JSON.parse(rolloutText);
+        // The previous client scope did not cover native modules or release notes.
+        if (rollout.version !== 2) throw Error("Unrecognized CI rollout policy");
         if (
-          rollout.version === 1 &&
           Array.isArray(rollout.approvedScopes) &&
           rollout.approvedScopes.every((scope) => selectiveScopes.includes(scope))
         )
           approvedScopes = rollout.approvedScopes;
-        if (rollout.version === 1 && deferredGroups(rollout.mergeQueueDatabaseGroups))
+        if (deferredGroups(rollout.mergeQueueDatabaseGroups))
           approvedMergeQueueGroups = rollout.mergeQueueDatabaseGroups;
       } catch {
         /* Missing/unknown rollout policy keeps the complete gate. */
       }
       try {
         // Default-branch workflow only: a PR cannot opt itself into the rollout.
-        const policy = git("show", "origin/main:.github/workflows/pr-title.yml");
+        metadataPolicy = git("show", "origin/main:.github/workflows/pr-title.yml");
         metadataGateReady =
-          policy.includes("# CI metadata gate v1") &&
-          policy.includes("node scripts/validate-pr-metadata.mjs") &&
+          metadataPolicy.includes("# CI metadata gate v1") &&
+          metadataPolicy.includes("node scripts/validate-pr-metadata.mjs") &&
           !!pr &&
-          policy === git("show", `origin/${pr.base.ref ?? "main"}:.github/workflows/pr-title.yml`);
+          metadataPolicy ===
+            git("show", `origin/${pr.base.ref ?? "main"}:.github/workflows/pr-title.yml`);
       } catch {
         /* Old bases keep the full code gate on edits. */
       }
+      // The audited main commit may advance without changing either policy.
+      const policyDigest = createHash("sha256")
+        .update(JSON.stringify([rolloutText, metadataPolicy]))
+        .digest("hex");
       const metadataEditKnown =
         !!event.changes &&
         Object.keys(event.changes).length > 0 &&
@@ -451,7 +488,7 @@ if (import.meta.main) {
           validationSource = await resolveCodeEvidence({
             repository: process.env.GITHUB_REPOSITORY,
             runId: Number(process.env.GITHUB_RUN_ID),
-            source: sourceFromEvent(event),
+            source: sourceFromEvent(event, policyDigest),
           });
         } catch {
           console.log("No complete provider-bound code proof; running full validation.");
@@ -490,6 +527,7 @@ if (import.meta.main) {
         approvedScopes,
         approvedMergeQueueGroups,
         rolloutCommit,
+        policyDigest,
         closedPr: pr?.state === "closed",
         baseChanged: !!event.changes?.base,
         mainCurrent,
@@ -501,7 +539,7 @@ if (import.meta.main) {
       if (pr) {
         try {
           receipt = codeReceipt({
-            ...sourceFromEvent(event),
+            ...sourceFromEvent(event, policyDigest),
             code: plan.code,
             runId: Number(process.env.GITHUB_RUN_ID),
             attempt: Number(process.env.GITHUB_RUN_ATTEMPT),

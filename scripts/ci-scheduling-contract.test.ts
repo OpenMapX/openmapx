@@ -75,31 +75,47 @@ describe("CI scheduling and context preservation", () => {
       evaluate(ci.jobs.database.concurrency.group, { ...event(1), matrix }),
     );
     expect(new Set(keys).size).toBe(databaseMatrix.length);
+    expect(ci.jobs["test-linux-user"].strategy.matrix.part).toEqual([1, 2]);
     for (const id of ["test-linux-user", "test-node"]) {
-      expect(ci.jobs[id].strategy.matrix.part).toEqual([1, 2]);
-      expect(ci.jobs[id].strategy["fail-fast"]).toBe(false);
-      expect(
-        evaluate(ci.jobs[id].concurrency.group, { ...event(1), matrix: { part: 1 } }),
-      ).not.toBe(evaluate(ci.jobs[id].concurrency.group, { ...event(1), matrix: { part: 2 } }));
+      const job = ci.jobs[id];
+      expect(job.strategy["fail-fast"]).toBe(false);
+      const parts: number[] = job.strategy.matrix.part;
+      const keys = parts.map((part) =>
+        evaluate(job.concurrency.group, { ...event(1), matrix: { part } }),
+      );
+      expect(new Set(keys).size).toBe(parts.length);
     }
   });
-  it("runs every node test file in exactly one of the node shards", () => {
+  it("runs each partition of the complete Node project exactly once", () => {
     const job = ci.jobs["test-node"];
-    expect(job.name).toBe("test (node, ${{ matrix.part }}/2)");
-    expect(job["timeout-minutes"]).toBe(20);
-    expect(job.steps.map((step: { run?: string }) => step.run).filter(Boolean)).toEqual([
-      "pnpm test --project node --shard=${{ matrix.part }}/2",
+    const parts: number[] = job.strategy.matrix.part;
+    const commands = job.steps.flatMap((step: { run?: string }) => (step.run ? [step.run] : []));
+    expect(commands).toHaveLength(1);
+    expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual([
+      "pnpm test --project node --shard=1/3",
+      "pnpm test --project node --shard=2/3",
+      "pnpm test --project node --shard=3/3",
     ]);
   });
-  it("does not let metadata events cancel code work or overwrite its required context with a skipped job", () => {
+  it("queues edits behind the PR validation and always runs the required gate", () => {
     const context = event(1, "edited");
     context.github.event_name = "pull_request";
+    context.github.event.pull_request = { number: 7 };
     const metadata = evaluate(ci.concurrency.group, context);
     const code = evaluate(ci.concurrency.group, {
       ...context,
       github: { ...context.github, event: { ...context.github.event, action: "synchronize" } },
     });
-    expect(metadata).not.toBe(code);
+    expect(metadata).toBe(code);
+    const cancel = ci.concurrency["cancel-in-progress"];
+    expect(evaluate(cancel, context)).toBe("false");
+    context.github.event.changes = { base: { ref: { from: "release" } } };
+    expect(evaluate(cancel, context)).toBe("true");
+    context.github.event.action = "synchronize";
+    context.github.event.changes = {};
+    expect(evaluate(cancel, context)).toBe("true");
+    context.github.event.pull_request = { number: 8 };
+    expect(evaluate(ci.concurrency.group, context)).not.toBe(code);
     expect(ci.jobs.ci.name).toBe("lint / types / test");
     expect(ci.jobs.ci.if).toContain("github.event_name == 'pull_request'");
     expect(ci.jobs.ci.if).toContain("github.event.pull_request.state != 'closed'");
