@@ -38,7 +38,6 @@ export class BackupExportInterruptedError extends Error {
 export interface ExportBackupResult {
   out: string;
   bytes: number;
-  encrypted: boolean;
 }
 
 function exists(path: string): boolean {
@@ -61,8 +60,8 @@ function fsyncPath(path: string): void {
 }
 
 /**
- * Writes a backup's portable file, the bytes a download serves: encrypted to
- * the applied recipients when there are any. It holds the store lock for the
+ * Writes a portable file encrypted to the host recipients, just like a
+ * download. It holds the store lock for the
  * whole write, so a scheduled backup waits for it. The file appears under its
  * name only when complete, with mode 0600; an existing file is never replaced.
  */
@@ -99,9 +98,7 @@ async function writePortableFile(
   const source = coreServices.openPortableSource(resolveBackupDir(undefined, input.name));
   if (source.manifest.name !== input.name)
     throw new Error(`Backup ${input.name} names another backup in its manifest`);
-  // A configuration that cannot be read refuses the export: it may name
-  // recipients, and the file is never written in plain text in their place.
-  const recipients = [...(coreServices.readAppliedPlatformValues(infraDir).backupRecipients ?? [])];
+  const recipients = coreServices.requireHostBackupRecipients(infraDir);
   const abort = new AbortController();
   const forward = () => abort.abort(input.signal?.reason);
   input.signal?.addEventListener("abort", forward, { once: true });
@@ -109,12 +106,8 @@ async function writePortableFile(
   const partial = `${out}.partial-${randomBytes(8).toString("hex")}`;
   try {
     const plain = coreServices.portableStream(source, abort.signal);
-    const body =
-      recipients.length > 0 ? await coreServices.encryptStream(plain, recipients) : plain;
-    const expected =
-      recipients.length > 0
-        ? (body as coreServices.SizedStream).size(coreServices.portableLength(source))
-        : coreServices.portableLength(source);
+    const body = await coreServices.encryptStream(plain, recipients);
+    const expected = body.size(coreServices.portableLength(source));
     const file = createWriteStream(partial, { flags: "wx", mode: 0o600 });
     await pipeline(
       Readable.fromWeb(body as NodeReadableStream<Uint8Array>, { signal: abort.signal }),
@@ -133,7 +126,7 @@ async function writePortableFile(
     } catch {
       // Some filesystems cannot sync a directory; the file itself is synced.
     }
-    return { out, bytes: written, encrypted: recipients.length > 0 };
+    return { out, bytes: written };
   } catch (error) {
     rmSync(partial, { force: true });
     if (abort.signal.aborted && abort.signal.reason instanceof BackupExportInterruptedError)
@@ -487,11 +480,7 @@ export function registerBackupTransferCommands(backup: Command): void {
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
       }
-      log.ok(`Wrote ${kleur.bold(result.out)} (${result.bytes} bytes)`);
-      if (!result.encrypted)
-        log.warn(
-          "The file is not encrypted: whoever holds it can read the instance's data and its keys. Set backup recipients in the platform configuration to encrypt exports.",
-        );
+      log.ok(`Wrote encrypted backup ${kleur.bold(result.out)} (${result.bytes} bytes)`);
     });
 
   backup

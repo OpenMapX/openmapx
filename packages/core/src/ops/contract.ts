@@ -1656,8 +1656,8 @@ export const OPS_RESULT_SCHEMAS = {
     /** The applied retention ceiling; null when the platform configuration cannot be read. */
     retentionDays: z.number().int().min(1).max(36_500).nullable(),
     /**
-     * The applied backup recipients; empty when none are set, absent when the
-     * platform configuration cannot be read.
+     * The host's backup recipients. Empty when none are set and absent when
+     * the file or the keys cannot be read.
      */
     recipients: backupRecipientsSchema.optional(),
     /**
@@ -1704,16 +1704,15 @@ export const OPS_RESULT_SCHEMAS = {
   /**
    * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
    * authenticated by the API token and `capability`. `contentLength` is the
-   * exact byte count of the file as served, encrypted to `recipients` when
-   * `encrypted`; `manifestSha256` is the digest of the manifest bytes the file
-   * starts with.
+   * exact byte count encrypted to the host recipients. `manifestSha256` is
+   * the digest of the manifest at the start of the decrypted file.
    */
   "backup.export.open": z.strictObject({
     streamId: z.uuid(),
     capability: z.string().max(8192),
     contentLength: z.number().int().min(0).safe(),
-    encrypted: z.boolean(),
-    recipients: backupRecipientsSchema,
+    encrypted: z.literal(true),
+    recipients: backupRecipientsSchema.min(1),
     manifestSha256: backupSha256,
     manifest: backupExportManifestSchema,
   }),

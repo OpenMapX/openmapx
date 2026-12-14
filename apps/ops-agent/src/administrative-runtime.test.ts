@@ -1616,28 +1616,41 @@ describe("administrative backup runtime", () => {
         backups: [{ backupId: "b1" }, { backupId: "b2" }],
         retentionDays: null,
       });
-      expect(await list()).not.toHaveProperty("recipients");
+      expect((await list()).recipients).toEqual([]);
     });
 
-    it("reports the applied backup recipients", async () => {
-      const { list } = await store();
+    it("omits unreadable recipients without losing retention or local inventory", async () => {
+      const { list, infraDir } = await store();
+      writeFileSync(join(infraDir, ".env"), "BACKUP_RECIPIENTS=invalid", { mode: 0o600 });
+      const page = await list();
+      expect(page).not.toHaveProperty("recipients");
+      expect(page.retentionDays).toBe(30);
+      expect(page.backups).toHaveLength(2);
+    });
+
+    it("reports the backup recipients in the host file", async () => {
+      const { list, infraDir } = await store();
       const recipients = [
         "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
         "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9",
       ];
-      vi.stubEnv("BACKUP_RECIPIENTS", recipients.join(", "));
+      writeFileSync(join(infraDir, ".env"), "BACKUP_RECIPIENTS=" + recipients.join(", "), {
+        mode: 0o600,
+      });
       const page = await list();
       expect(page.recipients).toEqual(recipients);
       expect(parseOpsResult("backup.list", page)).toEqual(page);
     });
 
-    it("reports recipients of a kind it cannot encrypt to, and a mix, as they are applied", async () => {
-      const { list } = await store();
+    it("reports recipients of a kind it cannot encrypt to, and a mix, as configured on the host", async () => {
+      const { list, infraDir } = await store();
       const recipients = [
         "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj",
         "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
       ];
-      vi.stubEnv("BACKUP_RECIPIENTS", recipients.join(","));
+      writeFileSync(join(infraDir, ".env"), "BACKUP_RECIPIENTS=" + recipients.join(","), {
+        mode: 0o600,
+      });
       const page = await list();
       expect(page.recipients).toEqual(recipients);
       expect(page.retentionDays).toBe(30);

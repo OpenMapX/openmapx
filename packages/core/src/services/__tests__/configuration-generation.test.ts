@@ -34,6 +34,7 @@ import {
   initializeConfigurationGenerations,
   makeGenerationCurrent,
   readAppliedConfiguration,
+  readAppliedPlatformValues,
   readAppliedRelease,
   readAppliedServiceIds,
   readGenerationCliImage,
@@ -913,60 +914,75 @@ it("reads the container log driver from the deployment's settings when they are 
   expect(logging({ OPENMAPX_CONTAINER_LOGGING: "daemon" })).toBeUndefined();
 });
 
-it("refuses a render while .env holds a bad recipient list the host owns, never naming its value", () => {
+it("renders the same configuration regardless of deployment or supplied export keys", () => {
   const { infraDir } = checkout();
+  const options = { infraDir, services, input: input() };
+  const expected = renderConfiguration(options).rendered.composeYaml;
   const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
-  const render = (platform?: ConfigurationInput["platform"]) =>
-    renderConfiguration({
-      infraDir,
-      services: [service("alpha")],
-      input: input(platform ? { platform } : {}),
-    });
-  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient}\n`, { mode: 0o600 });
-  expect(() => render()).not.toThrow();
-  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1b-secret\n`, {
-    mode: 0o600,
-  });
-  expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age public key");
-  expect(() => render()).not.toThrow(/age1b-secret/);
-  expect(() =>
-    render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),
-  ).not.toThrow();
-  // A typo in a key of a known kind, or a mix of the known kinds, in the
-  // operator's own list refuses the render.
   const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
-  const badChecksum = `${recipient.slice(0, -1)}${recipient.at(-1) === "q" ? "p" : "q"}`;
   const hybrid = readFileSync(
     join(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
     "utf8",
   ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
-  for (const [value, problem] of [
-    [badChecksum, "BACKUP_RECIPIENTS entry 1 is not a valid age public key"],
-    [`${tag},${badChecksum}`, "BACKUP_RECIPIENTS entry 2 is not a valid age public key"],
-    [`${recipient},${hybrid}`, "BACKUP_RECIPIENTS: Backup recipients mix"],
+  for (const value of [
+    recipient,
+    `${recipient},bad-key`,
+    `${recipient.slice(0, -1)}q`,
+    tag,
+    `${recipient},${hybrid}`,
   ]) {
     writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
-    expect(() => render()).toThrow(problem);
-    expect(() => render()).not.toThrow(badChecksum);
+    expect(renderConfiguration(options).rendered.composeYaml).toBe(expected);
+    expect(
+      renderConfiguration({ ...options, env: { BACKUP_RECIPIENTS: value } }).rendered.composeYaml,
+    ).toBe(expected);
   }
-  // A key of a kind a newer release knows, left in `.env` by a revert, never
-  // blocks a render, alone or mixed; only the copy refuses it.
-  for (const value of [tag, `${recipient},${tag}`, `${tag},${hybrid}`]) {
-    writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
-    expect(() => render()).not.toThrow();
-  }
-  // A list adopted by a later release is read as it is; only the copy refuses it.
-  expect(() =>
-    render({ version: 1, backupRecipients: { source: "database", value: [tag, recipient] } }),
-  ).not.toThrow();
-  expect(() =>
+});
+
+it("refuses export keys in a generation or an ops-agent service setting", () => {
+  const { infraDir } = checkout();
+  const agent = service("ops-agent");
+  agent.manifest = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../../../../services/ops-agent/service.json"),
+      "utf8",
+    ),
+  );
+  const options = { infraDir, services: [agent] };
+  const render = (overrides: Partial<ConfigurationInput>) =>
     renderConfiguration({
-      infraDir,
-      services: [service("alpha")],
-      input: input(),
-      env: { BACKUP_RECIPIENTS: recipient },
+      ...options,
+      input: input({ selectedRoots: ["ops-agent"], ...overrides }),
+    });
+  for (const backupRecipients of [{ source: "host" }, { source: "database", value: [] }]) {
+    const platform = { version: 1 as const, backupRecipients };
+    expect(() => render({ platform })).toThrow(/backupRecipients/);
+  }
+  expect(() =>
+    render({
+      serviceConfigs: [{ serviceId: "ops-agent", values: { BACKUP_RECIPIENTS: "override" } }],
     }),
-  ).not.toThrow();
+  ).toThrow(/Configuration of ops-agent does not match/);
+  expect(() =>
+    render({
+      serviceConfigs: [{ serviceId: "ops-agent", values: {}, envKeys: ["BACKUP_RECIPIENTS"] }],
+    }),
+  ).toThrow(/bad env reference/);
+});
+
+it("refuses stale recipient ownership when reading an applied generation", async () => {
+  const { infraDir } = checkout();
+  await commitConfigurationGeneration({ infraDir, services, input: input() });
+  const path = realpathSync(
+    join(infraDir, CURRENT_CONFIGURATION, "resolved-config.generated.json"),
+  );
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  const platform = { version: 1, backupRecipients: { source: "database", value: [] } };
+  chmodSync(path, 0o600);
+  writeFileSync(path, JSON.stringify({ ...config, platform }));
+  chmodSync(path, 0o400);
+  expect(() => readAppliedConfiguration(infraDir)).toThrow(/backupRecipients/);
+  expect(() => readAppliedPlatformValues(infraDir, {})).toThrow(/backupRecipients/);
 });
 
 it("checks the previous host retention from the commit environment before adopting a value", async () => {
@@ -993,8 +1009,8 @@ it("checks the previous host retention from the commit environment before adopti
 
 it("retention follows the current generation and explicit return to host", async () => {
   const { infraDir } = checkout();
-  const { readAppliedPlatformValues } = await import("../configuration-generation");
-  const env = { RETENTION_BACKUP_DAYS: "30" };
+  writeFileSync(join(infraDir, ".env"), "BACKUP_RECIPIENTS=invalid-key\n", { mode: 0o600 });
+  const env = { RETENTION_BACKUP_DAYS: "30", BACKUP_RECIPIENTS: "another-invalid-key" };
   await commitConfigurationGeneration({
     infraDir,
     services,

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   Encrypter,
@@ -14,7 +15,6 @@ import {
   AGE_RECIPIENT_PATTERN,
   ageRecipientKind,
   assertEncryptableRecipients,
-  assertRenderableRecipients,
   assertWritableRecipients,
   BackupRecipientsRefusal,
   backupRecipientsSchema,
@@ -27,6 +27,8 @@ import {
   MIXED_RECIPIENTS_MESSAGE,
   mixesRecipientKinds,
   parseRecipientList,
+  readHostBackupRecipients,
+  requireHostBackupRecipients,
   unusableRecipientsMessage,
 } from "../backup-encryption";
 
@@ -288,7 +290,7 @@ describe("recipient list", () => {
   });
 
   it("names why nothing can be encrypted to an applied list, never a key", () => {
-    expect(unusableRecipientsMessage([], "nothing was copied")).toBeNull();
+    expect(unusableRecipientsMessage([], "nothing was copied")).toContain("nothing was copied");
     expect(unusableRecipientsMessage([HYBRID], "nothing was copied")).toBeNull();
     const unknown = unusableRecipientsMessage([VALID, TAG], "nothing was copied");
     expect(unknown).toBe(
@@ -318,16 +320,36 @@ describe("recipient list", () => {
     }
   });
 
-  it("renders a newer release's kind, but not a bad known-kind key or a known-kind mix", () => {
-    const badX25519 = `${VALID.slice(0, -1)}${VALID.at(-1) === "q" ? "p" : "q"}`;
-    for (const list of [[TAG], [VALID, TAG], [MADE_UP, HYBRID], [HYBRID, HYBRID], []])
-      expect(() => assertRenderableRecipients(list, "BACKUP_RECIPIENTS")).not.toThrow();
-    expect(() => assertRenderableRecipients([TAG, badX25519], "BACKUP_RECIPIENTS")).toThrow(
+  it("reports missing and unsupported host keys but refuses to export until all keys work", ({
+    onTestFinished,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "backup-keys-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, ".env");
+    const configure = (keys: string[]) =>
+      writeFileSync(file, "BACKUP_RECIPIENTS=" + keys.join(", ") + "\n", { mode: 0o600 });
+    expect(readHostBackupRecipients(dir)).toEqual([]);
+    expect(() => requireHostBackupRecipients(dir)).toThrow("BACKUP_RECIPIENTS");
+    for (const list of [[], [TAG], [VALID, TAG], [MADE_UP, HYBRID], [VALID, HYBRID]]) {
+      configure(list);
+      expect(readHostBackupRecipients(dir)).toEqual(list);
+      expect(() => requireHostBackupRecipients(dir)).toThrow(BackupRecipientsRefusal);
+    }
+    for (const list of [[VALID], [HYBRID]]) {
+      configure(list);
+      expect(requireHostBackupRecipients(dir)).toEqual(list);
+    }
+    const badX25519 = VALID.slice(0, -1) + (VALID.at(-1) === "q" ? "p" : "q");
+    configure([TAG, badX25519]);
+    expect(() => readHostBackupRecipients(dir)).toThrow(
       "BACKUP_RECIPIENTS entry 2 is not a valid age public key",
     );
-    expect(() => assertRenderableRecipients([VALID, HYBRID], "BACKUP_RECIPIENTS")).toThrow(
-      `BACKUP_RECIPIENTS: ${MIXED_RECIPIENTS_MESSAGE}`,
-    );
+    configure([VALID]);
+    chmodSync(file, 0o666);
+    expect(() => requireHostBackupRecipients(dir)).toThrow();
+    rmSync(file);
+    symlinkSync(join(fixtures, "fixture-identity.txt"), file);
+    expect(() => readHostBackupRecipients(dir)).toThrow();
   });
 
   it("refuses a key whose checksum or bytes the age implementation rejects", () => {

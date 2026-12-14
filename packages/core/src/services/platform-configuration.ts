@@ -1,6 +1,5 @@
 /** Closed non-secret ownership projection carried by a configuration generation. */
 import z from "zod/v4";
-import { backupRecipientsSchema, parseRecipientList } from "./backup-recipients";
 
 export type PlatformField<T> = { source: "host" } | { source: "database"; value: T };
 const field = <T extends z.ZodType>(value: T) =>
@@ -24,14 +23,12 @@ const region = z
   .max(128)
   .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
 const retention = z.number().int().min(1).max(36500);
-const recipients = backupRecipientsSchema;
 export const platformConfigurationSchema = z.strictObject({
   version: z.literal(1),
   domain: field(domain).optional(),
   acmeEmail: field(email).optional(),
   defaultRegion: field(region).optional(),
   backupRetentionDays: field(retention).optional(),
-  backupRecipients: field(recipients).optional(),
 });
 export type PlatformConfiguration = z.infer<typeof platformConfigurationSchema>;
 export type PlatformValues = {
@@ -39,8 +36,6 @@ export type PlatformValues = {
   acmeEmail: string;
   defaultRegion: string | null;
   backupRetentionDays: number;
-  /** Empty: backups leave the host unencrypted. */
-  backupRecipients: string[];
 };
 export function resolvePlatformConfiguration({
   saved,
@@ -59,7 +54,6 @@ export function resolvePlatformConfiguration({
     acmeEmail: () => env.ACME_EMAIL || "admin@example.com",
     defaultRegion: () => env.OPENMAPX_REGION || null,
     backupRetentionDays: () => Number(env.RETENTION_BACKUP_DAYS || 30),
-    backupRecipients: () => parseRecipientList(env.BACKUP_RECIPIENTS ?? ""),
   };
   const values = {} as PlatformValues;
   const sources = {} as Record<keyof PlatformValues, "host" | "database" | "invocation">;
@@ -83,7 +77,6 @@ export function resolvePlatformConfiguration({
       acmeEmail: email,
       defaultRegion: region.nullable(),
       backupRetentionDays: retention,
-      backupRecipients: recipients,
     }[key];
     Object.assign(values, { [key]: schema.parse(value) });
   }

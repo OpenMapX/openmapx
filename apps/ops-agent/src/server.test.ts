@@ -352,7 +352,10 @@ describe("ops-agent backup stream route", () => {
         }),
         { mode: 0o600 },
       );
-      vi.stubEnv("BACKUP_RECIPIENTS", "");
+      const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+      writeFileSync(join(rootDir, "infra", "docker", ".env"), "BACKUP_RECIPIENTS=" + recipient, {
+        mode: 0o600,
+      });
       const claims = new BackupClaims();
       const streams = new BackupStreams({ apiToken, claims });
       const runtime = createUnavailableRuntime();
@@ -381,6 +384,7 @@ describe("ops-agent backup stream route", () => {
         const { result } = opened.json();
         expect(result).toMatchObject({ execution: "sync", kind: "backup.export.open" });
         const value = parseOpsResult("backup.export.open", result.value);
+        expect(value).toMatchObject({ encrypted: true, recipients: [recipient] });
         expect(claims.isClaimed("b1")).toBe(true);
         // While a handoff that may replace the agent is pending, no read starts.
         pendingHandoff.id = "handoff-1";

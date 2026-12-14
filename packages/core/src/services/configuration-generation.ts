@@ -31,8 +31,6 @@ import {
 } from "../ops/trusted-config";
 import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/osm-query-state";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
-import { assertRenderableRecipients } from "./backup-encryption";
-import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
@@ -254,7 +252,7 @@ export interface CommitConfigurationOptions {
    * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
    * own environment is not the deployment's, such as the release helper.
    * Omitted, they are read from this process's environment, except
-   * `BACKUP_RECIPIENTS`, both OSM query settings and the extensions subnet,
+   * both OSM query settings and the extensions subnet,
    * which read `infra/docker/.env` because Compose interpolates them from there.
    */
   env?: Readonly<Record<string, string | undefined>>;
@@ -2014,20 +2012,6 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
       options.osmQueryAllowPublicOverpassOverride ??
       deploymentSetting("OSM_QUERY_ALLOW_PUBLIC_OVERPASS"),
   });
-  // The agent receives the operator's own recipient list unchecked through
-  // Compose interpolation, so a malformed list, a known-kind key that does
-  // not decode or a mix of the known kinds refuses the render. A key of a
-  // kind a newer release knows passes and only refuses the copy, as does an
-  // adopted list, which was checked when it was adopted.
-  if (input.platform?.backupRecipients?.source !== "database")
-    assertRenderableRecipients(
-      parseRecipientList(
-        (options.env === undefined
-          ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)
-          : options.env[BACKUP_RECIPIENTS_ENV]) ?? "",
-      ),
-      BACKUP_RECIPIENTS_ENV,
-    );
   const context: RenderContext = {
     ...(release
       ? {

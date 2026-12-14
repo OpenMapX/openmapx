@@ -476,10 +476,10 @@ function readRetentionDaysOrNull(infraDir: string): number | null {
   }
 }
 
-/** The applied backup recipients, or undefined when the platform configuration cannot be read. */
+/** The operator's current recipients, or undefined if the file or keys cannot be read. */
 function readRecipientsOrUndefined(infraDir: string): string[] | undefined {
   try {
-    return coreServices.readAppliedPlatformValues(infraDir).backupRecipients;
+    return coreServices.readHostBackupRecipients(infraDir);
   } catch {
     return undefined;
   }

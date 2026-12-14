@@ -2,7 +2,6 @@
 import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { canonicalJson } from "../ops/canonical-json";
-import { assertEncryptableRecipients } from "./backup-encryption";
 import { resolveProxyHost } from "./compose-renderer";
 import {
   type PlatformConfiguration,
@@ -20,7 +19,6 @@ const variables = {
   acmeEmail: "ACME_EMAIL",
   defaultRegion: "OPENMAPX_REGION",
   backupRetentionDays: "RETENTION_BACKUP_DAYS",
-  backupRecipients: "BACKUP_RECIPIENTS",
 } as const;
 export function buildPlatformConfigurationPreview(input: {
   actorId: string;
@@ -53,14 +51,6 @@ export function buildPlatformConfigurationPreview(input: {
     ...changes,
     version: 1,
   });
-  // Reading tolerates any well-formed recipient; adopting a new list takes
-  // only keys this release can encrypt to, decoded, of one kind.
-  const recipients = configuration.backupRecipients;
-  if (
-    recipients?.source === "database" &&
-    canonicalJson(recipients) !== canonicalJson(input.currentPlatform?.backupRecipients ?? null)
-  )
-    assertEncryptableRecipients(recipients.value);
   const before = resolvePlatformConfiguration({ saved: input.currentPlatform, env: input.env });
   const after = resolvePlatformConfiguration({ saved: configuration, env: input.env });
   const changedFields = (Object.keys(variables) as (keyof typeof variables)[]).filter(
