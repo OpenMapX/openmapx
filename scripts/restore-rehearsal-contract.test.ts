@@ -74,7 +74,11 @@ describe("restore rehearsal", () => {
       script.indexOf("rehearsal_start_minio()"),
     );
     expect(install).toMatch(
-      /openmapx init \.[\s\S]*seed_operator_inputs[\s\S]*openmapx services start[\s\S]*assert_operator_inputs/,
+      /openmapx init \.[\s\S]*seed_operator_inputs[\s\S]*openmapx compose up[\s\S]*assert_operator_inputs/,
+    );
+    // The agent must acquire the MOTIS lease before it serves health checks.
+    expect(install.slice(0, install.indexOf("assert_operator_inputs"))).not.toContain(
+      "openmapx services start",
     );
     expect(script.match(/^ {2}seed_operator_inputs$/gm)).toHaveLength(1);
     expect(install).toMatch(
@@ -98,11 +102,13 @@ describe("restore rehearsal", () => {
     "old-operation",
     "old-commit",
     "pending",
+    "dangling-pending",
     "receipt",
     "execution",
     "invalid-pointer",
     "rewritten",
     "overlay",
+    "linked-overlay",
     "public",
     "wrong-uid",
   ])("checks the selected pair and private feed through the deployment mounts (%s)", (mode) => {
@@ -173,10 +179,12 @@ echo "check restored"
 record_interrupted_inputs
 case "$mode" in
   pending) echo '{}' >"$dest/catalog-pins/pending.json" ;;
+  dangling-pending) ln -s missing "$dest/catalog-pins/pending.json" ;;
   receipt) dir="$dest/state/ops-agent/control/catalog-commits"; mkdir -p "$dir"; echo '{}' >"$dir/initialization-$old_catalog_operation.json" ;;
   execution) dir="$dest/state/ops-agent/control/executions"; mkdir -p "$dir"; echo '{}' >"$dir/$old_catalog_operation.json" ;;
   rewritten) echo >>"$dest/catalog-pins/current.json" ;;
   overlay) echo '{}' >"$dest/data/overrides/feeds-overlay.json" ;;
+  linked-overlay) ln "$dest/data/overrides/feeds-overlay.json" "$dest/extra-copy.json" ;;
   public) chmod 0644 "$dest/catalog-pins/current.json" ;;
 esac
 uid="$(id -u)"

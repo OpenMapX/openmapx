@@ -394,6 +394,7 @@ assert_operator_inputs() {
                         "catalog-pins/current.json", "catalog-pins/generations", generation]) {
       const stat = fs.lstatSync(path);
       assert.equal(stat.uid, Number(uid), path);
+      assert(stat.isDirectory() || (stat.isFile() && stat.nlink === 1), path);
       assert.equal(stat.mode & 0o777, stat.isDirectory() ? 0o700 : 0o600, path);
     }
     const pointer = JSON.parse(fs.readFileSync("catalog-pins/current.json"));
@@ -403,12 +404,13 @@ assert_operator_inputs() {
     assert.match(pointer.commitId, /^[0-9a-f-]{36}$/);
     assert(pointer.operationKey !== oldOperation, "reused the original catalogue operation");
     assert.notEqual(pointer.commitId, oldCommit);
-    assert(!fs.existsSync("catalog-pins/pending.json"));
+    const absent = path => assert.equal(fs.lstatSync(path, { throwIfNoEntry: false }), undefined, path);
+    absent("catalog-pins/pending.json");
     if (oldOperation) {
       for (const role of ["ops-agent", "host-cli"]) {
         const control = `state/${role}/control`;
-        assert(!fs.existsSync(`${control}/executions/${oldOperation}.json`));
-        assert(!fs.existsSync(`${control}/catalog-commits/initialization-${oldOperation}.json`));
+        absent(`${control}/executions/${oldOperation}.json`);
+        absent(`${control}/catalog-commits/initialization-${oldOperation}.json`);
       }
     }
     console.log(pointer.operationKey, pointer.commitId);
@@ -457,8 +459,8 @@ rehearsal_install_old_instance() {
   r1_digest="${checked#* }"
   [[ "$r1_digest" =~ ^[a-f0-9]{64}$ ]] || fail "R1 has no manifest digest: $checked"
   logged render openmapx compose render || fail "compose render failed"
-  logged start openmapx services start postgis redis traefik api data-manager ||
-    fail "services start failed"
+  # The first agent boot selects the seeded catalogues under the MOTIS lease.
+  # A separate services start holds that lease while waiting for agent health.
   logged up openmapx compose up || fail "compose up failed"
   assert_stack_healthy
   [[ "$(image_id_of api)" == "$(expected_image_id api update-smoke-r1)" ]] ||
