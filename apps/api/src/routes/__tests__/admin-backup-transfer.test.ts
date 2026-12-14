@@ -10,10 +10,17 @@ import { ApiOpsError } from "../../services/ops-client";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers";
 
 const auth = installAdminRouteMocks();
-const auditTransaction = vi.hoisted(() => ({ insert: vi.fn() }));
+const audit = vi.hoisted(() => ({
+  values: vi.fn(),
+  commit: vi.fn(),
+}));
+const auditTransaction = vi.hoisted(() => ({ insert: () => ({ values: audit.values }) }));
 vi.mock("../../account/auth-database", () => ({
   currentAuthDatabase: () => ({
-    transaction: (write: (tx: typeof auditTransaction) => Promise<void>) => write(auditTransaction),
+    transaction: async (write: (tx: typeof auditTransaction) => Promise<void>) => {
+      await write(auditTransaction);
+      await audit.commit();
+    },
   }),
 }));
 const mocks = vi.hoisted(() => ({
@@ -261,15 +268,30 @@ it.each([
   expect(auditActions()).toEqual([]);
 });
 
-it("closes the opened stream when the audit entry cannot be written", async () => {
-  const reads: ReadRecord[] = [];
-  mocks.open.mockResolvedValue(opened({ reads }));
-  auth.writeAuditLog.mockRejectedValueOnce(new Error("database down"));
-  const response = await app.inject({ method: "GET", url });
-  expect(response.statusCode).toBe(500);
-  expect(reads).toHaveLength(1);
-  expect(reads[0]?.cancelled).toBe(true);
-});
+it.each(["insert", "commit"] as const)(
+  "discards the stream when the audit %s fails",
+  async (failure) => {
+    const { writeAuditLog } =
+      await vi.importActual<typeof import("../../utils/audit-log")>("../../utils/audit-log");
+    auth.writeAuditLog.mockImplementationOnce(writeAuditLog);
+    audit.values.mockReset();
+    audit.commit.mockReset();
+    (failure === "insert" ? audit.values : audit.commit).mockRejectedValueOnce(
+      new Error("database down"),
+    );
+    const reads: ReadRecord[] = [];
+    mocks.open.mockResolvedValue(opened({ reads }));
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(500);
+    expect(response.headers["content-disposition"]).toBeUndefined();
+    expect(audit.values).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "backup.download" }),
+    );
+    expect(audit.commit).toHaveBeenCalledTimes(failure === "insert" ? 0 : 1);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.cancelled).toBe(true);
+  },
+);
 
 it("answers 503 when the agent stream cannot be read", async () => {
   mocks.open.mockResolvedValue({

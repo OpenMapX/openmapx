@@ -75,7 +75,7 @@ export {
 export {
   ENCRYPTED_PORTABLE_EXTENSION,
   extractPortable,
-  MIN_PORTABLE_BYTES,
+  minimumEncryptedPortableLength,
   openPortableSource,
   PORTABLE_EXTENSION,
   PortableDigestError,

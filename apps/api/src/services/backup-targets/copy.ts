@@ -152,7 +152,11 @@ async function copyBackup(
     const parsed = await readSidecar(provider, object, signal);
     if (!parsed?.ok)
       throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
-    const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
+    const problem = payloadProblem(
+      parsed.sidecar,
+      new Map(objects.map((o) => [o.name, o.size])),
+      local,
+    );
     if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
     if (!matchesCopy(local, parsed.sidecar))
       throw new Error(
@@ -164,7 +168,7 @@ async function copyBackup(
     target,
     { instanceId, retentionDays, keepOffHost: settings.keepOffHost, now: new Date() },
     signal,
-    { expectedCopy: local },
+    { expectedCopy: local, backups: inventory.backups },
   );
   if (plan.deleteSidecars.includes(sidecarName))
     throw new Error(`The target's retention policy removed the copy of ${name}`);

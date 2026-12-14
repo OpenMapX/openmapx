@@ -97,7 +97,7 @@ it("opens the stream through the agent and reads it with the capability", async 
   ]);
 });
 
-it.each([0, 1, 1024])(
+it.each([0, 1, 1024, 4096, 7680])(
   "refuses a %i byte descriptor without disclosing the capability or keys",
   async (contentLength) => {
     const { openBackupStream } = await import("../backup-streams");

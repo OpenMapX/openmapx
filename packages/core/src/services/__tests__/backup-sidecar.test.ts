@@ -331,6 +331,7 @@ describe("backup sidecar", () => {
       instance: ID,
       ...manifest,
       manifestSha256: SHA,
+      manifestWithoutExpirySha256: SHA,
       manifestBindingSha256: backupManifestBinding(built, SHA),
       payload,
     });

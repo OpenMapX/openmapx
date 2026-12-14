@@ -103,12 +103,42 @@ describe("readTargetListing", () => {
     expect((await readTargetListing({ maxAgeMs: 0 }))?.hasUnverifiedPayload).toBe(true);
   });
 
-  it.each([0, 1, 1024])("rejects a matching encrypted size of only %i bytes", async (length) => {
-    const empty = sidecar(ME, "empty", "2026-12-01T04:00:00.000Z");
-    empty.payload.sizeBytes = length;
-    put(`${ME}.empty.omxbackup.json`, JSON.stringify(empty));
-    put(empty.payload.file, "x".repeat(length));
-    expect((await readTargetListing())?.sidecars).toEqual([]);
+  it.each([0, 1, 1024, 4096, 7680])(
+    "rejects a matching encrypted size of only %i bytes",
+    async (length) => {
+      const empty = sidecar(ME, "empty", "2026-12-01T04:00:00.000Z");
+      empty.payload.sizeBytes = length;
+      put(`${ME}.empty.omxbackup.json`, JSON.stringify(empty));
+      put(empty.payload.file, "x".repeat(length));
+      expect((await readTargetListing())?.sidecars).toEqual([]);
+    },
+  );
+
+  it("uses the local digest only for the same manifest when identifying a stored copy", async () => {
+    const remote = sidecar(ME, "b1", "2026-12-01T04:00:00.000Z");
+    put(services.sidecarObjectName(ME, remote.name), JSON.stringify(remote));
+    put(remote.payload.file, PAYLOAD);
+    const read = (manifestDigest: string) =>
+      readTargetListing({
+        maxAgeMs: 0,
+        inventory: {
+          instanceId: ME,
+          retentionDays: 30,
+          backups: [
+            {
+              backupId: remote.name,
+              createdAt: remote.createdAt,
+              serviceCount: 1,
+              volumeCount: 0,
+              totalBytes: 24064,
+              manifestDigest,
+              manifestWithoutExpirySha256: "f".repeat(64),
+            },
+          ],
+        },
+      });
+    expect((await read(remote.manifestSha256))?.sidecars).toEqual([]);
+    expect((await read("c".repeat(64)))?.sidecars).toEqual([remote]);
   });
 
   it("reports incomplete pairs without listing them as available", async () => {

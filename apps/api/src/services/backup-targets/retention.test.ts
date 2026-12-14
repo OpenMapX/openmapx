@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 
 const stored = vi.hoisted(() => ({
@@ -26,6 +26,11 @@ const periodic = vi.hoisted(() => ({
   }>,
   target: null as null | { id: string; provider: unknown },
   inventory: { instanceId: null as string | null, retentionDays: 30 as number | null },
+  local: [] as Array<{
+    backupId: string;
+    manifestDigest: string;
+    manifestWithoutExpirySha256: string;
+  }>,
 }));
 vi.mock("../scheduler", () => ({
   registerPeriodicTask: (task: (typeof periodic.registered)[number]) => {
@@ -37,7 +42,7 @@ vi.mock("./registry", async (importActual) => ({
   activeBackupTarget: () => periodic.target,
 }));
 vi.mock("../backup-status", () => ({
-  readBackupInventory: async () => ({ backups: [], ...periodic.inventory }),
+  readBackupInventory: async () => ({ backups: periodic.local, ...periodic.inventory }),
   readBackupSettings: async () => ({ keepOffHost: 1 }),
 }));
 
@@ -161,27 +166,34 @@ describe("planTargetRetention", () => {
     expect(expired.deletePayloads).toHaveLength(6);
   });
 
-  it("keeps the last good copy and both variants when the replacement declares one byte", () => {
-    const short = sidecar(ME, "tiny", 2);
-    short.payload.sizeBytes = 1;
-    const good = sidecar(ME, "good", 1);
-    const sidecars = [parsed(good), parsed(short)];
-    const objects = [good, short].flatMap(({ name, payload }) => [
-      { name: services.sidecarObjectName(ME, name), size: 500, lastModified: DAY(2).toISOString() },
-      { name: payload.file, size: payload.sizeBytes, lastModified: DAY(2).toISOString() },
-    ]);
-    objects.push({
-      name: services.payloadObjectName(ME, "tiny", false),
-      size: 24_064,
-      lastModified: DAY(2).toISOString(),
-    });
-    expect(plan({ sidecars, objects, keepOffHost: 1 })).toEqual({
-      deleteSidecars: [],
-      deletePayloads: [],
-      abortUploads: [],
-    });
-    expect(plan({ sidecars, objects, now: DAY(34) }).deletePayloads).toHaveLength(3);
-  });
+  it.each([1, 4096, 7680])(
+    "keeps the last good copy and both variants for a %i byte replacement",
+    (size) => {
+      const short = sidecar(ME, "tiny", 2);
+      short.payload.sizeBytes = size;
+      const good = sidecar(ME, "good", 1);
+      const sidecars = [parsed(good), parsed(short)];
+      const objects = [good, short].flatMap(({ name, payload }) => [
+        {
+          name: services.sidecarObjectName(ME, name),
+          size: 500,
+          lastModified: DAY(2).toISOString(),
+        },
+        { name: payload.file, size: payload.sizeBytes, lastModified: DAY(2).toISOString() },
+      ]);
+      objects.push({
+        name: services.payloadObjectName(ME, "tiny", false),
+        size: 24_064,
+        lastModified: DAY(2).toISOString(),
+      });
+      expect(plan({ sidecars, objects, keepOffHost: 1 })).toEqual({
+        deleteSidecars: [],
+        deletePayloads: [],
+        abortUploads: [],
+      });
+      expect(plan({ sidecars, objects, now: DAY(34) }).deletePayloads).toHaveLength(3);
+    },
+  );
 
   it("never counts a missing or truncated replacement", () => {
     const result = plan({
@@ -333,7 +345,7 @@ const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.Back
     lastModified: value.createdAt,
   });
   target.objects.set(value.payload.file, {
-    bytes: new Uint8Array(PAYLOAD_SIZE),
+    bytes: new Uint8Array(value.payload.sizeBytes),
     lastModified: value.createdAt,
   });
 };
@@ -420,6 +432,7 @@ describe("registerBackupsTargetRetention", () => {
     periodic.registered = [];
     periodic.target = null;
     periodic.inventory = { instanceId: ME, retentionDays: 30 };
+    periodic.local = [];
   });
 
   const registeredRun = () => {
@@ -441,6 +454,53 @@ describe("registerBackupsTargetRetention", () => {
     expect(target.calls()).toEqual(["list"]);
     expect(stored.runs).toEqual([{ targetId: "fake", ok: true, error: null }]);
   });
+
+  it.each(["local", "remote", "conflicting"] as const)(
+    "rejects an inconsistent binding on later retention with %s evidence, but enforces expiry",
+    async (evidence) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: DAY(4) });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const target = fakeBackupTarget();
+      periodic.target = { id: "fake", provider: target };
+      const old = sidecar(ME, "good", 1);
+      const broken = sidecar(ME, "broken", 2);
+      // The provider now reports an agreeing payload and sidecar size, but this
+      // sidecar was originally bound to a longer artifact.
+      broken.payload.sizeBytes = 12_288;
+      if (evidence === "local") Reflect.deleteProperty(broken, "manifestWithoutExpirySha256");
+      if (evidence === "conflicting") {
+        // A self-consistent remote binding still disagrees with the exact local manifest.
+        broken.manifestWithoutExpirySha256 = "e".repeat(64);
+        broken.manifestBindingSha256 = services.backupManifestBinding(
+          broken,
+          broken.manifestWithoutExpirySha256,
+        );
+      }
+      if (evidence !== "remote") {
+        periodic.local = [
+          {
+            backupId: broken.name,
+            manifestDigest: broken.manifestSha256,
+            manifestWithoutExpirySha256: "d".repeat(64),
+          },
+        ];
+      }
+      store(target, old);
+      store(target, broken);
+      const plain = services.payloadObjectName(ME, broken.name, false);
+      target.objects.set(plain, { bytes: new Uint8Array(24_064), lastModified: broken.createdAt });
+      const run = registeredRun();
+      await run({ signal: new AbortController().signal });
+      expect([...target.objects.keys()]).toContain(old.payload.file);
+      expect([...target.objects.keys()]).toContain(plain);
+      expect(target.objects.size).toBe(5);
+      vi.setSystemTime(DAY(34));
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(0);
+    },
+  );
 
   it("expires an unchanged remote pair under the current shorter policy", async () => {
     const target = fakeBackupTarget();

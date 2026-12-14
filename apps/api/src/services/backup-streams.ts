@@ -61,7 +61,7 @@ export async function openBackupStream(
   // Reject older or inconsistent descriptors before a caller can audit or consume them.
   if (
     opened.encrypted !== true ||
-    opened.contentLength <= services.MIN_PORTABLE_BYTES ||
+    opened.contentLength < services.minimumEncryptedPortableLength(opened.manifest.scope) ||
     backupExportEncryption(opened.recipients) !== "on"
   )
     throw new Error(

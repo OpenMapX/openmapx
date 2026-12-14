@@ -92,6 +92,7 @@ function payloadOf(
  */
 export function planTargetRetention(input: {
   sidecars: services.SidecarParse[];
+  backups?: BackupInventory["backups"];
   objects: BackupTargetObject[];
   uploads: BackupTargetUpload[];
   instanceId: string;
@@ -108,6 +109,7 @@ export function planTargetRetention(input: {
 
   // The backup names whose copies go.
   const doomed = new Set<string>();
+  const local = new Map(input.backups?.map((backup) => [backup.backupId, backup]));
   const kept: services.BackupSidecar[] = [];
   const complete = new Set<string>();
   for (const parse of input.sidecars) {
@@ -119,7 +121,7 @@ export function planTargetRetention(input: {
         Date.parse(sidecar.createdAt) + ceilingMs,
       );
       if (until < now) doomed.add(sidecar.name);
-      else if (!payloadProblem(sidecar, listed)) {
+      else if (!payloadProblem(sidecar, listed, local.get(sidecar.name))) {
         kept.push(sidecar);
         complete.add(sidecar.name);
       }
@@ -224,7 +226,11 @@ export async function applyTargetRetention(
   target: { id: string; provider: BackupTargetProvider },
   input: TargetRetentionInput,
   signal: AbortSignal,
-  options: { database?: typeof db; expectedCopy?: BackupInventory["backups"][number] } = {},
+  options: {
+    database?: typeof db;
+    backups?: BackupInventory["backups"];
+    expectedCopy?: BackupInventory["backups"][number];
+  } = {},
 ): Promise<TargetRetentionPlan> {
   const record = (ok: boolean, error: string | null) =>
     recordTargetRun({ targetId: target.id, finishedAt: new Date(), ok, error }, options.database);
@@ -250,13 +256,20 @@ export async function applyTargetRetention(
         payloadProblem(
           current.sidecar,
           new Map(objects.map((object) => [object.name, object.size])),
+          expected,
         )
       )
         throw new Error(
           `Could not confirm a complete encrypted copy of ${expected.backupId} on ${target.id}`,
         );
     }
-    const plan = planTargetRetention({ ...input, sidecars, objects, uploads });
+    const plan = planTargetRetention({
+      ...input,
+      backups: options.backups,
+      sidecars,
+      objects,
+      uploads,
+    });
     const failures: unknown[] = [];
     const attempt = async (run: () => Promise<void>) => {
       signal.throwIfAborted();
@@ -324,6 +337,7 @@ export async function runTargetRetention(signal: AbortSignal): Promise<void> {
     target,
     { ...naming, keepOffHost: settings.keepOffHost, now: new Date() },
     signal,
+    { backups: inventory.backups },
   );
 }
 

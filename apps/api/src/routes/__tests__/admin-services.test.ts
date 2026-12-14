@@ -1095,7 +1095,7 @@ describe("backup administration", () => {
         manifestWithoutExpirySha256: "d".repeat(64),
         payload: {
           file: coreServices.payloadObjectName(INSTANCE, name, true),
-          sizeBytes: 4096,
+          sizeBytes: 24_264,
           sha256: "b".repeat(64),
           encrypted: true,
           recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
@@ -1224,7 +1224,7 @@ describe("backup administration", () => {
           expiresAt: "2027-01-08T04:23:00.000Z",
           scope: "instance",
           purpose: "scheduled",
-          sizeBytes: 4096,
+          sizeBytes: 24_264,
           encrypted: true,
         })),
       });

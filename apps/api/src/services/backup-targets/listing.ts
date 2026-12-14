@@ -65,13 +65,29 @@ export function matchesCopy(
 export function payloadProblem(
   sidecar: services.BackupSidecar,
   sizes: ReadonlyMap<string, number>,
+  local?: BackupInventory["backups"][number],
 ): string | null {
   if (!sidecar.payload.encrypted) return "Backup payload is not encrypted";
   const size = sizes.get(sidecar.payload.file);
   if (size === undefined) return "Backup payload is missing";
-  if (size <= services.MIN_PORTABLE_BYTES)
+  if (size < services.minimumEncryptedPortableLength(sidecar.scope))
     return "Backup payload is too small for an encrypted backup";
-  return size === sidecar.payload.sizeBytes ? null : "Backup payload size differs from the sidecar";
+  if (size !== sidecar.payload.sizeBytes) return "Backup payload size differs from the sidecar";
+  // Compare against the local manifest when it describes this exact backup.
+  // A reused name can refer to an independent copy. New sidecars also carry
+  // the digest needed to detect inconsistent metadata after local pruning.
+  const digest =
+    local?.manifestDigest === sidecar.manifestSha256
+      ? local.manifestWithoutExpirySha256
+      : undefined;
+  const bindingInput = digest ?? sidecar.manifestWithoutExpirySha256;
+  if (
+    !bindingInput ||
+    (sidecar.manifestWithoutExpirySha256 && sidecar.manifestWithoutExpirySha256 !== bindingInput) ||
+    sidecar.manifestBindingSha256 !== services.backupManifestBinding(sidecar, bindingInput)
+  )
+    return "Backup payload metadata is missing or bound to a different manifest";
+  return null;
 }
 
 /** The objects whose names end like a sidecar; whose they are is the parser's decision. */
@@ -230,17 +246,19 @@ async function listTarget(
   target: { id: string; provider: BackupTargetProvider },
   instanceId: string,
   retentionDays: number | null,
+  backups: BackupInventory["backups"],
 ): Promise<TargetListing> {
   const signal = AbortSignal.timeout(LISTING_TIMEOUT_MS);
   const { objects } = await target.provider.list(`${instanceId}.`, signal);
   const read = await readTargetSidecars(target.provider, objects, signal);
   const sizes = new Map(objects.map((o) => [o.name, o.size]));
+  const local = new Map(backups.map((backup) => [backup.backupId, backup]));
   const sidecars: services.BackupSidecar[] = [];
   const unreadable: TargetListing["unreadable"] = [];
   for (const { object, parse } of read) {
     if (parse.ok) {
       if (parse.sidecar.instance !== instanceId) continue;
-      const reason = payloadProblem(parse.sidecar, sizes);
+      const reason = payloadProblem(parse.sidecar, sizes, local.get(parse.sidecar.name));
       if (reason) unreadable.push({ object, reason });
       else sidecars.push(parse.sidecar);
     } else if (parse.instance === instanceId) {
@@ -291,7 +309,7 @@ async function listTarget(
 export async function readTargetListing(
   options: {
     maxAgeMs?: number;
-    inventory?: Pick<BackupInventory, "instanceId" | "retentionDays">;
+    inventory?: Pick<BackupInventory, "instanceId" | "retentionDays" | "backups">;
   } = {},
 ): Promise<TargetListing | null> {
   const target = activeBackupTarget();
@@ -320,7 +338,7 @@ export async function readTargetListing(
     key,
     startedAt: now,
     generation,
-    promise: listTarget(target, inventory.instanceId, inventory.retentionDays),
+    promise: listTarget(target, inventory.instanceId, inventory.retentionDays, inventory.backups),
   };
   inFlight = read;
   try {
