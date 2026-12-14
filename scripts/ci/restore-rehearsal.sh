@@ -40,6 +40,8 @@
 #      user and groups, the extension's role and data, the volume's marker
 #      file, the images pulled back, the checks restore-instance recorded
 #      (no failing service check), the stack's health and the attention item.
+#   9. The restored host's launcher exports S. The stock age CLI decrypts
+#      the export for comparison with the manifest in the local store.
 #
 # The script reuses scripts/ci/install-smoke.sh and scripts/ci/update-smoke.sh
 # (sourced) and is as destructive: it removes the compose project "openmapx",
@@ -124,8 +126,8 @@ openmapx() {
       ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" "$@")
 }
 
-# Extension commands talk to the API only, so the checkout's CLI runs them: the
-# launcher's container cannot read this user's session file.
+# Only API commands use the runner's session file. Extension preview and
+# installation run through the selected instance's launcher above.
 admin_cli() {
   NODE_TLS_REJECT_UNAUTHORIZED=0 timeout --kill-after=60 "$command_timeout" \
     pnpm --silent openmapx "$@" --session-file "$cookie_file" --api-origin https://localhost
@@ -507,11 +509,9 @@ assert_adopted_configuration() {
   [[ "$(json_get 'j.encryption')" == on ]] || fail "the host has no usable backup recipient"
 }
 
-# The extension with the settings its acceptance program prints, as the
-# nightly install smoke installs it, and a marker table in its schema written
-# as its own database role.
-rehearsal_install_extension() {
-  step "Collect the settings of $rehearsal_extension"
+# The launcher runs as the old instance's owner and cannot see the runner's
+# work directory. Remove the private inputs even if the installer exits early.
+install_rehearsal_package() (
   local program output line key value index=0 seen=" "
   local pairs=("instanceId=rehearsal.example.org") args=()
   program="$work/acceptance/openmapx-acceptance.mjs"
@@ -521,7 +521,9 @@ rehearsal_install_extension() {
     line="${line%$'\r'}"
     [[ -z "$line" ]] || pairs+=("$line")
   done <<<"$output"
-  (umask 077 && mkdir -p "$work/extension-settings")
+  # A function-local variable can go out of scope before EXIT runs on failure.
+  settings_dir="$(sudo -n -u "$old_user" mktemp -d "$old_dir/.rehearsal-settings.XXXXXXXX")"
+  trap 'sudo -n -u "$old_user" rm -rf -- "$settings_dir"' EXIT
   for line in "${pairs[@]}"; do
     [[ "$line" == *=* && -n "${line%%=*}" ]] || fail "invalid extension setting (expected key=value)"
     key="${line%%=*}"
@@ -529,13 +531,19 @@ rehearsal_install_extension() {
     [[ "$seen" != *" $key "* ]] || continue
     seen+="$key "
     index=$((index + 1))
-    (umask 077 && printf '%s\n' "$value" >"$work/extension-settings/$index")
-    args+=(--set-file "$key=$work/extension-settings/$index")
+    # shellcheck disable=SC2016 # The old user's shell expands the file path.
+    sudo -n -u "$old_user" sh -c 'umask 077 && cat >"$1"' sh "$settings_dir/$index" <<<"$value"
+    args+=(--set-file "$key=$settings_dir/$index")
   done
 
   prepare_agent_registry_access update-smoke-r1
   install_case_extension "$rehearsal_extension" "${args[@]}"
   [[ "$extension_id" == "$rehearsal_extension" ]] || fail "installed $extension_id, not $rehearsal_extension"
+)
+
+rehearsal_install_extension() {
+  step "Collect the settings and install $rehearsal_extension"
+  install_rehearsal_package
 
   step "Write a marker table as the extension's database role"
   local deadline=$((SECONDS + 600))
@@ -978,6 +986,19 @@ rehearsal_assert_restored() {
     fail "/api/status does not report postgresql up"
 }
 
+rehearsal_export_restored_backup() {
+  step "Export S through the restored host's launcher and check its manifest"
+  local payload="$new_dir/rehearsal-export.omxbackup.age"
+  local manifest="$new_dir/infra/docker/backups/$scheduled_backup/manifest.json"
+  logged export-scheduled openmapx backup export "$scheduled_backup" --out "$payload" ||
+    fail "backup export of S failed"
+  age --decrypt --identity "$age_identity" "$payload" | tar -xOf - manifest.json | node -e '
+    const fs = require("node:fs");
+    if (!fs.readFileSync(0).equals(fs.readFileSync(process.argv[1]))) process.exit(1);
+  ' "$manifest" || fail "could not decrypt the export of S and match its stored manifest"
+  rm -f "$payload"
+}
+
 # Stops the image event log and removes its process id file, so the workflow
 # never signals a process that reuses the id.
 stop_pull_events() {
@@ -1050,6 +1071,7 @@ rehearsal_main() {
   rehearsal_fetch_and_import
   rehearsal_restore_instance
   rehearsal_assert_restored
+  rehearsal_export_restored_backup
 
   step "Done"
   echo "Restore rehearsal passed: $scheduled_backup restored with the journal of $manual_backup"

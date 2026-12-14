@@ -32,7 +32,125 @@ const parseWorkflow = (path: string) => parse(read(path)) as Workflow;
 const workflow = parseWorkflow(".github/workflows/restore-rehearsal.yml");
 const script = read("scripts/ci/restore-rehearsal.sh");
 
+function runFixture(body: string, mode: string) {
+  const dir = mkdtempSync(resolve(tmpdir(), "restore-launcher-"));
+  try {
+    return spawnSync(
+      "bash",
+      [
+        "-c",
+        `source scripts/ci/restore-rehearsal.sh
+work="$1/work"
+old_dir="$1/old"
+new_dir="$1/new"
+mode="$2"
+mkdir -m 0700 "$work" "$old_dir" "$new_dir"
+sudo() { exit 90; }
+docker() { exit 91; }
+curl() { exit 92; }
+pnpm() { exit 93; }
+${body}`,
+        "rehearsal",
+        dir,
+        mode,
+      ],
+      { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("restore rehearsal", () => {
+  it.each(["success", "install-failure"])(
+    "keeps settings private inside the old launcher's mount only during install (%s)",
+    (mode) => {
+      const result = runFixture(
+        `select_old_instance
+rehearsal_extension=fixture
+download_acceptance_program() { :; }
+node() { printf '%s\\n' 'instanceId=ignored' 'token=private fixture=value'; }
+prepare_agent_registry_access() { :; }
+sudo() {
+  [[ "$1 $2 $3" == "-n -u omxold" && "$*" != *"private fixture"* ]] || exit 10
+  shift 3
+  [[ "\${!#}" == "$old_dir/"* ]] || exit 11
+  case "$1" in
+    mktemp) "$@" | tee "$work/owner-paths" ;;
+    sh) echo "\${!#}" >>"$work/owner-paths"; "$@" ;;
+    rm) "$@" ;;
+    *) exit 12 ;;
+  esac
+}
+install_case_extension() {
+  [[ "$#" == 5 && "$1 $2" == "fixture --set-file" && "$4" == --set-file ]] || exit 13
+  [[ "$3" == "instanceId=$instance_dir/"* && "$5" == "token=$instance_dir/"* ]] ||
+    fail "settings outside the old launcher mount"
+  command node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const owned = fs.readFileSync(process.argv[1], "utf8").trim().split("\\n");
+    for (const file of process.argv.slice(2)) {
+      if (!owned.includes(file) || !owned.includes(path.dirname(file))) process.exit(14);
+      if ((fs.statSync(file).mode & 0o777) !== 0o600 ||
+          (fs.statSync(path.dirname(file)).mode & 0o777) !== 0o700) process.exit(14);
+    }
+  ' "$work/owner-paths" "\${3#*=}" "\${5#*=}"
+  [[ "$(cat "\${3#*=}")" == rehearsal.example.org && "$(cat "\${5#*=}")" == "private fixture=value" ]] || exit 15
+  echo "checked settings"
+  [[ "$mode" != install-failure ]] || fail "install refused"
+  extension_id=fixture
+}
+platform_sql() { echo 1; }
+openssl() { echo fixture; }
+trap '[[ -z "$(ls -A "$old_dir")" ]] || exit 16' EXIT
+rehearsal_install_extension`,
+        mode,
+      );
+      expect(result.stdout + result.stderr).not.toContain("private fixture");
+      expect(result.stdout, result.stderr).toContain("checked settings");
+      expect(result.status, result.stderr).toBe(mode === "success" ? 0 : 1);
+      if (mode === "install-failure") expect(result.stderr).toContain("install refused");
+    },
+  );
+
+  it.each(["success", "wrong-manifest", "decrypt-failure", "export-failure"])(
+    "checks the imported scheduled backup through the rebuilt host's launcher (%s)",
+    (mode) => {
+      const result = runFixture(
+        `select_new_instance
+scheduled_backup=scheduled
+manual_backup=manual
+age_identity="$work/identity"
+store="$new_dir/infra/docker/backups/scheduled"
+mkdir -p "$store"
+echo '{"name":"scheduled","revision":2}' >"$store/manifest.json"
+timeout() {
+  shift 2
+  [[ "$PWD" == "$new_dir" && "$1" == "$new_launcher" && "$#" == 6 ]] || exit 20
+  [[ "$2 $3 $4 $5" == "backup export scheduled --out" && "$6" == "$new_dir/"* && ! -e "$6" ]] || exit 21
+  echo "launcher export"
+  [[ "$mode" != export-failure ]] || return 1
+  echo ciphertext >"$6"
+}
+age() {
+  [[ "$1 $2" == "--decrypt --identity" && "$3" == "$age_identity" && "$(cat "$4")" == ciphertext ]] || exit 22
+  echo "decrypt export" >&2
+  cp "$store/manifest.json" "$work/manifest.json"
+  if [[ "$mode" == wrong-manifest ]]; then echo '{"name":"scheduled","revision":1}' >"$work/manifest.json"; fi
+  tar -cf - -C "$work" manifest.json
+  [[ "$mode" != decrypt-failure ]]
+}
+rehearsal_export_restored_backup`,
+        mode,
+      );
+      expect(result.stdout, result.stderr).toContain("launcher export");
+      if (mode === "export-failure") expect(result.stderr).not.toContain("decrypt export");
+      else expect(result.stderr).toContain("decrypt export");
+      expect(result.status, result.stderr).toBe(mode === "success" ? 0 : 1);
+    },
+  );
+
   it("blocks untrusted acceptance settings before running the restore program", () => {
     const { manifest, manifestSha256 } = JSON.parse(read("scripts/ci/extension-acceptance.json"))
       .extensions.openconditions;
@@ -129,6 +247,9 @@ describe("restore rehearsal", () => {
     expect(script).toContain("json_get 'j.encryption'");
     expect(script.match(/^ {2}assert_adopted_configuration$/gm)).toHaveLength(2);
     expect(script).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+    expect(script.slice(script.indexOf("rehearsal_main()"))).toMatch(
+      /rehearsal_restore_instance\s+rehearsal_assert_restored\s+rehearsal_export_restored_backup\n/,
+    );
   });
 
   it("restores the scheduled backup of the slot it set after the seeding", () => {
