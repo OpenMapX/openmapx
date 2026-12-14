@@ -97,6 +97,8 @@ For example, to customize Martin, copy the complete active `config/martin.yaml` 
 
 An override replaces the entire file. When **System → Health** warns that the release changed the underlying file, compare and update your override. Saving changed bytes records your review. Unrecognized paths are ignored except for additional YAML or TOML in Traefik's dynamic directory. Never override `generated-routes.yml`. For writable copies such as Valhalla's `valhalla.json`, override the initial file. Local edits to the running copy can be overwritten when the initial file changes.
 
+After applying an override, take and verify an [instance backup](../administration/backup-and-restore.md#what-gets-backed-up). A pending edit, a missing override or a live Traefik rule that differs from the render can stop a backup. Check that the intended access rules still work.
+
 ## Check network exposure
 
 Inspect **Overview** before starting a service. A proxy route exposes the service beneath your domain. A host port binds directly to the host. Check the actual bind address, especially for community services. A published non-loopback port can bypass the proxy. Move a conflicting port through the service's supported setting, for example `DATA_MANAGER_HOST_PORT=14000`.
