@@ -54,7 +54,7 @@ import {
   listExtensionSources,
   removeExtensionSource,
 } from "../extension-store";
-import { PUBLISH_EXTENSION_CATALOG } from "../extension-store-cache";
+import { PUBLISH_EXTENSION_CATALOG, readExtensionSnapshot } from "../extension-store-cache";
 import {
   extensionSettings,
   operatorSources,
@@ -145,6 +145,19 @@ beforeEach(() => {
 });
 
 describe("extension source and catalog coherence", () => {
+  it("refuses a failed first connection before trying to read the catalogue", async () => {
+    const client = {
+      status: "wait" as const,
+      connect: vi.fn().mockRejectedValue(new Error("private connection details")),
+      get: vi.fn(),
+    };
+    await expect(readExtensionSnapshot(client, catalogKey)).rejects.toMatchObject({
+      category: "source_storage_unavailable",
+    });
+    expect(client.connect).toHaveBeenCalledOnce();
+    expect(client.get).not.toHaveBeenCalled();
+  });
+
   it.each([
     "http://catalog.example.test/catalog.json",
     "https://catalog.example.test/catalog.json?token=secret",

@@ -13,8 +13,14 @@ redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])
 return 1
 `;
 
-export async function readExtensionSnapshot(client: Pick<Redis, "get">, key: string) {
+export async function readExtensionSnapshot(
+  client: Pick<Redis, "status" | "connect" | "get">,
+  key: string,
+) {
   try {
+    // A host command starts with a lazy client and no offline queue. The
+    // first GET would start the connection but fail before it was ready.
+    if (client.status === "wait") await client.connect();
     return await client.get(key);
   } catch {
     throw new ExtensionStoreError("source_storage_unavailable");
