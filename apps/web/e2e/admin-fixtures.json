@@ -2053,7 +2053,8 @@
             "secret": false,
             "value": true,
             "source": "default",
-            "envOverride": false
+            "envVar": "BACKUPS_SCHEDULE_ENABLED",
+            "envOverride": true
           },
           {
             "group": "backups",
@@ -2063,7 +2064,8 @@
             "secret": false,
             "value": "",
             "source": "default",
-            "envOverride": false
+            "envVar": "BACKUPS_SCHEDULE_TIME",
+            "envOverride": true
           },
           {
             "group": "backups",
@@ -2073,7 +2075,8 @@
             "secret": false,
             "value": 3,
             "source": "default",
-            "envOverride": false
+            "envVar": "BACKUPS_KEEP_LOCAL",
+            "envOverride": true
           },
           {
             "group": "backups",
@@ -2083,7 +2086,8 @@
             "secret": false,
             "value": 14,
             "source": "default",
-            "envOverride": false
+            "envVar": "BACKUPS_KEEP_OFF_HOST",
+            "envOverride": true
           },
           {
             "group": "backups",
@@ -2092,8 +2096,9 @@
             "type": "boolean",
             "secret": false,
             "value": true,
-            "source": "database",
-            "envOverride": false
+            "source": "env",
+            "envVar": "BACKUPS_VERIFY_WEEKLY",
+            "envOverride": true
           }
         ]
       }

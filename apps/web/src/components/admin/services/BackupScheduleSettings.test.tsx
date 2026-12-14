@@ -7,7 +7,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithC
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "http://test.local" }),
 }));
-// The editor's settings answer comes from the fixture, not a live session.
+// The schedule comes from the fixture.
 vi.mock("@openmapx/core", async () => ({
   ...(await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core")),
   authClient: { useSession: () => ({ data: null }), admin: {} },
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("BackupScheduleSettings", () => {
-  it("edits the five backup settings, the weekly restore test among them, and nothing else", async () => {
+  it("shows the five host settings without controls even if a response omits the lock", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({
         groups: [
@@ -62,7 +62,8 @@ describe("BackupScheduleSettings", () => {
       }),
     );
     render(<BackupScheduleSettings />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Schedule and retention")).toBeVisible();
+    expect(await screen.findByText("Daily backup")).toBeVisible();
+    expect(screen.getByText("Schedule and retention")).toBeVisible();
     for (const label of [
       "Daily backup",
       "Backup time (UTC)",
@@ -71,10 +72,12 @@ describe("BackupScheduleSettings", () => {
       "Weekly restore test",
     ])
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    expect(
-      screen.getByText(/How many daily backups the off-host target keeps; older ones are deleted/),
-    ).toBeVisible();
-    expect(document.body).not.toHaveTextContent(/Not used by this release yet/);
+    expect(screen.getByText(/infra\/docker\/.env/)).toBeVisible();
+    expect(screen.getByText(/04:00.*04:59/)).toBeVisible();
+    expect(screen.getByText("3")).toBeVisible();
+    expect(screen.getByText("14")).toBeVisible();
+    expect(screen.getAllByText("On")).toHaveLength(2);
+    expect(document.querySelector("input, button, select, textarea")).toBeNull();
     expect(screen.queryByText("auth.allowSignup")).toBeNull();
     expect(document.body).not.toHaveTextContent(/applies once an off-host target is set up/);
   });
@@ -87,6 +90,9 @@ describe("BackupScheduleSettings", () => {
             id: "backups",
             label: "Backups",
             settings: [
+              setting("backups.scheduleEnabled", "boolean", false),
+              setting("backups.scheduleTime", "string", "21:45"),
+              setting("backups.verifyWeekly", "boolean", false),
               setting("backups.keepLocal", "number", 3),
               setting("backups.keepOffHost", "number", 14),
             ],
@@ -100,5 +106,15 @@ describe("BackupScheduleSettings", () => {
     expect(
       await screen.findByText(/This applies once an off-host target is set up\./),
     ).toBeVisible();
+    expect(screen.getAllByText("Off")).toHaveLength(2);
+    expect(screen.getByText("21:45")).toBeVisible();
+  });
+
+  it("does not invent defaults when the host settings cannot be read", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ groups: [] }));
+    render(<BackupScheduleSettings />, { wrapper: createQueryWrapper() });
+    expect(await screen.findByText("Backup schedule unavailable.")).toBeVisible();
+    expect(screen.queryByText("On")).toBeNull();
+    expect(screen.queryByText("14")).toBeNull();
   });
 });
