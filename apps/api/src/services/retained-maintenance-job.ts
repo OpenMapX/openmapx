@@ -10,6 +10,9 @@ import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
+import { JobOwnershipLost, jobOwnership } from "./admin-job-state";
+import type { JobContext } from "./job-runner";
+import { createDurableOpsKey } from "./ops-client";
 import { requireBulkServiceAction } from "./service-batch-action";
 
 // Service/backup additions share admission identity only. Their existing
@@ -33,7 +36,7 @@ export type RetainedMaintenanceJobType = Extract<
   | "backup.verify.run"
 >;
 export class MaintenanceRequestConflict extends Error {}
-function maintenanceRequestDigest(type: string, payload: unknown, actorId: string): string {
+function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {
   return createHash("sha256")
     .update("openmapx-maintenance-request-v1\0")
     .update(canonicalJson({ type, payload, actorId }))
@@ -54,6 +57,45 @@ export async function retainMaintenanceJob(
   intent: Record<string, unknown> = payload,
   transaction?: Transaction,
 ): Promise<string> {
+  return retainRequest(type, payload, actorId, key, intent, transaction);
+}
+
+/** An extension change has no user account on the host. Require the running
+ * workflow itself to own the request, even on a retry after a lost reply. */
+export async function retainExtensionConsumerApply(
+  ctx: JobContext,
+  consumer: string,
+): Promise<string> {
+  if (
+    !ctx.execution ||
+    !ctx.jobType ||
+    !["extension.install", "extension.enable", "extension.disable", "extension.remove"].includes(
+      ctx.jobType,
+    ) ||
+    consumer !== "data-manager"
+  )
+    throw new Error("Expected an extension change and its platform consumer");
+  return db.transaction(async (tx) => {
+    const [parent] = await tx
+      .select({ type: adminJob.type, createdByUserId: adminJob.createdByUserId })
+      .from(adminJob)
+      .where(jobOwnership(ctx.jobId, ctx.execution))
+      .for("share");
+    if (!parent || parent.type !== ctx.jobType) throw new JobOwnershipLost();
+    const payload = { service: consumer };
+    const key = createDurableOpsKey("capability-consumer.apply", `${ctx.jobId}:${consumer}`);
+    return retainRequest("service.apply", payload, parent.createdByUserId, key, payload, tx);
+  });
+}
+
+async function retainRequest(
+  type: RetainedMaintenanceJobType,
+  payload: Record<string, unknown>,
+  actorId: string | null,
+  key: string,
+  intent: Record<string, unknown>,
+  transaction?: Transaction,
+): Promise<string> {
   if (type === "service.batch.run") requireBulkServiceAction(payload.action);
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
@@ -67,7 +109,9 @@ export async function retainMaintenanceJob(
       .from(adminJob)
       .where(
         and(
-          sql`${adminJob.payload}->'_maintenanceRequest'->>'actorId' = ${actorId}`,
+          actorId === null
+            ? sql`${adminJob.payload}->'_maintenanceRequest'->'actorId' = 'null'::jsonb`
+            : sql`${adminJob.payload}->'_maintenanceRequest'->>'actorId' = ${actorId}`,
           sql`${adminJob.payload}->'_maintenanceRequest'->>'key' = ${key}`,
         ),
       )

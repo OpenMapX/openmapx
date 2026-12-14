@@ -4,23 +4,16 @@ import type { JobContext } from "../job-runner";
 const state = vi.hoisted(() => ({
   services: [] as Array<Record<string, unknown>>,
   rows: [] as Array<Record<string, unknown>>,
-  actor: "admin-1" as string | null,
+  updateOpen: false,
+  wake: vi.fn(),
   enqueueFails: false,
-  enqueued: [] as Array<{ type: string; payload: unknown; actorId: string; key: string }>,
+  enqueued: [] as Array<{ ctx: JobContext; consumer: string }>,
   raised: [] as Array<Record<string, unknown>>,
   resolved: [] as string[],
 }));
 
-vi.mock("../../db", () => ({
-  db: {
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [{ createdByUserId: state.actor }],
-        }),
-      }),
-    }),
-  },
+vi.mock("../release-status", () => ({
+  readReleaseStatus: async () => ({ open: state.updateOpen, update: null }),
 }));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
@@ -33,15 +26,12 @@ vi.mock("../extension-settings", () => ({
   listExtensionSettingRows: async () => state.rows,
   managedCapabilityTokens: () => ({}),
 }));
-vi.mock("../job-runner", () => ({
-  jobRunner: {
-    enqueueMaintenance: vi.fn(
-      async (type: string, payload: unknown, actorId: string, key: string) => {
-        if (state.enqueueFails) throw new Error("database unavailable");
-        state.enqueued.push({ type, payload, actorId, key });
-        return "job-2";
-      },
-    ),
+vi.mock("../job-runner", () => ({ jobRunner: { wake: state.wake } }));
+vi.mock("../retained-maintenance-job", () => ({
+  retainExtensionConsumerApply: async (ctx: JobContext, consumer: string) => {
+    if (state.enqueueFails) throw new Error("database unavailable");
+    state.enqueued.push({ ctx, consumer });
+    return "job-2";
   },
 }));
 vi.mock("../attention", () => ({
@@ -79,7 +69,8 @@ const feedProvider = {
 afterEach(() => {
   state.services = [];
   state.rows = [];
-  state.actor = "admin-1";
+  state.updateOpen = false;
+  state.wake.mockClear();
   state.enqueueFails = false;
   state.enqueued = [];
   state.raised = [];
@@ -95,19 +86,18 @@ describe("applying platform consumers whose endpoints changed", () => {
     expect(state.raised).toEqual([]);
   });
 
-  it("enqueues one apply of the consumer for the actor who started the job", async () => {
+  it("enqueues one apply of the consumer for the extension job", async () => {
     state.services = [dataManager];
     const before = await consumers.capabilityEndpointSnapshot();
     state.services = [dataManager, feedProvider];
     await consumers.applyChangedCapabilityConsumers(ctx, before, "OpenConditions");
     expect(state.enqueued).toEqual([
       {
-        type: "service.apply",
-        payload: { service: "data-manager" },
-        actorId: "admin-1",
-        key: expect.stringMatching(/^opk1_/),
+        ctx,
+        consumer: "data-manager",
       },
     ]);
+    expect(state.wake).toHaveBeenCalledOnce();
     expect(state.resolved).toEqual(["capability-consumer-apply:data-manager"]);
   });
 
@@ -133,17 +123,19 @@ describe("applying platform consumers whose endpoints changed", () => {
     ]);
     state.enqueueFails = false;
     await consumers.applyChangedCapabilityConsumers(ctx, before, "OpenConditions");
+    expect(state.wake).toHaveBeenCalledOnce();
     expect(state.resolved).toEqual(["capability-consumer-apply:data-manager"]);
   });
 
-  it("raises the item and enqueues nothing when the job names no actor", async () => {
+  it("raises the item and enqueues nothing when an update may be open", async () => {
     state.services = [dataManager];
     const before = await consumers.capabilityEndpointSnapshot();
     state.services = [dataManager, feedProvider];
-    state.actor = null;
+    state.updateOpen = true;
     await consumers.applyChangedCapabilityConsumers(ctx, before, "OpenConditions");
     expect(state.enqueued).toEqual([]);
     expect(state.raised).toHaveLength(1);
+    expect(state.wake).not.toHaveBeenCalled();
   });
 
   it("leaves a consumer that is not enabled alone", async () => {

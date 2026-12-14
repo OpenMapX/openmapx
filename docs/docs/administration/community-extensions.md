@@ -53,6 +53,8 @@ The API reads the installation records from a read-only mount each time it loads
 4. Open **Admin → System → Services → openconditions-ingest**. Configure any keys required by your chosen feeds and apply the changes. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
 5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
+When an extension adds or removes a road conditions feed, OpenMapX queues **Apply service configuration** for Data Manager if it is enabled. Check this separate job in **Admin → Activity**. If it fails or OpenMapX could not queue it, finish any pending host update, then open **Admin → System → Services → Data Manager**. Choose **Apply changes** if Data Manager is running. If it is stopped and you want to run it, choose **Start**.
+
 Consult the [OpenConditions repository](https://github.com/OpenConditions/openconditions) for feed selection, licensing, regional graph coverage, reporting and federation.
 
 ## Standalone integrations

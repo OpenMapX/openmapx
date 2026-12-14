@@ -35,7 +35,7 @@ import {
   productionOwnedServices,
 } from "../../../../ops-agent/src/production-runtime";
 import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
-import { adminJob, user } from "../../db/schema";
+import { adminJob, attentionItem, user } from "../../db/schema";
 import {
   createAdminTestApp,
   installAdminRouteMocks,
@@ -79,7 +79,13 @@ vi.mock("../service-registry", () => ({
 }));
 const adminMocks = installAdminRouteMocks();
 
-import { MaintenanceRequestConflict, retainMaintenanceJob } from "../retained-maintenance-job";
+import { JobOwnershipLost } from "../admin-job-state";
+import type { JobContext } from "../job-runner";
+import {
+  MaintenanceRequestConflict,
+  retainExtensionConsumerApply,
+  retainMaintenanceJob,
+} from "../retained-maintenance-job";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 dbDescribe("retained finite maintenance requests", () => {
@@ -105,6 +111,147 @@ dbDescribe("retained finite maintenance requests", () => {
     if (root) await rm(root, { recursive: true, force: true });
   });
   const body = { serviceIds: ["motis"] };
+  it.each([
+    "extension.install",
+    "extension.enable",
+    "extension.disable",
+    "extension.remove",
+  ] as const)(
+    "retains one Data Manager Apply for a host %s without a user account",
+    async (jobType) => {
+      const { applyChangedCapabilityConsumers, capabilityEndpointSnapshot } = await import(
+        "../capability-consumers"
+      );
+      const { jobRunner } = await import("../job-runner");
+      const wake = vi.spyOn(jobRunner, "wake").mockImplementation(() => {});
+      const execution = { owner: randomUUID(), version: 2 };
+      const jobId = randomUUID();
+      const ctx = { jobId, jobType, execution } as JobContext;
+      const { db } = state.fixture;
+      await db.insert(adminJob).values({
+        id: jobId,
+        type: jobType,
+        status: "running",
+        protocol: { execution },
+        payload: {},
+        createdByUserId: null,
+      });
+      const applied = async () =>
+        (await db.select().from(adminJob).where(eq(adminJob.type, "service.apply"))).filter(
+          (job) => (job.payload as { service?: string }).service === "data-manager",
+        );
+      state.releaseStatus = async () => ({ update: null, progress: null, open: false });
+      try {
+        const dataManager: services.LoadedService = {
+          manifest: {
+            id: "data-manager",
+            name: "Data Manager",
+            version: "1.0",
+            quality: "built-in",
+            container: { image: "data-manager", tag: "1" },
+          },
+          directory: root,
+          isBuiltIn: true,
+          enabled: true,
+        };
+        const feed: services.LoadedService = {
+          manifest: {
+            id: "feed",
+            name: "Feed",
+            version: "1.0",
+            quality: "community",
+            platform: "1.0",
+            provides: ["road-conditions-feed"],
+            container: { image: "feed", tag: "1", expose: [8080] },
+          },
+          directory: root,
+          isBuiltIn: false,
+          enabled: true,
+          extension: { id: "oc", approvedGrants: ["reachable-by-platform"] },
+        };
+        const adding = jobType === "extension.install" || jobType === "extension.enable";
+        state.services = adding ? [dataManager] : [dataManager, feed];
+        const before = await capabilityEndpointSnapshot();
+        state.services = adding ? [dataManager, feed] : [dataManager];
+        const apply = (job: JobContext) =>
+          applyChangedCapabilityConsumers(job, before, "OpenConditions");
+        const stale = { ...ctx, execution: { owner: randomUUID(), version: 1 } };
+        await apply(stale);
+        await apply({ ...ctx, jobId: randomUUID() });
+        await apply({ ...ctx, jobType: adding ? "extension.remove" : "extension.install" });
+        await apply({ ...ctx, jobType: "service.restart" });
+        await expect(retainExtensionConsumerApply(ctx, "api")).rejects.toThrow("platform consumer");
+        expect(wake).not.toHaveBeenCalled();
+        expect(await applied()).toEqual([]);
+        await Promise.all([apply(ctx), apply(ctx)]);
+        const jobs = await applied();
+        expect(jobs).toHaveLength(1);
+        const job = itemAt(jobs, 0);
+        expect(job).toMatchObject({
+          status: "queued",
+          createdByUserId: null,
+          payload: {
+            service: "data-manager",
+            _maintenanceRequest: { actorId: null, key: expect.stringMatching(/^opk1_/) },
+          },
+        });
+        expect(wake).toHaveBeenCalledTimes(2);
+        // A superseded worker must not restore the warning after the new worker succeeded.
+        await apply(stale);
+        expect(
+          await db
+            .select()
+            .from(attentionItem)
+            .where(eq(attentionItem.key, "capability-consumer-apply:data-manager")),
+        ).toEqual([]);
+        await db
+          .update(adminJob)
+          .set({ status: "succeeded", finishedAt: new Date() })
+          .where(eq(adminJob.id, job.id));
+        await apply(ctx);
+        expect(wake).toHaveBeenCalledTimes(3);
+        expect((await applied()).map((entry) => entry.id)).toEqual([job.id]);
+      } finally {
+        wake.mockRestore();
+        state.services = [];
+        state.releaseStatus = null;
+        await db
+          .delete(adminJob)
+          .where(inArray(adminJob.id, [jobId, ...(await applied()).map((job) => job.id)]));
+      }
+    },
+  );
+  it("keeps a recorded user on the consumer Apply and refuses a completed parent", async () => {
+    const execution = { owner: randomUUID(), version: 1 };
+    const jobId = randomUUID();
+    const ctx = { jobId, jobType: "extension.install", execution } as JobContext;
+    const { db } = state.fixture;
+    await db.insert(adminJob).values({
+      id: jobId,
+      type: "extension.install",
+      status: "running",
+      protocol: { execution },
+      payload: {},
+      createdByUserId: actor,
+    });
+    const id = await retainExtensionConsumerApply(ctx, "data-manager");
+    try {
+      const [row] = await db.select().from(adminJob).where(eq(adminJob.id, id));
+      expect(row).toMatchObject({
+        createdByUserId: actor,
+        payload: { _maintenanceRequest: { actorId: actor } },
+      });
+      await db
+        .update(adminJob)
+        .set({ status: "succeeded", finishedAt: new Date() })
+        .where(eq(adminJob.id, jobId));
+      await expect(retainExtensionConsumerApply(ctx, "data-manager")).rejects.toThrow(
+        JobOwnershipLost,
+      );
+    } finally {
+      await db.delete(adminJob).where(inArray(adminJob.id, [jobId, id]));
+    }
+  });
   it.each([false, true, "cancel"] as const)(
     "validates uploaded bundle bytes through actual SDK, queued SQL job and production agent (result loss=%s)",
     async (loseImportResult) => {
