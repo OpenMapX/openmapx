@@ -65,15 +65,12 @@ export async function readAmbientManifest(sql: postgres.Sql): Promise<AmbientMan
 /** Resolve a source-fresh published GERS alias, preferring active then newest.
  * Discovery disable does not revoke already published tiles or their identities.
  * Still-retained generations own their identities until removed or source-stale.
- * Undefined means the publication or its matching feature is unavailable.
- * When a point is supplied, only a miss within published coverage returns null.
  */
 export async function readAmbientPlaceByGers(
   sql: postgres.Sql,
   gers: string,
-  point?: { lng: number | null; lat: number | null },
-): Promise<{ generation: string; place: AmbientPlace } | null | undefined> {
-  if (!gers || gers.length > 128) return undefined;
+): Promise<{ generation: string; place: AmbientPlace } | null> {
+  if (!gers || gers.length > 128) return null;
   return sql.begin("isolation level repeatable read", async (tx) => {
     await tx.unsafe(`SET LOCAL statement_timeout='2000ms'`);
     const { exists } = itemAt(
@@ -83,7 +80,7 @@ export async function readAmbientPlaceByGers(
       0,
       "row from the ambient state table check",
     );
-    if (!exists) return undefined;
+    if (!exists) return null;
     const candidates = await tx.unsafe<{ generation: string; manifest: AmbientManifest }[]>(
       `SELECT g.id AS generation,g.manifest FROM ambient_places.generations g
        CROSS JOIN ambient_places.state s WHERE s.singleton=1 AND g.publication_status='published'
@@ -91,11 +88,10 @@ export async function readAmbientPlaceByGers(
        ORDER BY (g.id=s.active) DESC,g.published_at DESC,g.id
        LIMIT ${AMBIENT_LIMITS.generations}`,
     );
-    const publications = candidates.filter(
-      ({ manifest }) => manifest.sources.overture && freshPublication(manifest),
-    );
-    const generations = publications.map(({ generation }) => generation);
-    if (!generations.length) return undefined;
+    const generations = candidates
+      .filter((candidate) => freshPublication(candidate.manifest))
+      .map((candidate) => candidate.generation);
+    if (!generations.length) return null;
     const [row] = await tx.unsafe<
       (Record<string, unknown> & { generation: string; lng: number; lat: number })[]
     >(
@@ -106,22 +102,10 @@ export async function readAmbientPlaceByGers(
         ORDER BY array_position($1::UUID[],generation),id COLLATE "C" LIMIT 1`,
       [generations, gers],
     );
-    if (!row) {
-      // Check coverage only after trying the exact identity. A place can move.
-      if (!point) return null;
-      const { lng, lat } = point;
-      if (lng === null || lat === null) return undefined;
-      const covered = publications.some(({ manifest }) => {
-        const [west, south, east, north] = manifest.region.bounds;
-        return lng >= west && lng <= east && lat >= south && lat <= north;
-      });
-      return covered ? null : undefined;
-    }
-    const place = ambientPlaceFromTile({ ...row, format_version: AMBIENT_FORMAT_VERSION }, [
-      row.lng,
-      row.lat,
-    ]);
-    return place ? { generation: row.generation, place } : undefined;
+    const place = row
+      ? ambientPlaceFromTile({ ...row, format_version: AMBIENT_FORMAT_VERSION }, [row.lng, row.lat])
+      : null;
+    return place && row ? { generation: row.generation, place } : null;
   });
 }
 export async function readAmbientTile(

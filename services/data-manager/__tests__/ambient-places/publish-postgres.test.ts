@@ -100,7 +100,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await readAmbientTile(pg.sql, unsupported.generation, tile.z, tile.x, tile.y),
         ).toBeNull();
         // A fresh, published generation of another format owns no GERS identity either.
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-unsupported")).toBeUndefined();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-unsupported")).toBeNull();
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
         await pg.sql.unsafe(
           `INSERT INTO overture_places.places(gers_id,name,names,geom,h3_r8,basic_category,confidence,operating_status,sources,release) VALUES('gers-receipt','Cafe','{"common":{"de":"Kaffee"}}',ST_SetSRID(ST_MakePoint(6.081,50.7701),4326),x'881f1d4887fffff'::BIGINT,'cafe',0.8,'open','[{"property":"/names/primary","dataset":"meta"},{"property":"/names/common/de","dataset":"Microsoft"},{"property":"/phones","dataset":"Foursquare"}]','2026-10-01.0')`,
@@ -182,9 +182,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     it("keeps exact GERS identity from readable retained generations after replacement and rollback", async () => {
       const pg = await startAmbientPostgis();
       try {
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
         await ensureAmbientSchema(pg.sql);
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
         );
@@ -234,7 +234,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           `UPDATE ambient_places.features SET id='invalid' WHERE generation=$1 AND gers_id='gers-retained'`,
           [current.generation],
         );
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
         await pg.sql.unsafe(
           `UPDATE ambient_places.generations SET manifest=jsonb_set(manifest,'{sources,osm,publishedAt}',to_jsonb((now()-interval '91 days')::TEXT)) WHERE id=$1`,
           [current.generation],
@@ -246,7 +246,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           `UPDATE ambient_places.generations SET manifest=jsonb_set(manifest,'{sources,osm,publishedAt}',to_jsonb((now()-interval '91 days')::TEXT)) WHERE id=$1`,
           [a.generation],
         );
-        // A fresh generation still covers the region without this particular alias.
         expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
       } finally {
         await pg.stop();
@@ -284,7 +283,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(bytes.length).toBeLessThan(AMBIENT_LIMITS.tileBytes);
         expect(ambientLayer(bytes).length).toBe(1);
         // An OSM-only rebuild cannot confirm whether an Overture ID exists.
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toBeUndefined();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toBeNull();
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
         await pg.sql.unsafe(`INSERT INTO overture_places.places(gers_id,name,geom,h3_r8,basic_category,confidence,operating_status,release) VALUES
         ('gers-a','Clinic',ST_SetSRID(ST_MakePoint(6.08,50.77),4326),x'881f1d4887fffff'::BIGINT,'hospital',0.8,'open','2026-10-01.0'),
@@ -309,15 +308,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toMatchObject({
           place: { id: "overture:gers-b", name: "Cafe" },
         });
-        const elsewhere = { lng: 13.4, lat: 52.51 };
-        expect(await readAmbientPlaceByGers(pg.sql, "not-published", elsewhere)).toBeUndefined();
-        expect(
-          await readAmbientPlaceByGers(pg.sql, "not-published", { lng: 6.08, lat: 50.77 }),
-        ).toBeNull();
-        // Saved coordinates may have changed. An exact alias still wins.
-        expect((await readAmbientPlaceByGers(pg.sql, "gers-b", elsewhere))?.place.id).toBe(
-          "overture:gers-b",
-        );
+        expect(await readAmbientPlaceByGers(pg.sql, "not-published")).toBeNull();
 
         // Execute the registered enabled-provider resolver against the real
         // accepted link, not a conversion fixture with a prefilled canonical ID.

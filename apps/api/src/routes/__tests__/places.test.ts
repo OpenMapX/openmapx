@@ -1494,8 +1494,8 @@ describe("GET /places/:id", () => {
   });
 
   it("coord-falls-back for a config-disabled integration scheme with lat/lng/name", async () => {
-    // A config-disabled integration's scheme should NOT 404 — the request
-    // should reach the coord-fallback so a shared link degrades gracefully.
+    // Shared links for optional schemes without an exact identity requirement
+    // can still fall back to a name and coordinates.
     // `isEnabledIntegrationScheme` returns false (config-disabled); no resolver is registered.
     mockIsEnabledIntegrationScheme.mockReturnValue(false);
     mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
@@ -1504,7 +1504,7 @@ describe("GET /places/:id", () => {
 
     const res = await app.inject({
       method: "GET",
-      url: `/places/${encodeURIComponent("overture:some-gers-id")}?${qs({
+      url: `/places/${encodeURIComponent("scooter-sharing:some-scooter-id")}?${qs({
         lat: "52.52",
         lng: "13.37",
         name: "Some Place",
@@ -1946,16 +1946,13 @@ describe("published ambient GERS details without the search provider", () => {
     const url = "/places/overture:gers-a?lat=50.77&lng=6.08&name=Clinic&lang=en";
     mockGetPlaceKnowledge.mockResolvedValue({ externalIds: {} });
     mockBuildReviewLinks.mockReturnValue([]);
-    mockAmbientPlace.mockResolvedValueOnce(undefined);
+    mockAmbientPlace.mockResolvedValueOnce(null);
     mockIsEnabledIntegrationScheme.mockReturnValue(false);
     mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
     const missing = await app.inject({ method: "GET", url });
     expect(missing.statusCode).toBe(404);
     expect(missing.headers["cache-control"]).toBe("no-store");
-    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-a", {
-      lng: 6.08,
-      lat: 50.77,
-    });
+    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-a");
     expect(mockCacheGet).not.toHaveBeenCalled();
     expect(mockWithCache).not.toHaveBeenCalled();
     expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
@@ -1993,22 +1990,43 @@ describe("published ambient GERS details without the search provider", () => {
       expect.objectContaining({ ambientGeneration: "published-generation" }),
     );
   });
-  it("preserves deep-link fallback after a published index confirms a miss", async () => {
+  it("never substitutes a nearby result for a missing Overture deep link", async () => {
+    // Prague is inside the Germany publication bounds but outside its import.
+    // The request is indistinguishable from an automatic saved-list lookup.
     mockAmbientPlace.mockResolvedValueOnce(null);
     mockIsEnabledIntegrationScheme.mockReturnValue(false);
-    mockLookupByNameAndCoords.mockResolvedValueOnce(MOCK_PLACE);
-    mockGetPlaceKnowledge.mockResolvedValue({ externalIds: {} });
-    mockBuildReviewLinks.mockReturnValue([]);
+    mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
     const response = await app.inject({
       method: "GET",
-      url: "/places/overture:not-published?lat=50.77&lng=6.08&name=Clinic",
+      url: "/places/overture:gers-prague?lat=50.08&lng=14.42&name=Saved",
     });
-    expect(response.statusCode).toBe(200);
-    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "not-published", {
-      lng: 6.08,
-      lat: 50.77,
-    });
-    expect(mockLookupByNameAndCoords).toHaveBeenCalled();
+    expect(response.statusCode).toBe(404);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-prague");
+    expect(mockCacheGet).not.toHaveBeenCalled();
+    expect(mockWithCache).not.toHaveBeenCalled();
+    expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
+    expect(mockLookupByCoords).not.toHaveBeenCalled();
+  });
+
+  it("keeps Overture IDs exact if a reload removes the resolver before dispatch", async () => {
+    const resolver = vi
+      .spyOn(placeIds, "getPlaceResolver")
+      .mockReturnValueOnce(async () => null)
+      .mockReturnValue(undefined);
+    try {
+      mockIsEnabledIntegrationScheme.mockReturnValue(false);
+      const response = await app.inject({
+        method: "GET",
+        url: "/places/overture:reload?lat=50.77&lng=6.08&name=Saved",
+      });
+      expect(response.statusCode).toBe(404);
+      expect(mockAmbientPlace).not.toHaveBeenCalled();
+      expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
+      expect(mockLookupByCoords).not.toHaveBeenCalled();
+    } finally {
+      resolver.mockRestore();
+    }
   });
 });
 

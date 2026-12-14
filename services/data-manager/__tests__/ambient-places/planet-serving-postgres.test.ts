@@ -69,7 +69,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")("global ambient
         await restarted.close();
       }
       expect(await readAmbientTile(pg.sql, stage.generation, 13, 0, 4096)).toBeNull();
-      expect(await readAmbientPlaceByGers(pg.sql, "g-tokyo")).toBeUndefined();
+      expect(await readAmbientPlaceByGers(pg.sql, "g-tokyo")).toBeNull();
       const manifest = await resumePlanetPlaces(pg.sql, stage.generation, undefined, {
         availableBytes,
       });

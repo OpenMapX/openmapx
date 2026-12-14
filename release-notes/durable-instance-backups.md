@@ -8,7 +8,7 @@ Manual and scheduled backups omit generated PostGIS search and place data, embed
 
 ## Who is affected
 
-Operators restoring the OpenMapX database, including on the original host or with `--services postgis`.
+Operators restoring the OpenMapX database, including on the original host or with `--services postgis`. Saved and shared Overture links now need an exact ID match even when the optional search provider is disabled. A missing match returns 404 without sending the location to a geocoder.
 
 ## Required action
 

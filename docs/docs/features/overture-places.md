@@ -14,6 +14,8 @@ The feature is optional and disabled by default for search and enrichment. Witho
 
 Search inside the imported region and inspect the credits. A matched result keeps its OpenStreetMap identity and uses Overture to fill gaps. Unmatched records can appear separately. Overture supplies operating status but no opening hours.
 
+Saved places and shared links with an Overture ID need an exact match. If Overture search is disabled, a published nearby place can still supply that match. If the ID is unavailable, the place details stay unavailable. OpenMapX keeps the name and coordinates out of geocoding in this case.
+
 ## Nearby places during normal browsing
 
 Map labels require a separate publication. OpenStreetMap supplies the base records. Optional Overture records need known open status and confidence of at least 0.5. Zoom and label collisions limit what appears. Discovery stops using a disabled publication or one whose publication or inputs are more than 90 days old. Previously downloaded tiles can remain cached for seven days.

@@ -121,17 +121,12 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
       const disconnect = bindRequestAbort(req, reply);
       const waiting = withDeadline(disconnect.signal, PLACE_DETAIL_DEADLINE_MS);
       try {
-        const parsed = parseId(rawId);
-        const published =
-          parsed?.scheme === "overture" && !getPlaceResolver("overture")
-            ? await readAmbientPlaceByGers(sql, parsed.value, {
-                lng: placeRequest.identity.lng,
-                lat: placeRequest.identity.lat,
-              })
-            : null;
-        // A missing publication after restore is not a confirmed miss. Keep saved
-        // names and coordinates out of geocoding and skip any cached substitute.
-        if (published === undefined) {
+        const parsedId = parseId(rawId);
+        const needsAlias = parsedId?.scheme === "overture" && !getPlaceResolver("overture");
+        const published = needsAlias ? await readAmbientPlaceByGers(sql, parsedId.value) : null;
+        // A saved-list read and a shared link can carry the same name and
+        // coordinates. Neither may substitute a nearby place for an exact ID.
+        if (needsAlias && !published) {
           return reply.header("Cache-Control", "no-store").status(404).send({
             error: "No published place data for this reference",
           });
@@ -161,7 +156,6 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
             cacheKey,
             TTL.places.detail,
             async () => {
-              const parsedId = parseId(rawId);
               const latQ = placeRequest.identity.lat ?? Number.NaN;
               const lngQ = placeRequest.identity.lng ?? Number.NaN;
               const resolverCtx: PlaceResolverContext = {
@@ -216,9 +210,12 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                 // dangerous for an integration whose `setup()` failed and
                 // never got to register its resolver. The manifest registry
                 // tells us which is which: enabled integration schemes are strict.
-                // OSM references also remain exact when their owning integration
-                // is unavailable; coordinates cannot establish another object's identity.
-                if (parsedId.scheme === "osm" || isEnabledIntegrationScheme(parsedId.scheme)) {
+                // Exact references stay exact even if a resolver disappears during a reload.
+                if (
+                  parsedId.scheme === "osm" ||
+                  parsedId.scheme === "overture" ||
+                  isEnabledIntegrationScheme(parsedId.scheme)
+                ) {
                   fastify.log.warn(
                     { scheme: parsedId.scheme },
                     "places: integration scheme has no resolver; refusing coord-fallback",
