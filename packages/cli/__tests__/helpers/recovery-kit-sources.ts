@@ -25,7 +25,7 @@ export function writeRecoveryKitSources(
   keys: Partial<typeof RECOVERY_KIT_TEST_KEYS> = {},
 ): typeof RECOVERY_KIT_TEST_KEYS {
   const values = { ...RECOVERY_KIT_TEST_KEYS, ...keys };
-  mkdirSync(join(infraDir, "secrets"), { recursive: true });
+  mkdirSync(join(infraDir, "secrets"), { recursive: true, mode: 0o700 });
   if (!existsSync(join(infraDir, ".env"))) {
     writeFileSync(join(infraDir, ".env"), "DOMAIN=backup.example.test\n", { mode: 0o600 });
   }
@@ -36,7 +36,7 @@ export function writeRecoveryKitSources(
     values.offlinePackagePrincipalKey,
   );
   const erasure = join(infraDir, "data", "erasure");
-  mkdirSync(erasure, { recursive: true });
+  mkdirSync(erasure, { recursive: true, mode: 0o755 });
   chmodSync(erasure, 0o700);
   const journal = join(erasure, "journal.jsonl");
   if (!existsSync(journal)) {

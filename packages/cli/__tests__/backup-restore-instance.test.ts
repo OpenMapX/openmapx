@@ -238,7 +238,7 @@ beforeEach(() => {
     ["secrets", 0o700],
     ["backups", 0o700],
   ] as const) {
-    mkdirSync(join(infra, name), { recursive: true });
+    mkdirSync(join(infra, name), { recursive: true, mode: 0o755 });
     chmodSync(join(infra, name), mode);
   }
   writeFileSync(join(root, "instance", "pnpm-workspace.yaml"), "packages: []\n");
@@ -492,7 +492,7 @@ function writeAgentIntegration(infraDir: string, integrationId: string, extensio
 /** An instance backup in the store, made from a source host of its own. */
 async function addBackup(name: string, options: BackupOptions = {}) {
   const source = join(mkdtempSync(join(root, "source-")), "infra", "docker");
-  mkdirSync(source, { recursive: true });
+  mkdirSync(source, { recursive: true, mode: 0o755 });
   writeFileSync(join(source, ".env"), options.env ?? KIT_ENV, { mode: 0o600 });
   const keys = writeRecoveryKitSources(source, options.keys);
   mkdirSync(join(source, "state"), { recursive: true });
@@ -859,7 +859,7 @@ describe("step 1", () => {
 
     const old = new Date(Date.now() - 100 * DAY).toISOString();
     rmSync(join(root, "instance"), { recursive: true });
-    mkdirSync(join(infra, "backups"), { recursive: true });
+    mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o755 });
     mkdirSync(join(infra, "secrets"), { mode: 0o700 });
     await addBackup("b1", {
       createdAt: old,
@@ -1256,7 +1256,7 @@ describe("step 2", () => {
     expect(state()?.wrote).not.toContain("state/ops-agent/service-selection.json");
 
     rmSync(join(root, "instance"), { recursive: true });
-    mkdirSync(join(infra, "backups"), { recursive: true });
+    mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o755 });
     mkdirSync(join(infra, "secrets"), { mode: 0o700 });
     await addBackup("b1", { selection: true });
     await run();

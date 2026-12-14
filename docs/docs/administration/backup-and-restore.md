@@ -61,7 +61,9 @@ The recovery kit includes `.env`, the secrets key, erasure key and journal, offl
 
 For transit, the kit includes local feed edits at `infra/docker/data/overrides/feeds-overlay.json` and the selected Transitous and GBFS catalogue versions as a pair. It omits pending proposals, older versions, downloads and generated timetables. Protect private feed files and any alternative overlay path such as `TRANSITOUS_FEEDS_OVERLAY_PATH` separately. The backup always reads the default file if present.
 
-A damaged catalogue selection or an invalid local overlay stops the instance backup. Check that the overlay is a regular file owned by the deployment account, at most 4 MiB, with no links. Keep the file private and check that Data Manager can read the edits. Repair the input and take a new backup before removing any earlier copy.
+A damaged catalogue selection or an invalid local overlay stops the instance backup. If the backup reports a problem with the overlay, check the permissions even if you have never edited a feed. The deployment account must own `infra/docker`, `infra/docker/data` and, if present, `infra/docker/data/overrides`. Only that account may write to those directories.
+
+If the overlay exists, check that it is a regular file owned by the deployment account, at most 4 MiB, with no links. Keep the file private and check that Data Manager can read the edits. Repair the input and take a new backup before removing any earlier copy.
 
 ### Backups during data publications
 

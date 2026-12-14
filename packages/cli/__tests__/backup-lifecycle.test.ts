@@ -238,9 +238,9 @@ function composeCalls(): string[][] {
 
 function writeManifestFixture(name: string, body: Record<string, unknown>): string {
   const dir = join(root, "infra/docker/backups", name);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const filePath = join(dir, "manifest.json");
-  writeFileSync(filePath, JSON.stringify(body, null, 2), "utf8");
+  writeFileSync(filePath, JSON.stringify(body, null, 2), { mode: 0o600 });
   return filePath;
 }
 
