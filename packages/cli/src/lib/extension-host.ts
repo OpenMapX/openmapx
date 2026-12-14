@@ -115,7 +115,9 @@ async function send(request: HostExtensionRequest) {
           `OPENMAPX_EXTENSION_DEADLINE_AT=${deadline}`,
           id,
           "node",
-          "--max-old-space-size=192",
+          // Allow room for the API modules and a full review while sharing
+          // the container with the server, which has a larger heap budget.
+          "--max-old-space-size=384",
           "--import",
           "tsx/esm",
           "/app/apps/api/dist/extension-host.js",

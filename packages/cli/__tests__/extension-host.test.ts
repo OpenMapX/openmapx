@@ -88,7 +88,7 @@ describe("operator admission through the installed API", () => {
         expect.stringMatching(/^OPENMAPX_EXTENSION_DEADLINE_AT=\d+$/),
         api.containerId,
         "node",
-        "--max-old-space-size=192",
+        "--max-old-space-size=384",
         "--import",
         "tsx/esm",
         "/app/apps/api/dist/extension-host.js",

@@ -58,6 +58,25 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       resetCatalogSources("pinned");
     });
 
+    it("builds and rereads the catalogue from separate cold host commands", async () => {
+      // Each host invocation gets a fresh lazy client with offline queuing disabled.
+      for (const action of ["preview", "install"]) {
+        const client = fixture.client.duplicate();
+        ports.client = client;
+        try {
+          expect(client.status, action).toBe("wait");
+          expect(client.options.enableOfflineQueue).toBe(false);
+          await expect(getExtensionCatalog()).resolves.toEqual([]);
+          expect(client.status).toBe("ready");
+          expect(await fixture.client.get("extstore:catalog")).not.toBeNull();
+          expect(ports.fetch).toHaveBeenCalledOnce();
+        } finally {
+          client.disconnect();
+          ports.client = fixture.client;
+        }
+      }
+    });
+
     it("runs the production-pinned runtime and publishes atomically with the original payload", async () => {
       expect(await fixture.client.info("server")).toMatch(/valkey_version:9\.1\.3\r?\n/);
       await publishExtensionCatalog(fixture.client, catalog, null, empty, 86400);
