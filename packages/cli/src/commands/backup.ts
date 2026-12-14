@@ -467,6 +467,11 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const purpose = coreServices.backupPurposeOf(labels);
   const hostUpdate =
     opts.hostUpdateId === undefined ? null : hostUpdateBackup(name, labels, opts.hostUpdateId);
+  // The host and the agent can both have waited for an update to release the
+  // store. Refuse before reading the release or dumping a migrating database.
+  const infraDir = repoPaths(opts.rootDir).infraDir;
+  const refusal = openUpdateRefusal(infraDir, "backup create");
+  if (refusal) throw new BackupPreflightError(refusal);
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
   const retentionDays = configuredBackupRetentionDays(opts.rootDir);
@@ -477,7 +482,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     throw new Error(`Backup directory already exists: ${backupDir}`);
   }
   // The store's inventories account for a bounded number of backups.
-  coreServices.assertBackupStoreHasRoom(repoPaths(opts.rootDir).infraDir);
+  coreServices.assertBackupStoreHasRoom(infraDir);
 
   const targets = await discoverBackupableServices({
     rootDir: opts.rootDir,
@@ -498,7 +503,6 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 
   const ctx = ctxFromRepo(opts.rootDir);
-  const infraDir = repoPaths(opts.rootDir).infraDir;
 
   // Resolve docker-side volume names up-front so a missing compose file fails
   // before we mutate anything.

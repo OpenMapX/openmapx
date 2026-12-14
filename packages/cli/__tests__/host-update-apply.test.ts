@@ -551,6 +551,52 @@ describe("update apply from the host", () => {
     expect(printed.join("\n")).toContain("This update cannot be reverted");
   });
 
+  it.each([true, false])(
+    "cannot start migrations while another backup holds the store (pre-update backup %s)",
+    async (createBackup) => {
+      mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+      await services.withBackupStoreLock(infraDir, async () => {
+        const code = await apply(
+          {
+            // Use the real store lock with a short contention deadline.
+            backupStoreLock: (dir, run) => services.withBackupStoreLock(dir, run, undefined, 0),
+          },
+          createBackup,
+        );
+        expect(code, errors.join("\n")).toBe(1);
+        expect(errors.join("\n")).toContain("backup-store");
+        expectNothingChanged();
+        expect(backups).toEqual([]);
+        expect(fence.settle).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ outcome: "unused" }),
+        );
+      });
+      expect(await apply({}, createBackup), errors.join("\n")).toBe(0);
+      expect(applied).toHaveLength(1);
+      expect(backups).toHaveLength(createBackup ? 1 : 0);
+    },
+  );
+
+  it("releases the service leases and data fence when stopped waiting for a backup", async () => {
+    const stop = new AbortController();
+    const lock = services.withBackupStoreLock;
+    mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+    await lock(infraDir, async () => {
+      vi.spyOn(services, "withBackupStoreLock").mockImplementationOnce((dir, run, signal) => {
+        const waiting = lock(dir, run, signal, 500);
+        stop.abort();
+        return waiting;
+      });
+      expect(await apply({}, false, stop.signal)).toBe(1);
+      expect(errors.join("\n")).toMatch(/abort/i);
+      expectNothingChanged();
+      expect(fence.settle).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ outcome: "unused" }),
+      );
+      expect(await services.recoverableLockHeld(services.backupStoreLockPath(infraDir))).toBe(true);
+    });
+  });
+
   it("leaves a failed update open with the ways on, and refuses the next apply", async () => {
     expect(await apply({ runApply: helperEnding("partial") })).toBe(1);
     const updateId = applied[0]?.update.updateId;

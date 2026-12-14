@@ -159,7 +159,7 @@ export interface HostUpdateApplyDeps extends ReleaseImageDeps {
   /** The installed services and integrations the candidate cannot run, as lines; nothing when all can. */
   extensionCompatibility(rootDir: string, manifest: services.ReleaseManifest): string[];
   /** Runs `run` holding the backup store lock, which every create, restore, prune and delete of a backup takes. */
-  backupStoreLock<T>(infraDir: string, run: () => Promise<T>): Promise<T>;
+  backupStoreLock<T>(infraDir: string, run: () => Promise<T>, signal: AbortSignal): Promise<T>;
   /** Takes the pre-update backup of the platform database; the caller holds the backup store lock. */
   createBackup(input: {
     rootDir: string;
@@ -193,9 +193,13 @@ async function imageLabel(reference: string, label: string): Promise<string> {
   return value === "<no value>" ? "" : value;
 }
 
-function defaultBackupStoreLock<T>(infraDir: string, run: () => Promise<T>): Promise<T> {
+function defaultBackupStoreLock<T>(
+  infraDir: string,
+  run: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
-  return services.withBackupStoreLock(infraDir, run);
+  return services.withBackupStoreLock(infraDir, run, signal);
 }
 
 /**
@@ -1008,15 +1012,12 @@ async function applyFromHost(
           }
           return update;
         };
-        let update: ReleaseUpdateRecord;
-        if (backupId === null) {
+        // Even with --no-backup, wait out a dump before publishing the open
+        // update. A later create checks that record under this same lock.
+        // Keep any rollback copy protected until the open update names it.
+        const prepareAndPublish = async () => {
           await unchanged(changed, NOTHING_CHANGED);
-          update = publish();
-        } else {
-          // The store stays locked from the backup until the open update
-          // names it, so no prune or delete removes what a revert restores.
-          update = await deps.backupStoreLock(infraDir, async () => {
-            await unchanged(changed, NOTHING_CHANGED);
+          if (backupId !== null) {
             signal.throwIfAborted();
             deps.print(`Creating the pre-update backup ${backupId}`);
             try {
@@ -1042,9 +1043,10 @@ async function applyFromHost(
               `The configuration or the running release changed while the pre-update backup ${backupId} was taken. No update was started; the backup was kept. Run openmapx update check, then apply again.`,
               `The pre-update backup ${backupId} was kept.`,
             );
-            return publish();
-          });
-        }
+          }
+          return publish();
+        };
+        const update = await deps.backupStoreLock(infraDir, prepareAndPublish, signal);
         auditBestEffort(deps, infraDir, {
           action: "update.apply",
           updateId,

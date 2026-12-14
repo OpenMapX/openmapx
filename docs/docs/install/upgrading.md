@@ -65,7 +65,9 @@ PostgreSQL must be running. The command checks the release against the configure
 
 Review any compatibility warnings against **Extensions → Installed**. The host can inspect installed files, but may lack information stored by the API. OpenMapX plans the replacement, takes the pre-update backup and applies the release. Wait for active data jobs and offline package builds to finish before applying. OpenMapX pauses new data jobs during preparation. They stay paused until the update ends and the host releases the services. A configuration change during preparation can also stop it. If that happens after a backup, the output names the backup it kept.
 
-`--no-backup` skips the pre-update backup and prevents a revert. If the apply ends `contained` or `rolled_back`, fix the reported cause and check again. For an interruption, `partial` or `unknown`, follow [the recovery steps](#when-an-update-did-not-complete). If the output says data links were not applied, run `openmapx data link` once Data Manager answers. Host update attempts are logged in `infra/docker/state/ops-agent/control-audit.jsonl`.
+`--no-backup` skips the pre-update backup and prevents a revert. Even with this option, OpenMapX waits up to a minute for the backup store before starting the update. If the store is busy, let the current backup operation finish and retry the update.
+
+If the apply ends `contained` or `rolled_back`, fix the reported cause and check again. For an interruption, `partial` or `unknown`, follow [the recovery steps](#when-an-update-did-not-complete). If the output says data links were not applied, run `openmapx data link` once Data Manager answers. Host update attempts are logged in `infra/docker/state/ops-agent/control-audit.jsonl`.
 
 ### Database migrations apply automatically
 

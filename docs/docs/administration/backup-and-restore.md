@@ -22,6 +22,8 @@ Local backups are unencrypted. An instance backup contains user data **and** the
 
 Databases stay online during a dump. Services with archived volumes stop and restart one at a time. Schedule an interruption and pause writes across related applications if you need their snapshots to agree. Wait for any update or configuration change to finish before starting.
 
+An open update blocks new backups, including a backup that was waiting for the store. Run `openmapx update status` and follow the [update recovery steps](../install/upgrading.md#when-an-update-did-not-complete) if the update was interrupted. Retry the backup once the update has ended.
+
 Choose **Create Backup** and follow the job in **Activity**. Alternatively, run the following host commands. Replace `weekly` with a unique name and use it throughout this guide. Omitting `--name` uses a timestamp.
 
 ```bash
