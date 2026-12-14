@@ -120,8 +120,8 @@ function publishOpenUpdate(backupId: string | null = BACKUP) {
 
 function backupDir(name: string, age?: Date): string {
   const dir = join(infraDir, "backups", name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "partial.dump"), "dump");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, "partial.dump"), "dump", { mode: 0o600 });
   if (age) utimesSync(dir, age, age);
   return dir;
 }

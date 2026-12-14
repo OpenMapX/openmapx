@@ -148,7 +148,7 @@ function setupRepo(): void {
   writeFileSync(join(tmp, "pnpm-workspace.yaml"), "packages: []\n");
   // OpenMapX-specific top-level dir.
   mkdirSync(join(tmp, "services"), { recursive: true });
-  mkdirSync(join(tmp, "infra", "docker", "backups"), { recursive: true });
+  mkdirSync(join(tmp, "infra", "docker", "backups"), { recursive: true, mode: 0o755 });
 }
 
 function writeManifest(slug: string, body: Record<string, unknown>) {
@@ -167,7 +167,7 @@ function writeManifest(slug: string, body: Record<string, unknown>) {
  */
 function writeBackup(name: string, manifest: Record<string, unknown>): string {
   const dir = join(tmp, "infra", "docker", "backups", name);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   let keys: BackupManifest["keys"] | undefined;
   try {
     keys = readKeyFingerprints(tmp);
@@ -177,7 +177,7 @@ function writeBackup(name: string, manifest: Record<string, unknown>): string {
   writeFileSync(
     join(dir, "manifest.json"),
     JSON.stringify(formatOneManifest({ ...(keys ? { keys } : {}), ...manifest }), null, 2),
-    "utf-8",
+    { mode: 0o600 },
   );
   return dir;
 }
@@ -188,7 +188,7 @@ function writeBackupFiles(dir: string, files: Record<string, string>): void {
     components: Array<{ file: string; sizeBytes: number; sha256: string }>;
   };
   for (const [name, contents] of Object.entries(files)) {
-    writeFileSync(join(dir, name), contents);
+    writeFileSync(join(dir, name), contents, { mode: 0o600 });
     const component = manifest.components.find((c) => c.file === name);
     if (!component) throw new Error(`Missing test manifest component for ${name}`);
     component.sizeBytes = Buffer.byteLength(contents);
@@ -452,8 +452,8 @@ describe("backup retention", () => {
 
   it("expires an old incomplete backup directory that has no readable manifest", async () => {
     const incomplete = join(tmp, "infra", "docker", "backups", "incomplete");
-    mkdirSync(incomplete);
-    writeFileSync(join(incomplete, "partial.sql.gz"), "sensitive partial dump");
+    mkdirSync(incomplete, { mode: 0o700 });
+    writeFileSync(join(incomplete, "partial.sql.gz"), "sensitive partial dump", { mode: 0o600 });
     const old = new Date("2026-07-01T00:00:00.000Z");
     utimesSync(incomplete, old, old);
 
