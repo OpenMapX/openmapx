@@ -156,6 +156,15 @@ async function runPastGuardWhileLocked(
   return run;
 }
 
+it("defers the daily host timer under the lock for an open release update", async () => {
+  const { runDueBackup } = await import("../src/lib/backup-schedule");
+  writeFileSync(join(infraDir, ".env"), "BACKUPS_SCHEDULE_ENABLED=true", { mode: 0o600 });
+  publishOpenUpdate();
+  const create = vi.fn();
+  await expect(runDueBackup(root, create, async () => [{ id: "postgis" }])).resolves.toBe("busy");
+  expect(create).not.toHaveBeenCalled();
+});
+
 describe("backup commands that waited for the store lock while an update was prepared", () => {
   it.each([BACKUP, null])(
     "refuses create after the update publishes while it waits (rollback copy %s)",

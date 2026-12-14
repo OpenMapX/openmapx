@@ -82,6 +82,30 @@ async function holdTargets(targets: string[], kind = "service.restart") {
     await backend.release({ leaseId });
   };
 }
+it.each([
+  "release.apply",
+  "release.finish",
+  "release.revert",
+  "backup.restore",
+  "backup.restore-instance",
+  "backup.create",
+  "services.stop",
+  "compose.down",
+  "configurationMaintenance.prepare",
+])("defers the host backup timer for a held %s lease", async (kind) => {
+  const { runDueBackup } = await import("../src/lib/backup-schedule");
+  writeFileSync(join(infraDir, ".env"), "BACKUPS_SCHEDULE_ENABLED=true", { mode: 0o600 });
+  const release = await holdTargets(["postgis"], kind);
+  try {
+    const create = vi.fn();
+    await expect(runDueBackup(root, create, async () => [{ id: "postgis" }])).resolves.toBe("busy");
+    expect(create).not.toHaveBeenCalled();
+    expect(held()).toEqual(["postgis"]);
+  } finally {
+    await release();
+  }
+});
+
 const U = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
 const A = "0b6c3a7e-4f2d-4c1b-9a8e-5d7f6e3c2b1a";
 

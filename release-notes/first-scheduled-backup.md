@@ -12,4 +12,4 @@ Operators who use [scheduled backups](https://docs.openmapx.org/administration/b
 
 ## Required action
 
-Install beta from scratch with an empty database and new instance storage. There is no upgrade or migration path from pre-beta, including through backup and restore. Setup records the time automatically. No schedule change is required.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or migration path from pre-beta, including through backup and restore. Setup records the time automatically. [Configure a host timer](https://docs.openmapx.org/administration/backup-and-restore/#set-up-the-host-timer) to run daily backups.

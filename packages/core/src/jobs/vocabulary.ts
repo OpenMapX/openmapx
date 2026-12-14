@@ -120,7 +120,7 @@ export const BACKUP_MAINTENANCE_JOB_TYPES = [
 ] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
 
 /**
- * The job types that hold the operations agent's backup-store lock for their
+ * The job types that hold the host's backup-store lock for their
  * whole run, which may be hours: a manual backup operation queued behind one
  * would wait a minute for the lock and fail busy, so it is refused up front.
  */

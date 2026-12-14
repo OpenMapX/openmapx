@@ -24,7 +24,7 @@ export const registerActivityAdminRoute = createAdminRouteRegistrar(activityAdmi
 
 const activityCancellationLimit = new RateLimiter({ max: 20, windowMs: 60000 });
 const HOST_OWNED_REFUSAL = {
-  error: "This extension change belongs to the host operator and cannot be canceled here",
+  error: "This job belongs to the host operator and cannot be canceled here",
   code: "JOB_HOST_OWNED",
 } as const;
 

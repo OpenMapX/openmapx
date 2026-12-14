@@ -103,6 +103,7 @@ export {
   retainBackupExpiryCeilings,
   withBackupStoreLock,
 } from "./backup-retention-store";
+export { mostRecentSlot, nextSlot, validBackupScheduleTime } from "./backup-schedule";
 export {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,

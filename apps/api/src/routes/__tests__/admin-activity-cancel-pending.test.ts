@@ -149,7 +149,7 @@ it("refuses running reload cancellation and exposes pending data operations thro
     const hostOwned = await cancel();
     expect(hostOwned.statusCode).toBe(409);
     expect(hostOwned.json()).toEqual({
-      error: "This extension change belongs to the host operator and cannot be canceled here",
+      error: "This job belongs to the host operator and cannot be canceled here",
       code: "JOB_HOST_OWNED",
     });
     expect(row.status).toBe("running");

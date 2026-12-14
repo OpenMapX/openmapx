@@ -57,7 +57,7 @@ describe("the API's maintenance root deadline", () => {
     expect(inspect.requestedDeadlineAt - Date.now()).toBe(inspectMs);
   });
 
-  it.each(["backup.operation.run", "backup.schedule.run"] as const)(
+  it.each(["backup.operation.run"] as const)(
     "leaves a %s job's backup its whole twelve hours after the backup listing",
     (jobType) => {
       const ctx = job(jobType);

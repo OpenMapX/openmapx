@@ -92,7 +92,6 @@ import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
 import {
   handleBackupOperationJob,
-  handleBackupScheduleJob,
   handleBackupVerifyJob,
   handleDataOperationJob,
   handleServiceBulkJob,
@@ -602,7 +601,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.operation.run", handleBackupOperationJob);
-  jobRunner.register("backup.schedule.run", handleBackupScheduleJob);
   jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);

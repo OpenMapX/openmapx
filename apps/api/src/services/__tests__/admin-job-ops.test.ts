@@ -2034,7 +2034,7 @@ describe("resumed single-effect backup jobs", () => {
   it("keeps the handler outcome when the closer recorded a late failure", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
-      const ctx = resumed("backup.schedule.run", null);
+      const ctx = resumed("backup.operation.run", null);
       ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
     } finally {
@@ -2042,11 +2042,11 @@ describe("resumed single-effect backup jobs", () => {
     }
   });
 
-  it("returns the retained result of a resumed backup.schedule.run with one backup.create entry", async () => {
+  it("returns the retained result of a resumed backup.operation.run with one backup.create entry", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
       await expect(
-        resumeAdminJobObservation(resumed("backup.schedule.run", { backupId: "s1" })),
+        resumeAdminJobObservation(resumed("backup.operation.run", { backupId: "s1" })),
       ).resolves.toMatchObject({ backupId: "s1" });
     } finally {
       vi.unstubAllEnvs();

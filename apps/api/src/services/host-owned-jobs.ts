@@ -3,16 +3,17 @@ import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { EXTENSION_WORKFLOW_JOB_TYPES } from "./extension-workflow";
 
-/** Extension lifecycle jobs carry a host operator's decision (install or update,
- * enable, disable, remove, purge) or a local safety disable. Only the host ends
- * one, so Admin never cancels it. The stored job type decides, never request data. */
+// Extension jobs carry an operator decision. A scheduled backup records work
+// performed by the host. Neither can be cancelled from Admin.
+const HOST_OWNED = [...EXTENSION_WORKFLOW_JOB_TYPES, "backup.schedule.run"] as const;
+
 export function isHostOwnedJobType(type: string): boolean {
-  return (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type);
+  return (HOST_OWNED as readonly string[]).includes(type);
 }
 
 /** SQL form of {@link isHostOwnedJobType} for the durable cancellation updates and Activity. */
 export function hostOwnedJob() {
-  return inArray(adminJob.type, [...EXTENSION_WORKFLOW_JOB_TYPES]);
+  return inArray(adminJob.type, [...HOST_OWNED]);
 }
 
 export async function isHostOwnedJob(id: string): Promise<boolean> {

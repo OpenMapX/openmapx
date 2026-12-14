@@ -2436,6 +2436,14 @@ describe("backup create command", () => {
     }
   }
 
+  it("does not expose scheduled backup execution inside the agent", async () => {
+    embeddedManifests(true);
+    expect(await runCli(["backup", "run-due"])).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("runs on the host only"),
+    });
+  });
+
   it("refuses --labels-json without the agent's control execution, also inside the agent image", async () => {
     embeddedManifests(true);
     expect(

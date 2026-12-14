@@ -109,7 +109,6 @@ const { interruptedJobError } = await import("../job-interruption");
 
 const {
   handleBackupOperationJob,
-  handleBackupScheduleJob,
   handleBackupVerifyJob,
   handleDataOperationJob,
   handleServiceBulkJob,
@@ -487,79 +486,6 @@ describe("admin job handlers", () => {
         expect(ctx.log).toHaveBeenCalledWith(expect.stringContaining(error.message), "stderr");
       },
     );
-  });
-
-  describe("scheduled backups", () => {
-    it("creates a scheduled instance backup named after the slot even without export keys", async () => {
-      runAdminOperationMock.mockClear();
-      inventory.backups = [];
-      inventory.read
-        .mockClear()
-        .mockResolvedValueOnce({ backups: [], instanceId: INSTANCE, recipients: [] });
-      const ctx = backupCtx({ slot: "2026-12-01T04:23:00.000Z" });
-      await expect(handleBackupScheduleJob(ctx)).resolves.toEqual({
-        backupId: "2026-12-01T04-23-00Z",
-        slot: "2026-12-01T04:23:00.000Z",
-      });
-      expect(inventory.read).toHaveBeenCalledWith({ maxAgeMs: 0 });
-      expect(runAdminOperationMock).toHaveBeenCalledTimes(1);
-      expect(runAdminOperationMock).toHaveBeenCalledWith(
-        ctx,
-        {
-          kind: "backup.create",
-          backupId: "2026-12-01T04-23-00Z",
-          labels: { "openmapx.purpose": "scheduled", "openmapx.job": BACKUP_JOB_ID },
-        },
-        "admin-job.backup.schedule",
-      );
-    });
-
-    it("does not create again when the slot's backup exists", async () => {
-      runAdminOperationMock.mockClear();
-      inventory.backups = [{ backupId: "2026-12-01T04-23-00Z", scope: "instance" }];
-      await expect(
-        handleBackupScheduleJob(backupCtx({ slot: "2026-12-01T04:23:00.000Z" })),
-      ).resolves.toEqual({ backupId: "2026-12-01T04-23-00Z", slot: "2026-12-01T04:23:00.000Z" });
-      expect(agentCalls("backup.create")).toEqual([]);
-      inventory.backups = [];
-    });
-
-    it.each([
-      [{ corrupt: true, corruptReason: "missing_manifest" }, "missing_manifest"],
-      [{ corrupt: true, corruptReason: "missing_file", scope: "instance" }, "missing_file"],
-      [{ scope: "services" }, "scope services"],
-      [{ scope: "instance", foreign: true }, "another instance"],
-      [{ scope: "instance", incompatibleKeys: true }, "incompatible keys"],
-      [{ scope: "instance", checks: { integrity: { ok: false } } }, "failed integrity check"],
-    ])(
-      "fails when an entry that is not a usable instance backup holds the slot's name: %o",
-      async (entry, reason) => {
-        runAdminOperationMock.mockClear();
-        inventory.backups = [{ backupId: "2026-12-01T04-23-00Z", ...entry }];
-        await expect(
-          handleBackupScheduleJob(backupCtx({ slot: "2026-12-01T04:23:00.000Z" })),
-        ).rejects.toThrow(
-          `The entry 2026-12-01T04-23-00Z holds this slot's name but is not a usable instance backup (${reason})`,
-        );
-        expect(agentCalls("backup.create")).toEqual([]);
-        inventory.backups = [];
-      },
-    );
-
-    it.each([undefined, "", "yesterday", "2026-12-01T04:23:00Z"])(
-      "refuses a slot that is not an ISO time: %s",
-      async (slot) => {
-        runAdminOperationMock.mockClear();
-        await expect(handleBackupScheduleJob(backupCtx({ slot }))).rejects.toThrow(/slot/);
-        expect(runAdminOperationMock).not.toHaveBeenCalled();
-      },
-    );
-
-    it("drops the cached inventory when it settles", async () => {
-      inventory.invalidate.mockClear();
-      await handleBackupScheduleJob(backupCtx({ slot: "2026-12-02T04:23:00.000Z" }));
-      expect(inventory.invalidate).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe("backup verification", () => {

@@ -178,6 +178,10 @@
       "types": "./src/component-id.ts",
       "default": "./src/component-id.ts"
     },
+    "./services/backup-schedule": {
+      "types": "./src/services/backup-schedule.ts",
+      "default": "./src/services/backup-schedule.ts"
+    },
     "./services/config-env-names": {
       "types": "./src/services/config-env-names.ts",
       "default": "./src/services/config-env-names.ts"

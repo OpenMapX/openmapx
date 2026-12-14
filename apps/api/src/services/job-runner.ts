@@ -192,7 +192,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.disable",
   "extension.purge",
   "backup.operation.run",
-  "backup.schedule.run",
   "data.operation.run",
   "service.batch.run",
   "service.start",
@@ -327,6 +326,7 @@ class AdminJobRunner {
     transaction?: Pick<typeof db, "insert">,
     protocol?: AdminJobProtocol,
   ): Promise<string> {
+    if (type === "backup.schedule.run") throw new Error("Only the host runs scheduled backups");
     if (type === "system.update") parseSystemUpdateCheck(payload);
     if (type === "service.batch.run") requireBulkServiceAction(payload.action);
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
@@ -883,7 +883,7 @@ class AdminJobRunner {
     jobId: string,
   ): Promise<boolean | "pending" | "running-reload" | "host-owned"> {
     const canceledAt = new Date();
-    // Neither update ever matches a host-owned extension job, so a refusal
+    // Neither update ever matches a host-owned job, so a refusal
     // writes, signals and asks the agent nothing.
     const queued = await db
       .update(adminJob)
@@ -1065,6 +1065,7 @@ class AdminJobRunner {
       .where(
         and(
           adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
+          not(eq(adminJob.type, "backup.schedule.run")),
           sql`${adminJob.result}->'observation' IS NULL`,
         ),
       );
@@ -1145,7 +1146,7 @@ class AdminJobRunner {
             .where(
               and(
                 adminJobStatusIn(adminJob.status, ["queued"]),
-                not(inArray(adminJob.type, [...UNMETERED_ADMIN_JOB_TYPES])),
+                not(inArray(adminJob.type, [...UNMETERED_ADMIN_JOB_TYPES, "backup.schedule.run"])),
               ),
             )
             .orderBy(asc(adminJob.createdAt))
