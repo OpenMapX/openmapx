@@ -802,6 +802,9 @@ rehearsal_fetch_and_import() {
     fail "backup import of S failed"
   logged import-manual openmapx backup import "$manual_payload" --identity "$import_dir/identity.txt" ||
     fail "backup import of M failed"
+  rm -f "$import_dir/identity.txt"
+  grep -Fq "Sidecar verified" "$work/import-scheduled.log" || fail "S was imported without sidecar verification"
+  grep -Fq "Sidecar verified" "$work/import-manual.log" || fail "M was imported without sidecar verification"
   for name in "$scheduled_backup" "$manual_backup"; do
     [[ -f "$new_dir/infra/docker/backups/$name/manifest.json" ]] || fail "$name is not in the local store"
   done
