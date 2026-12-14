@@ -14,6 +14,8 @@ The feature is optional and disabled by default for search and enrichment. Witho
 
 Search inside the imported region and inspect the credits. A matched result keeps its OpenStreetMap identity and uses Overture to fill gaps. Unmatched records can appear separately. Overture supplies operating status but no opening hours.
 
+Saved places and shared links with an Overture ID need an exact match. If Overture search is disabled, a published nearby place can still supply that match. If the ID is unavailable, the place details stay unavailable. OpenMapX keeps the name and coordinates out of geocoding in this case.
+
 ## Nearby places during normal browsing
 
 Map labels require a separate publication. OpenStreetMap supplies the base records. Optional Overture records need known open status and confidence of at least 0.5. Zoom and label collisions limit what appears. Discovery stops using a disabled publication or one whose publication or inputs are more than 90 days old. Previously downloaded tiles can remain cached for seven days.
@@ -22,7 +24,11 @@ Map labels require a separate publication. OpenStreetMap supplies the base recor
 
 Operators enable the data lifecycle with `OVERTURE_ENABLED=true`, prepare the chosen source region, and enable `poi-overture` and/or `knowledge-overture` under **Admin → Integrations**. The two runtime integrations are independent.
 
-A refresh stages and checks an immutable release before replacing the active Places snapshot. Link rebuilding is a separate resumable workflow; an incomplete rebuild does not establish readiness for nearby-place publication. Failed work preserves the prior published data at the relevant boundary. A rebuild resumes from the scoring candidates or staged links it recorded. When they are gone, as after restoring a backup taken during a rebuild, the next attempt starts a fresh rebuild from OSM extraction instead, and the published links stay in service until it publishes.
+A refresh stages and checks a release before replacing the active Places snapshot. Installing a new release clears the old links. Wait for matching to finish before publishing nearby places. When you rebuild links within the same release, existing links remain available until the replacement is ready.
+
+After restoring a rollback snapshot, check `openmapx data overture-status`. If an interrupted job still appears active, allow up to 30 minutes from its last heartbeat before choosing **Resume links**. Keep the region's OpenStreetMap PBF available. If recorded candidates or staged links are missing, Data Manager restarts extraction.
+
+After restoring a manual or scheduled database backup, [rebuild the missing indexes](../administration/backup-and-restore.md#rebuild-search-and-place-data). Saved places survive, but Overture details may be unavailable until you publish the region again. During that time, category searches that depend on Overture alone are unavailable. Other providers can still return partial results.
 
 The admin panel offers these operations under **Data → Overture**. **Full sync** runs the complete refresh. **Resume links** continues the installed release's durable rebuild; **Restart links from scratch** discards its resumable workspace while preserving published Places. Both show a server preview before confirmation. **Advanced recovery** exposes download, ingest and OSM extraction separately. Ingest uses the newest completed local partition for the selected region; it does not discover a newer upstream release. The worker rechecks installed Places, the region's OSM PBF and conflicting work under the shared Overture lease before execution. Follow the retained job in Activity; acceptance does not establish publication readiness.
 

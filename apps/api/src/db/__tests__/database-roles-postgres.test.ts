@@ -11,6 +11,7 @@ import {
   appliedApiSchemaVersion,
   waitForApiSchema,
 } from "../../../../../services/data-manager/src/db/api-schema.js";
+import { setAmbientEnabled } from "../../../../../services/data-manager/src/jobs/ambient-places/build.js";
 import {
   attachFeatureStorage,
   createFeatureStorage,
@@ -241,6 +242,21 @@ integration("database roles", () => {
     await dataManager.unsafe("DROP SCHEMA overture_places__staging");
   });
 
+  it("lets data-manager set discovery before publication and the API read the single choice", async () => {
+    expect(await api`SELECT * FROM data_manager.ambient_places_setting`).toEqual([]);
+    await setAmbientEnabled(dataManager, false);
+    await setAmbientEnabled(dataManager, true);
+    expect(await api`SELECT singleton, enabled FROM data_manager.ambient_places_setting`).toEqual([
+      { singleton: 1, enabled: true },
+    ]);
+    await expect(
+      dataManager`INSERT INTO data_manager.ambient_places_setting VALUES (2, false)`,
+    ).rejects.toMatchObject({ code: "23514" });
+    expect(await api`SELECT to_regnamespace('ambient_places') AS runtime`).toEqual([
+      { runtime: null },
+    ]);
+  });
+
   it("ensureAmbientSchema and the partition lifecycle succeed under the guard", async () => {
     await ensureAmbientSchema(dataManager);
     // Another data-manager process checks the version and creates nothing.
@@ -255,9 +271,9 @@ integration("database roles", () => {
         SELECT DISTINCT pg_get_userbyid(c.relowner) AS owner FROM pg_class c
         WHERE c.relnamespace = 'ambient_places'::regnamespace`,
     ).toEqual([{ owner: "openmapx_data_manager" }]);
-    expect(
-      await api.unsafe("SELECT singleton, enabled, schema_version FROM ambient_places.state"),
-    ).toEqual([{ singleton: 1, enabled: true, schema_version: AMBIENT_SCHEMA_VERSION }]);
+    expect(await api.unsafe("SELECT singleton, schema_version FROM ambient_places.state")).toEqual([
+      { singleton: 1, schema_version: AMBIENT_SCHEMA_VERSION },
+    ]);
     // A generation is created, filled, attached, retired, detached and dropped.
     const generation = "00000000-0000-4000-8000-0000000000a1";
     await dataManager.begin(async (tx) => {

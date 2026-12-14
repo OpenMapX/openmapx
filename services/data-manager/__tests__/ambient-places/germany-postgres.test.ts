@@ -14,7 +14,8 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../src/jobs/search-index/schema.js";
-import { type PostgisFixture, startPostgis } from "../helpers/postgis-testcontainer.js";
+import type { PostgisFixture } from "../helpers/postgis-testcontainer.js";
+import { startAmbientPostgis } from "./fixture.js";
 
 const regional = {
   name: "Aachen",
@@ -47,7 +48,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     it.each([regional, AMBIENT_GERMANY_REGION])(
       "respects available legacy raw OSM policy and location for $name",
       async (region) => {
-        const pg = await startPostgis();
+        const pg = await startAmbientPostgis();
         try {
           await seed(pg);
           await pg.sql.unsafe(buildSchemaDDL("overture_places"));
@@ -84,7 +85,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       120000,
     );
     it("streams more than 100000 places once, serves distant tiles and keeps old regional bytes", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         const before = await buildAmbientPlaces(pg.sql, regional);
@@ -143,7 +144,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("keeps linked policy, names and canonical IDs across envelope boundaries and missing index rows", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
@@ -182,7 +183,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("rejects regional sources and mismatched releases instead of advertising Germany coverage", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         await pg.sql.unsafe(
@@ -217,7 +218,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("rolls back staged output when disk runs out at a periodic checkpoint before completion", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         const before = await buildAmbientPlaces(pg.sql, regional);
@@ -256,7 +257,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("keeps unread later-batch rows in the original source snapshot during refresh", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         await pg.sql.unsafe(`INSERT INTO osm_search.places(osm_type,osm_id,name,geom,category,tags,importance)
@@ -284,7 +285,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     }, 120_000);
     it("renews retiring tile leases from country activation rather than transaction start", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         const before = await buildAmbientPlaces(pg.sql, regional);
@@ -324,7 +325,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     }, 120_000);
     it("finishes multi-batch Overture gaps and rolls back a late unsupported contributor", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         const before = await buildAmbientPlaces(pg.sql, regional);
@@ -362,7 +363,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     }, 120_000);
     it("holds both source-operation locks during country publication and releases them afterwards", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await seed(pg);
         const inspect = async (expected: boolean) => {

@@ -64,30 +64,28 @@ finish "$?"
 /** The service whose database holds the platform's data, data-manager's among it. */
 const PLATFORM_DATABASE_SERVICE = "postgis";
 
-/**
- * Data-manager data that a platform database backup leaves out. None of it is
- * served, and data-manager rebuilds it from published data.
- * - Unpublished builds (`__staging`) and replaced copies (`__previous`) go
- *   with their schemas or tables. A dump therefore never reads one, so a
- *   publication that renames or drops one during the dump neither fails the
- *   dump nor waits for it. The component proposals exist only while
- *   conflation assigns.
- * - Ambient planet candidates are filled across many transactions and take
- *   their partition's name only when they are published.
- * - Overture conflation's workspace and the embedding cache keep their tables
- *   and lose their rows. Conflation starts afresh after a restore taken during
- *   a run.
- *
- * Sign-in data keeps its tables and loses its rows: sessions, their assurance
- * records, verification tokens, OAuth access and refresh tokens and the JWT
- * signing keys. A backup therefore carries no session or token that is valid
- * on this instance, everyone signs in again after a restore, and the API
- * issues a new signing key the first time one is needed. Linked providers'
- * tokens in `account` remain, encrypted; the recovery kit's
- * `BETTER_AUTH_SECRET` decrypts them.
- */
-const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
-  ...["osm_search", "notable_places", "overture_places"].flatMap((schema) => [
+const SEARCH_SCHEMAS = ["osm_search", "notable_places", "overture_places"];
+
+// Routine restores start with no publication. Drop entire generated schemas,
+// including attached partitions, and leave the migrated tracking tables empty.
+// Keep user choices, job history and configuration fences in data_manager.
+const ROUTINE_EXCLUSIONS = [
+  ...[...SEARCH_SCHEMAS, "ambient_places", "overture_embeddings"].flatMap((schema) =>
+    ["", "__staging", "__previous"].map((suffix) => `--exclude-schema=${schema}${suffix}`),
+  ),
+  ...[
+    "feed_state",
+    "overture_release",
+    "offline_package_job",
+    "offline_package_job_owner",
+    "offline_package_artifact_reference",
+  ].map((table) => `--exclude-table-data=data_manager.${table}`),
+];
+
+// A rollback swaps the entire database back onto the same host. Preserve
+// published data, omitting only build scratch, replaced copies and cache rows.
+const ROLLBACK_EXCLUSIONS = [
+  ...SEARCH_SCHEMAS.flatMap((schema) => [
     `--exclude-schema=${schema}__staging`,
     `--exclude-schema=${schema}__previous`,
   ]),
@@ -103,14 +101,19 @@ const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
     "overture_places.poi_conflation_component",
     "overture_places.poi_conflation_link_next",
     "overture_embeddings.*",
-    "public.session",
-    "public.session_auth_assurance",
-    "public.verification",
-    "public.oauth_access_token",
-    "public.oauth_refresh_token",
-    "public.jwks",
   ].map((table) => `--exclude-table-data=${table}`),
 ];
+
+// Every restore requires a fresh sign-in and JWT signing key. Linked provider
+// tokens stay encrypted in account and need the recovery kit's BETTER_AUTH_SECRET.
+const SIGN_IN_EXCLUSIONS = [
+  "public.session",
+  "public.session_auth_assurance",
+  "public.verification",
+  "public.oauth_access_token",
+  "public.oauth_refresh_token",
+  "public.jwks",
+].map((table) => `--exclude-table-data=${table}`);
 
 /**
  * The `pg_dump` command for a service's database. Owners and grants stay in
@@ -118,11 +121,18 @@ const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
  * roles, and a restore must keep them. The custom format compresses itself
  * and can be restored entry by entry, each table by its owner.
  */
-function pgDumpCommand(serviceId: string, user: string, database: string): string[] {
+function pgDumpCommand(
+  serviceId: string,
+  user: string,
+  database: string,
+  purpose: coreServices.BackupPurpose,
+): string[] {
+  const rollback = purpose === "pre-update" || purpose === "pre-extension-update";
+  const exclusions = rollback ? ROLLBACK_EXCLUSIONS : ROUTINE_EXCLUSIONS;
   return [
     "pg_dump",
     "--format=custom",
-    ...(serviceId === PLATFORM_DATABASE_SERVICE ? PLATFORM_DATABASE_EXCLUSIONS : []),
+    ...(serviceId === PLATFORM_DATABASE_SERVICE ? [...exclusions, ...SIGN_IN_EXCLUSIONS] : []),
     "-U",
     user,
     database,
@@ -136,6 +146,7 @@ export async function pgDumpToFile(
   user: string,
   database: string,
   outFile: string,
+  purpose: coreServices.BackupPurpose,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
   const {
@@ -158,7 +169,7 @@ export async function pgDumpToFile(
       PG_SUPERVISOR,
       "openmapx-backup-pg-dump",
       token,
-      ...pgDumpCommand(serviceId, user, database),
+      ...pgDumpCommand(serviceId, user, database, purpose),
     ],
     {
       ...options,

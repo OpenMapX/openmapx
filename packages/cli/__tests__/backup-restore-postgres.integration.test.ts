@@ -34,6 +34,7 @@ import { execa, execaSync } from "execa";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setup as setupPoiOverture } from "../../../integrations/poi-overture/index";
 import { setup as setupOsmAliases } from "../../../integrations/search-osm-aliases/index";
+import { setAmbientEnabled } from "../../../services/data-manager/src/jobs/ambient-places/build";
 import {
   attachFeatureStorage,
   createFeatureStorage,
@@ -445,8 +446,10 @@ function backupKeys(): { secretsKey: string; erasureJournalKey: string } {
 
 async function createDatabaseBackup(
   name: string,
-  includeScratch = false,
-  updateId?: string,
+  {
+    includeScratch,
+    labels = {},
+  }: { includeScratch?: boolean; labels?: Record<string, string> } = {},
 ): Promise<void> {
   const backupDir = join(fixture.infra, "backups", name);
   mkdirSync(backupDir, { recursive: true });
@@ -459,6 +462,7 @@ async function createDatabaseBackup(
     POSTGRES_USER,
     DATABASE,
     path,
+    services.backupPurposeOf(labels),
   );
   const components: Array<Record<string, unknown>> = [
     {
@@ -515,14 +519,7 @@ async function createDatabaseBackup(
   const manifest = formatOneManifest({
     scope: "services",
     name,
-    ...(updateId
-      ? {
-          labels: {
-            [services.BACKUP_RESERVED_LABELS.purpose]: "pre-update",
-            [services.BACKUP_RESERVED_LABELS.job]: updateId,
-          },
-        }
-      : {}),
+    labels,
     createdAt: new Date().toISOString(),
     keys: backupKeys(),
     services: [{ id: "postgis" }],
@@ -921,7 +918,7 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
       DATABASE,
       "openmapx_data_manager",
     );
-    await createDatabaseBackup("roles");
+    await createDatabaseBackup("roles", { labels: { "openmapx.purpose": "pre-extension-update" } });
     await resetJournal(GOOD_KEY);
 
     await restoreBackup(fixture.infra, {
@@ -1107,7 +1104,7 @@ VALUES ('${DELETED_USER_ID}', 'Mixed Restore User', '${DELETED_EMAIL}', true, no
       "fixture",
       "from-backup",
     ]);
-    await createDatabaseBackup("mixed-mode-erasure", true);
+    await createDatabaseBackup("mixed-mode-erasure", { includeScratch: true });
     await compose([
       "exec",
       "-T",
@@ -1186,7 +1183,9 @@ VALUES
   ('00000000-0000-4000-8000-000000000012', 'request-ready', 'package-ready', '{}', 'ready-to-download', now(), now(), NULL, NULL),
   ('00000000-0000-4000-8000-000000000013', 'request-failed', 'package-failed', '{}', 'failed', now(), now(), NULL, NULL);
 `);
-    await createDatabaseBackup("in-progress-jobs");
+    await createDatabaseBackup("in-progress-jobs", {
+      labels: { "openmapx.purpose": "pre-extension-update" },
+    });
     await resetJournal(GOOD_KEY);
 
     await restoreBackup(fixture.infra, {
@@ -1496,7 +1495,12 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         (maintenance_id, fence_id, operation_key, candidate_id, plan_digest, input, status)
         VALUES ('${updateId}', gen_random_uuid(), 'restore-fixture', '${updateId}', repeat('a',64),
           '{"ownerPrepare":{"executor":"host-cli","principal":"host-cli"}}', 'prepared');`);
-      await createDatabaseBackup(backupId, false, updateId);
+      await createDatabaseBackup(backupId, {
+        labels: {
+          [services.BACKUP_RESERVED_LABELS.purpose]: "pre-update",
+          [services.BACKUP_RESERVED_LABELS.job]: updateId,
+        },
+      });
       await psql("DELETE FROM data_manager.configuration_fence;");
       await resetJournal(GOOD_KEY);
       await restoreBackup(fixture.infra, {
@@ -1706,7 +1710,95 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
     }
   }, 120_000);
 
-  it("archives each data set as last published, without data-manager's rebuildable data", async () => {
+  it("restores durable data before rebuilding search and place indexes", async () => {
+    await resetMigratedDatabase();
+    await resetJournal(GOOD_KEY);
+    await seedRestoreScenario();
+    const reference = `overture:gers-${OVERTURE_RELEASE}`;
+    await psql(
+      `WITH list AS (
+         INSERT INTO saved_list (user_id, name) VALUES ('${UNRELATED_USER_ID}', 'Favourites') RETURNING id
+       )
+       INSERT INTO saved_place (list_id, name, lat, lng, place_id, note)
+         SELECT id, 'Cafe', 50.77, 6.08, '${reference}', 'Meet at noon' FROM list;
+       CREATE SCHEMA ext_example;
+       CREATE TABLE ext_example.notes (body text);
+       INSERT INTO ext_example.notes VALUES ('Keep this');`,
+      DATABASE,
+      "openmapx_api",
+    );
+    const source = await connectAs("openmapx_data_manager", DATA_MANAGER_PASSWORD);
+    try {
+      await buildSearchIndex(source, "osm_search", "Alpha", "ready");
+      await ingestOverture(source, "overture_places", OVERTURE_RELEASE);
+      await source.unsafe(buildNotablePlacesSchemaDDL("notable_places"));
+      await source.unsafe(buildEmbeddingCacheDDL());
+      await ensureAmbientSchema(source);
+      await setAmbientEnabled(source, false);
+      await source.unsafe(`
+        INSERT INTO data_manager.feed_state (region, name, status) VALUES ('region', 'feed', 'active');
+        INSERT INTO data_manager.overture_release (region, release, imported_at, status)
+          VALUES ('region', '${OVERTURE_RELEASE}', now(), 'imported');
+        WITH package AS (
+          INSERT INTO data_manager.offline_package_job (id, request_key, package_id, request, status, created_at, updated_at)
+            VALUES (gen_random_uuid(), 'request', 'package', '{}', 'ready-to-download', now(), now()) RETURNING id
+        )
+        INSERT INTO data_manager.offline_package_job_owner (job_id, principal, created_at)
+          SELECT id, 'owner', now() FROM package;
+        INSERT INTO data_manager.offline_package_artifact_reference (principal, package_id, byte_length, retained_at)
+          VALUES ('owner', 'package', 1234, now());`);
+    } finally {
+      await source.end({ timeout: 2 });
+    }
+
+    await createDatabaseBackup("durable");
+    await psql(
+      "DELETE FROM saved_place; DELETE FROM ext_example.notes; DELETE FROM data_manager.ambient_places_setting;",
+    );
+    await restoreBackup(fixture.infra, {
+      backupId: "durable",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+
+    const api = await connectAs("openmapx_api", API_PASSWORD);
+    const builder = await connectAs("openmapx_data_manager", DATA_MANAGER_PASSWORD);
+    try {
+      expect(await api.unsafe("SELECT place_id, note FROM saved_place")).toEqual([
+        { place_id: reference, note: "Meet at noon" },
+      ]);
+      expect(await api.unsafe("SELECT body FROM ext_example.notes")).toEqual([
+        { body: "Keep this" },
+      ]);
+      expect(
+        await api.unsafe(`SELECT nspname FROM pg_namespace WHERE nspname IN
+        ('osm_search','notable_places','overture_places','overture_embeddings','ambient_places')`),
+      ).toEqual([]);
+      for (const table of [
+        "feed_state",
+        "overture_release",
+        "offline_package_job",
+        "offline_package_job_owner",
+        "offline_package_artifact_reference",
+      ]) {
+        expect(await builder.unsafe(`SELECT 1 FROM data_manager.${table}`), table).toEqual([]);
+      }
+      const readers = apiReaders(api);
+      expect(await readers.aliasHealth()).toMatchObject({ status: "unconfigured" });
+      await buildSearchIndex(builder, "osm_search", "Beta", "ready");
+      await ingestOverture(builder, "overture_places", OVERTURE_RELEASE);
+      await ensureAmbientSchema(builder);
+      expect(await readers.suggest("Beta")).toEqual(["Beta"]);
+      expect(await readers.cafes()).toEqual([`Cafe ${OVERTURE_RELEASE}`]);
+      expect(await api.unsafe("SELECT enabled FROM data_manager.ambient_places_setting")).toEqual([
+        { enabled: false },
+      ]);
+    } finally {
+      await Promise.all([api, builder].map((client) => client.end({ timeout: 2 })));
+    }
+  }, 180_000);
+
+  it("captures the last publication for rollback without archiving build scratch", async () => {
     await resetMigratedDatabase();
     await resetJournal(GOOD_KEY);
     const regional = "00000000-0000-4000-8000-0000000000c1";
@@ -1722,7 +1814,9 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       let backup: Promise<void> = Promise.resolve();
       await superuser.begin(async (tx) => {
         await tx.unsafe(`LOCK TABLE public.${gate} IN ACCESS EXCLUSIVE MODE`);
-        backup = createDatabaseBackup(name);
+        backup = createDatabaseBackup(name, {
+          labels: { "openmapx.purpose": "pre-extension-update" },
+        });
         backup.catch(() => undefined);
         await waitUntil(async () => {
           const [dump] = await superuser.unsafe<{ waiting: boolean }[]>(

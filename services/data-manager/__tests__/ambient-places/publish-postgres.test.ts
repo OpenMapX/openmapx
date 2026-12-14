@@ -36,7 +36,8 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../src/jobs/search-index/schema.js";
-import { type PostgisFixture, startPostgis } from "../helpers/postgis-testcontainer.js";
+import type { PostgisFixture } from "../helpers/postgis-testcontainer.js";
+import { startAmbientPostgis } from "./fixture.js";
 
 function ambientLayer(bytes: Uint8Array) {
   const layer = new VectorTile(new PbfReader(bytes)).layers.ambient_places;
@@ -58,7 +59,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "ambient PostGIS publication",
   () => {
     it("serves only current-format generations and carries captured field lineage", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
@@ -179,8 +180,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     }, 120_000);
     it("keeps exact GERS identity from readable retained generations after replacement and rollback", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
+        await ensureAmbientSchema(pg.sql);
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
         );
@@ -225,6 +229,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           generation: current.generation,
           place: { id: "osm:node/1" },
         });
+        // A matching row that cannot be decoded must never authorize geocoding.
+        await pg.sql.unsafe(
+          `UPDATE ambient_places.features SET id='invalid' WHERE generation=$1 AND gers_id='gers-retained'`,
+          [current.generation],
+        );
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
         await pg.sql.unsafe(
           `UPDATE ambient_places.generations SET manifest=jsonb_set(manifest,'{sources,osm,publishedAt}',to_jsonb((now()-interval '91 days')::TEXT)) WHERE id=$1`,
           [current.generation],
@@ -242,7 +252,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     }, 120_000);
     it("publishes bounded canonical tiles atomically, preserves old bytes and rolls back", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         expect(await readAmbientManifest(pg.sql)).toBeNull();
         await pg.sql.unsafe(
@@ -272,6 +282,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(bytes.toString("utf8")).toContain("osm:node/9007199254740993");
         expect(bytes.length).toBeLessThan(AMBIENT_LIMITS.tileBytes);
         expect(ambientLayer(bytes).length).toBe(1);
+        // An OSM-only rebuild cannot confirm whether an Overture ID exists.
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toBeNull();
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
         await pg.sql.unsafe(`INSERT INTO overture_places.places(gers_id,name,geom,h3_r8,basic_category,confidence,operating_status,release) VALUES
         ('gers-a','Clinic',ST_SetSRID(ST_MakePoint(6.08,50.77),4326),x'881f1d4887fffff'::BIGINT,'hospital',0.8,'open','2026-10-01.0'),
@@ -370,7 +382,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("applies linked OSM policy and location across the regional boundary", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
@@ -413,7 +425,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     ])(
       "retains only captured GERS identity evidence for an outside-boundary Overture counterpart: %j",
       async ({ catalogue: sources_catalogue }) => {
-        const pg = await startPostgis();
+        const pg = await startAmbientPostgis();
         try {
           await pg.sql.unsafe(
             buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
@@ -478,7 +490,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     );
 
     it("keeps recently retired old publications available through rapid builds and rollback", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
@@ -516,7 +528,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 120_000);
 
     it("bounds dense tiles, serializes writers and protects the generation cache lease", async () => {
-      const pg = await startPostgis();
+      const pg = await startAmbientPostgis();
       try {
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
@@ -639,13 +651,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     // it has created the ambient schema, which each test drops.
     const pg = { sql: undefined as unknown as postgres.Sql, connectionString: "" };
     beforeAll(async () => {
-      database = await startPostgis();
+      database = await startAmbientPostgis();
       pg.connectionString = database.connectionString;
     }, 120_000);
     afterAll(async () => {
       await database?.stop();
     });
     beforeEach(async () => {
+      await database.sql.unsafe("DELETE FROM data_manager.ambient_places_setting");
       await database.sql.unsafe(
         `DROP SCHEMA IF EXISTS ambient_places,osm_search,osm_search__staging,osm_search__previous,overture_places,overture_places__staging,overture_places__previous CASCADE`,
       );
@@ -669,6 +682,23 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         `INSERT INTO osm_search.places(osm_type,osm_id,name,geom,category,tags,importance) VALUES('node',1,'Clinic',ST_Point(6.08,50.77,4326),'amenity/hospital','{}',0.8)`,
       );
     }
+
+    it("keeps the discovery choice when a new worker rebuilds the entire ambient schema", async () => {
+      await seedRegionalSearchIndex("rebuild");
+      await buildAmbientPlaces(pg.sql, region);
+      expect((await readAmbientManifest(pg.sql))?.enabled).toBe(true);
+      await setAmbientEnabled(pg.sql, false);
+      await pg.sql.unsafe("DROP SCHEMA ambient_places CASCADE");
+      expect(await readAmbientManifest(pg.sql)).toBeNull();
+
+      const rebuilt = await buildAmbientPlaces(database.sql, region);
+      expect(await readAmbientManifest(pg.sql)).toMatchObject({
+        generation: rebuilt.generation,
+        enabled: false,
+      });
+      await setAmbientEnabled(database.sql, true);
+      expect((await readAmbientManifest(pg.sql))?.enabled).toBe(true);
+    });
 
     it("creates typed geometry, one partitioned feature store, checks and conventional names", async () => {
       await ensureAmbientSchema(pg.sql);

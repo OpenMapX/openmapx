@@ -326,10 +326,13 @@ export async function buildAmbientPlaces(
   }
 }
 export async function setAmbientEnabled(sql: postgres.Sql, enabled: boolean): Promise<void> {
-  await ensureAmbientSchema(sql);
   await cancellableTransaction(sql, async (tx) => {
     await lock(tx);
-    await tx.unsafe(`UPDATE ambient_places.state SET enabled=$1 WHERE singleton=1`, [enabled]);
+    await tx.unsafe(
+      `INSERT INTO data_manager.ambient_places_setting (enabled) VALUES ($1)
+       ON CONFLICT (singleton) DO UPDATE SET enabled = EXCLUDED.enabled`,
+      [enabled],
+    );
   });
 }
 export async function rollbackAmbientPlaces(sql: postgres.Sql): Promise<void> {

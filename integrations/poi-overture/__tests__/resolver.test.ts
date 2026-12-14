@@ -25,9 +25,13 @@ const FIXTURE_ROW = {
   emails: ["cafe@example.test"],
 };
 
-function makeFakeDb(row: unknown | null) {
-  const execute = vi.fn().mockResolvedValue(row ? [row] : []);
-  return { ...fakeDatabaseClient(execute), execute };
+function makeFakeDb(row: unknown, schema = { present: true }) {
+  return fakeDatabaseClient(async (query) => {
+    if (query.includes("to_regnamespace('overture_places')")) return [schema];
+    if (!schema.present) throw new Error('relation "overture_places.places" does not exist');
+    if (row instanceof Error) throw row;
+    return row ? [row] : [];
+  });
 }
 
 describe("overture place resolver", () => {
@@ -111,6 +115,30 @@ describe("overture place resolver", () => {
     expect(place?.coordinates).toEqual([13.405, 52.52]);
     expect(place?.osmTags?.brand).toBe("Starbucks");
     expect(place?.osmTags?.["brand:wikidata"]).toBe("Q37158");
+  });
+
+  it("leaves a saved GERS unresolved until the first publication, then resolves it", async () => {
+    const schema = { present: false };
+    const { setup } = await import("../index.js");
+    const { getPlaceResolver } = await import("@openmapx/place-ids");
+    setup(createMockIntegrationContext({ db: makeFakeDb(FIXTURE_ROW, schema) }));
+    const resolver = getPlaceResolver<Place>("overture");
+    if (!resolver) throw new Error("The Overture place resolver is not registered");
+
+    expect(await resolver(GERS_ID, {})).toBeNull();
+    schema.present = true;
+    expect(await resolver(GERS_ID, {})).toMatchObject({
+      id: `overture:${GERS_ID}`,
+      name: "Test Cafe Berlin",
+    });
+  });
+
+  it("propagates a missing table error in a published schema", async () => {
+    const error = Object.assign(new Error("missing conflation link table"), { code: "42P01" });
+    const { setup } = await import("../index.js");
+    const { getPlaceResolver } = await import("@openmapx/place-ids");
+    setup(createMockIntegrationContext({ db: makeFakeDb(error) }));
+    await expect(getPlaceResolver<Place>("overture")?.(GERS_ID, {})).rejects.toBe(error);
   });
 
   it("returns null for an unknown GERS (no db row)", async () => {

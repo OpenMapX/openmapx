@@ -20,7 +20,7 @@ Local backups are unencrypted. An instance backup contains user data **and** the
 
 ## Creating a backup
 
-Databases stay online during a dump. Services with archived volumes stop and restart one at a time. Schedule an interruption and pause writes across related applications if you need their snapshots to agree. Wait for any update or configuration change to finish before starting. Avoid [large data publications](#backups-during-data-publications).
+Databases stay online during a dump. Services with archived volumes stop and restart one at a time. Schedule an interruption and pause writes across related applications if you need their snapshots to agree. Wait for any update or configuration change to finish before starting.
 
 Choose **Create Backup** and follow the job in **Activity**. Alternatively, run the following host commands. Replace `weekly` with a unique name and use it throughout this guide. Omitting `--name` uses a timestamp.
 
@@ -44,23 +44,28 @@ The test loads the OpenMapX database into an isolated temporary PostGIS containe
 
 ### What gets backed up
 
-| Content                                                                                                             | Instance backup                               | Selected services (`--services`) |
-| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------- |
-| OpenMapX database, including extension schemas, settings, saved places and published search data                    | Yes                                           | If `postgis` is included         |
-| Traefik certificates, managed Dawarich database and files, extension volumes                                        | Enabled services with declared backup targets | Selected targets only            |
-| Recovery kit (configuration, keys, journal and instance identity)                                                   | Yes                                           | No                               |
-| Installed extension files, approvals and records                                                                    | Yes                                           | No                               |
-| Valkey cache, locally built routing and tile indexes, arbitrary bind mounts, external accounts and container images | No                                            | No                               |
+Manual and scheduled backups keep the data you need to recover the instance. The same exclusions apply when you select individual services.
 
-Check `infra/docker/backups/weekly/manifest.json` for actual targets, versions, creation time, expiry and component checksums. An update's automatic pre-update backup covers the OpenMapX database only. Take a separate instance backup to protect other services.
+| Content                                                                                                                | Instance backup                               | Selected services (`--services`) |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------- |
+| OpenMapX database, including accounts, saved places, settings, credentials and extension schemas                       | Yes                                           | If `postgis` is included         |
+| Traefik certificates, managed Dawarich database and files, extension volumes                                           | Enabled services with declared backup targets | Selected targets only            |
+| Recovery kit (configuration, keys, journal and instance identity)                                                      | Yes                                           | No                               |
+| Installed extension files, approvals and records                                                                       | Yes                                           | No                               |
+| Generated search, notable places, Overture and nearby places indexes, embeddings and offline packages                  | No                                            | No                               |
+| Valkey cache, map tiles, routing graphs, transit builds, arbitrary bind mounts, external accounts and container images | No                                            | No                               |
+
+Check `infra/docker/backups/weekly/manifest.json` for actual targets, versions, creation time, expiry and component checksums. A [rollback snapshot](#backups-during-data-publications) has a different scope. Take a separate instance backup to recover a lost host.
 
 The recovery kit includes `.env`, the secrets key, erasure key and journal, offline-package key, applied service settings and service secrets. To recover integration settings and credentials, restore the OpenMapX database and its matching secrets key. Keep independent protected copies of current configuration, external secrets, private data sources and any files you cannot regenerate. Keep required release and extension images available. A registry can remove a digest.
 
 ### Backups during data publications
 
-Backups capture published search, notable places, Overture and nearby places data. A publication can time out after about two minutes while the dump runs. The previous data remains available. Retry the failed build or wait for its next scheduled refresh. If a race with publication instead causes the dump to fail, including a database deadlock, make and verify a new backup after publication.
+By default, OpenMapX takes a rollback snapshot before a platform or extension update. It keeps published search and place data. A platform snapshot covers the OpenMapX database. An extension snapshot also includes the backup volumes declared by that extension's enabled services. Allow extra space for these snapshots and avoid running updates during large publications.
 
-After restore, rerun interrupted builds. Overture conflation restarts from extraction. For an unfinished nearby places planet build, choose **Discard candidate** and publish again. The backup omits work in progress.
+A publication can time out after about two minutes while the snapshot runs. The previous data remains available. Retry the failed build or wait for its next scheduled refresh. If the snapshot fails during publication, including with a database deadlock, check the update status and retry after publication.
+
+After a rollback, check `openmapx data overture-status` before [resuming Overture matching](../features/overture-places.md#releases-and-regional-refreshes). If an interrupted job still appears active, allow up to 30 minutes from its last heartbeat. Keep the region's OpenStreetMap PBF available. Data Manager restarts extraction if it cannot find previously recorded matching work. For an unfinished nearby places planet build, choose **Discard candidate** and publish again.
 
 ## Scheduled backups
 
@@ -158,7 +163,9 @@ Verify that the matching private key can open the exported file before relying o
 
 :::danger[Restore replaces live data]
 
-Changes since the backup will be lost on the selected targets. Restoring the OpenMapX database signs everyone out. Schedule downtime, take a fresh safety backup and avoid snapshots made during configuration changes. For a lost host or a different key set, use [Rebuild on a new host](#rebuild-on-a-new-host).
+Changes since the backup will be lost on the selected targets. Restoring a manual or scheduled database backup replaces the entire database, including any search and place indexes you have built on this host. Allow time to [rebuild the indexes](#rebuild-search-and-place-data). Restoring the OpenMapX database signs everyone out. Schedule downtime, take a fresh safety backup and avoid snapshots made during configuration changes. For a lost host or a different key set, use [Rebuild on a new host](#rebuild-on-a-new-host).
+
+Before restarting Data Manager, check the [notable places schedule](../install/configuration.md#notable-places-for-search). With the schedule enabled, Data Manager starts rebuilding a missing index on startup. By default it requests Wikidata from public QLever. Set `NOTABLE_PLACES_REFRESH_CRON=off` to skip both the initial build and scheduled refreshes.
 
 :::
 
@@ -175,6 +182,17 @@ openmapx backup restore weekly --stop-running
 
 Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services. The replaced database remains as `openmapx__previous`. Restrict access and have the database administrator drop it once you have verified recovery and no longer need it. Its objects can block removal of extension roles.
 
+### Rebuild search and place data
+
+After restoring a manual or scheduled OpenMapX database backup, [rebuild the indexes you use](../install/preparing-data.md#search-index-and-overture-places).
+
+1. Check that the source extracts are available and build the OpenStreetMap search index.
+2. For notable places, check `openmapx data notable-places status` and wait for any active build to finish. Refresh the Wikidata index manually only if needed.
+3. If you use Overture, run a full sync for the region you serve.
+4. Check each result before [publishing nearby places](../developer/ambient-places-publication.md). The nearby places on/off setting survives the restore.
+
+Saved places and notes remain in their lists. A saved Overture place can return no details until its region is available again. Check a known search and a saved place after publication. Request fresh offline packages as needed. The backup omits package files and their download records.
+
 ### If erasure replay stops
 
 Keep the API and Data Manager offline. Fix the reported problem with the journal, permissions or schema. Never bypass the pending replay marker. For a same-host restore only, run the following, starting services only if replay succeeds.
@@ -190,7 +208,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
-**Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups.
+**Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 
 1. Prepare a [fresh host and launcher](../install/getting-started.md#1-install-the-launcher). In the new private instance directory, run `openmapx init . --no-env` and `mkdir -m 700 restore`. Do not render or start services. Existing OpenMapX containers, volumes or a generated secrets key block this operation.
 2. Retrieve **the newest instance backup from all your targets** and the one you want to restore if it is older. Put each payload and matching sidecar in `restore/`. Use your provider's tools and preserve the original filenames. A standalone download can lack a sidecar.
@@ -205,7 +223,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 5. **Before starting the rebuild**, block the new host's access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
 6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
 7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated.
-8. [Rebuild missing engine data](../install/preparing-data.md), verify service health, then update DNS and check HTTPS and fresh sign-in.
+8. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
 
 The launcher trusts `ghcr.io/openmapx/release-manifest`. Independently verify any alternative repository before giving `--release-repository registry/namespace/release-manifest` on both start and resume. For a local source build, use a compatible checkout and `pnpm openmapx backup restore-instance weekly --local-release` on both attempts.
 

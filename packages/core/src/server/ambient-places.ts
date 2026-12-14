@@ -52,7 +52,11 @@ export async function readAmbientManifest(sql: postgres.Sql): Promise<AmbientMan
   );
   if (!exists) return null;
   const [row] = await sql.unsafe<{ manifest: AmbientManifest; enabled: boolean }[]>(
-    `SELECT g.manifest,s.enabled FROM ambient_places.state s JOIN ambient_places.generations g ON g.id=s.active WHERE s.singleton=1 AND g.publication_status='published'`,
+    `SELECT g.manifest, COALESCE(setting.enabled, true) AS enabled
+       FROM ambient_places.state s
+       JOIN ambient_places.generations g ON g.id=s.active
+       LEFT JOIN data_manager.ambient_places_setting setting ON setting.singleton=s.singleton
+       WHERE s.singleton=1 AND g.publication_status='published'`,
   );
   if (!row) return null;
   return { ...row.manifest, enabled: row.enabled && freshPublication(row.manifest) };

@@ -92,6 +92,13 @@
       "when": 1797205038021,
       "tag": "0012_retire_admin_safe_mode_exit",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797223529078,
+      "tag": "0013_ambient_places_setting",
+      "breakpoints": true
     }
   ]
 }

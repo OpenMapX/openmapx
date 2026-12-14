@@ -17,10 +17,11 @@ import {
   buildSearchIndexSchemaDDL,
 } from "../../src/jobs/search-index/schema.js";
 import { startPostgis } from "../helpers/postgis-testcontainer.js";
+import { startAmbientPostgis } from "./fixture.js";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")("global ambient serving", () => {
   it("hides interrupted candidates and serves native IDs on both sides of the dateline", async () => {
-    const pg = await startPostgis();
+    const pg = await startAmbientPostgis();
     const availableBytes = async () => 1024 ** 4;
     try {
       await pg.sql.unsafe(
