@@ -6238,7 +6238,7 @@
       "target": {
         "title": "Off-host copies",
         "none": "No off-host target is set up, so backups exist only on this host. Losing the host loses them too.",
-        "copiesTo": "The configured target is {label}.",
+        "copiesTo": "The configured target is {label}. For recovery, keep the endpoint, region, bucket, prefix, credentials and matching age private keys safe on a separate system.",
         "setup": "Set up the S3 backup target",
         "settings": "Target settings",
         "pending": "Listing the copies on the target…",

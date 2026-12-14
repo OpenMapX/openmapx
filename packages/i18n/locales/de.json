@@ -6238,7 +6238,7 @@
       "target": {
         "title": "Externe Kopien",
         "none": "Es ist kein externes Ziel eingerichtet; Sicherungen liegen daher nur auf diesem Host. Geht der Host verloren, sind auch sie verloren.",
-        "copiesTo": "{label} ist als Ziel eingerichtet.",
+        "copiesTo": "{label} ist als Ziel eingerichtet. Sichern Sie für die Wiederherstellung Endpunkt, Region, Bucket, Präfix, Zugangsdaten und die passenden privaten age-Schlüssel auf einem separaten, geschützten System.",
         "setup": "S3-Sicherungsziel einrichten",
         "settings": "Einstellungen des Ziels",
         "pending": "Die Kopien am Ziel werden aufgelistet…",
