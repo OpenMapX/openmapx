@@ -210,13 +210,18 @@ export function readDeploymentUserAssignments(infraDir: string): {
 /**
  * One setting as `.env` assigns it, the last assignment winning as in
  * Compose; commented lines don't count and matching outer quotes are dropped.
- * Undefined when `.env` is absent or does not set it. Read at render time, so
+ * A fallback applies only if the file is absent. An existing file without
+ * the setting always gives undefined. Read at render time, so
  * a setting the renderer writes literally into more than one service follows
  * the file, never an environment some process inherited earlier.
  */
-export function readDeploymentSetting(infraDir: string, name: string): string | undefined {
+export function readDeploymentSetting(
+  infraDir: string,
+  name: string,
+  whenFileAbsent?: string,
+): string | undefined {
   const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
-  if (bytes === null) return undefined;
+  if (bytes === null) return whenFileAbsent;
   return parseEnv(bytes.toString("utf8"))[name];
 }
 

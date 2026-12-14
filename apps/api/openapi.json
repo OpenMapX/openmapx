@@ -54309,46 +54309,6 @@
                               "additionalProperties": false
                             }
                           ]
-                        },
-                        "backupRetentionDays": {
-                          "oneOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "source": {
-                                  "type": "string",
-                                  "enum": [
-                                    "host"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "source"
-                              ],
-                              "additionalProperties": false
-                            },
-                            {
-                              "type": "object",
-                              "properties": {
-                                "source": {
-                                  "type": "string",
-                                  "enum": [
-                                    "database"
-                                  ]
-                                },
-                                "value": {
-                                  "type": "integer",
-                                  "minimum": 1,
-                                  "maximum": 36500
-                                }
-                              },
-                              "required": [
-                                "source",
-                                "value"
-                              ],
-                              "additionalProperties": false
-                            }
-                          ]
                         }
                       },
                       "required": [
@@ -55677,46 +55637,6 @@
                                       "minLength": 1,
                                       "maxLength": 128,
                                       "pattern": "^[a-z0-9][a-z0-9_-]*(?:\\/[a-z0-9][a-z0-9_-]*)*$"
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "value"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            },
-                            "backupRetentionDays": {
-                              "oneOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "host"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "source"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "database"
-                                      ]
-                                    },
-                                    "value": {
-                                      "type": "integer",
-                                      "minimum": 1,
-                                      "maximum": 36500
                                     }
                                   },
                                   "required": [
@@ -57177,46 +57097,6 @@
                             "additionalProperties": false
                           }
                         ]
-                      },
-                      "backupRetentionDays": {
-                        "oneOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "enum": [
-                                  "host"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "source"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "enum": [
-                                  "database"
-                                ]
-                              },
-                              "value": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 36500
-                              }
-                            },
-                            "required": [
-                              "source",
-                              "value"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
                       }
                     },
                     "required": [
@@ -57768,46 +57648,6 @@
                                   "additionalProperties": false
                                 }
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "oneOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "host"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "source"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "database"
-                                      ]
-                                    },
-                                    "value": {
-                                      "type": "integer",
-                                      "minimum": 1,
-                                      "maximum": 36500
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "value"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
                             }
                           },
                           "required": [
@@ -57839,18 +57679,12 @@
                                   "type": "null"
                                 }
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 36500
                             }
                           },
                           "required": [
                             "domain",
                             "acmeEmail",
-                            "defaultRegion",
-                            "backupRetentionDays"
+                            "defaultRegion"
                           ],
                           "additionalProperties": false
                         },
@@ -57877,20 +57711,12 @@
                                 "host",
                                 "database"
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "type": "string",
-                              "enum": [
-                                "host",
-                                "database"
-                              ]
                             }
                           },
                           "required": [
                             "domain",
                             "acmeEmail",
-                            "defaultRegion",
-                            "backupRetentionDays"
+                            "defaultRegion"
                           ],
                           "additionalProperties": false
                         },
@@ -114873,46 +114699,6 @@
                               "additionalProperties": false
                             }
                           ]
-                        },
-                        "backupRetentionDays": {
-                          "oneOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "source": {
-                                  "type": "string",
-                                  "enum": [
-                                    "host"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "source"
-                              ],
-                              "additionalProperties": false
-                            },
-                            {
-                              "type": "object",
-                              "properties": {
-                                "source": {
-                                  "type": "string",
-                                  "enum": [
-                                    "database"
-                                  ]
-                                },
-                                "value": {
-                                  "type": "integer",
-                                  "minimum": 1,
-                                  "maximum": 36500
-                                }
-                              },
-                              "required": [
-                                "source",
-                                "value"
-                              ],
-                              "additionalProperties": false
-                            }
-                          ]
                         }
                       },
                       "required": [
@@ -114944,18 +114730,12 @@
                               "type": "null"
                             }
                           ]
-                        },
-                        "backupRetentionDays": {
-                          "type": "integer",
-                          "minimum": 1,
-                          "maximum": 36500
                         }
                       },
                       "required": [
                         "domain",
                         "acmeEmail",
-                        "defaultRegion",
-                        "backupRetentionDays"
+                        "defaultRegion"
                       ],
                       "additionalProperties": false
                     },
@@ -114982,20 +114762,12 @@
                             "host",
                             "database"
                           ]
-                        },
-                        "backupRetentionDays": {
-                          "type": "string",
-                          "enum": [
-                            "host",
-                            "database"
-                          ]
                         }
                       },
                       "required": [
                         "domain",
                         "acmeEmail",
-                        "defaultRegion",
-                        "backupRetentionDays"
+                        "defaultRegion"
                       ],
                       "additionalProperties": false
                     },
@@ -116999,46 +116771,6 @@
                             "additionalProperties": false
                           }
                         ]
-                      },
-                      "backupRetentionDays": {
-                        "oneOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "enum": [
-                                  "host"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "source"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "enum": [
-                                  "database"
-                                ]
-                              },
-                              "value": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 36500
-                              }
-                            },
-                            "required": [
-                              "source",
-                              "value"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
                       }
                     },
                     "required": [
@@ -117232,46 +116964,6 @@
                                   "additionalProperties": false
                                 }
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "oneOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "host"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "source"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "source": {
-                                      "type": "string",
-                                      "enum": [
-                                        "database"
-                                      ]
-                                    },
-                                    "value": {
-                                      "type": "integer",
-                                      "minimum": 1,
-                                      "maximum": 36500
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "value"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
                             }
                           },
                           "required": [
@@ -117303,18 +116995,12 @@
                                   "type": "null"
                                 }
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 36500
                             }
                           },
                           "required": [
                             "domain",
                             "acmeEmail",
-                            "defaultRegion",
-                            "backupRetentionDays"
+                            "defaultRegion"
                           ],
                           "additionalProperties": false
                         },
@@ -117341,20 +117027,12 @@
                                 "host",
                                 "database"
                               ]
-                            },
-                            "backupRetentionDays": {
-                              "type": "string",
-                              "enum": [
-                                "host",
-                                "database"
-                              ]
                             }
                           },
                           "required": [
                             "domain",
                             "acmeEmail",
-                            "defaultRegion",
-                            "backupRetentionDays"
+                            "defaultRegion"
                           ],
                           "additionalProperties": false
                         },
@@ -129066,8 +128744,7 @@
                     "policySource": {
                       "type": "string",
                       "enum": [
-                        "host",
-                        "database"
+                        "host"
                       ]
                     },
                     "candidates": {

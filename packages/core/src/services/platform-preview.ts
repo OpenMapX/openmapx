@@ -18,7 +18,6 @@ const variables = {
   domain: "DOMAIN",
   acmeEmail: "ACME_EMAIL",
   defaultRegion: "OPENMAPX_REGION",
-  backupRetentionDays: "RETENTION_BACKUP_DAYS",
 } as const;
 export function buildPlatformConfigurationPreview(input: {
   actorId: string;

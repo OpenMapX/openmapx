@@ -5,7 +5,6 @@ import { AdminDraftContext, AdminDraftProvider } from "@/lib/admin/AdminDraftPro
 import { cleanup, createTestQueryClient, fireEvent, nth, render, screen, waitFor } from "@/test";
 import { PlatformConfiguration } from "./PlatformConfiguration";
 import { PlatformPreviewLifecycle, platformPreviewStorageKey } from "./PlatformPreviewLifecycle";
-import type { PlatformScope } from "./platformScope";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -36,13 +35,11 @@ const values = {
   domain: "maps.example.test",
   acmeEmail: "admin@example.test",
   defaultRegion: null,
-  backupRetentionDays: 30,
 };
 const sources = {
   domain: "host",
   acmeEmail: "host",
   defaultRegion: "host",
-  backupRetentionDays: "host",
 };
 const initial = {
   expectedCurrentRevisionId: null,
@@ -81,12 +78,12 @@ const preview = {
   previewFingerprint: "b".repeat(64),
 };
 const caches: ReturnType<typeof createTestQueryClient>[] = [];
-function mount(scope: PlatformScope = "deployment") {
+function mount() {
   const cache = createTestQueryClient();
   caches.push(cache);
   return render(
     <QueryClientProvider client={cache}>
-      <PlatformConfiguration scope={scope} />
+      <PlatformConfiguration />
     </QueryClientProvider>,
   );
 }
@@ -111,17 +108,17 @@ afterEach(() => {
   });
 });
 it("locks host fields until explicit adoption, previews without saving and binds apply to that preview", async () => {
-  mount("retention");
-  const retention = await screen.findByLabelText("Backup retention (days)");
-  expect(retention).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Manage Backup retention (days) in UI" }));
-  fireEvent.change(retention, { target: { value: "60" } });
+  mount();
+  const region = await screen.findByLabelText("Default region");
+  expect(region).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Manage Default region in UI" }));
+  fireEvent.change(region, { target: { value: "europe/austria" } });
   expect(mocks.apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText("Review platform changes");
   expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
     expectedCurrentRevisionId: null,
-    changes: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
+    changes: { version: 1, defaultRegion: { source: "database", value: "europe/austria" } },
   });
   expect(mocks.apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }));
@@ -140,19 +137,17 @@ it("shows the host status commands through the openmapx launcher", async () => {
     "openmapx services status\nopenmapx services logs ops-agent --tail 200",
   );
 });
-it("exposes only the fields owned by retention and refuses a hidden domain change", async () => {
+it("refuses a preview that also changes the backup age", async () => {
   mocks.preview.mockResolvedValue({
     status: 200,
     data: {
-      preview: { ...preview, values: { ...values, domain: "unexpected.example.test" } },
+      preview: { ...preview, values: { ...values, backupRetentionDays: 30 } },
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     },
   });
-  mount("retention");
-  await screen.findByLabelText("Backup retention (days)");
-  expect(screen.queryByLabelText("Domain")).toBeNull();
-  expect(screen.getAllByRole("button", { name: /^Manage .* in UI$/ })).toHaveLength(1);
-  expect(screen.queryByRole("textbox")).toBeNull();
+  mount();
+  await screen.findByLabelText("Domain");
+  expect(screen.getAllByRole("button", { name: /^Manage .* in UI$/ })).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText(/Preview unavailable/);
   expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
@@ -168,25 +163,22 @@ it("exposes only deployment fields, with no release selection", async () => {
     screen.queryAllByRole("link").filter((link) => link.getAttribute("href")?.includes("updates")),
   ).toEqual([]);
 });
-it.each(["deployment", "retention"] as const)(
-  "refuses a %s preview that would also select a release",
-  async (scope) => {
-    mocks.preview.mockResolvedValue({
-      status: 200,
-      data: {
-        preview: { ...preview, release: { selector: "stable" } },
-        expiresAt: new Date(Date.now() + 600000).toISOString(),
-      },
-    });
-    mount(scope);
-    fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
-    await screen.findByText(/Preview unavailable/);
-    expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-    expect(
-      sessionStorage.getItem(platformPreviewStorageKey("http://admin.test", "admin-a", scope)),
-    ).toBeNull();
-  },
-);
+it("refuses a deployment preview that would also select a release", async () => {
+  mocks.preview.mockResolvedValue({
+    status: 200,
+    data: {
+      preview: { ...preview, release: { selector: "stable" } },
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+    },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
+  await screen.findByText(/Preview unavailable/);
+  expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
+  expect(
+    sessionStorage.getItem(platformPreviewStorageKey("http://admin.test", "admin-a")),
+  ).toBeNull();
+});
 it("does not preview an empty adopted default region", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Manage Default region in UI" }));
@@ -204,7 +196,7 @@ it("does not start a platform write after leaving during the fresh-baseline read
           resolve = done;
         }),
   );
-  const view = mount("retention");
+  const view = mount();
   fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
   await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
   view.unmount();
@@ -227,7 +219,7 @@ it("reuses the same apply intent after an unconfirmed transport outcome", async 
   );
   expect(nth(mocks.apply.mock.calls, 0)[1]).toEqual(nth(mocks.apply.mock.calls, 1)[1]);
 });
-it("copies the fresh full baseline before overlaying a retention edit", async () => {
+it("copies the fresh full baseline before overlaying a region edit", async () => {
   const fresh = {
     ...initial,
     pending: [],
@@ -248,7 +240,7 @@ it("copies the fresh full baseline before overlaying a retention edit", async ()
         ...fresh,
         configuration: {
           ...fresh.configuration,
-          backupRetentionDays: { source: "database", value: 60 },
+          defaultRegion: { source: "database", value: "europe/austria" },
         },
         oldOrigin: "https://fresh.example.test",
         newOrigin: "https://fresh.example.test",
@@ -256,16 +248,16 @@ it("copies the fresh full baseline before overlaying a retention edit", async ()
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     },
   });
-  mount("retention");
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Manage Backup retention (days) in UI" }),
-  );
-  fireEvent.change(screen.getByLabelText("Backup retention (days)"), { target: { value: "60" } });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Manage Default region in UI" }));
+  fireEvent.change(screen.getByLabelText("Default region"), {
+    target: { value: "europe/austria" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText("Review platform changes");
   expect((nth(mocks.preview.mock.calls, 0)[0] as { changes: unknown }).changes).toEqual({
     ...fresh.configuration,
-    backupRetentionDays: { source: "database", value: 60 },
+    defaultRegion: { source: "database", value: "europe/austria" },
   });
 });
 it("invalidates a preview on edit and preserves the draft on conflict", async () => {
@@ -369,14 +361,14 @@ it.each([false, true])(
         <AdminDraftProvider>
           <PlatformPreviewLifecycle apiUrl="http://admin.test" actorId="admin-a" />
           <Discard />
-          {show && <PlatformConfiguration scope="retention" />}
+          {show && <PlatformConfiguration />}
         </AdminDraftProvider>
       </QueryClientProvider>
     );
     const view = render(tree(true));
     fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
     await screen.findByText("Review platform changes");
-    const key = "openmapx:admin:platform-preview:http://admin.test:admin-a:retention";
+    const key = "openmapx:admin:platform-preview:http://admin.test:admin-a:deployment";
     expect(sessionStorage.getItem(key)).not.toBeNull();
     if (hide) view.rerender(tree(false));
     fireEvent.click(screen.getByRole("button", { name: "Discard all" }));
@@ -407,7 +399,7 @@ it("does not revive a preview that arrives after global discard", async () => {
     <QueryClientProvider client={cache}>
       <AdminDraftProvider>
         <Discard />
-        <PlatformConfiguration scope="retention" />
+        <PlatformConfiguration />
       </AdminDraftProvider>
     </QueryClientProvider>,
   );
@@ -421,6 +413,6 @@ it("does not revive a preview that arrives after global discard", async () => {
   await new Promise((done) => setTimeout(done, 0));
   expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
   expect(
-    sessionStorage.getItem("openmapx:admin:platform-preview:http://admin.test:admin-a:retention"),
+    sessionStorage.getItem("openmapx:admin:platform-preview:http://admin.test:admin-a:deployment"),
   ).toBeNull();
 });

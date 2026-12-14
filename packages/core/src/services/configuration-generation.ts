@@ -31,6 +31,7 @@ import {
 } from "../ops/trusted-config";
 import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/osm-query-state";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
+import { hostBackupRetentionDays } from "./backup-retention";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
@@ -1142,15 +1143,6 @@ export function readAppliedPlatformConfiguration(
     : platformConfigurationSchema.parse(resolved.platform);
 }
 
-/** Resolve each invocation against the currently applied non-secret projection. */
-export function readAppliedPlatformValues(
-  infraDir: string,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-) {
-  return resolvePlatformConfiguration({ saved: readAppliedPlatformConfiguration(infraDir), env })
-    .values;
-}
-
 export interface GenerationRelease {
   manifest: ReleaseManifest;
   manifestDigest: string;
@@ -2215,20 +2207,17 @@ async function commitOwnedConfigurationGeneration(
   // Compose reads the deployment file even if the agent predates an edit.
   // Resolve only retention here. The render already validated any overrides.
   const { sha256, names, hostRetention } = measureDeploymentEnvironment(infraDir);
-  const retentionEnv = {
-    RETENTION_BACKUP_DAYS:
-      sha256 === null ? (options.env ?? process.env).RETENTION_BACKUP_DAYS : hostRetention,
-  };
-  // Reading both limits from today's environment would miss host changes.
+  const newDays = hostBackupRetentionDays(
+    sha256 === null ? (options.env ?? process.env) : { RETENTION_BACKUP_DAYS: hostRetention },
+  );
+  // Validate the previous projection even though it cannot own retention.
+  readAppliedPlatformConfiguration(infraDir);
   const current = currentConfigurationGeneration(infraDir);
-  const oldDays =
-    current === null
-      ? resolvePlatformConfiguration({ env: retentionEnv }).values.backupRetentionDays
-      : readGenerationEnvironmentRecord(infraDir, current).backupRetentionDays;
-  const saved = readAppliedPlatformConfiguration(infraDir)?.backupRetentionDays;
-  if (saved?.source === "database" && saved.value !== oldDays) throw new Error(UNSAFE);
-  const newDays = resolvePlatformConfiguration({ saved: options.input.platform, env: retentionEnv })
-    .values.backupRetentionDays;
+  const previous = current === null ? null : readGenerationEnvironmentRecord(infraDir, current);
+  const oldDays = previous?.backupRetentionDays ?? newDays;
+  // An unchanged deployment file cannot have produced two different limits.
+  if (sha256 !== null && previous?.sha256 === sha256 && oldDays !== newDays)
+    throw new Error(UNSAFE);
   if (
     oldDays !== newDays &&
     options.expectedCurrentRevisionId !== undefined &&

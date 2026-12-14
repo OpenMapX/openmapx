@@ -13,9 +13,4 @@ export type GetAdminPlatformConfiguration200Values = {
    */
   acmeEmail: string;
   defaultRegion: string | null;
-  /**
-   * @minimum 1
-   * @maximum 36500
-   */
-  backupRetentionDays: number;
 };

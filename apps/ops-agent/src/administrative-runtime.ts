@@ -466,11 +466,10 @@ function readInstanceIdOrNull(infraDir: string): string | null {
   }
 }
 
-/** The applied retention ceiling, or null when the platform configuration cannot be read. */
-function readRetentionDaysOrNull(infraDir: string): number | null {
+/** The applied retention ceiling, or null when the host setting is invalid. */
+function readRetentionDaysOrNull(): number | null {
   try {
-    const days = coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
-    return Number.isSafeInteger(days) && days >= 1 && days <= 36_500 ? days : null;
+    return coreServices.hostBackupRetentionDays();
   } catch {
     return null;
   }
@@ -554,7 +553,7 @@ function inspectBackupInventory(
   const record = coreServices.readBackupChecks(infraDir);
   const recipients = readRecipientsOrUndefined(infraDir);
   const store = {
-    retentionDays: readRetentionDaysOrNull(infraDir),
+    retentionDays: readRetentionDaysOrNull(),
     ...(recipients === undefined ? {} : { recipients }),
     verifying,
     restoreTests: record.restoreTests.map((test) => ({ ...test, at: resultTime(test.at) })),
@@ -686,14 +685,11 @@ export async function runScheduledBackupRetention(
   const infraDir = infraDirectory(rootDir);
   const startedAt = Date.now();
   try {
-    const retentionDays = coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
-    if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
-      throw new Error("Backup retention days must be an integer between 1 and 36500");
-    }
+    const retentionDays = coreServices.hostBackupRetentionDays();
     await withBackupStoreLock(
       rootDir,
       async () => {
-        if (coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays !== retentionDays)
+        if (coreServices.hostBackupRetentionDays() !== retentionDays)
           throw Error("Backup retention changed before the scheduled prune");
         if (claims) {
           let deleted: string[] = [];

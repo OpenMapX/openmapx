@@ -37,6 +37,44 @@ afterEach(() => {
 });
 
 describe("BackupScheduleSettings", () => {
+  it("waits for the backup list before focusing a direct link to the applied age", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ groups: [] }));
+    const previous = window.location.href;
+    window.history.replaceState(null, "", "#backup-retention");
+    try {
+      const view = render(<BackupScheduleSettings inventoryLoading />, {
+        wrapper: createQueryWrapper(),
+      });
+      await screen.findByText("Backup schedule unavailable.");
+      const policy = screen.getByRole("region", { name: "Maximum backup age" });
+      expect(policy).not.toHaveFocus();
+      expect(policy).not.toHaveTextContent("Unavailable");
+      expect(policy).toHaveAttribute("aria-busy", "true");
+      view.rerender(<BackupScheduleSettings retentionDays={14} />);
+      expect(policy).toHaveFocus();
+      expect(policy).not.toHaveAttribute("aria-busy", "true");
+      expect(policy).toHaveTextContent("14 days");
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
+  it("focuses the age on a hash change after the schedule is visible", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ groups: [] }));
+    const previous = window.location.href;
+    try {
+      render(<BackupScheduleSettings retentionDays={30} />, { wrapper: createQueryWrapper() });
+      await screen.findByText("Backup schedule unavailable.");
+      const policy = screen.getByRole("region", { name: "Maximum backup age" });
+      expect(policy).not.toHaveFocus();
+      window.history.replaceState(null, "", "#backup-retention");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(policy).toHaveFocus();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
   it("shows the five host settings without controls even if a response omits the lock", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({
@@ -135,19 +173,22 @@ describe("BackupScheduleSettings", () => {
       .mockImplementationOnce(async () => response("03:45"));
     render(
       <AdminDraftContext.Provider value={store}>
-        <BackupScheduleSettings />
+        <BackupScheduleSettings retentionDays={1} />
       </AdminDraftContext.Provider>,
       { wrapper: createQueryWrapper() },
     );
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("1 day")).toBeNull();
     const owner = { apiUrl: "http://test.local", actorId: "first", role: "admin" };
     act(() => store.bind(owner));
     expect(await screen.findByText("16:12")).toBeVisible();
+    expect(screen.getByText("1 day")).toBeVisible();
     act(() => store.bind({ ...owner, actorId: "second" }));
     expect(screen.queryByText("16:12")).toBeNull();
     expect(await screen.findByText("03:45")).toBeVisible();
     act(() => store.observeSession({ data: null, isPending: false }));
     expect(screen.queryByText("03:45")).toBeNull();
+    expect(screen.queryByText("1 day")).toBeNull();
     expect(screen.getByText("Backup schedule unavailable.")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

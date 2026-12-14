@@ -6,5 +6,4 @@ export type PreviewAdminBackupPrune200PolicySource =
 
 export const PreviewAdminBackupPrune200PolicySource = {
   host: "host",
-  database: "database",
 } as const;

@@ -4613,7 +4613,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy policy states the retention the operations agent applies; an adopted platform value replaces this default."
+          "description": "The host operator sets the maximum backup age with RETENTION_BACKUP_DAYS. The privacy policy shows the applied limit."
         }
       },
       "email": {
@@ -5939,11 +5939,11 @@
     "previewExpiredRequestAFresh": "Preview expired; request a fresh preview",
     "backupPruneQueued": "Backup prune queued ({jobId})",
     "previewExpiredBackups": "Preview expired backups",
-    "editBackupRetentionPolicy": "Edit backup retention policy",
+    "viewBackupRetentionPolicy": "View backup retention policy",
     "aLongerPolicyAppliesTo": "A longer policy applies to new backups. Existing expiry ceilings cannot be extended.",
     "backupPreviewIsUnavailableRetry": "Backup preview is unavailable. Retry after checking Activity.",
     "pruneExpiredBackups": "Prune expired backups",
-    "retentionPolicy": "{days, plural, one {# day} other {# days}} · {source, select, host {policy from the host configuration} database {policy saved in the database} other {{source} policy}}",
+    "retentionPolicy": "{days, plural, one {# day} other {# days}} · set on the host",
     "pruneSummary": "Eligible backups: {eligible, number} ({size}); retained: {retained, number}.",
     "pruneCandidateUnreadable": "{backupId} · unreadable expiry metadata, directory age used",
     "unreadableExpiryMetadata": "Unreadable expiry metadata: {backups}. Review these entries before confirming.",
@@ -6324,6 +6324,10 @@
         "off": "Off",
         "defaultTime": "04:00–04:59 (fixed per instance)",
         "unavailable": "Backup schedule unavailable.",
+        "ageTitle": "Maximum backup age",
+        "ageDays": "{days, plural, one {# day} other {# days}}",
+        "ageUnavailable": "Unavailable",
+        "ageHelp": "The host operator sets RETENTION_BACKUP_DAYS. Existing backups keep any earlier expiry date.",
         "keepOffHostNoTarget": "This applies once an off-host target is set up."
       }
     },
@@ -6780,7 +6784,7 @@
       "confirmImport": "Confirm selected credential import"
     },
     "platform": {
-      "title": "{scope, select, retention {Backup retention} other {Deployment configuration}}",
+      "title": "Deployment configuration",
       "reload": "Reload",
       "unavailable": "Platform state is unavailable. Inspect Activity and host recovery guidance before changing configuration.",
       "loading": "Loading platform configuration…",
@@ -6807,10 +6811,6 @@
         "defaultRegion": {
           "label": "Default region",
           "help": "Optional resource region. The deployment allowlist still applies."
-        },
-        "backupRetentionDays": {
-          "label": "Backup retention (days)",
-          "help": "1–36500 days. Existing backup expiry can shorten but never extend; longer retention applies to new backups."
         }
       },
       "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",
@@ -7010,7 +7010,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy policy states the retention the operations agent applies; an adopted platform value replaces this default."
+          "description": "The host operator sets the maximum backup age with RETENTION_BACKUP_DAYS. The privacy policy shows the applied limit."
         }
       },
       "extensions": {

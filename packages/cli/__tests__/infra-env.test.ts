@@ -50,14 +50,18 @@ describe("loadInfraEnv", () => {
     expect(message).not.toContain("from-env-file");
   });
 
-  it("does not claim the shell can override the host's backup keys", () => {
-    writeEnv("BACKUP_RECIPIENTS=from-host\nOPENMAPX_TEST_SHELL_DIFFERS=from-file\n");
+  it("does not claim the shell can override the host's backup keys or maximum age", () => {
+    writeEnv(
+      "BACKUP_RECIPIENTS=from-host\nRETENTION_BACKUP_DAYS=7\nOPENMAPX_TEST_SHELL_DIFFERS=from-file\n",
+    );
     vi.stubEnv("BACKUP_RECIPIENTS", "from-shell");
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
     process.env.OPENMAPX_TEST_SHELL_DIFFERS = "overridden";
     loadInfraEnv(tmp);
     expect(stderr).toHaveBeenCalledTimes(1);
     expect(String(stderr.mock.calls[0]?.[0])).toContain("OPENMAPX_TEST_SHELL_DIFFERS");
     expect(String(stderr.mock.calls[0]?.[0])).not.toContain("BACKUP_RECIPIENTS");
+    expect(String(stderr.mock.calls[0]?.[0])).not.toContain("RETENTION_BACKUP_DAYS");
   });
 
   it("stays quiet when the shell agrees with .env", () => {

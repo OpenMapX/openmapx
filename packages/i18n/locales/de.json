@@ -4613,7 +4613,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
+          "description": "Der Betreiber legt das Höchstalter auf dem Host mit RETENTION_BACKUP_DAYS fest. Die Datenschutzerklärung nennt die geltende Frist."
         }
       },
       "email": {
@@ -5939,11 +5939,11 @@
     "previewExpiredRequestAFresh": "Vorschau abgelaufen; fordern Sie eine neue an",
     "backupPruneQueued": "Bereinigung der Sicherungen eingereiht ({jobId})",
     "previewExpiredBackups": "Abgelaufene Sicherungen anzeigen",
-    "editBackupRetentionPolicy": "Aufbewahrungsrichtlinie für Sicherungen bearbeiten",
+    "viewBackupRetentionPolicy": "Aufbewahrungsrichtlinie für Sicherungen anzeigen",
     "aLongerPolicyAppliesTo": "Eine längere Richtlinie gilt für neue Sicherungen. Bestehende Ablaufgrenzen können nicht verlängert werden.",
     "backupPreviewIsUnavailableRetry": "Die Vorschau der Sicherungen ist nicht verfügbar. Versuchen Sie es nach Prüfung der Aktivität erneut.",
     "pruneExpiredBackups": "Abgelaufene Sicherungen bereinigen",
-    "retentionPolicy": "{days, plural, one {# Tag} other {# Tage}} · {source, select, host {Richtlinie aus der Host-Konfiguration} database {in der Datenbank gespeicherte Richtlinie} other {Richtlinie: {source}}}",
+    "retentionPolicy": "{days, plural, one {# Tag} other {# Tage}} · auf dem Host festgelegt",
     "pruneSummary": "Betroffene Sicherungen: {eligible, number} ({size}); behalten: {retained, number}.",
     "pruneCandidateUnreadable": "{backupId} · Ablaufmetadaten unlesbar, Alter des Verzeichnisses verwendet",
     "unreadableExpiryMetadata": "Unlesbare Ablaufmetadaten: {backups}. Prüfen Sie diese Einträge vor der Bestätigung.",
@@ -6324,6 +6324,10 @@
         "off": "Aus",
         "defaultTime": "04:00–04:59 (je Instanz festgelegt)",
         "unavailable": "Zeitplan für Sicherungen nicht verfügbar.",
+        "ageTitle": "Maximales Alter der Sicherungen",
+        "ageDays": "{days, plural, one {# Tag} other {# Tage}}",
+        "ageUnavailable": "Nicht verfügbar",
+        "ageHelp": "Der Betreiber legt die Frist auf dem Host mit RETENTION_BACKUP_DAYS fest. Ein früheres Ablaufdatum bestehender Sicherungen bleibt erhalten.",
         "keepOffHostNoTarget": "Das gilt, sobald ein externes Ziel eingerichtet ist."
       }
     },
@@ -6780,7 +6784,7 @@
       "confirmImport": "Import der ausgewählten Zugangsdaten bestätigen"
     },
     "platform": {
-      "title": "{scope, select, retention {Aufbewahrung von Sicherungen} other {Bereitstellungskonfiguration}}",
+      "title": "Bereitstellungskonfiguration",
       "reload": "Neu laden",
       "unavailable": "Der Plattformzustand ist nicht verfügbar. Prüfen Sie die Aktivität und die Hinweise zur Hostwiederherstellung, bevor Sie die Konfiguration ändern.",
       "loading": "Plattformkonfiguration wird geladen…",
@@ -6807,10 +6811,6 @@
         "defaultRegion": {
           "label": "Standardregion",
           "help": "Optionale Ressourcenregion. Die Freigabeliste der Bereitstellung gilt weiterhin."
-        },
-        "backupRetentionDays": {
-          "label": "Aufbewahrung von Sicherungen (Tage)",
-          "help": "1–36.500 Tage. Der Ablauf bestehender Sicherungen kann sich verkürzen, aber nie verlängern; eine längere Aufbewahrung gilt für neue Sicherungen."
         }
       },
       "fieldHelp": "{help} Aktuelle Quelle: {source, select, host {Host} database {Datenbank} other {{source}}}.",
@@ -7010,7 +7010,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
+          "description": "Der Betreiber legt das Höchstalter auf dem Host mit RETENTION_BACKUP_DAYS fest. Die Datenschutzerklärung nennt die geltende Frist."
         }
       },
       "extensions": {

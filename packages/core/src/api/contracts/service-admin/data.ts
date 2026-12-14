@@ -202,7 +202,7 @@ export const adminServiceBackupsSchema = z.strictObject({
   root: z.literal("ops-agent-managed"),
   /** Directories an interrupted import left; the next prune removes them. */
   importLeftovers: z.array(z.string()),
-  /** The retention the operations agent applies; null when it cannot read the platform configuration. */
+  /** Maximum backup age applied by the operations agent, or null if the host setting is invalid. */
   retentionDays: z.number().int().positive().nullable(),
   /** The off-host target and this instance's copies on it; null while no target is enabled. */
   target: adminBackupTargetCopiesSchema.nullable(),

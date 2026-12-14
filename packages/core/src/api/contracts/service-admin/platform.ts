@@ -34,13 +34,11 @@ export const adminPlatformPreviewSchema = z.strictObject({
     domain: z.string().min(1).max(253),
     acmeEmail: z.email().max(320),
     defaultRegion: z.string().max(128).nullable(),
-    backupRetentionDays: z.number().int().min(1).max(36500),
   }),
   sources: z.strictObject({
     domain: source,
     acmeEmail: source,
     defaultRegion: source,
-    backupRetentionDays: source,
   }),
   affectedServiceIds: z.array(z.string().min(1).max(64)).max(256),
   oldOrigin: url,

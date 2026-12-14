@@ -23,6 +23,7 @@ import kleur from "kleur";
 import {
   assertRecoveryKitMatches,
   assertValidBackupName,
+  backupRetentionDays,
   resolveBackupDir,
 } from "../lib/backup-common";
 import { log } from "../lib/output";
@@ -256,14 +257,11 @@ function stopOnAbort(
   });
 }
 
-/**
- * The retention an import applies: the applied platform configuration's when
- * a generation applies one, otherwise none beyond the backup's own ceiling.
- */
+/** Before the first render, the backup's own ceiling applies until the kit can be checked. */
 function importRetentionDays(infraDir: string): number {
-  if (coreServices.readAppliedPlatformConfiguration(infraDir) === undefined)
-    return FRESH_HOST_RETENTION_DAYS;
-  return coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
+  return coreServices.currentConfigurationGeneration(infraDir) === null
+    ? FRESH_HOST_RETENTION_DAYS
+    : backupRetentionDays(infraDir);
 }
 
 export const SIDECAR_MISMATCH_MESSAGE = "This file does not match its sidecar";
@@ -355,7 +353,6 @@ export async function importBackup(input: {
       throw new Error(ENCRYPTED_WITHOUT_IDENTITY_MESSAGE);
     const identity =
       encrypted && identityFile !== undefined ? await readIdentityFile(identityFile) : undefined;
-    const retentionDays = input.retentionDays ?? importRetentionDays(input.infraDir);
     const sidecar = await readSidecarBeside(file);
     const size = (await handle.stat()).size;
     mkdirSync(join(input.infraDir, "backups"), { recursive: true, mode: 0o700 });
@@ -365,7 +362,8 @@ export async function importBackup(input: {
         extractIntoStore(input.infraDir, handle, size, {
           identity,
           sidecar,
-          retentionDays,
+          // A shorter limit may have taken effect while the import waited for the lock.
+          retentionDays: input.retentionDays ?? importRetentionDays(input.infraDir),
           now: input.now ?? new Date(),
           signal: input.signal,
         }),

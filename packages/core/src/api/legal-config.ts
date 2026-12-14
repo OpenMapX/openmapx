@@ -24,7 +24,7 @@ export interface PublicLegalConfig {
   dsarCaseRetentionDays: number;
   deploymentJurisdiction: string;
   privacySources: Array<Omit<PrivacySource, "contactCode" | "instructionsCode">>;
-  /** Days backups are kept under the configured platform retention (defaults to 30). */
+  /** Maximum backup age in days. Defaults to 30. */
   backupRetentionDays: number;
   /** Days administrator audit-log entries are kept (defaults to 365). */
   auditLogRetentionDays: number;

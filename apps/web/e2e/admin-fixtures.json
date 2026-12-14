@@ -2605,23 +2605,17 @@
       },
       "defaultRegion": {
         "source": "host"
-      },
-      "backupRetentionDays": {
-        "source": "database",
-        "value": 30
       }
     },
     "values": {
       "domain": "maps.example.test",
       "acmeEmail": "ops@example.test",
-      "defaultRegion": "europe/germany/berlin",
-      "backupRetentionDays": 30
+      "defaultRegion": "europe/germany/berlin"
     },
     "sources": {
       "domain": "host",
       "acmeEmail": "database",
-      "defaultRegion": "host",
-      "backupRetentionDays": "database"
+      "defaultRegion": "host"
     },
     "pending": []
   },

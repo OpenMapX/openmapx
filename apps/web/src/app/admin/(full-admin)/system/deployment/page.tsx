@@ -13,7 +13,7 @@ export default function Page() {
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("deployment.title")} subtitle={t("deployment.subtitle")} />
       <ServiceSelectionEditor />
-      <PlatformConfiguration scope="deployment" />
+      <PlatformConfiguration />
       <Accordion variant="outlined" disableGutters>
         <AccordionSummary>{t("deployment.composeRecovery")}</AccordionSummary>
         <AccordionDetails>

@@ -587,7 +587,10 @@ describe("backup import", () => {
     });
   });
 
-  it("applies the retention of a generation that sets one", async () => {
+  it("uses the current host limit after waiting for the import lock", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "90");
+    const policy = join(infraDir, ".env");
+    writeFileSync(policy, "RETENTION_BACKUP_DAYS=60\n", { mode: 0o600 });
     await coreServices.commitConfigurationGeneration({
       infraDir,
       services: [],
@@ -596,15 +599,20 @@ describe("backup import", () => {
         selectedRoots: [],
         serviceConfigs: [],
         serviceSecrets: [],
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 30 } },
       },
     });
     const file = await portableOf({
       createdAt: DAY(0).toISOString(),
       expiresAt: DAY(90).toISOString(),
     });
-    await expect(importBackup({ infraDir, file, now: DAY(45) })).rejects.toThrow(
-      `This backup expired on ${DAY(30).toISOString()} and cannot be imported`,
+    let pending: ReturnType<typeof importBackup> | undefined;
+    await coreServices.withBackupStoreLock(infraDir, async () => {
+      pending = importBackup({ infraDir, file, now: DAY(45) });
+      await vi.waitFor(() => expect(storeLock.calls).toBe(2));
+      writeFileSync(policy, "RETENTION_BACKUP_DAYS=21\n");
+    });
+    await expect(pending).rejects.toThrow(
+      `This backup expired on ${DAY(21).toISOString()} and cannot be imported`,
     );
     expect(leftovers()).toEqual([]);
     await expect(

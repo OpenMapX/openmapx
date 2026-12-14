@@ -101,11 +101,17 @@ Check the limits before applying them. Lowering a count can delete older copies 
 
 The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
 
-The age limit (`RETENTION_BACKUP_DAYS`, default 30 days) applies to manual backups and off-host copies too. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
+The age limit applies to manual backups and off-host copies too. Only the host operator can change it. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
 
 Applying a shorter limit can bring forward the expiry dates recorded on local backups, even if the configuration change later fails. For example, if you reduce the limit from 30 days to 7, raising it to 60 later cannot extend a recorded 7-day deadline. Raising the limit cannot restore lost journal coverage.
 
 Update the bucket lifecycle before shortening the limit. Before raising it, prune under the shorter policy and verify remote pruning. Changing a local expiry does not change an object already stored off-host.
+
+Set `RETENTION_BACKUP_DAYS` in `infra/docker/.env` to a whole number from 1 to 36,500. The default is 30 days. Host backup commands read this file even if your shell sets a different value. Review the [selected services](../install/managing-services.md#service-selection) first because `openmapx compose up` starts all selected services, including stopped ones.
+
+From the instance directory, run `openmapx compose up` to apply the change to the API and operations agent. Check **System → Backups → Schedule and retention → Maximum backup age**. If it says **Unavailable**, check `openmapx services status` and the host setting before relying on the new limit.
+
+If the command stops before the operations agent restarts, backups the agent creates can still use the previous limit. Finish applying the change and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
 
 To inspect the impact, use **Preview expired backups**. Confirm only after checking the list. A changed policy or inventory requires a fresh preview. **Delete** permanently removes the selected copy from this host, the target or both. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 
@@ -252,7 +258,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 4. Check for erasures made after the newest available copy. The rebuild uses the newest usable journal for the instance in the local store. It cannot replay requests that never reached that copy. Resolve any missing coverage before exposing data. Re-import damaged or missing newer kits. Only confirm the newest-backup prompt after checking every target.
 5. **Before starting the rebuild**, block public traffic to the new host, block its access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
 6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
-7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated. Review the [restored schedule and copy limits](#scheduled-backups) before reconnecting the backup target.
+7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated. Review the [restored schedule and copy limits](#scheduled-backups) and the [maximum backup age](#count-retention) before reconnecting the backup target.
 8. Review the restored service overrides against current access policy. A backup can bring back retired passwords or proxy rules. Replace outdated credentials and apply any changes. For [Traefik basic authentication](../guides/supporting-infrastructure.md#check-the-routes), verify that a private window prompts for credentials, the current credentials work and retired ones fail before reopening access.
 9. Check the restored feed edits and selected catalogue versions. Restore any external feed files before the next transit build. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
 

@@ -399,6 +399,8 @@ it("previews and prunes only the unchanged original eligible set through the pro
     expect((await prune(changed.proof)).state).toBe("failed");
     expect(existsSync(newcomer)).toBe(true);
     const priorPolicy = await preview();
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "60");
+    writeFileSync(join(host.infraDir, ".env"), "RETENTION_BACKUP_DAYS=60\n", { mode: 0o600 });
     await services.commitConfigurationGeneration({
       infraDir: host.infraDir,
       services: host.loaded,
@@ -406,13 +408,12 @@ it("previews and prunes only the unchanged original eligible set through the pro
         ...services.readAppliedConfiguration(host.infraDir),
         domain: "example.test",
         selectedRoots: ["motis"],
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
       },
     });
     expect((await prune(priorPolicy.proof)).state).toBe("failed");
     expect(existsSync(old)).toBe(true);
     const current = await preview();
-    expect(current).toMatchObject({ retentionDays: 60, policySource: "database" });
+    expect(current).toMatchObject({ retentionDays: 60, policySource: "host" });
     expect((await prune({ ...current.proof, authenticator: "0".repeat(64) })).state).toBe("failed");
     const completed = await prune(current.proof);
     expect(completed.state).toBe("succeeded");

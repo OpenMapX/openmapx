@@ -21,8 +21,8 @@ import {
   type BackupServiceComponent,
   type BackupVolumeComponent,
   backupIntegrityProblems,
+  backupRetentionDays,
   type ComposeContext,
-  configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
@@ -201,7 +201,7 @@ export function validateRestoreDataProtection(
     requiredRevertBackup?: string | null;
   } = {},
 ): void {
-  const retentionDays = opts.retentionDays ?? configuredBackupRetentionDays(opts.rootDir);
+  const retentionDays = opts.retentionDays ?? backupRetentionDays(repoPaths(opts.rootDir).infraDir);
   if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
     throw new Error("Backup retention days must be an integer between 1 and 36500");
   }

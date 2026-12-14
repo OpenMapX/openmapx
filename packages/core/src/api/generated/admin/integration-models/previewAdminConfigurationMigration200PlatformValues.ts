@@ -13,9 +13,4 @@ export type PreviewAdminConfigurationMigration200PlatformValues = {
    */
   acmeEmail: string;
   defaultRegion: string | null;
-  /**
-   * @minimum 1
-   * @maximum 36500
-   */
-  backupRetentionDays: number;
 };

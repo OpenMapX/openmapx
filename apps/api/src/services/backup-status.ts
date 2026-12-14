@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
-import { services } from "@openmapx/core/server";
 import { filesystemFor } from "@openmapx/core/storage";
-import { eq } from "drizzle-orm";
-import { db } from "../db";
-import { systemSetting } from "../db/schema";
-import { processLogger } from "../process-logger";
 import { newestRestorableInstance, readBackupStaleness } from "./backup-attention";
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
@@ -18,7 +13,6 @@ import {
   SCHEDULED_RUNS_READ,
 } from "./backup-job-reads";
 import { nextSlot } from "./backup-schedule";
-import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
 import { resolveSetting, resolveSettingValues } from "./settings";
 import { readStorageStatus } from "./storage-status";
 
@@ -333,9 +327,6 @@ export async function readAdminBackupStatus(
 /** How long the applied retention waits for the agent before it states the configured value. */
 const RETENTION_AGENT_WAIT_MS = 5_000;
 
-/** Whether a stored platform configuration that does not parse has been reported. */
-let reportedUnparseablePlatformConfiguration = false;
-
 /**
  * The agent's applied retention from the cached inventory, or null when it is
  * not known within the wait or the agent failed to state it within the last
@@ -372,53 +363,19 @@ async function agentRetentionDays(): Promise<number | null> {
   return days;
 }
 
-/** The stored platform configuration document, unparsed, or undefined when none is saved. */
-async function readStoredPlatformConfiguration(database: typeof db): Promise<unknown> {
-  const rows = await database
-    .select({ key: systemSetting.key, value: systemSetting.value })
-    .from(systemSetting)
-    .where(eq(systemSetting.key, PLATFORM_CONFIGURATION_SETTING));
-  return rows.find((row) => row.key === PLATFORM_CONFIGURATION_SETTING)?.value;
-}
-
 /**
- * The retention the agent applies once the saved configuration is applied:
- * the adopted platform value, else the host default (`retention.backupDays`,
- * which refuses an invalid `RETENTION_BACKUP_DAYS`).
+ * Prefer the applied limit. If inventory is unavailable, state the host's
+ * configured limit for privacy disclosures. Journal compaction needs proof
+ * from the agent and deliberately skips this fallback.
  */
-async function configuredRetentionDays(database: typeof db | null): Promise<number> {
-  if (database) {
-    const stored = await readStoredPlatformConfiguration(database);
-    const saved = services.platformConfigurationSchema.safeParse(stored);
-    if (!saved.success && stored !== undefined && !reportedUnparseablePlatformConfiguration) {
-      reportedUnparseablePlatformConfiguration = true;
-      processLogger.warn(
-        { setting: PLATFORM_CONFIGURATION_SETTING },
-        "The stored platform configuration does not parse; the backup retention falls back to the host default",
-      );
-    }
-    if (saved.success && saved.data.backupRetentionDays?.source === "database")
-      return services.resolvePlatformConfiguration({ saved: saved.data }).values
-        .backupRetentionDays;
-  }
-  return Number(await resolveSetting("retention.backupDays", { database }));
-}
-
-/**
- * The backup retention in days that is applied: the agent's, from the cached
- * inventory (waiting at most five seconds), or, when the agent does not
- * answer or cannot read its configuration, the value it applies once the
- * saved configuration is applied. Reads the database outside any transaction;
- * `database` is where the saved configuration and the host default are read
- * (null reads neither from a database).
- */
-export async function readBackupRetentionDays(
-  options: { database?: typeof db | null } = {},
-): Promise<{ days: number; source: "agent" | "configuration" }> {
+export async function readBackupRetentionDays(): Promise<{
+  days: number;
+  source: "agent" | "configuration";
+}> {
   const days = await agentRetentionDays();
   if (days !== null) return { days, source: "agent" };
   return {
-    days: await configuredRetentionDays(options.database === undefined ? db : options.database),
+    days: Number(await resolveSetting("retention.backupDays", { database: null })),
     source: "configuration",
   };
 }

@@ -1653,7 +1653,7 @@ export const OPS_RESULT_SCHEMAS = {
         problems: z.array(z.string().min(1).max(128)).max(BACKUP_PRUNE_MAX_PROBLEMS).optional(),
       })
       .nullable(),
-    /** The applied retention ceiling; null when the platform configuration cannot be read. */
+    /** Maximum backup age in days, or null if the host setting is invalid. */
     retentionDays: z.number().int().min(1).max(36_500).nullable(),
     /**
      * The host's backup recipients. Empty when none are set and absent when

@@ -1,25 +1,20 @@
 import type { AdminPlatformPreview } from "@openmapx/core/api-contracts";
-export type PlatformScope = "deployment" | "retention";
 export type PlatformFieldName = keyof AdminPlatformPreview["values"];
 export type PlatformConfigurationValue = AdminPlatformPreview["configuration"];
 export type PlatformDraft = Partial<
   Record<PlatformFieldName, PlatformConfigurationValue[PlatformFieldName] | null>
 >;
-export const PLATFORM_SCOPE_FIELDS = {
-  deployment: ["domain", "acmeEmail", "defaultRegion"],
-  retention: ["backupRetentionDays"],
-} as const satisfies Record<PlatformScope, readonly PlatformFieldName[]>;
-export const PLATFORM_SCOPE_HREF = {
-  deployment: "/admin/system/deployment",
-  retention: "/admin/system/backups",
-} as const satisfies Record<PlatformScope, string>;
+export const PLATFORM_FIELDS = [
+  "domain",
+  "acmeEmail",
+  "defaultRegion",
+] as const satisfies readonly PlatformFieldName[];
 export function buildPlatformCandidate(
   baseline: PlatformConfigurationValue,
   edits: PlatformDraft,
-  scope: PlatformScope,
 ): PlatformConfigurationValue {
   const candidate = { ...baseline };
-  for (const key of PLATFORM_SCOPE_FIELDS[scope])
+  for (const key of PLATFORM_FIELDS)
     if (Object.hasOwn(edits, key) && edits[key] != null)
       Object.assign(candidate, { [key]: edits[key] });
   return candidate;
@@ -35,9 +30,8 @@ export function platformPreviewWithinScope(
   preview: AdminPlatformPreview,
   baseline: Pick<AdminPlatformPreview, "configuration" | "values" | "sources">,
   candidate: PlatformConfigurationValue,
-  scope: PlatformScope,
 ): boolean {
-  const fields: readonly string[] = PLATFORM_SCOPE_FIELDS[scope];
+  const fields: readonly string[] = PLATFORM_FIELDS;
   const at = (record: object, key: string) => (record as Record<string, unknown>)[key];
   for (const key of keys(baseline.values, baseline.sources, preview.values, preview.sources)) {
     if (fields.includes(key)) continue;
@@ -50,7 +44,6 @@ export function platformPreviewWithinScope(
   for (const key of keys(candidate, preview.configuration))
     if (!fields.includes(key) && !equal(at(preview.configuration, key), at(candidate, key)))
       return false;
-  if (scope !== "deployment" && preview.oldOrigin !== preview.newOrigin) return false;
   if ((preview as { release?: unknown }).release !== undefined) return false;
   return true;
 }

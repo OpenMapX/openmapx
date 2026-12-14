@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError } from "@/lib/admin/adminRequestError";
+import { focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
@@ -89,8 +90,13 @@ export function BackupPruneControls() {
         >
           {t("previewExpiredBackups")}
         </Button>
-        <Button component={Link} href="/admin/system/backups#backup-retention">
-          {t("editBackupRetentionPolicy")}
+        <Button
+          component={Link}
+          href="/admin/system/backups#backup-retention"
+          scroll={false}
+          onNavigate={focusBackupRetention}
+        >
+          {t("viewBackupRetentionPolicy")}
         </Button>
       </Stack>
       <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -111,7 +117,6 @@ export function BackupPruneControls() {
             <Typography>
               {t("retentionPolicy", {
                 days: intent?.preview.retentionDays ?? 0,
-                source: intent?.preview.policySource ?? "",
               })}
             </Typography>
             <Typography>
