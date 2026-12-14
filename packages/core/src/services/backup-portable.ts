@@ -169,6 +169,10 @@ export function openPortableSource(directory: string): PortableSource {
   return source;
 }
 
+/** Even a manifest alone needs its PAX record, nonempty contents and two end blocks.
+ * An encrypted portable file must be larger than this lower bound. */
+export const MIN_PORTABLE_BYTES = memberLength(MANIFEST_FILE, 1) + 2 * BLOCK;
+
 /** Exact byte length of the plain portable file. */
 export function portableLength(source: PortableSource): number {
   let length = memberLength(MANIFEST_FILE, source.manifestBytes.length) + 2 * BLOCK;

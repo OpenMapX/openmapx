@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { type BackupExportManifest, withBackupStream } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { BACKUP_RECIPIENT_GUIDANCE, backupExportEncryption } from "./backup-export";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 
@@ -60,7 +61,7 @@ export async function openBackupStream(
   // Reject older or inconsistent descriptors before a caller can audit or consume them.
   if (
     opened.encrypted !== true ||
-    opened.contentLength <= 0 ||
+    opened.contentLength <= services.MIN_PORTABLE_BYTES ||
     backupExportEncryption(opened.recipients) !== "on"
   )
     throw new Error(

@@ -1,6 +1,6 @@
 /**
  * Backup streams the agent opened with `backup.export.open`: each serves one
- * backup's portable file, encrypted when recipients are configured, to one
+ * backup's portable file, encrypted to the host's recipients, to one
  * reader. A stream holds a read claim on its backup from the open until its
  * reader's socket closes, or until the unread lifetime passes with no reader.
  */

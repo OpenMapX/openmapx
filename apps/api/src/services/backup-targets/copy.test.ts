@@ -145,7 +145,11 @@ const agentStreamEndsEarly = (bytes: number) => {
 const sidecarWritten = (name: string): services.BackupSidecar =>
   JSON.parse(target().text(`${ID}.${name}.omxbackup.json`));
 
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T00:00:00Z") });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   state.target = fakeBackupTarget();
   state.inventory = { instanceId: ID, retentionDays: 30, recipients: [R1] };
   state.local = ["b1", "b2"];
@@ -196,6 +200,58 @@ describe("handleBackupCopyJob", () => {
       release: fixtureManifest.release,
     });
     expect(state.runs).toEqual([{ ok: true, error: null }]);
+  });
+
+  it.each(["removed", "short", "unreadable", "changed"] as const)(
+    "reports a failed copy if the final listing shows the new pair was %s",
+    async (problem) => {
+      const provider = target();
+      const list = provider.list.bind(provider);
+      let reads = 0;
+      provider.list = async (...args) => {
+        if (++reads === 2) {
+          const key = services.payloadObjectName(ID, "b1", true);
+          if (problem === "removed") provider.objects.delete(key);
+          else if (problem === "short")
+            provider.objects.set(key, {
+              bytes: encryptedBytes.subarray(0, -1),
+              lastModified: fixtureManifest.createdAt,
+            });
+          else {
+            const meta = sidecarWritten("b1");
+            meta.manifestBindingSha256 = "b".repeat(64);
+            provider.objects.set(services.sidecarObjectName(ID, "b1"), {
+              bytes: Buffer.from(problem === "unreadable" ? "?" : JSON.stringify(meta)),
+              lastModified: fixtureManifest.createdAt,
+            });
+          }
+        }
+        return list(...args);
+      };
+      const log = vi.fn();
+      await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+        /confirm|incomplete/i,
+      );
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining("Copied"));
+      expect(provider.calls().some((call) => call.startsWith("delete "))).toBe(false);
+    },
+  );
+
+  it("does not claim a retry succeeded when the sidecar disappeared before retention", async () => {
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    const provider = target();
+    const list = provider.list.bind(provider);
+    let reads = 0;
+    provider.list = async (...args) => {
+      if (++reads === 2) provider.objects.delete(services.sidecarObjectName(ID, "b1"));
+      return list(...args);
+    };
+    const log = vi.fn();
+    await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+      /confirm|incomplete/i,
+    );
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining("already"));
+    expect(state.opened).toBe(1);
   });
 
   it("rejects a plaintext descriptor despite valid inventory before any put or retention", async () => {
@@ -478,6 +534,16 @@ describe("handleBackupCopyJob", () => {
     ];
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/changed/);
     expect(target().objects.size).toBe(0);
+  });
+
+  it("does not claim success if retention removes the copy immediately", async () => {
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    const log = vi.fn();
+    await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+      /retention/i,
+    );
+    expect(target().objects.size).toBe(0);
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining("Copied"));
   });
 
   it("keeps the encrypted pair and prunes after only the local expiry changes", async () => {

@@ -15,7 +15,7 @@ vi.mock("../ops-client", async (original) => ({
 const RECIPIENT = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
 const STREAM_ID = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
 const CAPABILITY = "bkcap1.body.signature";
-const BYTES = Buffer.from("portable file bytes");
+const BYTES = Buffer.alloc(24_264, 42);
 const result = {
   streamId: STREAM_ID,
   capability: CAPABILITY,
@@ -97,16 +97,19 @@ it("opens the stream through the agent and reads it with the capability", async 
   ]);
 });
 
-it("refuses an empty encrypted descriptor without disclosing the capability or keys", async () => {
-  const { openBackupStream } = await import("../backup-streams");
-  mocks.execute.mockResolvedValueOnce({ ...result, contentLength: 0 });
-  const failure = await openBackupStream("b1", new AbortController().signal).catch(
-    (error: Error) => error,
-  );
-  expect(failure).toBeInstanceOf(Error);
-  expect(String(failure)).not.toContain(CAPABILITY);
-  expect(String(failure)).not.toContain(RECIPIENT);
-});
+it.each([0, 1, 1024])(
+  "refuses a %i byte descriptor without disclosing the capability or keys",
+  async (contentLength) => {
+    const { openBackupStream } = await import("../backup-streams");
+    mocks.execute.mockResolvedValueOnce({ ...result, contentLength });
+    const failure = await openBackupStream("b1", new AbortController().signal).catch(
+      (error: Error) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).not.toContain(CAPABILITY);
+    expect(String(failure)).not.toContain(RECIPIENT);
+  },
+);
 
 it("uses a new operation key for every open", async () => {
   const { openBackupStream } = await import("../backup-streams");

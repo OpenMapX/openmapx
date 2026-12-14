@@ -69,7 +69,8 @@ export function payloadProblem(
   if (!sidecar.payload.encrypted) return "Backup payload is not encrypted";
   const size = sizes.get(sidecar.payload.file);
   if (size === undefined) return "Backup payload is missing";
-  if (size === 0) return "Backup payload is empty";
+  if (size <= services.MIN_PORTABLE_BYTES)
+    return "Backup payload is too small for an encrypted backup";
   return size === sidecar.payload.sizeBytes ? null : "Backup payload size differs from the sidecar";
 }
 
@@ -205,19 +206,17 @@ let inFlight: {
   promise: Promise<TargetListing>;
 } | null = null;
 
-// The newest listing this process completed, kept across invalidations for
-// readers that must never make the target list (the public privacy page).
-let last: { provider: BackupTargetProvider; startedAt: number; listing: TargetListing } | null =
-  null;
-
-/**
- * The newest listing this process completed of the enabled target, however
- * old, without listing it; null when none was made since the target's
- * provider was registered.
- */
-export function lastTargetListing(): TargetListing | null {
+/** Report only current evidence for this instance, without asking the provider. */
+export function lastTargetListing(instanceId: string): TargetListing | null {
   const target = activeBackupTarget();
-  return target && last?.provider === target.provider ? last.listing : null;
+  if (
+    !target ||
+    target.provider !== listedProvider ||
+    cached?.key !== `${target.id}\n${instanceId}` ||
+    Date.now() - cached.startedAt > TARGET_LISTING_CACHE_MS
+  )
+    return null;
+  return cached.listing;
 }
 
 /** Drops the cached listing; a copy and a retention run call this when they end. */
@@ -290,11 +289,14 @@ async function listTarget(
  * cannot be listed.
  */
 export async function readTargetListing(
-  options: { maxAgeMs?: number } = {},
+  options: {
+    maxAgeMs?: number;
+    inventory?: Pick<BackupInventory, "instanceId" | "retentionDays">;
+  } = {},
 ): Promise<TargetListing | null> {
   const target = activeBackupTarget();
   if (!target) return null;
-  const inventory = await readBackupInventory();
+  const inventory = options.inventory ?? (await readBackupInventory());
   if (inventory.instanceId === null)
     throw new Error("The instance id is not known yet, so its copies cannot be listed");
   // A listing of the provider that saved settings replaced answers no reader.
@@ -323,11 +325,12 @@ export async function readTargetListing(
   inFlight = read;
   try {
     const listing = await read.promise;
-    if (read.generation === generation && (!cached || cached.startedAt <= read.startedAt))
+    if (inFlight === read && read.generation === generation)
       cached = { key, startedAt: read.startedAt, listing };
-    if (target.provider === listedProvider && (!last || last.startedAt <= read.startedAt))
-      last = { provider: target.provider, startedAt: read.startedAt, listing };
     return listing;
+  } catch (error) {
+    if (inFlight === read) cached = null;
+    throw error;
   } finally {
     if (inFlight === read) inFlight = null;
   }

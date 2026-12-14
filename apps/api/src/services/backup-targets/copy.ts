@@ -158,14 +158,17 @@ async function copyBackup(
       throw new Error(
         `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
       );
-    await ctx.log(`${name} is on ${target.id} already`);
   }
 
   const plan = await applyTargetRetention(
     target,
     { instanceId, retentionDays, keepOffHost: settings.keepOffHost, now: new Date() },
     signal,
+    { expectedCopy: local },
   );
+  if (plan.deleteSidecars.includes(sidecarName))
+    throw new Error(`The target's retention policy removed the copy of ${name}`);
+  await ctx.log(uploaded ? `Copied ${name} to ${target.id}` : `${name} is on ${target.id} already`);
   const deleted = [...plan.deleteSidecars, ...plan.deletePayloads];
   if (deleted.length > 0) await ctx.log(`Deleted ${deleted.length} objects on ${target.id}`);
   return { name, targetId: target.id, uploaded, deleted };
@@ -270,5 +273,4 @@ async function upload(
       .catch(() => {});
     throw new Error(`The sidecar of ${name} was stored with ${stored.size} bytes`);
   }
-  await ctx.log(`Copied ${name} to ${target.id}`);
 }

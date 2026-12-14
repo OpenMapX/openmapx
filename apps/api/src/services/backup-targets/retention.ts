@@ -17,7 +17,12 @@ import { backupTargetRun } from "../../db/backup-target-run-schema";
 import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { registerPeriodicTask } from "../scheduler";
-import { invalidateTargetListing, payloadProblem, readTargetSidecars } from "./listing";
+import {
+  invalidateTargetListing,
+  matchesCopy,
+  payloadProblem,
+  readTargetSidecars,
+} from "./listing";
 import { activeBackupTarget, targetNotSetUp } from "./registry";
 
 export const BACKUPS_TARGET_RETENTION_TASK = "backups-target-retention";
@@ -219,7 +224,7 @@ export async function applyTargetRetention(
   target: { id: string; provider: BackupTargetProvider },
   input: TargetRetentionInput,
   signal: AbortSignal,
-  options: { database?: typeof db } = {},
+  options: { database?: typeof db; expectedCopy?: BackupInventory["backups"][number] } = {},
 ): Promise<TargetRetentionPlan> {
   const record = (ok: boolean, error: string | null) =>
     recordTargetRun({ targetId: target.id, finishedAt: new Date(), ok, error }, options.database);
@@ -229,6 +234,28 @@ export async function applyTargetRetention(
     const sidecars = (await readTargetSidecars(provider, objects, signal)).map(
       (entry) => entry.parse,
     );
+    // A copy must still be present and match the local snapshot before this
+    // listing can justify replacing a previous scheduled backup.
+    const expected = options.expectedCopy;
+    if (expected) {
+      const current = sidecars.find(
+        (entry) =>
+          entry.ok &&
+          entry.sidecar.instance === input.instanceId &&
+          entry.sidecar.name === expected.backupId,
+      );
+      if (
+        !current?.ok ||
+        !matchesCopy(expected, current.sidecar) ||
+        payloadProblem(
+          current.sidecar,
+          new Map(objects.map((object) => [object.name, object.size])),
+        )
+      )
+        throw new Error(
+          `Could not confirm a complete encrypted copy of ${expected.backupId} on ${target.id}`,
+        );
+    }
     const plan = planTargetRetention({ ...input, sidecars, objects, uploads });
     const failures: unknown[] = [];
     const attempt = async (run: () => Promise<void>) => {

@@ -53,6 +53,8 @@ const DAY = (days: number) => new Date(BASE + days * DAY_MS);
 const HOURS_BEFORE = (now: Date, hours: number) =>
   new Date(now.getTime() - hours * 3_600_000).toISOString();
 
+const PAYLOAD_SIZE = 24_264;
+
 function sidecar(
   instance: string,
   name: string,
@@ -74,7 +76,7 @@ function sidecar(
     manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(instance, name, encrypted),
-      sizeBytes: 10,
+      sizeBytes: PAYLOAD_SIZE,
       sha256: "b".repeat(64),
       encrypted,
       recipients: encrypted ? [`age1${"q".repeat(58)}`] : [],
@@ -105,7 +107,11 @@ const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
     objects: (input.sidecars ?? []).flatMap((parse) =>
       parse.ok
         ? [
-            { name: parse.sidecar.payload.file, size: 10, lastModified: DAY(1).toISOString() },
+            {
+              name: parse.sidecar.payload.file,
+              size: parse.sidecar.payload.sizeBytes,
+              lastModified: DAY(1).toISOString(),
+            },
             {
               name: services.sidecarObjectName(parse.sidecar.instance, parse.sidecar.name),
               size: 100,
@@ -141,7 +147,7 @@ describe("planTargetRetention", () => {
     const objects = ["plain", "short", "broken"].flatMap((name) =>
       [".json", "", ".age"].map((suffix) => ({
         name: `${ME}.${name}.omxbackup${suffix}`,
-        size: name === "short" && suffix === ".age" ? 9 : 10,
+        size: name === "short" && suffix === ".age" ? PAYLOAD_SIZE - 1 : PAYLOAD_SIZE,
         lastModified: DAY(1).toISOString(),
       })),
     );
@@ -153,6 +159,28 @@ describe("planTargetRetention", () => {
     const expired = plan({ sidecars, objects, now: DAY(32) });
     expect(expired.deleteSidecars).toHaveLength(3);
     expect(expired.deletePayloads).toHaveLength(6);
+  });
+
+  it("keeps the last good copy and both variants when the replacement declares one byte", () => {
+    const short = sidecar(ME, "tiny", 2);
+    short.payload.sizeBytes = 1;
+    const good = sidecar(ME, "good", 1);
+    const sidecars = [parsed(good), parsed(short)];
+    const objects = [good, short].flatMap(({ name, payload }) => [
+      { name: services.sidecarObjectName(ME, name), size: 500, lastModified: DAY(2).toISOString() },
+      { name: payload.file, size: payload.sizeBytes, lastModified: DAY(2).toISOString() },
+    ]);
+    objects.push({
+      name: services.payloadObjectName(ME, "tiny", false),
+      size: 24_064,
+      lastModified: DAY(2).toISOString(),
+    });
+    expect(plan({ sidecars, objects, keepOffHost: 1 })).toEqual({
+      deleteSidecars: [],
+      deletePayloads: [],
+      abortUploads: [],
+    });
+    expect(plan({ sidecars, objects, now: DAY(34) }).deletePayloads).toHaveLength(3);
   });
 
   it("never counts a missing or truncated replacement", () => {
@@ -169,7 +197,7 @@ describe("planTargetRetention", () => {
           : [
               {
                 name: services.payloadObjectName(ME, name, true),
-                size: name === "good" ? 10 : 9,
+                size: name === "good" ? PAYLOAD_SIZE : PAYLOAD_SIZE - 1,
                 lastModified: DAY(1).toISOString(),
               },
             ]),
@@ -258,7 +286,7 @@ describe("planTargetRetention", () => {
       sidecars: [mine("kept", 3, { encrypted: true }), mine("gone", -40, { encrypted: true })],
       objects: [
         { name: `${ME}.kept.omxbackup.json`, size: 1, lastModified: at },
-        { name: `${ME}.kept.omxbackup.age`, size: 10, lastModified: at },
+        { name: `${ME}.kept.omxbackup.age`, size: PAYLOAD_SIZE, lastModified: at },
         { name: `${ME}.kept.omxbackup`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.json`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.age`, size: 1, lastModified: at },
@@ -305,7 +333,7 @@ const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.Back
     lastModified: value.createdAt,
   });
   target.objects.set(value.payload.file, {
-    bytes: new Uint8Array(10),
+    bytes: new Uint8Array(PAYLOAD_SIZE),
     lastModified: value.createdAt,
   });
 };
