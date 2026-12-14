@@ -113,6 +113,7 @@ const SERVER = [
   "./server-api",
   "./server-env",
   "./service-secret-files",
+  "./services/backup-schedule",
   "./services/config-env-names",
   "./services/configuration-schema",
   "./services/secret-key",
