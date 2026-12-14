@@ -109,7 +109,14 @@ export function BackupScheduleSettings({
         id="backup-retention"
         aria-labelledby="backup-age-title"
         tabIndex={-1}
-        sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: "divider", scrollMarginTop: 80 }}
+        sx={{
+          mt: 2,
+          pt: 2,
+          borderTop: 1,
+          borderColor: "divider",
+          scrollMarginTop: 80,
+          scrollMarginBottom: 32,
+        }}
       >
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1.5 }}>
           <Typography
