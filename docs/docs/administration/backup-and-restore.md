@@ -65,7 +65,7 @@ By default, OpenMapX takes a rollback snapshot before a platform or extension up
 
 A publication can time out after about two minutes while the snapshot runs. The previous data remains available. Retry the failed build or wait for its next scheduled refresh. If the snapshot fails during publication, including with a database deadlock, check the update status and retry after publication.
 
-After a rollback, rerun interrupted builds. Overture matching starts again from extraction. For an unfinished nearby places planet build, choose **Discard candidate** and publish again.
+After a rollback, check `openmapx data overture-status` before [resuming Overture matching](../features/overture-places.md#releases-and-regional-refreshes). If an interrupted job still appears active, allow up to 30 minutes from its last heartbeat. Keep the region's OpenStreetMap PBF available. Data Manager restarts extraction if it cannot find previously recorded matching work. For an unfinished nearby places planet build, choose **Discard candidate** and publish again.
 
 ## Scheduled backups
 
@@ -165,6 +165,8 @@ Verify that the matching private key can open the exported file before relying o
 
 Changes since the backup will be lost on the selected targets. Restoring a manual or scheduled database backup replaces the entire database, including any search and place indexes you have built on this host. Allow time to [rebuild the indexes](#rebuild-search-and-place-data). Restoring the OpenMapX database signs everyone out. Schedule downtime, take a fresh safety backup and avoid snapshots made during configuration changes. For a lost host or a different key set, use [Rebuild on a new host](#rebuild-on-a-new-host).
 
+Before restarting Data Manager, check the [notable places schedule](../install/configuration.md#notable-places-for-search). With the schedule enabled, Data Manager starts rebuilding a missing index on startup. By default it requests Wikidata from public QLever. Set `NOTABLE_PLACES_REFRESH_CRON=off` to skip both the initial build and scheduled refreshes.
+
 :::
 
 1. Check **Activity** and `openmapx control status` for running operations. Wait for updates and configuration changes to finish. List and verify the backup. Check that service IDs, volume names and the schema match the intended deployment. An older release can refuse a newer migration. Use the original release for unsupported backup formats.
@@ -182,7 +184,12 @@ Before the API restarts, OpenMapX replays later account erasures and closes unfi
 
 ### Rebuild search and place data
 
-After restoring a manual or scheduled OpenMapX database backup, [rebuild the indexes you use](../install/preparing-data.md#search-index-and-overture-places). Check that the source extracts are available. Build the OpenStreetMap search index. If you use notable places, refresh the Wikidata index. If you use Overture, run a full sync for the region you serve. Check each result before [publishing nearby places](../developer/ambient-places-publication.md). The nearby places on/off setting survives the restore.
+After restoring a manual or scheduled OpenMapX database backup, [rebuild the indexes you use](../install/preparing-data.md#search-index-and-overture-places).
+
+1. Check that the source extracts are available and build the OpenStreetMap search index.
+2. For notable places, check `openmapx data notable-places status` and wait for any active build to finish. Refresh the Wikidata index manually only if needed.
+3. If you use Overture, run a full sync for the region you serve.
+4. Check each result before [publishing nearby places](../developer/ambient-places-publication.md). The nearby places on/off setting survives the restore.
 
 Saved places and notes remain in their lists. A saved Overture place can return no details until its region is available again. Check a known search and a saved place after publication. Request fresh offline packages as needed. The backup omits package files and their download records.
 
@@ -201,7 +208,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
-**Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups.
+**Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 
 1. Prepare a [fresh host and launcher](../install/getting-started.md#1-install-the-launcher). In the new private instance directory, run `openmapx init . --no-env` and `mkdir -m 700 restore`. Do not render or start services. Existing OpenMapX containers, volumes or a generated secrets key block this operation.
 2. Retrieve **the newest instance backup from all your targets** and the one you want to restore if it is older. Put each payload and matching sidecar in `restore/`. Use your provider's tools and preserve the original filenames. A standalone download can lack a sidecar.
