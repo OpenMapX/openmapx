@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, assert, describe, expect, it } from "vitest";
 import { createCandidateManifest } from "../src/jobs/transitous/candidate.js";
 import { resolveTransitOverlayPath } from "../src/jobs/transitous/internal.js";
@@ -109,6 +109,19 @@ function operatorSource() {
 }
 
 describe("transit source lifecycle", () => {
+  it("creates a backup-safe overlay directory on the first edit under umask 002", () => {
+    const fx = fixture();
+    const change = prepareAddTransitSource({ ...fx, source: operatorSource() });
+    const previous = process.umask(0o002);
+    try {
+      change.persist();
+    } finally {
+      process.umask(previous);
+    }
+    expect(statSync(dirname(fx.overlayPath)).mode & 0o022).toBe(0);
+    expect(statSync(fx.overlayPath).mode & 0o777).toBe(0o600);
+  });
+
   it("derives desired and active independently with filtering and pagination", () => {
     const fx = fixture();
     prepareAddTransitSource({ ...fx, source: operatorSource() }).persist();

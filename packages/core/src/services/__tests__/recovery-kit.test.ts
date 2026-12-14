@@ -216,7 +216,7 @@ async function infraWithKeysJournalAndGeneration(
     writeFileSync(join(infra, "secrets", file), value, { mode: 0o444 });
     chmodSync(join(infra, "secrets", file), 0o444);
   }
-  mkdirSync(join(infra, "data", "erasure"), { recursive: true });
+  mkdirSync(join(infra, "data", "erasure"), { recursive: true, mode: 0o755 });
   chmodSync(join(infra, "data", "erasure"), 0o700);
   initializeErasureJournal(
     join(infra, "data", "erasure", "journal.jsonl"),
@@ -323,6 +323,97 @@ describe("the recovery kit", () => {
     expect(kit.unknownPaths).toEqual([]);
     expect(statSync(out).mode & 0o777).toBe(0o600);
   });
+
+  it("keeps the fixed feed overlay privately and ignores paths and generated files beside it", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const path = "data/overrides/feeds-overlay.json";
+    const overlay = JSON.stringify({
+      version: 1,
+      sources: [],
+      patches: [{ sourceId: "de:test", skip: true }],
+      quarantine: [],
+    });
+    mkdirSync(join(infra, "data/overrides"), { mode: 0o700 });
+    writeFileSync(join(infra, path), overlay, { mode: 0o644 });
+    writeFileSync(join(infra, "data/overrides/other.json"), "not a feed");
+    writeFileSync(join(infra, "data/timetable.bin"), "derived");
+    const out = join(tmp, "kit.tar");
+    await writeRecoveryKit(infra, out);
+    const kit = await readRecoveryKit(out);
+    expect(kit.entries.get(path)).toEqual({ path, mode: 0o600, bytes: Buffer.from(overlay) });
+    expect(kit.unknownPaths).toEqual([]);
+    expect(kit.entries.has("data/overrides/other.json")).toBe(false);
+    expect(kit.entries.has("data/timetable.bin")).toBe(false);
+  });
+
+  it.each(["data", "data/overrides"])(
+    "refuses a group-writable %s even when no feed overlay is present",
+    async (path) => {
+      const infra = await infraWithKeysJournalAndGeneration();
+      const directory = join(infra, path);
+      mkdirSync(directory, { recursive: true, mode: 0o755 });
+      chmodSync(directory, 0o775);
+      const error = "Cannot back up the local transit feed overlay";
+      expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
+      await expect(writeRecoveryKit(infra, join(tmp, "kit.tar"))).rejects.toThrow(new Error(error));
+      expect(statSync(directory).mode & 0o777).toBe(0o775);
+      expect(existsSync(join(tmp, "kit.tar"))).toBe(false);
+    },
+  );
+
+  it.each(["symlink", "parent", "hard link", "oversize", "malformed"] as const)(
+    "refuses a %s feed overlay at preflight and write without disclosing its contents",
+    async (problem) => {
+      const infra = await infraWithKeysJournalAndGeneration();
+      const folder = join(infra, "data/overrides");
+      const overlay = join(folder, "feeds-overlay.json");
+      const external = join(tmp, "external");
+      mkdirSync(external, { mode: 0o700 });
+      const file = join(external, "feeds-overlay.json");
+      writeFileSync(
+        file,
+        JSON.stringify({ version: 1, sources: [], patches: [], quarantine: [] }),
+        { mode: 0o600 },
+      );
+      if (problem === "parent") symlinkSync(external, folder);
+      else {
+        mkdirSync(folder, { mode: 0o700 });
+        if (problem === "symlink") symlinkSync(file, overlay);
+        if (problem === "hard link") linkSync(file, overlay);
+        if (problem === "oversize")
+          writeFileSync(overlay, readFileSync(file, "utf8") + " ".repeat(4 * 1024 * 1024), {
+            mode: 0o600,
+          });
+        if (problem === "malformed")
+          writeFileSync(overlay, '{"version":"PRIVATE_VALUE"}', { mode: 0o600 });
+      }
+      const error = "Cannot back up the local transit feed overlay";
+      expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
+      await expect(writeRecoveryKit(infra, join(tmp, "kit.tar"))).rejects.toThrow(new Error(error));
+      expect(existsSync(join(tmp, "kit.tar"))).toBe(false);
+    },
+  );
+
+  it("never substitutes a seed or a different generation for an unreadable catalogue selection", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    mkdirSync(join(infra, "catalog-pins"), { mode: 0o700 });
+    writeFileSync(join(infra, "catalog-pins/current.json"), '{"generationId":"PRIVATE_VALUE"}', {
+      mode: 0o600,
+    });
+    const error = "Cannot back up the selected transit catalogues";
+    expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
+    await expect(writeRecoveryKit(infra, join(tmp, "kit.tar"))).rejects.toThrow(new Error(error));
+  });
+
+  it.each(["data/overrides/feeds-overlay.json", "catalog-pins.json"])(
+    "rejects malformed %s in an imported kit without reporting the contents",
+    async (path) => {
+      const file = await buildKit((k) => k.add(path, '{"version":"PRIVATE_VALUE"}'));
+      await expect(readRecoveryKit(file)).rejects.toThrow(
+        new Error(`The recovery kit's ${path} is invalid`),
+      );
+    },
+  );
 
   it("records the applied generation's settings and generated secrets, owner-only, for a fresh host's render", async () => {
     const infra = await infraWithKeysJournalAndGeneration();

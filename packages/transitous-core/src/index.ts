@@ -49,6 +49,15 @@ export {
   type ValidatedFeedCredentialMap,
   validateFeedCredentialMap,
 } from "./feed-credentials";
+export {
+  type FeedOverlay,
+  type FeedOverlayGtfsSource,
+  type FeedOverlayPatch,
+  feedOverlaySourceId,
+  operatorSourceId,
+  parseFeedOverlay,
+  validateHttpUrl as validateFeedOverlayUrl,
+} from "./feed-overlay.js";
 export type { TransitousFeedFile, TransitousFeedSource } from "./feed-source.js";
 export { isSafeFeedSourceName } from "./feed-source.js";
 export {

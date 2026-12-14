@@ -368,7 +368,8 @@ function validateOverlayAgainstCatalog(catalogDir: string, overlay: FeedOverlay)
 }
 
 function persistOverlay(path: string, overlay: FeedOverlay): void {
-  mkdirSync(dirname(path), { recursive: true });
+  // The recovery kit refuses to read through a group-writable directory.
+  mkdirSync(dirname(path), { recursive: true, mode: 0o755 });
   writeFeedOverlayAtomic(path, overlay);
 }
 

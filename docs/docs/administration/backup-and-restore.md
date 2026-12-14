@@ -59,6 +59,12 @@ Check `infra/docker/backups/weekly/manifest.json` for actual targets, versions, 
 
 The recovery kit includes `.env`, the secrets key, erasure key and journal, offline-package key, applied service settings and service secrets. To recover integration settings and credentials, restore the OpenMapX database and its matching secrets key. Keep independent protected copies of current configuration, external secrets, private data sources and any files you cannot regenerate. Keep required release and extension images available. A registry can remove a digest.
 
+For transit, the kit includes local feed edits at `infra/docker/data/overrides/feeds-overlay.json` and the selected Transitous and GBFS catalogue versions as a pair. It omits pending proposals, older versions, downloads and generated timetables. Protect private feed files and any alternative overlay path such as `TRANSITOUS_FEEDS_OVERLAY_PATH` separately. The backup always reads the default file if present.
+
+A damaged catalogue selection or an invalid local overlay stops the instance backup. If the backup reports a problem with the overlay, check the permissions even if you have never edited a feed. The deployment account must own `infra/docker`, `infra/docker/data` and, if present, `infra/docker/data/overrides`. Only that account may write to those directories.
+
+If the overlay exists, check that it is a regular file owned by the deployment account, at most 4 MiB, with no links. Keep the file private and check that Data Manager can read the edits. Repair the input and take a new backup before removing any earlier copy.
+
 ### Backups during data publications
 
 By default, OpenMapX takes a rollback snapshot before a platform or extension update. It keeps published search and place data. A platform snapshot covers the OpenMapX database. An extension snapshot also includes the backup volumes declared by that extension's enabled services. Allow extra space for these snapshots and avoid running updates during large publications.
@@ -210,7 +216,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 
-1. Prepare a [fresh host and launcher](../install/getting-started.md#1-install-the-launcher). In the new private instance directory, run `openmapx init . --no-env` and `mkdir -m 700 restore`. Do not render or start services. Existing OpenMapX containers, volumes or a generated secrets key block this operation.
+1. Prepare a [fresh host and launcher](../install/getting-started.md#1-install-the-launcher). In the new private instance directory, run `openmapx init . --no-env` and `mkdir -m 700 restore`. Leave the new host's transit configuration empty. Do not copy catalogue lock files, render or start services. Existing OpenMapX containers, volumes or a generated secrets key block this operation.
 2. Retrieve **the newest instance backup from all your targets** and the one you want to restore if it is older. Put each payload and matching sidecar in `restore/`. Use your provider's tools and preserve the original filenames. A standalone download can lack a sidecar.
 3. Import each backup. Make the matching age identity available in the private working directory temporarily. Substitute the actual filename below. Check the printed backup name and release. For managed copies, require `Sidecar verified`. Remove the temporary key copy after import.
 
@@ -223,11 +229,15 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 5. **Before starting the rebuild**, block the new host's access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
 6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
 7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated.
-8. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
+8. Check the restored feed edits and selected catalogue versions. Restore any external feed files before the next transit build. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
 
 The launcher trusts `ghcr.io/openmapx/release-manifest`. Independently verify any alternative repository before giving `--release-repository registry/namespace/release-manifest` on both start and resume. For a local source build, use a compatible checkout and `pnpm openmapx backup restore-instance weekly --local-release` on both attempts.
 
+With `--local-release`, a checkout may contain `infra/docker/transitous.lock.json` and `infra/docker/gbfs-catalog.lock.json`. If the backup has a selected catalogue pair, recovery restores that selection even when the checkout defaults are older. It leaves both files unchanged. Repair incomplete or damaged defaults before resuming. If the backup has no selection, keep both files outside the recovery directory so the first start cannot select them.
+
 ### If the run stops
+
+If a catalogue operation still holds MOTIS, run `openmapx control status`. Confirm that the earlier command has stopped and the operation ID matches the interrupted catalogue initialization before following the printed `openmapx control resolve` command. Never release a running operation's lock.
 
 Correct the reported problem, keep `infra/docker/state/restore-instance.json` intact and run `openmapx backup restore-instance weekly --resume` using the original backup, release and options. A pending rebuild blocks routine starts and standalone erasure replay. If the launcher cannot establish whether the old operation ended, [inspect the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) before following its recovery instruction. To abandon a failed rebuild, keep independent verified backups and start on a fresh host.
 

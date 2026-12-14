@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -16,9 +16,18 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
-import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
+import {
+  agentStoreLeases,
+  type LeaseSettlement,
+  provisionControlDirectories,
+} from "@openmapx/core/build-artifacts";
+import { createCatalogPinSet, readCatalogPinSet } from "@openmapx/core/catalog-pins";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
-import { canonicalJson } from "@openmapx/core/ops";
+import {
+  canonicalJson,
+  createControlRootOperationKey,
+  executionFingerprint,
+} from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -229,7 +238,7 @@ beforeEach(() => {
     ["secrets", 0o700],
     ["backups", 0o700],
   ] as const) {
-    mkdirSync(join(infra, name), { recursive: true });
+    mkdirSync(join(infra, name), { recursive: true, mode: 0o755 });
     chmodSync(join(infra, name), mode);
   }
   writeFileSync(join(root, "instance", "pnpm-workspace.yaml"), "packages: []\n");
@@ -284,7 +293,7 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
         throw new HostTargetsBusyError(`postgis is held by ${busy}`, {
           leaseId: busy,
           ownerKind: leases.kinds.get(busy) ?? "backup.restore-instance",
-          owner: { operationKey: `op${busy.slice(1)}` },
+          owner: { executor: "host-cli", operationKey: `op${busy.slice(1)}` },
           state: "held",
         } as never);
       }
@@ -483,7 +492,7 @@ function writeAgentIntegration(infraDir: string, integrationId: string, extensio
 /** An instance backup in the store, made from a source host of its own. */
 async function addBackup(name: string, options: BackupOptions = {}) {
   const source = join(mkdtempSync(join(root, "source-")), "infra", "docker");
-  mkdirSync(source, { recursive: true });
+  mkdirSync(source, { recursive: true, mode: 0o755 });
   writeFileSync(join(source, ".env"), options.env ?? KIT_ENV, { mode: 0o600 });
   const keys = writeRecoveryKitSources(source, options.keys);
   mkdirSync(join(source, "state"), { recursive: true });
@@ -850,7 +859,7 @@ describe("step 1", () => {
 
     const old = new Date(Date.now() - 100 * DAY).toISOString();
     rmSync(join(root, "instance"), { recursive: true });
-    mkdirSync(join(infra, "backups"), { recursive: true });
+    mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o755 });
     mkdirSync(join(infra, "secrets"), { mode: 0o700 });
     await addBackup("b1", {
       createdAt: old,
@@ -910,6 +919,256 @@ describe("step 1", () => {
       "A restore-instance run of backup b1 is already open on this host; pass --resume to continue it",
     );
     expect(readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toEqual(before);
+  });
+});
+
+const feedPath = "data/overrides/feeds-overlay.json";
+const feedBytes = JSON.stringify({
+  version: 1,
+  sources: [],
+  patches: [{ sourceId: "de:test", skip: true }],
+  quarantine: [],
+});
+const stamp = "2026-10-12T12:00:00.000Z";
+const commit = "b".repeat(40);
+const selectedPair = createCatalogPinSet(
+  {
+    ref: `main@${"a".repeat(40)}`,
+    submodules: { "transitland-atlas": "c".repeat(40) },
+    lockedBy: "test",
+    lockedAt: stamp,
+  },
+  {
+    schemaVersion: 1,
+    source: "mobilitydata-gbfs",
+    commit,
+    url: `https://raw.githubusercontent.com/MobilityData/gbfs/${commit}/systems.csv`,
+    sha256: "d".repeat(64),
+    lockedAt: stamp,
+    lockedBy: "test",
+  },
+);
+const priorPair = createCatalogPinSet(
+  { ...selectedPair.transitous, ref: `main@${"f".repeat(40)}` },
+  selectedPair.gbfs,
+);
+function writeTransitInputs(source: string) {
+  const write = (path: string, value: unknown) => {
+    const file = join(source, path);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+  };
+  write(feedPath, JSON.parse(feedBytes));
+  write("transitous.lock.json", priorPair.transitous);
+  write("gbfs-catalog.lock.json", priorPair.gbfs);
+  for (const pair of [priorPair, selectedPair])
+    write(`catalog-pins/generations/${pair.generationId}.json`, pair);
+  write("catalog-pins/current.json", {
+    version: 1,
+    generationId: selectedPair.generationId,
+    commitId: randomUUID(),
+    operationKey: createControlRootOperationKey({
+      notAfter: Date.now() + 60_000,
+      nonce: randomBytes(16),
+    }),
+    fingerprint: "e".repeat(64),
+    committedAt: stamp,
+  });
+}
+
+describe("recovering local transit inputs", () => {
+  it("initializes just the selected pair under this host's authority before the first render", async () => {
+    const { source, directory } = await addBackup("b1", { prepare: writeTransitInputs });
+    mkdirSync(join(infra, "catalog-pins"), { mode: 0o755 });
+    const bytes = readFileSync(join(directory, "recovery-kit.tar"));
+    expect(bytes.includes(priorPair.generationId)).toBe(false);
+    expect(bytes.includes("e".repeat(64))).toBe(false);
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
+    expect(readFileSync(join(infra, feedPath), "utf8")).toBe(feedBytes);
+    expect(statSync(join(infra, feedPath)).mode & 0o777).toBe(0o600);
+    for (const lock of ["transitous.lock.json", "gbfs-catalog.lock.json"])
+      expect(existsSync(join(infra, lock))).toBe(false);
+    const pins = join(infra, "catalog-pins");
+    expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+    expect(readdirSync(join(pins, "generations"))).toEqual([`${selectedPair.generationId}.json`]);
+    const pointer = readFileSync(join(pins, "current.json"));
+    expect(pointer).not.toEqual(readFileSync(join(source, "catalog-pins/current.json")));
+    expect(await run({ resume: true }), printed()).toBe(0);
+    expect(readFileSync(join(pins, "current.json"))).toEqual(pointer);
+  });
+
+  it.each([
+    feedPath,
+    "catalog-pins/current.json",
+    "transitous.lock.json",
+    "gbfs-catalog.lock.json",
+  ])("refuses a foreign %s before writing kit files", async (path) => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    const file = join(infra, path);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, "PRIVATE_VALUE", { mode: 0o600 });
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+    expect(readFileSync(file, "utf8")).toBe("PRIVATE_VALUE");
+    expect(printed()).not.toContain("PRIVATE_VALUE");
+  });
+
+  it("does not activate a target's feed overlay or selection when the backup has neither", async () => {
+    await addBackup("b1");
+    writeTransitInputs(infra);
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+  });
+
+  it.each([selectedPair, priorPair])(
+    "leaves a checkout's original locks untouched ($generationId)",
+    async (checkout) => {
+      delete process.env.OPENMAPX_LAUNCHER_VERSION;
+      delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+      await addBackup("b1", { release: null, prepare: writeTransitInputs });
+      const locks = [
+        ["transitous.lock.json", checkout.transitous],
+        ["gbfs-catalog.lock.json", checkout.gbfs],
+      ] as const;
+      for (const [file, pin] of locks)
+        writeFileSync(join(infra, file), JSON.stringify({ $schema: "local", ...pin }), {
+          mode: 0o644,
+        });
+      expect(await run({ localRelease: true }), printed()).toBe(0);
+      expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+      for (const [file, pin] of locks) {
+        expect(readFileSync(join(infra, file), "utf8")).toBe(
+          JSON.stringify({ $schema: "local", ...pin }),
+        );
+        expect(state()?.wrote).not.toContain(file);
+      }
+    },
+  );
+
+  it.each(["incomplete", "invalid", "no-selection"])(
+    "refuses unsafe checkout seeds (%s)",
+    async (mode) => {
+      delete process.env.OPENMAPX_LAUNCHER_VERSION;
+      delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+      await addBackup("b1", {
+        release: null,
+        ...(mode === "no-selection" ? {} : { prepare: writeTransitInputs }),
+      });
+      writeFileSync(join(infra, "transitous.lock.json"), JSON.stringify(priorPair.transitous));
+      if (mode !== "incomplete")
+        writeFileSync(
+          join(infra, "gbfs-catalog.lock.json"),
+          mode === "invalid" ? "PRIVATE_VALUE" : JSON.stringify(priorPair.gbfs),
+        );
+      expect(await run({ localRelease: true })).toBe(1);
+      expectNoKitFiles();
+      expect(printed()).not.toContain("PRIVATE_VALUE");
+    },
+  );
+
+  it.each(["data", "data/overrides"])(
+    "refuses a shared writable %s before restoring any private files",
+    async (path) => {
+      await addBackup("b1", { prepare: writeTransitInputs });
+      mkdirSync(join(infra, path), { recursive: true });
+      chmodSync(join(infra, path), 0o775);
+      expect(await run()).toBe(1);
+      expectNoKitFiles();
+      expect(printed()).toContain("transit feed overlay");
+    },
+  );
+
+  it("secures an existing overlay directory and reports later corruption during restore", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    const directory = dirname(join(infra, feedPath));
+    mkdirSync(directory, { recursive: true });
+    chmodSync(directory, 0o755);
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+    writeFileSync(join(infra, feedPath), "PRIVATE_VALUE");
+    expect(await run({ resume: true })).toBe(1);
+    expect(printed()).toContain("transit feed overlay changed during recovery");
+    expect(printed()).not.toContain("PRIVATE_VALUE");
+  });
+
+  it("identifies the held MOTIS operation before selection without clearing it", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    provisionControlDirectories(infra);
+    const deadlineAt = Date.now() + 60_000;
+    const operationKey = createControlRootOperationKey({
+      notAfter: deadlineAt,
+      nonce: randomBytes(16),
+    });
+    const kind = "catalog-pins.initialize";
+    const operationFingerprint = "d".repeat(64);
+    const store = agentStoreLeases(infra, "host-cli");
+    const held = await store.acquire({
+      owner: {
+        executor: "host-cli",
+        principal: "host-cli",
+        executionId: randomUUID(),
+        operationKey,
+        operationFingerprint,
+        deadlineAt,
+        fingerprint: executionFingerprint({ kind, operationFingerprint, deadlineAt }),
+      },
+      ownerKind: kind,
+      targets: ["motis"],
+    });
+    expect(await run()).toBe(1);
+    expect(printed()).toContain(`openmapx control resolve --op ${operationKey} --as failed`);
+    expect(printed()).toContain("restore-instance --resume");
+    expect(stepsDone()).toEqual(["1"]);
+    expect(readCatalogPinSet(join(root, "instance"))).toBeNull();
+    expect(await store.read(held.leaseId)).toMatchObject({ leaseId: held.leaseId });
+  }, 15_000);
+
+  it("identifies a held catalogue lease after selection without taking it over", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    leases.held.add("L9");
+    leases.kinds.set("L9", "catalog-pins.initialize");
+    expect(await run()).toBe(1);
+    expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+    expect(printed()).toContain("openmapx control resolve --op op9 --as failed");
+    expect(printed()).toContain("restore-instance --resume");
+    expect(takeOver).not.toHaveBeenCalled();
+  });
+
+  it.each(["before", "after"])(
+    "can resume the file step %s catalogue pointer selection",
+    async (when) => {
+      await addBackup("b1", { prepare: writeTransitInputs });
+      failing.add("render");
+      expect(await run()).toBe(1);
+      const recorded = state();
+      if (!recorded) throw new Error("no progress file");
+      const file = join(infra, "catalog-pins/current.json");
+      const first = readFileSync(file);
+      if (when === "before") rmSync(file);
+      coreServices.writeRestoreInstanceState(infra, {
+        ...recorded,
+        steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+        lease: null,
+        completedAt: null,
+      });
+      expect(await run({ resume: true }), printed()).toBe(0);
+      expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+      if (when === "after") expect(readFileSync(file)).toEqual(first);
+    },
+  );
+
+  it("checks a completed file step again before resuming a render", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
+    writeFileSync(join(infra, "catalog-pins/current.json"), "{}");
+    expect(await run({ resume: true })).toBe(1);
+    expect(printed()).toContain("transit catalogues changed during recovery");
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
   });
 });
 
@@ -997,7 +1256,7 @@ describe("step 2", () => {
     expect(state()?.wrote).not.toContain("state/ops-agent/service-selection.json");
 
     rmSync(join(root, "instance"), { recursive: true });
-    mkdirSync(join(infra, "backups"), { recursive: true });
+    mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o755 });
     mkdirSync(join(infra, "secrets"), { mode: 0o700 });
     await addBackup("b1", { selection: true });
     await run();

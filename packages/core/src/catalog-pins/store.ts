@@ -49,9 +49,9 @@ function optionalRead(
     throw error;
   }
 }
-function openDirectories(rootDir: string, create: boolean) {
+function openDirectories(infraDir: string, create: boolean) {
   // The trusted mount is infra/docker; Docker may own its unmounted ancestors.
-  const docker = new AnchoredDirectory(join(rootDir, "infra/docker"));
+  const docker = new AnchoredDirectory(infraDir);
   try {
     return { docker, pins: docker.directory("catalog-pins", create, true) };
   } catch (error) {
@@ -61,11 +61,11 @@ function openDirectories(rootDir: string, create: boolean) {
   }
 }
 function directories<T>(
-  rootDir: string,
+  infraDir: string,
   create: boolean,
   run: (docker: AnchoredDirectory, pins: AnchoredDirectory | null) => T,
 ): T {
-  const { docker, pins } = openDirectories(rootDir, create);
+  const { docker, pins } = openDirectories(infraDir, create);
   try {
     return run(docker, pins);
   } finally {
@@ -78,7 +78,7 @@ async function writeDirectories<T>(
   rootDir: string,
   run: (docker: AnchoredDirectory, pins: AnchoredDirectory) => Promise<T>,
 ): Promise<T> {
-  const { docker, pins } = openDirectories(rootDir, true);
+  const { docker, pins } = openDirectories(join(rootDir, "infra/docker"), true);
   try {
     if (!pins) throw Error("Catalog pin directory unavailable");
     return await run(docker, pins);
@@ -109,7 +109,10 @@ function selected(pins: AnchoredDirectory): CatalogPinSet | null {
   }
 }
 export function readCatalogPinSet(rootDir: string): CatalogPinSet | null {
-  return directories(rootDir, false, (_docker, pins) => (pins ? selected(pins) : null));
+  return readCatalogPinSetFromInfra(join(rootDir, "infra/docker"));
+}
+export function readCatalogPinSetFromInfra(infraDir: string): CatalogPinSet | null {
+  return directories(infraDir, false, (_docker, pins) => (pins ? selected(pins) : null));
 }
 function assertCatalogRoot(rootDir: string, installation: Parameters<typeof installationState>[0]) {
   const expected = new AnchoredDirectory(installationState(installation).dataRoot);
@@ -139,26 +142,53 @@ function writeGeneration(pins: AnchoredDirectory, pair: CatalogPinSet) {
     generations.close();
   }
 }
+function checkoutPins(docker: AnchoredDirectory) {
+  const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
+    gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
+  if (!transitous && !gbfs) return null;
+  if (!transitous || !gbfs)
+    throw Error("Both legacy catalog locks are required for paired initialization");
+  const tIdentity = docker.fileIdentity("transitous.lock.json", false),
+    gIdentity = docker.fileIdentity("gbfs-catalog.lock.json", false);
+  const pair = createCatalogPinSet(
+    decodeLegacyPin(transitous, transitousPinSchema),
+    decodeLegacyPin(gbfs, gbfsPinSchema),
+  );
+  return {
+    pair,
+    verify() {
+      if (
+        canonicalJson(tIdentity) !==
+          canonicalJson(docker.fileIdentity("transitous.lock.json", false)) ||
+        canonicalJson(gIdentity) !==
+          canonicalJson(docker.fileIdentity("gbfs-catalog.lock.json", false)) ||
+        !transitous.equals(docker.read("transitous.lock.json", 256 * 1024, false)) ||
+        !gbfs.equals(docker.read("gbfs-catalog.lock.json", 256 * 1024, false))
+      )
+        throw Error("Legacy catalog locks changed during initialization");
+    },
+  };
+}
 export function preflightCatalogPinInitialization(rootDir: string): boolean {
-  return directories(rootDir, false, (docker, _pins) => {
-    const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
-      gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
-    if (!transitous && !gbfs) return false;
-    if (!transitous || !gbfs)
-      throw Error("Both legacy catalog locks are required for paired initialization");
-    createCatalogPinSet(
-      decodeLegacyPin(transitous, transitousPinSchema),
-      decodeLegacyPin(gbfs, gbfsPinSchema),
-    );
-    return true;
-  });
+  const docker = new AnchoredDirectory(join(rootDir, "infra/docker"));
+  try {
+    return checkoutPins(docker) !== null;
+  } finally {
+    docker.close();
+  }
 }
 /** Bootstrap is separate from validation/activation and never creates an approval receipt. */
 export async function initializeCatalogPinSet(options: {
   rootDir: string;
   lease: TargetLeaseAuthority;
+  restored?: CatalogPinSet;
 }): Promise<CatalogPinSet | null> {
   const owner = await catalogPinTargetOwner(options.lease);
+  if (
+    options.restored &&
+    (owner.installation.role !== "host-cli" || owner.execution.executor !== "host-cli")
+  )
+    throw Error("Catalogue recovery requires the host CLI");
   assertCatalogRoot(options.rootDir, owner.installation);
   return writeDirectories(options.rootDir, async (docker, pins) => {
     const record = (pair: CatalogPinSet | null) => {
@@ -180,28 +210,12 @@ export async function initializeCatalogPinSet(options: {
     };
     const current = selected(pins);
     if (current) return record(current);
-    const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
-      gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
-    if (!transitous && !gbfs) return record(null);
-    if (!transitous || !gbfs)
-      throw Error("Both legacy catalog locks are required for paired initialization");
-    const tIdentity = docker.fileIdentity("transitous.lock.json", false),
-      gIdentity = docker.fileIdentity("gbfs-catalog.lock.json", false);
-    const pair = createCatalogPinSet(
-      decodeLegacyPin(transitous, transitousPinSchema),
-      decodeLegacyPin(gbfs, gbfsPinSchema),
-    );
+    const checkout = options.restored ? null : checkoutPins(docker);
+    const pair = options.restored ? parseCatalogPinSet(options.restored) : checkout?.pair;
+    if (!pair) return record(null);
     writeGeneration(pins, pair);
     await catalogPinTargetOwner(options.lease);
-    if (
-      canonicalJson(tIdentity) !==
-        canonicalJson(docker.fileIdentity("transitous.lock.json", false)) ||
-      canonicalJson(gIdentity) !==
-        canonicalJson(docker.fileIdentity("gbfs-catalog.lock.json", false)) ||
-      !transitous.equals(docker.read("transitous.lock.json", 256 * 1024, false)) ||
-      !gbfs.equals(docker.read("gbfs-catalog.lock.json", 256 * 1024, false))
-    )
-      throw Error("Legacy catalog locks changed during initialization");
+    checkout?.verify();
     pins.write(
       "current.json",
       canonicalJson(
@@ -258,7 +272,9 @@ async function readJournal(rootDir: string, commit: CatalogPinCommitIdentity) {
       const raw = readPrivateRecord(state, "catalog-commits", name, 65536);
       const prior = journalSchema.parse(raw);
       if (canonicalJson(prior) !== canonicalJson(intent)) throw error;
-      const marker = directories(rootDir, false, (_docker, pins) => (pins ? pointer(pins) : null));
+      const marker = directories(join(rootDir, "infra/docker"), false, (_docker, pins) =>
+        pins ? pointer(pins) : null,
+      );
       if (canonicalJson(marker) !== canonicalJson(intent.next)) throw error;
       const repaired = {
         ...intent,
@@ -292,7 +308,7 @@ export async function readCatalogPinCommit(options: {
   const commit = catalogPinCommitIdentitySchema.parse(options.commit),
     journal = await readJournal(options.rootDir, commit);
   if (!journal) return null;
-  return directories(options.rootDir, false, (_docker, pins) => {
+  return directories(join(options.rootDir, "infra/docker"), false, (_docker, pins) => {
     const receipt = reconcile(journal, pins ? pointer(pins) : null);
     if (receipt.phase === "committed" && journal.receipt.phase !== "committed") {
       // Reading the journal checked the execution's admission.

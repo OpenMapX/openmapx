@@ -4,6 +4,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { createCatalogPinSet } from "../packages/core/src/catalog-pins/generation";
+import {
+  decodeLegacyPin,
+  gbfsPinSchema,
+  transitousPinSchema,
+} from "../packages/core/src/catalog-pins/schemas";
 import { RESTORE_REPLAY_PENDING_MESSAGE } from "../packages/core/src/jobs/restore-replay-marker";
 
 const root = resolve(import.meta.dirname, "..");
@@ -62,6 +68,165 @@ ${body}`,
 }
 
 describe("restore rehearsal", () => {
+  it("seeds only the original host before startup and checks both hosts around the scheduled backup", () => {
+    const install = script.slice(
+      script.indexOf("rehearsal_install_old_instance()"),
+      script.indexOf("rehearsal_start_minio()"),
+    );
+    expect(install).toMatch(
+      /openmapx init \.[\s\S]*seed_operator_inputs[\s\S]*openmapx compose up[\s\S]*assert_operator_inputs/,
+    );
+    // The agent must acquire the MOTIS lease before it serves health checks.
+    expect(install.slice(0, install.indexOf("assert_operator_inputs"))).not.toContain(
+      "openmapx services start",
+    );
+    expect(script.match(/^ {2}seed_operator_inputs$/gm)).toHaveLength(1);
+    expect(install).toMatch(
+      /assert_operator_inputs[^\n]*\n[^\n]*rm -- [^\n]*transitous\.lock\.json[^\n]*gbfs-catalog\.lock\.json/,
+    );
+    expect(script).toMatch(
+      /--stop-after-swap[\s\S]*record_interrupted_inputs[\s\S]*restored_compose up[\s\S]*--resume --yes/,
+    );
+    expect(script).toMatch(/rehearsal_seed_data\(\)[^}]*seed_search_marker/);
+    expect(script).toMatch(
+      /rehearsal_assert_restored\(\)[\s\S]*assert_operator_inputs[\s\S]*assert_search_omitted/,
+    );
+  });
+
+  it.each([
+    "success",
+    "no-bootstrap",
+    "different-id",
+    "transitous",
+    "gbfs",
+    "old-operation",
+    "old-commit",
+    "pending",
+    "dangling-pending",
+    "receipt",
+    "execution",
+    "invalid-pointer",
+    "rewritten",
+    "overlay",
+    "linked-overlay",
+    "public",
+    "wrong-uid",
+  ])("checks the selected pair and private feed through the deployment mounts (%s)", (mode) => {
+    const pair = createCatalogPinSet(
+      decodeLegacyPin(Buffer.from(read("infra/docker/transitous.lock.json")), transitousPinSchema),
+      decodeLegacyPin(Buffer.from(read("infra/docker/gbfs-catalog.lock.json")), gbfsPinSchema),
+    );
+    const result = runFixture(
+      `select_old_instance
+old_uid="$(id -u)"
+umask 077
+mkdir -p "$old_dir/infra/docker/data" "$new_dir/infra/docker/data/overrides"
+sudo() {
+  [[ "$1 $2" == "-n install" && "\${!#}" == "$old_dir/infra/docker/"* ]] || exit 10
+  shift 2
+  [[ "$*" == *"-o omxold -g omxold"* ]] || exit 11
+  local args=()
+  while (($#)); do
+    case "$1" in
+      -o|-g) shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  install "\${args[@]}"
+}
+running_service_container() { echo "$1"; }
+docker() {
+  if [[ "$*" == "exec data-manager cat /data/overrides/feeds-overlay.json" ]]; then
+    cat "$instance_dir/infra/docker/data/overrides/feeds-overlay.json"
+  else
+    [[ "$1 $2 $3" == "exec -i --workdir" && "$4" == "$instance_dir/infra/docker" && "$5 $6" == "ops-agent node" ]] || exit 12
+    (cd "$4" && shift 5 && "$@")
+  fi
+}
+seed_operator_inputs
+for lock in transitous.lock.json gbfs-catalog.lock.json; do
+  cmp "$root/infra/docker/$lock" "$old_dir/infra/docker/$lock"
+  [[ ! -e "$new_dir/infra/docker/$lock" ]] || exit 13
+done
+select_pair() {
+  local pins="$instance_dir/infra/docker/catalog-pins"
+  mkdir -p "$pins/generations"
+  node - "$pins" "$1" "$2" <<'JS'
+const fs = require("node:fs");
+const [dir,host,mode] = process.argv.slice(2);
+const pair = ${JSON.stringify(pair)};
+if (mode === "different-id") pair.generationId = "a".repeat(64);
+if (mode === "transitous" || mode === "gbfs") pair[mode].lockedBy = "changed";
+const pointer = {
+  version: 1, generationId: pair.generationId, fingerprint: "b".repeat(64),
+  committedAt: "2026-10-30T00:19:48.555Z",
+  operationKey: "opk1_" + (mode === "old-operation" ? "old" : host).repeat(8),
+  commitId: host === "old" || mode === "old-commit" ? "05719707-2a6e-4250-bf76-27a790e7913e" : "fcf252c5-5e1e-49fb-96b6-b7987ff68a3c"
+};
+if (mode === "invalid-pointer") delete pointer.fingerprint;
+fs.writeFileSync(dir + "/current.json", JSON.stringify(pointer));
+fs.writeFileSync(dir + "/generations/" + pair.generationId + ".json", JSON.stringify(pair));
+JS
+}
+if [[ "$mode" != no-bootstrap ]]; then select_pair old original; fi
+echo "check original"
+assert_operator_inputs "$old_uid"
+select_new_instance
+select_pair new "$mode"
+dest="$new_dir/infra/docker"
+cp "$old_dir/infra/docker/data/overrides/feeds-overlay.json" "$dest/data/overrides/"
+echo "check restored"
+record_interrupted_inputs
+case "$mode" in
+  pending) echo '{}' >"$dest/catalog-pins/pending.json" ;;
+  dangling-pending) ln -s missing "$dest/catalog-pins/pending.json" ;;
+  receipt) dir="$dest/state/ops-agent/control/catalog-commits"; mkdir -p "$dir"; echo '{}' >"$dir/initialization-$old_catalog_operation.json" ;;
+  execution) dir="$dest/state/ops-agent/control/executions"; mkdir -p "$dir"; echo '{}' >"$dir/$old_catalog_operation.json" ;;
+  rewritten) echo >>"$dest/catalog-pins/current.json" ;;
+  overlay) echo '{}' >"$dest/data/overrides/feeds-overlay.json" ;;
+  linked-overlay) ln "$dest/data/overrides/feeds-overlay.json" "$dest/extra-copy.json" ;;
+  public) chmod 0644 "$dest/catalog-pins/current.json" ;;
+esac
+uid="$(id -u)"
+if [[ "$mode" == wrong-uid ]]; then uid=$((uid + 1)); fi
+assert_operator_inputs "$uid"`,
+      mode,
+    );
+    expect(result.stdout, result.stderr).toContain(
+      mode === "no-bootstrap" ? "check original" : "check restored",
+    );
+    expect(result.status, result.stderr).toBe(mode === "success" ? 0 : 1);
+  });
+
+  it.each(["success", "retained", "lost-setting", "unseeded"])(
+    "checks the generated marker and durable preference (%s)",
+    (mode) => {
+      const result = runFixture(
+        `platform_sql() {
+  local sql
+  sql="$(cat)"
+  if [[ "$sql" == *"CREATE TABLE osm_search.rehearsal_marker"* ]]; then
+    [[ "$sql" == *"SET ROLE openmapx_data_manager"* && "$sql" == *"INSERT INTO osm_search.rehearsal_marker"* && "$sql" == *"INSERT INTO data_manager.ambient_places_setting"* ]] || exit 21
+    if [[ "$mode" != unseeded ]]; then echo '1|t'; fi
+  else
+    [[ "$sql" == *"to_regclass('osm_search.rehearsal_marker') IS NULL"* && "$sql" == *"data_manager.ambient_places_setting"* ]] || exit 22
+    case "$mode" in
+      retained) echo 'f|t' ;;
+      lost-setting) : ;;
+      *) echo 't|t' ;;
+    esac
+  fi
+}
+seed_search_marker
+echo seeded
+assert_search_omitted`,
+        mode,
+      );
+      expect(result.stdout.includes("seeded"), result.stderr).toBe(mode !== "unseeded");
+      expect(result.status, result.stderr).toBe(mode === "success" ? 0 : 1);
+    },
+  );
+
   it.each(["success", "install-failure"])(
     "keeps settings private inside the old launcher's mount only during install (%s)",
     (mode) => {

@@ -138,6 +138,13 @@ afterEach(() => {
   closeControlInstallation(installation);
   rmSync(root, { recursive: true, force: true });
 });
+it("does not accept a recovery selection from the agent", async () => {
+  const restored = createCatalogPinSet(transitous, gbfs);
+  await expect(initializeCatalogPinSet({ rootDir: root, lease, restored })).rejects.toThrow(
+    /host CLI/,
+  );
+  expect(readCatalogPinSet(root)).toBeNull();
+});
 it("imports both exact legacy pins once, ignoring later compatibility-file changes", async () => {
   legacy();
   expect(readCatalogPinSet(root)).toBeNull();

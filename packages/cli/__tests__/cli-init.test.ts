@@ -155,6 +155,20 @@ describe("openmapx init", () => {
     expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
   });
 
+  it.each([true, false])(
+    "keeps new recovery paths writable only by the owner under umask 002 (env=%s)",
+    (env) => {
+      const previous = process.umask(0o002);
+      try {
+        initInstance(dir, { env, dockerGid: () => SOCKET_GID });
+      } finally {
+        process.umask(previous);
+      }
+      for (const path of ["infra", "infra/docker", "infra/docker/data", "infra/docker/backups"])
+        expect(statSync(join(dir, path)).mode & 0o022, path).toBe(0);
+    },
+  );
+
   it("keeps an existing layout and the operator's .env with --no-env", async () => {
     touch(join(dir, "infra/docker/.env"));
     mkdirSync(join(dir, "infra/docker/data/osm"), { recursive: true });

@@ -163,7 +163,8 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
 
   for (const [name, mode] of LAYOUT) {
     const directory = join(infraDir, name);
-    mkdirSync(directory, { recursive: true });
+    // Recovery requires owner-only writes, even on hosts with umask 002.
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
     if (mode !== null) chmodSync(directory, mode);
   }
   if (example === null) return { envFile: null };

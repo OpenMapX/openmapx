@@ -32,7 +32,18 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseEnv } from "node:util";
-import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
+import {
+  closeControlInstallation,
+  type LeaseSettlement,
+  openControlInstallation,
+  provisionControlDirectories,
+  TargetBusyError,
+} from "@openmapx/core/build-artifacts";
+import {
+  initializeManagedCatalogPins,
+  preflightCatalogPinInitialization,
+  readCatalogPinSet,
+} from "@openmapx/core/catalog-pins";
 import { canonicalJson, type ExecutionRef } from "@openmapx/core/ops";
 import { atomicWrite, fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
@@ -83,6 +94,7 @@ import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
+import { ensurePlatformPrivateDirectory } from "../lib/platform-secret-files";
 import { releaseResolutionDocker } from "../lib/release";
 import {
   liveRestoreRecord,
@@ -898,6 +910,16 @@ function assertDirectoriesOrMissing(infraDir: string, path: string): void {
       throw error;
     }
     if (!stats.isDirectory()) throw new Error(`infra/docker/${directory} is not a directory`);
+    if (
+      path === coreServices.FEED_OVERLAY_PATH &&
+      (stats.uid !== process.geteuid?.() ||
+        (stats.mode & 0o022) !== 0 ||
+        (directory === dirname(path) && stats.gid !== process.getegid?.()))
+    ) {
+      throw new Error(
+        `Cannot restore the transit feed overlay. Check ownership and write permissions on infra/docker/${directory}.`,
+      );
+    }
   }
 }
 
@@ -909,6 +931,112 @@ function prepareDirectory(infraDir: string, path: string): void {
   if (!stats.isDirectory())
     throw new Error(`infra/docker/${relative(infraDir, directory)} is not a directory`);
   if (path === JOURNAL_FILE) chmodSync(directory, 0o700);
+  if (path === coreServices.FEED_OVERLAY_PATH) ensurePlatformPrivateDirectory(directory);
+}
+
+const CATALOG_SEEDS = ["transitous.lock.json", "gbfs-catalog.lock.json"];
+const CATALOG_POINTER = "catalog-pins/current.json";
+
+function recordKitPath(run: RestoreRun, path: string): void {
+  if (!run.state.wrote.includes(path)) {
+    run.state.wrote.push(path);
+    saveState(run);
+  }
+}
+
+function restoredSelection(rootDir: string) {
+  try {
+    return readCatalogPinSet(rootDir);
+  } catch {
+    throw new Error("The selected transit catalogues changed during recovery");
+  }
+}
+
+/** Refuse foreign inputs before writing any file. The checkout defaults never become restore targets. */
+function transitFiles(run: RestoreRun): KitFile[] {
+  const { infraDir, state, kit, rootDir } = run;
+  const overlay = kit.entries.get(coreServices.FEED_OVERLAY_PATH);
+  const pair = kit.catalogPins;
+  const files: KitFile[] = [];
+  assertDirectoriesOrMissing(infraDir, coreServices.FEED_OVERLAY_PATH);
+  if (overlay)
+    files.push({ path: coreServices.FEED_OVERLAY_PATH, bytes: overlay.bytes, mode: 0o600 });
+  else if (pathExists(join(infraDir, coreServices.FEED_OVERLAY_PATH)))
+    throw new Error("A local transit feed overlay is already present. Restore on a fresh host.");
+
+  assertDirectoriesOrMissing(infraDir, CATALOG_POINTER);
+  const store = join(infraDir, "catalog-pins");
+  if (pathExists(store) && readdirSync(store).length) {
+    if (!pair || !state.wrote.includes(CATALOG_POINTER))
+      throw new Error("The transit catalogue store is not empty. Restore on a fresh host.");
+    const current = restoredSelection(rootDir);
+    if (current && current.generationId !== pair.generationId)
+      throw new Error("The selected transit catalogues differ from this backup");
+  }
+  checkCheckoutDefaults(run);
+  return files;
+}
+
+function checkCheckoutDefaults(run: RestoreRun): void {
+  const { infraDir, rootDir, kit } = run;
+  if (CATALOG_SEEDS.some((path) => pathExists(join(infraDir, path)))) {
+    // A checkout's tracked defaults can predate the selected pair. Only a
+    // complete, valid pair may remain, and only under a restored selection.
+    if (!run.release && kit.catalogPins) {
+      try {
+        if (preflightCatalogPinInitialization(rootDir)) return;
+      } catch {
+        throw new Error("The checkout's transit catalogue lock files are incomplete or invalid");
+      }
+    }
+    throw new Error(
+      "The host already has transit catalogue lock files. Restore with an empty catalogue store and no bootstrap files.",
+    );
+  }
+}
+
+/** The bootstrap takes its own MOTIS lease, before the all-services restore lease. */
+async function initializeRestoredCatalogues(run: RestoreRun): Promise<void> {
+  const { infraDir, rootDir, kit } = run;
+  if (!kit.catalogPins) return;
+  recordKitPath(run, CATALOG_POINTER);
+  ensurePlatformPrivateDirectory(join(infraDir, "catalog-pins"));
+  provisionControlDirectories(infraDir);
+  const installation = openControlInstallation({
+    infraDir,
+    role: "host-cli",
+    serviceIds: ["motis"],
+  });
+  try {
+    const restored = await initializeManagedCatalogPins({
+      rootDir,
+      installation,
+      restored: kit.catalogPins,
+    });
+    if (restored?.generationId !== kit.catalogPins.generationId)
+      throw new Error("The selected transit catalogues differ from this backup");
+  } finally {
+    closeControlInstallation(installation);
+  }
+}
+
+/** An interruption may leave the restored inputs unattended before first start. */
+function verifyRestoredTransit(run: RestoreRun): void {
+  const { kit, rootDir, infraDir } = run;
+  const overlay = kit.entries.get(coreServices.FEED_OVERLAY_PATH);
+  try {
+    const local = coreServices.readRecoveryFeedOverlay(infraDir);
+    if (overlay ? !local?.equals(overlay.bytes) : local !== null) throw new Error();
+  } catch {
+    throw new Error("The local transit feed overlay changed during recovery");
+  }
+  checkCheckoutDefaults(run);
+  if (kit.catalogPins) {
+    if (restoredSelection(rootDir)?.generationId !== kit.catalogPins.generationId)
+      throw new Error("The selected transit catalogues changed during recovery");
+  } else if (pathExists(join(infraDir, CATALOG_POINTER))) {
+    throw new Error("Unexpected transit catalogues appeared during recovery");
+  }
 }
 
 /**
@@ -976,6 +1104,7 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
       : []),
     ...keyPaths().map((path) => ({ path, bytes: kitBytes(kit, path), mode: 0o444 })),
     { path: JOURNAL_FILE, bytes: kitBytes(journalKit, paths.journal), mode: 0o600 },
+    ...transitFiles(run),
     ...operatorFiles().flatMap((path) => {
       const entry = kit.entries.get(path);
       return entry ? [{ path, bytes: entry.bytes, mode: (entry.mode & 0o600) | 0o400 }] : [];
@@ -992,10 +1121,7 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   for (const file of files) removeTemporaryCopies(join(infraDir, file.path));
 
   for (const file of files) {
-    if (!state.wrote.includes(file.path)) {
-      state.wrote.push(file.path);
-      saveState(run);
-    }
+    recordKitPath(run, file.path);
     prepareDirectory(infraDir, file.path);
     const target = join(infraDir, file.path);
     if (file.path === coreServices.RESTORE_INSTANCE_PLATFORM_FILE) {
@@ -1004,6 +1130,7 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
       writeFileReplacing(target, file.bytes, file.mode);
     }
   }
+  await initializeRestoredCatalogues(run);
   for (const key of env.changed) deps.print(`Rewrote ${key} in infra/docker/.env for this host`);
   // Later steps, and the release resolution, read the kit's settings.
   deps.loadEnv();
@@ -1517,6 +1644,7 @@ async function leasedSteps(run: RestoreRun): Promise<void> {
         launcherContainerId: run.launcherContainerId,
       };
       saveState(run);
+      if (!run.state.steps["8"]) verifyRestoredTransit(run);
       // A resume after a reboot or a stop: the database servers must answer before step 6 or 7.
       const pending = LEASED_STEPS.find((step) => !run.state.steps[step.step]);
       if (run.state.steps["5"] && (pending?.step === "6" || pending?.step === "7")) {
@@ -1586,6 +1714,16 @@ export async function restoreInstance(
     // The lease is taken once the extension records exist, so it covers their services.
     return (await runLeasedSteps(run, pending?.launcherContainerId)) ? 0 : 1;
   } catch (error) {
+    if (
+      (error instanceof TargetBusyError || error instanceof HostTargetsBusyError) &&
+      error.holder?.ownerKind === "catalog-pins.initialize" &&
+      error.holder.owner.executor === "host-cli"
+    ) {
+      deps.error(
+        `${error.message}. Check openmapx control status. Only after confirming the catalogue operation has stopped, run openmapx control resolve --op ${error.holder.owner.operationKey} --as failed, then run restore-instance --resume again.`,
+      );
+      return 1;
+    }
     deps.error((error as Error).message);
     return 1;
   }
