@@ -1609,7 +1609,7 @@ describe("administrative backup runtime", () => {
       expect(JSON.stringify(pages)).not.toContain(rootDir);
     });
 
-    it("reports no retention when the platform configuration cannot be read", async () => {
+    it("reports no retention when the host limit is invalid", async () => {
       const { list } = await store();
       vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
       await expect(list()).resolves.toMatchObject({

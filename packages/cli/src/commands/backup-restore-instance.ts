@@ -774,7 +774,7 @@ async function chooseJournalKit(run: KitContext): Promise<RecoveryKit | null> {
   throw new Error("Cannot establish the newest erasure journal in the backup store");
 }
 
-/** The kit's retention, from its saved platform settings and its `.env`. */
+/** Validate the saved platform settings and read the backup age from the kit's `.env`. */
 function kitRetentionDays(kit: RecoveryKit, env: Record<string, string | undefined>): number {
   const saved = coreServices.platformConfigurationSchema.safeParse(kit.platform);
   if (!saved.success) {

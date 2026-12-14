@@ -35,9 +35,7 @@ runs per service, restoring a service's database and its volumes together. The
 backup list cannot be shown while the operations agent is unavailable.
 
 The extension update's backup now holds only the OpenMapX database and the
-backup-enabled volumes of that extension's services. The privacy page and the
-access report state the backup retention the operations agent applies,
-including a value an administrator adopted in the admin UI.
+backup-enabled volumes of that extension's services. The privacy page and the access report show the maximum backup age the operations agent applies. If the agent cannot confirm it, they use the API's configured host limit.
 
 On the command line, `openmapx backup verify <name>` checks a backup's files
 against its manifest and records the result. `backup list` shows each backup's
