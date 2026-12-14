@@ -598,16 +598,17 @@ apply_backup_schedule 23:56
     expect(script).toContain('assert_backup_schedule "$scheduled_time"');
   });
 
-  it.each(["ok", "early", "missing", "duplicate", "failed", "unreadable"])(
+  it.each(["ok", "late", "early", "missing", "duplicate", "failed", "one-failed", "unreadable"])(
     "requires one scheduled backup from competing host launches (%s)",
     (mode) => {
       const result = runFixture(
         `
-date() { echo 120; }
+date() { if [[ "$mode" == late ]]; then echo 181; else echo 120; fi; }
 sleep() { [[ "$1" == 60 ]] && echo waited; }
 openmapx() {
   [[ "$*" == "backup run-due" ]] || return 42
   echo run >>"$work/invocations"
+  if [[ "$mode" == one-failed ]]; then mkdir "$work/winner"; return; fi
   [[ "$mode" != failed ]]
 }
 platform_sql() {
@@ -630,9 +631,11 @@ cat "$work/invocations"
 `,
         mode,
       );
-      if (mode === "ok") {
+      if (mode === "ok" || mode === "late") {
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout.trim().split("\n")).toEqual(["waited", "run", "run"]);
+        expect(result.stdout.trim().split("\n")).toEqual(
+          mode === "ok" ? ["waited", "run", "run"] : ["run", "run"],
+        );
       } else {
         expect(result.status).toBe(1);
         expect(result.stderr).toContain("scheduled backup");

@@ -35,7 +35,13 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     let root: string;
     let infra: string;
     const create = vi.fn(async (_input: { name: string; labels: Record<string, string> }) => {});
-    const run = (now = "2026-03-16T06:00:00Z") => runDueBackup(root, create, () => new Date(now));
+    const run = (now = "2026-03-16T06:00:00Z") =>
+      runDueBackup(
+        root,
+        create,
+        async () => [{ id: "postgis" }],
+        () => new Date(now),
+      );
     const jobs =
       () => db.sql`SELECT id, payload, result, status, error, created_by_user_id, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished
       FROM admin_job WHERE type='backup.schedule.run'`;
@@ -44,7 +50,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     beforeAll(async () => {
       db = await createMigratedPostgresContainer();
       await db.sql.unsafe(`
-      CREATE ROLE openmapx_api;
+      CREATE ROLE openmapx_api LOGIN;
       GRANT USAGE ON SCHEMA public, data_manager TO openmapx_api;
       GRANT SELECT, INSERT, UPDATE ON public.admin_job TO openmapx_api;
       GRANT SELECT ON public.attention_observation, public.restore_replay_pending,
@@ -54,6 +60,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(match).toBeGreaterThan(0);
         expect(args[match - 1]).toBe("postgis");
         const cmd = args.slice(match);
+        expect(cmd[cmd.indexOf("-U") + 1]).toBe("openmapx_api");
         expect(cmd[cmd.indexOf("-d") + 1]).toBe("openmapx");
         cmd[cmd.indexOf("-d") + 1] = "openmapx_test";
         const result = await db.container.exec(cmd);
@@ -189,6 +196,55 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       configure(enabled);
       await run();
       expect(create).not.toHaveBeenCalled();
+    });
+
+    it.each(["queued", "cancel_pending"])(
+      "settles a stranded %s job without dispatch",
+      async (status) => {
+        await db.sql`INSERT INTO admin_job(type,status,payload) VALUES ('backup.schedule.run',${status},jsonb_build_object('slot',${SLOT}::text))`;
+        await run();
+        expect(await jobs()).toEqual([
+          expect.objectContaining({ status: "failed", finished: true }),
+        ]);
+        expect(create).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps an interrupted directory and still takes the next due backup", async () => {
+      await db.sql`INSERT INTO admin_job(type,status,payload,started_at) VALUES ('backup.schedule.run','running',jsonb_build_object('slot',${SLOT}::text),${SLOT})`;
+      const directory = join(infra, "backups", NAME);
+      mkdirSync(directory, { mode: 0o700 });
+      await expect(run("2026-03-17T05:23:00Z")).resolves.toBe("created");
+      expect(create).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "2026-03-17T04-23-00Z" }),
+      );
+      expect((await jobs()).map((row) => row.status).sort()).toEqual(["failed", "succeeded"]);
+      expect(lstatSync(directory).isDirectory()).toBe(true);
+    });
+
+    it("preserves the backup error when the database stops before failure can be recorded", async () => {
+      const failure = Error("interrupted");
+      create.mockImplementationOnce(async () => {
+        vi.mocked(dockerCompose).mockRejectedValueOnce(Error("offline"));
+        throw failure;
+      });
+      await expect(run()).rejects.toBe(failure);
+      await run();
+      expect(await jobs()).toEqual([expect.objectContaining({ status: "failed", finished: true })]);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it("defers when another launcher is reclaiming the store lock", async () => {
+      const lock = services.backupStoreLockPath(infra);
+      vi.spyOn(services, "withBackupStoreLock").mockRejectedValueOnce(
+        new services.LockBusyError(`${lock}.reclaim`, undefined),
+      );
+      try {
+        await expect(run()).resolves.toBe("busy");
+        expect(await jobs()).toEqual([]);
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
     it("defers during a rebuild even between the leased steps", async () => {

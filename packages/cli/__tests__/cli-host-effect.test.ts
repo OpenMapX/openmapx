@@ -89,13 +89,16 @@ it.each([
   "backup.restore",
   "backup.restore-instance",
   "backup.create",
+  "services.stop",
+  "compose.down",
+  "configurationMaintenance.prepare",
 ])("defers the host backup timer for a held %s lease", async (kind) => {
   const { runDueBackup } = await import("../src/lib/backup-schedule");
   writeFileSync(join(infraDir, ".env"), "BACKUPS_SCHEDULE_ENABLED=true", { mode: 0o600 });
   const release = await holdTargets(["postgis"], kind);
   try {
     const create = vi.fn();
-    await expect(runDueBackup(root, create)).resolves.toBe("busy");
+    await expect(runDueBackup(root, create, async () => [{ id: "postgis" }])).resolves.toBe("busy");
     expect(create).not.toHaveBeenCalled();
     expect(held()).toEqual(["postgis"]);
   } finally {

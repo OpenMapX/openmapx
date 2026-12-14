@@ -161,7 +161,7 @@ it("defers the daily host timer under the lock for an open release update", asyn
   writeFileSync(join(infraDir, ".env"), "BACKUPS_SCHEDULE_ENABLED=true", { mode: 0o600 });
   publishOpenUpdate();
   const create = vi.fn();
-  await expect(runDueBackup(root, create)).resolves.toBe("busy");
+  await expect(runDueBackup(root, create, async () => [{ id: "postgis" }])).resolves.toBe("busy");
   expect(create).not.toHaveBeenCalled();
 });
 

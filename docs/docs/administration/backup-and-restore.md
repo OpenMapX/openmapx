@@ -108,6 +108,7 @@ On Linux with systemd, save the following as `/etc/systemd/system/openmapx-backu
 ```ini
 [Unit]
 Description=Take the daily OpenMapX backup when due
+After=docker.service
 
 [Service]
 Type=oneshot

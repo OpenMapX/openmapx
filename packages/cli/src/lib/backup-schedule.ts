@@ -11,6 +11,7 @@ import {
   listRunningServices,
 } from "./backup-common";
 import { databaseClientExec } from "./database-session";
+import { log } from "./output";
 import { repoPaths } from "./paths";
 
 type CreateInstance = (options: {
@@ -37,7 +38,9 @@ function schedule(infraDir: string) {
   return { scheduleEnabled: enabled === "1" || enabled === "true", scheduleTime };
 }
 
-function hostBusy(infraDir: string): boolean {
+type DiscoverServices = () => Promise<{ id: string }[]>;
+
+async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
   // The restore progress file still fences a rebuild between leased steps.
   try {
     services.assertNoRestoreInProgress(infraDir);
@@ -47,10 +50,12 @@ function hostBusy(infraDir: string): boolean {
   }
   if (services.openReleaseUpdate(infraDir)) return true;
   const store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "host-cli" });
-  return store
-    .list()
-    .some(({ ownerKind }) =>
+  const leases = store.list();
+  if (leases.length === 0) return false;
+  if (
+    leases.some(({ ownerKind }) =>
       [
+        "configurationMaintenance.prepare",
         "release.apply",
         "release.finish",
         "release.revert",
@@ -58,7 +63,12 @@ function hostBusy(infraDir: string): boolean {
         "backup.restore",
         "backup.restore-instance",
       ].includes(ownerKind),
-    );
+    )
+  )
+    return true;
+  // A stop or replacement of any backup source must finish before we spend a slot.
+  const held = new Set(leases.flatMap((lease) => lease.targets));
+  return (await discover()).some(({ id }) => held.has(id));
 }
 
 // Only UTC timestamps, derived names and UUIDs enter the fixed statements.
@@ -78,7 +88,7 @@ async function query(ctx: ComposeContext, sql: string): Promise<string> {
         "-w",
         "-qAt",
         "-U",
-        "postgres",
+        services.API_DATABASE_ROLE,
         "-d",
         "openmapx",
         "-v",
@@ -86,7 +96,6 @@ async function query(ctx: ComposeContext, sql: string): Promise<string> {
         "-c",
         `SET LOCAL search_path TO pg_catalog, pg_temp;
        SET LOCAL statement_timeout TO '10s';
-       SET LOCAL ROLE openmapx_api;
        ${sql}`,
       ],
       { timeoutMs: 20_000 },
@@ -111,7 +120,7 @@ async function previousAttempt(ctx: ComposeContext): Promise<Attempt | null | "b
     ctx,
     `SELECT CASE WHEN ${ready} THEN COALESCE((
     SELECT json_build_object('id',id,'slot',left(payload->>'slot',25))::text
-    FROM public.admin_job WHERE type='backup.schedule.run' AND status='running'
+    FROM public.admin_job WHERE type='backup.schedule.run' AND ${active}
   ),'null') ELSE 'busy' END`,
   );
   if (row === "busy") return row;
@@ -155,7 +164,7 @@ async function finish(ctx: ComposeContext, job: Attempt, name: string | null) {
   const id = await query(
     ctx,
     `UPDATE public.admin_job SET ${outcome}, finished_at=now()
-    WHERE id=${literal(job.id)} AND type='backup.schedule.run' AND status='running'
+    WHERE id=${literal(job.id)} AND type='backup.schedule.run' AND ${active}
       AND payload->>'slot'=${literal(job.slot)} RETURNING id`,
   );
   if (id !== job.id) throw Error("Could not confirm the scheduled backup result");
@@ -201,6 +210,7 @@ function existingBackup(
 export async function runDueBackup(
   rootDir: string,
   create: CreateInstance,
+  discover: DiscoverServices,
   now = () => new Date(),
 ): Promise<"busy" | "idle" | "created" | "existing"> {
   const { infraDir } = repoPaths(rootDir);
@@ -209,7 +219,7 @@ export async function runDueBackup(
     return await services.withBackupStoreLock(
       infraDir,
       async () => {
-        if (hostBusy(infraDir)) return "busy";
+        if (await hostBusy(infraDir, discover)) return "busy";
         const policy = schedule(infraDir);
         const ctx = ctxFromRepo(rootDir);
         if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return "busy";
@@ -222,9 +232,14 @@ export async function runDueBackup(
           let found = false;
           try {
             found = existingBackup(infraDir, instanceId, name, prior.id);
-          } finally {
-            await finish(ctx, prior, found ? name : null);
+          } catch {
+            // A killed writer can leave a partial directory. Preserve it for
+            // inspection without preventing the next, distinct daily slot.
+            log.warn(
+              `Could not confirm the previous scheduled backup ${name}. Inspect it on the host.`,
+            );
           }
+          await finish(ctx, prior, found ? name : null);
         }
         const slot = services.mostRecentSlot({ ...policy, now: now(), instanceId });
         if (!slot) return "idle";
@@ -237,7 +252,13 @@ export async function runDueBackup(
           if (!existing)
             await create({ name, labels: { [labels.purpose]: "scheduled", [labels.job]: job.id } });
         } catch (error) {
-          await finish(ctx, job, null);
+          try {
+            await finish(ctx, job, null);
+          } catch {
+            // The next check reconciles the running row. Preserve the writer's
+            // error, including the exit status for an interrupted backup.
+            log.warn("Could not record the failure. Run openmapx backup run-due again.");
+          }
           throw error;
         }
         await finish(ctx, job, name);
@@ -249,7 +270,8 @@ export async function runDueBackup(
   } catch (error) {
     if (
       error instanceof services.LockBusyError &&
-      error.path === services.backupStoreLockPath(infraDir)
+      (error.path === services.backupStoreLockPath(infraDir) ||
+        error.path === `${services.backupStoreLockPath(infraDir)}.reclaim`)
     )
       return "busy";
     throw error;

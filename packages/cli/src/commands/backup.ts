@@ -1460,7 +1460,11 @@ export function registerBackupCommands(program: Command): void {
     .action(async () => {
       try {
         assertRunsOnHost("backup run-due");
-        const result = await runDueBackup(repoPaths().root, createBackup);
+        const result = await runDueBackup(
+          repoPaths().root,
+          createBackup,
+          discoverBackupableServices,
+        );
         if (result === "busy") {
           log.info(
             "Daily backup deferred. Check running services and open operations if this persists.",
