@@ -90,7 +90,7 @@ export function BackupPruneControls() {
           {t("previewExpiredBackups")}
         </Button>
         <Button component={Link} href="/admin/system/backups#backup-retention">
-          {t("editBackupRetentionPolicy")}
+          {t("viewBackupRetentionPolicy")}
         </Button>
       </Stack>
       <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -111,7 +111,6 @@ export function BackupPruneControls() {
             <Typography>
               {t("retentionPolicy", {
                 days: intent?.preview.retentionDays ?? 0,
-                source: intent?.preview.policySource ?? "",
               })}
             </Typography>
             <Typography>

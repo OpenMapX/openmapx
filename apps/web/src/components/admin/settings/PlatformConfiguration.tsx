@@ -41,10 +41,8 @@ import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialo
 import { platformPreviewStorageKey, usePlatformPreviewDiscard } from "./PlatformPreviewLifecycle";
 import {
   buildPlatformCandidate,
-  PLATFORM_SCOPE_FIELDS,
-  PLATFORM_SCOPE_HREF,
+  PLATFORM_FIELDS,
   type PlatformDraft,
-  type PlatformScope,
   platformPreviewWithinScope,
 } from "./platformScope";
 
@@ -61,7 +59,7 @@ const emptyConfirmations = {
 
 /** Effective ownership and retained job links stay available after a browser reconnect. */
 class PlatformScopeError extends AdminDisplayError {}
-export function PlatformConfiguration({ scope = "deployment" }: { scope?: PlatformScope } = {}) {
+export function PlatformConfiguration() {
   const t = useTranslations("adminSettings.platform");
   const { actorId } = useAccountAdmin(),
     { client, apiUrl } = useActivityClient();
@@ -76,7 +74,7 @@ export function PlatformConfiguration({ scope = "deployment" }: { scope?: Platfo
   return (
     <Paper variant="outlined" sx={{ p: 2, maxWidth: 800 }}>
       <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 650 }}>
-        {t("title", { scope })}
+        {t("title")}
       </Typography>
       {query.isError && (
         <Alert
@@ -88,10 +86,9 @@ export function PlatformConfiguration({ scope = "deployment" }: { scope?: Platfo
       )}
       {query.data ? (
         <PlatformForm
-          key={JSON.stringify([apiUrl, actorId, scope, query.data.expectedCurrentRevisionId])}
+          key={JSON.stringify([apiUrl, actorId, query.data.expectedCurrentRevisionId])}
           view={query.data}
           actorId={actorId}
-          scope={scope}
           onReload={() => void query.refetch()}
         />
       ) : (
@@ -103,12 +100,10 @@ export function PlatformConfiguration({ scope = "deployment" }: { scope?: Platfo
 function PlatformForm({
   view,
   actorId,
-  scope,
   onReload,
 }: {
   view: View["data"];
   actorId: string;
-  scope: PlatformScope;
   onReload: () => void;
 }) {
   const t = useTranslations("adminSettings.platform");
@@ -116,24 +111,11 @@ function PlatformForm({
   const register = useOptionalAdminJobRegistration();
   const queryClient = useQueryClient();
   const { client, apiUrl } = useActivityClient(),
-    storageKey = platformPreviewStorageKey(apiUrl, actorId, scope);
+    storageKey = platformPreviewStorageKey(apiUrl, actorId);
   const owner = useAdminMutationOwner(
     client,
-    JSON.stringify([actorId, scope, view.expectedCurrentRevisionId]),
+    JSON.stringify([actorId, view.expectedCurrentRevisionId]),
   );
-  const scopeFields: readonly Field[] = PLATFORM_SCOPE_FIELDS[scope];
-  useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (scope !== "retention" || id !== "backup-retention") return;
-    const timer = setTimeout(() => {
-      const field = document.getElementById(id);
-      field?.scrollIntoView?.({ block: "center" });
-      (
-        field?.querySelector<HTMLElement>("input:not(:disabled),button:not(:disabled)") ?? field
-      )?.focus();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [scope]);
   const [retained, setRetained] = useState<ReturnType<
     typeof adminPlatformPreviewRetainedSchema.parse
   > | null>(() => {
@@ -148,8 +130,7 @@ function PlatformForm({
         platformPreviewWithinScope(
           parsed.preview,
           view,
-          buildPlatformCandidate(view.configuration, parsed.preview.configuration, scope),
-          scope,
+          buildPlatformCandidate(view.configuration, parsed.preview.configuration),
         );
       if (!valid) sessionStorage.removeItem(storageKey);
       return valid ? parsed : null;
@@ -158,16 +139,14 @@ function PlatformForm({
     }
   });
   const ordinaryDraft = useAdminDraft({
-    id: `platform:${scope}`,
-    baseline: Object.fromEntries(scopeFields.map((key) => [key, view.configuration[key] ?? null])),
-    editableKeys: scopeFields,
+    id: "platform:deployment",
+    baseline: Object.fromEntries(
+      PLATFORM_FIELDS.map((key) => [key, view.configuration[key] ?? null]),
+    ),
+    editableKeys: PLATFORM_FIELDS,
     signature: "platform-v1",
   });
-  const draft = buildPlatformCandidate(
-    view.configuration,
-    ordinaryDraft.values as PlatformDraft,
-    scope,
-  );
+  const draft = buildPlatformCandidate(view.configuration, ordinaryDraft.values as PlatformDraft);
   const initialized = useRef(false);
   useEffect(() => {
     if (initialized.current) return;
@@ -175,10 +154,10 @@ function PlatformForm({
     if (retained && !ordinaryDraft.dirty)
       ordinaryDraft.setValues(
         Object.fromEntries(
-          scopeFields.map((key) => [key, retained.preview.configuration[key] ?? null]),
+          PLATFORM_FIELDS.map((key) => [key, retained.preview.configuration[key] ?? null]),
         ),
       );
-  }, [retained, ordinaryDraft, scopeFields]);
+  }, [retained, ordinaryDraft]);
   const [confirmations, setConfirmations] = useState(emptyConfirmations),
     [proof, setProof] = useState<string>(),
     [reauth, setReauth] = useState(false),
@@ -233,7 +212,7 @@ function PlatformForm({
       const edits = Object.fromEntries(
         ordinaryDraft.dirtyKeys.map((key) => [key, ordinaryDraft.values[key]]),
       ) as PlatformDraft;
-      const candidate = buildPlatformCandidate(fresh.configuration, edits, scope);
+      const candidate = buildPlatformCandidate(fresh.configuration, edits);
       const parsed = adminPlatformPreviewInputSchema.safeParse({
         expectedCurrentRevisionId: fresh.expectedCurrentRevisionId,
         changes: candidate,
@@ -247,7 +226,7 @@ function PlatformForm({
           { client },
         ),
       );
-      if (!platformPreviewWithinScope(value.preview, fresh, candidate, scope))
+      if (!platformPreviewWithinScope(value.preview, fresh, candidate))
         throw new PlatformScopeError(t("previewOutOfScope"));
       return { value, fresh, epoch };
     },
@@ -268,12 +247,8 @@ function PlatformForm({
       if (!retained || Date.parse(retained.expiresAt) <= Date.now())
         throw new PlatformScopeError(t("previewExpired"));
       const fresh = await freshView();
-      const candidate = buildPlatformCandidate(
-        fresh.configuration,
-        retained.preview.configuration,
-        scope,
-      );
-      if (!platformPreviewWithinScope(retained.preview, fresh, candidate, scope))
+      const candidate = buildPlatformCandidate(fresh.configuration, retained.preview.configuration);
+      if (!platformPreviewWithinScope(retained.preview, fresh, candidate))
         throw new PlatformScopeError(t("previewNoLongerInScope"));
       applyKey.current ??= crypto.randomUUID();
       const accepted = await unwrapAdminResponse(
@@ -294,7 +269,7 @@ function PlatformForm({
         jobId: accepted.jobId,
         label: t("jobLabel"),
         kind: "platform",
-        returnTo: PLATFORM_SCOPE_HREF[scope],
+        returnTo: "/admin/system/deployment",
         onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "platform", apiUrl] }),
       });
       return accepted;
@@ -305,7 +280,7 @@ function PlatformForm({
       clearPreview();
     },
   });
-  usePlatformPreviewDiscard(scope, () => {
+  usePlatformPreviewDiscard(() => {
     clearPreview();
     previewMutation.reset();
     applyMutation.reset();
@@ -334,31 +309,24 @@ function PlatformForm({
     platformPreviewWithinScope(
       retained.preview,
       view,
-      buildPlatformCandidate(view.configuration, retained.preview.configuration, scope),
-      scope,
+      buildPlatformCandidate(view.configuration, retained.preview.configuration),
     );
   const preview = retained?.preview,
     expired = !!retained && Date.parse(retained.expiresAt) <= Date.now();
   return (
     <Stack sx={{ gap: 2, pt: 1 }}>
       <Typography variant="body2">{t("hostOwnedHelp")}</Typography>
-      {scopeFields.map((key) => {
+      {PLATFORM_FIELDS.map((key) => {
         const label = t(`fields.${key}.label`);
         const field = draft[key],
           managed = field?.source === "database";
         const value = managed ? field.value : view.values[key];
         return (
-          <Stack
-            key={key}
-            tabIndex={-1}
-            id={key === "backupRetentionDays" ? "backup-retention" : undefined}
-            sx={{ gap: 0.75, maxWidth: 560, scrollMarginTop: 80 }}
-          >
+          <Stack key={key} sx={{ gap: 0.75, maxWidth: 560 }}>
             <TextField
               label={label}
               value={value ?? ""}
               disabled={!managed || working || busy}
-              type={key === "backupRetentionDays" ? "number" : "text"}
               helperText={t("fieldHelp", {
                 help: t(`fields.${key}.help`),
                 source: view.sources[key],
@@ -366,7 +334,7 @@ function PlatformForm({
               onChange={(e) =>
                 edit(key, {
                   source: "database",
-                  value: key === "backupRetentionDays" ? Number(e.target.value) : e.target.value,
+                  value: e.target.value,
                 } as Configuration[Field])
               }
             />

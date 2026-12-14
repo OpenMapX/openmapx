@@ -130,6 +130,7 @@ function serve(
   {
     statusBody = status,
     importLeftovers = [] as string[],
+    retentionDays = 30 as number | null,
     invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
     verifyResponse = () => Response.json({ ok: true, jobId: "verify-job" }),
@@ -163,7 +164,7 @@ function serve(
             invalidEntryCount,
             root: "ops-agent-managed",
             importLeftovers,
-            retentionDays: 30,
+            retentionDays,
             target,
           })
         : Response.json({ error: "Internal Server Error" }, { status: 500 });
@@ -223,6 +224,27 @@ afterEach(() => {
 });
 
 describe("BackupsPage", () => {
+  it("shows the applied host limit at the retention link without an editor", async () => {
+    serve([scheduled], { retentionDays: 14 });
+    mount();
+    const policy = await screen.findByRole("region", { name: "Maximum backup age" });
+    expect(policy).toHaveAttribute("id", "backup-retention");
+    expect(await within(policy).findByText("14 days")).toBeVisible();
+    expect(policy).toHaveTextContent("RETENTION_BACKUP_DAYS");
+    expect(policy.querySelector("input,button,select,textarea")).toBeNull();
+  });
+  it.each([null, 14])(
+    "does not claim a host limit for an unavailable inventory (%s)",
+    async (retentionDays) => {
+      serve([scheduled], { retentionDays, statusBody: { ...status, inventoryAvailable: false } });
+      mount();
+      await screen.findByText("Scheduled");
+      const policy = await screen.findByRole("region", { name: "Maximum backup age" });
+      expect(policy).toHaveTextContent("Unavailable");
+      expect(policy).not.toHaveTextContent(/\d+ days/);
+    },
+  );
+
   it("lists purpose, scope and checks per row and corrupt entries with their reason", async () => {
     serve([scheduled, missingFile]);
     mount();

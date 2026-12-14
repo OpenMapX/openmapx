@@ -25,7 +25,7 @@ function setup(expired = false) {
       proof,
       cutoff: "2026-09-01T00:00:00.000Z",
       retentionDays: 30,
-      policySource: "database",
+      policySource: "host",
       candidates: [
         {
           backupId: "old",
@@ -62,7 +62,7 @@ function setup(expired = false) {
 it("previews before confirmation and preserves the exact proof and key after a lost response", async () => {
   const { requests, proof } = setup();
   fireEvent.click(screen.getByRole("button", { name: "Preview expired backups" }));
-  expect(await screen.findByText(/30 days.*database/)).toBeVisible();
+  expect(await screen.findByText(/30 days.*host/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Prune backups" })).toBeDisabled();
   expect(requests.filter((request) => request.input.endsWith("/prune"))).toHaveLength(0);
   fireEvent.change(screen.getByRole("textbox", { name: "Confirmation" }), {
@@ -88,14 +88,14 @@ it("previews before confirmation and preserves the exact proof and key after a l
     new Headers(nth(writes, 1).init.headers).get("idempotency-key"),
   );
 });
-it("refuses an expired preview and links to the single source-aware policy editor", async () => {
+it("refuses an expired preview and links to the applied host limit", async () => {
   setup(true);
-  expect(screen.getByRole("link", { name: "Edit backup retention policy" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "View backup retention policy" })).toHaveAttribute(
     "href",
     "/admin/system/backups#backup-retention",
   );
   fireEvent.click(screen.getByRole("button", { name: "Preview expired backups" }));
-  await screen.findByText(/30 days.*database/);
+  await screen.findByText(/30 days.*host/);
   fireEvent.change(screen.getByRole("textbox", { name: "Confirmation" }), {
     target: { value: "PRUNE EXPIRED BACKUPS" },
   });

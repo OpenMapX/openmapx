@@ -135,19 +135,22 @@ describe("BackupScheduleSettings", () => {
       .mockImplementationOnce(async () => response("03:45"));
     render(
       <AdminDraftContext.Provider value={store}>
-        <BackupScheduleSettings />
+        <BackupScheduleSettings retentionDays={1} />
       </AdminDraftContext.Provider>,
       { wrapper: createQueryWrapper() },
     );
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("1 day")).toBeNull();
     const owner = { apiUrl: "http://test.local", actorId: "first", role: "admin" };
     act(() => store.bind(owner));
     expect(await screen.findByText("16:12")).toBeVisible();
+    expect(screen.getByText("1 day")).toBeVisible();
     act(() => store.bind({ ...owner, actorId: "second" }));
     expect(screen.queryByText("16:12")).toBeNull();
     expect(await screen.findByText("03:45")).toBeVisible();
     act(() => store.observeSession({ data: null, isPending: false }));
     expect(screen.queryByText("03:45")).toBeNull();
+    expect(screen.queryByText("1 day")).toBeNull();
     expect(screen.getByText("Backup schedule unavailable.")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
