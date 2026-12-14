@@ -175,7 +175,7 @@ function OnlyOnTarget({
 /**
  * The off-host target on the Backups page: where copies go, the bucket's
  * expiry rule and whether the last check found it, the warnings about
- * unencrypted copies, failed copies, removed keys and unreadable sidecars,
+ * failed copies, removed keys and unreadable sidecars,
  * the copies that exist only on the target, and deleting this instance's
  * copies there. Without a target it points to the S3 target's settings.
  */
@@ -277,15 +277,6 @@ export function BackupTargetSection({
             {target ? t("backupsPage.target.settings") : t("backupsPage.target.setup")}
           </Button>
         </Stack>
-        {status.encryption === "unsupported" && (
-          <Alert severity="error">
-            <AlertTitle>{t("backupsPage.target.unsupportedTitle")}</AlertTitle>
-            <Typography variant="body2">{t("backupsPage.target.unsupported")}</Typography>
-            <Typography variant="body2" sx={{ mt: 0.5 }}>
-              {t("backupsPage.target.unsupportedHint")}
-            </Typography>
-          </Alert>
-        )}
         {target && (
           <>
             {target.state === "pending" && (
@@ -304,15 +295,6 @@ export function BackupTargetSection({
               </Typography>
             )}
             <ExpiryRuleState target={target} />
-            {status.encryption === "off" && (
-              <Alert severity="warning">
-                <AlertTitle>{t("backupsPage.target.unencryptedTitle")}</AlertTitle>
-                <Typography variant="body2">{t("backupsPage.target.unencrypted")}</Typography>
-                <Typography variant="body2" sx={{ mt: 0.5 }}>
-                  {t("backupsPage.target.unencryptedHint")}
-                </Typography>
-              </Alert>
-            )}
             {target.lastCopy?.outcome === "failed" && (
               <Alert
                 severity="error"

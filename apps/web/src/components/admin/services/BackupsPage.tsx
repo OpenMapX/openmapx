@@ -233,10 +233,8 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
 }
 
 interface BackupRowActions {
-  /** False while the page does not yet know whether a download would be encrypted. */
-  downloadReady: boolean;
-  /** Whether the applied recipients cannot be encrypted to, so the API refuses every download. */
-  downloadUnsupported: boolean;
+  /** Only a successful status check can enable encrypted exports. */
+  exportReady: boolean;
   /** Whether an off-host target is enabled to copy to. */
   copyTarget: boolean;
   onDownload: (backup: AdminServiceBackup) => void;
@@ -257,8 +255,7 @@ interface BackupRowActions {
 
 function BackupActions({
   backup,
-  downloadReady,
-  downloadUnsupported,
+  exportReady,
   copyTarget,
   onDownload,
   onCopy,
@@ -271,6 +268,7 @@ function BackupActions({
   const expired = isExpired(backup);
   const unsafe = backup.corruptReason === "unsafe_entry";
   function copyBlockedReason() {
+    if (!exportReady) return t("backupsPage.status.exportsBlocked");
     if (!copyTarget) return t("backupsPage.copy.noTarget");
     if (backup.corrupt) return t("backupsPage.copy.corrupt");
     if (backup.foreign) return t("backupsPage.copy.foreign");
@@ -294,8 +292,8 @@ function BackupActions({
         title={
           backup.corrupt
             ? t("backupsPage.download.corrupt")
-            : downloadUnsupported
-              ? t("backupsPage.download.unsupported")
+            : !exportReady
+              ? t("backupsPage.status.exportsBlocked")
               : t("backupsPage.download.action")
         }
       >
@@ -307,7 +305,7 @@ function BackupActions({
               name: backup.name,
             })}
             onClick={() => onDownload(backup)}
-            disabled={backup.corrupt || !downloadReady || downloadUnsupported}
+            disabled={backup.corrupt || !exportReady}
           >
             <DownloadIcon fontSize="small" />
           </IconButton>
@@ -518,7 +516,7 @@ function BackupsView() {
     verifyIntent = useAdminMutationKey(client);
 
   const [createName, setCreateName] = useState("");
-  // Checked by default whenever a target is enabled; the operator can opt out per backup.
+  // Checked by default when encrypted copying is available; the operator can opt out per backup.
   const [skipCopyOffHost, setSkipCopyOffHost] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<AdminServiceBackup | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminServiceBackup | null>(null);
@@ -551,7 +549,8 @@ function BackupsView() {
   const inventoryUnavailable = status.data?.inventoryAvailable === false;
   const targetEnabled = Boolean(data?.target ?? status.data?.target);
   const targetLabel = data?.target?.label ?? status.data?.target?.label ?? "";
-  const copyOffHost = targetEnabled && !skipCopyOffHost;
+  const exportReady = status.isSuccess && status.data.encryption === "on";
+  const copyOffHost = targetEnabled && exportReady && !skipCopyOffHost;
   const createMutation = useMutation({
     retry: false,
     mutationFn: async ({ name, copy }: { name: string; copy: boolean }) => {
@@ -691,18 +690,7 @@ function BackupsView() {
           )
         : current.filter((entry) => entry !== location),
     );
-  // The applied recipients decide whether a download is encrypted. When they
-  // cannot be read, the page warns as if the file were plain.
-  const recipients = useQuery({
-    queryKey: ["admin", "platform", "backupRecipients", apiUrl],
-    retry: false,
-    queryFn: async ({ signal }) =>
-      sdk.unwrapAdminResponse(await sdk.getAdminPlatformConfiguration({ client, signal })).values
-        .backupRecipients,
-  });
-  const [downloadTarget, setDownloadTarget] = useState<AdminServiceBackup | null>(null);
   const startDownload = async (backup: AdminServiceBackup) => {
-    setDownloadTarget(null);
     try {
       // The browser saves the file itself, straight to disk; a sign-in older
       // than ten minutes takes it through the sign-in-again page first.
@@ -719,13 +707,9 @@ function BackupsView() {
     }
   };
   const rowActions: BackupRowActions = {
-    downloadReady: !recipients.isPending,
-    downloadUnsupported: status.data?.encryption === "unsupported",
+    exportReady,
     copyTarget: targetEnabled,
-    onDownload: (backup) => {
-      if (recipients.isSuccess && recipients.data.length > 0) void startDownload(backup);
-      else setDownloadTarget(backup);
-    },
+    onDownload: (backup) => void startDownload(backup),
     onCopy: (backup) => copyMutation.mutate(backup.name),
     testing: restoreTestJob,
     // One long job at a time: a copy blocks a test as much as another test does.
@@ -757,6 +741,7 @@ function BackupsView() {
           <Tooltip title={t("refresh")}>
             <span>
               <IconButton
+                aria-label={t("refresh")}
                 onClick={() => queryClient.invalidateQueries({ queryKey: backupsQuery.queryKey })}
                 disabled={isFetching || isLoading}
               >
@@ -789,6 +774,7 @@ function BackupsView() {
               control={
                 <Checkbox
                   size="small"
+                  disabled={!exportReady}
                   checked={copyOffHost}
                   onChange={(event) => setSkipCopyOffHost(!event.target.checked)}
                 />
@@ -1053,41 +1039,6 @@ function BackupsView() {
             }
           >
             {deleteMutation.isPending ? t("queueing") : t("delete")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog
-        open={!!downloadTarget}
-        onClose={() => setDownloadTarget(null)}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle>{t("backupsPage.download.plainTitle")}</DialogTitle>
-        <DialogContent>
-          <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
-            {recipients.isSuccess
-              ? t("backupsPage.download.plainWarning")
-              : t("backupsPage.download.unknownWarning")}
-          </Alert>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            {t.rich("backupsPage.download.target", {
-              name: downloadTarget?.name ?? "",
-              strong: (chunks) => <strong>{chunks}</strong>,
-            })}
-          </Typography>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {t("backupsPage.download.reauthentication")}
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDownloadTarget(null)}>{tCommon("cancel")}</Button>
-          <Button
-            variant="contained"
-            color="warning"
-            disabled={!downloadTarget}
-            onClick={() => downloadTarget && void startDownload(downloadTarget)}
-          >
-            {t("backupsPage.download.confirm")}
           </Button>
         </DialogActions>
       </Dialog>

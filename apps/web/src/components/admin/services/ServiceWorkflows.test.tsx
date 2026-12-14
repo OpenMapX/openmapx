@@ -329,10 +329,8 @@ describe("service workflows through actual generated transport", () => {
         : undefined,
     );
     mount(<BackupsPage />);
-    expect(
-      await screen.findByText("Backups cannot be encrypted to the configured keys"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/nothing is written unencrypted/)).toBeInTheDocument();
+    expect(await screen.findByText(/BACKUP_RECIPIENTS/)).toHaveTextContent(/age1pq1/);
+    expect(screen.getByText(/Downloads and off-host copies are unavailable/)).toBeVisible();
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
     await waitFor(() =>
       expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled(),

@@ -2610,15 +2610,13 @@
       "domain": "maps.example.test",
       "acmeEmail": "ops@example.test",
       "defaultRegion": "europe/germany/berlin",
-      "backupRetentionDays": 30,
-      "backupRecipients": []
+      "backupRetentionDays": 30
     },
     "sources": {
       "domain": "host",
       "acmeEmail": "database",
       "defaultRegion": "host",
-      "backupRetentionDays": "database",
-      "backupRecipients": "host"
+      "backupRetentionDays": "database"
     },
     "pending": []
   },

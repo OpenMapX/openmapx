@@ -7,7 +7,7 @@ export type PlatformDraft = Partial<
 >;
 export const PLATFORM_SCOPE_FIELDS = {
   deployment: ["domain", "acmeEmail", "defaultRegion"],
-  retention: ["backupRetentionDays", "backupRecipients"],
+  retention: ["backupRetentionDays"],
 } as const satisfies Record<PlatformScope, readonly PlatformFieldName[]>;
 export const PLATFORM_SCOPE_HREF = {
   deployment: "/admin/system/deployment",

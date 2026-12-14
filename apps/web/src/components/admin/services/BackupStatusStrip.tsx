@@ -1,6 +1,7 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -156,13 +157,15 @@ function AgentMessage({ message }: { message: string }) {
 export function BackupStatusStrip() {
   const t = useTranslations("adminServices");
   const { data: status, isError } = useBackupStatus();
-  if (isError && !status)
-    return <Alert severity="warning">{t("backupsPage.status.unavailable")}</Alert>;
-  if (!status) return null;
-  return <BackupStatusView status={status} />;
+  return (
+    <>
+      {isError && <Alert severity="warning">{t("backupsPage.status.unavailable")}</Alert>}
+      {status && <BackupStatusView status={status} isError={isError} />}
+    </>
+  );
 }
 
-function BackupStatusView({ status }: { status: AdminBackupStatus }) {
+function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isError: boolean }) {
   const t = useTranslations("adminServices");
   const format = useAdminFormat();
   const inventory = status.inventoryAvailable;
@@ -177,7 +180,7 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
   const prune = status.lastPrune;
   // An older API states nothing about off-host copies.
   const target = status.target ?? null;
-  const encryptionState = status.encryption ?? "unknown";
+  const encryptionState = isError ? "unknown" : (status.encryption ?? "unknown");
   const expiryRuleState = target?.refusal
     ? "refused"
     : target?.state === "listed"
@@ -317,6 +320,18 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
           )}
         </Box>
       </Paper>
+      {!isError && encryptionState !== "on" && (
+        <Alert
+          severity={encryptionState === "unsupported" ? "error" : "warning"}
+          sx={{ overflowWrap: "anywhere" }}
+        >
+          <AlertTitle>{t("backupsPage.status.exportsBlocked")}</AlertTitle>
+          <Typography variant="body2">
+            {t("backupsPage.status.exportHelp", { state: encryptionState })}
+          </Typography>
+          <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
+        </Alert>
+      )}
       {holder && holderJob && holder.jobId !== restoreTestJob?.jobId && (
         <Alert severity="info" action={<JobLink jobId={holder.jobId} />}>
           <Typography variant="body2">

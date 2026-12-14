@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
 import de from "@openmapx/i18n/locales/de.json";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper, renderWithIntl } from "@/test";
@@ -15,19 +16,22 @@ import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 
 import { BackupsPage } from "../BackupsPage";
 
-const status = {
+const status: AdminBackupStatus = {
   lastSucceededAt: null,
   lastInstanceBackupAt: null,
   lastFailedAt: null,
   lastRun: null,
   scheduleEnabled: false,
-  scheduleTime: null,
+  scheduleTime: "",
   nextScheduledAt: null,
   backupsFilesystem: null,
   lastPrune: null,
   stale: null,
   slotHolder: null,
   verifying: false,
+  verifyWeekly: true,
+  lastRestoreTest: null,
+  verification: null,
   count: 0,
   totalBytes: 0,
   inventoryAvailable: true,
@@ -36,10 +40,11 @@ const status = {
   target: null,
 };
 
-function serve(invalidEntryCount: number) {
+function serve(invalidEntryCount: number, encryption: AdminBackupStatus["encryption"] = null) {
   fetchMock.mockImplementation(async (input: string) => {
     const url = new URL(input);
-    if (url.pathname === "/api/admin/services/backups/status") return Response.json(status);
+    if (url.pathname === "/api/admin/services/backups/status")
+      return Response.json({ ...status, encryption });
     if (url.pathname === "/api/admin/services/backups")
       return Response.json({
         backups: [],
@@ -82,6 +87,17 @@ describe("BackupsPage in German", () => {
     expect(queryByText("English diagnostic the page does not show")).toBeNull();
     expect(queryByText(/could not be validated/)).toBeNull();
   });
+
+  it.each(["off", "unsupported", null] as const)(
+    "explains unavailable exports in German without an off-host target (%s)",
+    async (encryption) => {
+      serve(0, encryption);
+      const { findByText, getByText, findByRole } = await mountGerman();
+      await findByRole("region", { name: "Stand der Sicherungen" });
+      expect(await findByText(/BACKUP_RECIPIENTS/)).toHaveTextContent("infra/docker/.env");
+      expect(getByText(/Lokale Sicherungen und Wiederherstellungen/)).toBeVisible();
+    },
+  );
 
   it("names the backup storage in German", async () => {
     serve(0);
