@@ -496,7 +496,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(source, { recursive: true, mode: 0o755 });
   writeFileSync(join(source, ".env"), options.env ?? KIT_ENV, { mode: 0o600 });
   const keys = writeRecoveryKitSources(source, options.keys);
-  mkdirSync(join(source, "state"), { recursive: true });
+  mkdirSync(join(source, "state"), { recursive: true, mode: 0o700 });
   writeFileSync(
     join(source, coreServices.INSTANCE_ID_FILE),
     "11111111-1111-4111-8111-111111111111",
