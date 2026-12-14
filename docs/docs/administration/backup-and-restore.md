@@ -114,9 +114,9 @@ When rotating keys, test a new export with the new identity. Existing copies sta
 ### The S3 backup target
 
 1. Prepare a dedicated bucket or prefix without Object Lock. Grant only the access needed to read, write, list and delete its objects and inspect versioning, Object Lock and lifecycle. Review the provider, agreement and retention policy before sending personal data.
-2. Set lifecycle rules covering the prefix. Expire objects within retention plus one day, abort unfinished multipart uploads after one day and expire noncurrent versions within one day without a minimum version count. Uploads must complete within 24 hours. Where lifecycle rules cannot be read, independently verify deletion.
+2. Set lifecycle rules covering the prefix. Expire objects within retention plus one day, abort unfinished multipart uploads after one day and expire noncurrent versions within one day without a minimum version count. Uploads must complete within 24 hours. Versioned buckets require readable lifecycle rules. If an unversioned provider does not support lifecycle checks, independently verify deletion.
 3. Under **System → Backups → Off-host copies**, enable **S3 Backup Target**. Save the endpoint without a path, region (default `us-east-1`), bucket and prefix, plus both credentials. Use HTTPS. Private endpoints use path-style requests. The provider name or endpoint appears on the privacy page.
-4. Choose **Copy off-host now** on an eligible backup. Check **Activity** and verify that the target contains both a payload and its matching `.omxbackup.json` sidecar. The sidecar is readable without a key and includes the instance ID, backup name, labels, dates, digests and public recipients. Keep personal data and secrets out of names and labels. Keep the instance ID, endpoint, bucket, prefix and recovery credentials accessible away from the original host.
+4. Choose **Copy off-host now** on an eligible backup. Check **Activity** and verify that the target contains both a payload and its matching `.omxbackup.json` sidecar. The sidecar is readable without a key and includes the instance ID, backup name, labels, dates, digests and public recipients. Keep personal data and secrets out of names and labels. Keep the instance ID, endpoint, region, bucket, prefix and recovery credentials accessible away from the original host.
 
 <details>
 <summary>Example lifecycle rule for 30-day retention and the openmapx/ prefix</summary>
@@ -202,7 +202,10 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
    ```
 
 4. Check for erasures made after the newest available copy. The rebuild uses the newest usable journal for the instance in the local store. It cannot replay requests that never reached that copy. Resolve any missing coverage before exposing data. Re-import damaged or missing newer kits. Only confirm the newest-backup prompt after checking every target.
-5. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`. [Rebuild missing engine data](../install/preparing-data.md), verify service health, then update DNS and check HTTPS and fresh sign-in.
+5. **Before starting the rebuild**, block the new host's access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
+6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
+7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated.
+8. [Rebuild missing engine data](../install/preparing-data.md), verify service health, then update DNS and check HTTPS and fresh sign-in.
 
 The launcher trusts `ghcr.io/openmapx/release-manifest`. Independently verify any alternative repository before giving `--release-repository registry/namespace/release-manifest` on both start and resume. For a local source build, use a compatible checkout and `pnpm openmapx backup restore-instance weekly --local-release` on both attempts.
 
