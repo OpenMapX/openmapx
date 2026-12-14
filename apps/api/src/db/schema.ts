@@ -8,8 +8,9 @@ export { adminActionReauthentication } from "./admin-reauthentication-schema";
 export { configurationMigrationPreview } from "./configuration-migration-schema";
 // Capability bindings — explicit (integration, capability) → service mappings
 
-// data-manager pipeline observability (Postgres schema "data_manager")
+// Data-manager settings and pipeline observability (Postgres schema "data_manager")
 export {
+  ambientPlacesSetting as dataManagerAmbientPlacesSetting,
   configurationFence as dataManagerConfigurationFence,
   dataManager,
   feedState as dataManagerFeedState,

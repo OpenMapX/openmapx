@@ -15,7 +15,7 @@ export class AmbientPublicationBusyError extends Error {
  * runtime and never upgrades it: a schema of another version is refused, and
  * the operator drops it and builds nearby places again.
  */
-export const AMBIENT_SCHEMA_VERSION = 1;
+export const AMBIENT_SCHEMA_VERSION = 2;
 
 /**
  * Every generation, regional or planet, is one partition of `features`,
@@ -43,7 +43,7 @@ CREATE INDEX features_geom_idx ON ambient_places.features USING GIST(geom);
 CREATE INDEX features_gers_id_idx ON ambient_places.features(gers_id) WHERE gers_id IS NOT NULL;
 CREATE TABLE ambient_places.state (
   singleton SMALLINT NOT NULL, schema_version INTEGER NOT NULL,
-  active UUID, previous UUID, enabled BOOLEAN NOT NULL DEFAULT true,
+  active UUID, previous UUID,
   last_build_id UUID, last_build_started_at TIMESTAMPTZ, last_build_finished_at TIMESTAMPTZ, last_build_error TEXT,
   CONSTRAINT state_pkey PRIMARY KEY(singleton),
   CONSTRAINT state_singleton_check CHECK(singleton=1),

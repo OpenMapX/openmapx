@@ -12,7 +12,8 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../src/jobs/search-index/schema.js";
-import { type PostgisFixture, startPostgis } from "../helpers/postgis-testcontainer.js";
+import type { PostgisFixture } from "../helpers/postgis-testcontainer.js";
+import { startAmbientPostgis } from "./fixture.js";
 
 const ample = async () => 1024 ** 4;
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
@@ -20,7 +21,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   () => {
     let pg: PostgisFixture;
     beforeEach(async () => {
-      pg = await startPostgis();
+      pg = await startAmbientPostgis();
     }, 120000);
     afterEach(async () => {
       await pg?.stop();
@@ -173,7 +174,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       expect(counts).toEqual({ n: 2000, unique: 2000 });
     }, 60000);
-    it("stages a candidate under its own name, and refuses to resume one restored from a backup but discards it", async () => {
+    it("refuses to resume a candidate missing its storage after rollback and allows discarding it", async () => {
       await seed(2001);
       const interrupt = () =>
         publisher.buildAmbientPlaces(pg.sql, AMBIENT_PLANET_REGION, undefined, {
@@ -226,8 +227,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         `SELECT b.generation FROM ambient_places.planet_builds b JOIN ambient_places.generations g ON g.id=b.generation WHERE g.publication_status='staging'`,
       );
       assert.isDefined(restored);
-      // A restore from a backup: the backup left the candidate's table out,
-      // and pg_restore recreates every source table under a new OID.
+      // A rollback snapshot retains published sources but omits candidate storage.
+      // pg_restore recreates every source table under a new OID.
       const [before] = await pg.sql.unsafe(`SELECT 'osm_search.places'::regclass::OID AS oid`);
       await pg.sql.unsafe(
         `DROP TABLE ambient_places.candidate_${String(restored.generation).replaceAll("-", "")};

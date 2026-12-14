@@ -10,6 +10,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -17,6 +18,7 @@ import {
   jsonb,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -31,6 +33,17 @@ import {
  * rows, and also creates and owns the PostGIS index schemas it builds.
  */
 export const dataManager = pgSchema("data_manager");
+
+/** An explicit discovery choice survives rebuilding the ambient_places schema.
+ * With no row, discovery is enabled for fresh publications. */
+export const ambientPlacesSetting = dataManager.table(
+  "ambient_places_setting",
+  {
+    singleton: smallint("singleton").primaryKey().default(1),
+    enabled: boolean("enabled").notNull(),
+  },
+  (table) => [check("ambient_places_setting_singleton_check", sql`${table.singleton} = 1`)],
+);
 
 export const job = dataManager.table(
   "job",
