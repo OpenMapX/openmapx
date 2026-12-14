@@ -440,12 +440,43 @@ rehearsal_export_restored_backup`,
     }
   });
 
-  it("sets the hybrid recipient on the host and checks export readiness before and after the restore", () => {
-    expect(script).toContain('set_env BACKUP_RECIPIENTS "$age_recipient"');
-    expect(script).toContain("edit_old_env set_backup_recipient");
+  it("applies the host age and hybrid recipient and verifies both after recovery", () => {
+    expect(script).not.toContain("/api/admin/platform/configuration");
     expect(script).not.toContain("backupRecipients");
-    expect(script).toContain("json_get 'j.encryption'");
-    expect(script.match(/^ {2}assert_adopted_configuration$/gm)).toHaveLength(2);
+    expect(script).not.toContain("backupRetentionDays");
+    const result = runFixture(
+      `
+age_recipient=age1pq1test
+step() { :; }
+edit_old_env() { "$@"; }
+set_env() { echo "$1=$2"; }
+logged() {
+  [[ "$2 $3 $4" == "openmapx compose up" ]] || exit 21
+  echo compose-up
+}
+assert_stack_healthy() { echo healthy; }
+admin_header=test
+api_ok() {
+  case "$2 $3" in
+    "GET /api/admin/services/backups") echo '{"retentionDays":14}' ;;
+    "GET /api/admin/services/backups/status") echo '{"encryption":"on"}' ;;
+    *) exit 26 ;;
+  esac > "$work/response.json"
+}
+apply_backup_policy
+`,
+      "host-policy",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "RETENTION_BACKUP_DAYS=14",
+      "BACKUP_RECIPIENTS=age1pq1test",
+      "compose-up",
+      "healthy",
+    ]);
+    expect(script).toContain("  apply_backup_policy\n  rehearsal_configure_target");
+    expect(script.match(/^ {2}assert_backup_policy$/gm)).toHaveLength(2);
+    expect(script).toContain('grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days"');
     expect(script).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
     expect(script.slice(script.indexOf("rehearsal_main()"))).toMatch(
       /rehearsal_restore_instance\s+rehearsal_assert_restored\s+rehearsal_export_restored_backup\n/,

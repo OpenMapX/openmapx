@@ -287,8 +287,8 @@ describe("GET /legal-config", () => {
     expect(body.backupRetentionDays).toBe(60);
   });
 
-  it("states an adopted platform value while the agent does not answer", async () => {
-    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+  it("uses the host age despite a stored platform value when the agent is unavailable", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "7");
     selectResolveWith = [
       {
         key: "platform.configuration",
@@ -296,7 +296,7 @@ describe("GET /legal-config", () => {
       },
     ];
     const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
-    expect(body.backupRetentionDays).toBe(45);
+    expect(body.backupRetentionDays).toBe(7);
   });
 
   it("names the enabled off-host target and whether its copies are encrypted", async () => {

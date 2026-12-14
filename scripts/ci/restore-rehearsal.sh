@@ -12,7 +12,7 @@
 #      lifecycle rule for the target's prefix, and a post-quantum hybrid age
 #      key is generated with the stock age-keygen.
 #   2. Two users with saved places, a secret setting, the target's
-#      credentials in the vault, the adopted retention and host recipient,
+#      credentials in the vault, the host age limit and export key,
 #      and the catalogue extension RESTORE_REHEARSAL_EXTENSION, which requests
 #      the database role RESTORE_REHEARSAL_EXTENSION_ROLE owning the schema
 #      RESTORE_REHEARSAL_EXTENSION_SCHEMA. A marker table is written in that
@@ -37,7 +37,7 @@
 #      API and data-manager refuse to start, and the lease is still held. The
 #      resumed run takes the lease over and keeps the selected catalogue.
 #   8. The restored instance is checked: sign-ins and sessions, saved places,
-#      the erased user, the secrets, the adopted configuration, the rewritten
+#      the erased user, the secrets, the host backup policy, the rewritten
 #      user and groups, the extension's role and data, the volume's marker
 #      file, the images pulled back, the checks restore-instance recorded
 #      (no failing service check), the stack's health and the attention item.
@@ -567,7 +567,7 @@ rehearsal_start_minio() {
 
   mc_run "$work" mb "local/$bucket" >/dev/null || fail "could not create the bucket"
   # The bucket is not versioned, so no noncurrent-version rule is needed. The
-  # expiry covers the adopted retention plus the day the target allows.
+  # expiry covers the host age limit plus the day the target allows.
   local expiry="\"ID\":\"openmapx-rehearsal\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"$target_prefix\"},\"Expiration\":{\"Days\":$((retention_days + 1))}"
   printf '{"Rules":[{%s,"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}\n' "$expiry" \
     >"$work/lifecycle.json"
@@ -624,45 +624,23 @@ wait_for_target_listing() {
   done
 }
 
-set_backup_recipient() {
+set_backup_policy() {
+  set_env RETENTION_BACKUP_DAYS "$retention_days"
   set_env BACKUP_RECIPIENTS "$age_recipient"
 }
 
-rehearsal_adopt_configuration() {
-  step "Set the export key on the host and adopt the backup retention"
-  edit_old_env set_backup_recipient
-  local body job
-  prepare_agent_registry_access update-smoke-r1
-  api_ok "$admin_header" GET /api/admin/platform/configuration
-  body="$(DAYS="$retention_days" node -e '
-    const current = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    console.log(JSON.stringify({
-      expectedCurrentRevisionId: current.expectedCurrentRevisionId ?? null,
-      changes: {
-        version: 1,
-        backupRetentionDays: { source: "database", value: Number(process.env.DAYS) },
-      },
-    }));
-  ' "$work/response.json")"
-  api_ok "$admin_header" POST /api/admin/platform/configuration/preview "$body"
-  body="$(node -e '
-    const { preview } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    console.log(JSON.stringify({
-      expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
-      previewFingerprint: preview.previewFingerprint,
-      confirmations: preview.requiredConfirmation,
-    }));
-  ' "$work/response.json")"
-  api_ok "$admin_header" POST /api/admin/platform/configuration/apply "$body"
-  job="$(json_get 'j.jobId')" || fail "the platform apply returned no job"
-  wait_for_job "$job" 1200
-  assert_adopted_configuration
+apply_backup_policy() {
+  step "Change the backup age and export key on the host"
+  edit_old_env set_backup_policy
+  logged policy-up openmapx compose up || fail "could not apply the host backup policy"
+  assert_stack_healthy
+  assert_backup_policy
 }
 
-assert_adopted_configuration() {
-  api_ok "$admin_header" GET /api/admin/platform/configuration
-  [[ "$(json_get 'j.values.backupRetentionDays')" == "$retention_days" ]] ||
-    fail "the applied backup retention is not $retention_days days"
+assert_backup_policy() {
+  api_ok "$admin_header" GET /api/admin/services/backups
+  [[ "$(json_get 'j.retentionDays')" == "$retention_days" ]] ||
+    fail "the applied backup age is not $retention_days days"
   api_ok "$admin_header" GET /api/admin/services/backups/status
   [[ "$(json_get 'j.encryption')" == on ]] || fail "the host has no usable backup recipient"
 }
@@ -756,8 +734,8 @@ rehearsal_seed_data() {
   save_place "$work/user-b.cookie-header" "Rehearsal B" "Cologne Cathedral" 50.9413 6.9583
   api_ok "$admin_header" PATCH /api/admin/settings "{\"smtp.password\":\"$smtp_password\"}"
   assert_secret_setting
+  apply_backup_policy
   rehearsal_configure_target
-  rehearsal_adopt_configuration
   rehearsal_install_extension
   rehearsal_write_volume_marker
 }
@@ -1101,14 +1079,16 @@ rehearsal_assert_restored() {
   count="$(platform_sql <<<"SELECT count(*) FROM public.saved_list WHERE name = 'Rehearsal B'")"
   [[ "$count" == 0 ]] || fail "the erased user B's saved places were restored"
 
-  step "Check the secrets and the adopted configuration"
+  step "Check the secrets and the host backup policy"
   assert_secret_setting
   copies="$(wait_for_target_listing)"
   [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
     fail "the target's listing with the vault's credentials lacks S or M: $copies"
   grep -Fxq "BACKUP_RECIPIENTS=$age_recipient" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's export key"
-  assert_adopted_configuration
+  grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days" "$new_dir/infra/docker/.env" ||
+    fail "the restored host does not have the rehearsal's backup age limit"
+  assert_backup_policy
   assert_backup_schedule "$scheduled_time"
 
   step "Check the rewritten user and groups"
