@@ -105,14 +105,18 @@ age-keygen -o openmapx-backup-key.txt
 age-keygen -y openmapx-backup-key.txt
 ```
 
-Enter only the public key in **System → Backups → Backup recipients** or `BACKUP_RECIPIENTS`. Use up to eight keys of the same kind, either X25519 or hybrid. Verify that encryption is active **before** downloading, exporting or copying. With no recipients these files are plaintext. Unsupported or mixed keys prevent export. Keep old private keys until the last copy encrypted to them expires.
+As the deployment user, edit `infra/docker/.env` on the host. Set `BACKUP_RECIPIENTS` to the public key printed by the second command. For multiple recipients, separate up to eight public keys with commas. Use all classic X25519 keys (`age1…`) or all hybrid keys (`age1pq1…`). Anyone with a matching private key can decrypt the whole backup, including the instance secrets.
+
+Refresh **System → Backups** and check that **Encryption for new copies and downloads** shows **On**. Each new download, CLI export and off-host copy reads the host file directly. No restart is needed. Missing, invalid, mixed or unsupported keys block these transfers. You can still create, verify and restore local backups without export keys.
+
+When rotating keys, test a new export with the new identity. Existing copies stay encrypted to the recipients used when they were created. Keep the old private keys until the last such copy expires.
 
 ### The S3 backup target
 
 1. Prepare a dedicated bucket or prefix without Object Lock. Grant only the access needed to read, write, list and delete its objects and inspect versioning, Object Lock and lifecycle. Review the provider, agreement and retention policy before sending personal data.
 2. Set lifecycle rules covering the prefix. Expire objects within retention plus one day, abort unfinished multipart uploads after one day and expire noncurrent versions within one day without a minimum version count. Uploads must complete within 24 hours. Where lifecycle rules cannot be read, independently verify deletion.
 3. Under **System → Backups → Off-host copies**, enable **S3 Backup Target**. Save the endpoint without a path, region (default `us-east-1`), bucket and prefix, plus both credentials. Use HTTPS. Private endpoints use path-style requests. The provider name or endpoint appears on the privacy page.
-4. Choose **Copy off-host now** on an eligible backup. Check **Activity** and verify that the target contains both a payload and its matching `.omxbackup.json` sidecar. Keep the instance ID, endpoint, bucket, prefix and recovery credentials accessible away from the original host.
+4. Choose **Copy off-host now** on an eligible backup. Check **Activity** and verify that the target contains both a payload and its matching `.omxbackup.json` sidecar. The sidecar is readable without a key and includes the instance ID, backup name, labels, dates, digests and public recipients. Keep personal data and secrets out of names and labels. Keep the instance ID, endpoint, bucket, prefix and recovery credentials accessible away from the original host.
 
 <details>
 <summary>Example lifecycle rule for 30-day retention and the openmapx/ prefix</summary>
@@ -146,7 +150,7 @@ The scheduled copy selects the newest eligible instance backup without a recorde
 openmapx backup export weekly --out weekly.omxbackup.age
 ```
 
-Check the output for encryption warnings. The filename alone does not establish encryption. Secure independent copies against modification and apply expiry yourself. Encryption protects confidentiality and checksums detect damage. Neither proves who created a replacement archive. Only import backups from a trusted source.
+Verify that the matching private key can open the exported file before relying on it. The filename alone does not establish encryption. Secure independent copies against modification and apply expiry yourself. Encryption protects confidentiality and checksums detect damage. Neither proves who created a replacement archive. Only import backups from a trusted source.
 
 ## Restoring
 
@@ -190,7 +194,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 
 1. Prepare a [fresh host and launcher](../install/getting-started.md#1-install-the-launcher). In the new private instance directory, run `openmapx init . --no-env` and `mkdir -m 700 restore`. Do not render or start services. Existing OpenMapX containers, volumes or a generated secrets key block this operation.
 2. Retrieve **the newest instance backup from all your targets** and the one you want to restore if it is older. Put each payload and matching sidecar in `restore/`. Use your provider's tools and preserve the original filenames. A standalone download can lack a sidecar.
-3. Import each backup. For encrypted files, make the private age identity available in the private working directory temporarily. Substitute the actual filename below. For plaintext, omit `--identity` and its argument. Check the printed backup name and release. For managed copies, require `Sidecar verified`. Remove the temporary key copy after import.
+3. Import each backup. Make the matching age identity available in the private working directory temporarily. Substitute the actual filename below. Check the printed backup name and release. For managed copies, require `Sidecar verified`. Remove the temporary key copy after import.
 
    ```bash
    openmapx backup import restore/INSTANCE.weekly.omxbackup.age --identity openmapx-backup-key.txt

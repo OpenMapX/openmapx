@@ -10,7 +10,7 @@ chooses. After the scheduled backup the newest instance backup is copied, and
 **System → Backups** offers **Copy off-host now**, **Also copy off-host** on
 create, deletion on this host, on the target or both, and deletion of all of
 this instance's copies on the target. Each copy is a portable file
-`<instance id>.<name>.omxbackup[.age]` with a plaintext sidecar
+`<instance id>.<name>.omxbackup.age` with a plaintext sidecar
 `<instance id>.<name>.omxbackup.json` written last. The target's retention
 uses `RETENTION_BACKUP_DAYS` and `backups.keepOffHost` (default `14` scheduled
 copies), every six hours and after each copy, and touches only objects with
@@ -24,25 +24,16 @@ says the rule could not be checked. `http://` endpoints are accepted only for
 addresses on a private network or the host. While the target is enabled, the
 privacy page names the provider and says whether copies are encrypted. The
 attention items **Copying backups off-host failed**
-(`backup-copy-failed:<target id>`) and **Off-host copies are not encrypted**
+(`backup-copy-failed:<target id>`) and **Backup downloads and off-host copies are blocked**
 (`backup-offhost-unencrypted`) report a failed copy or retention run and a
-target without recipients. An API restart, an update or a configuration change can interrupt a copy. The job reports `interrupted by restart`, `interrupted by update` or `interrupted by handoff` and the scheduler tries again later. Deleting a backup during a copy ends the job with `interrupted by deletion`. These interruptions do not raise a failure alert. A copy must finish within 24 hours, after which the bucket rule and the target's retention abort it.
+target without usable host recipients. An API restart, an update or a configuration change can interrupt a copy. The job reports `interrupted by restart`, `interrupted by update` or `interrupted by handoff` and the scheduler tries again later. Deleting a backup during a copy ends the job with `interrupted by deletion`. These interruptions do not raise a failure alert. A copy must finish within 24 hours, after which the bucket rule and the target's retention abort it.
 
-**Encryption.** The platform configuration field `backupRecipients`, or
-`BACKUP_RECIPIENTS` in `infra/docker/.env`, takes up to eight age public keys
-of one kind: post-quantum hybrid (`age1pq1…`, what recent `age-keygen`
-releases make) or classic X25519 (`age1…`). Downloads, host exports and
-off-host copies are then encrypted to them; local backups stay unencrypted.
-The configuration reads any well-formed age key, so a key of a kind this
-release cannot encrypt to, or keys of both kinds, fail the copy or download
-and never produce a plain file: the backup status reports the encryption as
-`unsupported`, **System → Backups** says so, and the copy and the download
-refuse with a message that names the cause.
+**Encryption.** The operator [sets the public keys on the host](../docs/docs/administration/backup-and-restore.md#encryption). Downloads, CLI exports and off-host copies require usable keys. Local backups stay unencrypted.
 
 **Moving backups.** **Download backup** streams a backup's portable file. It
 needs a sign-in from the last ten minutes and is refused to impersonated
-sessions. On the host, `openmapx backup export <name> --out <file>` writes the
-same bytes and holds the backup-store lock throughout, so a scheduled backup
+sessions. On the host, `openmapx backup export <name> --out <file>` writes an
+encrypted file and holds the backup-store lock throughout, so a scheduled backup
 that starts meanwhile fails as busy; `openmapx backup import <file>
 [--identity <age key file>]` adds a portable file to the store.
 
@@ -92,11 +83,6 @@ against a restored database. No released installation exists.
 
 ## Required action
 
-Recreate existing databases with a fresh setup from the new baseline, as the
-baseline changed in place. To keep copies off the host, create an age key on
-another machine (`age-keygen -o openmapx-backup-key.txt`), set its public key
-as a backup recipient, prepare a bucket without Object Lock with the lifecycle
-rule the Backups page shows, enable `backup-target-s3`, and keep the age key
-and the target's endpoint, bucket, prefix and access key together, off the
-host. After a restore that stopped before its replay, run
-`openmapx backup replay-erasures` before starting the API.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or migration path from pre-beta, including through backup and restore.
+
+For off-host copies, [configure encryption and the backup target](../docs/docs/administration/backup-and-restore.md#off-host-copies-and-encryption). Store the identity and the target's endpoint, bucket, prefix and credentials securely away from the host. After a restore that stopped before replay, run `openmapx backup replay-erasures` before starting the API.
