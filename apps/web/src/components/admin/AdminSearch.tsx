@@ -31,6 +31,7 @@ import {
   searchAdminEntries,
 } from "@/lib/admin/adminSearch";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
+import { BACKUP_RETENTION_HREF, focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useSettingText } from "@/lib/admin/useSettingText";
 import { useActivityClient } from "./activity/activityQueries";
 
@@ -56,6 +57,7 @@ export function AdminSearch({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const focusAgeOnExit = useRef(false);
   const enabled = open && fullAdmin;
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -161,7 +163,10 @@ export function AdminSearch({
     const entry = results[index];
     if (!entry) return;
     setOpen(false);
-    router.push(entry.href);
+    // Same-page pushes don't emit hashchange. Hand focus over after the dialog closes.
+    focusAgeOnExit.current = entry.href === BACKUP_RETENTION_HREF;
+    if (focusAgeOnExit.current) router.push(entry.href, { scroll: false });
+    else router.push(entry.href);
   };
   if (!fullAdmin) return null;
   return (
@@ -212,7 +217,17 @@ export function AdminSearch({
         onClose={() => setOpen(false)}
         fullWidth
         maxWidth="sm"
-        slotProps={{ transition: { onEntered: () => input.current?.focus() } }}
+        slotProps={{
+          transition: {
+            onEnter: () => {
+              focusAgeOnExit.current = false;
+            },
+            onEntered: () => input.current?.focus(),
+            onExited: () => {
+              if (focusAgeOnExit.current) focusBackupRetention();
+            },
+          },
+        }}
       >
         <DialogTitle
           sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}

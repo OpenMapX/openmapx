@@ -8,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { useAdminSettings } from "@/components/admin/settings/useAdminSettings";
+import { focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useSettingText } from "@/lib/admin/useSettingText";
 
 const SCHEDULE_FIELDS = [
@@ -17,13 +18,6 @@ const SCHEDULE_FIELDS = [
   ["backups.keepOffHost", "number"],
   ["backups.verifyWeekly", "boolean"],
 ] as const;
-
-/** Keep the Admin page in its scroll area when following a link within this page. */
-export function focusBackupRetention() {
-  const age = document.getElementById("backup-retention");
-  age?.scrollIntoView?.({ block: "nearest" });
-  age?.focus({ preventScroll: true });
-}
 
 export function BackupScheduleSettings({
   targetConfigured = true,

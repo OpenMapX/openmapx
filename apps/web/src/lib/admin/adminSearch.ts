@@ -8,6 +8,7 @@ import {
   SETTINGS_TOPICS,
 } from "./adminNavigation";
 import type { AdminTranslator } from "./adminTranslator";
+import { BACKUP_RETENTION_HREF } from "./backupRetentionLink";
 export interface AdminSearchEntry {
   id: string;
   title: string;
@@ -91,7 +92,7 @@ const SHORTCUTS = [
   },
   {
     id: "backup-retention",
-    href: "/admin/system/backups#backup-retention",
+    href: BACKUP_RETENTION_HREF,
     hostOnly: true,
     titleKey: "backupRetentionTitle",
     descriptionKey: "backupRetentionDescription",

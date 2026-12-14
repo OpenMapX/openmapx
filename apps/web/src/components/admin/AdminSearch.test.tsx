@@ -93,6 +93,23 @@ it("offers no search or metadata requests for a non-administrator", () => {
   expect(screen.queryByRole("button", { name: "Search administration" })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
 });
+it("hands focus to the backup age when closing search on the backups page", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ error: "unavailable" }, { status: 503 }));
+  adminTestHistory.reset("/admin/system/backups");
+  const navigate = vi.spyOn(adminTestHistory, "push");
+  mount();
+  render(<section id="backup-retention" tabIndex={-1} aria-label="Maximum backup age" />);
+  const age = screen.getByRole("region", { name: "Maximum backup age" });
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  const input = await screen.findByRole("combobox");
+  fireEvent.change(input, { target: { value: "backup expiry" } });
+  await screen.findByRole("option", { name: /^Backup retention/ });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(age).toHaveFocus());
+  expect(navigate).toHaveBeenCalledWith("/admin/system/backups#backup-retention", {
+    scroll: false,
+  });
+});
 it("removes search before requesting metadata after a confirmed role change", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);

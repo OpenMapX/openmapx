@@ -15,11 +15,11 @@ import { useEffect, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError } from "@/lib/admin/adminRequestError";
+import { BACKUP_RETENTION_HREF, focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
 import { useAdminToast } from "../shared/AdminToast";
-import { focusBackupRetention } from "./BackupScheduleSettings";
 
 type Preview = Extract<
   Awaited<ReturnType<typeof sdk.previewAdminBackupPrune>>,
@@ -92,7 +92,7 @@ export function BackupPruneControls() {
         </Button>
         <Button
           component={Link}
-          href="/admin/system/backups#backup-retention"
+          href={BACKUP_RETENTION_HREF}
           scroll={false}
           onNavigate={focusBackupRetention}
         >
