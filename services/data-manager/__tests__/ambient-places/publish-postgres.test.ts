@@ -309,7 +309,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toMatchObject({
           place: { id: "overture:gers-b", name: "Cafe" },
         });
-        expect(await readAmbientPlaceByGers(pg.sql, "not-published")).toBeNull();
+        const elsewhere = { lng: 13.4, lat: 52.51 };
+        expect(await readAmbientPlaceByGers(pg.sql, "not-published", elsewhere)).toBeUndefined();
+        expect(
+          await readAmbientPlaceByGers(pg.sql, "not-published", { lng: 6.08, lat: 50.77 }),
+        ).toBeNull();
+        // Saved coordinates may have changed. An exact alias still wins.
+        expect((await readAmbientPlaceByGers(pg.sql, "gers-b", elsewhere))?.place.id).toBe(
+          "overture:gers-b",
+        );
 
         // Execute the registered enabled-provider resolver against the real
         // accepted link, not a conversion fixture with a prefilled canonical ID.

@@ -124,7 +124,10 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         const parsed = parseId(rawId);
         const published =
           parsed?.scheme === "overture" && !getPlaceResolver("overture")
-            ? await readAmbientPlaceByGers(sql, parsed.value)
+            ? await readAmbientPlaceByGers(sql, parsed.value, {
+                lng: placeRequest.identity.lng,
+                lat: placeRequest.identity.lat,
+              })
             : null;
         // A missing publication after restore is not a confirmed miss. Keep saved
         // names and coordinates out of geocoding and skip any cached substitute.

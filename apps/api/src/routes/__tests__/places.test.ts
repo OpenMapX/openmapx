@@ -1952,6 +1952,10 @@ describe("published ambient GERS details without the search provider", () => {
     const missing = await app.inject({ method: "GET", url });
     expect(missing.statusCode).toBe(404);
     expect(missing.headers["cache-control"]).toBe("no-store");
+    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-a", {
+      lng: 6.08,
+      lat: 50.77,
+    });
     expect(mockCacheGet).not.toHaveBeenCalled();
     expect(mockWithCache).not.toHaveBeenCalled();
     expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
@@ -2000,7 +2004,10 @@ describe("published ambient GERS details without the search provider", () => {
       url: "/places/overture:not-published?lat=50.77&lng=6.08&name=Clinic",
     });
     expect(response.statusCode).toBe(200);
-    expect(mockAmbientPlace).toHaveBeenCalled();
+    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "not-published", {
+      lng: 6.08,
+      lat: 50.77,
+    });
     expect(mockLookupByNameAndCoords).toHaveBeenCalled();
   });
 });

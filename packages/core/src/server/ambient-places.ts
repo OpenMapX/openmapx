@@ -66,11 +66,12 @@ export async function readAmbientManifest(sql: postgres.Sql): Promise<AmbientMan
  * Discovery disable does not revoke already published tiles or their identities.
  * Still-retained generations own their identities until removed or source-stale.
  * Undefined means the publication or its matching feature is unavailable.
- * Only a confirmed miss in usable published data returns null.
+ * When a point is supplied, only a miss within published coverage returns null.
  */
 export async function readAmbientPlaceByGers(
   sql: postgres.Sql,
   gers: string,
+  point?: { lng: number | null; lat: number | null },
 ): Promise<{ generation: string; place: AmbientPlace } | null | undefined> {
   if (!gers || gers.length > 128) return undefined;
   return sql.begin("isolation level repeatable read", async (tx) => {
@@ -90,9 +91,10 @@ export async function readAmbientPlaceByGers(
        ORDER BY (g.id=s.active) DESC,g.published_at DESC,g.id
        LIMIT ${AMBIENT_LIMITS.generations}`,
     );
-    const generations = candidates
-      .filter(({ manifest }) => manifest.sources.overture && freshPublication(manifest))
-      .map((candidate) => candidate.generation);
+    const publications = candidates.filter(
+      ({ manifest }) => manifest.sources.overture && freshPublication(manifest),
+    );
+    const generations = publications.map(({ generation }) => generation);
     if (!generations.length) return undefined;
     const [row] = await tx.unsafe<
       (Record<string, unknown> & { generation: string; lng: number; lat: number })[]
@@ -104,7 +106,17 @@ export async function readAmbientPlaceByGers(
         ORDER BY array_position($1::UUID[],generation),id COLLATE "C" LIMIT 1`,
       [generations, gers],
     );
-    if (!row) return null;
+    if (!row) {
+      // Check coverage only after trying the exact identity. A place can move.
+      if (!point) return null;
+      const { lng, lat } = point;
+      if (lng === null || lat === null) return undefined;
+      const covered = publications.some(({ manifest }) => {
+        const [west, south, east, north] = manifest.region.bounds;
+        return lng >= west && lng <= east && lat >= south && lat <= north;
+      });
+      return covered ? null : undefined;
+    }
     const place = ambientPlaceFromTile({ ...row, format_version: AMBIENT_FORMAT_VERSION }, [
       row.lng,
       row.lat,
