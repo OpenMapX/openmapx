@@ -452,6 +452,41 @@ rehearsal_export_restored_backup`,
     );
   });
 
+  it("sets the slot on the host and waits for the restarted API to adopt it", () => {
+    const result = runFixture(
+      `
+mkdir -p "$old_dir/infra/docker"
+printf 'BACKUPS_SCHEDULE_TIME=03:00\nBACKUPS_VERIFY_WEEKLY=false\n' > "$old_dir/infra/docker/.env"
+env_file="$work/unrelated"
+sudo() {
+  [[ "$1 $2" == "-n install" ]] || exit 90
+  cp "$9" "\${10}"
+}
+logged() {
+  [[ "$2 $3 $4 $5" == "openmapx services start api" ]] || exit 21
+  grep -Fxq 'BACKUPS_SCHEDULE_TIME=23:56' "$old_dir/infra/docker/.env" || exit 22
+  grep -Fxq 'BACKUPS_VERIFY_WEEKLY=false' "$old_dir/infra/docker/.env" || exit 23
+  [[ "$env_file" == "$work/unrelated" && ! -e "$work/old.env" ]] || exit 24
+  echo start-api
+}
+assert_stack_healthy() { echo healthy; }
+admin_header=test
+api_ok() {
+  [[ "$2 $3" == "GET /api/admin/services/backups/status" ]] || exit 25
+  echo status
+  echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":false}' > "$work/response.json"
+}
+apply_backup_schedule 23:56
+`,
+      "schedule",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual(["start-api", "healthy", "status"]);
+    expect(script).not.toContain("backups.scheduleTime");
+    expect(script).toContain('apply_backup_schedule "$scheduled_time"');
+    expect(script).toContain('assert_backup_schedule "$scheduled_time"');
+  });
+
   it("restores the scheduled backup of the slot it set after the seeding", () => {
     expect(script).toContain("date -u -d '-1 hour' +%H:%M");
     expect(script).toContain("job.payload?.slot === process.env.SLOT");

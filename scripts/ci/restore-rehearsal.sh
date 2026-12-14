@@ -105,6 +105,7 @@ instance_runner=()
 age_identity=""
 age_recipient=""
 r1_digest=""
+scheduled_time=""
 scheduled_backup=""
 manual_backup=""
 marker=""
@@ -324,12 +325,12 @@ mc_run() {
 
 # Applies the settings of the old instance's .env through this user's copy;
 # the file stays owned by omxold with mode 0600.
-#   edit_old_env <function setting the values>
+#   edit_old_env <function setting the values> [args...]
 edit_old_env() {
   local copy="$work/old.env" original="$old_dir/infra/docker/.env" saved="$env_file"
   sudo -n install -m 0600 -o "$(id -u)" -g "$(id -g)" "$original" "$copy" || fail "could not read $original"
   env_file="$copy"
-  "$1"
+  "$@"
   env_file="$saved"
   sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$copy" "$original"
   rm -f "$copy"
@@ -348,6 +349,8 @@ old_environment() {
   # The weekly restore test would hold the one long backup job the rehearsal's
   # own restore test needs.
   set_env BACKUPS_VERIFY_WEEKLY false
+  # The first slot must predate setup so a scheduled run cannot race the seed.
+  set_env BACKUPS_SCHEDULE_TIME "$(date -u -d '-1 hour' +%H:%M)"
 }
 
 # A dedicated path exercises real basic auth without blocking the other probes.
@@ -538,13 +541,6 @@ rehearsal_install_old_instance() {
   sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
   create_admin_session
   refresh_admin_header
-
-  # The default slot, between 04:00 and 04:59 UTC, could otherwise fire while
-  # the instance is being seeded. A slot an hour ago lies before the first
-  # account, so it is never served.
-  local time
-  time="$(date -u -d '-1 hour' +%H:%M)"
-  api_ok "$admin_header" PATCH /api/admin/settings "{\"backups.scheduleTime\":\"$time\"}"
 }
 
 rehearsal_start_minio() {
@@ -817,17 +813,29 @@ rehearsal_multipart_check() {
     fail "the multipart upload check failed"
 }
 
+assert_backup_schedule() {
+  api_ok "$admin_header" GET /api/admin/services/backups/status
+  [[ "$(json_get 'j.scheduleTime')" == "$1" ]] || fail "the backup time $1 was not adopted"
+  [[ "$(json_get 'j.scheduleEnabled === true && j.verifyWeekly === false')" == true ]] ||
+    fail "expected daily backups with weekly tests disabled"
+}
+
+apply_backup_schedule() {
+  edit_old_env set_env BACKUPS_SCHEDULE_TIME "$1"
+  logged schedule-up openmapx services start api || fail "could not apply the host backup schedule"
+  assert_stack_healthy
+  assert_backup_schedule "$1"
+}
+
 rehearsal_scheduled_backup() {
   step "Take the scheduled backup S and copy it"
-  local slot_epoch time slot job copy verify
+  local slot_epoch slot job copy verify
   # The slot two minutes from now, with its date, which is tomorrow's when the
   # time passes midnight.
   slot_epoch=$((($(date -u +%s) + 120) / 60 * 60))
-  time="$(date -u -d "@$slot_epoch" +%H:%M)"
+  scheduled_time="$(date -u -d "@$slot_epoch" +%H:%M)"
   slot="$(date -u -d "@$slot_epoch" +%Y-%m-%dT%H:%M:00.000Z)"
-  api_ok "$admin_header" PATCH /api/admin/settings "{\"backups.scheduleTime\":\"$time\"}"
-  api_ok "$admin_header" GET /api/admin/services/backups/status
-  [[ "$(json_get 'j.scheduleTime')" == "$time" ]] || fail "the backup time $time was not adopted"
+  apply_backup_schedule "$scheduled_time"
   # The schedule runs every five minutes, so the slot is served within ten.
   # Only this slot's job was taken after the seeding.
   job="$(wait_for_new_job backup.schedule.run "" 900 "$slot")"
@@ -1101,6 +1109,7 @@ rehearsal_assert_restored() {
   grep -Fxq "BACKUP_RECIPIENTS=$age_recipient" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's export key"
   assert_adopted_configuration
+  assert_backup_schedule "$scheduled_time"
 
   step "Check the rewritten user and groups"
   [[ "$(sed -n 's/^UID=//p' "$new_dir/infra/docker/.env")" == "$(id -u)" ]] ||
