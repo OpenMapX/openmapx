@@ -10,6 +10,12 @@ import { ApiOpsError } from "../../services/ops-client";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers";
 
 const auth = installAdminRouteMocks();
+const auditTransaction = vi.hoisted(() => ({ insert: vi.fn() }));
+vi.mock("../../account/auth-database", () => ({
+  currentAuthDatabase: () => ({
+    transaction: (write: (tx: typeof auditTransaction) => Promise<void>) => write(auditTransaction),
+  }),
+}));
 const mocks = vi.hoisted(() => ({
   fresh: vi.fn(async (_session: unknown): Promise<boolean> => true),
   open: vi.fn(),
@@ -130,6 +136,7 @@ it("streams the portable file to a freshly authenticated admin", async () => {
       targetId: "b1",
       details: { name: "b1", encrypted: true },
     }),
+    auditTransaction,
   );
   expect(mocks.open).toHaveBeenCalledWith("b1", expect.any(AbortSignal));
   expect(mocks.fresh).toHaveBeenCalledWith(

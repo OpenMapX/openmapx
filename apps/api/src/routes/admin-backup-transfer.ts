@@ -1,5 +1,6 @@
 import { ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION } from "@openmapx/core/api-contracts";
 import type { FastifyInstance } from "fastify";
+import { currentAuthDatabase } from "../account/auth-database";
 import { hasFreshAssurance } from "../privacy/session-assurance";
 import { BACKUP_RECIPIENT_GUIDANCE, backupExportRefusal } from "../services/backup-export";
 import { readBackupInventory } from "../services/backup-status";
@@ -86,13 +87,19 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
           return reply.code(refusal.status).send({ error: refusal.error });
         }
         try {
-          await writeAuditLog({
-            actorId: admin.user.id,
-            targetId: name,
-            action: "backup.download",
-            details: { name, encrypted: stream.encrypted },
-            request,
-          });
+          // A failed audit insert must stop the transfer before any bytes leave.
+          await currentAuthDatabase().transaction((tx) =>
+            writeAuditLog(
+              {
+                actorId: admin.user.id,
+                targetId: name,
+                action: "backup.download",
+                details: { name, encrypted: stream.encrypted },
+                request,
+              },
+              tx,
+            ),
+          );
         } catch (error) {
           await discard(stream);
           throw error;
