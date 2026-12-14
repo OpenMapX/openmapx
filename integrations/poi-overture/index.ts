@@ -14,7 +14,11 @@ import {
 } from "@openmapx/core";
 import { overtureTaxonomyCategoryEvidence } from "@openmapx/core/places/overtureCategoryMap";
 import { OVERTURE_PLACES_SCHEMA_VERSION } from "@openmapx/core/published-data";
-import type { DatabaseClient, IntegrationContext } from "@openmapx/integration-framework";
+import {
+  type DatabaseClient,
+  httpError,
+  type IntegrationContext,
+} from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   contributorsForRecords,
@@ -252,10 +256,28 @@ function captureRowContributors<T extends PoiSearchResult | ReturnType<typeof cr
  */
 const OVERTURE_FETCH_LIMIT = 500;
 
+// Data Manager publishes the whole schema atomically. An absent publication
+// is expected after a restore. A damaged live schema must still raise an error.
+async function hasOvertureSchema(db: DatabaseClient, signal?: AbortSignal): Promise<boolean> {
+  const [schema] = await db.execute<{ present: boolean }[]>(
+    "SELECT to_regnamespace('overture_places') IS NOT NULL AS present",
+    [],
+    { signal },
+  );
+  signal?.throwIfAborted();
+  if (!schema) throw new Error("Missing Overture schema check result");
+  return schema.present;
+}
+
 async function queryOverturePlaces(
   db: DatabaseClient,
   opts: { bbox: BoundingBox; concepts: string[]; signal?: AbortSignal; minConfidence: number },
 ): Promise<OvertureRow[]> {
+  if (!(await hasOvertureSchema(db, opts.signal))) {
+    // The orchestrator keeps other providers' partial results, or returns
+    // unavailable when this is the only provider. Never cache a false zero.
+    throw httpError(503, "Overture Places has not been published");
+  }
   const { bbox, concepts, minConfidence } = opts;
   const sql = `
     SELECT
@@ -319,12 +341,7 @@ async function fetchOverturePlaceByGers(
   gers: string,
   _lang?: string,
 ): Promise<OvertureRow | null> {
-  // Data-manager publishes the entire schema atomically. A saved GERS can
-  // outlive the index after a restore, but a broken live schema is an error.
-  const [schema] = await db.execute<{ present: boolean }[]>(
-    "SELECT to_regnamespace('overture_places') IS NOT NULL AS present",
-  );
-  if (schema?.present === false) return null;
+  if (!(await hasOvertureSchema(db))) return null;
 
   const rows = await db.execute<OvertureRow[]>(
     `SELECT

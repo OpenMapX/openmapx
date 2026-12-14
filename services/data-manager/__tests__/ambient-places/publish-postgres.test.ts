@@ -100,7 +100,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await readAmbientTile(pg.sql, unsupported.generation, tile.z, tile.x, tile.y),
         ).toBeNull();
         // A fresh, published generation of another format owns no GERS identity either.
-        expect(await readAmbientPlaceByGers(pg.sql, "gers-unsupported")).toBeNull();
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-unsupported")).toBeUndefined();
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
         await pg.sql.unsafe(
           `INSERT INTO overture_places.places(gers_id,name,names,geom,h3_r8,basic_category,confidence,operating_status,sources,release) VALUES('gers-receipt','Cafe','{"common":{"de":"Kaffee"}}',ST_SetSRID(ST_MakePoint(6.081,50.7701),4326),x'881f1d4887fffff'::BIGINT,'cafe',0.8,'open','[{"property":"/names/primary","dataset":"meta"},{"property":"/names/common/de","dataset":"Microsoft"},{"property":"/phones","dataset":"Foursquare"}]','2026-10-01.0')`,
@@ -182,6 +182,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     it("keeps exact GERS identity from readable retained generations after replacement and rollback", async () => {
       const pg = await startAmbientPostgis();
       try {
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
+        await ensureAmbientSchema(pg.sql);
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
         );
@@ -226,6 +229,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           generation: current.generation,
           place: { id: "osm:node/1" },
         });
+        // A matching row that cannot be decoded must never authorize geocoding.
+        await pg.sql.unsafe(
+          `UPDATE ambient_places.features SET id='invalid' WHERE generation=$1 AND gers_id='gers-retained'`,
+          [current.generation],
+        );
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeUndefined();
         await pg.sql.unsafe(
           `UPDATE ambient_places.generations SET manifest=jsonb_set(manifest,'{sources,osm,publishedAt}',to_jsonb((now()-interval '91 days')::TEXT)) WHERE id=$1`,
           [current.generation],
@@ -237,6 +246,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           `UPDATE ambient_places.generations SET manifest=jsonb_set(manifest,'{sources,osm,publishedAt}',to_jsonb((now()-interval '91 days')::TEXT)) WHERE id=$1`,
           [a.generation],
         );
+        // A fresh generation still covers the region without this particular alias.
         expect(await readAmbientPlaceByGers(pg.sql, "gers-retained")).toBeNull();
       } finally {
         await pg.stop();
@@ -273,6 +283,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(bytes.toString("utf8")).toContain("osm:node/9007199254740993");
         expect(bytes.length).toBeLessThan(AMBIENT_LIMITS.tileBytes);
         expect(ambientLayer(bytes).length).toBe(1);
+        // An OSM-only rebuild cannot confirm whether an Overture ID exists.
+        expect(await readAmbientPlaceByGers(pg.sql, "gers-b")).toBeUndefined();
         await pg.sql.unsafe(buildSchemaDDL("overture_places"));
         await pg.sql.unsafe(`INSERT INTO overture_places.places(gers_id,name,geom,h3_r8,basic_category,confidence,operating_status,release) VALUES
         ('gers-a','Clinic',ST_SetSRID(ST_MakePoint(6.08,50.77),4326),x'881f1d4887fffff'::BIGINT,'hospital',0.8,'open','2026-10-01.0'),

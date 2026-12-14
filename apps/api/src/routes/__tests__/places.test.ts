@@ -1942,7 +1942,21 @@ describe("pickMoreSpecificWebsite", () => {
 });
 
 describe("published ambient GERS details without the search provider", () => {
-  it("resolves the published canonical identity without nearest-place fallback", async () => {
+  it("keeps a saved reference local until its exact identity is published again", async () => {
+    const url = "/places/overture:gers-a?lat=50.77&lng=6.08&name=Clinic&lang=en";
+    mockGetPlaceKnowledge.mockResolvedValue({ externalIds: {} });
+    mockBuildReviewLinks.mockReturnValue([]);
+    mockAmbientPlace.mockResolvedValueOnce(undefined);
+    mockIsEnabledIntegrationScheme.mockReturnValue(false);
+    mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
+    const missing = await app.inject({ method: "GET", url });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.headers["cache-control"]).toBe("no-store");
+    expect(mockCacheGet).not.toHaveBeenCalled();
+    expect(mockWithCache).not.toHaveBeenCalled();
+    expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
+    expect(mockLookupByCoords).not.toHaveBeenCalled();
+
     mockAmbientPlace.mockResolvedValueOnce({
       generation: "published-generation",
       place: {
@@ -1960,7 +1974,7 @@ describe("published ambient GERS details without the search provider", () => {
     });
     const response = await app.inject({
       method: "GET",
-      url: "/places/overture:gers-a?lat=50.77&lng=6.08&name=Clinic&lang=en",
+      url,
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
@@ -1975,7 +1989,7 @@ describe("published ambient GERS details without the search provider", () => {
       expect.objectContaining({ ambientGeneration: "published-generation" }),
     );
   });
-  it("preserves existing fallback for an unpublished disabled-provider deep link", async () => {
+  it("preserves deep-link fallback after a published index confirms a miss", async () => {
     mockAmbientPlace.mockResolvedValueOnce(null);
     mockIsEnabledIntegrationScheme.mockReturnValue(false);
     mockLookupByNameAndCoords.mockResolvedValueOnce(MOCK_PLACE);

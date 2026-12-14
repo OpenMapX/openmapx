@@ -65,12 +65,14 @@ export async function readAmbientManifest(sql: postgres.Sql): Promise<AmbientMan
 /** Resolve a source-fresh published GERS alias, preferring active then newest.
  * Discovery disable does not revoke already published tiles or their identities.
  * Still-retained generations own their identities until removed or source-stale.
+ * Undefined means the publication or its matching feature is unavailable.
+ * Only a confirmed miss in usable published data returns null.
  */
 export async function readAmbientPlaceByGers(
   sql: postgres.Sql,
   gers: string,
-): Promise<{ generation: string; place: AmbientPlace } | null> {
-  if (!gers || gers.length > 128) return null;
+): Promise<{ generation: string; place: AmbientPlace } | null | undefined> {
+  if (!gers || gers.length > 128) return undefined;
   return sql.begin("isolation level repeatable read", async (tx) => {
     await tx.unsafe(`SET LOCAL statement_timeout='2000ms'`);
     const { exists } = itemAt(
@@ -80,7 +82,7 @@ export async function readAmbientPlaceByGers(
       0,
       "row from the ambient state table check",
     );
-    if (!exists) return null;
+    if (!exists) return undefined;
     const candidates = await tx.unsafe<{ generation: string; manifest: AmbientManifest }[]>(
       `SELECT g.id AS generation,g.manifest FROM ambient_places.generations g
        CROSS JOIN ambient_places.state s WHERE s.singleton=1 AND g.publication_status='published'
@@ -89,9 +91,9 @@ export async function readAmbientPlaceByGers(
        LIMIT ${AMBIENT_LIMITS.generations}`,
     );
     const generations = candidates
-      .filter((candidate) => freshPublication(candidate.manifest))
+      .filter(({ manifest }) => manifest.sources.overture && freshPublication(manifest))
       .map((candidate) => candidate.generation);
-    if (!generations.length) return null;
+    if (!generations.length) return undefined;
     const [row] = await tx.unsafe<
       (Record<string, unknown> & { generation: string; lng: number; lat: number })[]
     >(
@@ -102,10 +104,12 @@ export async function readAmbientPlaceByGers(
         ORDER BY array_position($1::UUID[],generation),id COLLATE "C" LIMIT 1`,
       [generations, gers],
     );
-    const place = row
-      ? ambientPlaceFromTile({ ...row, format_version: AMBIENT_FORMAT_VERSION }, [row.lng, row.lat])
-      : null;
-    return place && row ? { generation: row.generation, place } : null;
+    if (!row) return null;
+    const place = ambientPlaceFromTile({ ...row, format_version: AMBIENT_FORMAT_VERSION }, [
+      row.lng,
+      row.lat,
+    ]);
+    return place ? { generation: row.generation, place } : undefined;
   });
 }
 export async function readAmbientTile(

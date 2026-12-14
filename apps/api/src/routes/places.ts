@@ -126,6 +126,13 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
           parsed?.scheme === "overture" && !getPlaceResolver("overture")
             ? await readAmbientPlaceByGers(sql, parsed.value)
             : null;
+        // A missing publication after restore is not a confirmed miss. Keep saved
+        // names and coordinates out of geocoding and skip any cached substitute.
+        if (published === undefined) {
+          return reply.header("Cache-Control", "no-store").status(404).send({
+            error: "No published place data for this reference",
+          });
+        }
         // The enriched place holds hero photos, so a photo integration the
         // policy now disallows must not be replayed from the cached place.
         const disallowedPhotoIntegrations = await disallowedPhotoIntegrationIds(photoProviderHost);
