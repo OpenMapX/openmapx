@@ -353,7 +353,6 @@ export async function importBackup(input: {
       throw new Error(ENCRYPTED_WITHOUT_IDENTITY_MESSAGE);
     const identity =
       encrypted && identityFile !== undefined ? await readIdentityFile(identityFile) : undefined;
-    const retentionDays = input.retentionDays ?? importRetentionDays(input.infraDir);
     const sidecar = await readSidecarBeside(file);
     const size = (await handle.stat()).size;
     mkdirSync(join(input.infraDir, "backups"), { recursive: true, mode: 0o700 });
@@ -363,7 +362,8 @@ export async function importBackup(input: {
         extractIntoStore(input.infraDir, handle, size, {
           identity,
           sidecar,
-          retentionDays,
+          // A shorter limit may have taken effect while the import waited for the lock.
+          retentionDays: input.retentionDays ?? importRetentionDays(input.infraDir),
           now: input.now ?? new Date(),
           signal: input.signal,
         }),
