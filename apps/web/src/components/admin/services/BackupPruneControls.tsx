@@ -15,7 +15,7 @@ import { useEffect, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError } from "@/lib/admin/adminRequestError";
-import { BACKUP_RETENTION_HREF, focusBackupRetention } from "@/lib/admin/backupRetentionLink";
+import { focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
@@ -92,7 +92,7 @@ export function BackupPruneControls() {
         </Button>
         <Button
           component={Link}
-          href={BACKUP_RETENTION_HREF}
+          href="/admin/system/backups#backup-retention"
           scroll={false}
           onNavigate={focusBackupRetention}
         >
