@@ -381,16 +381,16 @@ describe("the stale reading's fallback time", () => {
   const DAY = 86_400_000;
   const NOW = Date.parse("2026-12-10T12:00:00.000Z");
 
-  it("reads when the daily backup was stored as on", async () => {
+  it("reads when the scheduler observed the daily backup resume", async () => {
     recorded.rows = [[{ at: new Date(NOW - 3_600_000) }], []];
     await expect(readScheduleEnabledSince()).resolves.toBe("2026-12-10T11:00:00.000Z");
     await expect(readScheduleEnabledSince()).resolves.toBeNull();
     const [query] = recorded.queries;
     expect(query?.limit).toBe(1);
     const where = rendered(query?.where);
-    expect(where.sql).toContain(`"system_setting"."key" = $1`);
-    expect(where.sql).toContain(`"system_setting"."value" = 'true'::jsonb`);
-    expect(where.params).toEqual(["backups.scheduleEnabled"]);
+    expect(where.sql).toContain(`"attention_observation"."key" = $1`);
+    expect(where.sql).toContain(`"attention_observation"."data" = $2`);
+    expect(where.params).toEqual(["backup-schedule", JSON.stringify({ enabled: true })]);
   });
 
   it("counts from the schedule switched on over 30 days of job history", async () => {
@@ -398,7 +398,7 @@ describe("the stale reading's fallback time", () => {
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-10T11:00:00.000Z");
   });
 
-  it("counts from the oldest job when the schedule was stored as on before it, or never stored", async () => {
+  it("counts from the oldest job when the schedule resumed earlier or has no recorded transition", async () => {
     recorded.rows = [[{ at: new Date(NOW - 3 * DAY) }], [{ at: new Date(NOW - 9 * DAY) }]];
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
     recorded.rows = [[{ at: new Date(NOW - 3 * DAY) }], []];

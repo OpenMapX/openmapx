@@ -28,7 +28,7 @@ import {
 } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { systemSetting } from "../db/system-setting-schema";
+import { attentionObservation } from "../db/attention-item-schema";
 import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
@@ -331,15 +331,41 @@ export async function readOldestJobCreatedAt(): Promise<string | null> {
   return row?.at ? new Date(row.at).toISOString() : null;
 }
 
-/** When the daily backup was last stored as on, or null when the stored setting is off or was never stored. */
-export async function readScheduleEnabledSince(): Promise<string | null> {
-  const [row] = await db
-    .select({ at: systemSetting.updatedAt })
-    .from(systemSetting)
+const SCHEDULE_OBSERVATION = "backup-schedule";
+
+/**
+ * The scheduler records only the transition needed for the stale alert. Refresh
+ * the off marker while disabled so it survives observation pruning. A first
+ * sighting of an already active schedule must never postpone an overdue alert.
+ */
+export async function observeBackupSchedule(enabled: boolean, now: Date, database = db) {
+  const values = { since: now, updatedAt: now, data: { enabled } };
+  if (!enabled) {
+    await database
+      .insert(attentionObservation)
+      .values({ key: SCHEDULE_OBSERVATION, ...values })
+      .onConflictDoUpdate({ target: attentionObservation.key, set: values });
+    return;
+  }
+  await database
+    .update(attentionObservation)
+    .set(values)
     .where(
       and(
-        eq(systemSetting.key, "backups.scheduleEnabled"),
-        sql`${systemSetting.value} = 'true'::jsonb`,
+        eq(attentionObservation.key, SCHEDULE_OBSERVATION),
+        eq(attentionObservation.data, { enabled: false }),
+      ),
+    );
+}
+
+export async function readScheduleEnabledSince(database = db): Promise<string | null> {
+  const [row] = await database
+    .select({ at: attentionObservation.since })
+    .from(attentionObservation)
+    .where(
+      and(
+        eq(attentionObservation.key, SCHEDULE_OBSERVATION),
+        eq(attentionObservation.data, { enabled: true }),
       ),
     )
     .limit(1);
@@ -349,7 +375,7 @@ export async function readScheduleEnabledSince(): Promise<string | null> {
 /**
  * Where the stale reading starts for an instance with neither a restorable
  * instance backup nor a scheduled run: the later of the oldest recorded job
- * and when the daily backup was stored as on, so switching the schedule on
+ * and when the daily backup resumed, so switching the schedule on
  * over old job history gives the first slot its time. Null when no job is
  * recorded.
  */

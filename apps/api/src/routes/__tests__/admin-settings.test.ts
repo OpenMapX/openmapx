@@ -242,6 +242,24 @@ describe("GET /admin/settings", () => {
     expect(res.statusCode).toBe(500);
   });
 
+  it("shows the host schedule and copy limits, including explicit off switches", async () => {
+    vi.stubEnv("BACKUPS_SCHEDULE_ENABLED", "false");
+    vi.stubEnv("BACKUPS_SCHEDULE_TIME", "23:59");
+    vi.stubEnv("BACKUPS_KEEP_LOCAL", "1");
+    vi.stubEnv("BACKUPS_KEEP_OFF_HOST", "1000");
+    vi.stubEnv("BACKUPS_VERIFY_WEEKLY", "false");
+    const res = await app.inject({ method: "GET", url: "/admin/settings" });
+    expect(res.statusCode).toBe(200);
+    const backups = res.json().groups.find((group: { id: string }) => group.id === "backups");
+    expect(backups.settings).toMatchObject([
+      { value: false, envOverride: true, envVar: "BACKUPS_SCHEDULE_ENABLED" },
+      { value: "23:59", envOverride: true, envVar: "BACKUPS_SCHEDULE_TIME" },
+      { value: 1, envOverride: true, envVar: "BACKUPS_KEEP_LOCAL" },
+      { value: 1000, envOverride: true, envVar: "BACKUPS_KEEP_OFF_HOST" },
+      { value: false, envOverride: true, envVar: "BACKUPS_VERIFY_WEEKLY" },
+    ]);
+  });
+
   it("shows the backup period only the environment sets as locked", async () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "14");
     const res = await app.inject({ method: "GET", url: "/admin/settings" });
@@ -348,6 +366,33 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
+  it("keeps all five backup controls on the host even when no override is set", async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/admin/settings",
+      payload: {
+        "backups.scheduleEnabled": false,
+        "backups.scheduleTime": "17:32",
+        "backups.keepLocal": 1,
+        "backups.keepOffHost": 1,
+        "backups.verifyWeekly": false,
+      },
+    });
+    // As with other environment-only settings, a PATCH returns the effective values.
+    expect(response.statusCode).toBe(200);
+    expect(mockDbInsert).not.toHaveBeenCalled();
+    const backupGroup = response
+      .json()
+      .groups.find((group: { id: string }) => group.id === "backups");
+    expect(backupGroup.settings).toMatchObject([
+      { key: "backups.scheduleEnabled", value: true, envOverride: true },
+      { key: "backups.scheduleTime", value: "", envOverride: true },
+      { key: "backups.keepLocal", value: 3, envOverride: true },
+      { key: "backups.keepOffHost", value: 14, envOverride: true },
+      { key: "backups.verifyWeekly", value: true, envOverride: true },
+    ]);
+  });
+
   it("enforces new and previous restrictions when the post-commit read fails but the settings view succeeds", async () => {
     const policy = await import("../../services/data-use-policy.js");
     selectResolveWith = [{ key: "dataUse.allowNonCommercial", value: false }];

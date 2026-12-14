@@ -65,7 +65,7 @@ describe("setting keys", () => {
     expect(STORED_SETTING_KEYS).toContain("updates.automaticCheck");
   });
 
-  it("defines the backup settings with their environment names", () => {
+  it("takes the schedule and both copy counts only from the host", () => {
     const defOf = (key: string) => {
       const def = SETTING_DEFS.find((entry) => entry.key === key);
       if (!def) throw new Error(`Missing setting ${key}`);
@@ -85,7 +85,7 @@ describe("setting keys", () => {
         def.key,
         def.type,
         def.default,
-        def.env,
+        def.envOnly,
       ]),
     ).toEqual([
       ["backups.scheduleEnabled", "boolean", true, true],
@@ -94,9 +94,7 @@ describe("setting keys", () => {
       ["backups.keepOffHost", "number", 14, true],
       ["backups.verifyWeekly", "boolean", true, true],
     ]);
-    expect(STORED_SETTING_KEYS).toEqual(
-      expect.arrayContaining(["backups.scheduleEnabled", "backups.verifyWeekly"]),
-    );
+    expect(STORED_SETTING_KEYS.filter((key) => key.startsWith("backups."))).toEqual([]);
   });
 
   it("each have a reader outside the settings modules", () => {

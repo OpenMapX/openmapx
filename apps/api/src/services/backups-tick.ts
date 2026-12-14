@@ -31,6 +31,7 @@ import {
 import { backupExportEncryption } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import {
+  observeBackupSchedule,
   readActiveJobs,
   readFailedCopyCount,
   readFailedRetentionDeletesSince,
@@ -100,10 +101,10 @@ export interface BackupsTickDeps {
   failedRetentionDeletesSince(since: Date): Promise<string[]>;
   /**
    * The later of when the oldest admin job still recorded was created and
-   * when the daily backup was stored as on; the stale reading's start when no
+   * when the daily backup resumed; the stale reading's start when no
    * scheduled run exists.
    */
-  staleFallbackSince(): Promise<string | null>;
+  staleFallbackSince(enabled: boolean, now: Date): Promise<string | null>;
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
   /**
@@ -157,7 +158,10 @@ export function backupsTickDeps(): BackupsTickDeps {
     installedAt: readInstalledAt,
     startedAt: processStartedAt,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
-    staleFallbackSince: readStaleFallbackSince,
+    staleFallbackSince: async (enabled, now) => {
+      await observeBackupSchedule(enabled, now);
+      return readStaleFallbackSince();
+    },
     recentScheduledRuns: readRecentScheduledRuns,
     latestOperationRuns: async () => {
       const ofOperation = (operation: string) =>
@@ -523,7 +527,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       await Promise.all([
         deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
         deps.latestOperationRuns(),
-        deps.staleFallbackSince(),
+        deps.staleFallbackSince(settings.scheduleEnabled, now),
         deps.recentCopyRuns(COPY_RUNS_READ),
         deps.targetRuns(),
         deps.raisedCopyFailureKeys(),

@@ -467,6 +467,23 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         vi.mocked(fsPromises.unlink).mockImplementation(originalUnlink);
       }
     }, 90000);
+    it("refuses imported backup schedules and copy limits even without host overrides", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const controls = {
+        "backups.scheduleEnabled": false,
+        "backups.scheduleTime": "19:05",
+        "backups.keepLocal": 1,
+        "backups.keepOffHost": 1,
+        "backups.verifyWeekly": false,
+      };
+      const denied = await jobRunner.runImmediateConfigurationMigrationPreview({
+        actorId: "migration-admin",
+        operationKey: createDurableOpsKey("migration.test.backups", randomUUID()),
+        document: { ...document("not-written"), settings: controls },
+      });
+      for (const key of Object.keys(controls))
+        expect(denied.denials).toContain(`account:settings:${key}:not_portable`);
+    });
     it("denies secret injection and stale source with zero selected writes", async () => {
       const { jobRunner } = await import("../job-runner");
       const beforePreview = await state.fixture.db
