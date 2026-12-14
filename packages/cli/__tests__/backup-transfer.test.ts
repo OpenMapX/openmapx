@@ -588,7 +588,8 @@ describe("backup import", () => {
   });
 
   it("applies the host limit to an installed generation without platform settings", async () => {
-    vi.stubEnv("RETENTION_BACKUP_DAYS", "21");
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "90");
+    writeFileSync(join(infraDir, ".env"), "RETENTION_BACKUP_DAYS=21\n", { mode: 0o600 });
     await coreServices.commitConfigurationGeneration({
       infraDir,
       services: [],

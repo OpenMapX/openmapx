@@ -23,6 +23,7 @@ import kleur from "kleur";
 import {
   assertRecoveryKitMatches,
   assertValidBackupName,
+  backupRetentionDays,
   resolveBackupDir,
 } from "../lib/backup-common";
 import { log } from "../lib/output";
@@ -260,7 +261,7 @@ function stopOnAbort(
 function importRetentionDays(infraDir: string): number {
   return coreServices.currentConfigurationGeneration(infraDir) === null
     ? FRESH_HOST_RETENTION_DAYS
-    : coreServices.hostBackupRetentionDays();
+    : backupRetentionDays(infraDir);
 }
 
 export const SIDECAR_MISMATCH_MESSAGE = "This file does not match its sidecar";

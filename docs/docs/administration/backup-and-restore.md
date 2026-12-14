@@ -107,9 +107,11 @@ Applying a shorter limit can bring forward the expiry dates recorded on local ba
 
 Update the bucket lifecycle before shortening the limit. Before raising it, prune under the shorter policy and verify remote pruning. Changing a local expiry does not change an object already stored off-host.
 
-Set `RETENTION_BACKUP_DAYS` in `infra/docker/.env` to a whole number from 1 to 36,500. The default is 30 days. Clear any shell override before running backup commands. Review the [selected services](../install/managing-services.md#service-selection) first because `openmapx compose up` starts all selected services, including stopped ones.
+Set `RETENTION_BACKUP_DAYS` in `infra/docker/.env` to a whole number from 1 to 36,500. The default is 30 days. Host backup commands read this file even if your shell sets a different value. Review the [selected services](../install/managing-services.md#service-selection) first because `openmapx compose up` starts all selected services, including stopped ones.
 
 From the instance directory, run `openmapx compose up` to apply the change to the API and operations agent. Check **System → Backups → Schedule and retention → Maximum backup age**. If it says **Unavailable**, check `openmapx services status` and the host setting before relying on the new limit.
+
+If the command stops before the operations agent restarts, scheduled backups can still use the previous limit. Finish applying the change and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
 
 To inspect the impact, use **Preview expired backups**. Confirm only after checking the list. A changed policy or inventory requires a fresh preview. **Delete** permanently removes the selected copy from this host, the target or both. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 

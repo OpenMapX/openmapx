@@ -231,6 +231,7 @@ beforeEach(() => {
     secretsKey: SECRETS_KEY,
     erasureJournalKey: ERASURE_KEY.toString("base64url"),
   });
+  filesystem.appendFileSync(join(tmp, "infra", "docker", ".env"), "RETENTION_BACKUP_DAYS=3650\n");
 });
 
 afterEach(() => {
@@ -2197,13 +2198,27 @@ describe("restore data-protection preflight", () => {
     );
   }
 
-  it("observes a shorter host limit on the next restore", () => {
+  it("reads each host edit even when the shell still has a longer limit", () => {
     const manifest = protectedManifest("2026-07-01T00:00:00.000Z"),
-      opts = { rootDir: tmp, now: new Date("2026-08-01T00:00:00.000Z") };
-    process.env.RETENTION_BACKUP_DAYS = "60";
+      opts = { rootDir: tmp, now: new Date("2026-08-01T00:00:00.000Z") },
+      file = join(tmp, "infra", "docker", ".env");
+    writeFileSync(file, "RETENTION_BACKUP_DAYS=60\n");
     expect(() => validateRestoreDataProtection(manifest, opts)).not.toThrow();
-    process.env.RETENTION_BACKUP_DAYS = "30";
+    writeFileSync(file, "RETENTION_BACKUP_DAYS=30\n");
     expect(() => validateRestoreDataProtection(manifest, opts)).toThrow(/retention policy/);
+    writeFileSync(file, "DOMAIN=maps.example.test\n");
+    expect(() => validateRestoreDataProtection(manifest, opts)).toThrow(/retention policy/);
+  });
+
+  it("refuses an unsafe host policy before restore or backup effects", async () => {
+    const file = join(tmp, "infra", "docker", ".env");
+    filesystem.chmodSync(file, 0o660);
+    const manifest = protectedManifest("2026-07-01T00:00:00.000Z");
+    const opts = { rootDir: tmp, now: new Date("2026-07-02T00:00:00.000Z") };
+    expect(() => validateRestoreDataProtection(manifest, opts)).toThrow(/\.env.*group/);
+    await expect(createBackup({ rootDir: tmp, name: "unsafe" })).rejects.toThrow(/\.env.*group/);
+    expect(execa).not.toHaveBeenCalled();
+    expect(existsSync(resolveBackupDir(tmp, "unsafe"))).toBe(false);
   });
   it("accepts an in-policy OpenMapX backup covered by the external journal", () => {
     const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
@@ -2447,6 +2462,7 @@ describe("backup create command", () => {
   });
 
   it("forwards --services and --labels-json to createBackup inside an agent control execution", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "14");
     writeManifest("postgis", {
       ...baseService,
       id: "postgis",
@@ -2496,6 +2512,7 @@ describe("backup create command", () => {
       );
       expect(manifest.scope).toBe("services");
       expect(manifest.labels).toEqual({ "openmapx.purpose": "pre-update" });
+      expect(manifest.expiresAt).toBe(coreServices.backupRetentionExpiry(manifest.createdAt, 14));
       expect(manifest.services.map((service) => service.id)).toEqual(["postgis"]);
       expect(pgDumpToFile).toHaveBeenCalledTimes(1);
       expect(tarVolumeToFile).not.toHaveBeenCalled();
@@ -2630,6 +2647,20 @@ describe("backup create command", () => {
     writeBackupFiles(dir, { "postgis.dump": "dump" });
     return dir;
   }
+
+  it("uses the deployment file for default pruning even with a longer shell limit", async () => {
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      writeFileSync(join(tmp, "infra", "docker", ".env"), "RETENTION_BACKUP_DAYS=7\n");
+      const old = intactBackup("old", {}, new Date(Date.now() - 14 * 86_400_000).toISOString());
+      const recent = intactBackup("recent");
+      expect(await runCli(["backup", "prune"])).toMatchObject({ code: 0 });
+      expect(existsSync(old)).toBe(false);
+      expect(existsSync(recent)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   /** Records each removal under the backups directory as an effect. */
   function observeRemovals(): () => void {
