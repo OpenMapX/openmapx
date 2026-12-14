@@ -483,6 +483,68 @@ apply_backup_policy
     );
   });
 
+  it.each(["queued", "none", "failed", "unreadable"])(
+    "settles the extension's follow-up Apply before choosing the backup time (%s)",
+    (mode) => {
+      const result = runFixture(
+        `
+step() { :; }
+platform_sql() {
+  local query
+  query="$(cat)"
+  [[ "$query" == *"service.apply"* && "$query" == *"data-manager"* ]] || exit 20
+  case "$mode" in
+    unreadable) return 1 ;;
+    none) return 0 ;;
+    *) echo consumer-job ;;
+  esac
+}
+wait_for_job() {
+  [[ "$1" == consumer-job ]] || exit 21
+  echo wait
+  [[ "$mode" != failed ]] || fail "apply failed"
+}
+date() {
+  echo clock >&2
+  case "$*" in
+    *+%s) echo 120 ;;
+    *+%H:%M) echo 00:04 ;;
+    *) echo 1970-01-01T00:04:00.000Z ;;
+  esac
+}
+apply_backup_schedule() { echo "schedule $1"; exit 0; }
+rehearsal_scheduled_backup
+`,
+        mode,
+      );
+      if (mode === "failed" || mode === "unreadable") {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(mode === "failed" ? "apply failed" : "Data Manager");
+        expect(result.stderr).not.toContain("clock");
+        expect(result.stdout).not.toContain("schedule");
+      } else {
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe(
+          mode === "none" ? "schedule 00:04" : "wait\nschedule 00:04",
+        );
+      }
+    },
+  );
+
+  it.each(["", "101.000000"])("refuses a missing or changed backup origin (%s)", (value) => {
+    const result = runFixture(
+      `
+backup_origin=100.000000
+platform_sql() { echo "$mode"; }
+api_ok() { echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":false}' > "$work/response.json"; }
+assert_backup_schedule 23:56
+`,
+      value,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("backup schedule origin");
+  });
+
   it("sets the slot on the host and waits for the restarted API to adopt it", () => {
     const result = runFixture(
       `
@@ -502,6 +564,11 @@ logged() {
 }
 assert_stack_healthy() { echo healthy; }
 admin_header=test
+backup_origin=100.000000
+platform_sql() {
+  grep -q 'backup-schedule-origin' || exit 26
+  echo "$backup_origin"
+}
 api_ok() {
   [[ "$2 $3" == "GET /api/admin/services/backups/status" ]] || exit 25
   echo status
@@ -513,6 +580,9 @@ apply_backup_schedule 23:56
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim().split("\n")).toEqual(["start-api", "healthy", "status"]);
+    expect(script).toMatch(
+      /backup_origin="\$\(read_backup_origin\)"[\s\S]*\n {2}create_admin_session/,
+    );
     expect(script).not.toContain("backups.scheduleTime");
     expect(script).toContain('apply_backup_schedule "$scheduled_time"');
     expect(script).toContain('assert_backup_schedule "$scheduled_time"');

@@ -105,6 +105,7 @@ instance_runner=()
 age_identity=""
 age_recipient=""
 r1_digest=""
+backup_origin=""
 scheduled_time=""
 scheduled_backup=""
 manual_backup=""
@@ -539,6 +540,8 @@ rehearsal_install_old_instance() {
   step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
   assert_operator_inputs "$old_uid"
   sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
+  backup_origin="$(read_backup_origin)" || fail "could not read the backup schedule origin"
+  [[ -n "$backup_origin" ]] || fail "missing backup schedule origin before the first account"
   create_admin_session
   refresh_admin_header
 }
@@ -791,7 +794,14 @@ rehearsal_multipart_check() {
     fail "the multipart upload check failed"
 }
 
+read_backup_origin() {
+  platform_sql <<<"SELECT extract(epoch FROM since) FROM public.attention_observation WHERE key = 'backup-schedule-origin'"
+}
+
 assert_backup_schedule() {
+  local origin
+  origin="$(read_backup_origin)" || fail "could not read the backup schedule origin"
+  [[ -n "$origin" && "$origin" == "$backup_origin" ]] || fail "the backup schedule origin changed"
   api_ok "$admin_header" GET /api/admin/services/backups/status
   [[ "$(json_get 'j.scheduleTime')" == "$1" ]] || fail "the backup time $1 was not adopted"
   [[ "$(json_get 'j.scheduleEnabled === true && j.verifyWeekly === false')" == true ]] ||
@@ -805,7 +815,27 @@ apply_backup_schedule() {
   assert_backup_schedule "$1"
 }
 
+# The install commits its follow-up job before reporting success. On this fresh
+# host only the extension can have queued Data Manager Apply. An extension that
+# supplies no new endpoints needs no Apply. Check completed jobs for failure too.
+wait_for_extension_apply() {
+  local jobs job
+  jobs="$(platform_sql <<'SQL'
+SELECT id FROM public.admin_job
+WHERE type = 'service.apply' AND payload->>'service' = 'data-manager'
+ORDER BY created_at;
+SQL
+  )" || fail "could not check Data Manager Apply jobs"
+  while IFS= read -r job; do
+    if [[ -n "$job" ]]; then
+      wait_for_job "$job" 900
+    fi
+  done <<<"$jobs"
+}
+
 rehearsal_scheduled_backup() {
+  step "Wait for Data Manager to apply the extension's endpoints"
+  wait_for_extension_apply
   step "Take the scheduled backup S and copy it"
   local slot_epoch slot job copy verify
   # The slot two minutes from now, with its date, which is tomorrow's when the
