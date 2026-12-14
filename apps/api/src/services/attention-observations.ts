@@ -1,9 +1,9 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import { and, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { attentionItem, attentionNotification, attentionObservation } from "../db/schema";
 import { listAttentionKeysUnder } from "./attention";
-import { SCHEDULE_OBSERVATION } from "./backup-schedule-observation";
+import { SCHEDULE_OBSERVATION, SCHEDULE_ORIGIN } from "./backup-schedule-observation";
 
 /** When a key's item is raised and cleared, in consecutive readings. */
 export interface KeyRule {
@@ -168,11 +168,10 @@ export async function pruneAttentionState(
     .returning({ key: attentionItem.key });
   const observations = await database
     .delete(attentionObservation)
-    // This single on/off marker changes only when the host changes the schedule.
-    // The next transition can come after months of downtime.
+    // The installation time and last schedule change survive long periods of downtime.
     .where(
       and(
-        ne(attentionObservation.key, SCHEDULE_OBSERVATION),
+        notInArray(attentionObservation.key, [SCHEDULE_ORIGIN, SCHEDULE_OBSERVATION]),
         lt(attentionObservation.updatedAt, observedBefore),
       ),
     )

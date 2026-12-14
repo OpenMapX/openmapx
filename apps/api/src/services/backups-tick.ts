@@ -45,7 +45,7 @@ import {
 } from "./backup-job-reads";
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor } from "./backup-schedule";
-import { observeBackupSchedule } from "./backup-schedule-observation";
+import { observeBackupSchedule, readBackupScheduleOrigin } from "./backup-schedule-observation";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
@@ -57,7 +57,6 @@ import {
   readReleaseStatus,
 } from "./release-status";
 import { registerPeriodicTask } from "./scheduler";
-import { readInstalledAt } from "./update-check-store";
 
 export const BACKUPS_TICK_TASK = "backups-tick";
 
@@ -91,13 +90,8 @@ export interface BackupsTickDeps {
    * exists in any status, or one started at or after the slot.
    */
   scheduleSlotServed(slot: Date): Promise<boolean>;
-  /**
-   * When the instance was set up, as its first account's creation; null
-   * before one exists. Throws when it cannot be read.
-   */
+  /** The database setup time, independent of user accounts and process uptime. */
   installedAt(): Promise<Date | null>;
-  /** When this API process started; the same value for the process's whole life. */
-  startedAt(): Date;
   /** The names of backups whose retention delete failed at or after `since`. */
   failedRetentionDeletesSince(since: Date): Promise<string[]>;
   /**
@@ -139,14 +133,6 @@ export interface BackupsTickDeps {
   raisedCopyFailureKeys(): Promise<string[]>;
 }
 
-let apiStartedAt: Date | undefined;
-
-/** When this API process started, taken from its uptime at the first call and kept. */
-function processStartedAt(): Date {
-  apiStartedAt ??= new Date(Date.now() - process.uptime() * 1000);
-  return apiStartedAt;
-}
-
 /** The production wiring of every dependency above. */
 export function backupsTickDeps(): BackupsTickDeps {
   return {
@@ -157,8 +143,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     readReleaseStatus: () => readReleaseStatus(),
     activeJobs: readActiveJobs,
     scheduleSlotServed: readScheduleSlotServed,
-    installedAt: readInstalledAt,
-    startedAt: processStartedAt,
+    installedAt: readBackupScheduleOrigin,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
     staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
@@ -219,27 +204,6 @@ function holdsBackupStore(job: TickJob): boolean {
 /** Extension installs also take a backup under the store lock. */
 function holdsRetentionBack(job: TickJob): boolean {
   return holdsBackupStore(job) || job.type === "extension.install";
-}
-
-/**
- * Whether the slot is earlier than the instance's setup. The catch-up covers
- * downtime, so a fresh install's first scheduled backup runs at its first slot
- * instead of at once. When the setup time cannot be read, every slot counts,
- * so backups never stop over it.
- */
-async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date): Promise<boolean> {
-  let installedAt: Date | null;
-  try {
-    installedAt = await deps.installedAt();
-  } catch {
-    return false;
-  }
-  // Deleting the first account moves the anchor to the oldest one left; a
-  // slot missed before that account was created is then not caught up.
-  // Without any account the API's start stands in: slots after it are served,
-  // and a restart before the first account only forgoes the catch-up of a
-  // slot missed while the API was down.
-  return slot.getTime() < (installedAt ?? deps.startedAt()).getTime();
 }
 
 /** The newest instance backup that is not corrupt, with a readable creation time, or null. */
@@ -336,16 +300,10 @@ function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | n
  * look days old. Null when neither is known, or the setup time cannot be read
  * and no backup exists.
  */
-async function restoreTestsMonitoredSince(
-  deps: BackupsTickDeps,
+function restoreTestsMonitoredSince(
+  installedAt: Date | null,
   backups: BackupInventory["backups"],
-): Promise<string | null> {
-  let installedAt: Date | null = null;
-  try {
-    installedAt = await deps.installedAt();
-  } catch {
-    installedAt = null;
-  }
+): string | null {
   const times = [installedAt?.getTime(), Date.parse(oldestInstanceBackupAt(backups) ?? "")].filter(
     (at): at is number => at !== undefined && !Number.isNaN(at),
   );
@@ -428,7 +386,12 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     if (failures.length) throw failures[0];
     return;
   }
-  const [activeJobs, status] = await Promise.all([deps.activeJobs(), deps.readReleaseStatus()]);
+  const [activeJobs, status, installedAt] = await Promise.all([
+    deps.activeJobs(),
+    deps.readReleaseStatus(),
+    // An unreadable setup time must never suppress an otherwise due backup.
+    deps.installedAt().catch(() => null),
+  ]);
   // The host can hold all services before publishing a record and after closing it.
   // An open update without a running command still allows unrelated retention deletes.
   const releaseBusy =
@@ -449,7 +412,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
       releaseBusy === false &&
-      !(await slotBeforeInstall(deps, slot)) &&
+      (installedAt === null || slot >= installedAt) &&
       !(await deps.scheduleSlotServed(slot))
     ) {
       try {
@@ -522,7 +485,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   let monitoredSince: string | null = null;
   try {
     verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
-    monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
+    monitoredSince = restoreTestsMonitoredSince(installedAt, inventory.backups);
     if (settings.verifyWeekly === true && !signal.aborted)
       await enqueueWeeklyRestoreTest(deps, inventory, releaseBusy, verifyRuns, now);
   } catch (error) {

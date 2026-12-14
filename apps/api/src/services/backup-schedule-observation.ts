@@ -3,6 +3,17 @@ import { db } from "../db";
 import { attentionObservation } from "../db/attention-item-schema";
 
 export const SCHEDULE_OBSERVATION = "backup-schedule";
+export const SCHEDULE_ORIGIN = "backup-schedule-origin";
+
+/** Recorded once at database setup. Stopping or resuming the schedule never moves it. */
+export async function readBackupScheduleOrigin(database = db): Promise<Date | null> {
+  const [row] = await database
+    .select({ at: attentionObservation.since })
+    .from(attentionObservation)
+    .where(eq(attentionObservation.key, SCHEDULE_ORIGIN))
+    .limit(1);
+  return row?.at ?? null;
+}
 
 /**
  * Remember only the last transition needed for the stale alert. A first

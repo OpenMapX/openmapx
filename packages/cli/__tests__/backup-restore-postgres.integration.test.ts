@@ -1751,7 +1751,14 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       await source.end({ timeout: 2 });
     }
 
+    const readBackupOrigin = () =>
+      psql(
+        "SELECT extract(epoch FROM since) FROM attention_observation WHERE key = 'backup-schedule-origin';",
+      );
+    const origin = await readBackupOrigin();
+    expect(origin).not.toBe("");
     await createDatabaseBackup("durable");
+    await psql("DELETE FROM attention_observation WHERE key = 'backup-schedule-origin';");
     await psql(
       "DELETE FROM saved_place; DELETE FROM ext_example.notes; DELETE FROM data_manager.ambient_places_setting;",
     );
@@ -1761,6 +1768,7 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       leaveStopped: false,
     });
 
+    expect(await readBackupOrigin()).toBe(origin);
     const api = await connectAs("openmapx_api", API_PASSWORD);
     const builder = await connectAs("openmapx_data_manager", DATA_MANAGER_PASSWORD);
     try {
