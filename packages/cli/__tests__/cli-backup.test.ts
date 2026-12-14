@@ -2695,6 +2695,37 @@ describe("backup create command", () => {
     }
   });
 
+  it.each([false, true])(
+    "checks update records under the store lock before a dump (agent %s)",
+    async (agent) => {
+      const infraDir = join(tmp, "infra", "docker");
+      platformDatabaseOnly();
+      embeddedManifests(agent);
+      mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+      const seen: number[] = [];
+      const read = vi.spyOn(coreServices, "openReleaseUpdate").mockImplementation(() => {
+        seen.push(storeLock.depth);
+        throw new Error("unreadable update");
+      });
+      try {
+        const create = () =>
+          runCli(["backup", "create", "--name", "daily", "--services", "postgis"]);
+        if (agent) vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
+        const result = await (agent
+          ? coreServices.withBackupStoreLock(infraDir, create)
+          : create());
+        expect(seen).toEqual([1]);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("the release update records cannot be read");
+        expect(vi.mocked(pgDumpToFile)).not.toHaveBeenCalled();
+        expect(existsSync(join(infraDir, "backups", "daily"))).toBe(false);
+      } finally {
+        read.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("does not take the lock twice when the agent says it holds it", async () => {
     intactBackup("b1");
     vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);

@@ -12,7 +12,7 @@ import { repoPaths } from "./paths";
  * expects, and a restored or deleted backup is not the one revert restores.
  *
  * Left out, because they change no configuration and recreate nothing:
- * stopping and restarting services, `compose down`, `backup create`,
+ * stopping and restarting services, `compose down`,
  * `backup verify` (which writes only its check record), `backup export`
  * (which writes a file outside the store) and `backup import` (which adds a
  * backup under a name not yet in the store and replaces none), the
@@ -50,6 +50,7 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   "data import": () => true,
   "data update": () => true,
   "data link": () => true,
+  "backup create": () => true,
   "backup restore": () => true,
   "backup delete": () => true,
   "backup prune": () => true,
@@ -133,8 +134,8 @@ export function openUpdateRefusal(infraDir: string, action: string): string | nu
 
 /**
  * Refuses, before its action runs, a host command that would change the
- * configuration while an update is open. The operations agent's fixed CLI is
- * fenced by the agent itself. Backup restore, delete and prune also check
+ * configuration while an update is open. The agent checks its own admissions.
+ * Backup creation (including the agent's), restore, delete and prune check
  * under the store lock, since an update may be published while they wait.
  */
 export function installOpenUpdateGuard(program: Command): void {

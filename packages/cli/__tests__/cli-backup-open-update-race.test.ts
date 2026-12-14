@@ -73,8 +73,8 @@ function write(name: string, value: unknown) {
   );
 }
 
-/** The records an update apply publishes once its pre-update backup is taken. */
-function publishOpenUpdate() {
+/** The records an update apply publishes while holding the store lock. */
+function publishOpenUpdate(backupId: string | null = BACKUP) {
   const record: ReleaseUpdateRecord = {
     version: 1,
     updateId: U,
@@ -88,7 +88,7 @@ function publishOpenUpdate() {
       agentImageId: `sha256:${"3".repeat(64)}`,
     },
     to: candidateOf(releaseWith({}, "v1.0.2")),
-    backupId: BACKUP,
+    backupId,
     createdAt: new Date().toISOString(),
   };
   write("update.json", record);
@@ -157,6 +157,22 @@ async function runPastGuardWhileLocked(
 }
 
 describe("backup commands that waited for the store lock while an update was prepared", () => {
+  it.each([BACKUP, null])(
+    "refuses create after the update publishes while it waits (rollback copy %s)",
+    async (backupId) => {
+      const result = await runPastGuardWhileLocked(["backup", "create", "--name", "daily"], () =>
+        publishOpenUpdate(backupId),
+      );
+      expect(result.error).toBe("exit:1");
+      const message = printed.join("\n");
+      expect(message).toContain(`openmapx backup create is refused: update ${U}`);
+      expect(message).toContain("openmapx update finish");
+      expect(message.includes("openmapx update revert")).toBe(backupId !== null);
+      expect(existsSync(join(infraDir, "backups", "daily"))).toBe(false);
+      expect(lease.storeLocked()).toBe(false);
+    },
+  );
+
   it("keeps the backup an update published while delete waited", async () => {
     const dir = backupDir(BACKUP);
     const result = await runPastGuardWhileLocked(["backup", "delete", BACKUP], publishOpenUpdate);

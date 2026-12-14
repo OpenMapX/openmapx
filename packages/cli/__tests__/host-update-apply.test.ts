@@ -551,6 +551,32 @@ describe("update apply from the host", () => {
     expect(printed.join("\n")).toContain("This update cannot be reverted");
   });
 
+  it.each([true, false])(
+    "cannot start migrations while another backup holds the store (pre-update backup %s)",
+    async (createBackup) => {
+      mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+      await services.withBackupStoreLock(infraDir, async () => {
+        const code = await apply(
+          {
+            // Use the real store lock with a short contention deadline.
+            backupStoreLock: (dir, run) => services.withBackupStoreLock(dir, run, undefined, 0),
+          },
+          createBackup,
+        );
+        expect(code, errors.join("\n")).toBe(1);
+        expect(errors.join("\n")).toContain("backup-store");
+        expectNothingChanged();
+        expect(backups).toEqual([]);
+        expect(fence.settle).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ outcome: "unused" }),
+        );
+      });
+      expect(await apply({}, createBackup), errors.join("\n")).toBe(0);
+      expect(applied).toHaveLength(1);
+      expect(backups).toHaveLength(createBackup ? 1 : 0);
+    },
+  );
+
   it("leaves a failed update open with the ways on, and refuses the next apply", async () => {
     expect(await apply({ runApply: helperEnding("partial") })).toBe(1);
     const updateId = applied[0]?.update.updateId;
