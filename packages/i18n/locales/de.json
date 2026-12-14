@@ -5747,7 +5747,7 @@
       "backup-prune-failed": "Abgelaufene Sicherungen konnten nicht gelöscht werden",
       "backup-copy-failed": "Das Kopieren der Sicherungen auf ein externes Ziel ist fehlgeschlagen",
       "backup-offhost-unencrypted": "Sicherungsdownloads und externe Kopien sind gesperrt",
-      "backup-verify-failed": "{reason, select, twice {Diese Woche sind zwei Wiederherstellungstests fehlgeschlagen} overdue {Seit zwei Wochen war kein Wiederherstellungstest erfolgreich} other {Ein Wiederherstellungstest ist fehlgeschlagen}}",
+      "backup-verify-failed": "{reason, select, overdue {Seit zwei Wochen war kein Wiederherstellungstest erfolgreich} other {Ein Wiederherstellungstest ist fehlgeschlagen}}",
       "backup-restored": "Aus Sicherung {backup} wiederhergestellt",
       "safe-mode": "{mode, select, automatic {Abgesicherter Modus nach wiederholten Abstürzen} other {Der abgesicherte Modus ist aktiv}}",
       "extension-withdrawn": "{name} wurde aus dem Katalog entfernt",

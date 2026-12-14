@@ -105,7 +105,6 @@ export function invalidateBackupInventory(): void {
 export interface BackupSettings {
   scheduleEnabled: boolean;
   scheduleTime: string;
-  keepLocal: number;
   keepOffHost: number;
   verifyWeekly: boolean;
 }
@@ -115,14 +114,12 @@ export async function readBackupSettings(): Promise<BackupSettings> {
   const values = await resolveSettingValues([
     "backups.scheduleEnabled",
     "backups.scheduleTime",
-    "backups.keepLocal",
     "backups.keepOffHost",
     "backups.verifyWeekly",
   ]);
   return {
     scheduleEnabled: values["backups.scheduleEnabled"] === true,
     scheduleTime: String(values["backups.scheduleTime"] ?? ""),
-    keepLocal: Number(values["backups.keepLocal"]),
     keepOffHost: Number(values["backups.keepOffHost"]),
     verifyWeekly: values["backups.verifyWeekly"] === true,
   };

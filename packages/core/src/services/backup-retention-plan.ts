@@ -1,26 +1,9 @@
-import { services } from "@openmapx/core/server";
-
-import type { BackupInventory } from "./backup-inventory";
-
-export function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
-  const labels = entry.labels ?? {};
-  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
-    ? labels[services.BACKUP_RESERVED_LABELS.extension]
-    : undefined;
-  return {
-    name: entry.backupId,
-    createdAt: entry.createdAt,
-    purpose: services.backupPurposeOf(labels),
-    extensionId: extension ?? null,
-    foreign: entry.foreign === true || entry.incompatibleKeys === true,
-    corrupt: entry.corrupt === true || entry.checks?.integrity?.ok === false,
-  };
-}
+import type { BackupPurpose } from "./backup-labels";
 
 export interface RetentionCandidate {
   name: string;
   createdAt: string;
-  purpose: services.BackupPurpose;
+  purpose: BackupPurpose;
   extensionId: string | null;
   foreign?: boolean;
   corrupt: boolean;
@@ -51,30 +34,24 @@ function groupKey(candidate: RetentionCandidate): string | null {
 }
 
 /**
- * Local backups count retention would delete, oldest first. Never touches corrupt entries, entries whose creation
- * time cannot be read, or the one an open update names. A `keepLocal` that is not an integer of at least 1 deletes
- * no scheduled backup.
+ * Local backups count retention would delete, oldest first. Never touches corrupt entries or entries whose
+ * creation time cannot be read. The caller validates `keepLocal` and defers while an update is open.
  */
 export function planLocalCountRetention(input: {
   backups: readonly RetentionCandidate[];
   keepLocal: number;
-  openUpdateBackupId: string | null;
 }): string[] {
-  const keepScheduled =
-    Number.isInteger(input.keepLocal) && input.keepLocal >= 1 ? input.keepLocal : null;
   const groups = new Map<string, { keep: number; members: RetentionCandidate[] }>();
   for (const candidate of input.backups) {
-    if (candidate.foreign || candidate.corrupt || candidate.name === input.openUpdateBackupId)
-      continue;
+    if (candidate.foreign || candidate.corrupt) continue;
     if (Number.isNaN(Date.parse(candidate.createdAt))) continue;
-    if (candidate.purpose === "scheduled" && keepScheduled === null) continue;
     const key = groupKey(candidate);
     if (key === null) continue;
     let group = groups.get(key);
     if (!group) {
       const keep =
         candidate.purpose === "scheduled"
-          ? (keepScheduled ?? Number.POSITIVE_INFINITY)
+          ? input.keepLocal
           : candidate.purpose === "pre-update"
             ? PRE_UPDATE_KEEP
             : PRE_EXTENSION_UPDATE_KEEP_PER_EXTENSION;

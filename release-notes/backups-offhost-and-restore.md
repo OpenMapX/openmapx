@@ -31,7 +31,7 @@ encrypted file and holds the backup-store lock throughout, so a scheduled backup
 that starts meanwhile fails as busy; `openmapx backup import <file>
 [--identity <age key file>]` adds a portable file to the store.
 
-**Restore test.** With `BACKUPS_VERIFY_WEEKLY` on (the default), the API tests the newest instance backup's platform database in a disposable container without network access once per ISO week. **Test restore now** and `openmapx backup verify <name> --restore-test` run the same check on demand. A live `openmapx backup restore` and a test share the restore-test lock. If a command stops unexpectedly, [check the lock holder](https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains) before intervening. Failures raise the critical `backup-verify-failed` item with a reason. The scheduler runs one copy or restore test at a time alongside the scheduled backup.
+**Restore test.** With `BACKUPS_VERIFY_WEEKLY` on (the default), the [host timer](https://docs.openmapx.org/administration/backup-and-restore/#set-up-the-host-timer) tests the newest instance backup's platform database in a disposable container without network access once per ISO week. **Test restore now** and `openmapx backup verify <name> --restore-test` run the same check on demand. A live `openmapx backup restore` and a test share the restore-test lock. If a command stops unexpectedly, [check the lock holder](https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains) before intervening. Failures raise the critical `backup-verify-failed` item with a reason.
 
 **Restore safety.** A restore now writes a replay marker into the restored
 database, and the API, data-manager and the one-off migration of

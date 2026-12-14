@@ -2,6 +2,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -35,11 +36,16 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     let root: string;
     let infra: string;
     const create = vi.fn(async (_input: { name: string; labels: Record<string, string> }) => {});
+    const remove = vi.fn((name: string) =>
+      rmSync(join(infra, "backups", name), { recursive: true }),
+    );
+    const restoreTest = vi.fn(
+      async (_name: string): Promise<services.RestoreTestResult | null> => null,
+    );
     const run = (now = "2026-03-16T06:00:00Z") =>
       runDueBackup(
         root,
-        create,
-        async () => [{ id: "postgis" }],
+        { create, discover: async () => [{ id: "postgis" }], remove, restoreTest },
         () => new Date(now),
       );
     const jobs =
@@ -302,8 +308,8 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       );
     });
 
-    const publish = (changes: Record<string, unknown> = {}) => {
-      const directory = join(infra, "backups", NAME);
+    const publish = (changes: Record<string, unknown> = {}, name = NAME) => {
+      const directory = join(infra, "backups", name);
       mkdirSync(directory, { mode: 0o700 });
       const manifest = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8"));
       for (const member of manifest.components) {
@@ -313,7 +319,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       Object.assign(
         manifest,
         {
-          name: NAME,
+          name,
           instanceId: instance,
           keys: services.readBackupKeyFingerprints(infra),
           labels: { "openmapx.purpose": "scheduled" },
@@ -392,6 +398,214 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(create).not.toHaveBeenCalled();
       },
     );
+
+    describe("count retention and the weekly restore test", () => {
+      const idle = "BACKUPS_SCHEDULE_ENABLED=false\n";
+      const store = () => readdirSync(join(infra, "backups")).filter((name) => /^[a-z]/.test(name));
+      const daily = (day: number, changes: Record<string, unknown> = {}) =>
+        publish({ createdAt: `2026-03-${day}T04:23:00.000Z`, ...changes }, `d${day}`);
+      const tests = () => services.readBackupChecks(infra).restoreTests;
+      /** Records as the restore test does. */
+      const recorded =
+        (at: string, outcome: Partial<services.RestoreTestResult> = {}) =>
+        async (backup: string) => {
+          const result = { at, backup, ok: true, durationMs: 1, skipped: null, message: null };
+          await services.updateBackupChecks(infra, (record) => {
+            record.restoreTests.unshift({ ...result, ...outcome });
+          });
+          return { ...result, ...outcome };
+        };
+      const monday = "2026-03-16T06:00:00.000Z";
+      afterEach(() => {
+        restoreTest.mockImplementation(async () => null);
+      });
+
+      it("keeps the newest scheduled backups from the host file and never a manual one", async () => {
+        vi.stubEnv("BACKUPS_KEEP_LOCAL", "9");
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\nBACKUPS_VERIFY_WEEKLY=false\n`);
+        daily(11, { labels: { "openmapx.purpose": "manual" } });
+        for (const day of [12, 13, 14]) daily(day);
+        await expect(run()).resolves.toBe("idle");
+        expect(remove.mock.calls).toEqual([["d12"], ["d13"]]);
+        expect(store()).toEqual(["d11", "d14"]);
+        expect(restoreTest).not.toHaveBeenCalled();
+      });
+
+      it("keeps three by default, with imports, damaged and failed backups left alone", async () => {
+        configure(idle);
+        for (const day of [10, 11, 12, 13, 14]) daily(day);
+        daily(15, { instanceId: crypto.randomUUID() });
+        const failed = daily(16);
+        await services.updateBackupChecks(infra, (record) => {
+          record.backups.d16 = {
+            components: services.componentDigests(failed),
+            integrity: { ok: false, at: SLOT },
+            restoreTest: null,
+          };
+        });
+        daily(17);
+        rmSync(join(infra, "backups/d17/recovery-kit.tar"));
+        await run();
+        expect(store()).toEqual(["d12", "d13", "d14", "d15", "d16", "d17"]);
+        expect(restoreTest).toHaveBeenCalledExactlyOnceWith("d14");
+      });
+
+      it("tries a failed delete again later without failing the check or the restore test", async () => {
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+        for (const day of [12, 13, 14]) daily(day);
+        remove.mockImplementationOnce(() => {
+          throw Error("busy");
+        });
+        restoreTest.mockImplementationOnce(recorded(monday));
+        await expect(run()).resolves.toBe("idle");
+        expect(store()).toEqual(["d12", "d14"]);
+        expect(restoreTest).toHaveBeenCalledExactlyOnceWith("d14");
+        await run();
+        expect(store()).toEqual(["d14"]);
+      });
+
+      it("takes the due backup before counting", async () => {
+        configure(`${enabled}BACKUPS_KEEP_LOCAL=1\nBACKUPS_VERIFY_WEEKLY=0\n`);
+        daily(14);
+        create.mockImplementationOnce(async () => {
+          publish({ createdAt: SLOT });
+        });
+        await expect(run()).resolves.toBe("created");
+        expect(store()).toEqual([]);
+        expect(lstatSync(join(infra, "backups", NAME)).isDirectory()).toBe(true);
+      });
+
+      it.each(["platform.apply", "extension.install", "extension.remove", "backup.operation.run"])(
+        "waits for an active %s",
+        async (type) => {
+          configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+          for (const day of [13, 14]) daily(day);
+          await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'queued')`;
+          await run();
+          expect(remove).not.toHaveBeenCalled();
+          expect(restoreTest).not.toHaveBeenCalled();
+          await db.sql`UPDATE admin_job SET status='succeeded'`;
+          await run();
+          expect(store()).toEqual(["d14"]);
+          expect(restoreTest).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it.each(["backup.copy.run", "backup.verify.run"])(
+        "leaves the backup an active %s reads and starts no test beside it",
+        async (type) => {
+          configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+          for (const day of [12, 13, 14]) daily(day);
+          await db.sql`INSERT INTO admin_job(type,status,payload) VALUES (${type},'running','{"name":"d12"}')`;
+          await run();
+          expect(store()).toEqual(["d12", "d14"]);
+          expect(restoreTest).not.toHaveBeenCalled();
+        },
+      );
+
+      it("does neither during a rebuild or an open update", async () => {
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+        for (const day of [13, 14]) daily(day);
+        const file = join(infra, "state/restore-instance.json");
+        writeFileSync(file, JSON.stringify({ version: 1, completedAt: null }), { mode: 0o600 });
+        await expect(run()).resolves.toBe("busy");
+        rmSync(file);
+        const open = vi.spyOn(services, "openReleaseUpdate").mockReturnValueOnce({} as never);
+        await expect(run()).resolves.toBe("busy");
+        open.mockRestore();
+        expect(remove).not.toHaveBeenCalled();
+        expect(restoreTest).not.toHaveBeenCalled();
+        await run();
+        expect(remove).toHaveBeenCalledExactlyOnceWith("d13");
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+      });
+
+      it("tests the newest usable instance backup once per ISO week; a simultaneous check loses at the store lock", async () => {
+        configure(idle);
+        daily(13);
+        daily(14, { scope: "services" });
+        daily(15, { instanceId: crypto.randomUUID() });
+        restoreTest.mockImplementation(recorded(monday));
+        await Promise.all([run(), run()]);
+        await run("2026-03-22T23:59:00Z");
+        expect(restoreTest).toHaveBeenCalledExactlyOnceWith("d13");
+        restoreTest.mockImplementation(recorded("2026-03-23T00:00:00.000Z"));
+        await run("2026-03-23T00:00:00Z");
+        expect(restoreTest).toHaveBeenCalledTimes(2);
+      });
+
+      it("starts no second test while one runs, nor after it recorded its result", async () => {
+        configure(idle);
+        daily(14);
+        let finish = () => {};
+        restoreTest.mockImplementationOnce(async (name) => {
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          return recorded(monday)(name);
+        });
+        const first = run();
+        await vi.waitFor(() => expect(restoreTest).toHaveBeenCalledTimes(1));
+        await expect(run()).resolves.toBe("idle");
+        finish();
+        await first;
+        await run();
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+        expect(tests()).toHaveLength(1);
+      });
+
+      it.each([
+        ["failed", { ok: false, reason: "restore_failed" as const }],
+        ["skipped", { ok: false, skipped: "disk" as const }],
+      ])("counts a %s test as this week's test", async (_outcome, result) => {
+        configure(idle);
+        daily(14);
+        restoreTest.mockImplementation(recorded(monday, result));
+        await run();
+        await run("2026-03-18T06:00:00Z");
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+      });
+
+      it("stops for the week after two tests ended without a result", async () => {
+        configure(idle);
+        daily(14);
+        restoreTest.mockRejectedValue(Error("Docker could not list the restore test's containers"));
+        for (const at of ["2026-03-16T06:00:00Z", "2026-03-16T06:05:00Z", "2026-03-17T06:00:00Z"])
+          await expect(run(at)).resolves.toBe("idle");
+        expect(restoreTest).toHaveBeenCalledTimes(2);
+        expect(tests()).toEqual([
+          expect.objectContaining({ at: "2026-03-16T06:05:00.000Z", backup: "d14", ok: false }),
+          expect.objectContaining({ at: monday, ok: false, skipped: null, reason: "other" }),
+        ]);
+        await run("2026-03-23T06:00:00Z");
+        expect(restoreTest).toHaveBeenCalledTimes(3);
+      });
+
+      it("records nothing for an interrupted test and runs none when switched off", async () => {
+        configure(idle);
+        daily(14);
+        await run();
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+        expect(tests()).toEqual([]);
+        configure(`${idle}BACKUPS_VERIFY_WEEKLY=false\n`);
+        await run();
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        "BACKUPS_KEEP_LOCAL=0",
+        "BACKUPS_KEEP_LOCAL=1001",
+        "BACKUPS_KEEP_LOCAL=1.5",
+        "BACKUPS_VERIFY_WEEKLY=yes",
+      ])("refuses %s before changing anything", async (line) => {
+        configure(`${enabled}${line}\n`);
+        for (const day of [12, 13, 14]) daily(day);
+        await expect(run()).rejects.toThrow(line.split("=")[0]);
+        expect(create).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(restoreTest).not.toHaveBeenCalled();
+      });
+    });
 
     it("does not interpret a stored string as a path or a request", async () => {
       await db.sql`INSERT INTO admin_job(type,status,payload) VALUES ('backup.schedule.run','running','{"slot":"../../outside"}')`;

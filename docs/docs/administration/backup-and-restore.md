@@ -44,6 +44,12 @@ openmapx backup verify weekly --restore-test
 
 The test loads the OpenMapX database into an isolated temporary PostGIS container and removes it and its volume. It leaves the live database untouched. A test and a live `backup restore` cannot run at the same time. If either is busy, [check the restore lock](#if-a-restore-lock-remains). Allow time for a full database restore and disk headroom for three times the dump size. Check **Checks** for the result. To test the keys, extensions, erasure replay and other services too, rehearse a [full rebuild](#rebuild-on-a-new-host) in a separate environment.
 
+#### Weekly restore test
+
+With `BACKUPS_VERIFY_WEEKLY` on, the [host timer](#set-up-the-host-timer) tests the newest local instance backup once in each week, starting Monday 00:00 UTC. It skips imports from another instance and backups that failed verification. A passed, failed or skipped test settles the week, as does a test you start yourself. A test that stops before it records a result is tried once more that week.
+
+The timer starts no test during an open update, a restore, an off-host copy or another verification. With systemd, the next check waits for a running test, so a daily backup that comes due meanwhile starts after the test ends. Check **Checks** and **Needs attention** in **System → Backups** for the result, and the timer's log for the cause of a test that stopped.
+
 ### What gets backed up
 
 Manual and scheduled backups keep the data you need to recover the instance. The same exclusions apply when you select individual services.
@@ -83,7 +89,7 @@ After a rollback, check `openmapx data overture-status` before [resuming Overtur
 
 ## Scheduled backups
 
-Set up **one timer on the host** to run `openmapx backup run-due` every five minutes. The command checks whether a daily backup is due and takes it locally, even when the API is down. It needs a running PostGIS service. The API still handles off-host copies, count retention, weekly restore tests and alerts.
+Set up **one timer on the host** to run `openmapx backup run-due` every five minutes. Each check takes the daily backup when it is due, deletes local backups beyond the [count to keep](#count-retention) and runs the [weekly restore test](#weekly-restore-test), even when the API is down. It needs a running PostGIS service. The API still handles off-host copies and alerts.
 
 See **System → Backups → Schedule and retention** for the schedule and copy limits applied to the API. Only the host operator can change them. Configuration transfer leaves them out. An enabled schedule and a next run time do not confirm a timer is installed.
 
@@ -91,13 +97,13 @@ To change the schedule, edit the existing `infra/docker/.env` as the deployment 
 
 | Variable                   | Default | Effect                                                                                                                                      |
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BACKUPS_SCHEDULE_ENABLED` | `true`  | Set to `false` to stop daily instance backups. Retention and weekly tests run independently.                                                |
+| `BACKUPS_SCHEDULE_ENABLED` | `true`  | Set to `false` to stop daily instance backups. The timer still applies the local count and runs weekly tests.                               |
 | `BACKUPS_SCHEDULE_TIME`    | Blank   | Enter `HH:MM` in UTC, for example `03:15`. A blank value selects a fixed time for this instance between 04:00 and 04:59 UTC.                |
 | `BACKUPS_KEEP_LOCAL`       | `3`     | Keep 1 to 1,000 daily backups on this host.                                                                                                 |
 | `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
 | `BACKUPS_VERIFY_WEEKLY`    | `true`  | [Test the database](#test-the-database) from the newest eligible local instance backup once a week. Set to `false` to skip automatic tests. |
 
-The timer reads the file on each invocation. Pause it before making changes if a backup would interrupt service. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**.
+The timer reads the file on each invocation and refuses an invalid value before it changes anything. Pause it before making changes if a backup would interrupt service. Lowering `BACKUPS_KEEP_LOCAL` deletes older local backups on the next check. Lowering `BACKUPS_KEEP_OFF_HOST` can delete older copies on the next off-host retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**.
 
 A new instance waits for the first scheduled time at or after database setup. After downtime, OpenMapX catches up only the most recent missed backup. Restarting the API, creating the first account or deleting an account does not change the setup time.
 
@@ -107,7 +113,7 @@ On Linux with systemd, save the following as `/etc/systemd/system/openmapx-backu
 
 ```ini
 [Unit]
-Description=Take the daily OpenMapX backup when due
+Description=Run due OpenMapX backup work
 After=docker.service
 
 [Service]
@@ -145,13 +151,15 @@ If you use cron instead, add this line to the deployment account’s crontab. Ad
 */5 * * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx backup run-due
 ```
 
-After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers a busy store, a stopped database, an open update or a restore in progress. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
+After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers all its work for a busy store, a stopped database, an open update or a restore in progress. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
 
 The host records one attempt per scheduled time. After an interruption, let the next check inspect the recorded attempt, or run `openmapx backup run-due` yourself. If a service lease remains, first [check the interrupted operation](../install/upgrading.md#operations-whose-outcome-is-unknown). A failed attempt is not retried that day. Inspect any existing backup under that name and [take a manual backup](#creating-a-backup) if necessary.
 
 ### Count retention
 
 The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
+
+The host timer deletes local backups beyond these counts on each check. It leaves imports from another instance, backups that failed verification and entries it cannot read. It waits while Admin creates or deletes a backup, installs or removes an extension or applies configuration, and skips a backup that an off-host copy or verification is reading. A deletion that fails is logged and tried again on the next check. A download in progress of a backup beyond the count can fail when a check removes that backup. Start the download again from a newer backup. Without the timer, only the age limit removes local backups.
 
 The age limit applies to manual backups and off-host copies too. Only the host operator can change it. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
 

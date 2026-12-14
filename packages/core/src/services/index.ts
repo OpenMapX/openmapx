@@ -95,6 +95,10 @@ export {
 } from "./backup-recipients";
 export { backupRetentionExpiry, hostBackupRetentionDays } from "./backup-retention";
 export {
+  planLocalCountRetention,
+  type RetentionCandidate,
+} from "./backup-retention-plan";
+export {
   assertBackupStoreHasRoom,
   BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
@@ -103,7 +107,12 @@ export {
   retainBackupExpiryCeilings,
   withBackupStoreLock,
 } from "./backup-retention-store";
-export { mostRecentSlot, nextSlot, validBackupScheduleTime } from "./backup-schedule";
+export {
+  isoWeekStart,
+  mostRecentSlot,
+  nextSlot,
+  validBackupScheduleTime,
+} from "./backup-schedule";
 export {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,

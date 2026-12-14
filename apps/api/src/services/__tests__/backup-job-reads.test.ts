@@ -54,13 +54,11 @@ const {
   readActiveBackupJob,
   readActiveVerification,
   readFailedCopyCount,
-  readFailedRetentionDeletesSince,
   readLastCopyRun,
   readLastCreateRun,
   readLastFailedCreateAt,
   readOldestJobCreatedAt,
   readRecentCopyRuns,
-  readRestoreVerifyRunsSince,
   readStaleFallbackSince,
 } = await import("../backup-job-reads");
 const { readScheduleObservation } = await import("../backup-schedule-observation");
@@ -74,25 +72,6 @@ const only = () => {
 beforeEach(() => {
   recorded.queries = [];
   recorded.rows = [];
-});
-
-describe("readFailedRetentionDeletesSince", () => {
-  it("reads the names of failed retention deletes finished since the time", async () => {
-    recorded.rows = [[{ name: "scheduled-01" }, { name: null }, { name: "scheduled-02" }]];
-    await expect(
-      readFailedRetentionDeletesSince(new Date("2026-12-10T11:00:00.000Z")),
-    ).resolves.toEqual(["scheduled-01", "scheduled-02"]);
-    const query = only();
-    expect(rendered(query.columns.name).sql).toBe(`"admin_job"."payload"->>'name'`);
-    const where = rendered(query.where);
-    expect(where.sql).toContain(`"admin_job"."type" = $1`);
-    expect(where.sql).toContain(`"admin_job"."status" = $2`);
-    expect(where.sql).toContain(`"admin_job"."payload"->>'operation' = 'delete'`);
-    expect(where.sql).toContain(`"admin_job"."payload"->>'reason' = 'retention'`);
-    expect(where.sql).toContain(`"admin_job"."finished_at" >= $3`);
-    expect(where.params.slice(0, 2)).toEqual(["backup.operation.run", "failed"]);
-    expect(String(where.params[2])).toContain("2026-12-10T11:00:00.000Z");
-  });
 });
 
 describe("readFailedCopyCount", () => {
@@ -300,43 +279,6 @@ describe("readActiveBackupJob", () => {
       `"admin_job"."created_at" asc`,
     ]);
     expect(query?.limit).toBe(1);
-  });
-});
-
-describe("readRestoreVerifyRunsSince", () => {
-  it("reads finished restore-level verifications since the time, newest first, with error and name", async () => {
-    recorded.rows = [
-      [
-        {
-          status: "failed",
-          error: "interrupted by update",
-          finishedAt: new Date("2026-12-09T05:00:00.000Z"),
-          name: "scheduled-01",
-        },
-        { status: "succeeded", error: null, finishedAt: null, name: null },
-      ],
-    ];
-    const since = new Date("2026-12-07T00:00:00.000Z");
-    await expect(readRestoreVerifyRunsSince(since)).resolves.toEqual([
-      {
-        status: "failed",
-        error: "interrupted by update",
-        finishedAt: "2026-12-09T05:00:00.000Z",
-        name: "scheduled-01",
-      },
-      { status: "succeeded", error: null, finishedAt: null, name: null },
-    ]);
-    const query = only();
-    const where = rendered(query.where);
-    expect(where.sql).toContain(`"admin_job"."type" = $1`);
-    expect(where.sql).toContain(`"admin_job"."payload"->>'level' = 'restore'`);
-    expect(where.sql).toContain(
-      `"admin_job"."payload"->>'excludeFromHealth' IS DISTINCT FROM 'true'`,
-    );
-    expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
-    expect(where.sql).toContain(`"admin_job"."finished_at" >= $4`);
-    expect(where.params.slice(0, 3)).toEqual(["backup.verify.run", "succeeded", "failed"]);
-    expect(query.orderBy).toHaveLength(2);
   });
 });
 

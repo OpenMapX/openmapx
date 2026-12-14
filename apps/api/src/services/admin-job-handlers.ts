@@ -13,12 +13,7 @@ import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-c
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
 import { backupExportRefusal } from "./backup-export";
 import { activeBackupInterruption } from "./backup-interruption";
-import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
-import {
-  invalidateBackupInventory,
-  readBackupInventory,
-  readBackupSettings,
-} from "./backup-status";
+import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
 import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
 import {
@@ -30,7 +25,6 @@ import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
 import { INTERRUPTED_BY_REPLACEMENT, INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
-import { readReleaseStatus } from "./release-status";
 import { requireBulkServiceAction } from "./service-batch-action";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
 import { prepareServiceGeneration } from "./service-preparation";
@@ -94,13 +88,9 @@ function backupJobLabels(jobId: string): Record<string, string> {
 
 type BackupLocation = "local" | "target";
 
-/**
- * Where a delete removes copies. A manual delete without locations removes
- * both; a count-retention delete only the local backup, since the target
- * keeps its own count.
- */
-function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
-  if (input === undefined) return retention ? ["local"] : ["local", "target"];
+/** Where a delete removes copies: both when no locations are named. */
+function deleteLocations(input: unknown): BackupLocation[] {
+  if (input === undefined) return ["local", "target"];
   if (
     !Array.isArray(input) ||
     input.length === 0 ||
@@ -108,8 +98,6 @@ function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
     !input.every((location) => location === "local" || location === "target")
   )
     throw new Error("A backup delete names each location, local or target, at most once");
-  if (retention && input.includes("target"))
-    throw new Error("A retention delete removes only the local backup");
   return input as BackupLocation[];
 }
 
@@ -210,8 +198,7 @@ async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<stri
 }
 
 /**
- * A `backup.operation.run` job: a manual create or a delete,
- * manual or for count retention. Whatever its outcome, it drops the cached
+ * A `backup.operation.run` job: a manual create or delete. Whatever its outcome, it drops the cached
  * backup inventory when it settles.
  */
 export async function handleBackupOperationJob(ctx: JobContext): Promise<Record<string, unknown>> {
@@ -265,27 +252,7 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       const backupId = nonEmptyString(payload.name);
       if (!backupId) throw new Error("delete operation requires name");
       assertValidBackupName(backupId);
-      if (payload.reason !== undefined && payload.reason !== "retention")
-        throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
-      const locations = deleteLocations(payload.locations, payload.reason === "retention");
-      if (payload.reason === "retention") {
-        const [inventory, settings, status] = await Promise.all([
-          readBackupInventory({ maxAgeMs: 0 }),
-          readBackupSettings(),
-          readReleaseStatus(),
-        ]);
-        if (
-          "unavailable" in status ||
-          !planLocalCountRetention({
-            backups: inventory.backups.map(retentionCandidate),
-            keepLocal: settings.keepLocal,
-            openUpdateBackupId: status.open ? (status.update?.backupId ?? null) : null,
-          }).includes(backupId)
-        ) {
-          await ctx.log("Skipped deletion because current retention no longer confirms it");
-          return { operation: op, backupId, skipped: true };
-        }
-      }
+      const locations = deleteLocations(payload.locations);
       // The target's copy goes first: when the target was named, a failure
       // there leaves the local backup, so the delete can be asked for again.
       const onTarget = locations.includes("target")
@@ -308,7 +275,6 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       return {
         operation: op,
         backupId: result.backupId,
-        ...(payload.reason === "retention" ? { reason: "retention" } : {}),
         ...location,
       };
     }

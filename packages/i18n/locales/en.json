@@ -5747,7 +5747,7 @@
       "backup-prune-failed": "Expired backups could not be deleted",
       "backup-copy-failed": "Copying backups off-host failed",
       "backup-offhost-unencrypted": "Backup downloads and off-host copies are blocked",
-      "backup-verify-failed": "{reason, select, twice {Restore tests failed twice this week} overdue {No restore test passed for two weeks} other {A restore test failed}}",
+      "backup-verify-failed": "{reason, select, overdue {No restore test passed for two weeks} other {A restore test failed}}",
       "backup-restored": "Restored from backup {backup}",
       "safe-mode": "{mode, select, automatic {Safe mode after repeated crashes} other {Safe mode is on}}",
       "extension-withdrawn": "{name} was withdrawn from the catalogue",

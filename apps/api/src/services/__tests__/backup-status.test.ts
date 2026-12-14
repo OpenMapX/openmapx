@@ -171,18 +171,16 @@ describe("the backup inventory cache", () => {
 });
 
 describe("the backup settings", () => {
-  it("reads the five settings at once", async () => {
+  it("reads the four settings at once", async () => {
     resolveSettingValues.mockResolvedValueOnce({
       "backups.scheduleEnabled": true,
       "backups.scheduleTime": "",
-      "backups.keepLocal": 3,
       "backups.keepOffHost": 14,
       "backups.verifyWeekly": false,
     });
     await expect(readBackupSettings()).resolves.toEqual({
       scheduleEnabled: true,
       scheduleTime: "",
-      keepLocal: 3,
       keepOffHost: 14,
       verifyWeekly: false,
     });

@@ -1,12 +1,7 @@
+import { isoWeekStart } from "@openmapx/core/services/backup-schedule";
+
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
-
-/** The start of the ISO week holding `date`: Monday 00:00 UTC. */
-export function isoWeekStart(date: Date): Date {
-  const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-  const daysSinceMonday = (new Date(midnight).getUTCDay() + 6) % 7;
-  return new Date(midnight - daysSinceMonday * DAY_MS);
-}
 
 /** The ISO week holding `date` as `YYYY-Www`, such as `2026-W49`; the year is that of the week's Thursday. */
 export function isoWeekKey(date: Date): string {

@@ -54,9 +54,7 @@ const inventory = vi.hoisted(() => ({
   read: vi.fn(),
   invalidate: vi.fn(),
 }));
-vi.mock("../release-status", () => ({ readReleaseStatus: async () => ({ open: false }) }));
 vi.mock("../backup-status", () => ({
-  readBackupSettings: async () => ({ keepLocal: 1 }),
   readBackupInventory: inventory.read,
   invalidateBackupInventory: () => inventory.invalidate(),
 }));
@@ -131,15 +129,6 @@ function agentCalls(kind: string) {
     .filter((operation) => operation.kind === kind);
 }
 
-function retentionEntries(name: string, ok = true) {
-  return [name, "new"].map((backupId, i) => ({
-    backupId,
-    createdAt: `2026-12-0${i + 1}T00:00:00Z`,
-    labels: { "openmapx.purpose": "scheduled" },
-    checks: { integrity: { ok: i === 0 || ok } },
-  }));
-}
-
 describe("admin job handlers", () => {
   describe("backup operations", () => {
     it.each([
@@ -210,35 +199,6 @@ describe("admin job handlers", () => {
         ),
       ).rejects.toThrow();
       expect(agentCalls("backup.create")).toEqual([]);
-    });
-
-    it("rechecks a queued retention delete when the replacement failed verification", async () => {
-      runAdminOperationMock.mockClear();
-      inventory.backups = retentionEntries("good", false);
-      await handleBackupOperationJob(
-        backupCtx({ operation: "delete", name: "good", reason: "retention" }),
-      );
-      expect(agentCalls("backup.delete")).toEqual([]);
-    });
-
-    it("deletes for retention and says so in the result", async () => {
-      inventory.backups = retentionEntries("2026-12-01T04-23-00Z");
-      runAdminOperationMock.mockClear();
-      await expect(
-        handleBackupOperationJob(
-          backupCtx({ operation: "delete", name: "2026-12-01T04-23-00Z", reason: "retention" }),
-        ),
-      ).resolves.toEqual({
-        operation: "delete",
-        backupId: "2026-12-01T04-23-00Z",
-        reason: "retention",
-      });
-      expect(agentCalls("backup.delete")).toEqual([
-        { kind: "backup.delete", backupId: "2026-12-01T04-23-00Z" },
-      ]);
-      await expect(
-        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b", reason: "other" })),
-      ).rejects.toThrow(/reason/);
     });
 
     it.each([
@@ -396,17 +356,6 @@ describe("admin job handlers", () => {
         handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
       ).resolves.toMatchObject({ backupId: "b1", deletedOnTarget: expect.any(Array) });
       expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
-    });
-
-    it("keeps the target's copies when count retention deletes a local backup", async () => {
-      beforeEachCase();
-      stored(`${INSTANCE}.b1.omxbackup.json`);
-      inventory.backups = retentionEntries("b1");
-      await handleBackupOperationJob(
-        backupCtx({ operation: "delete", name: "b1", reason: "retention" }),
-      );
-      expect(offHost.target?.calls()).toEqual([]);
-      expect(agentCalls("backup.delete")).toHaveLength(1);
     });
 
     it("fails a delete that names the target while none is enabled, and deletes locally by default", async () => {
