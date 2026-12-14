@@ -80,6 +80,12 @@ export async function readBackupInventory(
   }
 }
 
+/** The last unexpired inventory, without starting a read or waiting for the agent. */
+export function cachedBackupInventory(): BackupInventory | null {
+  if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
+  return cached.inventory;
+}
+
 /**
  * The instance and recipients from the same unexpired inventory. Public
  * readers can compare them with a cached listing without asking the agent.
@@ -88,8 +94,9 @@ export function cachedBackupExportInventory(): Pick<
   BackupInventory,
   "recipients" | "instanceId"
 > | null {
-  if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
-  const { instanceId, recipients } = cached.inventory;
+  const inventory = cachedBackupInventory();
+  if (!inventory) return null;
+  const { instanceId, recipients } = inventory;
   return { instanceId, recipients };
 }
 

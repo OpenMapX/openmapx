@@ -6,7 +6,11 @@ import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { BackupInventory } from "../services/backup-inventory";
-import { BACKUP_INVENTORY_CACHE_MS, readBackupInventory } from "../services/backup-status";
+import {
+  BACKUP_INVENTORY_CACHE_MS,
+  cachedBackupInventory,
+  readBackupInventory,
+} from "../services/backup-status";
 import { hostControlConfigured } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
@@ -143,16 +147,18 @@ let freshBackupMiss: { backupId: string; at: number } | null = null;
  * fails.
  */
 async function backupCreatedAt(backupId: string): Promise<string | null> {
-  const createdAtIn = (inventory: BackupInventory) =>
-    inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+  const createdAtIn = (inventory: BackupInventory | null) =>
+    inventory?.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+  const recentlyMissed = () =>
+    freshBackupMiss?.backupId === backupId &&
+    Date.now() - freshBackupMiss.at < BACKUP_INVENTORY_CACHE_MS;
   try {
+    // A failed refresh evicts the inventory. During the cooldown use only
+    // what another reader has already refreshed.
+    if (recentlyMissed()) return createdAtIn(cachedBackupInventory());
     const cached = createdAtIn(await readBackupInventory());
-    if (cached !== null) return cached;
-    if (
-      freshBackupMiss?.backupId === backupId &&
-      Date.now() - freshBackupMiss.at < BACKUP_INVENTORY_CACHE_MS
-    )
-      return null;
+    // Another poll may have started the refresh while we awaited the list.
+    if (cached !== null || recentlyMissed()) return cached;
     // Recorded before the read, so a failing read or overlapping polls do not each start another.
     const miss = { backupId, at: Date.now() };
     freshBackupMiss = miss;

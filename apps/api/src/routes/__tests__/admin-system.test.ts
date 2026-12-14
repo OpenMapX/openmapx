@@ -617,6 +617,48 @@ describe("admin system routes", () => {
       }
     });
 
+    it.each(["another reader", "cache expiry"])(
+      "recovers the backup time after a failed refresh via %s",
+      async (recovery) => {
+        const { BACKUP_INVENTORY_CACHE_MS, cachedBackupExportInventory, readBackupInventory } =
+          await import("../../services/backup-status");
+        const backupId = recovery === "another reader" ? "pre-update-10" : "pre-update-11";
+        const createdAt = "2026-12-02T04:23:00.000Z";
+        const poll = async () => {
+          readReleaseStatus.mockResolvedValueOnce({
+            update: recordedUpdate(backupId),
+            progress: progressOf("unknown"),
+            open: true,
+          });
+          return (await app.inject({ method: "GET", url: "/admin/system" })).json().update.backup;
+        };
+        const usual = executeAndWait.getMockImplementation();
+        const now = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        let reads = 0;
+        executeAndWait.mockImplementation(async (client, operation) => {
+          if (operation.kind !== "backup.list") return usual?.(client, operation);
+          reads += 1;
+          if (reads === 1) return backupInventory;
+          if (reads === 2) throw new Error("agent busy");
+          return { backups: [{ backupId, createdAt }], nextCursor: null };
+        });
+        try {
+          expect(await poll()).toEqual({ name: backupId, createdAt: null });
+          expect(cachedBackupExportInventory()).toBeNull();
+          expect(await poll()).toEqual({ name: backupId, createdAt: null });
+          expect(backupListReads()).toBe(2);
+          if (recovery === "another reader") await readBackupInventory({ maxAgeMs: 0 });
+          else clock.mockReturnValue(now + BACKUP_INVENTORY_CACHE_MS + 1);
+          expect(await poll()).toEqual({ name: backupId, createdAt });
+          expect(backupListReads()).toBe(3);
+        } finally {
+          clock.mockRestore();
+          if (usual) executeAndWait.mockImplementation(usual);
+        }
+      },
+    );
+
     it("starts one fresh read for overlapping polls", async () => {
       const open = {
         update: recordedUpdate("pre-update-6"),
