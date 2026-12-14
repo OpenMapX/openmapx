@@ -4,5 +4,6 @@
   "names": [
     "DOMAIN",
     "POSTGRES_PASSWORD"
-  ]
+  ],
+  "backupRetentionDays": 30
 }

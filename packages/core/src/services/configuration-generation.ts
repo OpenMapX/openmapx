@@ -153,7 +153,7 @@ const OCI_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const GENERATION_IMAGES_FILE = "images.json";
 /** The pinned `ops-agent` image whose bundled CLI belongs to the generation, or `local`. */
 export const GENERATION_CLI_IMAGE_FILE = "cli-image";
-/** Hash and sorted variable names of `infra/docker/.env` at the time the generation was committed. */
+/** Deployment environment fingerprint and effective backup age at commit time. */
 export const GENERATION_ENV_RECORD_FILE = "env.json";
 /** The services the PostgreSQL major guard held at an earlier image when the generation was committed. */
 export const GENERATION_ENGINE_HOLDS_FILE = "engine-holds.json";
@@ -164,6 +164,8 @@ export interface GenerationEnvironmentRecord {
   version: 1;
   sha256: string | null;
   names: string[];
+  /** Previous ceiling for the next local backup policy change. */
+  backupRetentionDays: number;
 }
 
 export interface EnvironmentDifference {
@@ -179,17 +181,18 @@ const generationEnvironmentRecordSchema = z.object({
     .regex(/^[a-f0-9]{64}$/)
     .nullable(),
   names: z.array(z.string().min(1)),
+  backupRetentionDays: z.number().int().min(1).max(36500),
 });
 
-function measureDeploymentEnvironment(infraDir: string): GenerationEnvironmentRecord {
+function measureDeploymentEnvironment(infraDir: string) {
   const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
   if (bytes === null) {
-    return { version: 1, sha256: null, names: [] };
+    return { sha256: null, names: [], hostRetention: undefined };
   }
   const parsed = parseEnv(bytes.toString("utf8"));
   const names = Object.keys(parsed).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  return { version: 1, sha256, names };
+  return { sha256, names, hostRetention: parsed.RETENTION_BACKUP_DAYS };
 }
 
 /**
@@ -249,12 +252,10 @@ export interface CommitConfigurationOptions {
    */
   containerBindMounts?: readonly ContainerBindMounts[];
   /**
-   * The deployment's settings as `infra/docker/.env` holds them
-   * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
-   * own environment is not the deployment's, such as the release helper.
-   * Omitted, they are read from this process's environment, except
-   * both OSM query settings and the extensions subnet,
-   * which read `infra/docker/.env` because Compose interpolates them from there.
+   * Deployment settings for a process such as the release helper. Omitted
+   * settings come from this process's environment, except the OSM query
+   * settings and extensions subnet which read `infra/docker/.env`. Backup
+   * retention always uses the deployment file when present, as Compose does.
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -1300,7 +1301,7 @@ export function readGenerationCliImage(infraDir: string, revisionId: string): st
 }
 
 /**
- * The `.env` hash and sorted variable names recorded for a retained generation.
+ * The `.env` hash, sorted variable names and effective backup age for a retained generation.
  * Unknown fields written by a later release are ignored.
  */
 export function readGenerationEnvironmentRecord(
@@ -2211,37 +2212,48 @@ async function commitOwnedConfigurationGeneration(
   ensureTraefikDynamicDirectory(infraDir);
   const release = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const rendered = renderConfiguration({ ...options, releaseServiceFiles: release });
-  // This store lock concerns retention only. An invocation-level domain
-  // override has already been validated by renderConfiguration above; parsing
-  // unrelated host fields again would incorrectly discard that override.
+  // Compose reads the deployment file even if the agent predates an edit.
+  // Resolve only retention here. The render already validated any overrides.
+  const { sha256, names, hostRetention } = measureDeploymentEnvironment(infraDir);
   const retentionEnv = {
-    RETENTION_BACKUP_DAYS: (options.env ?? process.env).RETENTION_BACKUP_DAYS,
+    RETENTION_BACKUP_DAYS:
+      sha256 === null ? (options.env ?? process.env).RETENTION_BACKUP_DAYS : hostRetention,
   };
-  const oldDays = resolvePlatformConfiguration({
-    saved: readAppliedPlatformConfiguration(options.infraDir),
-    env: retentionEnv,
-  }).values.backupRetentionDays;
+  // Reading both limits from today's environment would miss host changes.
+  const current = currentConfigurationGeneration(infraDir);
+  const oldDays =
+    current === null
+      ? resolvePlatformConfiguration({ env: retentionEnv }).values.backupRetentionDays
+      : readGenerationEnvironmentRecord(infraDir, current).backupRetentionDays;
+  const saved = readAppliedPlatformConfiguration(infraDir)?.backupRetentionDays;
+  if (saved?.source === "database" && saved.value !== oldDays) throw new Error(UNSAFE);
   const newDays = resolvePlatformConfiguration({ saved: options.input.platform, env: retentionEnv })
     .values.backupRetentionDays;
   if (
     oldDays !== newDays &&
     options.expectedCurrentRevisionId !== undefined &&
-    options.expectedCurrentRevisionId !== currentConfigurationGeneration(options.infraDir)
+    options.expectedCurrentRevisionId !== current
   )
     throw new ConfigurationGenerationError({
       outcome: "not_committed",
       reason: "conflict",
-      currentRevisionId: currentConfigurationGeneration(options.infraDir),
+      currentRevisionId: current,
       cleanupFailed: false,
     });
-  return withBackupRetentionPolicyChange(options.infraDir, oldDays, newDays, () =>
-    commitOwnedConfigurationFiles(options, rendered, release),
+  return withBackupRetentionPolicyChange(infraDir, oldDays, newDays, () =>
+    commitOwnedConfigurationFiles(options, rendered, release, {
+      version: 1,
+      sha256,
+      names,
+      backupRetentionDays: newDays,
+    }),
   );
 }
 async function commitOwnedConfigurationFiles(
   options: CommitConfigurationOptions,
   prepared: ReturnType<typeof renderConfiguration>,
   release: ReleaseServiceFiles,
+  environmentRecord: GenerationEnvironmentRecord,
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { serviceFiles, overrides, release: pinned } = prepared;
@@ -2333,7 +2345,6 @@ async function commitOwnedConfigurationFiles(
     }
     const cliImage = pinned ? releaseServiceImages(pinned)[CORE_SERVICE_ID.opsAgent] : "local";
     await writeDurable(join(temporary, GENERATION_CLI_IMAGE_FILE), `${cliImage}\n`, 0o400);
-    const environmentRecord = measureDeploymentEnvironment(infraDir);
     await writeDurable(
       join(temporary, GENERATION_ENV_RECORD_FILE),
       `${JSON.stringify(environmentRecord, null, 2)}\n`,
