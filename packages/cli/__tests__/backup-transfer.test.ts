@@ -154,24 +154,36 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true });
 });
 
-it("exports the same bytes the agent streams", async () => {
-  const out = join(cwd, "b1.omxbackup");
-  const result = await runCli(["backup", "export", NAME, "--out", out]);
-  expect(result.code).toBe(0);
-  expect(readFileSync(out)).toEqual(
-    await collect(coreServices.portableStream(coreServices.openPortableSource(backupDir(NAME)))),
-  );
-  expect(statSync(out).mode & 0o777).toBe(0o600);
-  expect(storeLock.calls).toBe(1);
-  expect(readdirSync(cwd).filter((entry) => entry.includes(".partial-"))).toEqual([]);
-  expect(result.stderr).toContain("not encrypted");
-});
+function setHostRecipients(value: string) {
+  writeFileSync(join(cwd, "infra", "docker", ".env"), "BACKUP_RECIPIENTS=" + value + "\n", {
+    mode: 0o600,
+  });
+}
 
-it("encrypts to the applied recipients", async () => {
-  vi.stubEnv("BACKUP_RECIPIENTS", RECIPIENT);
+it.each([undefined, "", "PRIVATE_SENTINEL", "age1" + "q".repeat(70)])(
+  "refuses export without usable host keys even with a process key (%s)",
+  async (value) => {
+    vi.stubEnv("BACKUP_RECIPIENTS", RECIPIENT);
+    if (value !== undefined) setHostRecipients(value);
+    const out = join(cwd, "b1.omxbackup.age");
+    const result = await runCli(["backup", "export", NAME, "--out", out]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("BACKUP_RECIPIENTS");
+    expect(result.stderr + result.stdout).not.toContain("PRIVATE_SENTINEL");
+    expect(existsSync(out)).toBe(false);
+    expect(readdirSync(cwd).filter((entry) => entry.includes(".partial-"))).toEqual([]);
+  },
+);
+
+it("encrypts the portable bytes to the host file despite a conflicting process key", async () => {
+  vi.stubEnv("BACKUP_RECIPIENTS", "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9");
+  setHostRecipients(RECIPIENT);
   const out = join(cwd, "b1.omxbackup.age");
   const result = await runCli(["backup", "export", NAME, "--out", out]);
   expect(result.code).toBe(0);
+  expect(statSync(out).mode & 0o777).toBe(0o600);
+  expect(storeLock.calls).toBe(1);
+  expect(readdirSync(cwd).filter((entry) => entry.includes(".partial-"))).toEqual([]);
   const cipher = readFileSync(out);
   expect(coreServices.isAgeEncrypted(cipher.subarray(0, 32))).toBe(true);
   const plain = await collect(
@@ -196,6 +208,7 @@ it("refuses to overwrite", async () => {
 });
 
 it("removes the partial file when a component does not match its digest", async () => {
+  setHostRecipients(RECIPIENT);
   const component = join(backupDir(NAME), "search__index.bin");
   const original = readFileSync(component);
   original[0] = (original[0] ?? 0) ^ 0xff;

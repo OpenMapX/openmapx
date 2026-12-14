@@ -69,23 +69,35 @@ export async function readBackupInventory(
   inFlight = read;
   try {
     const inventory = await read.promise;
-    if (read.generation === generation && (!cached || cached.startedAt <= read.startedAt))
+    if (inFlight === read && read.generation === generation)
       cached = { startedAt: read.startedAt, inventory };
     return inventory;
+  } catch (error) {
+    if (inFlight === read) cached = null;
+    throw error;
   } finally {
     if (inFlight === read) inFlight = null;
   }
 }
 
-/**
- * The recipients the agent applies, from an inventory read within the last
- * `BACKUP_INVENTORY_CACHE_MS`, without asking the agent; null when no such
- * read holds them. Public readers use it after a read that may have filled
- * the cache, so they never make the agent list the store on their own.
- */
-export function cachedBackupRecipients(): string[] | null {
+/** The last unexpired inventory, without starting a read or waiting for the agent. */
+export function cachedBackupInventory(): BackupInventory | null {
   if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
-  return cached.inventory.recipients ?? null;
+  return cached.inventory;
+}
+
+/**
+ * The instance and recipients from the same unexpired inventory. Public
+ * readers can compare them with a cached listing without asking the agent.
+ */
+export function cachedBackupExportInventory(): Pick<
+  BackupInventory,
+  "recipients" | "instanceId"
+> | null {
+  const inventory = cachedBackupInventory();
+  if (!inventory) return null;
+  const { instanceId, recipients } = inventory;
+  return { instanceId, recipients };
 }
 
 /** Drops the cached inventory; every read after this asks the agent again. */
@@ -237,7 +249,9 @@ function restoreTestView(test: RestoreTest | null) {
  * default slot depends on the instance id the inventory carries). Throws when
  * the database does not answer.
  */
-export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
+export async function readAdminBackupStatus(
+  inventoryRead = readBackupInventory({ maxAgeMs: 0 }),
+): Promise<LocalBackupStatus> {
   const now = new Date();
   const [
     inventory,
@@ -250,7 +264,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     backupsFilesystem,
     verification,
   ] = await Promise.all([
-    readBackupInventory().catch(() => null),
+    inventoryRead.catch(() => null),
     readBackupSettings(),
     readLastFailedCreateAt(),
     readLastCreateRun(),

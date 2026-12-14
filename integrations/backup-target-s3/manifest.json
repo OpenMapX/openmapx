@@ -68,9 +68,10 @@
             "Create a bucket without Object Lock at your storage provider; a bucket without versioning is simplest.",
             "Add a lifecycle rule that expires objects under the prefix one day after the backup retention.",
             "If the bucket keeps versions (Backblaze B2 always does), let the same rule also expire noncurrent versions within one day of becoming noncurrent.",
-            "Create an access key limited to that bucket and copy its ID and secret."
+            "Create an access key limited to that bucket and copy its ID and secret.",
+            "For recovery, keep the instance ID, endpoint, region, bucket, prefix, credentials and matching private keys secure on a separate system."
           ],
-          "notes": "The copies leave this instance. Turn on backup encryption so the provider stores only ciphertext."
+          "notes": "Backup uploads require age encryption. Set BACKUP_RECIPIENTS in infra/docker/.env on the host to the recipients' public age keys. The provider can read backup metadata and test objects."
         }
       },
       "secretAccessKey": {
@@ -111,7 +112,7 @@
           }
         ]
       },
-      "notes": "Operator-configured endpoint and bucket. Backups, encrypted when backup encryption is on, are stored with that provider under the instance's retention; the operator holds the processing agreement."
+      "notes": "The operator chooses the endpoint and bucket and holds the processing agreement. OpenMapX encrypts each backup file with age for the recipients configured on the host. The provider can read the accompanying metadata and probe objects. Copies follow the instance's backup retention period."
     }
   ]
 }

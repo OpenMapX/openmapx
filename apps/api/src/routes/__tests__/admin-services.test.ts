@@ -3,6 +3,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
 import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
 import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
@@ -109,9 +110,34 @@ vi.mock("../../services/ops-client.js", () => ({
 }));
 
 const mockReadAdminBackupStatus = vi.hoisted(() => vi.fn());
-vi.mock("../../services/backup-status.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../services/backup-status.js")>()),
-  readAdminBackupStatus: (...args: unknown[]) => mockReadAdminBackupStatus(...args),
+vi.mock("../../services/backup-status.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../services/backup-status.js")>();
+  return {
+    ...actual,
+    readAdminBackupStatus: mockReadAdminBackupStatus.mockImplementation(
+      actual.readAdminBackupStatus,
+    ),
+  };
+});
+vi.mock("../../services/backup-job-reads.js", () => ({
+  SCHEDULED_RUNS_READ: 8,
+  readLastFailedCreateAt: async () => null,
+  readLastCreateRun: async () => null,
+  readActiveBackupJob: async () => null,
+  readRecentScheduledRuns: async () => [],
+  readStaleFallbackSince: async () => null,
+  readActiveVerification: async () => null,
+  readLastCopyRun: async () => null,
+}));
+vi.mock("../../services/settings.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../services/settings.js")>()),
+  resolveSettingValues: async () => ({ "backups.scheduleEnabled": false }),
+}));
+vi.mock("../../services/storage-status.js", () => ({
+  readStorageStatus: async () => ({ unavailable: "not-configured" }),
+}));
+vi.mock("../../services/backup-targets/retention.js", () => ({
+  readTargetRuns: async () => [],
 }));
 
 // The off-host target: none unless a test enables one.
@@ -124,12 +150,16 @@ vi.mock("../../services/backup-targets/registry.js", async (importActual) => ({
   ...(await importActual<typeof import("../../services/backup-targets/registry.js")>()),
   activeBackupTarget: () => offHost.target,
 }));
-vi.mock("../../services/backup-targets/target-view.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../services/backup-targets/target-view.js")>()),
-  readTargetView: async () => offHost.view,
-  readOffHostStatus: async () =>
-    offHost.status ?? { newestOffHostCopyAt: null, encryption: null, target: null },
-}));
+vi.mock("../../services/backup-targets/target-view.js", async (importActual) => {
+  const actual =
+    await importActual<typeof import("../../services/backup-targets/target-view.js")>();
+  return {
+    ...actual,
+    readTargetView: async () => offHost.view,
+    readOffHostStatus: async (...args: Parameters<typeof actual.readOffHostStatus>) =>
+      offHost.status ?? actual.readOffHostStatus(...args),
+  };
+});
 
 // DB (needed for service config routes)
 const mockDbSelect = vi.fn();
@@ -1044,6 +1074,7 @@ describe("backup administration", () => {
     const listing = (...backups: ReturnType<typeof local>[]) => ({
       ...BACKUP_STORE,
       instanceId: INSTANCE,
+      recipients: [`age1${"q".repeat(58)}`],
       backups,
     });
     const enableTarget = () => {
@@ -1064,7 +1095,7 @@ describe("backup administration", () => {
         manifestWithoutExpirySha256: "d".repeat(64),
         payload: {
           file: coreServices.payloadObjectName(INSTANCE, name, true),
-          sizeBytes: 99,
+          sizeBytes: 24_264,
           sha256: "b".repeat(64),
           encrypted: true,
           recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
@@ -1079,6 +1110,65 @@ describe("backup administration", () => {
 
     afterEach(() => mockJobRunnerFindActive.mockResolvedValue(null));
 
+    it("sees key removal immediately on status refresh without a target", async () => {
+      const request = { method: "GET" as const, url: "/admin/services/backups/status" };
+      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      expect((await app.inject(request)).json().encryption).toBe("on");
+      mockExecuteAndWait.mockResolvedValueOnce({ ...listing(), recipients: [] });
+      const response = await app.inject(request);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ encryption: "off", target: null });
+    });
+
+    it("refreshes host key rotation and removal with one inventory per status request and a cached target", async () => {
+      const provider = fakeBackupTarget();
+      offHost.target = { id: "backup-target-s3", provider };
+      const remote = sidecar("nightly");
+      const object = coreServices.sidecarObjectName(INSTANCE, remote.name);
+      const lastModified = remote.createdAt;
+      provider.objects.set(object, {
+        bytes: new TextEncoder().encode(JSON.stringify(remote)),
+        lastModified,
+      });
+      provider.objects.set(remote.payload.file, {
+        bytes: new Uint8Array(remote.payload.sizeBytes),
+        lastModified,
+      });
+      const refresh = async () => {
+        mockExecuteAndWait.mockClear();
+        const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
+        expect(response.statusCode).toBe(200);
+        expect(
+          mockExecuteAndWait.mock.calls.filter((call) => call[1].kind === "backup.list"),
+        ).toHaveLength(1);
+        return response.json();
+      };
+      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      expect(await refresh()).toMatchObject({
+        count: 1,
+        encryption: "on",
+        target: { state: "listed", copyCount: 1, copiesNeedingRemovedKey: null },
+      });
+      mockExecuteAndWait.mockResolvedValueOnce({
+        ...listing(),
+        recipients: [`age1${"z".repeat(58)}`],
+      });
+      expect(await refresh()).toMatchObject({
+        count: 0,
+        encryption: "on",
+        target: { copiesNeedingRemovedKey: { count: 1 } },
+      });
+      mockExecuteAndWait.mockResolvedValueOnce({ ...listing(), recipients: [] });
+      expect(await refresh()).toMatchObject({ inventoryAvailable: true, encryption: "off" });
+      mockExecuteAndWait.mockRejectedValueOnce(new Error("agent unavailable"));
+      expect(await refresh()).toMatchObject({
+        inventoryAvailable: false,
+        encryption: null,
+        target: { state: "failed", copyCount: null },
+      });
+      expect(provider.calls()).toEqual(["list", `get ${object}`, "check"]);
+    });
+
     it("lists where each backup is kept and this instance's copies on the target", async () => {
       enableTarget();
       offHost.view = {
@@ -1090,6 +1180,7 @@ describe("backup administration", () => {
           listing: {
             targetId: "backup-target-s3",
             sidecars: [sidecar("only-off-host"), sidecar("nightly")],
+            hasUnverifiedPayload: false,
             unreadable: [],
             lifecycleRule: "present",
             refusal: null,
@@ -1097,7 +1188,20 @@ describe("backup administration", () => {
           },
         },
       };
-      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly"), local("local-only")));
+      mockExecuteAndWait.mockResolvedValueOnce(
+        listing(
+          local("nightly", {
+            manifestDigest: "a".repeat(64),
+            manifestWithoutExpirySha256: "d".repeat(64),
+          }),
+          local("local-only"),
+          // A newly created local backup reused a name held by a different remote backup.
+          local("only-off-host", {
+            manifestDigest: "b".repeat(64),
+            manifestWithoutExpirySha256: "c".repeat(64),
+          }),
+        ),
+      );
       const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
       expect(
         body.backups.map((backup: { name: string; locations: string[] }) => [
@@ -1107,6 +1211,7 @@ describe("backup administration", () => {
       ).toEqual([
         ["local-only", ["local"]],
         ["nightly", ["local", "target"]],
+        ["only-off-host", ["local"]],
       ]);
       expect(body.target).toEqual({
         id: "backup-target-s3",
@@ -1119,7 +1224,7 @@ describe("backup administration", () => {
           expiresAt: "2027-01-08T04:23:00.000Z",
           scope: "instance",
           purpose: "scheduled",
-          sizeBytes: 99,
+          sizeBytes: 24_264,
           encrypted: true,
         })),
       });
@@ -1143,6 +1248,20 @@ describe("backup administration", () => {
         details: { target: "backup-target-s3", jobId: "job-123" },
       });
     });
+
+    it.each([{ recipients: [] }, { recipients: undefined }, { recipients: ["unsupported-key"] }])(
+      "refuses a new copy with unusable host keys (case %#)",
+      async ({ recipients }) => {
+        enableTarget();
+        mockExecuteAndWait.mockResolvedValueOnce({ ...listing(local("nightly")), recipients });
+        const response = await app.inject(copyRequest());
+        expect(response.statusCode).toBe(409);
+        expect(response.json().error).toMatch(/BACKUP_RECIPIENTS/);
+        expect(response.body).not.toContain("unsupported-key");
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+        expect(mockWriteAuditLog).not.toHaveBeenCalled();
+      },
+    );
 
     it("answers a retried copy with its job, even while another copy runs", async () => {
       enableTarget();

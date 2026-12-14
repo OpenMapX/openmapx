@@ -122,30 +122,6 @@ const withTarget = (
   target: targetListing,
 });
 
-const RECIPIENT = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
-function platformConfiguration(backupRecipients: string[]) {
-  const sources = {
-    domain: "host",
-    acmeEmail: "host",
-    defaultRegion: "host",
-    backupRetentionDays: "host",
-    backupRecipients: "host",
-  };
-  return {
-    expectedCurrentRevisionId: null,
-    configuration: { version: 1 },
-    values: {
-      domain: "maps.example.org",
-      acmeEmail: "admin@example.org",
-      defaultRegion: null,
-      backupRetentionDays: 30,
-      backupRecipients,
-    },
-    sources,
-    pending: [],
-  };
-}
-
 /** The requests the page sent that change something, with their bodies. */
 const mutations: Array<{ method: string; path: string; body: unknown }> = [];
 
@@ -157,7 +133,7 @@ function serve(
     invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
     verifyResponse = () => Response.json({ ok: true, jobId: "verify-job" }),
-    recipients = [] as string[] | null | "pending",
+    statusResponse = (): Response | Promise<Response> => Response.json(statusBody),
     target = null as AdminServiceBackups["target"],
   } = {},
 ) {
@@ -174,17 +150,11 @@ function serve(
     if (init?.method === "POST" && url.pathname.endsWith("/verify")) return verifyResponse();
     if (init?.method === "POST" && url.pathname === "/api/admin/services/backups")
       return Response.json({ ok: true, jobId: "create-job" });
-    if (url.pathname === "/api/admin/platform/configuration") {
-      if (recipients === "pending") return new Promise<Response>(() => {});
-      return recipients
-        ? Response.json(platformConfiguration(recipients))
-        : Response.json({ error: "Platform configuration is unavailable" }, { status: 503 });
-    }
     if (init?.method === "DELETE" && url.pathname.startsWith("/api/admin/services/backups/"))
       return deleteResponse();
     if (url.pathname.startsWith("/api/admin/jobs/"))
       return Response.json({ error: "Not found" }, { status: 404 });
-    if (url.pathname === "/api/admin/services/backups/status") return Response.json(statusBody);
+    if (url.pathname === "/api/admin/services/backups/status") return statusResponse();
     if (url.pathname === "/api/admin/services/backups")
       return backups
         ? Response.json({
@@ -248,6 +218,7 @@ const unsafe: AdminServiceBackup = {
 
 afterEach(() => {
   fetchMock.mockReset();
+  download.navigate.mockClear();
   mutations.length = 0;
 });
 
@@ -432,31 +403,16 @@ describe("BackupsPage", () => {
     expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
-  it("warns before a download that would not be encrypted, then hands it to the browser", async () => {
+  it("downloads directly using backup status alone, without a platform request", async () => {
     const user = userEvent.setup();
-    serve([scheduled], { recipients: [] });
+    serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     const button = within(row).getByRole("button", { name: /^Download backup: / });
     await vi.waitFor(() => expect(button).toBeEnabled());
-    await user.click(button);
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/so this file is not encrypted/)).toBeVisible();
-    expect(download.navigate).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "Download" }));
-    expect(download.navigate).toHaveBeenCalledWith(
-      "http://test.local/api/admin/services/backups/backup-scheduled/download",
-      "download",
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain(
+      "/api/admin/platform/configuration",
     );
-  });
-
-  it("downloads an encrypted backup without the warning", async () => {
-    const user = userEvent.setup();
-    serve([scheduled], { recipients: [RECIPIENT] });
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const button = within(row).getByRole("button", { name: /^Download backup: / });
-    await vi.waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     await vi.waitFor(() =>
       expect(download.navigate).toHaveBeenCalledWith(
@@ -467,25 +423,35 @@ describe("BackupsPage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("warns when the recipients cannot be read", async () => {
-    const user = userEvent.setup();
-    serve([scheduled], { recipients: null });
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const button = within(row).getByRole("button", { name: /^Download backup: / });
-    await vi.waitFor(() => expect(button).toBeEnabled());
-    await user.click(button);
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/The backup recipients could not be read/)).toBeVisible();
-    expect(within(dialog).queryByText(/No backup recipients are configured/)).toBeNull();
-  });
-
-  it("offers no download until it knows whether the file would be encrypted", async () => {
-    serve([scheduled], { recipients: "pending" });
+  it("blocks both exports while status is pending even with a listed target", async () => {
+    serve([scheduled], {
+      target: targetListing,
+      statusResponse: () => new Promise<Response>(() => {}),
+    });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled();
-    expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
+    expect(screen.getByLabelText("Also copy off-host")).toBeDisabled();
+    expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
+  });
+
+  it("stops offering exports if a status refresh fails without diagnosing missing keys", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], withTarget());
+    mount();
+    const button = await screen.findByRole("button", { name: /^Download backup: / });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    serve([scheduled], {
+      target: targetListing,
+      statusResponse: () => Response.json({ error: "Unavailable" }, { status: 503 }),
+    });
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/backup status could not be loaded/i)).toBeVisible();
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
+    expect(screen.getByLabelText("Also copy off-host")).not.toBeChecked();
+    expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
   });
 
   it("offers no download of a corrupt entry", async () => {
@@ -777,7 +743,7 @@ describe("BackupsPage off-host copies", () => {
   it("states the target, the checked rule and the newest copy", async () => {
     serve([copied], withTarget());
     mount();
-    expect(await screen.findByText("Copies go to Example Storage.")).toBeVisible();
+    expect(await screen.findByText(/configured target is Example Storage/)).toBeVisible();
     expect(within(section()).getByText("2 copies of this instance on the target.")).toBeVisible();
     expect(within(section()).getByText(/The bucket's expiry rule was checked/)).toBeVisible();
     expect(
@@ -789,6 +755,7 @@ describe("BackupsPage off-host copies", () => {
     expect(within(strip).getByText("Newest off-host copy")).toBeVisible();
     expect(within(strip).getByText("Checked")).toBeVisible();
     expect(within(strip).getByText("On")).toBeVisible();
+    expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
     expect(within(section()).getByRole("link", { name: "Target settings" })).toHaveAttribute(
       "href",
       "/admin/integrations/backup-target-s3",
@@ -816,14 +783,33 @@ describe("BackupsPage off-host copies", () => {
     expect(within(strip).getByText("Bucket refused")).toBeVisible();
   });
 
-  it("warns that off-host copies are not encrypted", async () => {
-    serve([copied], withTarget({}, { encryption: "off" }));
-    mount();
-    expect(await screen.findByText("Off-host copies are not encrypted")).toBeVisible();
-    expect(
-      within(section()).getByText(/contain the instance's secrets key and its sign-in secret/),
-    ).toBeVisible();
-  });
+  it.each(["off", "unsupported", null] as const)(
+    "blocks exports but keeps local creation and recovery with encryption %s",
+    async (encryption) => {
+      const user = userEvent.setup();
+      serve([localOnly], withTarget({}, { encryption }));
+      mount();
+      await screen.findByRole("region", { name: "Backup status" });
+      const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
+      const downloadButton = within(row).getByRole("button", { name: /^Download backup: / });
+      const copyButton = within(row).getByRole("button", { name: /^Copy off-host now: / });
+      expect(downloadButton).toBeDisabled();
+      expect(copyButton).toBeDisabled();
+      expect(screen.getByLabelText("Also copy off-host")).toBeDisabled();
+      expect(screen.getByLabelText("Also copy off-host")).not.toBeChecked();
+      expect(screen.getByText(/BACKUP_RECIPIENTS/)).toHaveTextContent("infra/docker/.env");
+      expect(screen.getByText(/local backups and recovery/i)).toBeVisible();
+      expect(within(section()).getByText(/configured target is Example Storage/)).toBeVisible();
+      expect(within(section()).getByRole("link", { name: "Target settings" })).toBeVisible();
+      expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Create backup" }));
+      await vi.waitFor(() =>
+        expect(mutations).toEqual([
+          { method: "POST", path: "/api/admin/services/backups", body: {} },
+        ]),
+      );
+    },
+  );
 
   it("reports a failed copy, removed keys and unreadable copies", async () => {
     serve(
@@ -853,11 +839,22 @@ describe("BackupsPage off-host copies", () => {
     ).toBeVisible();
   });
 
+  it("keeps a distinct off-host backup visible when a local backup uses the same name", async () => {
+    serve([{ ...scheduled, locations: ["local"] }], withTarget());
+    mount();
+    await screen.findByRole("region", { name: "Off-host copies" });
+    expect(
+      await within(section()).findByRole("button", {
+        name: "Delete the copy of backup-scheduled on the target",
+      }),
+    ).toBeVisible();
+  });
+
   it("lists copies only on the target and deletes all of this instance's copies there", async () => {
     const user = userEvent.setup();
     serve([copied], withTarget());
     mount();
-    await screen.findByText("Copies go to Example Storage.");
+    await screen.findByRole("region", { name: "Off-host copies" });
     expect(await within(section()).findByText("Only on the target")).toBeVisible();
     expect(within(section()).getByText("backup-gone-here")).toBeVisible();
     expect(

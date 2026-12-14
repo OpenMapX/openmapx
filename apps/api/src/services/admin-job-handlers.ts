@@ -11,6 +11,7 @@ import { executeAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
+import { backupExportRefusal } from "./backup-export";
 import { activeBackupInterruption } from "./backup-interruption";
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import {
@@ -175,6 +176,17 @@ async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<stri
   const notSetUp = targetNotSetUp(target.provider);
   if (notSetUp) {
     await ctx.log(`${notSetUp.message} (${name} is not copied off the host)`);
+    return null;
+  }
+  // The host may have changed keys while the local backup was being created.
+  const inventory = await readBackupInventory({ maxAgeMs: 0 }).catch(() => null);
+  ctx.signal.throwIfAborted();
+  const outcome = "the off-host copy was not queued";
+  const refusal = inventory
+    ? backupExportRefusal(inventory.recipients, outcome)
+    : `The agent could not confirm backup encryption, so ${outcome}. Check the agent and retry the copy.`;
+  if (refusal) {
+    await ctx.log(`Created ${name} locally. ${refusal}`, "stderr");
     return null;
   }
   for (const type of BACKUP_LONG_JOB_TYPES) {

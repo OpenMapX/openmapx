@@ -8,11 +8,13 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { type BackupExportManifest, withBackupStream } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
+import { BACKUP_RECIPIENT_GUIDANCE, backupExportEncryption } from "./backup-export";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 
 export interface OpenedBackupStream {
   contentLength: number;
-  encrypted: boolean;
+  encrypted: true;
   recipients: string[];
   manifestSha256: string;
   manifest: BackupExportManifest;
@@ -56,6 +58,15 @@ export async function openBackupStream(
     createDurableOpsKey("backup.export.open", randomUUID()),
     { signal },
   );
+  // Reject older or inconsistent descriptors before a caller can audit or consume them.
+  if (
+    opened.encrypted !== true ||
+    opened.contentLength < services.minimumEncryptedPortableLength(opened.manifest.scope) ||
+    backupExportEncryption(opened.recipients) !== "on"
+  )
+    throw new Error(
+      `The agent did not provide an encrypted backup with usable recipients. ${BACKUP_RECIPIENT_GUIDANCE}`,
+    );
   const { streamId, capability } = opened;
   return {
     contentLength: opened.contentLength,

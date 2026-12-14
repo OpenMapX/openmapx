@@ -271,22 +271,26 @@ describe("off-host items", () => {
     );
   });
 
-  it("raises the unencrypted warning while a target runs without recipients", () => {
-    const result = evaluate({ offHost: offHost({ recipients: [] }) });
-    expect(raised(result, "backup-offhost-unencrypted")).toMatchObject({
-      severity: "warning",
-      clearance: "condition",
-      title: "Off-host copies are not encrypted",
-      detail:
-        "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.",
-    });
+  it.each([{ recipients: [] }, { recipients: null }, { recipients: ["unsupported-key"] }])(
+    "explains how to unblock off-host copies without exposing keys (case %#)",
+    ({ recipients }) => {
+      const result = evaluate({ offHost: offHost({ recipients }) });
+      const warning = raised(result, "backup-offhost-unencrypted");
+      expect(warning).toMatchObject({
+        severity: "warning",
+        clearance: "condition",
+        title: expect.stringMatching(/blocked/),
+        detail: expect.stringMatching(/BACKUP_RECIPIENTS.*infra\/docker\/\.env/),
+      });
+      expect(JSON.stringify(warning)).not.toContain("unsupported-key");
+    },
+  );
+
+  it("clears the warning with usable recipients or no target", () => {
     expect(evaluate({ offHost: offHost() }).resolve).toContain("backup-offhost-unencrypted");
     expect(evaluate({ offHost: offHost({ targetId: null, recipients: [] }) }).resolve).toContain(
       "backup-offhost-unencrypted",
     );
-    const unknown = evaluate({ offHost: offHost({ recipients: null }) });
-    expect(raisedKeys(unknown)).not.toContain("backup-offhost-unencrypted");
-    expect(unknown.resolve).not.toContain("backup-offhost-unencrypted");
   });
 
   it("decides nothing off-host without the off-host input", () => {

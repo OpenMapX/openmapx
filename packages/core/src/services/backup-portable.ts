@@ -169,6 +169,19 @@ export function openPortableSource(directory: string): PortableSource {
   return source;
 }
 
+// A portable archive needs a nonempty manifest and two end blocks. Even
+// empty components have PAX and file headers. A finished instance includes
+// the platform database, recovery kit and extension state.
+const MIN_ARCHIVE_BYTES = memberLength(MANIFEST_FILE, 1) + 2 * BLOCK;
+const MIN_INSTANCE_BYTES = MIN_ARCHIVE_BYTES + 3 * memberLength("component", 0);
+
+/** A conservative floor, independent of how many other components were backed up. */
+export function minimumEncryptedPortableLength(scope: string): number {
+  // The smallest supported age v1 envelope has one X25519 stanza (168 bytes
+  // including the header MAC), a 16-byte nonce and at least one 16-byte tag.
+  return (scope === "instance" ? MIN_INSTANCE_BYTES : MIN_ARCHIVE_BYTES) + 168 + 16 + 16;
+}
+
 /** Exact byte length of the plain portable file. */
 export function portableLength(source: PortableSource): number {
   let length = memberLength(MANIFEST_FILE, source.manifestBytes.length) + 2 * BLOCK;

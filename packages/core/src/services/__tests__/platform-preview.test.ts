@@ -169,76 +169,41 @@ describe("platform configuration preview", () => {
     expect(preview.requiredConfirmation.domain).toBe(false);
     expect(preview.affectedServiceIds).toEqual(["api", "ops-agent"]);
   });
-  it("applies adopted backup recipients to the operations agent only when the list changes", () => {
-    const recipients = [
-      "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
-      "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9",
-    ];
-    const changed = buildPlatformConfigurationPreview({
-      ...input(),
-      changes: { version: 1, backupRecipients: { source: "database", value: recipients } },
-    });
-    expect(changed.values.backupRecipients).toEqual(recipients);
-    expect(changed.sources.backupRecipients).toBe("database");
-    expect(changed.affectedServiceIds).toEqual(["ops-agent"]);
-    const unchanged = buildPlatformConfigurationPreview({
-      ...input(),
-      env: { ...input().env, BACKUP_RECIPIENTS: recipients.join(",") },
-      changes: { version: 1, backupRecipients: { source: "database", value: [...recipients] } },
-    });
-    expect(unchanged.affectedServiceIds).toEqual([]);
-  });
-  it("adopts only recipients this release can encrypt to, and keeps reading an unchanged list", () => {
-    const classic = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
-    const hybrid = readFileSync(
-      resolve(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
-      "utf8",
-    ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
-    const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
-    // The right form, but the checksum no longer matches.
-    const badChecksum = `${classic.slice(0, -1)}${classic.at(-1) === "q" ? "p" : "q"}`;
-    for (const [value, problem] of [
-      [[badChecksum], "Backup recipients entry 1 is not a valid age public key"],
-      [[classic, tag], "Backup recipients entry 2 is not a recipient this release can encrypt to"],
-      [[hybrid, classic], "Backup recipients: Backup recipients mix post-quantum"],
-    ] as const) {
-      expect(() =>
-        buildPlatformConfigurationPreview({
-          ...input(),
-          changes: { version: 1, backupRecipients: { source: "database", value: [...value] } },
-        }),
-      ).toThrow(
-        expect.objectContaining({
-          name: "BackupRecipientsRefusal",
-          message: expect.stringContaining(problem),
-        }),
-      );
-    }
-    // A list a later release adopted stays readable while another field changes.
-    const currentPlatform = {
-      version: 1 as const,
-      backupRecipients: { source: "database" as const, value: [tag, classic] },
-    };
-    const preview = buildPlatformConfigurationPreview({
-      ...input(),
-      currentPlatform,
-      changes: { ...currentPlatform, backupRetentionDays: { source: "database", value: 14 } },
-    });
-    expect(preview.values.backupRecipients).toEqual([tag, classic]);
+  it("keeps export keys out of preview data and the intent fingerprint", () => {
+    const preview = buildPlatformConfigurationPreview(input());
     expect(adminPlatformPreviewSchema.parse(preview)).toEqual(preview);
+    expect(preview.values).not.toHaveProperty("backupRecipients");
+    expect(preview.sources).not.toHaveProperty("backupRecipients");
+    expect(
+      buildPlatformConfigurationPreview({
+        ...input(),
+        env: { ...input().env, BACKUP_RECIPIENTS: "malformed" },
+      }),
+    ).toEqual(preview);
   });
-  it("carries eight post-quantum hybrid recipients through the preview contract", () => {
-    const hybrid = readFileSync(
-      resolve(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
-      "utf8",
-    ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
-    const eight = Array.from({ length: 8 }, () => hybrid);
-    const preview = buildPlatformConfigurationPreview({
-      ...input(),
-      changes: { version: 1, backupRecipients: { source: "database", value: eight } },
-    });
-    expect(adminPlatformPreviewSchema.parse(preview)).toEqual(preview);
-    expect(preview.values.backupRecipients).toEqual(eight);
+  it.each([
+    { source: "host" },
+    {
+      source: "database",
+      value: ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"],
+    },
+  ])("rejects stale recipient settings in either side of a preview (%j)", (backupRecipients) => {
+    const platform = { version: 1 as const, backupRecipients };
+    expect(() => buildPlatformConfigurationPreview({ ...input(), changes: platform })).toThrow(
+      /backupRecipients/,
+    );
+    expect(() =>
+      buildPlatformConfigurationPreview({ ...input(), currentPlatform: platform }),
+    ).toThrow(/backupRecipients/);
+  });
+  it("rejects retained previews with stale recipient configuration, values or sources independently", () => {
+    const preview = buildPlatformConfigurationPreview(input());
+    for (const change of [
+      { configuration: { ...preview.configuration, backupRecipients: { source: "host" } } },
+      { values: { ...preview.values, backupRecipients: [] } },
+      { sources: { ...preview.sources, backupRecipients: "host" } },
+    ])
+      expect(adminPlatformPreviewSchema.safeParse({ ...preview, ...change }).success).toBe(false);
   });
   it("can explicitly return a field to host ownership without changing the host", () => {
     const preview = buildPlatformConfigurationPreview({

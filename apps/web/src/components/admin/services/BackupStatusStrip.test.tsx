@@ -77,11 +77,11 @@ describe("BackupStatusStrip", () => {
     expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
   });
 
-  it("states whether copies are encrypted, and the target's facts only with a target", async () => {
+  it("states whether new exports can be encrypted, and the target's facts only with a target", async () => {
     serveStatus();
     render(<BackupStatusStrip />, { wrapper });
-    expect(await screen.findByText("Encryption of copies and downloads")).toBeVisible();
-    expect(screen.getByText("Off")).toBeVisible();
+    expect(await screen.findByText("Encryption for new copies and downloads")).toBeVisible();
+    expect(screen.getByText("No keys configured")).toBeVisible();
     expect(screen.queryByText("Newest off-host copy")).toBeNull();
     expect(screen.queryByText("Expiry rule on the target")).toBeNull();
   });
@@ -89,7 +89,7 @@ describe("BackupStatusStrip", () => {
   it("says when the recipients are of a kind this release cannot encrypt to", async () => {
     serveStatus({ encryption: "unsupported" });
     render(<BackupStatusStrip />, { wrapper });
-    const encryption = (await screen.findByText("Encryption of copies and downloads"))
+    const encryption = (await screen.findByText("Encryption for new copies and downloads"))
       .parentElement as HTMLElement;
     expect(encryption).toHaveTextContent("Unsupported keys");
   });
@@ -118,7 +118,7 @@ describe("BackupStatusStrip", () => {
     expect(newest).toHaveTextContent("Unknown");
     const rule = screen.getByText("Expiry rule on the target").parentElement as HTMLElement;
     expect(rule).toHaveTextContent("Unknown");
-    const encryption = screen.getByText("Encryption of copies and downloads")
+    const encryption = screen.getByText("Encryption for new copies and downloads")
       .parentElement as HTMLElement;
     expect(encryption).toHaveTextContent("Unknown");
   });
@@ -405,6 +405,9 @@ describe("BackupStatusStrip", () => {
   it("says when the status cannot be read", async () => {
     serveStatus({}, 503);
     render(<BackupStatusStrip />, { wrapper });
-    expect(await screen.findByText("The backup status could not be loaded.")).toBeVisible();
+    expect(await screen.findByText(/The backup status could not be loaded/)).toHaveTextContent(
+      /Refresh.*downloads and off-host copies/,
+    );
+    expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
   });
 });

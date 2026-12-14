@@ -33,6 +33,8 @@ export {
   decryptStream,
   encryptStream,
   isAgeEncrypted,
+  readHostBackupRecipients,
+  requireHostBackupRecipients,
   type SizedStream,
 } from "./backup-encryption";
 export { BACKUP_FORMAT_VERSION, defaultBackupName } from "./backup-format";
@@ -73,6 +75,7 @@ export {
 export {
   ENCRYPTED_PORTABLE_EXTENSION,
   extractPortable,
+  minimumEncryptedPortableLength,
   openPortableSource,
   PORTABLE_EXTENSION,
   PortableDigestError,
@@ -87,7 +90,6 @@ export {
   backupPruneInventory,
 } from "./backup-prune-plan";
 export {
-  BackupRecipientsRefusal,
   isWritableRecipientList,
   unusableRecipientsMessage,
 } from "./backup-recipients";

@@ -39,6 +39,7 @@ vi.mock("../storage-status", () => ({
 
 const {
   BACKUP_INVENTORY_CACHE_MS,
+  cachedBackupExportInventory,
   invalidateBackupInventory,
   readAdminBackupStatus,
   readBackupInventory,
@@ -80,6 +81,24 @@ afterEach(() => {
 });
 
 describe("the backup inventory cache", () => {
+  it("only exposes recipients with their current cached instance without contacting the agent", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-01T05:00:00.000Z") });
+    const snapshot = {
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      recipients: [`age1${"q".repeat(58)}`],
+    };
+    executeAndWait.mockResolvedValue({ ...page([]), ...snapshot });
+    expect(cachedBackupExportInventory()).toBeNull();
+    await readBackupInventory();
+    expect(cachedBackupExportInventory()).toEqual(snapshot);
+    invalidateBackupInventory();
+    expect(cachedBackupExportInventory()).toBeNull();
+    await readBackupInventory();
+    vi.setSystemTime(Date.now() + BACKUP_INVENTORY_CACHE_MS + 1);
+    expect(cachedBackupExportInventory()).toBeNull();
+    expect(listCalls()).toHaveLength(2);
+  });
+
   it("shares one in-flight read and refreshes after invalidation", async () => {
     await Promise.all([readBackupInventory(), readBackupInventory()]);
     expect(listCalls()).toHaveLength(1);
@@ -132,6 +151,19 @@ describe("the backup inventory cache", () => {
       backups: [{ backupId: "b1" }, { backupId: "b2" }],
     });
     expect(listCalls()).toHaveLength(2);
+  });
+
+  it("drops cached host evidence on a failed refresh, even if an older read finishes late", async () => {
+    await readBackupInventory();
+    const older = Promise.withResolvers<ReturnType<typeof page>>();
+    executeAndWait.mockImplementationOnce(() => older.promise);
+    const stale = readBackupInventory({ maxAgeMs: 0 });
+    executeAndWait.mockRejectedValueOnce(new Error("agent unavailable"));
+    await expect(readBackupInventory({ maxAgeMs: 0 })).rejects.toThrow("agent unavailable");
+    expect(cachedBackupExportInventory()).toBeNull();
+    older.resolve(page(["b1"]));
+    await stale;
+    expect(cachedBackupExportInventory()).toBeNull();
   });
 
   it("keeps no failed read", async () => {

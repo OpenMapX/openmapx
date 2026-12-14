@@ -4,7 +4,7 @@
   "dataSources": {
     "s3-backup-storage": {
       "purpose": "Kopien der Sicherungen dieser Instanz außerhalb des Hosts, mit derselben Aufbewahrungsdauer wie lokale Sicherungen, zur Wiederherstellung nach dem Verlust des Hosts",
-      "dataSent": "Sicherungsdateien mit den Konten, gespeicherten Orten, Einstellungen und weiteren gespeicherten personenbezogenen Daten der Instanz; verschlüsselt, wenn die Sicherungsverschlüsselung aktiv ist. Neben jeder Datei eine unverschlüsselte Beschreibung: Instanz-ID, Name der Sicherung, Zeitpunkte, Labels, Release, Größen, Prüfsummen und öffentliche Verschlüsselungsschlüssel. Kurze Prüfobjekte, die sofort gelöscht werden",
+      "dataSent": "Sicherungen enthalten Konten, gespeicherte Orte, Einstellungen und weitere personenbezogene Daten. Vor dem Hochladen verschlüsselt OpenMapX jede Sicherungsdatei mit age für die auf dem Host eingerichteten Empfänger. Der Anbieter kann die zugehörigen Metadaten (Instanz-ID, Sicherungsname, Zeitangaben, Labels, Version, Größen, Prüfsummen und öffentliche Schlüssel) und die kleinen Testobjekte lesen, die OpenMapX nach der Zugriffsprüfung löscht.",
       "dataReceived": "Objektlisten, gespeicherte Größen, die Versionierungs-, Objektsperr- und Lebenszykluseinstellungen des Buckets sowie die zurückgelesenen Beschreibungen"
     }
   },

@@ -54,6 +54,8 @@ export interface BackupSidecar {
   release: { release: string; manifestDigest: string; ociDigest: string | null } | null;
   /** SHA-256 of the manifest bytes the payload starts with. */
   manifestSha256: string;
+  /** Lets retention recheck the metadata binding after the local backup expires. */
+  manifestWithoutExpirySha256?: string;
   manifestBindingSha256: string;
   payload: {
     file: string;
@@ -107,6 +109,7 @@ const sidecarSchema = z.object({
     })
     .nullable(),
   manifestSha256: sha256Schema,
+  manifestWithoutExpirySha256: sha256Schema.optional(),
   manifestBindingSha256: sha256Schema,
   payload: z.object({
     file: z.string().regex(TARGET_OBJECT_NAME_PATTERN),
@@ -272,6 +275,7 @@ export function buildBackupSidecar(input: {
             ociDigest: manifest.release.ociDigest,
           },
     manifestSha256: input.manifestSha256,
+    manifestWithoutExpirySha256: input.manifestWithoutExpirySha256,
     payload: { ...input.payload, recipients: [...input.payload.recipients] },
   };
   const sidecar = {

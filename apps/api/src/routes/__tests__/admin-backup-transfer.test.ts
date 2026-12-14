@@ -1,25 +1,43 @@
 import { request as httpRequest } from "node:http";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  BACKUP_RECIPIENT,
+  encryptedBytes,
+  installBackupAgent,
+} from "../../__tests__/support/fake-backup-agent";
 import { ApiOpsError } from "../../services/ops-client";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers";
 
 const auth = installAdminRouteMocks();
+const audit = vi.hoisted(() => ({
+  values: vi.fn(),
+  commit: vi.fn(),
+}));
+const auditTransaction = vi.hoisted(() => ({ insert: () => ({ values: audit.values }) }));
+vi.mock("../../account/auth-database", () => ({
+  currentAuthDatabase: () => ({
+    transaction: async (write: (tx: typeof auditTransaction) => Promise<void>) => {
+      await write(auditTransaction);
+      await audit.commit();
+    },
+  }),
+}));
 const mocks = vi.hoisted(() => ({
   fresh: vi.fn(async (_session: unknown): Promise<boolean> => true),
   open: vi.fn(),
   inventory: vi.fn(
     async (): Promise<{ backups: unknown[]; recipients?: string[] }> => ({
       backups: [],
-      recipients: [],
+      recipients: [BACKUP_RECIPIENT],
     }),
   ),
 }));
 vi.mock("../../privacy/session-assurance", () => ({ hasFreshAssurance: mocks.fresh }));
-vi.mock("../../services/backup-streams", () => ({ openBackupStream: mocks.open }));
+installBackupAgent(mocks.open);
 vi.mock("../../services/backup-status", () => ({ readBackupInventory: mocks.inventory }));
 
-const BYTES = new Uint8Array(Array.from({ length: 3000 }, (_, index) => index % 251));
+const BYTES = new Uint8Array(encryptedBytes);
 const manifest = {
   name: "b1",
   createdAt: "2026-11-25T10:00:00.000Z",
@@ -35,11 +53,7 @@ interface ReadRecord {
   cancelled: boolean;
 }
 
-function opened(options: {
-  encrypted?: boolean;
-  body?: () => ReadableStream<Uint8Array>;
-  reads?: ReadRecord[];
-}) {
+function opened(options: { body?: () => ReadableStream<Uint8Array>; reads?: ReadRecord[] }) {
   const body =
     options.body ??
     (() =>
@@ -52,10 +66,8 @@ function opened(options: {
       }));
   return {
     contentLength: BYTES.length,
-    encrypted: options.encrypted ?? false,
-    recipients: options.encrypted
-      ? ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"]
-      : [],
+    encrypted: true,
+    recipients: [BACKUP_RECIPIENT],
     manifestSha256: "a".repeat(64),
     manifest,
     async read<T>(use: (stream: ReadableStream<Uint8Array>) => Promise<T>, signal: AbortSignal) {
@@ -118,8 +130,9 @@ it("streams the portable file to a freshly authenticated admin", async () => {
   const response = await app.inject({ method: "GET", url });
   expect(response.statusCode).toBe(200);
   expect(response.headers["content-type"]).toBe("application/octet-stream");
-  expect(response.headers["content-disposition"]).toBe('attachment; filename="b1.omxbackup"');
+  expect(response.headers["content-disposition"]).toBe('attachment; filename="b1.omxbackup.age"');
   expect(response.headers["cache-control"]).toBe("no-store");
+  expect(response.headers["x-content-type-options"]).toBe("nosniff");
   expect(Number(response.headers["content-length"])).toBe(response.rawPayload.length);
   expect(new Uint8Array(response.rawPayload)).toEqual(BYTES);
   expect(auditActions()).toContain("backup.download");
@@ -128,8 +141,9 @@ it("streams the portable file to a freshly authenticated admin", async () => {
       action: "backup.download",
       actorId: auth.session.user.id,
       targetId: "b1",
-      details: { name: "b1", encrypted: false },
+      details: { name: "b1", encrypted: true },
     }),
+    auditTransaction,
   );
   expect(mocks.open).toHaveBeenCalledWith("b1", expect.any(AbortSignal));
   expect(mocks.fresh).toHaveBeenCalledWith(
@@ -163,15 +177,24 @@ it("refuses an impersonated session", async () => {
   expect(agentCalls()).toEqual([]);
 });
 
-it("names the encrypted file", async () => {
-  mocks.open.mockResolvedValue(opened({ encrypted: true }));
-  const response = await app.inject({ method: "GET", url });
-  expect(response.statusCode).toBe(200);
-  expect(response.headers["content-disposition"]).toBe('attachment; filename="b1.omxbackup.age"');
-  expect(auth.writeAuditLog).toHaveBeenCalledWith(
-    expect.objectContaining({ details: { name: "b1", encrypted: true } }),
-  );
-});
+it.each([
+  { encrypted: false, recipients: [BACKUP_RECIPIENT] },
+  { encrypted: true, recipients: [] },
+  { encrypted: true, recipients: ["unsupported"] },
+])(
+  "rejects an unsafe agent descriptor before audit or download ($encrypted, case %#)",
+  async (descriptor) => {
+    asAnotherAdmin();
+    const reads: ReadRecord[] = [];
+    mocks.open.mockResolvedValue({ ...opened({ reads }), ...descriptor });
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(503);
+    expect(response.headers["content-disposition"]).toBeUndefined();
+    expect(response.body).not.toContain(BACKUP_RECIPIENT);
+    expect(auditActions()).toEqual([]);
+    expect(reads).toEqual([]);
+  },
+);
 
 /** Requests from another admin, so they do not use up the main admin's rate limit. */
 function asAnotherAdmin() {
@@ -184,7 +207,7 @@ function asAnotherAdmin() {
 it("refuses with 409, naming the cause and no key, when the recipients cannot be encrypted to", async () => {
   asAnotherAdmin();
   const TAG = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
-  const X25519 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+  const X25519 = BACKUP_RECIPIENT;
   const HYBRID = `age1pq1${"q".repeat(1952)}`;
   for (const [recipients, cause] of [
     [[X25519, TAG], "include a key of a kind this release cannot encrypt to"],
@@ -202,12 +225,26 @@ it("refuses with 409, naming the cause and no key, when the recipients cannot be
   expect(auditActions()).toEqual([]);
 });
 
-it("leaves the decision to the agent when the inventory cannot be read", async () => {
+it.each([{ recipients: [] }, { recipients: undefined }])(
+  "requires known host keys before opening a download (case %#)",
+  async ({ recipients }) => {
+    asAnotherAdmin();
+    mocks.inventory.mockResolvedValueOnce({ backups: [], recipients });
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toMatch(/BACKUP_RECIPIENTS/);
+    expect(agentCalls()).toEqual([]);
+    expect(auditActions()).toEqual([]);
+  },
+);
+
+it("blocks downloads when the inventory cannot be read", async () => {
   asAnotherAdmin();
   mocks.inventory.mockRejectedValueOnce(new Error("The operations agent did not answer"));
   const response = await app.inject({ method: "GET", url });
-  expect(response.statusCode).toBe(200);
-  expect(mocks.open).toHaveBeenCalledTimes(1);
+  expect(response.statusCode).toBe(503);
+  expect(agentCalls()).toEqual([]);
+  expect(auditActions()).toEqual([]);
 });
 
 it("refuses a malformed name before any agent call", async () => {
@@ -231,15 +268,30 @@ it.each([
   expect(auditActions()).toEqual([]);
 });
 
-it("closes the opened stream when the audit entry cannot be written", async () => {
-  const reads: ReadRecord[] = [];
-  mocks.open.mockResolvedValue(opened({ reads }));
-  auth.writeAuditLog.mockRejectedValueOnce(new Error("database down"));
-  const response = await app.inject({ method: "GET", url });
-  expect(response.statusCode).toBe(500);
-  expect(reads).toHaveLength(1);
-  expect(reads[0]?.cancelled).toBe(true);
-});
+it.each(["insert", "commit"] as const)(
+  "discards the stream when the audit %s fails",
+  async (failure) => {
+    const { writeAuditLog } =
+      await vi.importActual<typeof import("../../utils/audit-log")>("../../utils/audit-log");
+    auth.writeAuditLog.mockImplementationOnce(writeAuditLog);
+    audit.values.mockReset();
+    audit.commit.mockReset();
+    (failure === "insert" ? audit.values : audit.commit).mockRejectedValueOnce(
+      new Error("database down"),
+    );
+    const reads: ReadRecord[] = [];
+    mocks.open.mockResolvedValue(opened({ reads }));
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(500);
+    expect(response.headers["content-disposition"]).toBeUndefined();
+    expect(audit.values).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "backup.download" }),
+    );
+    expect(audit.commit).toHaveBeenCalledTimes(failure === "insert" ? 0 : 1);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.cancelled).toBe(true);
+  },
+);
 
 it("answers 503 when the agent stream cannot be read", async () => {
   mocks.open.mockResolvedValue({

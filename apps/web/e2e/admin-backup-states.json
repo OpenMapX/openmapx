@@ -346,11 +346,6 @@
         ]
       }
     },
-    "/api/admin/platform/configuration": {
-      "values": {
-        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
-      }
-    },
     "/api/admin/services/backups/status": {
       "newestOffHostCopyAt": "2026-11-19T04:23:00.000Z",
       "encryption": "on",
@@ -402,11 +397,6 @@
         ]
       }
     },
-    "/api/admin/platform/configuration": {
-      "values": {
-        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
-      }
-    },
     "/api/admin/services/backups/status": {
       "newestOffHostCopyAt": "2026-11-16T04:23:00.000Z",
       "encryption": "on",
@@ -447,11 +437,6 @@
         "copies": []
       }
     },
-    "/api/admin/platform/configuration": {
-      "values": {
-        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
-      }
-    },
     "/api/admin/services/backups/status": {
       "newestOffHostCopyAt": null,
       "encryption": "on",
@@ -485,21 +470,11 @@
         "label": "Hetzner Object Storage",
         "state": "listed",
         "error": null,
-        "copies": [
-          {
-            "name": "backup-2026-11-16T04-23-00",
-            "createdAt": "2026-11-16T04:23:00.000Z",
-            "expiresAt": "2026-12-16T04:23:00.000Z",
-            "scope": "instance",
-            "purpose": "scheduled",
-            "sizeBytes": 18790481920,
-            "encrypted": false
-          }
-        ]
+        "copies": []
       }
     },
     "/api/admin/services/backups/status": {
-      "newestOffHostCopyAt": "2026-11-16T04:23:00.000Z",
+      "newestOffHostCopyAt": null,
       "encryption": "off",
       "target": {
         "id": "backup-target-s3",
@@ -507,7 +482,7 @@
         "prefix": "openmapx/",
         "state": "listed",
         "error": null,
-        "copyCount": 1,
+        "copyCount": 0,
         "lifecycleRule": "present",
         "refusal": null,
         "expiryDays": 31,
@@ -728,14 +703,6 @@
     }
   },
   "recipients-unusable": {
-    "/api/admin/platform/configuration": {
-      "values": {
-        "backupRecipients": [
-          "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
-          "age1pq1qqqqqqqqqqqq"
-        ]
-      }
-    },
     "/api/admin/services/backups": {
       "target": {
         "id": "backup-target-s3",

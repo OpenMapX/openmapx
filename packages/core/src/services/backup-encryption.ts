@@ -8,9 +8,12 @@ import { Decrypter, Encrypter, type Identity, type Stanza } from "age-encryption
 import {
   type AgeRecipientKind,
   assertWritableRecipients,
+  BACKUP_RECIPIENTS_ENV,
   BackupRecipientsRefusal,
   knownRecipientKind,
+  parseRecipientList,
 } from "./backup-recipients";
+import { readDeploymentSetting } from "./deployment";
 
 export {
   AGE_HYBRID_RECIPIENT_LENGTH,
@@ -69,21 +72,32 @@ export function assertEncryptableRecipients(
 }
 
 /**
- * The render's check of the operator's own list: a key of a kind this release
- * knows must decode, and a list of known kinds only must not mix them. A
- * well-formed key of another kind passes, alone or mixed, so a newer
- * release's key left in `.env` never blocks a render; `encryptStream`
- * refuses it when a copy is made.
+ * Read the operator's file on every inventory and export. An inherited variable
+ * can be stale after rotation. Inventory distinguishes no keys from an unsupported
+ * kind or mix, and treats malformed known keys as unreadable.
  */
-export function assertRenderableRecipients(recipients: readonly string[], subject: string): void {
+export function readHostBackupRecipients(infraDir: string): string[] {
+  const recipients = parseRecipientList(
+    readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV) ?? "",
+  );
   recipients.forEach((recipient, index) => {
     if (knownRecipientKind(recipient) !== null && ageRecipientKind(recipient) === null)
       throw new BackupRecipientsRefusal(
-        `${subject} entry ${index + 1} is not a valid age public key`,
+        `BACKUP_RECIPIENTS entry ${index + 1} is not a valid age public key`,
       );
   });
-  if (recipients.every((recipient) => knownRecipientKind(recipient) !== null))
-    assertWritableRecipients(recipients, subject);
+  return recipients;
+}
+
+/** Authorize a new export before opening the portable stream. */
+export function requireHostBackupRecipients(infraDir: string): string[] {
+  const recipients = readHostBackupRecipients(infraDir);
+  if (!recipients.length)
+    throw new BackupRecipientsRefusal(
+      "Set BACKUP_RECIPIENTS in infra/docker/.env on the host before exporting a backup.",
+    );
+  assertWritableRecipients(recipients, BACKUP_RECIPIENTS_ENV);
+  return recipients;
 }
 
 /** A stream that reports its own length for a plaintext of `plainLength` bytes, header included. */

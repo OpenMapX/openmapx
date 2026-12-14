@@ -1126,8 +1126,8 @@ describe("ops contract", () => {
       streamId: "0193a8f2-7c4e-4d21-9b3f-5e8a1c2d4f60",
       capability: "bkcap1.body.signature",
       contentLength: 10240,
-      encrypted: false,
-      recipients: [],
+      encrypted: true,
+      recipients: ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"],
       manifestSha256: "a".repeat(64),
       manifest: { ...manifest, scope: "instance" },
     };
@@ -1183,6 +1183,16 @@ describe("ops contract", () => {
       await expect(
         authorizeOpsResources({ kind: "backup.export.open", backupId: "b1" }, {}),
       ).resolves.toBe(false);
+    });
+
+    it("rejects plaintext and empty recipient lists at both ends of a backup export", () => {
+      for (const invalid of [
+        { ...opened, encrypted: false },
+        { ...opened, recipients: [] },
+      ]) {
+        expect(() => parseOpsResult("backup.export.open", invalid)).toThrow();
+        expect(() => parseReceivedOpsResult("backup.export.open", invalid)).toThrow();
+      }
     });
 
     it("checks the opened stream strictly, and drops a key a later agent adds when received", () => {

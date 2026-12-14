@@ -21,7 +21,6 @@ import {
   type AdminPlatformPreview,
   adminPlatformPreviewInputSchema,
   adminPlatformPreviewRetainedSchema,
-  isWritableRecipientList,
 } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -52,14 +51,6 @@ import {
 type View = Awaited<ReturnType<typeof getAdminPlatformConfiguration>> & { status: 200 };
 type Configuration = AdminPlatformPreview["configuration"];
 type Field = keyof AdminPlatformPreview["values"];
-/** Field order on the page; each field's label and help live in `adminSettings.platform.fields`. */
-const FIELDS: Field[] = [
-  "domain",
-  "acmeEmail",
-  "defaultRegion",
-  "backupRetentionDays",
-  "backupRecipients",
-];
 const emptyConfirmations = {
   domain: false,
   dnsTls: false,
@@ -67,59 +58,6 @@ const emptyConfirmations = {
   passkeys: false,
   alternateLogin: false,
 };
-
-const recipientEntries = (text: string) => text.split(/[\s,]+/).filter(Boolean);
-
-/**
- * Whether a recipient list the candidate adopts can be written by this
- * release. An unchanged adopted list passes as it is read, whatever its kinds.
- */
-const recipientsWritable = (candidate: Configuration, current: Configuration) => {
-  const recipients = candidate.backupRecipients;
-  return (
-    recipients?.source !== "database" ||
-    JSON.stringify(recipients) === JSON.stringify(current.backupRecipients ?? null) ||
-    isWritableRecipientList(recipients.value)
-  );
-};
-
-/**
- * Backup recipients as a multi-line field, one public key per line. The typed
- * text is kept while it still spells the current list, so a new empty line or
- * a separator stays where the administrator put it.
- */
-function RecipientsField({
-  label,
-  value,
-  disabled,
-  helperText,
-  onChange,
-}: {
-  label: string;
-  value: readonly string[];
-  disabled: boolean;
-  helperText: string;
-  onChange: (recipients: string[]) => void;
-}) {
-  const [text, setText] = useState(() => value.join("\n"));
-  const shown = recipientEntries(text).join("\n") === value.join("\n") ? text : value.join("\n");
-  return (
-    <TextField
-      label={label}
-      value={shown}
-      disabled={disabled}
-      helperText={helperText}
-      multiline
-      minRows={2}
-      autoComplete="off"
-      slotProps={{ htmlInput: { spellCheck: false } }}
-      onChange={(event) => {
-        setText(event.target.value);
-        onChange(recipientEntries(event.target.value));
-      }}
-    />
-  );
-}
 
 /** Effective ownership and retained job links stay available after a browser reconnect. */
 class PlatformScopeError extends AdminDisplayError {}
@@ -186,15 +124,12 @@ function PlatformForm({
   const scopeFields: readonly Field[] = PLATFORM_SCOPE_FIELDS[scope];
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (!(scope === "retention" && (id === "backup-retention" || id === "backup-recipients")))
-      return;
+    if (scope !== "retention" || id !== "backup-retention") return;
     const timer = setTimeout(() => {
       const field = document.getElementById(id);
       field?.scrollIntoView?.({ block: "center" });
       (
-        field?.querySelector<HTMLElement>(
-          "input:not(:disabled),textarea:not(:disabled),button:not(:disabled)",
-        ) ?? field
+        field?.querySelector<HTMLElement>("input:not(:disabled),button:not(:disabled)") ?? field
       )?.focus();
     }, 0);
     return () => clearTimeout(timer);
@@ -303,8 +238,7 @@ function PlatformForm({
         expectedCurrentRevisionId: fresh.expectedCurrentRevisionId,
         changes: candidate,
       });
-      if (!parsed.success || !recipientsWritable(parsed.data.changes, fresh.configuration))
-        throw new PlatformScopeError(t("invalidFields"));
+      if (!parsed.success) throw new PlatformScopeError(t("invalidFields"));
       previewKey.current ??= crypto.randomUUID();
       const value = unwrapAdminResponse(
         await previewAdminPlatformConfiguration(
@@ -391,11 +325,10 @@ function PlatformForm({
     applyMutation.reset();
     ordinaryDraft.setValues((old) => ({ ...old, [key]: value }));
   };
-  const validInput =
-    adminPlatformPreviewInputSchema.safeParse({
-      expectedCurrentRevisionId: view.expectedCurrentRevisionId,
-      changes: draft,
-    }).success && recipientsWritable(draft, view.configuration);
+  const validInput = adminPlatformPreviewInputSchema.safeParse({
+    expectedCurrentRevisionId: view.expectedCurrentRevisionId,
+    changes: draft,
+  }).success;
   const previewInScope =
     !retained ||
     platformPreviewWithinScope(
@@ -409,7 +342,7 @@ function PlatformForm({
   return (
     <Stack sx={{ gap: 2, pt: 1 }}>
       <Typography variant="body2">{t("hostOwnedHelp")}</Typography>
-      {FIELDS.filter((key) => scopeFields.includes(key)).map((key) => {
+      {scopeFields.map((key) => {
         const label = t(`fields.${key}.label`);
         const field = draft[key],
           managed = field?.source === "database";
@@ -418,46 +351,25 @@ function PlatformForm({
           <Stack
             key={key}
             tabIndex={-1}
-            id={
-              key === "backupRetentionDays"
-                ? "backup-retention"
-                : key === "backupRecipients"
-                  ? "backup-recipients"
-                  : undefined
-            }
+            id={key === "backupRetentionDays" ? "backup-retention" : undefined}
             sx={{ gap: 0.75, maxWidth: 560, scrollMarginTop: 80 }}
           >
-            {key === "backupRecipients" ? (
-              <RecipientsField
-                label={label}
-                value={Array.isArray(value) ? value : []}
-                disabled={!managed || working || busy}
-                helperText={t("fieldHelp", {
-                  help: t(`fields.${key}.help`),
-                  source: view.sources[key],
-                })}
-                onChange={(recipients) =>
-                  edit(key, { source: "database", value: recipients } as Configuration[Field])
-                }
-              />
-            ) : (
-              <TextField
-                label={label}
-                value={value ?? ""}
-                disabled={!managed || working || busy}
-                type={key === "backupRetentionDays" ? "number" : "text"}
-                helperText={t("fieldHelp", {
-                  help: t(`fields.${key}.help`),
-                  source: view.sources[key],
-                })}
-                onChange={(e) =>
-                  edit(key, {
-                    source: "database",
-                    value: key === "backupRetentionDays" ? Number(e.target.value) : e.target.value,
-                  } as Configuration[Field])
-                }
-              />
-            )}
+            <TextField
+              label={label}
+              value={value ?? ""}
+              disabled={!managed || working || busy}
+              type={key === "backupRetentionDays" ? "number" : "text"}
+              helperText={t("fieldHelp", {
+                help: t(`fields.${key}.help`),
+                source: view.sources[key],
+              })}
+              onChange={(e) =>
+                edit(key, {
+                  source: "database",
+                  value: key === "backupRetentionDays" ? Number(e.target.value) : e.target.value,
+                } as Configuration[Field])
+              }
+            />
             <Button
               sx={{ alignSelf: "start" }}
               disabled={working || busy}

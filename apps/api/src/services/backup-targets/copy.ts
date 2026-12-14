@@ -1,8 +1,7 @@
 /**
  * `backup.copy.run`: one backup copied to the off-host target, then retention
  * on the target. The API hands the agent's stream to the provider while
- * hashing and counting it, and never parses it: with recipients set it is
- * ciphertext. Every manifest field the sidecar carries comes from
+ * hashing and counting the ciphertext. Every manifest field the sidecar carries comes from
  * `backup.export.open`. The sidecar is written last. A retry checks the listed pair against the local manifest.
  *
  * A copy whose stream cannot be opened or read, or whose upload fails, while
@@ -21,6 +20,7 @@ import { createHash } from "node:crypto";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
+import { backupExportRefusal } from "../backup-export";
 import { activeBackupInterruption, backupStreamCutBy } from "../backup-interruption";
 import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
@@ -115,12 +115,7 @@ async function copyBackup(
     readBackupInventory({ maxAgeMs: 0 }),
     readBackupSettings(),
   ]);
-  // The agent refuses these too, but by then only an error class reaches the
-  // job; refusing here names the cause.
-  const unusable =
-    inventory.recipients === undefined
-      ? null
-      : services.unusableRecipientsMessage(inventory.recipients, "nothing was copied");
+  const unusable = backupExportRefusal(inventory.recipients, "nothing was copied");
   if (unusable !== null) throw new Error(unusable);
   const naming = targetNaming(inventory);
   if ("refused" in naming) throw new Error(naming.refused);
@@ -144,25 +139,40 @@ async function copyBackup(
   const sidecarName = services.sidecarObjectName(instanceId, name);
   const object = objects.find((o) => o.name === sidecarName);
   const uploaded = !object;
-  if (!object) await upload(ctx, target, instanceId, local);
-  else {
+  if (!object) {
+    // A failed upload cleans up its own object. Never replace or clean up a prior payload.
+    const encrypted = services.payloadObjectName(instanceId, name, true);
+    const plain = services.payloadObjectName(instanceId, name, false);
+    if (objects.some(({ name }) => name === encrypted || name === plain))
+      throw new Error(
+        `A payload for ${name} already exists without a sidecar. Check it before retrying.`,
+      );
+    await upload(ctx, target, instanceId, local);
+  } else {
     const parsed = await readSidecar(provider, object, signal);
     if (!parsed?.ok)
       throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
-    const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
+    const problem = payloadProblem(
+      parsed.sidecar,
+      new Map(objects.map((o) => [o.name, o.size])),
+      local,
+    );
     if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
     if (!matchesCopy(local, parsed.sidecar))
       throw new Error(
         `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
       );
-    await ctx.log(`${name} is on ${target.id} already`);
   }
 
   const plan = await applyTargetRetention(
     target,
     { instanceId, retentionDays, keepOffHost: settings.keepOffHost, now: new Date() },
     signal,
+    { expectedCopy: local, backups: inventory.backups },
   );
+  if (plan.deleteSidecars.includes(sidecarName))
+    throw new Error(`The target's retention policy removed the copy of ${name}`);
+  await ctx.log(uploaded ? `Copied ${name} to ${target.id}` : `${name} is on ${target.id} already`);
   const deleted = [...plan.deleteSidecars, ...plan.deletePayloads];
   if (deleted.length > 0) await ctx.log(`Deleted ${deleted.length} objects on ${target.id}`);
   return { name, targetId: target.id, uploaded, deleted };
@@ -267,5 +277,4 @@ async function upload(
       .catch(() => {});
     throw new Error(`The sidecar of ${name} was stored with ${stored.size} bytes`);
   }
-  await ctx.log(`Copied ${name} to ${target.id}`);
 }

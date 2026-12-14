@@ -58,12 +58,20 @@ vi.mock("../../services/backup-targets/registry", () => ({
 }));
 
 // The last listing of the target's copies: whether each copy is encrypted.
-const targetListing = vi.hoisted(() => ({ copies: null as boolean[] | null }));
+const targetListing = vi.hoisted(() => ({
+  copies: null as boolean[] | null,
+  unreadable: [] as string[],
+  hasUnverifiedPayload: false,
+}));
 vi.mock("../../services/backup-targets/listing", () => ({
-  lastTargetListing: () =>
-    targetListing.copies === null
+  lastTargetListing: (instanceId: string) =>
+    instanceId !== "11111111-1111-4111-8111-111111111111" || targetListing.copies === null
       ? null
-      : { sidecars: targetListing.copies.map((encrypted) => ({ payload: { encrypted } })) },
+      : {
+          hasUnverifiedPayload: targetListing.hasUnverifiedPayload,
+          unreadable: targetListing.unreadable,
+          sidecars: targetListing.copies.map((encrypted) => ({ payload: { encrypted } })),
+        },
 }));
 
 function inventoryRetention(retentionDays: number | null) {
@@ -298,7 +306,7 @@ describe("GET /legal-config", () => {
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
 
     invalidateBackupInventory();
-    readBackupInventoryPages.mockResolvedValue({
+    const inventory = {
       backups: [],
       warningCount: 0,
       importLeftovers: [],
@@ -307,13 +315,32 @@ describe("GET /legal-config", () => {
       verifying: false,
       instanceId: null,
       recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
-    });
+    };
+    readBackupInventoryPages.mockResolvedValue(inventory);
     targetListing.copies = [true, true];
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget.encrypted).toBeNull();
+    invalidateBackupInventory();
+    readBackupInventoryPages.mockResolvedValue({
+      ...inventory,
+      instanceId: "11111111-1111-4111-8111-111111111111",
+    });
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: true });
 
-    // Copies made before the recipients were added are still plain, or no
-    // listing tells: encryption is left unstated.
+    targetListing.hasUnverifiedPayload = true;
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget.encrypted).toBeNull();
+    targetListing.hasUnverifiedPayload = false;
+    targetListing.unreadable = ["plaintext or incomplete pair"];
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget.encrypted).toBeNull();
+    targetListing.unreadable = [];
+    targetListing.copies = [];
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget.encrypted).toBeNull();
+
+    // Mixed or missing evidence leaves encryption unstated.
     targetListing.copies = [true, false];
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
@@ -333,7 +360,7 @@ describe("GET /legal-config", () => {
       recipients: [],
     });
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
-    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: false });
+    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
 
     // The agent not answering leaves the encryption unstated.
     invalidateBackupInventory();

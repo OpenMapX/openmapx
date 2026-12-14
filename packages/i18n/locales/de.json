@@ -5746,7 +5746,7 @@
       "backup-expiring": "Die letzte Sicherung läuft am {date} ab und es gibt keine neuere",
       "backup-prune-failed": "Abgelaufene Sicherungen konnten nicht gelöscht werden",
       "backup-copy-failed": "Das Kopieren der Sicherungen auf ein externes Ziel ist fehlgeschlagen",
-      "backup-offhost-unencrypted": "Externe Sicherungskopien sind nicht verschlüsselt",
+      "backup-offhost-unencrypted": "Sicherungsdownloads und externe Kopien sind gesperrt",
       "backup-verify-failed": "{reason, select, twice {Diese Woche sind zwei Wiederherstellungstests fehlgeschlagen} overdue {Seit zwei Wochen war kein Wiederherstellungstest erfolgreich} other {Ein Wiederherstellungstest ist fehlgeschlagen}}",
       "backup-restored": "Aus Sicherung {backup} wiederhergestellt",
       "safe-mode": "{mode, select, automatic {Abgesicherter Modus nach wiederholten Abstürzen} other {Der abgesicherte Modus ist aktiv}}",
@@ -6184,10 +6184,13 @@
         "verifying": "Eine Wiederherstellung oder ein Wiederherstellungstest hält die Sperre für Wiederherstellungstests.",
         "restoreLockHelp": "Führen Sie openmapx control status auf dem Host aus. Warten Sie, bis der laufende Vorgang abgeschlossen ist.",
         "restoreLockGuide": "Wenn der Vorgang bereits beendet ist",
-        "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden.",
+        "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden. Aktualisieren Sie die Seite, um die Verfügbarkeit von Downloads und externen Kopien zu prüfen.",
         "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann.",
-        "encryption": "Verschlüsselung von Kopien und Downloads",
-        "encryptionValue": "{state, select, on {An} off {Aus} unsupported {Nicht unterstützte Schlüssel} other {Unbekannt}}",
+        "encryption": "Verschlüsselung für neue Kopien und Downloads",
+        "encryptionValue": "{state, select, on {An} off {Keine Schlüssel eingerichtet} unsupported {Nicht unterstützte Schlüssel} other {Unbekannt}}",
+        "exportsBlocked": "Downloads und externe Kopien sind nicht verfügbar",
+        "exportHelp": "{state, select, off {Tragen Sie auf dem Host in infra/docker/.env bei BACKUP_RECIPIENTS einen öffentlichen age-Schlüssel ein. Bewahren Sie den privaten Schlüssel außerhalb des Hosts auf.} unsupported {Korrigieren Sie BACKUP_RECIPIENTS in infra/docker/.env auf dem Host. Verwenden Sie nur gültige öffentliche age-Schlüssel eines Typs (age1… oder age1pq1…).} other {Prüfen Sie BACKUP_RECIPIENTS in infra/docker/.env auf dem Host und aktualisieren Sie dann den Sicherungsstatus.}}",
+        "localRecovery": "Lokale Sicherungen und Wiederherstellungen sind weiterhin möglich.",
         "newestOffHostCopy": "Neueste externe Kopie",
         "expiryRule": "Ablaufregel am Ziel",
         "expiryRuleValue": "{state, select, present {Geprüft} refused {Bucket abgelehnt} unchecked {Konnte nicht geprüft werden} other {Unbekannt}}",
@@ -6235,7 +6238,7 @@
       "target": {
         "title": "Externe Kopien",
         "none": "Es ist kein externes Ziel eingerichtet; Sicherungen liegen daher nur auf diesem Host. Geht der Host verloren, sind auch sie verloren.",
-        "copiesTo": "Kopien gehen an {label}.",
+        "copiesTo": "{label} ist als Ziel eingerichtet. Sichern Sie für die Wiederherstellung Endpunkt, Region, Bucket, Präfix, Zugangsdaten und die passenden privaten age-Schlüssel auf einem separaten, geschützten System.",
         "setup": "S3-Sicherungsziel einrichten",
         "settings": "Einstellungen des Ziels",
         "pending": "Die Kopien am Ziel werden aufgelistet…",
@@ -6249,12 +6252,6 @@
         "ruleNeeded": "Die Regel, die der Bucket braucht:",
         "refusedTitle": "Der Bucket wurde abgelehnt",
         "refused": "Es wird nichts kopiert, bis der Bucket die Prüfung besteht: {detail}",
-        "unencryptedTitle": "Externe Kopien sind nicht verschlüsselt",
-        "unencrypted": "Diese Kopien enthalten den Geheimschlüssel der Instanz und ihr Anmeldegeheimnis. Wer sie lesen kann, kann gespeicherte Zugangsdaten entschlüsseln und sich als Nutzer dieser Instanz ausgeben.",
-        "unencryptedHint": "Fügen Sie unten in der Plattformkonfiguration Sicherungsempfänger hinzu, damit neue Kopien verschlüsselt werden.",
-        "unsupportedTitle": "Sicherungen können nicht für die eingerichteten Schlüssel verschlüsselt werden",
-        "unsupported": "Ein Sicherungsempfänger ist ein Schlüssel einer Art, für die diese Version nicht verschlüsseln kann, oder die Empfänger mischen Post-Quanten-Schlüssel (age1pq1…) und klassische Schlüssel (age1…). Externe Kopien und Downloads werden abgelehnt, bis das behoben ist; unverschlüsselt wird nichts geschrieben.",
-        "unsupportedHint": "Tragen Sie unten in der Plattformkonfiguration age1…- oder age1pq1…-Schlüssel einer einzigen Art ein.",
         "lastCopyFailed": "Die letzte Kopie von {name} ist am {at} fehlgeschlagen: {error}",
         "retentionFailed": "Die letzte Bereinigung am Ziel ist am {at} fehlgeschlagen: {error}",
         "removedKey": "{count, plural, one {# Kopie braucht noch einen entfernten Schlüssel} other {# Kopien brauchen noch einen entfernten Schlüssel}}, bis {until}. Bewahren Sie diesen privaten Schlüssel bis dahin auf.",
@@ -6275,13 +6272,6 @@
       "download": {
         "action": "Sicherung herunterladen",
         "corrupt": "Beschädigte Sicherung – kann nicht heruntergeladen werden",
-        "unsupported": "Kann nicht heruntergeladen werden: Für die Sicherungsempfänger kann nicht verschlüsselt werden",
-        "plainTitle": "Unverschlüsselte Sicherung herunterladen",
-        "plainWarning": "Es sind keine Sicherungsempfänger eingerichtet, daher ist diese Datei nicht verschlüsselt. Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen: Wer eine Kopie erhält, kann beides lesen. Bewahren Sie sie so auf, dass nur Sie darauf zugreifen können, oder richten Sie zuerst Sicherungsempfänger in der Plattformkonfiguration ein.",
-        "unknownWarning": "Die Sicherungsempfänger konnten nicht gelesen werden. Wenn keine eingerichtet sind, ist diese Datei nicht verschlüsselt: Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen, und wer eine Kopie erhält, kann beides lesen.",
-        "target": "Sicherung: <strong>{name}</strong>",
-        "reauthentication": "Ein Download setzt eine Anmeldung in den letzten zehn Minuten voraus. Ist Ihre älter, melden Sie sich erneut an und kehren zu dieser Seite zurück; starten Sie den Download dann noch einmal.",
-        "confirm": "Herunterladen",
         "started": "Der Download von {name} wurde an Ihren Browser übergeben.",
         "unavailable": "Über diese Browserverbindung kann der Download nicht starten. Öffnen Sie die Verwaltung unter der eigenen Adresse der Instanz, oder exportieren Sie die Sicherung auf dem Host mit openmapx backup export.",
         "failed": "Der Download konnte nicht gestartet werden."
@@ -6817,10 +6807,6 @@
         "backupRetentionDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
           "help": "1–36.500 Tage. Der Ablauf bestehender Sicherungen kann sich verkürzen, aber nie verlängern; eine längere Aufbewahrung gilt für neue Sicherungen."
-        },
-        "backupRecipients": {
-          "label": "Empfänger der Sicherungen",
-          "help": "Fügen Sie einen oder mehrere öffentliche age-Schlüssel ein, einen pro Zeile, höchstens 8: Post-Quanten-Schlüssel `age1pq1…` oder klassische Schlüssel `age1…`, alle von einer Art. Erstellen Sie einen Schlüssel mit `age-keygen -o openmapx-backup-key.txt` und bewahren Sie ihn außerhalb dieses Hosts auf. Bewahren Sie Endpunkt, Bucket, Präfix und Zugriffsschlüssel des Ziels zusammen mit Ihrem Sicherungsschlüssel auf: Ohne sie können Sie nach dem Verlust dieses Hosts keine Kopie abrufen. Ohne Empfänger werden Downloads und Kopien außerhalb des Hosts nicht verschlüsselt."
         }
       },
       "fieldHelp": "{help} Aktuelle Quelle: {source, select, host {Host} database {Datenbank} other {{source}}}.",

@@ -17,7 +17,12 @@ import { backupTargetRun } from "../../db/backup-target-run-schema";
 import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { registerPeriodicTask } from "../scheduler";
-import { invalidateTargetListing, payloadProblem, readTargetSidecars } from "./listing";
+import {
+  invalidateTargetListing,
+  matchesCopy,
+  payloadProblem,
+  readTargetSidecars,
+} from "./listing";
 import { activeBackupTarget, targetNotSetUp } from "./registry";
 
 export const BACKUPS_TARGET_RETENTION_TASK = "backups-target-retention";
@@ -81,12 +86,13 @@ function payloadOf(
  * pre-update, pre-extension-update and manual copies keep only the ceiling.
  * An unreadable sidecar goes only once its loosely read `expiresAt` has
  * passed, and never counts. A deleted sidecar's payload follows it, in either
- * encryption variant; a payload in the variant its readable sidecar does not
- * name goes at once; a payload without a sidecar and an unfinished upload go
+ * encryption variant; only a complete encrypted pair allows immediate
+ * removal of the other variant; a payload without a sidecar and an unfinished upload go
  * once they are older than a day.
  */
 export function planTargetRetention(input: {
   sidecars: services.SidecarParse[];
+  backups?: BackupInventory["backups"];
   objects: BackupTargetObject[];
   uploads: BackupTargetUpload[];
   instanceId: string;
@@ -103,20 +109,22 @@ export function planTargetRetention(input: {
 
   // The backup names whose copies go.
   const doomed = new Set<string>();
+  const local = new Map(input.backups?.map((backup) => [backup.backupId, backup]));
   const kept: services.BackupSidecar[] = [];
-  // The payload object each readable own sidecar names.
-  const namedPayloads = new Map<string, string>();
+  const complete = new Set<string>();
   for (const parse of input.sidecars) {
     if (parse.ok) {
       const { sidecar } = parse;
       if (sidecar.instance !== instanceId) continue;
-      namedPayloads.set(sidecar.name, sidecar.payload.file);
       const until = Math.min(
         Date.parse(sidecar.expiresAt),
         Date.parse(sidecar.createdAt) + ceilingMs,
       );
       if (until < now) doomed.add(sidecar.name);
-      else if (!payloadProblem(sidecar, listed)) kept.push(sidecar);
+      else if (!payloadProblem(sidecar, listed, local.get(sidecar.name))) {
+        kept.push(sidecar);
+        complete.add(sidecar.name);
+      }
     } else if (parse.instance === instanceId && parse.name !== null) {
       if (time(parse.expiresAt) < now) doomed.add(parse.name);
     }
@@ -140,10 +148,8 @@ export function planTargetRetention(input: {
     const payload = payloadOf(instanceId, object.name);
     if (payload === null) continue;
     if (listed.has(services.sidecarObjectName(instanceId, payload.name))) {
-      // A readable sidecar naming the other variant leaves this one orphaned;
-      // no copy writes a payload once the sidecar exists.
-      const named = namedPayloads.get(payload.name);
-      if (named !== undefined && named !== object.name) deletePayloads.add(object.name);
+      // A plaintext, short or unreadable pair proves neither variant is redundant.
+      if (!payload.encrypted && complete.has(payload.name)) deletePayloads.add(object.name);
       continue;
     }
     if (now - time(object.lastModified) > ORPHAN_AGE_MS) deletePayloads.add(object.name);
@@ -220,7 +226,11 @@ export async function applyTargetRetention(
   target: { id: string; provider: BackupTargetProvider },
   input: TargetRetentionInput,
   signal: AbortSignal,
-  options: { database?: typeof db } = {},
+  options: {
+    database?: typeof db;
+    backups?: BackupInventory["backups"];
+    expectedCopy?: BackupInventory["backups"][number];
+  } = {},
 ): Promise<TargetRetentionPlan> {
   const record = (ok: boolean, error: string | null) =>
     recordTargetRun({ targetId: target.id, finishedAt: new Date(), ok, error }, options.database);
@@ -230,7 +240,36 @@ export async function applyTargetRetention(
     const sidecars = (await readTargetSidecars(provider, objects, signal)).map(
       (entry) => entry.parse,
     );
-    const plan = planTargetRetention({ ...input, sidecars, objects, uploads });
+    // A copy must still be present and match the local snapshot before this
+    // listing can justify replacing a previous scheduled backup.
+    const expected = options.expectedCopy;
+    if (expected) {
+      const current = sidecars.find(
+        (entry) =>
+          entry.ok &&
+          entry.sidecar.instance === input.instanceId &&
+          entry.sidecar.name === expected.backupId,
+      );
+      if (
+        !current?.ok ||
+        !matchesCopy(expected, current.sidecar) ||
+        payloadProblem(
+          current.sidecar,
+          new Map(objects.map((object) => [object.name, object.size])),
+          expected,
+        )
+      )
+        throw new Error(
+          `Could not confirm a complete encrypted copy of ${expected.backupId} on ${target.id}`,
+        );
+    }
+    const plan = planTargetRetention({
+      ...input,
+      backups: options.backups,
+      sidecars,
+      objects,
+      uploads,
+    });
     const failures: unknown[] = [];
     const attempt = async (run: () => Promise<void>) => {
       signal.throwIfAborted();
@@ -298,6 +337,7 @@ export async function runTargetRetention(signal: AbortSignal): Promise<void> {
     target,
     { ...naming, keepOffHost: settings.keepOffHost, now: new Date() },
     signal,
+    { backups: inventory.backups },
   );
 }
 

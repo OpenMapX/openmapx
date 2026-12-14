@@ -1,6 +1,6 @@
 /**
  * Backup streams the agent opened with `backup.export.open`: each serves one
- * backup's portable file, encrypted when recipients are configured, to one
+ * backup's portable file, encrypted to the host's recipients, to one
  * reader. A stream holds a read claim on its backup from the open until its
  * reader's socket closes, or until the unread lifetime passes with no reader.
  */
@@ -144,26 +144,13 @@ export class BackupStreams {
       if (!stats.isFile() || stats.size !== member.sizeBytes)
         throw new Error(`Backup ${backupId} has a changed ${member.file}`);
     }
-    // A configuration this agent cannot read refuses the export: it may name
-    // recipients, and a backup is never served in plain text in their place.
-    const recipients = [
-      ...(coreServices.readAppliedPlatformValues(infraDir).backupRecipients ?? []),
-    ];
+    const recipients = coreServices.requireHostBackupRecipients(infraDir);
     let entry: OpenStream | undefined;
     const plain = watchDigest(coreServices.portableStream(source, abort.signal), () => {
       if (entry) entry.digestFailed = true;
     });
-    const plainLength = coreServices.portableLength(source);
-    let body: ReadableStream<Uint8Array>;
-    let contentLength: number;
-    if (recipients.length > 0) {
-      const encrypted = await this.#encrypt(plain, recipients);
-      body = encrypted;
-      contentLength = encrypted.size(plainLength);
-    } else {
-      body = plain;
-      contentLength = plainLength;
-    }
+    const body = await this.#encrypt(plain, recipients);
+    const contentLength = body.size(coreServices.portableLength(source));
     const issuedAt = this.#now();
     const capability = issueBackupStreamCapability(this.#apiToken, {
       version: 1,
@@ -195,7 +182,7 @@ export class BackupStreams {
       streamId,
       capability,
       contentLength,
-      encrypted: recipients.length > 0,
+      encrypted: true,
       recipients,
       manifestSha256: source.manifestSha256,
       manifest: {

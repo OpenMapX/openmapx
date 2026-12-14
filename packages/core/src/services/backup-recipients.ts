@@ -99,7 +99,7 @@ export function isWritableRecipientList(recipients: readonly string[]): boolean 
 }
 
 /**
- * Why nothing can be encrypted to the applied list, ending with what did not
+ * Why nothing can be encrypted to the host list, ending with what did not
  * happen (`outcome`, such as "nothing was copied"); null when the list is
  * writable. The message names the cause and never a key.
  */
@@ -107,6 +107,7 @@ export function unusableRecipientsMessage(
   recipients: readonly string[],
   outcome: string,
 ): string | null {
+  if (!recipients.length) return `No backup recipients are configured, so ${outcome}.`;
   if (isWritableRecipientList(recipients)) return null;
   const cause = recipients.some((recipient) => knownRecipientKind(recipient) === null)
     ? "include a key of a kind this release cannot encrypt to"

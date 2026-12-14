@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
@@ -9,30 +7,22 @@ import {
 } from "@openmapx/integration-framework/backup-target";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  encryptedBytes,
+  installBackupAgent,
+  manifestBytes,
+  BACKUP_RECIPIENT as R1,
+} from "../../__tests__/support/fake-backup-agent";
+import {
   type FakeBackupTarget,
   fakeBackupTarget,
 } from "../../__tests__/support/fake-backup-target";
 import type { BackupInventory } from "../backup-inventory";
-import type { OpenedBackupStream } from "../backup-streams";
 import type { JobContext } from "../job-runner";
 
-const fixtureDir = fileURLToPath(
-  new URL(
-    "../../../../../packages/core/src/services/__tests__/fixtures/portable/",
-    import.meta.url,
-  ),
-);
-const manifestBytes = readFileSync(`${fixtureDir}fixture-backup/manifest.json`);
 const fixtureManifest = JSON.parse(manifestBytes.toString("utf8"));
-// Ciphertext: whatever the API made of these bytes, it could not read a manifest from them.
-const encryptedBytes = Buffer.from(
-  readFileSync(`${fixtureDir}fixture-backup.omxbackup.age.b64`, "utf8").replace(/\s+/g, ""),
-  "base64",
-);
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
-const R1 = `age1${"q".repeat(58)}`;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const state = vi.hoisted(() => ({
@@ -95,44 +85,42 @@ vi.mock("../../db", () => ({
     }),
   },
 }));
-vi.mock("../backup-streams", () => ({
-  openBackupStream: async (name: string): Promise<OpenedBackupStream> => {
-    state.opened += 1;
-    if (state.openError) throw state.openError;
-    const encrypted = state.recipients.length > 0;
-    const bytes = state.bytes;
-    return {
-      contentLength: bytes.byteLength,
-      encrypted,
-      recipients: [...state.recipients],
-      manifestSha256: sha256(state.manifest ?? manifestBytes),
-      manifest: {
-        name,
-        createdAt: fixtureManifest.createdAt,
-        expiresAt: state.manifest
-          ? JSON.parse(state.manifest.toString()).expiresAt
-          : fixtureManifest.expiresAt,
-        scope: fixtureManifest.scope,
-        labels: fixtureManifest.labels,
-        release: fixtureManifest.release,
-      },
-      read: async (use) => {
-        if (state.readStatus !== null) throw new BackupStreamTransportError(state.readStatus);
-        const end = state.endAfter ?? bytes.byteLength;
-        return use(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(bytes.slice(0, Math.min(64, end)));
-              if (end > 64) controller.enqueue(bytes.slice(64, end));
-              if (state.cut) controller.error(new Error("other side closed"));
-              else controller.close();
-            },
-          }),
-        );
-      },
-    };
-  },
-}));
+installBackupAgent(async (name) => {
+  state.opened += 1;
+  if (state.openError) throw state.openError;
+  const encrypted = state.recipients.length > 0;
+  const bytes = state.bytes;
+  return {
+    contentLength: bytes.byteLength,
+    encrypted,
+    recipients: [...state.recipients],
+    manifestSha256: sha256(state.manifest ?? manifestBytes),
+    manifest: {
+      name,
+      createdAt: fixtureManifest.createdAt,
+      expiresAt: state.manifest
+        ? JSON.parse(state.manifest.toString()).expiresAt
+        : fixtureManifest.expiresAt,
+      scope: fixtureManifest.scope,
+      labels: fixtureManifest.labels,
+      release: fixtureManifest.release,
+    },
+    read: async (use) => {
+      if (state.readStatus !== null) throw new BackupStreamTransportError(state.readStatus);
+      const end = state.endAfter ?? bytes.byteLength;
+      return use(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, Math.min(64, end)));
+            if (end > 64) controller.enqueue(bytes.slice(64, end));
+            if (state.cut) controller.error(new Error("other side closed"));
+            else controller.close();
+          },
+        }),
+      );
+    },
+  };
+});
 
 const copyModule = await import("./copy");
 const { handleBackupCopyJob, INTERRUPTED_BY_DELETION, INTERRUPTED_BY_UPDATE } = copyModule;
@@ -151,20 +139,21 @@ function ctx(payload: Record<string, unknown>): JobContext {
 }
 
 const target = () => state.target as FakeBackupTarget;
-const applyRecipients = (recipients: string[]) => {
-  state.recipients = recipients;
-};
 const agentStreamEndsEarly = (bytes: number) => {
   state.endAfter = bytes;
 };
 const sidecarWritten = (name: string): services.BackupSidecar =>
   JSON.parse(target().text(`${ID}.${name}.omxbackup.json`));
 
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T00:00:00Z") });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   state.target = fakeBackupTarget();
-  state.inventory = { instanceId: ID, retentionDays: 30 };
+  state.inventory = { instanceId: ID, retentionDays: 30, recipients: [R1] };
   state.local = ["b1", "b2"];
-  state.recipients = [];
+  state.recipients = [R1];
   state.manifest = null;
   state.bytes = encryptedBytes;
   state.endAfter = null;
@@ -181,7 +170,6 @@ beforeEach(() => {
 
 describe("handleBackupCopyJob", () => {
   it("uploads, writes the sidecar last and takes manifest fields from export.open", async () => {
-    applyRecipients([R1]);
     const result = await handleBackupCopyJob(ctx({ name: "b1" }));
     expect(result).toEqual({ name: "b1", targetId: "fake-target", uploaded: true, deleted: [] });
     expect(target().calls()).toEqual([
@@ -214,19 +202,132 @@ describe("handleBackupCopyJob", () => {
     expect(state.runs).toEqual([{ ok: true, error: null }]);
   });
 
-  it("names a plain payload without .age", async () => {
-    state.bytes = new Uint8Array(300).fill(7);
+  it.each(["removed", "short", "unreadable", "changed"] as const)(
+    "reports a failed copy if the final listing shows the new pair was %s",
+    async (problem) => {
+      const provider = target();
+      const list = provider.list.bind(provider);
+      let reads = 0;
+      provider.list = async (...args) => {
+        if (++reads === 2) {
+          const key = services.payloadObjectName(ID, "b1", true);
+          if (problem === "removed") provider.objects.delete(key);
+          else if (problem === "short")
+            provider.objects.set(key, {
+              bytes: encryptedBytes.subarray(0, -1),
+              lastModified: fixtureManifest.createdAt,
+            });
+          else {
+            const meta = sidecarWritten("b1");
+            meta.manifestBindingSha256 = "b".repeat(64);
+            provider.objects.set(services.sidecarObjectName(ID, "b1"), {
+              bytes: Buffer.from(problem === "unreadable" ? "?" : JSON.stringify(meta)),
+              lastModified: fixtureManifest.createdAt,
+            });
+          }
+        }
+        return list(...args);
+      };
+      const log = vi.fn();
+      await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+        /confirm|incomplete/i,
+      );
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining("Copied"));
+      expect(provider.calls().some((call) => call.startsWith("delete "))).toBe(false);
+    },
+  );
+
+  it("does not claim a retry succeeded when the sidecar disappeared before retention", async () => {
     await handleBackupCopyJob(ctx({ name: "b1" }));
-    expect(target().objects.has(`${ID}.b1.omxbackup`)).toBe(true);
-    expect(sidecarWritten("b1").payload).toMatchObject({ encrypted: false, recipients: [] });
+    const provider = target();
+    const list = provider.list.bind(provider);
+    let reads = 0;
+    provider.list = async (...args) => {
+      if (++reads === 2) provider.objects.delete(services.sidecarObjectName(ID, "b1"));
+      return list(...args);
+    };
+    const log = vi.fn();
+    await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+      /confirm|incomplete/i,
+    );
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining("already"));
+    expect(state.opened).toBe(1);
   });
+
+  it("rejects a plaintext descriptor despite valid inventory before any put or retention", async () => {
+    state.recipients = [];
+    state.bytes = new Uint8Array(300).fill(7);
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/encrypt/i);
+    expect(state.opened).toBe(1);
+    expect(target().calls()).toEqual(["check", "list"]);
+    expect(state.runs).toEqual([]);
+  });
+
+  it.each([{ recipients: [] }, { recipients: undefined }])(
+    "blocks even a retry without known host keys (case %#)",
+    async ({ recipients }) => {
+      await handleBackupCopyJob(ctx({ name: "b1" }));
+      const calls = target().calls();
+      state.inventory.recipients = recipients;
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/BACKUP_RECIPIENTS/);
+      expect(target().calls()).toEqual(calls);
+      expect(state.runs).toHaveLength(1);
+    },
+  );
+
+  it("refuses a matching plaintext pair without pruning either variant", async () => {
+    const file = services.payloadObjectName(ID, "b1", false);
+    const bytes = Buffer.from("plain");
+    const plain = services.buildBackupSidecar({
+      instance: ID,
+      manifest: { ...fixtureManifest, name: "b1" },
+      manifestSha256: sha256(manifestBytes),
+      manifestWithoutExpirySha256: services.backupManifestWithoutExpirySha256(fixtureManifest),
+      payload: {
+        file,
+        sizeBytes: bytes.length,
+        sha256: sha256(bytes),
+        encrypted: false,
+        recipients: [],
+      },
+    });
+    const lastModified = fixtureManifest.createdAt;
+    target().objects.set(file, { bytes, lastModified });
+    target().objects.set(services.sidecarObjectName(ID, "b1"), {
+      bytes: Buffer.from(JSON.stringify(plain)),
+      lastModified,
+    });
+    target().objects.set(services.payloadObjectName(ID, "b1", true), {
+      bytes: encryptedBytes,
+      lastModified,
+    });
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/encrypt/i);
+    expect(target().calls()).toEqual(["check", "list", `get ${ID}.b1.omxbackup.json`]);
+    expect(state.runs).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "preserves an existing payload without a sidecar (encrypted %s)",
+    async (encrypted) => {
+      const file = services.payloadObjectName(ID, "b1", encrypted);
+      target().objects.set(file, {
+        bytes: encryptedBytes,
+        lastModified: fixtureManifest.createdAt,
+      });
+      agentStreamEndsEarly(100);
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/payload/);
+      expect(target().calls()).toEqual(["check", "list"]);
+      expect(target().objects.get(file)?.bytes).toBe(encryptedBytes);
+      expect(state.runs).toEqual([]);
+    },
+  );
 
   it("deletes the payload and fails when fewer bytes arrive", async () => {
     agentStreamEndsEarly(100);
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       `The copy of b1 was incomplete (100 of ${encryptedBytes.byteLength} bytes)`,
     );
-    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
+    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup.age`);
     expect(target().calls()).not.toContain(`put ${ID}.b1.omxbackup.json`);
     expect(target().objects.size).toBe(0);
   });
@@ -239,7 +340,7 @@ describe("handleBackupCopyJob", () => {
       return { size: stored.size - 1 };
     };
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/was incomplete/);
-    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
+    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup.age`);
     expect(target().calls()).not.toContain(`put ${ID}.b1.omxbackup.json`);
   });
 
@@ -334,7 +435,7 @@ describe("handleBackupCopyJob", () => {
       await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
         /^interrupted by handoff$/,
       );
-      expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
+      expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup.age`);
     });
 
     it("fails with interrupted by handoff when the stream ends early", async () => {
@@ -435,8 +536,17 @@ describe("handleBackupCopyJob", () => {
     expect(target().objects.size).toBe(0);
   });
 
+  it("does not claim success if retention removes the copy immediately", async () => {
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    const log = vi.fn();
+    await expect(handleBackupCopyJob({ ...ctx({ name: "b1" }), log })).rejects.toThrow(
+      /retention/i,
+    );
+    expect(target().objects.size).toBe(0);
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining("Copied"));
+  });
+
   it("keeps the encrypted pair and prunes after only the local expiry changes", async () => {
-    applyRecipients([R1]);
     await handleBackupCopyJob(ctx({ name: "b1" }));
     const previous = sidecarWritten("b1");
     const expiresAt = "2026-12-25T04:23:00.000Z";
@@ -556,7 +666,7 @@ describe("handleBackupCopyJob", () => {
   });
 
   it("refuses with a clear error when the agent states no instance id", async () => {
-    state.inventory = { instanceId: null, retentionDays: 30 };
+    state.inventory = { instanceId: null, retentionDays: 30, recipients: [R1] };
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       "The instance id is not known yet, so copies on the target cannot be named",
     );

@@ -13,6 +13,7 @@ import {
 } from "../services/active-maintenance-conflict";
 import { assertValidBackupName, getServiceSelectionSummary } from "../services/admin-cli";
 import { readCachedServicesStats } from "../services/agent-read-cache";
+import { backupExportRefusal } from "../services/backup-export";
 import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
@@ -185,7 +186,7 @@ function backupDeleteLocations(locations: unknown): Array<"local" | "target"> | 
 function presentBackupInventory(inventory: BackupInventory, target: TargetView | null) {
   const warnings =
     inventory.warningCount + inventory.backups.filter((backup) => backup.corrupt === true).length;
-  const copied = copiedNames(target);
+  const copied = copiedNames(target, inventory.backups);
   return {
     backups: inventory.backups.map((backup) => ({
       name: backup.backupId,
@@ -884,14 +885,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
   // GET /admin/services/backups — list on-disk backup manifests
   registerServiceAdminRoute(app, "listAdminServiceBackups", async () => {
-    const [inventory, target] = await Promise.all([readBackupInventory(), readTargetView()]);
-    return presentBackupInventory(inventory, target);
+    const inventory = await readBackupInventory();
+    return presentBackupInventory(inventory, await readTargetView({ inventory }));
   });
 
   // GET /admin/services/backups/status — schedule, last run, free space, last prune, off-host target
   registerServiceAdminRoute(app, "getAdminBackupStatus", async (_req, reply) => {
     try {
-      const [status, offHost] = await Promise.all([readAdminBackupStatus(), readOffHostStatus()]);
+      // Host keys can change without invalidating the API's inventory cache.
+      const inventory = readBackupInventory({ maxAgeMs: 0 });
+      const [status, offHost] = await Promise.all([
+        readAdminBackupStatus(inventory),
+        readOffHostStatus(inventory),
+      ]);
       return { ...status, ...offHost };
     } catch {
       reply.status(503);
@@ -1107,6 +1113,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           ? `Backup ${name} belongs to another instance`
           : `Backup ${name} requires another key set`,
       };
+    }
+
+    const refusal = backupExportRefusal(inventory.recipients, "nothing was copied");
+    if (refusal) {
+      reply.status(409);
+      return { error: refusal };
     }
 
     let jobId: string;

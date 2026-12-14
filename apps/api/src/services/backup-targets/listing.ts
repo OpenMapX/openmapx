@@ -27,7 +27,9 @@ const LISTING_TIMEOUT_MS = 120_000;
 
 export interface TargetListing {
   targetId: string;
+  /** Complete encrypted pairs only. */
   sidecars: services.BackupSidecar[];
+  hasUnverifiedPayload: boolean;
   unreadable: Array<{ object: string; reason: string }>;
   lifecycleRule: "present" | "unchecked";
   /** Why the last check refused the bucket as unsafe, when it did; the expiry rule then reads as unchecked. */
@@ -41,6 +43,7 @@ export function matchesCopy(
   remote: services.BackupSidecar,
 ): boolean {
   if (
+    !remote.payload.encrypted ||
     !local.manifestWithoutExpirySha256 ||
     remote.manifestBindingSha256 !==
       services.backupManifestBinding(remote, local.manifestWithoutExpirySha256)
@@ -58,14 +61,33 @@ export function matchesCopy(
   );
 }
 
-/** Only a payload of the recorded size completes a listed copy. */
+/** Only an encrypted payload of the recorded size completes a listed copy. */
 export function payloadProblem(
   sidecar: services.BackupSidecar,
   sizes: ReadonlyMap<string, number>,
+  local?: BackupInventory["backups"][number],
 ): string | null {
+  if (!sidecar.payload.encrypted) return "Backup payload is not encrypted";
   const size = sizes.get(sidecar.payload.file);
   if (size === undefined) return "Backup payload is missing";
-  return size === sidecar.payload.sizeBytes ? null : "Backup payload size differs from the sidecar";
+  if (size < services.minimumEncryptedPortableLength(sidecar.scope))
+    return "Backup payload is too small for an encrypted backup";
+  if (size !== sidecar.payload.sizeBytes) return "Backup payload size differs from the sidecar";
+  // Compare against the local manifest when it describes this exact backup.
+  // A reused name can refer to an independent copy. New sidecars also carry
+  // the digest needed to detect inconsistent metadata after local pruning.
+  const digest =
+    local?.manifestDigest === sidecar.manifestSha256
+      ? local.manifestWithoutExpirySha256
+      : undefined;
+  const bindingInput = digest ?? sidecar.manifestWithoutExpirySha256;
+  if (
+    !bindingInput ||
+    (sidecar.manifestWithoutExpirySha256 && sidecar.manifestWithoutExpirySha256 !== bindingInput) ||
+    sidecar.manifestBindingSha256 !== services.backupManifestBinding(sidecar, bindingInput)
+  )
+    return "Backup payload metadata is missing or bound to a different manifest";
+  return null;
 }
 
 /** The objects whose names end like a sidecar; whose they are is the parser's decision. */
@@ -200,19 +222,17 @@ let inFlight: {
   promise: Promise<TargetListing>;
 } | null = null;
 
-// The newest listing this process completed, kept across invalidations for
-// readers that must never make the target list (the public privacy page).
-let last: { provider: BackupTargetProvider; startedAt: number; listing: TargetListing } | null =
-  null;
-
-/**
- * The newest listing this process completed of the enabled target, however
- * old, without listing it; null when none was made since the target's
- * provider was registered.
- */
-export function lastTargetListing(): TargetListing | null {
+/** Report only current evidence for this instance, without asking the provider. */
+export function lastTargetListing(instanceId: string): TargetListing | null {
   const target = activeBackupTarget();
-  return target && last?.provider === target.provider ? last.listing : null;
+  if (
+    !target ||
+    target.provider !== listedProvider ||
+    cached?.key !== `${target.id}\n${instanceId}` ||
+    Date.now() - cached.startedAt > TARGET_LISTING_CACHE_MS
+  )
+    return null;
+  return cached.listing;
 }
 
 /** Drops the cached listing; a copy and a retention run call this when they end. */
@@ -226,17 +246,19 @@ async function listTarget(
   target: { id: string; provider: BackupTargetProvider },
   instanceId: string,
   retentionDays: number | null,
+  backups: BackupInventory["backups"],
 ): Promise<TargetListing> {
   const signal = AbortSignal.timeout(LISTING_TIMEOUT_MS);
   const { objects } = await target.provider.list(`${instanceId}.`, signal);
   const read = await readTargetSidecars(target.provider, objects, signal);
   const sizes = new Map(objects.map((o) => [o.name, o.size]));
+  const local = new Map(backups.map((backup) => [backup.backupId, backup]));
   const sidecars: services.BackupSidecar[] = [];
   const unreadable: TargetListing["unreadable"] = [];
   for (const { object, parse } of read) {
     if (parse.ok) {
       if (parse.sidecar.instance !== instanceId) continue;
-      const reason = payloadProblem(parse.sidecar, sizes);
+      const reason = payloadProblem(parse.sidecar, sizes, local.get(parse.sidecar.name));
       if (reason) unreadable.push({ object, reason });
       else sidecars.push(parse.sidecar);
     } else if (parse.instance === instanceId) {
@@ -260,10 +282,16 @@ async function listTarget(
       rememberCheckFailure(target.provider, error);
     }
   }
+  const verified = new Set(sidecars.map((sidecar) => sidecar.payload.file));
+  const hasUnverifiedPayload = objects.some(
+    ({ name }) =>
+      (name.endsWith(".omxbackup") || name.endsWith(".omxbackup.age")) && !verified.has(name),
+  );
   const checked = lifecycleRules.get(target.provider);
   return {
     targetId: target.id,
     sidecars,
+    hasUnverifiedPayload,
     unreadable,
     lifecycleRule: checked?.rule ?? "unchecked",
     refusal: checked?.refusal ?? null,
@@ -279,11 +307,14 @@ async function listTarget(
  * cannot be listed.
  */
 export async function readTargetListing(
-  options: { maxAgeMs?: number } = {},
+  options: {
+    maxAgeMs?: number;
+    inventory?: Pick<BackupInventory, "instanceId" | "retentionDays" | "backups">;
+  } = {},
 ): Promise<TargetListing | null> {
   const target = activeBackupTarget();
   if (!target) return null;
-  const inventory = await readBackupInventory();
+  const inventory = options.inventory ?? (await readBackupInventory());
   if (inventory.instanceId === null)
     throw new Error("The instance id is not known yet, so its copies cannot be listed");
   // A listing of the provider that saved settings replaced answers no reader.
@@ -307,16 +338,17 @@ export async function readTargetListing(
     key,
     startedAt: now,
     generation,
-    promise: listTarget(target, inventory.instanceId, inventory.retentionDays),
+    promise: listTarget(target, inventory.instanceId, inventory.retentionDays, inventory.backups),
   };
   inFlight = read;
   try {
     const listing = await read.promise;
-    if (read.generation === generation && (!cached || cached.startedAt <= read.startedAt))
+    if (inFlight === read && read.generation === generation)
       cached = { key, startedAt: read.startedAt, listing };
-    if (target.provider === listedProvider && (!last || last.startedAt <= read.startedAt))
-      last = { provider: target.provider, startedAt: read.startedAt, listing };
     return listing;
+  } catch (error) {
+    if (inFlight === read) cached = null;
+    throw error;
   } finally {
     if (inFlight === read) inFlight = null;
   }

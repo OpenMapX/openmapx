@@ -7,15 +7,16 @@ description: Find the setting that controls a deployment, apply host overrides a
 
 For a new instance, follow [Install OpenMapX](./getting-started.md). To change an existing instance, first check where the value comes from.
 
-| To change                                     | Where to start                                                                      |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Domain, certificate contact or default region | **System → Deployment**                                                             |
-| Release selector                              | [`OPENMAPX_RELEASE` on the host](#changing-release-selection)                       |
-| Backup age, recipients or schedule            | **System → Backups**                                                                |
-| Memory, CPU or a service-specific option      | [System → Services](./managing-services.md#configuring-a-service)                   |
-| Provider order, endpoint or API key           | [Integrations](../administration/integrations-administration.md#the-config-cascade) |
-| Sign-in, email, map, data use or alerts       | **Settings**                                                                        |
-| Operator details and retention disclosures    | [Privacy setup](../administration/data-subject-requests.md#initial-setup)           |
+| To change                                     | Where to start                                                                          |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Domain, certificate contact or default region | **System → Deployment**                                                                 |
+| Release selector                              | [`OPENMAPX_RELEASE` on the host](#changing-release-selection)                           |
+| Backup age or schedule                        | **System → Backups**                                                                    |
+| Backup encryption keys                        | [Set public recipients on the host](../administration/backup-and-restore.md#encryption) |
+| Memory, CPU or a service-specific option      | [System → Services](./managing-services.md#configuring-a-service)                       |
+| Provider order, endpoint or API key           | [Integrations](../administration/integrations-administration.md#the-config-cascade)     |
+| Sign-in, email, map, data use or alerts       | **Settings**                                                                            |
+| Operator details and retention disclosures    | [Privacy setup](../administration/data-subject-requests.md#initial-setup)               |
 
 ## Apply a host setting {/* #settings-and-their-variables */}
 
@@ -216,5 +217,6 @@ Configure and inspect `/imprint`, `/terms` and `/privacy` before accepting users
 
 ### Backups and alerts
 
-- [Backup policy](../administration/backup-and-restore.md#scheduled-backups) uses `RETENTION_BACKUP_DAYS`, `BACKUP_RECIPIENTS`, `BACKUPS_SCHEDULE_ENABLED`, `BACKUPS_SCHEDULE_TIME`, `BACKUPS_KEEP_LOCAL`, `BACKUPS_KEEP_OFF_HOST` and `BACKUPS_VERIFY_WEEKLY`.
+- [Backup policy](../administration/backup-and-restore.md#scheduled-backups) uses `RETENTION_BACKUP_DAYS`, `BACKUPS_SCHEDULE_ENABLED`, `BACKUPS_SCHEDULE_TIME`, `BACKUPS_KEEP_LOCAL`, `BACKUPS_KEEP_OFF_HOST` and `BACKUPS_VERIFY_WEEKLY`.
+- [Backup encryption](../administration/backup-and-restore.md#encryption) requires `BACKUP_RECIPIENTS` in `infra/docker/.env` for downloads, exports and off-host copies. The next transfer reads the file without a restart. Shell overrides have no effect on recipient selection.
 - [Notifications](../administration/monitoring.md#notifications) use `OPERATIONS_NOTIFY_SEVERITY`, `OPERATIONS_NOTIFY_EMAIL` and `OPERATIONS_NOTIFY_WEBHOOK_URL`. `OPERATIONS_WATCHDOG` controls [automatic restarts](../administration/monitoring.md#watchdog).

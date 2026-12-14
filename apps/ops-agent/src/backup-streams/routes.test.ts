@@ -135,11 +135,15 @@ const auth = (capability: string, token = apiToken) => ({
   "x-openmapx-backup-capability": capability,
 });
 
+function setHostKeys(keys: string) {
+  writeFileSync(join(infra(), ".env"), "BACKUP_RECIPIENTS=" + keys + "\n", { mode: 0o600 });
+}
+
 beforeEach(async () => {
   rootDir = mkdtempSync(join(tmpdir(), "openmapx-backup-streams-"));
   temporaryRoots.push(rootDir);
   mkdirSync(join(infra(), "backups"), { recursive: true, mode: 0o700 });
-  vi.stubEnv("BACKUP_RECIPIENTS", "");
+  setHostKeys(R1);
   claims = new BackupClaims();
   streams = new BackupStreams({ apiToken, claims });
   runtime = createUnavailableRuntime();
@@ -169,7 +173,7 @@ describe("backup export stream", () => {
       sha256(readFileSync(join(backupDir("b1"), "manifest.json"))),
     );
     expect(opened.manifest).toMatchObject({ name: "b1", scope: "instance" });
-    expect(opened).toMatchObject({ encrypted: false, recipients: [] });
+    expect(opened).toMatchObject({ encrypted: true, recipients: [R1] });
     expect(claims.isClaimed("b1")).toBe(true);
     const first = await app.inject({
       method: "GET",
@@ -183,7 +187,10 @@ describe("backup export stream", () => {
     // The file is the portable form of the backup, manifest first.
     const extracted = join(rootDir, "extracted");
     await coreServices.extractPortable(
-      new Response(new Uint8Array(first.rawPayload)).body as ReadableStream<Uint8Array>,
+      await decryptStream(
+        new Response(new Uint8Array(first.rawPayload)).body as ReadableStream<Uint8Array>,
+        readFileSync(identityFile, "utf8"),
+      ),
       extracted,
     );
     expect(readFileSync(join(extracted, DUMP))).toEqual(readFileSync(join(backupDir("b1"), DUMP)));
@@ -253,11 +260,22 @@ describe("backup export stream", () => {
     ).toBe(410);
   });
 
-  it("encrypts when recipients are configured", async () => {
+  it("uses rotated host keys on the next open and refuses a cleared file without a restart", async () => {
     vi.stubEnv("BACKUP_RECIPIENTS", R1);
+    const initial = await open();
+    expect(initial.recipients).toEqual([R1]);
+    await app.inject({
+      method: "GET",
+      url: "/v1/backup-streams/" + initial.streamId,
+      headers: auth(initial.capability),
+    });
+    const identity = readFileSync(identityFile.replace("identity.txt", "identity-pq.txt"), "utf8");
+    const rotated = identity.match(/^# public key: (age1pq1\S+)$/m)?.[1];
+    if (!rotated) throw new Error("Missing hybrid fixture key");
+    setHostKeys(rotated);
     const opened = await open();
     expect(opened.encrypted).toBe(true);
-    expect(opened.recipients).toEqual([R1]);
+    expect(opened.recipients).toEqual([rotated]);
     const body = (
       await app.inject({
         method: "GET",
@@ -271,20 +289,27 @@ describe("backup export stream", () => {
     await coreServices.extractPortable(
       await decryptStream(
         new Response(new Uint8Array(body)).body as ReadableStream<Uint8Array>,
-        readFileSync(identityFile, "utf8"),
+        identity,
       ),
       extracted,
     );
     expect(sha256(readFileSync(join(extracted, "manifest.json")))).toBe(opened.manifestSha256);
     expect(readFileSync(join(extracted, DUMP))).toEqual(readFileSync(join(backupDir("b1"), DUMP)));
-  });
-
-  it("refuses the export when the recipients cannot be encrypted to, never serving plain text", async () => {
-    vi.stubEnv("BACKUP_RECIPIENTS", `age1${"q".repeat(70)}`);
+    setHostKeys("");
     await expect(open()).rejects.toThrow();
     expect(claims.isClaimed("b1")).toBe(false);
     expect(streams.size).toBe(0);
   });
+
+  it.each(["age1" + "q".repeat(70), "invalid", R1 + ","])(
+    "refuses unusable host keys (%s) before opening a stream",
+    async (keys) => {
+      setHostKeys(keys);
+      await expect(open()).rejects.toThrow();
+      expect(claims.isClaimed("b1")).toBe(false);
+      expect(streams.size).toBe(0);
+    },
+  );
 
   it("cuts the stream and records a failed integrity check for a corrupt component", async () => {
     corruptComponent("b1", DUMP);
@@ -374,7 +399,6 @@ describe("backup export stream", () => {
         backupStreams: store,
         runFixedCli: run,
       });
-      vi.stubEnv("BACKUP_RECIPIENTS", R1);
       return { streams: store, runtime: heldRuntime, run, reached, proceed };
     }
 
@@ -423,7 +447,7 @@ describe("backup export stream", () => {
     });
 
     it("releases its claim when it fails", async () => {
-      vi.stubEnv("BACKUP_RECIPIENTS", `age1${"q".repeat(70)}`);
+      await rm(join(infra(), ".env"));
       await expect(open()).rejects.toThrow();
       expect(claims.isClaimed("b1")).toBe(false);
     });

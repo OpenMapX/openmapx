@@ -98,7 +98,7 @@
         "name": "S3-compatible backup storage (operator-chosen)",
         "licenses": [],
         "credit": null,
-        "sent": "Backup files, which hold the instance's accounts, saved places, settings and other stored personal data; encrypted when backup encryption is on. A plaintext description beside each file: instance ID, backup name, times, labels, release, sizes, checksums and public encryption keys. Short probe objects that are deleted at once",
+        "sent": "Backups contain accounts, saved places, settings and other personal data. Before upload, OpenMapX encrypts each backup file with age for the recipients configured on the host. The provider can read the accompanying metadata (instance ID, backup name, timestamps, labels, release, sizes, checksums and public keys) and the small test objects that OpenMapX deletes after checking access.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": null,

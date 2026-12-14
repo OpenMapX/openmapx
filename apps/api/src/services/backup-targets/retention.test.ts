@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 
 const stored = vi.hoisted(() => ({
@@ -26,6 +26,11 @@ const periodic = vi.hoisted(() => ({
   }>,
   target: null as null | { id: string; provider: unknown },
   inventory: { instanceId: null as string | null, retentionDays: 30 as number | null },
+  local: [] as Array<{
+    backupId: string;
+    manifestDigest: string;
+    manifestWithoutExpirySha256: string;
+  }>,
 }));
 vi.mock("../scheduler", () => ({
   registerPeriodicTask: (task: (typeof periodic.registered)[number]) => {
@@ -37,7 +42,7 @@ vi.mock("./registry", async (importActual) => ({
   activeBackupTarget: () => periodic.target,
 }));
 vi.mock("../backup-status", () => ({
-  readBackupInventory: async () => ({ backups: [], ...periodic.inventory }),
+  readBackupInventory: async () => ({ backups: periodic.local, ...periodic.inventory }),
   readBackupSettings: async () => ({ keepOffHost: 1 }),
 }));
 
@@ -53,13 +58,15 @@ const DAY = (days: number) => new Date(BASE + days * DAY_MS);
 const HOURS_BEFORE = (now: Date, hours: number) =>
   new Date(now.getTime() - hours * 3_600_000).toISOString();
 
+const PAYLOAD_SIZE = 24_264;
+
 function sidecar(
   instance: string,
   name: string,
   createdDay: number,
   options: { purpose?: string; expiresDay?: number; encrypted?: boolean } = {},
 ): services.BackupSidecar {
-  const encrypted = options.encrypted ?? false;
+  const encrypted = options.encrypted ?? true;
   return services.buildBackupSidecar({
     instance,
     manifest: {
@@ -74,7 +81,7 @@ function sidecar(
     manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(instance, name, encrypted),
-      sizeBytes: 10,
+      sizeBytes: PAYLOAD_SIZE,
       sha256: "b".repeat(64),
       encrypted,
       recipients: encrypted ? [`age1${"q".repeat(58)}`] : [],
@@ -105,7 +112,11 @@ const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
     objects: (input.sidecars ?? []).flatMap((parse) =>
       parse.ok
         ? [
-            { name: parse.sidecar.payload.file, size: 10, lastModified: DAY(1).toISOString() },
+            {
+              name: parse.sidecar.payload.file,
+              size: parse.sidecar.payload.sizeBytes,
+              lastModified: DAY(1).toISOString(),
+            },
             {
               name: services.sidecarObjectName(parse.sidecar.instance, parse.sidecar.name),
               size: 100,
@@ -123,6 +134,67 @@ const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
   });
 
 describe("planTargetRetention", () => {
+  it("does not displace a complete encrypted copy with newer plaintext", () => {
+    const result = plan({
+      sidecars: [mine("good", 1), mine("plain", 2, { encrypted: false })],
+      keepOffHost: 1,
+    });
+    expect(result.deleteSidecars).toEqual([]);
+    expect(result.deletePayloads).toEqual([]);
+  });
+
+  it("keeps both variants for a plaintext, short or unreadable pair until expiry", () => {
+    const sidecars = [
+      mine("plain", 1, { encrypted: false }),
+      mine("short", 1),
+      unreadable("broken", DAY(31).toISOString()),
+    ];
+    const objects = ["plain", "short", "broken"].flatMap((name) =>
+      [".json", "", ".age"].map((suffix) => ({
+        name: `${ME}.${name}.omxbackup${suffix}`,
+        size: name === "short" && suffix === ".age" ? PAYLOAD_SIZE - 1 : PAYLOAD_SIZE,
+        lastModified: DAY(1).toISOString(),
+      })),
+    );
+    expect(plan({ sidecars, objects })).toEqual({
+      deleteSidecars: [],
+      deletePayloads: [],
+      abortUploads: [],
+    });
+    const expired = plan({ sidecars, objects, now: DAY(32) });
+    expect(expired.deleteSidecars).toHaveLength(3);
+    expect(expired.deletePayloads).toHaveLength(6);
+  });
+
+  it.each([1, 4096, 7680])(
+    "keeps the last good copy and both variants for a %i byte replacement",
+    (size) => {
+      const short = sidecar(ME, "tiny", 2);
+      short.payload.sizeBytes = size;
+      const good = sidecar(ME, "good", 1);
+      const sidecars = [parsed(good), parsed(short)];
+      const objects = [good, short].flatMap(({ name, payload }) => [
+        {
+          name: services.sidecarObjectName(ME, name),
+          size: 500,
+          lastModified: DAY(2).toISOString(),
+        },
+        { name: payload.file, size: payload.sizeBytes, lastModified: DAY(2).toISOString() },
+      ]);
+      objects.push({
+        name: services.payloadObjectName(ME, "tiny", false),
+        size: 24_064,
+        lastModified: DAY(2).toISOString(),
+      });
+      expect(plan({ sidecars, objects, keepOffHost: 1 })).toEqual({
+        deleteSidecars: [],
+        deletePayloads: [],
+        abortUploads: [],
+      });
+      expect(plan({ sidecars, objects, now: DAY(34) }).deletePayloads).toHaveLength(3);
+    },
+  );
+
   it("never counts a missing or truncated replacement", () => {
     const result = plan({
       sidecars: [mine("good", 1), mine("short", 2), mine("missing", 3)],
@@ -136,8 +208,8 @@ describe("planTargetRetention", () => {
           ? []
           : [
               {
-                name: services.payloadObjectName(ME, name, false),
-                size: name === "good" ? 10 : 9,
+                name: services.payloadObjectName(ME, name, true),
+                size: name === "good" ? PAYLOAD_SIZE : PAYLOAD_SIZE - 1,
                 lastModified: DAY(1).toISOString(),
               },
             ]),
@@ -219,14 +291,14 @@ describe("planTargetRetention", () => {
     expect(result.deletePayloads).toEqual([`${ME}.odd.omxbackup`, `${ME}.old.omxbackup.age`]);
   });
 
-  it("deletes a payload in the variant its readable sidecar does not name, and both with a doomed one", () => {
+  it("removes redundant plaintext for a complete encrypted pair and both variants at expiry", () => {
     const now = DAY(4);
     const at = HOURS_BEFORE(now, 1);
     const result = plan({
       sidecars: [mine("kept", 3, { encrypted: true }), mine("gone", -40, { encrypted: true })],
       objects: [
         { name: `${ME}.kept.omxbackup.json`, size: 1, lastModified: at },
-        { name: `${ME}.kept.omxbackup.age`, size: 1, lastModified: at },
+        { name: `${ME}.kept.omxbackup.age`, size: PAYLOAD_SIZE, lastModified: at },
         { name: `${ME}.kept.omxbackup`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.json`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.age`, size: 1, lastModified: at },
@@ -273,7 +345,7 @@ const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.Back
     lastModified: value.createdAt,
   });
   target.objects.set(value.payload.file, {
-    bytes: new Uint8Array(10),
+    bytes: new Uint8Array(value.payload.sizeBytes),
     lastModified: value.createdAt,
   });
 };
@@ -299,14 +371,14 @@ describe("applyTargetRetention", () => {
     expect(target.calls().filter((call) => !call.startsWith("get "))).toEqual([
       "list",
       `delete ${ME}.s1.omxbackup.json`,
-      `delete ${ME}.s1.omxbackup`,
+      `delete ${ME}.s1.omxbackup.age`,
     ]);
     expect(target.calls()).not.toContain(`get ${THEM}.t1.omxbackup.json`);
     expect([...target.objects.keys()].sort()).toEqual(
       [
-        `${ME}.s2.omxbackup`,
+        `${ME}.s2.omxbackup.age`,
         `${ME}.s2.omxbackup.json`,
-        `${THEM}.t1.omxbackup`,
+        `${THEM}.t1.omxbackup.age`,
         `${THEM}.t1.omxbackup.json`,
       ].sort(),
     );
@@ -360,6 +432,7 @@ describe("registerBackupsTargetRetention", () => {
     periodic.registered = [];
     periodic.target = null;
     periodic.inventory = { instanceId: ME, retentionDays: 30 };
+    periodic.local = [];
   });
 
   const registeredRun = () => {
@@ -381,6 +454,53 @@ describe("registerBackupsTargetRetention", () => {
     expect(target.calls()).toEqual(["list"]);
     expect(stored.runs).toEqual([{ targetId: "fake", ok: true, error: null }]);
   });
+
+  it.each(["local", "remote", "conflicting"] as const)(
+    "rejects an inconsistent binding on later retention with %s evidence, but enforces expiry",
+    async (evidence) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: DAY(4) });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const target = fakeBackupTarget();
+      periodic.target = { id: "fake", provider: target };
+      const old = sidecar(ME, "good", 1);
+      const broken = sidecar(ME, "broken", 2);
+      // The provider now reports an agreeing payload and sidecar size, but this
+      // sidecar was originally bound to a longer artifact.
+      broken.payload.sizeBytes = 12_288;
+      if (evidence === "local") Reflect.deleteProperty(broken, "manifestWithoutExpirySha256");
+      if (evidence === "conflicting") {
+        // A self-consistent remote binding still disagrees with the exact local manifest.
+        broken.manifestWithoutExpirySha256 = "e".repeat(64);
+        broken.manifestBindingSha256 = services.backupManifestBinding(
+          broken,
+          broken.manifestWithoutExpirySha256,
+        );
+      }
+      if (evidence !== "remote") {
+        periodic.local = [
+          {
+            backupId: broken.name,
+            manifestDigest: broken.manifestSha256,
+            manifestWithoutExpirySha256: "d".repeat(64),
+          },
+        ];
+      }
+      store(target, old);
+      store(target, broken);
+      const plain = services.payloadObjectName(ME, broken.name, false);
+      target.objects.set(plain, { bytes: new Uint8Array(24_064), lastModified: broken.createdAt });
+      const run = registeredRun();
+      await run({ signal: new AbortController().signal });
+      expect([...target.objects.keys()]).toContain(old.payload.file);
+      expect([...target.objects.keys()]).toContain(plain);
+      expect(target.objects.size).toBe(5);
+      vi.setSystemTime(DAY(34));
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(0);
+    },
+  );
 
   it("expires an unchanged remote pair under the current shorter policy", async () => {
     const target = fakeBackupTarget();

@@ -5746,7 +5746,7 @@
       "backup-expiring": "The newest backup expires on {date} and nothing newer exists",
       "backup-prune-failed": "Expired backups could not be deleted",
       "backup-copy-failed": "Copying backups off-host failed",
-      "backup-offhost-unencrypted": "Off-host copies are not encrypted",
+      "backup-offhost-unencrypted": "Backup downloads and off-host copies are blocked",
       "backup-verify-failed": "{reason, select, twice {Restore tests failed twice this week} overdue {No restore test passed for two weeks} other {A restore test failed}}",
       "backup-restored": "Restored from backup {backup}",
       "safe-mode": "{mode, select, automatic {Safe mode after repeated crashes} other {Safe mode is on}}",
@@ -6184,10 +6184,13 @@
         "verifying": "A restore or restore test holds the restore-test lock.",
         "restoreLockHelp": "Run openmapx control status on the host. Wait for any running operation to finish.",
         "restoreLockGuide": "If the holder has stopped",
-        "unavailable": "The backup status could not be loaded.",
+        "unavailable": "The backup status could not be loaded. Refresh to check whether downloads and off-host copies are available.",
         "storeUnavailable": "The backup store cannot be listed right now. The schedule, the last run and the running job are still shown; the list returns once the operations agent can read the store.",
-        "encryption": "Encryption of copies and downloads",
-        "encryptionValue": "{state, select, on {On} off {Off} unsupported {Unsupported keys} other {Unknown}}",
+        "encryption": "Encryption for new copies and downloads",
+        "encryptionValue": "{state, select, on {On} off {No keys configured} unsupported {Unsupported keys} other {Unknown}}",
+        "exportsBlocked": "Downloads and off-host copies are unavailable",
+        "exportHelp": "{state, select, off {In infra/docker/.env on the host, set BACKUP_RECIPIENTS to an age public key. Store the private key elsewhere.} unsupported {Correct BACKUP_RECIPIENTS in infra/docker/.env on the host. Use only valid age public keys of one type (age1… or age1pq1…).} other {Check BACKUP_RECIPIENTS in infra/docker/.env on the host, then refresh the backup status.}}",
+        "localRecovery": "Local backups and recovery are still available.",
         "newestOffHostCopy": "Newest off-host copy",
         "expiryRule": "Expiry rule on the target",
         "expiryRuleValue": "{state, select, present {Checked} refused {Bucket refused} unchecked {Could not be checked} other {Unknown}}",
@@ -6235,7 +6238,7 @@
       "target": {
         "title": "Off-host copies",
         "none": "No off-host target is set up, so backups exist only on this host. Losing the host loses them too.",
-        "copiesTo": "Copies go to {label}.",
+        "copiesTo": "The configured target is {label}. For recovery, keep the endpoint, region, bucket, prefix, credentials and matching age private keys safe on a separate system.",
         "setup": "Set up the S3 backup target",
         "settings": "Target settings",
         "pending": "Listing the copies on the target…",
@@ -6249,12 +6252,6 @@
         "ruleNeeded": "The rule the bucket needs:",
         "refusedTitle": "The bucket was refused",
         "refused": "Nothing is copied until the bucket passes the check: {detail}",
-        "unencryptedTitle": "Off-host copies are not encrypted",
-        "unencrypted": "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.",
-        "unencryptedHint": "Add backup recipients in the platform configuration below, so new copies are encrypted.",
-        "unsupportedTitle": "Backups cannot be encrypted to the configured keys",
-        "unsupported": "A backup recipient is a kind of key this release cannot encrypt to, or the recipients mix post-quantum (age1pq1…) and classic (age1…) keys. Off-host copies and downloads are refused until this is fixed; nothing is written unencrypted.",
-        "unsupportedHint": "List age1… or age1pq1… keys of one kind in the platform configuration below.",
         "lastCopyFailed": "The last copy of {name} failed on {at}: {error}",
         "retentionFailed": "The last cleanup on the target failed on {at}: {error}",
         "removedKey": "{count, plural, one {# copy still needs a removed key} other {# copies still need a removed key}} until {until}. Keep that private key until then.",
@@ -6275,13 +6272,6 @@
       "download": {
         "action": "Download backup",
         "corrupt": "Corrupt backup — cannot be downloaded",
-        "unsupported": "Cannot be downloaded: the backup recipients cannot be encrypted to",
-        "plainTitle": "Download an unencrypted backup",
-        "plainWarning": "No backup recipients are configured, so this file is not encrypted. It holds the instance's data and the keys that protect it: whoever gets a copy can read both. Keep it where only you can reach it, or add backup recipients in the platform configuration first.",
-        "unknownWarning": "The backup recipients could not be read. If none are configured, this file is not encrypted: it holds the instance's data and the keys that protect it, and whoever gets a copy can read both.",
-        "target": "Backup: <strong>{name}</strong>",
-        "reauthentication": "A download needs a sign-in from the last ten minutes. If yours is older, you sign in again and return to this page; then start the download again.",
-        "confirm": "Download",
         "started": "The download of {name} was handed to your browser.",
         "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
         "failed": "The download could not be started."
@@ -6817,10 +6807,6 @@
         "backupRetentionDays": {
           "label": "Backup retention (days)",
           "help": "1–36500 days. Existing backup expiry can shorten but never extend; longer retention applies to new backups."
-        },
-        "backupRecipients": {
-          "label": "Backup recipients",
-          "help": "Paste one or more age public keys, one per line, at most 8: post-quantum `age1pq1…` keys or classic `age1…` keys, all of one kind. Create a key with `age-keygen -o openmapx-backup-key.txt` and keep it off this host. Store the target's endpoint, bucket, prefix and access key together with your backup key: without them you cannot fetch a copy after losing this host. Without recipients, downloads and off-host copies are not encrypted."
         }
       },
       "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",
