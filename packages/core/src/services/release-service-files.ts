@@ -29,7 +29,7 @@ import type { LoadedService, ServiceManifest } from "./types";
 
 /** Traefik's files, which its mounts no longer name (they come through the agent's state). */
 export const TRAEFIK_RELEASE_PATHS = Object.freeze(["config/traefik.yml", "config/dynamic"]);
-const MAX_SERVICE_FILE_BYTES = 1024 * 1024;
+export const MAX_SERVICE_FILE_BYTES = 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const SERVICE_PREFIX = "@service:";
 

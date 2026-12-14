@@ -9,18 +9,22 @@ import {
   mkdtempSync,
   readFileSync,
   readSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pack as packTar } from "tar-stream";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as journalModule from "../../erasure-journal";
 import { appendErasureRequest, initializeErasureJournal } from "../../erasure-journal";
-import { commitConfigurationGeneration } from "../configuration-generation";
+import {
+  commitConfigurationGeneration,
+  currentConfigurationGeneration,
+} from "../configuration-generation";
 import { serviceSelectionPath, writeServiceSelectionFile } from "../deployment";
 import { ensureInstanceId, readInstanceId } from "../instance-id";
 import {
@@ -33,6 +37,7 @@ import {
   readRecoveryKit,
   writeRecoveryKit,
 } from "../recovery-kit";
+import { checkRestoredOverrideGeneration } from "../recovery-kit-services";
 import type { LoadedService } from "../types";
 
 vi.mock("node:fs", async (original) => {
@@ -252,6 +257,211 @@ function journalChangesDuringRead(times: number) {
     return actualReadJournalBytes(path);
   });
 }
+
+describe("recovering applied service overrides", () => {
+  const name = "service-overrides.json";
+  const gate = "traefik/config/dynamic/auth.yml";
+  const proxy = "traefik/config/traefik.yml";
+  const mounted = "alpha/config/access.conf";
+  const secret = "PRIVATE_AUTH_RULE";
+  async function rendered(writable = false) {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const root = join(infra, "overrides/services");
+    function put(path: string, value: string) {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, value, { mode: 0o600 });
+    }
+    const traefik = { ...service("traefik"), directory: join(tmp, "services/traefik") };
+    const alpha = { ...service("alpha"), directory: join(tmp, "services/alpha") };
+    alpha.manifest.bindMounts = [
+      { source: "config/access.conf", target: "/etc/access.conf", readOnly: true },
+    ];
+    if (writable) {
+      alpha.manifest.bindMounts.push({
+        source: "config/seed.json",
+        target: "/app/seed.json",
+        readOnly: false,
+        writableCopy: "@infra:data/alpha/working.json",
+      });
+      put(join(tmp, "services/alpha/config/seed.json"), "default seed");
+      put(join(root, "alpha/config/seed.json"), "operator seed");
+    }
+    put(join(tmp, "services", mounted), "default");
+    put(join(tmp, "services", proxy), "static");
+    put(join(traefik.directory, "config/dynamic/middlewares.yml"), "defaults");
+    put(join(root, mounted), "policy");
+    put(join(root, proxy), "protected");
+    put(join(root, gate), secret);
+    put(join(root, "traefik/config/dynamic/generated-routes.yml"), "never restore this");
+    put(join(root, "alpha/unknown.txt"), "ignored");
+    const render = () =>
+      commitConfigurationGeneration({
+        infraDir: infra,
+        services: [traefik, alpha],
+        input: {
+          domain: "maps.example.test",
+          selectedRoots: ["alpha", "traefik"],
+          serviceConfigs: [],
+          serviceSecrets: [],
+        },
+      });
+    await render();
+    const live = join(infra, "state/ops-agent/traefik/dynamic");
+    return { infra, root, live, render, put };
+  }
+
+  it("writes only the operator files the active generation used and retains a stale base warning", async () => {
+    const { infra, render, put } = await rendered();
+    put(join(tmp, "services", mounted), "new default");
+    await render();
+    checkRecoveryKitSources(infra);
+    const file = join(tmp, "kit.tar");
+    await writeRecoveryKit(infra, file);
+    const kit = await readRecoveryKit(file);
+    expect(kit.entries.get(name)?.mode).toBe(0o600);
+    expect(kit.serviceOverrides.map((o) => [o.key, o.bytes.toString()])).toEqual([
+      [mounted, "policy"],
+      [gate, secret],
+      [proxy, "protected"],
+    ]);
+    const override = kit.serviceOverrides[0];
+    expect(override?.base).toBe(createHash("sha256").update("default").digest("hex"));
+    expect(override?.release).toBe(createHash("sha256").update("new default").digest("hex"));
+    expect(kit.unknownPaths).toEqual([]);
+  });
+
+  it("keeps the writable seed and never archives the service's working copy", async () => {
+    const { infra } = await rendered(true);
+    const working = join(infra, "data/alpha/working.json");
+    expect(readFileSync(working, "utf8")).toBe("operator seed");
+    writeFileSync(working, "container edit");
+    const file = join(tmp, "seed.tar");
+    await writeRecoveryKit(infra, file);
+    const kit = await readRecoveryKit(file);
+    expect(
+      kit.serviceOverrides.find((o) => o.key === "alpha/config/seed.json")?.bytes.toString(),
+    ).toBe("operator seed");
+    rmSync(join(infra, "state/ops-agent/writable-copies.json"));
+    expect(() => checkRecoveryKitSources(infra)).toThrow(/Cannot back up service overrides/);
+  });
+
+  it("refuses a linked parent of the live proxy directory", async () => {
+    const { infra, live } = await rendered();
+    const displaced = join(tmp, "displaced");
+    renameSync(dirname(live), displaced);
+    symlinkSync(displaced, dirname(live));
+    expect(() => checkRecoveryKitSources(infra)).toThrow(/Cannot back up service overrides/);
+  });
+
+  const entry = {
+    key: gate,
+    base: null,
+    release: null,
+    bytes: Buffer.from(secret).toString("base64"),
+  };
+  it.each([
+    { problem: "public mode", files: [entry], mode: 0o644 },
+    { problem: "duplicate", files: [entry, entry] },
+    { problem: "noncanonical bytes", files: [{ ...entry, bytes: `${entry.bytes}!` }] },
+    {
+      problem: "generated route",
+      files: [{ ...entry, key: "traefik/config/dynamic/generated-routes.yml" }],
+    },
+    {
+      problem: "oversized",
+      files: [{ ...entry, bytes: Buffer.alloc(1024 * 1024 + 1).toString("base64") }],
+    },
+    {
+      problem: "too many",
+      files: Array.from({ length: 257 }, (_, i) => ({ ...entry, key: gate + i })),
+    },
+    {
+      problem: "no space for an atomic write",
+      files: [{ ...entry, key: `traefik/config/dynamic/${"a".repeat(230)}.yml` }],
+    },
+  ])("rejects a malformed service override archive ($problem)", async ({ files, mode }) => {
+    const file = await buildKit((k) => k.add(name, JSON.stringify({ version: 1, files }), mode));
+    await expect(readRecoveryKit(file)).rejects.toThrow(
+      new Error("The recovery kit's service-overrides.json is invalid"),
+    );
+  });
+
+  it.each([
+    "removed",
+    "pending",
+    "added",
+    "linked",
+    "live",
+    "extra",
+    "nested",
+    "uppercase",
+    "linked routes",
+    "deleted",
+    "static",
+  ])("stops before creating an incomplete kit for a %s override", async (problem) => {
+    const { infra, root, live, put } = await rendered();
+    checkRecoveryKitSources(infra);
+    const generation = currentConfigurationGeneration(infra);
+    checkRestoredOverrideGeneration(infra, generation);
+    switch (problem) {
+      case "removed":
+        rmSync(join(root, mounted));
+        break;
+      case "pending":
+        put(join(root, proxy), "different");
+        break;
+      case "added":
+        put(join(root, "traefik/config/dynamic/new.toml"), secret);
+        break;
+      case "linked":
+        linkSync(join(root, gate), join(tmp, "other"));
+        break;
+      case "live":
+        put(join(live, "auth.yml"), "different");
+        break;
+      case "extra":
+        put(join(live, "stray.yaml"), secret);
+        break;
+      case "nested":
+        put(join(live, "custom/auth.yml"), secret);
+        break;
+      case "uppercase":
+        put(join(live, "AUTH-EXTRA.YML"), secret);
+        break;
+      case "linked routes":
+        rmSync(join(live, "generated-routes.yml"));
+        symlinkSync(join(root, gate), join(live, "generated-routes.yml"));
+        break;
+      case "deleted":
+        rmSync(join(live, "middlewares.yml"));
+        break;
+      case "static": {
+        const path = join(infra, "state/ops-agent/configuration/current/traefik/traefik.yml");
+        chmodSync(path, 0o600);
+        put(path, "different");
+      }
+    }
+    const file = join(tmp, "failed.tar");
+    const error =
+      "Cannot back up service overrides. Check file permissions and render the intended configuration before retrying.";
+    expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
+    expect(() => checkRestoredOverrideGeneration(infra, generation)).toThrow(
+      /Cannot verify the restored service overrides/,
+    );
+    await expect(writeRecoveryKit(infra, file)).rejects.toThrow(new Error(error));
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("refuses an override without an applied generation", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    mkdirSync(join(infra, "overrides/services/traefik/config/dynamic"), {
+      recursive: true,
+      mode: 0o700,
+    });
+    writeFileSync(join(infra, "overrides/services", gate), secret, { mode: 0o600 });
+    expect(() => checkRecoveryKitSources(infra)).toThrow(/Cannot back up service overrides/);
+  });
+});
 
 describe("the recovery kit", () => {
   it("keeps the committed fixture byte for byte", () => {

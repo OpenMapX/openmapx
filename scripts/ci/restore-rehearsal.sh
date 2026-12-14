@@ -350,6 +350,70 @@ old_environment() {
   set_env BACKUPS_VERIFY_WEEKLY false
 }
 
+# A dedicated path exercises real basic auth without blocking the other probes.
+# The static override attaches a header to the HTTPS entry point. The dynamic
+# file owns the middleware, credentials and route. Neither works on its own.
+seed_proxy_rules() {
+  local overrides="$old_dir/infra/docker/overrides" config hash
+  config="$overrides/services/traefik/config"
+  awk '{ print } /^        - hsts@file$/ {print "        - rehearsal-marker@file"}' \
+    "$root/services/traefik/config/traefik.yml" >"$work/traefik.yml"
+  hash="$(openssl passwd -apr1 rehearsal-only)"
+  cat >"$work/rehearsal.yml" <<YAML
+http:
+  routers:
+    rehearsal-check:
+      rule: "Path(\`/openmapx-recovery-check\`)"
+      entryPoints: [websecure]
+      priority: 9999
+      service: noop@internal
+      middlewares: [rehearsal-auth, rehearsal-redirect]
+      tls: {}
+  middlewares:
+    rehearsal-auth:
+      basicAuth:
+        users: ['probe:$hash']
+    rehearsal-redirect:
+      redirectRegex:
+        regex: '^https://.+'
+        replacement: 'https://localhost/recovery-allowed'
+    rehearsal-marker:
+      headers:
+        customResponseHeaders:
+          X-Recovery-Rule: restored
+YAML
+  sudo -n install -d -m 0700 -o "$old_user" -g "$old_user" \
+    "$overrides/services" "$overrides/services/traefik" "$config" "$config/dynamic"
+  sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$work/traefik.yml" "$config/"
+  sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$work/rehearsal.yml" "$config/dynamic/"
+}
+
+assert_proxy_access() {
+  local status url="https://localhost/openmapx-recovery-check"
+  local -a args=(--silent --insecure --max-time 10 --output /dev/null --write-out '%{http_code}')
+  status="$(curl "${args[@]}" --retry 4 --retry-connrefused --retry-max-time 15 "$url")" ||
+    fail "could not probe the private route"
+  [[ "$status" == 401 ]] || fail "unauthenticated proxy probe returned HTTP $status"
+  status="$(curl "${args[@]}" --user probe:rehearsal-only --dump-header "$work/probe.headers" "$url")" ||
+    fail "could not authenticate to the private route"
+  [[ "$status" == 302 ]] || fail "authenticated proxy probe returned HTTP $status"
+  grep -Eiq '^X-Recovery-Rule: restored[[:space:]]*$' "$work/probe.headers" ||
+    fail "the HTTPS entry point is missing the operator middleware"
+}
+
+assert_proxy_rules() {
+  local uid="$1" path file
+  step "Check private proxy files, the authentication challenge and the authorized redirect"
+  for path in traefik.yml dynamic/rehearsal.yml; do
+    file="$instance_dir/infra/docker/overrides/services/traefik/config/$path"
+    [[ "$(sudo -n stat -c '%u:%a:%h' "$file")" == "$uid:600:1" ]] ||
+      fail "the proxy override $path is not private to this host's operator"
+    sudo -n cmp "$work/${path##*/}" "$file" || fail "the proxy override $path differs"
+  done
+  assert_proxy_access
+  echo "Verified HTTP 401 without credentials and authenticated redirect with the operator header"
+}
+
 # Only R1 gets bootstrap locks. Keep the expected selection outside both
 # instances and let the agent create its own managed generation on startup.
 seed_operator_inputs() {
@@ -452,6 +516,7 @@ rehearsal_install_old_instance() {
   step "Install release R1 through its launcher"
   logged init-old openmapx init . || fail "openmapx init failed"
   seed_operator_inputs
+  seed_proxy_rules
   edit_old_env old_environment
   logged release openmapx compose release || fail "compose release failed"
   local checked
@@ -467,6 +532,7 @@ rehearsal_install_old_instance() {
     fail "the API does not run R1"
   [[ "$(sudo -n stat -c %u "$old_dir/infra/docker/state")" == "$old_uid" ]] ||
     fail "the old instance's state is not owned by $old_user"
+  assert_proxy_rules "$old_uid"
   step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
   assert_operator_inputs "$old_uid"
   sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
@@ -1002,6 +1068,7 @@ rehearsal_restore_instance() {
 
 rehearsal_assert_restored() {
   assert_stack_healthy
+  assert_proxy_rules "$(id -u)"
   step "Check the restored feed, selected catalogue and nearby places preference without the generated search table"
   assert_operator_inputs "$(id -u)"
   assert_search_omitted

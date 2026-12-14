@@ -68,6 +68,38 @@ ${body}`,
 }
 
 describe("restore rehearsal", () => {
+  it("installs the private proxy rules only on the source and probes both deployments", () => {
+    expect(script.match(/^ {2}seed_proxy_rules$/gm)).toHaveLength(1);
+    expect(script).toMatch(
+      /seed_proxy_rules\n[\s\S]*logged render [^\n]*\n[\s\S]*assert_proxy_rules "\$old_uid"/,
+    );
+    expect(script).toMatch(/rehearsal_assert_restored\(\)[\s\S]*assert_proxy_rules "\$\(id -u\)"/);
+  });
+
+  it.each(["success", "open", "locked", "missing-header", "offline"])(
+    "requires a protected request and the static middleware after recovery (%s)",
+    (mode) => {
+      const result = runFixture(
+        `
+fail() { echo "$*"; exit 18; }
+curl() {
+  [[ "$*" == *"https://localhost/openmapx-recovery-check"* && "$*" != *"--location"* ]] || exit 92
+  [[ "$mode" != offline ]] || return 7
+  if [[ "$*" != *"--user"* ]]; then
+    if [[ "$mode" == open ]]; then echo 302; else echo 401; fi
+    return
+  fi
+  while [[ "$1" != "--dump-header" ]]; do shift; done
+  if [[ "$mode" != missing-header ]]; then echo "X-Recovery-Rule: restored" >"$2"; fi
+  if [[ "$mode" == locked ]]; then echo 401; else echo 302; fi
+}
+assert_proxy_access`,
+        mode,
+      );
+      expect(result.status, result.stdout + result.stderr).toBe(mode === "success" ? 0 : 18);
+    },
+  );
+
   it("seeds only the original host before startup and checks both hosts around the scheduled backup", () => {
     const install = script.slice(
       script.indexOf("rehearsal_install_old_instance()"),

@@ -40,7 +40,7 @@ function recordPath(infraDir: string): string {
   return join(agentStatePaths(infraDir).directory, "writable-copies.json");
 }
 
-function readRecord(infraDir: string): Record<string, string> {
+export function readWritableCopySeeds(infraDir: string): Record<string, string> {
   try {
     return recordSchema.parse(JSON.parse(readFileSync(recordPath(infraDir), "utf8"))).seeds;
   } catch {
@@ -205,7 +205,7 @@ function seedCopies(
   phase: "missing" | "changed",
 ): string[] {
   if (seeds.length === 0) return [];
-  const recorded = readRecord(infraDir);
+  const recorded = readWritableCopySeeds(infraDir);
   const next = { ...recorded };
   const problems: string[] = [];
   for (const seed of seeds) {

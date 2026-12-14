@@ -546,6 +546,11 @@ export {
   readRecoveryKit,
   writeRecoveryKit,
 } from "./recovery-kit";
+export {
+  checkOverrideRelease,
+  checkRestoredOverrideGeneration,
+  RECOVERY_OVERRIDE_LIMITS,
+} from "./recovery-kit-services";
 export { FEED_OVERLAY_PATH, readRecoveryFeedOverlay } from "./recovery-kit-transit";
 export { ServiceRegistry, type ServiceRegistryOptions } from "./registry";
 export {
@@ -743,7 +748,11 @@ export {
 export { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 export { serviceFileStore } from "./service-file-store";
 export * from "./service-lifecycle-receipt";
-export { readServiceOverrides, staleOverrides } from "./service-overrides";
+export {
+  readServiceOverrides,
+  recoveredOverrideHistory,
+  staleOverrides,
+} from "./service-overrides";
 export { TRAEFIK_ROUTES_FILE } from "./traefik-files";
 export {
   renderTraefikDynamicConfiguration,

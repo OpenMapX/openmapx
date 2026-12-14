@@ -30,6 +30,11 @@ import {
 import { serviceSelectionPath } from "./deployment";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
 import {
+  readRecoveryOverrides,
+  recoveryOverrideEntry,
+  SERVICE_OVERRIDES_PATH,
+} from "./recovery-kit-services";
+import {
   CATALOG_PAIR_PATH,
   FEED_OVERLAY_PATH,
   readRecoveryTransit,
@@ -103,6 +108,7 @@ export interface RecoveryKitEntry {
 export interface RecoveryKit {
   /** Only entries recognized by this release. */
   entries: ReadonlyMap<string, RecoveryKitEntry>;
+  serviceOverrides: ReturnType<typeof readRecoveryOverrides>;
   catalogPins: ReturnType<typeof readRecoveryTransit>;
   /** Regular files a later release added; `restore-instance` never writes them. */
   unknownPaths: string[];
@@ -126,6 +132,7 @@ const KEY_PATHS = [
 const REQUIRED_PATHS: readonly string[] = Object.values(RECOVERY_KIT_PATHS);
 const KNOWN_PATHS = new Set<string>([
   ...REQUIRED_PATHS,
+  SERVICE_OVERRIDES_PATH,
   ...RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_CONFIGURATION_PATH,
   CATALOG_PAIR_PATH,
@@ -342,7 +349,10 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
     const file = readOptionalFile(source(infraDir), `The file ${path}`, maxBytes);
     if (file !== null) optional.push({ path, mode: file.mode & 0o7777, bytes: file.bytes });
   }
-  if (currentConfigurationGeneration(infraDir) !== null) {
+  const revision = currentConfigurationGeneration(infraDir);
+  const overrides = recoveryOverrideEntry(infraDir, revision);
+  if (overrides) optional.push(overrides);
+  if (revision !== null) {
     const applied = readAppliedConfiguration(infraDir);
     const configuration = {
       serviceConfigs: applied.serviceConfigs,
@@ -368,6 +378,8 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
     );
     optional.push({ path: RECOVERY_KIT_CONFIGURATION_PATH, mode: 0o600, bytes });
   }
+  if (currentConfigurationGeneration(infraDir) !== revision)
+    throw new Error("Configuration changed while reading the recovery kit. Retry the backup.");
   return { entries, optional, erasureKey, instanceId };
 }
 
@@ -577,6 +589,7 @@ export async function readRecoveryKit(file: string): Promise<RecoveryKit> {
     entries,
     unknownPaths,
     catalogPins: readRecoveryTransit(entries),
+    serviceOverrides: readRecoveryOverrides(entries.get(SERVICE_OVERRIDES_PATH)),
     platform: platform as Record<string, unknown> & { version: 1 },
     instanceId,
     keys: backupKeyFingerprints(bytesOf),
