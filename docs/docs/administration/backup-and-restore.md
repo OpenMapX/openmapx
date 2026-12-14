@@ -101,7 +101,11 @@ Check the limits before applying them. Lowering a count can delete older copies 
 
 The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
 
-The age limit (`RETENTION_BACKUP_DAYS`, default 30) applies even to manual backups and off-host copies. The earlier of the recorded expiry and current policy governs pruning and ordinary restore. Raising the limit cannot recover an expired snapshot or restore lost journal coverage. Prune under the old policy before raising a host-owned limit. When lowering retention, update the bucket lifecycle first and verify remote pruning before raising it again. A shorter local expiry can survive a failed configuration change.
+The age limit (`RETENTION_BACKUP_DAYS`, default 30 days) applies to manual backups and off-host copies too. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
+
+Applying a shorter limit can bring forward the expiry dates recorded on local backups, even if the configuration change later fails. For example, if you reduce the limit from 30 days to 7, raising it to 60 later cannot extend a recorded 7-day deadline. Raising the limit cannot restore lost journal coverage.
+
+Update the bucket lifecycle before shortening the limit. Before raising it, prune under the shorter policy and verify remote pruning. Changing a local expiry does not change an object already stored off-host.
 
 To inspect the impact, use **Preview expired backups**. Confirm only after checking the list. A changed policy or inventory requires a fresh preview. **Delete** permanently removes the selected copy from this host, the target or both. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 

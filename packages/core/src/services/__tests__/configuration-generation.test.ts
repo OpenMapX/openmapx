@@ -983,6 +983,9 @@ it("refuses stale recipient ownership when reading an applied generation", async
   chmodSync(path, 0o400);
   expect(() => readAppliedConfiguration(infraDir)).toThrow(/backupRecipients/);
   expect(() => readAppliedPlatformValues(infraDir, {})).toThrow(/backupRecipients/);
+  await expect(
+    commitConfigurationGeneration({ infraDir, services, input: input() }),
+  ).rejects.toThrow(/backupRecipients/);
 });
 
 it("checks the previous host retention from the commit environment before adopting a value", async () => {
@@ -1004,6 +1007,111 @@ it("checks the previous host retention from the commit environment before adopti
     expect(currentConfigurationGeneration(infraDir)).not.toBeNull();
   } finally {
     vi.unstubAllEnvs();
+  }
+});
+
+it("keeps the shorter local expiry when a host limit is lowered and raised between prunes", async () => {
+  const { infraDir } = checkout();
+  const commit = (
+    days: number,
+    expectedCurrentRevisionId?: string | null,
+    beforeCommit?: () => Promise<void>,
+  ) => {
+    writeFileSync(join(infraDir, ".env"), `RETENTION_BACKUP_DAYS=${days}\n`, { mode: 0o600 });
+    return commitConfigurationGeneration({
+      infraDir,
+      services,
+      input: input(),
+      env: { RETENTION_BACKUP_DAYS: String(days) },
+      expectedCurrentRevisionId,
+      beforeCommit,
+    });
+  };
+  const backup = (name: string) => {
+    const directory = join(infraDir, "backups", name);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const file = join(directory, "manifest.json");
+    const manifest = {
+      formatVersion: 1,
+      name,
+      createdAt: "2026-12-01T04:05:00.000Z",
+      expiresAt: "2026-12-31T04:05:00.000Z",
+      scope: "instance",
+      labels: {},
+      services: [],
+    };
+    writeFileSync(file, JSON.stringify(manifest), { mode: 0o600 });
+    return () => JSON.parse(readFileSync(file, "utf8")).expiresAt;
+  };
+  const original = await commit(30);
+  const firstExpiry = backup("before");
+  await expect(commit(1, null)).rejects.toMatchObject({
+    result: { outcome: "not_committed", reason: "conflict" },
+  });
+  expect(firstExpiry()).toBe("2026-12-31T04:05:00.000Z");
+  const shorter = await commit(7, original.revisionId);
+  expect(firstExpiry()).toBe("2026-12-08T04:05:00.000Z");
+  // A second manifest only appears after the shorter policy is committed.
+  const secondExpiry = backup("during");
+  await commit(60, shorter.revisionId);
+  expect(firstExpiry()).toBe("2026-12-08T04:05:00.000Z");
+  expect(secondExpiry()).toBe("2026-12-08T04:05:00.000Z");
+  const previous = currentConfigurationGeneration(infraDir);
+  await expect(
+    commit(5, previous, async () => {
+      throw new Error("interrupted before publication");
+    }),
+  ).rejects.toThrow("interrupted before publication");
+  expect(currentConfigurationGeneration(infraDir)).toBe(previous);
+  expect(firstExpiry()).toBe("2026-12-06T04:05:00.000Z");
+  await commit(60, previous);
+  expect(firstExpiry()).toBe("2026-12-06T04:05:00.000Z");
+});
+
+it("records Compose's host retention even if the agent or release helper has an old value", async () => {
+  const { infraDir } = checkout();
+  vi.stubEnv("RETENTION_BACKUP_DAYS", "1");
+  try {
+    for (const [file, days] of [
+      ["RETENTION_BACKUP_DAYS=60\n", 60],
+      ["DOMAIN=maps.example.org\n", 30],
+    ] as const) {
+      writeFileSync(join(infraDir, ".env"), file, { mode: 0o600 });
+      for (const env of [undefined, { RETENTION_BACKUP_DAYS: "2" }]) {
+        const { revisionId } = await commitConfigurationGeneration({
+          infraDir,
+          services,
+          input: input(),
+          env,
+        });
+        expect(readGenerationEnvironmentRecord(infraDir, revisionId).backupRetentionDays).toBe(
+          days,
+        );
+      }
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("refuses to publish a new generation when the previous backup age cannot be established", async () => {
+  const { infraDir } = checkout();
+  const { revisionId } = await commitConfigurationGeneration({
+    infraDir,
+    services,
+    input: input({
+      platform: { version: 1, backupRetentionDays: { source: "database", value: 30 } },
+    }),
+  });
+  const record = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATION_ENV_RECORD_FILE);
+  const valid = JSON.parse(readFileSync(record, "utf8"));
+  chmodSync(record, 0o600);
+  for (const days of [undefined, 0, 0.5, 36501, "30", 31]) {
+    writeFileSync(record, JSON.stringify({ ...valid, backupRetentionDays: days }));
+    await expect(
+      commitConfigurationGeneration({ infraDir, services, input: input() }),
+    ).rejects.toThrow();
+    expect(currentConfigurationGeneration(infraDir)).toBe(revisionId);
   }
 });
 
@@ -1481,6 +1589,7 @@ describe("release pins in the generation", () => {
       version: 1,
       sha256: createHash("sha256").update(envBytes).digest("hex"),
       names: ["DOMAIN", "POSTGRES_PASSWORD"],
+      backupRetentionDays: 30,
     });
     expect(readFileSync(join(generationDir, GENERATION_ENV_RECORD_FILE), "utf8")).not.toContain(
       "secret",
@@ -1497,6 +1606,7 @@ describe("release pins in the generation", () => {
       version: 1,
       sha256: null,
       names: [],
+      backupRetentionDays: 30,
     });
   });
 
@@ -1547,6 +1657,7 @@ describe("release pins in the generation", () => {
       version: 1,
       sha256: existing.sha256,
       names: ["DOMAIN", "OLD_VAR"],
+      backupRetentionDays: 30,
     });
   });
 
@@ -1559,6 +1670,7 @@ describe("release pins in the generation", () => {
       version: 1,
       sha256: "8cb9e052cd66b6f1658b84251c3d9cb5a749bdd651343c097c675f3a4b0dc540",
       names: ["DOMAIN", "POSTGRES_PASSWORD"],
+      backupRetentionDays: 30,
     };
     const replaceGenerationFile = (
       infraDir: string,

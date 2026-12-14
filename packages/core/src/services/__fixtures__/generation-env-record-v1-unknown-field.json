@@ -5,5 +5,6 @@
     "DOMAIN",
     "POSTGRES_PASSWORD"
   ],
+  "backupRetentionDays": 30,
   "measuredBy": "a later release"
 }
