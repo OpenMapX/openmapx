@@ -32,16 +32,16 @@ export async function observeBackupSchedule(enabled: boolean, now: Date, databas
     );
 }
 
-export async function readScheduleEnabledSince(database = db): Promise<string | null> {
+/**
+ * Distinguish a missing history from an observed stop. A resumed schedule
+ * may still be waiting for its first successful write.
+ */
+export async function readScheduleObservation(database = db) {
   const [row] = await database
-    .select({ at: attentionObservation.since })
+    .select({ at: attentionObservation.since, data: attentionObservation.data })
     .from(attentionObservation)
-    .where(
-      and(
-        eq(attentionObservation.key, SCHEDULE_OBSERVATION),
-        eq(attentionObservation.data, { enabled: true }),
-      ),
-    )
+    .where(eq(attentionObservation.key, SCHEDULE_OBSERVATION))
     .limit(1);
-  return row?.at ? new Date(row.at).toISOString() : null;
+  if (typeof row?.data?.enabled !== "boolean") return null;
+  return { enabled: row.data.enabled, since: row.at.toISOString() };
 }

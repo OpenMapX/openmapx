@@ -22,7 +22,7 @@ import {
 } from "./attention-notifications";
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
-import { observeBackupSchedule, readScheduleEnabledSince } from "./backup-schedule-observation";
+import { observeBackupSchedule, readScheduleObservation } from "./backup-schedule-observation";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
@@ -1271,17 +1271,30 @@ dbDescribe("stored attention list", () => {
     const start = new Date("2026-12-10T09:00:00Z");
     const enabled = new Date("2026-12-20T11:00:00Z");
     await observeBackupSchedule(true, start, fixture.db);
-    expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
+    expect(await readScheduleObservation(fixture.db)).toBeNull();
     await observeBackupSchedule(false, start, fixture.db);
-    expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
+    expect(await readScheduleObservation(fixture.db)).toEqual({
+      enabled: false,
+      since: start.toISOString(),
+    });
     await pruneAttentionState(enabled, fixture.db);
     await observeBackupSchedule(true, enabled, fixture.db);
     await observeBackupSchedule(true, new Date("2026-12-22T12:00:00Z"), fixture.db);
-    expect(await readScheduleEnabledSince(fixture.db)).toBe(enabled.toISOString());
+    expect(await readScheduleObservation(fixture.db)).toEqual({
+      enabled: true,
+      since: enabled.toISOString(),
+    });
     await pruneAttentionState(new Date("2026-12-30T12:00:00Z"), fixture.db);
-    expect(await readScheduleEnabledSince(fixture.db)).toBe(enabled.toISOString());
-    await observeBackupSchedule(false, new Date("2026-12-30T13:00:00Z"), fixture.db);
-    expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
+    expect(await readScheduleObservation(fixture.db)).toEqual({
+      enabled: true,
+      since: enabled.toISOString(),
+    });
+    const disabled = new Date("2026-12-30T13:00:00Z");
+    await observeBackupSchedule(false, disabled, fixture.db);
+    expect(await readScheduleObservation(fixture.db)).toEqual({
+      enabled: false,
+      since: disabled.toISOString(),
+    });
   });
 
   it("stores a failed target retention run so the next tick in another process raises the item", async () => {

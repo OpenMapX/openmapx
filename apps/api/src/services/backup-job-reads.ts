@@ -28,7 +28,7 @@ import {
 } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { readScheduleEnabledSince } from "./backup-schedule-observation";
+import { readScheduleObservation } from "./backup-schedule-observation";
 import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
@@ -336,16 +336,16 @@ export async function readOldestJobCreatedAt(): Promise<string | null> {
  * instance backup nor a scheduled run: the later of the oldest recorded job
  * and when the daily backup resumed, so switching the schedule on
  * over old job history gives the first slot its time. Null when no job is
- * recorded.
+ * recorded or the last observation still says the schedule is off.
  */
 export async function readStaleFallbackSince(): Promise<string | null> {
-  const [oldestJob, enabledSince] = await Promise.all([
+  const [oldestJob, schedule] = await Promise.all([
     readOldestJobCreatedAt(),
-    readScheduleEnabledSince(),
+    readScheduleObservation(),
   ]);
-  if (oldestJob === null) return null;
-  if (enabledSince === null) return oldestJob;
-  return Date.parse(enabledSince) > Date.parse(oldestJob) ? enabledSince : oldestJob;
+  if (oldestJob === null || schedule?.enabled === false) return null;
+  if (schedule === null) return oldestJob;
+  return Date.parse(schedule.since) > Date.parse(oldestJob) ? schedule.since : oldestJob;
 }
 
 /** A job that creates a backup: a scheduled run or a manual create. */

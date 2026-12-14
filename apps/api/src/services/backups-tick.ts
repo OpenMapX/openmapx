@@ -414,8 +414,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   if (signal.aborted) return;
   const settings = await deps.readSettings();
   const failures: unknown[] = [];
+  let scheduleObserved = false;
   try {
     await deps.observeSchedule(settings.scheduleEnabled, deps.now());
+    scheduleObserved = true;
   } catch (error) {
     failures.push(error);
   }
@@ -533,7 +535,8 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       await Promise.all([
         deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
         deps.latestOperationRuns(),
-        deps.staleFallbackSince(),
+        // Old job history alone cannot tell us when scheduling resumed.
+        scheduleObserved ? deps.staleFallbackSince() : null,
         deps.recentCopyRuns(COPY_RUNS_READ),
         deps.targetRuns(),
         deps.raisedCopyFailureKeys(),
