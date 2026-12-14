@@ -9,6 +9,7 @@ import {
   sourceStorage,
 } from "../../services/__tests__/support/in-memory-catalog-sources";
 import { revocationStore } from "../../services/__tests__/support/in-memory-revocation-store";
+import { appLogger } from "../../services/app-logger";
 import {
   LATEST_CATALOG_URL,
   PINNED_CATALOG_URL,
@@ -64,9 +65,6 @@ vi.mock("../../services/job-runner", () => ({
 vi.mock("../../utils/audit-log", () => ({
   writeAuditLog: (...args: unknown[]) => ports.audit(...args),
 }));
-vi.mock("../../services/app-logger", () => ({
-  appLogger: { add: (...args: unknown[]) => ports.log(...args) },
-}));
 // The state of installed extensions is tested with the routes.
 vi.mock("../../services/extension-admin-state", () => ({
   installedExtensionStates: async (rows: { id: string }[]) =>
@@ -108,6 +106,7 @@ let app: FastifyInstance;
 let options: { client: ReturnType<typeof createApiClient> };
 beforeEach(async () => {
   vi.resetAllMocks();
+  vi.spyOn(appLogger, "add").mockImplementation(ports.log);
   ports.values.clear();
   revocationStore.reset();
   resetCatalogSources();
@@ -148,6 +147,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app.close();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 async function expectInventory(hasUpdate: boolean | null, latestVersion: string | null) {
