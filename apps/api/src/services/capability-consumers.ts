@@ -7,14 +7,13 @@
  */
 import { canonicalJson } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { eq } from "drizzle-orm";
-import { db } from "../db";
-import { adminJob } from "../db/schema";
 import { processLogger } from "../process-logger";
+import { JobOwnershipLost } from "./admin-job-state";
 import { raiseAttention, resolveAttention } from "./attention";
 import { listExtensionSettingRows, managedCapabilityTokens } from "./extension-settings";
 import type { JobContext } from "./job-runner";
-import { createDurableOpsKey } from "./ops-client";
+import { refuseWhileUpdateOpen } from "./open-update-guard";
+import { retainExtensionConsumerApply } from "./retained-maintenance-job";
 import { getServiceRegistry } from "./service-registry";
 
 const { PLATFORM_CAPABILITY_CONSUMERS, capabilityEndpoints } = coreServices;
@@ -38,18 +37,9 @@ function attentionKey(consumer: string): string {
   return `capability-consumer-apply:${consumer}`;
 }
 
-async function jobActor(jobId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ createdByUserId: adminJob.createdByUserId })
-    .from(adminJob)
-    .where(eq(adminJob.id, jobId))
-    .limit(1);
-  return row?.createdByUserId ?? null;
-}
-
 /**
  * Queues a `service.apply` of every registered, enabled consumer whose
- * endpoints differ from `before`, as the actor who started the job. Never
+ * endpoints differ from `before`, once per extension change. Never
  * throws: a consumer it cannot queue is raised as an attention item for the
  * administrator to apply by hand. Runs outside any transaction.
  */
@@ -73,15 +63,10 @@ export async function applyChangedCapabilityConsumers(
     if (before.get(consumer) === value) continue;
     if (registry.get(consumer)?.enabled !== true) continue;
     try {
-      const actorId = await jobActor(ctx.jobId);
-      if (!actorId) throw new Error("The job names no actor");
+      await refuseWhileUpdateOpen("service.apply", ctx.jobId);
       const { jobRunner } = await import("./job-runner");
-      await jobRunner.enqueueMaintenance(
-        "service.apply",
-        { service: consumer },
-        actorId,
-        createDurableOpsKey("capability-consumer.apply", `${ctx.jobId}:${consumer}`),
-      );
+      await retainExtensionConsumerApply(ctx, consumer);
+      jobRunner.wake();
       await resolveAttention(attentionKey(consumer)).catch((error) => {
         processLogger.warn(
           { component: "capability-consumers", err: error },
@@ -89,6 +74,8 @@ export async function applyChangedCapabilityConsumers(
         );
       });
     } catch (error) {
+      // Only the current worker can say whether the follow-up still needs attention.
+      if (error instanceof JobOwnershipLost) return;
       processLogger.warn(
         { component: "capability-consumers", consumer, err: error },
         "A capability consumer's apply could not be queued",
