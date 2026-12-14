@@ -252,6 +252,7 @@ it.each(["hold", "hold-ignore"])(
       "postgres",
       "synthetic",
       join(root, "partial.gz"),
+      "manual",
       controller.signal,
     );
     const observed = run.catch((error: unknown) => error);
@@ -272,7 +273,14 @@ it.each(["hold", "hold-ignore"])(
 it("waits for the client when the output file fails", async () => {
   fixtureMode("hold");
   await expect(
-    pgDumpToFile({ cwd: root, composeArgs: ["compose"] }, "postgis", "postgres", "synthetic", root),
+    pgDumpToFile(
+      { cwd: root, composeArgs: ["compose"] },
+      "postgis",
+      "postgres",
+      "synthetic",
+      root,
+      "manual",
+    ),
   ).rejects.toMatchObject({ code: "EISDIR" });
   expect(existsSync(join(root, "finished"))).toBe(true);
 });
@@ -287,6 +295,7 @@ it("does not launch an already cancelled dump", async () => {
       "postgres",
       "synthetic",
       join(root, "absent.gz"),
+      "manual",
       controller.signal,
     ),
   ).rejects.toThrow("Already cancelled");
@@ -304,6 +313,7 @@ it("spends the existing CLI deadline and drains the client before refusing compl
         "postgres",
         "synthetic",
         join(root, "deadline.gz"),
+        "manual",
       ),
     ),
   ).rejects.toThrow("Execution deadline elapsed");
@@ -343,53 +353,105 @@ it("writes pg_dump's custom-format archive unchanged after confirmed completion"
   expect(commands.find((args) => args.includes("pg_dump"))).toContain("--format=custom");
 });
 
-it("leaves rebuildable data-manager data out of the platform database's dump only", async () => {
-  await createBackup({ rootDir: root, name: "scope" });
-  await pgDumpToFile(
-    { cwd: root, composeArgs: ["compose"] },
-    "dawarich-postgis",
-    "postgres",
-    "dawarich",
-    join(root, "timeline.dump"),
-  );
-  const dumps = readFileSync(join(root, "commands"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as string[])
-    .filter((args) => args.includes("pg_dump"))
-    .map((args) => args.slice(args.indexOf("pg_dump")));
-  expect(dumps).toEqual([
-    [
-      "pg_dump",
-      "--format=custom",
-      "--exclude-schema=osm_search__staging",
-      "--exclude-schema=osm_search__previous",
-      "--exclude-schema=notable_places__staging",
-      "--exclude-schema=notable_places__previous",
-      "--exclude-schema=overture_places__staging",
-      "--exclude-schema=overture_places__previous",
-      "--exclude-table=overture_places.osm_pois__staging",
-      "--exclude-table=overture_places.osm_pois__previous",
-      "--exclude-table=overture_places.poi_conflation_link__previous",
-      "--exclude-table=overture_places.poi_conflation_proposal",
-      "--exclude-table=ambient_places.candidate_*",
-      "--exclude-table-data=overture_places.poi_conflation_candidate",
-      "--exclude-table-data=overture_places.poi_conflation_component",
-      "--exclude-table-data=overture_places.poi_conflation_link_next",
-      "--exclude-table-data=overture_embeddings.*",
-      "--exclude-table-data=public.session",
-      "--exclude-table-data=public.session_auth_assurance",
-      "--exclude-table-data=public.verification",
-      "--exclude-table-data=public.oauth_access_token",
-      "--exclude-table-data=public.oauth_refresh_token",
-      "--exclude-table-data=public.jwks",
-      "-U",
+it.each([
+  { name: "manual", services: undefined, labels: undefined },
+  { name: "pre-update-manual", services: ["postgis"], labels: undefined },
+  { name: "scheduled", services: undefined, labels: { "openmapx.purpose": "scheduled" } },
+])(
+  "omits derived schemas and publication state from a $name backup",
+  async ({ name, services, labels }) => {
+    await createBackup({ rootDir: root, name, serviceIds: services, labels });
+    const command = readFileSync(join(root, "commands"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[])
+      .find((args) => args.includes("pg_dump"));
+    const exclusions = command?.filter((arg) => arg.startsWith("--exclude-"));
+    expect(exclusions?.sort()).toEqual(
+      [
+        ...[
+          "osm_search",
+          "notable_places",
+          "overture_places",
+          "ambient_places",
+          "overture_embeddings",
+        ].flatMap((schema) =>
+          ["", "__staging", "__previous"].map((suffix) => `--exclude-schema=${schema}${suffix}`),
+        ),
+        ...[
+          "data_manager.feed_state",
+          "data_manager.overture_release",
+          "data_manager.offline_package_job",
+          "data_manager.offline_package_job_owner",
+          "data_manager.offline_package_artifact_reference",
+          "public.session",
+          "public.session_auth_assurance",
+          "public.verification",
+          "public.oauth_access_token",
+          "public.oauth_refresh_token",
+          "public.jwks",
+        ].map((table) => `--exclude-table-data=${table}`),
+      ].sort(),
+    );
+  },
+);
+
+it.each(["pre-update", "pre-extension-update"])(
+  "keeps the published data for %s rollback and leaves Dawarich intact",
+  async (purpose) => {
+    await createBackup({
+      rootDir: root,
+      name: "scope",
+      serviceIds: ["postgis"],
+      labels: { "openmapx.purpose": purpose },
+    });
+    await pgDumpToFile(
+      { cwd: root, composeArgs: ["compose"] },
+      "dawarich-postgis",
       "postgres",
-      "openmapx",
-    ],
-    ["pg_dump", "--format=custom", "-U", "postgres", "dawarich"],
-  ]);
-});
+      "dawarich",
+      join(root, "timeline.dump"),
+      "manual",
+    );
+    const dumps = readFileSync(join(root, "commands"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[])
+      .filter((args) => args.includes("pg_dump"))
+      .map((args) => args.slice(args.indexOf("pg_dump")));
+    expect(dumps).toEqual([
+      [
+        "pg_dump",
+        "--format=custom",
+        "--exclude-schema=osm_search__staging",
+        "--exclude-schema=osm_search__previous",
+        "--exclude-schema=notable_places__staging",
+        "--exclude-schema=notable_places__previous",
+        "--exclude-schema=overture_places__staging",
+        "--exclude-schema=overture_places__previous",
+        "--exclude-table=overture_places.osm_pois__staging",
+        "--exclude-table=overture_places.osm_pois__previous",
+        "--exclude-table=overture_places.poi_conflation_link__previous",
+        "--exclude-table=overture_places.poi_conflation_proposal",
+        "--exclude-table=ambient_places.candidate_*",
+        "--exclude-table-data=overture_places.poi_conflation_candidate",
+        "--exclude-table-data=overture_places.poi_conflation_component",
+        "--exclude-table-data=overture_places.poi_conflation_link_next",
+        "--exclude-table-data=overture_embeddings.*",
+        "--exclude-table-data=public.session",
+        "--exclude-table-data=public.session_auth_assurance",
+        "--exclude-table-data=public.verification",
+        "--exclude-table-data=public.oauth_access_token",
+        "--exclude-table-data=public.oauth_refresh_token",
+        "--exclude-table-data=public.jwks",
+        "-U",
+        "postgres",
+        "openmapx",
+      ],
+      ["pg_dump", "--format=custom", "-U", "postgres", "dawarich"],
+    ]);
+  },
+);
 
 it("leaves the bearer tables' rows out of the platform dump", async () => {
   await pgDumpToFile(
@@ -398,6 +460,7 @@ it("leaves the bearer tables' rows out of the platform dump", async () => {
     "postgres",
     "openmapx",
     join(root, "platform.dump"),
+    "manual",
   );
   const args = readFileSync(join(root, "commands"), "utf8")
     .trim()

@@ -464,6 +464,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const name = opts.name ?? defaultBackupName();
   assertValidBackupName(name);
   const labels = opts.labels === undefined ? {} : backupLabelsSchema.parse(opts.labels);
+  const purpose = coreServices.backupPurposeOf(labels);
   const hostUpdate =
     opts.hostUpdateId === undefined ? null : hostUpdateBackup(name, labels, opts.hostUpdateId);
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
@@ -703,7 +704,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           );
         }
         log.dim(`  pg_dump ${db} (user=${user}) → ${file}`);
-        activeWriter = pgDumpToFile(ctx, svc.id, user, db, out, controller.signal);
+        activeWriter = pgDumpToFile(ctx, svc.id, user, db, out, purpose, controller.signal);
         await activeWriter;
         assertForward();
         components.push({
