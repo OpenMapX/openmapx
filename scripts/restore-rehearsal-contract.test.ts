@@ -483,7 +483,7 @@ apply_backup_policy
     );
   });
 
-  it.each(["queued", "none", "failed", "unreadable"])(
+  it.each(["queued", "none", "failed", "unreadable", "enqueue-failed", "warning-unreadable"])(
     "settles the extension's follow-up Apply before choosing the backup time (%s)",
     (mode) => {
       const result = runFixture(
@@ -492,10 +492,19 @@ step() { :; }
 platform_sql() {
   local query
   query="$(cat)"
+  if [[ "$query" == *"public.attention_item"* ]]; then
+    [[ "$query" == *"capability-consumer-apply:data-manager"* ]] || exit 22
+    case "$mode" in
+      enqueue-failed) echo t ;;
+      warning-unreadable) return 1 ;;
+      *) echo f ;;
+    esac
+    return 0
+  fi
   [[ "$query" == *"service.apply"* && "$query" == *"data-manager"* ]] || exit 20
   case "$mode" in
     unreadable) return 1 ;;
-    none) return 0 ;;
+    none|enqueue-failed|warning-unreadable) return 0 ;;
     *) echo consumer-job ;;
   esac
 }
@@ -517,9 +526,10 @@ rehearsal_scheduled_backup
 `,
         mode,
       );
-      if (mode === "failed" || mode === "unreadable") {
+      if (mode !== "queued" && mode !== "none") {
         expect(result.status).toBe(1);
         expect(result.stderr).toContain(mode === "failed" ? "apply failed" : "Data Manager");
+        if (mode === "enqueue-failed") expect(result.stderr).toContain("could not be queued");
         expect(result.stderr).not.toContain("clock");
         expect(result.stdout).not.toContain("schedule");
       } else {

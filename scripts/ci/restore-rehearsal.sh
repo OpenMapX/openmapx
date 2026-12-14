@@ -819,7 +819,19 @@ apply_backup_schedule() {
 # host only the extension can have queued Data Manager Apply. An extension that
 # supplies no new endpoints needs no Apply. Check completed jobs for failure too.
 wait_for_extension_apply() {
-  local jobs job
+  local warning jobs job
+  # A failed enqueue leaves an attention item even when installation succeeds.
+  warning="$(platform_sql <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM public.attention_item WHERE key = 'capability-consumer-apply:data-manager'
+);
+SQL
+  )" || fail "could not check Data Manager Apply warning"
+  case "$warning" in
+    t) fail "Data Manager Apply could not be queued" ;;
+    f) ;;
+    *) fail "unexpected result checking Data Manager Apply warning" ;;
+  esac
   jobs="$(platform_sql <<'SQL'
 SELECT id FROM public.admin_job
 WHERE type = 'service.apply' AND payload->>'service' = 'data-manager'
