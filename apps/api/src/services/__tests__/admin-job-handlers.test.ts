@@ -57,13 +57,15 @@ const inventory = vi.hoisted(() => ({
 vi.mock("../release-status", () => ({ readReleaseStatus: async () => ({ open: false }) }));
 vi.mock("../backup-status", () => ({
   readBackupSettings: async () => ({ keepLocal: 1 }),
-  readBackupInventory: (...args: unknown[]) => {
-    inventory.read(...args);
-    return Promise.resolve({ backups: inventory.backups, instanceId: INSTANCE });
-  },
+  readBackupInventory: inventory.read,
   invalidateBackupInventory: () => inventory.invalidate(),
 }));
 const INSTANCE = "11111111-1111-4111-8111-111111111111";
+inventory.read.mockImplementation(async () => ({
+  backups: inventory.backups,
+  instanceId: INSTANCE,
+  recipients: [`age1${"q".repeat(58)}`],
+}));
 const offHost = vi.hoisted(() => ({
   target: null as unknown as
     | import("../../__tests__/support/fake-backup-target").FakeBackupTarget
@@ -264,6 +266,7 @@ describe("admin job handlers", () => {
     };
     const beforeEachCase = () => {
       runAdminOperationMock.mockClear();
+      inventory.read.mockClear();
       enqueue.mockClear();
       offHost.target = fakeBackupTarget();
       offHost.active.clear();
@@ -279,6 +282,50 @@ describe("admin job handlers", () => {
       });
       expect(enqueue).toHaveBeenCalledWith("backup.copy.run", { name: "before-change" }, null);
       expect(agentCalls("backup.create")).toHaveLength(1);
+      expect(inventory.read).toHaveBeenCalledExactlyOnceWith({ maxAgeMs: 0 });
+      expect(runAdminOperationMock).toHaveBeenCalledBefore(inventory.read);
+      expect(inventory.read).toHaveBeenCalledBefore(enqueue);
+    });
+
+    it.each([
+      { recipients: [], problem: /no backup recipients/i },
+      { recipients: ["unsupported-key"], problem: /cannot encrypt/i },
+      { recipients: undefined, problem: /unknown/i },
+    ])(
+      "keeps the local create and explains unusable host keys (case %#)",
+      async ({ recipients, problem }) => {
+        beforeEachCase();
+        inventory.read.mockResolvedValueOnce({ backups: [], instanceId: INSTANCE, recipients });
+        const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+        await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+          operation: "create",
+          backupId: "before-change",
+        });
+        expect(agentCalls("backup.create")).toHaveLength(1);
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(offHost.target?.calls()).toEqual([]);
+        const log = ctx.log.mock.calls.flat().join(" ");
+        expect(log).toMatch(problem);
+        expect(log).toMatch(/before-change.*local/i);
+        expect(log).toMatch(/off-host copy.*not queued/i);
+        expect(log).toContain("BACKUP_RECIPIENTS");
+        expect(log).not.toContain("unsupported-key");
+      },
+    );
+
+    it("keeps the local create when the agent cannot confirm encryption", async () => {
+      beforeEachCase();
+      inventory.read.mockRejectedValueOnce(new Error("private agent detail"));
+      const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "create",
+        backupId: "before-change",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      const log = ctx.log.mock.calls.flat().join(" ");
+      expect(log).toMatch(/off-host copy.*not queued/i);
+      expect(log).toMatch(/agent|inventory/i);
+      expect(log).not.toContain("private agent detail");
     });
 
     it("logs a copy it cannot enqueue and still succeeds, leaving the copy to the schedule", async () => {
@@ -318,6 +365,7 @@ describe("admin job handlers", () => {
         backupCtx({ operation: "create", name: "b", copyOffHost: true }),
       );
       expect(enqueue).not.toHaveBeenCalled();
+      expect(inventory.read).not.toHaveBeenCalled();
     });
 
     it("deletes a copy only on the target without asking the agent", async () => {
@@ -442,10 +490,12 @@ describe("admin job handlers", () => {
   });
 
   describe("scheduled backups", () => {
-    it("creates a scheduled instance backup named after the slot", async () => {
+    it("creates a scheduled instance backup named after the slot even without export keys", async () => {
       runAdminOperationMock.mockClear();
       inventory.backups = [];
-      inventory.read.mockClear();
+      inventory.read
+        .mockClear()
+        .mockResolvedValueOnce({ backups: [], instanceId: INSTANCE, recipients: [] });
       const ctx = backupCtx({ slot: "2026-12-01T04:23:00.000Z" });
       await expect(handleBackupScheduleJob(ctx)).resolves.toEqual({
         backupId: "2026-12-01T04-23-00Z",

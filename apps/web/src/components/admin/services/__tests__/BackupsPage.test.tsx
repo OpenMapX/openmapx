@@ -839,6 +839,17 @@ describe("BackupsPage off-host copies", () => {
     ).toBeVisible();
   });
 
+  it("keeps a distinct off-host backup visible when a local backup uses the same name", async () => {
+    serve([{ ...scheduled, locations: ["local"] }], withTarget());
+    mount();
+    await screen.findByRole("region", { name: "Off-host copies" });
+    expect(
+      await within(section()).findByRole("button", {
+        name: "Delete the copy of backup-scheduled on the target",
+      }),
+    ).toBeVisible();
+  });
+
   it("lists copies only on the target and deletes all of this instance's copies there", async () => {
     const user = userEvent.setup();
     serve([copied], withTarget());

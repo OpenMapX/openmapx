@@ -1,7 +1,7 @@
 import type { PrivacySource } from "@openmapx/core/privacy";
 import type { FastifyPluginAsync } from "fastify";
 import { backupExportEncryption } from "../services/backup-export";
-import { cachedBackupRecipients } from "../services/backup-status";
+import { cachedBackupExportInventory } from "../services/backup-status";
 import { lastTargetListing } from "../services/backup-targets/listing";
 import { activeBackupTarget } from "../services/backup-targets/registry";
 import { retentionPeriods } from "../services/retention-settings";
@@ -42,17 +42,11 @@ function targetLabel(target: NonNullable<ReturnType<typeof activeBackupTarget>>)
   }
 }
 
-/**
- * Whether the target's copies are encrypted, or null when unknown. Read after
- * the retention read, which asks the agent at most once a minute, so the
- * recipients come from that same answer; neither read makes the target list.
- * Copies made before recipients were added stay unencrypted until they
- * expire, so "encrypted" also needs the last listing to show no such copy.
- */
+/** Only disclose encryption with current host and target evidence for the same instance. */
 function copiesEncrypted(): boolean | null {
-  const recipients = cachedBackupRecipients();
-  if (backupExportEncryption(recipients) !== "on") return null;
-  const listing = lastTargetListing();
+  const inventory = cachedBackupExportInventory();
+  if (!inventory?.instanceId || backupExportEncryption(inventory.recipients) !== "on") return null;
+  const listing = lastTargetListing(inventory.instanceId);
   if (
     !listing?.sidecars.length ||
     listing.unreadable.length ||

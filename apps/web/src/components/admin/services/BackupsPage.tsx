@@ -723,8 +723,13 @@ function BackupsView() {
     onRestore: openRestore,
     onDelete: openDelete,
   };
-  const localNames = useMemo(
-    () => new Set((data?.backups ?? []).map((backup) => backup.name)),
+  const matchedNames = useMemo(
+    () =>
+      new Set(
+        (data?.backups ?? [])
+          .filter((backup) => locationsOf(backup).includes("target"))
+          .map((backup) => backup.name),
+      ),
     [data?.backups],
   );
 
@@ -752,7 +757,11 @@ function BackupsView() {
         }
       />
       <BackupStatusStrip />
-      <BackupTargetSection status={status.data} listing={data?.target} localNames={localNames} />
+      <BackupTargetSection
+        status={status.data}
+        listing={data?.target}
+        matchedNames={matchedNames}
+      />
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack
           direction={{ xs: "column", sm: "row" }}

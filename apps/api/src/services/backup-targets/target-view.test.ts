@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   target: null as unknown as FakeBackupTarget | null,
   targetId: "backup-target-s3",
   inventory: null as Record<string, unknown> | null,
+  readInventory: vi.fn(),
   lastCopy: null as unknown,
   targetRuns: [] as unknown[],
 }));
@@ -21,10 +22,7 @@ vi.mock("./registry", () => ({
   activeBackupTarget: () => (state.target ? { id: state.targetId, provider: state.target } : null),
 }));
 vi.mock("../backup-status", () => ({
-  readBackupInventory: async () => {
-    if (!state.inventory) throw new Error("The operations agent did not answer");
-    return state.inventory;
-  },
+  readBackupInventory: state.readInventory,
 }));
 vi.mock("../backup-job-reads", () => ({
   readLastCopyRun: async () => state.lastCopy,
@@ -37,6 +35,18 @@ const { invalidateTargetListing, rememberLifecycleRule } = await import("./listi
 const { copiedNames, readOffHostStatus, readTargetView, targetCopies } = await import(
   "./target-view"
 );
+
+function localCopy(backupId: string) {
+  return {
+    backupId,
+    createdAt: "2026-12-08T04:00:00.000Z",
+    manifestDigest: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
+    serviceCount: 1,
+    volumeCount: 0,
+    totalBytes: 24_064,
+  };
+}
 
 function sidecar(
   name: string,
@@ -59,7 +69,7 @@ function sidecar(
     manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(ME, name, encrypted),
-      sizeBytes: 2048,
+      sizeBytes: 24_264,
       sha256: "b".repeat(64),
       encrypted,
       recipients,
@@ -93,6 +103,10 @@ beforeEach(() => {
   state.target.prefix = () => "openmapx/";
   state.targetId = `backup-target-s3-${Math.random()}`;
   state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [R1] };
+  state.readInventory.mockReset().mockImplementation(async () => {
+    if (!state.inventory) throw new Error("The operations agent did not answer");
+    return state.inventory;
+  });
   state.lastCopy = null;
   state.targetRuns = [];
 });
@@ -108,7 +122,25 @@ describe("readTargetView", () => {
     const view = await readTargetView();
     expect(view).toMatchObject({ id: state.targetId, label: "Fake target", prefix: "openmapx/" });
     expect(view?.read.state).toBe("listed");
-    expect(copiedNames(view)).toEqual(new Set(["b1"]));
+    expect(copiedNames(view, [localCopy("b1")])).toEqual(new Set(["b1"]));
+  });
+
+  it("recognizes a shorter local expiry but rejects different content under the same name", async () => {
+    const backup = localCopy("b1");
+    put(sidecar("b1", backup.createdAt));
+    const view = await readTargetView();
+    const shortened = {
+      ...backup,
+      manifestDigest: "e".repeat(64),
+      expiresAt: "2026-12-31T04:00:00.000Z",
+      labels: { "openmapx.purpose": "scheduled" },
+      scope: "instance" as const,
+      release: null,
+    };
+    expect(copiedNames(view, [shortened])).toEqual(new Set(["b1"]));
+    expect(
+      copiedNames(view, [{ ...shortened, manifestWithoutExpirySha256: "b".repeat(64) }]),
+    ).toEqual(new Set());
   });
 
   it("answers pending while the first listing runs, and from the listing once it ends", async () => {
@@ -125,7 +157,7 @@ describe("readTargetView", () => {
     put(sidecar("b1", "2026-12-08T04:00:00.000Z"));
     const pending = await readTargetView({ waitMs: 5 });
     expect(pending?.read).toEqual({ state: "pending" });
-    expect(copiedNames(pending)).toEqual(new Set());
+    expect(copiedNames(pending, [])).toEqual(new Set());
     release();
     await vi.waitFor(async () => expect((await readTargetView())?.read.state).toBe("listed"));
   });
@@ -158,7 +190,7 @@ describe("targetCopies", () => {
           expiresAt: "2026-12-20T04:00:00.000Z",
           scope: "instance",
           purpose: "scheduled",
-          sizeBytes: 2048,
+          sizeBytes: 24_264,
           encrypted: true,
         },
         {
@@ -167,7 +199,7 @@ describe("targetCopies", () => {
           expiresAt: "2026-12-31T04:00:00.000Z",
           scope: "instance",
           purpose: "manual",
-          sizeBytes: 2048,
+          sizeBytes: 24_264,
           encrypted: true,
         },
       ],
@@ -186,6 +218,18 @@ describe("targetCopies", () => {
 });
 
 describe("readOffHostStatus", () => {
+  it("uses the same host inventory for the target listing even if a later read would fail", async () => {
+    put(sidecar("b1", "2026-12-08T04:00:00.000Z"));
+    state.readInventory
+      .mockResolvedValueOnce(state.inventory)
+      .mockRejectedValue(new Error("unavailable"));
+    expect(await readOffHostStatus()).toMatchObject({
+      encryption: "on",
+      target: { state: "listed", copyCount: 1 },
+    });
+    expect(state.readInventory).toHaveBeenCalledTimes(1);
+  });
+
   it("reports export readiness even without a target", async () => {
     state.target = null;
     expect(await readOffHostStatus()).toEqual({
@@ -221,7 +265,7 @@ describe("readOffHostStatus", () => {
       error: null,
     };
     const view = await readTargetView();
-    expect(copiedNames(view)).toEqual(new Set(["good"]));
+    expect(copiedNames(view, [localCopy("good"), localCopy("plain")])).toEqual(new Set(["good"]));
     expect(targetCopies(view, null)?.copies.map((copy) => copy.name)).toEqual(["good"]);
     expect(await readOffHostStatus()).toMatchObject({
       newestOffHostCopyAt: "2026-12-08T04:00:00.000Z",

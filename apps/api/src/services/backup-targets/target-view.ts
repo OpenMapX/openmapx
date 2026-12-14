@@ -3,16 +3,17 @@
  * copies on it, the expiry rule the bucket needs and whether the last check
  * found it, copies only a removed key opens, sidecars that cannot be read,
  * and the last copy and retention run. Everything comes from the cached
- * listing, the cached inventory and stored job rows; a page read never
+ * listing, the request's inventory and stored job rows; a page read never
  * probes the target beyond the listing.
  */
 import type { AdminBackupStatus, AdminServiceBackups } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import type { BackupTargetProvider } from "@openmapx/integration-framework/backup-target";
 import { backupExportEncryption } from "../backup-export";
+import type { BackupInventory } from "../backup-inventory";
 import { readLastCopyRun } from "../backup-job-reads";
 import { readBackupInventory } from "../backup-status";
-import { readTargetListing, type TargetListing } from "./listing";
+import { matchesCopy, readTargetListing, type TargetListing } from "./listing";
 import { activeBackupTarget } from "./registry";
 import { readTargetRuns } from "./retention";
 
@@ -65,11 +66,25 @@ function prefixOf(provider: BackupTargetProvider): string | null {
  * `pending`; it keeps running and answers the next read from the cache.
  */
 export async function readTargetView(
-  options: { waitMs?: number } = {},
+  options: { waitMs?: number; inventory?: BackupInventory | null } = {},
 ): Promise<TargetView | null> {
   const target = activeBackupTarget();
   if (!target) return null;
-  const listed = readTargetListing().then(
+  const info = {
+    id: target.id,
+    label: labelOf(target.id, target.provider),
+    prefix: prefixOf(target.provider),
+  };
+  if (options.inventory === null) {
+    return {
+      ...info,
+      read: {
+        state: "failed",
+        error: "The backup inventory is unavailable, so copies cannot be listed",
+      },
+    };
+  }
+  const listed = readTargetListing({ inventory: options.inventory }).then(
     (listing): TargetListingRead =>
       listing === null
         ? { state: "failed", error: "No backup target is enabled" }
@@ -86,9 +101,7 @@ export async function readTargetView(
   });
   try {
     return {
-      id: target.id,
-      label: labelOf(target.id, target.provider),
-      prefix: prefixOf(target.provider),
+      ...info,
       read: await Promise.race([listed, waited]),
     };
   } finally {
@@ -96,10 +109,19 @@ export async function readTargetView(
   }
 }
 
-/** The names of the backups the target lists a copy of; empty unless listed. */
-export function copiedNames(view: TargetView | null): Set<string> {
-  if (view?.read.state !== "listed") return new Set();
-  return new Set(view.read.listing.sidecars.map((sidecar) => sidecar.name));
+/** A local name may have been reused since the target copy was written. */
+export function copiedNames(
+  view: TargetView | null,
+  backups: BackupInventory["backups"],
+): Set<string> {
+  const copied = new Set<string>();
+  if (view?.read.state !== "listed") return copied;
+  const local = new Map(backups.map((entry) => [entry.backupId, entry]));
+  for (const sidecar of view.read.listing.sidecars) {
+    const backup = local.get(sidecar.name);
+    if (backup && matchesCopy(backup, sidecar)) copied.add(sidecar.name);
+  }
+  return copied;
 }
 
 /** When the instance deletes a copy: its own expiry or its creation plus the retention, whichever is earlier. */
@@ -164,11 +186,11 @@ function copiesNeedingRemovedKey(
  * is stated as unknown. Keep failures visible even when listing fails; a
  * historical success needs a matching complete pair.
  */
-export async function readOffHostStatus(): Promise<OffHostStatus> {
-  const [inventory, view] = await Promise.all([
-    readBackupInventory().catch(() => null),
-    readTargetView(),
-  ]);
+export async function readOffHostStatus(
+  inventoryRead = readBackupInventory({ maxAgeMs: 0 }),
+): Promise<OffHostStatus> {
+  const inventory = await inventoryRead.catch(() => null);
+  const view = await readTargetView({ inventory });
   const recipients = inventory?.recipients ?? null;
   const encryption = backupExportEncryption(recipients);
   if (!view) return { newestOffHostCopyAt: null, encryption, target: null };

@@ -182,11 +182,11 @@ function OnlyOnTarget({
 export function BackupTargetSection({
   status,
   listing,
-  localNames,
+  matchedNames,
 }: {
   status: AdminBackupStatus | undefined;
   listing: AdminServiceBackups["target"] | undefined;
-  localNames: ReadonlySet<string>;
+  matchedNames: ReadonlySet<string>;
 }) {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
@@ -355,7 +355,7 @@ export function BackupTargetSection({
               </Alert>
             )}
             <OnlyOnTarget
-              copies={copies.filter((copy) => !localNames.has(copy.name))}
+              copies={copies.filter((copy) => !matchedNames.has(copy.name))}
               disabled={deleteMutation.isPending}
               onDelete={(copy) => ask([copy])}
             />
