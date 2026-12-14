@@ -604,7 +604,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     label: "Restart unhealthy services",
     description: "Allow the watchdog to restart persistently unhealthy services within its limits.",
     type: "boolean",
-    env: true,
+    envOnly: true,
     default: true,
   },
   {

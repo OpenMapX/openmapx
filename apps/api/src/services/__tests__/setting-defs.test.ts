@@ -107,8 +107,8 @@ describe("setting keys", () => {
     const sources = sourceFiles(API_SOURCE)
       .filter((path) => !settingsModules.has(path))
       .map((path) => ({ path: relative(REPO_ROOT, path), text: readFileSync(path, "utf8") }));
-    // The restart watchdog's reader is installed with its runner. The host
-    // timer applies the local backup count; Admin only shows it.
+    // The host timers read the watchdog policy and apply the local backup
+    // count from the deployment file; Admin only shows them.
     const unread = SETTING_DEFS.filter(
       (def) => !["operations.watchdog", "backups.keepLocal"].includes(def.key),
     )
@@ -128,7 +128,7 @@ describe("setting keys", () => {
       },
       { key: "operations.notifyEmail", type: "boolean", default: true, env: true },
       { key: "operations.notifyWebhookUrl", type: "string", default: "", env: true, secret: true },
-      { key: "operations.watchdog", type: "boolean", default: true, env: true },
+      { key: "operations.watchdog", type: "boolean", default: true, envOnly: true },
     ]);
     expect(
       SETTING_DEFS.filter((def) => def.group === "operations").map((def) =>
@@ -143,12 +143,9 @@ describe("setting keys", () => {
     expect(SECRET_SETTING_KEYS).toContain("operations.notifyWebhookUrl");
     expect(STORED_SETTING_KEYS).not.toContain("operations.notifyWebhookUrl");
     expect(STORED_SETTING_KEYS).toEqual(
-      expect.arrayContaining([
-        "operations.notifySeverity",
-        "operations.notifyEmail",
-        "operations.watchdog",
-      ]),
+      expect.arrayContaining(["operations.notifySeverity", "operations.notifyEmail"]),
     );
+    expect(STORED_SETTING_KEYS).not.toContain("operations.watchdog");
     const validate = SETTING_DEFS.find(
       (def) => def.key === "operations.notifyWebhookUrl",
     )?.validate;

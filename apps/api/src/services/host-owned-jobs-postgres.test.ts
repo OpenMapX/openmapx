@@ -98,6 +98,13 @@ dbDescribe("Admin cancellation of host-owned extension jobs on migrated PostgreS
       expected[id] = true;
       expect(await isHostOwnedJob(id)).toBe(false);
     }
+    // A watchdog restart is the host's receipt of its own work.
+    const receipt = await insertJob("service.restart", "running", {
+      service: "photon",
+      initiator: "watchdog",
+    });
+    expected[receipt] = false;
+    expect(await isHostOwnedJob(receipt)).toBe(true);
     expect(await isHostOwnedJob("0193e4a0-0000-7000-8001-00000000ffff")).toBe(false);
     const listed = await activity.listActivityJobs({ source: "application", limit: 50, offset: 0 });
     expect(Object.fromEntries(listed.jobs.map((job) => [job.id, job.cancelable]))).toEqual(

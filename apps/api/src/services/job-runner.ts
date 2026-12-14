@@ -56,7 +56,7 @@ import {
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
-import { hostOwnedJob, isHostOwnedJob } from "./host-owned-jobs";
+import { hostOwnedJob, hostReceipt, isHostOwnedJob, isHostReceipt } from "./host-owned-jobs";
 import { IntegrationBindingConflict } from "./integration-application";
 import {
   IntegrationBindingNotApplied,
@@ -326,7 +326,7 @@ class AdminJobRunner {
     transaction?: Pick<typeof db, "insert">,
     protocol?: AdminJobProtocol,
   ): Promise<string> {
-    if (type === "backup.schedule.run") throw new Error("Only the host runs scheduled backups");
+    if (isHostReceipt(type, payload)) throw new Error("Only the host records this work");
     if (type === "system.update") parseSystemUpdateCheck(payload);
     if (type === "service.batch.run") requireBulkServiceAction(payload.action);
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
@@ -1052,6 +1052,7 @@ class AdminJobRunner {
         and(
           adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
           inArray(adminJob.type, [...AGENT_RECOVERABLE_ADMIN_JOB_TYPES]),
+          not(hostReceipt()),
         ),
       );
 
@@ -1065,7 +1066,7 @@ class AdminJobRunner {
       .where(
         and(
           adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
-          not(eq(adminJob.type, "backup.schedule.run")),
+          not(hostReceipt()),
           sql`${adminJob.result}->'observation' IS NULL`,
         ),
       );
@@ -1674,12 +1675,6 @@ class AdminJobRunner {
             .returning({ id: adminJob.id });
           if (!rows.length) return;
         }
-        if (
-          type === "service.restart" &&
-          executionPayload.initiator === "watchdog" &&
-          directJobBeforeDispatch(current)
-        )
-          throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, {});
       }
       const result = await handler(ctx);
       // A failed terminal write is uncertainty, not a handler failure. Never

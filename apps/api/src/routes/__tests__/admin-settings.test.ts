@@ -173,7 +173,13 @@ describe("GET /admin/settings", () => {
         }),
         expect.objectContaining({ key: "operations.notifyEmail", value: true }),
         expect.objectContaining({ key: "operations.notifyWebhookUrl", secret: true }),
-        expect.objectContaining({ key: "operations.watchdog", value: true }),
+        // Only the host sets it; Admin shows it read-only.
+        expect.objectContaining({
+          key: "operations.watchdog",
+          value: true,
+          envOverride: true,
+          envVar: "OPERATIONS_WATCHDOG",
+        }),
       ]),
     );
     expect(operations).not.toHaveProperty("notices");

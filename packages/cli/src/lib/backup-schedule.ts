@@ -57,32 +57,38 @@ function schedule(infraDir: string) {
 
 type DiscoverServices = DueBackupEffects["discover"];
 
-async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
+/** Leases that stop every host timer: an update, a restore or a backup holds the host. */
+const MAINTENANCE_LEASE_KINDS = [
+  "configurationMaintenance.prepare",
+  "release.apply",
+  "release.finish",
+  "release.revert",
+  "backup.create",
+  "backup.restore",
+  "backup.restore-instance",
+];
+
+/** The host's current leases, or "busy" while a restore, an update or maintenance is open. */
+export function hostLeases(infraDir: string): "busy" | { targets: string[] }[] {
   // The restore progress file still fences a rebuild between leased steps.
   try {
     services.assertNoRestoreInProgress(infraDir);
   } catch (error) {
-    if (error instanceof services.RestoreInProgressError) return true;
+    if (error instanceof services.RestoreInProgressError) return "busy";
     throw error;
   }
-  if (services.openReleaseUpdate(infraDir)) return true;
+  if (services.openReleaseUpdate(infraDir)) return "busy";
   const store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "host-cli" });
   const leases = store.list();
+  return leases.some(({ ownerKind }) => MAINTENANCE_LEASE_KINDS.includes(ownerKind))
+    ? "busy"
+    : leases;
+}
+
+async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
+  const leases = hostLeases(infraDir);
+  if (leases === "busy") return true;
   if (leases.length === 0) return false;
-  if (
-    leases.some(({ ownerKind }) =>
-      [
-        "configurationMaintenance.prepare",
-        "release.apply",
-        "release.finish",
-        "release.revert",
-        "backup.create",
-        "backup.restore",
-        "backup.restore-instance",
-      ].includes(ownerKind),
-    )
-  )
-    return true;
   // A stop or replacement of any backup source must finish before we spend a slot.
   const held = new Set(leases.flatMap((lease) => lease.targets));
   return (await discover()).some(({ id }) => held.has(id));
@@ -94,7 +100,12 @@ function literal(value: string) {
   return `'${value}'`;
 }
 
-async function query(ctx: ComposeContext, sql: string): Promise<string> {
+/** Runs fixed statements as the API database role, as Admin reads their rows. */
+export async function apiDatabaseQuery(
+  ctx: ComposeContext,
+  sql: string,
+  failure = "Could not confirm scheduled backup status in the database. Run openmapx backup run-due again.",
+): Promise<string> {
   try {
     const output = await dockerCompose(
       ctx,
@@ -120,9 +131,7 @@ async function query(ctx: ComposeContext, sql: string): Promise<string> {
     return output.trim();
   } catch {
     // psql may include the statement and database-controlled values in an error.
-    throw Error(
-      "Could not confirm scheduled backup status in the database. Run openmapx backup run-due again.",
-    );
+    throw Error(failure);
   }
 }
 
@@ -133,7 +142,7 @@ const ready = `NOT EXISTS (SELECT FROM public.restore_replay_pending)
 /** The store lock spans admission, the entire backup and its receipt. A receipt left running
  * by an earlier holder is evidence to inspect, never a request to execute. */
 async function previousAttempt(ctx: ComposeContext): Promise<Attempt | null | "busy"> {
-  const row = await query(
+  const row = await apiDatabaseQuery(
     ctx,
     `SELECT CASE WHEN ${ready} THEN COALESCE((
     SELECT json_build_object('id',id,'slot',left(payload->>'slot',25))::text
@@ -148,7 +157,7 @@ async function previousAttempt(ctx: ComposeContext): Promise<Attempt | null | "b
 
 async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy" | "idle"> {
   const at = literal(slot);
-  const result = await query(
+  const result = await apiDatabaseQuery(
     ctx,
     `
     WITH due AS (
@@ -178,7 +187,7 @@ async function finish(ctx: ComposeContext, job: Attempt, name: string | null) {
   const outcome = name
     ? `status='succeeded', result=jsonb_build_object('backupId',${literal(name)}::text,'slot',${literal(job.slot)}::text)`
     : "status='failed', error='Scheduled backup failed or was interrupted. Check the host backup log and store.'";
-  const id = await query(
+  const id = await apiDatabaseQuery(
     ctx,
     `UPDATE public.admin_job SET ${outcome}, finished_at=now()
     WHERE id=${literal(job.id)} AND type='backup.schedule.run' AND ${active}
@@ -230,7 +239,7 @@ const adminWorkSchema = z.object({ busy: z.boolean(), reading: z.array(z.string(
 async function adminWork(ctx: ComposeContext) {
   return adminWorkSchema.parse(
     JSON.parse(
-      await query(
+      await apiDatabaseQuery(
         ctx,
         `SELECT json_build_object(
       'busy', EXISTS (SELECT FROM public.admin_job WHERE ${active}

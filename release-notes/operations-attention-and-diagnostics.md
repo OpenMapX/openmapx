@@ -219,36 +219,13 @@ completed, failed and remaining service IDs. Check the remaining services before
 submitting another batch.
 
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
-running while its health check fails. With `operations.watchdog` on (the
-default), the sweep now queues the ordinary `service.restart` job, shown as
-"Watchdog" in Activity, for a service whose `service-unhealthy:<id>` item is
-open after three unhealthy readings, and raises the information item
-`service-watchdog-restarted:<id>` with a link to the job. It restarts only a
-service whose current container was healthy at least once, whose restart the
-agent runs directly, and that is enabled. It never restarts the operations
-agent, the API, Traefik, the Data Manager, PostGIS or Redis, a service with any
-lease (expired or not) or a dependency under a lease, a service with a restart
-already queued or running, and nothing at all while monitoring is paused, an
-update is open, or an update, converge, revert or scheduled backup is queued
-or running. The notice confirms queueing. Activity records `skipped: true`
-if the job cannot confirm eligibility at dispatch. Skipped attempts count
-toward the budget. Recovery follows admitted restarts without sending a
-new request. An interrupted inspection or a confirmed missing reservation
-leaves the next decision to the sweep. Each attempt needs three fresh
-unhealthy readings. The limit is three attempts in 60 minutes. A restart
-the agent refuses as busy ends immediately and uses no budget. A sweep
-clears the matching notice while the job is within 60 minutes of creation.
-Every other failure counts.
-Three unhealthy readings after the last allowed attempt, the critical item
-`service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the
-service alone until it has been healthy for ten readings, the setting is
-turned off, or the service is disabled or removed. A watchdog restart that
-waited in the queue does nothing when the service is no longer running by the
-time it runs. The operations agent and `openmapx services restart` now also
-refuse restarts while a `backup restore-instance` run is open, as they already
-refused starting services. Such a refused restart shows as a failed job, and
-the watchdog counts its refused restarts, so it may give up on a service until
-the run is completed; the item then clears after ten healthy readings.
+running while its health check fails. The host's watchdog restarts such a
+service and Admin shows each attempt as a restart by "Watchdog" in Activity and
+as `service-watchdog-restarted:<id>`, and `service-watchdog-exhausted:<id>` while
+it has reached its hourly limit. See `host-service-watchdog.md` for its rules. The operations agent
+and `openmapx services restart` now also refuse restarts while a
+`backup restore-instance` run is open, as they already refused starting
+services.
 
 **Storage, job, integration and certificate items.** The sweep also raises:
 
@@ -334,9 +311,9 @@ leave the attention item stored. Repeated unchanged or text-only updates do not
 queue more messages, and a delivery-failure item excludes its own channel.
 The Operations settings group adds `operations.notifySeverity` (`warning`,
 `critical`, `off`, default `warning`), `operations.notifyEmail` (default `true`),
-`operations.notifyWebhookUrl` (secret, empty by default), and
-`operations.watchdog` (default `true`), with matching `OPERATIONS_*` environment
-variables. The baseline includes these setting keys.
+`operations.notifyWebhookUrl` (secret, empty by default), with matching
+`OPERATIONS_*` environment variables, and shows the host-only
+`OPERATIONS_WATCHDOG` (default `true`). The baseline includes these setting keys.
 
 **Notification delivery.** The API's periodic task `attention-notifications`
 runs every 30 seconds and applies the settings when a notification is due. It

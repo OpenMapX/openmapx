@@ -57,11 +57,54 @@ The API checks services, storage, jobs, integrations and certificates every minu
 
 ### Watchdog
 
-**Settings → Notifications → Restart unhealthy services** is on by default. After three unhealthy readings the watchdog can queue a restart of a running container that was healthy at least once. Check **Activity → Jobs** for the outcome. A skipped restart can mean the container changed or the service became healthy.
+A host timer runs `openmapx services recover-due` every minute. The watchdog restarts a running container that stays unhealthy for three consecutive readings after it was healthy at least once. It never starts a stopped container, so a service you stopped stays stopped. Each attempt appears in **Activity → Jobs** as a restart by **Watchdog** and in **Needs attention** as `service-watchdog-restarted:<id>`. Without the [timer](#set-up-the-watchdog-timer), nothing restarts an unhealthy service.
 
-The watchdog excludes `ops-agent`, `api`, `traefik`, `data-manager`, `postgis` and `redis`. It pauses for maintenance, including updates and restores, and avoids services reserved by other work and those that depend on them.
+The watchdog excludes `ops-agent`, `api`, `traefik`, `data-manager`, `postgis`, `redis` and services outside the selection. It skips the run during an update, a restore or a backup, and leaves alone services reserved by other work and those that depend on them. It records each attempt in the database first and restarts nothing while it cannot.
 
-The limit is three attempts per service per hour. A busy refusal does not count. After the limit, `service-watchdog-exhausted:<id>` means you need to fix the cause. Ten healthy readings clear exhaustion. To suspend restarts during investigation, turn off the setting or set `OPERATIONS_WATCHDOG=false` and [recreate the API](../install/configuration.md#settings-and-their-variables). Health alerts continue.
+The limit is three attempts per service per hour. While the service stays unhealthy, the watchdog keeps trying at most three times per hour. `service-watchdog-exhausted:<id>` stays open while three attempts fall within the last hour and means you need to fix the cause.
+
+Only the host sets the policy. To suspend restarts during investigation, set `OPERATIONS_WATCHDOG=false` in `infra/docker/.env`. The next run reads the file. Health alerts continue. **Settings → Notifications → Restart unhealthy services** shows the value after you [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`.
+
+#### Set up the watchdog timer
+
+On Linux with systemd, save the following as `/etc/systemd/system/openmapx-watchdog.service`. Use the same user, instance directory and launcher path as for the [backup timer](./backup-and-restore.md#set-up-the-host-timer). Keep the two timers separate, because a backup can take hours.
+
+```ini
+[Unit]
+Description=Restart unhealthy OpenMapX services within the watchdog's limits
+After=docker.service
+
+[Service]
+Type=oneshot
+User=openmapx
+WorkingDirectory=/home/openmapx/openmapx
+ExecStart=/usr/local/bin/openmapx services recover-due
+```
+
+Save the following as `/etc/systemd/system/openmapx-watchdog.timer`.
+
+```ini
+[Unit]
+Description=Run the OpenMapX service watchdog every minute
+
+[Timer]
+OnCalendar=minutely
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable the timer and check its next invocation.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now openmapx-watchdog.timer
+systemctl list-timers openmapx-watchdog.timer
+```
+
+If you use cron instead, add `* * * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx services recover-due` to the deployment account’s crontab.
+
+For systemd logs, run `sudo journalctl -u openmapx-watchdog.service`. Each restart is logged with its service. The next run records an attempt that was interrupted as failed. If a service lease remains after an interruption, [check the interrupted operation](../install/upgrading.md#operations-whose-outcome-is-unknown) before the watchdog can act on that service again.
 
 ## Notifications
 

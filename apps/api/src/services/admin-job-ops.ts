@@ -43,7 +43,6 @@ import {
   readAdminJobProtocol,
 } from "./admin-job-state";
 import { readArtifactPurposeObservation } from "./artifact-purpose-observation";
-import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import type { JobContext } from "./job-runner";
 import {
   type ApiOpsClient,
@@ -416,13 +415,11 @@ async function observeOperation(
       };
     } else {
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
-      const watchdogRestart =
-        projected.kind === "service.restart" && context.payload.initiator === "watchdog";
       const operation = projected.operation;
       const submit = async (allowed: boolean) => {
         if (fresh && !allowed) throw new ApiOpsError("authorization");
-        if (!fresh && (watchdogRestart || !allowed)) {
-          // Confirm an earlier admission without starting disabled code or retrying a watchdog restart.
+        if (!fresh && !allowed) {
+          // Confirm an earlier admission without starting disabled code.
           const deadline = entryRequestedDeadlineAt(projected);
           const expired =
             deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
@@ -448,7 +445,6 @@ async function observeOperation(
         return submitOpsOperationWithRecovery(client, operation, projected.operationKey, {
           signal: sendDespiteAbort ? observer.signal : signal,
           admissionAlreadyAttempted: !fresh,
-          settleBusyRefusal: watchdogRestart,
           recoveryTimeoutMs: 2_000,
           ...(projected.attempt
             ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
@@ -985,13 +981,6 @@ export async function resumeAdminJobObservation(
   const evidence = { ...ctx.checkpointResult };
   const batch = recoveredServiceBatch(ctx, projection, failure);
   if (batch) return batch;
-  if (
-    failure?.errorClass === "expired" &&
-    ctx.jobType === "service.restart" &&
-    ctx.payload.initiator === "watchdog" &&
-    firstEntry.phase === "refused"
-  )
-    throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, evidence);
   if (failure)
     throw new AdminJobFailure(failure.message, { ...evidence, ...failure.failureResult });
   const settled = evidence._settled as

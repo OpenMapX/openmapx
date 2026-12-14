@@ -1308,17 +1308,6 @@ it("keeps parking a backup create cut before any agent operation for recovery", 
   });
 });
 
-it("interrupts a reclaimed watchdog inspection before reservation", async () => {
-  vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
-  const events = await recoverWithoutOperation(
-    { initiator: "watchdog", service: "osrm" },
-    "service.restart",
-  );
-  expect(events).toContainEqual(
-    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
-  );
-});
-
 it.each(["stop", "restart"])(
   "closes a reclaimed bulk %s cancellation before reservation",
   async (action) => {

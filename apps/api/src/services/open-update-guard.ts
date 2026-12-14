@@ -47,7 +47,7 @@ const REFUSED_WHILE_OPEN = new Set<string>([
  * restarting a core service and pruning backups. No
  * administrator job ends an open update; the host's `openmapx update finish`
  * and `openmapx update revert` do. Jobs the system enqueues without an actor
- * (watchdog restarts) need no configuration maintenance
+ * need no configuration maintenance
  * and are not refused. Throws {@link UpdateOpenConflict}, or
  * {@link UpdateOpenUnknown} when the agent cannot tell.
  *
