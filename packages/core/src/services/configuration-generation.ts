@@ -85,6 +85,7 @@ import {
   readProvisionedDatabaseSecrets,
   type UnreadableRoleState,
 } from "./provisioned-secrets";
+import { OVERRIDE_INPUTS, serializeOverrideInputs } from "./recovery-kit-services";
 import { readCachedReleaseOciDigest } from "./release-cache";
 import {
   canonicalReleaseManifest,
@@ -2383,6 +2384,13 @@ async function commitOwnedConfigurationFiles(
     // A writable copy the generation mounts must be there before it commits;
     // one that is changes after (writeStackFiles).
     const enabledIds = new Set(resolved.enabled.map((service) => service.manifest.id));
+    // Bind backups to the operator files this generation actually rendered.
+    // Keep only names and hashes here. A rollback must never replay old credentials.
+    await writeDurable(
+      join(temporary, OVERRIDE_INPUTS),
+      serializeOverrideInputs(serviceFiles, overrides, enabledIds),
+      0o600,
+    );
     seedMissingWritableCopies(
       infraDir,
       serviceFiles.writableCopies.filter((seed) => enabledIds.has(seed.serviceId)),

@@ -4,6 +4,7 @@ import z from "zod/v4";
 import { agentStatePaths, writeAgentStateFile } from "./agent-state";
 import {
   ownedDirectoryProblem,
+  type ReleaseServiceFile,
   type ReleaseServiceFiles,
   readOwnedRegularFile,
   ServiceFileError,
@@ -56,7 +57,7 @@ export interface ServiceOverrides {
 }
 
 /** Whether a release-relative `path` of `serviceId` may be overridden although the release doesn't ship it. */
-function overridableWithoutRelease(serviceId: string, path: string): boolean {
+export function overridableWithoutRelease(serviceId: string, path: string): boolean {
   return serviceId === "traefik" && TRAEFIK_DYNAMIC.test(path) && path !== TRAEFIK_ROUTES;
 }
 
@@ -85,9 +86,13 @@ const unusable = (path: string, reason: string) =>
 /** The overrides render uses, and those it ignores; throws for one of a shipped path it may not use. */
 export function readServiceOverrides(
   infraDir: string,
-  release: ReleaseServiceFiles,
+  release: {
+    files: ReadonlyMap<string, Pick<ReleaseServiceFile, "serviceId" | "path" | "sha256">>;
+  },
   uid: number = process.geteuid?.() ?? 0,
+  limits?: { files: number; bytes: number },
 ): ServiceOverrides {
+  let total = 0;
   const root = join(infraDir, OVERRIDES_DIRECTORY);
   const active: ActiveOverride[] = [];
   const ignored: IgnoredOverride[] = [];
@@ -153,6 +158,9 @@ export function readServiceOverrides(
       const read = readOwnedRegularFile(absolute, uid);
       if ("reason" in read) throw unusable(shown, read.reason);
       if (read.mode & 0o022) throw unusable(shown, "group or others may write it");
+      total += read.bytes.length;
+      if (limits && (active.length >= limits.files || total > limits.bytes))
+        throw new ServiceFileError("Service overrides exceed recovery kit limits");
       active.push({
         serviceId,
         path,
@@ -242,7 +250,7 @@ function recordPath(infraDir: string): string {
   return join(agentStatePaths(infraDir).directory, RECORDS);
 }
 
-function readRecords(infraDir: string): OverrideRecords {
+export function readOverrideRecords(infraDir: string): OverrideRecords {
   try {
     return recordSchema.parse(JSON.parse(readFileSync(recordPath(infraDir), "utf8"))).overrides;
   } catch {
@@ -250,8 +258,25 @@ function readRecords(infraDir: string): OverrideRecords {
   }
 }
 
+function serializedRecords(records: OverrideRecords): string {
+  return `${JSON.stringify({ version: 1, overrides: records })}\n`;
+}
+
+export function recoveredOverrideHistory(
+  files: readonly { key: string; base: string | null; bytes: Buffer }[],
+) {
+  const records = Object.fromEntries(
+    files.map(({ key, base, bytes }) => [key, { override: sha256(bytes), base }]),
+  );
+  return {
+    path: `state/ops-agent/${RECORDS}`,
+    bytes: Buffer.from(serializedRecords(records)),
+    mode: 0o600,
+  };
+}
+
 function writeRecords(infraDir: string, records: OverrideRecords): void {
-  writeAgentStateFile(infraDir, RECORDS, `${JSON.stringify({ version: 1, overrides: records })}\n`);
+  writeAgentStateFile(infraDir, RECORDS, serializedRecords(records));
 }
 
 /**
@@ -264,7 +289,7 @@ export function staleOverrides(
   overrides: ServiceOverrides,
   options: { record: boolean },
 ): ActiveOverride[] {
-  const recorded = readRecords(infraDir);
+  const recorded = readOverrideRecords(infraDir);
   const next: OverrideRecords = {};
   const stale: ActiveOverride[] = [];
   for (const entry of overrides.active) {

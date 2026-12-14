@@ -455,6 +455,7 @@ interface BackupOptions {
   kitPlatform?: string;
   /** Sets the kit's configuration.json. */
   kitConfiguration?: string;
+  kitOverrides?: string;
   /** Runs on the source host before its kit is written. */
   prepare?: (source: string) => void | Promise<void>;
   /** Services with a volume archive, beside the platform database's dump. */
@@ -518,7 +519,11 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
   const { journal, instanceId } = await coreServices.writeRecoveryKit(source, kitFile);
-  if (options.kitPlatform !== undefined || options.kitConfiguration !== undefined) {
+  if (
+    options.kitPlatform !== undefined ||
+    options.kitConfiguration !== undefined ||
+    options.kitOverrides !== undefined
+  ) {
     const { entries } = await coreServices.readRecoveryKit(kitFile);
     const replaced = [...entries.values()]
       .filter(
@@ -536,6 +541,12 @@ async function addBackup(name: string, options: BackupOptions = {}) {
         path: coreServices.RECOVERY_KIT_CONFIGURATION_PATH,
         mode: 0o600,
         bytes: Buffer.from(options.kitConfiguration),
+      });
+    if (options.kitOverrides !== undefined)
+      replaced.push({
+        path: "service-overrides.json",
+        mode: 0o600,
+        bytes: Buffer.from(options.kitOverrides),
       });
     rmSync(kitFile);
     writeFileSync(kitFile, ustar(replaced), { mode: 0o600 });
@@ -920,6 +931,153 @@ describe("step 1", () => {
     );
     expect(readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toEqual(before);
   });
+});
+
+describe("recovering applied service overrides", () => {
+  const key = "traefik/config/dynamic/auth.yml";
+  const proxy = "traefik/config/traefik.yml";
+  const prefix = "overrides/services/";
+  const release = createHash("sha256").update("release").digest("hex");
+  const base = "d".repeat(64);
+  const bytes = Buffer.from("PRIVATE_AUTH_RULE").toString("base64");
+  const dynamic = { key, release: null, base: null, bytes };
+  const fixed = { key: proxy, release, base, bytes };
+  const archive = (files: unknown[]) => JSON.stringify({ version: 1, files });
+
+  beforeEach(() => {
+    const directory = join(root, "instance/services/traefik");
+    mkdirSync(join(directory, "config/dynamic"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(directory, "config/traefik.yml"), "release", { mode: 0o600 });
+    registry.push({ ...service("traefik"), directory });
+  });
+
+  it("writes the recorded files privately before render and preserves stale override warnings", async () => {
+    await addBackup("b1", { kitOverrides: archive([fixed, dynamic]) });
+    failing.add("render");
+    expect(await run(), printed()).toBe(1);
+    expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
+    for (const file of [key, proxy]) {
+      const target = join(infra, prefix + file);
+      expect(readFileSync(target, "utf8")).toBe("PRIVATE_AUTH_RULE");
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+      expect(statSync(target).uid).toBe(process.getuid?.());
+    }
+    const inputs = coreServices.readServiceOverrides(
+      infra,
+      coreServices.releaseServiceFiles(registry as never),
+    );
+    expect(
+      coreServices.staleOverrides(infra, inputs, { record: false }).map((o) => o.path),
+    ).toEqual(["config/traefik.yml"]);
+    expect(await run({ resume: true }), printed()).toBe(0);
+    expect(printed()).not.toContain("PRIVATE_AUTH_RULE");
+  });
+
+  it("resumes a recorded but interrupted private file write", async () => {
+    await addBackup("b1", { kitOverrides: archive([fixed, dynamic]) });
+    failing.add("render");
+    expect(await run()).toBe(1);
+    const recorded = state();
+    if (!recorded) throw new Error("no progress file");
+    const target = join(infra, prefix + key);
+    const temporary = join(dirname(target), ".auth.yml.1234567890abcdef.tmp");
+    rmSync(target);
+    writeFileSync(temporary, "partial", { mode: 0o600 });
+    coreServices.writeRestoreInstanceState(infra, {
+      ...recorded,
+      steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+      lease: null,
+      completedAt: null,
+    });
+    expect(await run({ resume: true }), printed()).toBe(0);
+    expect(existsSync(temporary)).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("PRIVATE_AUTH_RULE");
+  });
+
+  it("requires a release with a proxy even for a new dynamic rule", async () => {
+    registry.pop();
+    await addBackup("b1", { kitOverrides: archive([dynamic]) });
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+  });
+
+  it("stops if an access rule is removed during the final image pull", async () => {
+    await addBackup("b1", { kitOverrides: archive([dynamic]) });
+    expect(
+      await run(
+        {},
+        {
+          ensureImages: async (ids) => {
+            if (ids.includes("api")) rmSync(join(infra, prefix + key));
+          },
+        },
+      ),
+      printed(),
+    ).toBe(1);
+    expect(stepsDone()).toContain("7");
+    expect(calls).not.toContain("up");
+    expect(printed()).toContain("Cannot restore service overrides");
+  });
+
+  it.each([
+    { ...fixed, release: base },
+    { ...fixed, key: "api/custom.sh" },
+    { ...dynamic, key: "traefik/config/dynamic/generated-routes.yml" },
+    { ...dynamic, key: "traefik/config/dynamic/../traefik.yml" },
+    { ...dynamic, key: "traefik/config/dynamic/other.js" },
+    { ...dynamic, key: "../../.env" },
+  ])("rejects an untrusted target or release before writing the kit ($key)", async (file) => {
+    await addBackup("b1", { kitOverrides: archive([file]) });
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+    expect(calls).not.toContain("render");
+    expect(printed()).not.toContain("PRIVATE_AUTH_RULE");
+  });
+
+  it.each(["existing", "unexpected", "absent in backup", "linked parent", "writable parent"])(
+    "refuses a conflicting destination (%s) before writing any secrets",
+    async (problem) => {
+      await addBackup(
+        "b1",
+        problem === "absent in backup" ? {} : { kitOverrides: archive([dynamic]) },
+      );
+      const dir = join(infra, "overrides");
+      if (problem === "linked parent") symlinkSync(root, dir);
+      else if (problem === "writable parent") {
+        mkdirSync(dir);
+        chmodSync(dir, 0o775);
+      } else {
+        const target = join(
+          infra,
+          prefix + (problem === "existing" ? key : "traefik/config/dynamic/new.toml"),
+        );
+        mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+        writeFileSync(target, "different", { mode: 0o600 });
+      }
+      expect(await run()).toBe(1);
+      expectNoKitFiles();
+      expect(calls).not.toContain("render");
+    },
+  );
+
+  it.each(["deleted", "edited", "added", "public"])(
+    "checks for %s overrides on resume before starting services",
+    async (problem) => {
+      await addBackup("b1", { kitOverrides: archive([dynamic]) });
+      failing.add("render");
+      expect(await run()).toBe(1);
+      const target = join(infra, prefix + key);
+      expect(readFileSync(target, "utf8")).toBe("PRIVATE_AUTH_RULE");
+      if (problem === "deleted") rmSync(target);
+      if (problem === "edited") writeFileSync(target, "changed");
+      if (problem === "public") chmodSync(target, 0o644);
+      if (problem === "added")
+        writeFileSync(join(dirname(target), "other.toml"), "new", { mode: 0o600 });
+      expect(await run({ resume: true })).toBe(1);
+      expect(printed()).not.toContain("PRIVATE_AUTH_RULE");
+      expect(renderCalls).toHaveLength(1);
+    },
+  );
 });
 
 const feedPath = "data/overrides/feeds-overlay.json";
