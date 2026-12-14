@@ -18,10 +18,7 @@ const dnsMocks = vi.hoisted(() => ({ lookup: vi.fn() }));
 const serviceUrls = vi.hoisted(() => new Map<string, string>());
 const netMocks = vi.hoisted(() => ({ createConnection: vi.fn() }));
 
-vi.mock("@openmapx/core/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@openmapx/core/server")>()),
-  ...coreServerMocks,
-}));
+vi.mock("@openmapx/core/server", () => coreServerMocks);
 vi.mock("node:net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:net")>()),
   ...netMocks,
