@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, createQueryWrapper, render, screen } from "@/test";
+import { AdminDraftContext } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftStore } from "@/lib/admin/adminDraftStore";
+import { act, cleanup, createQueryWrapper, render, screen } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -108,6 +110,46 @@ describe("BackupScheduleSettings", () => {
     ).toBeVisible();
     expect(screen.getAllByText("Off")).toHaveLength(2);
     expect(screen.getByText("21:45")).toBeVisible();
+  });
+
+  it("switches the committed schedule when access changes without remounting", async () => {
+    const store = new AdminDraftStore();
+    const response = (time: string) =>
+      Response.json({
+        groups: [
+          {
+            id: "backups",
+            label: "Backups",
+            settings: [
+              setting("backups.scheduleEnabled", "boolean", true),
+              setting("backups.scheduleTime", "string", time),
+              setting("backups.keepLocal", "number", 3),
+              setting("backups.keepOffHost", "number", 14),
+              setting("backups.verifyWeekly", "boolean", false),
+            ],
+          },
+        ],
+      });
+    fetchMock
+      .mockImplementationOnce(async () => response("16:12"))
+      .mockImplementationOnce(async () => response("03:45"));
+    render(
+      <AdminDraftContext.Provider value={store}>
+        <BackupScheduleSettings />
+      </AdminDraftContext.Provider>,
+      { wrapper: createQueryWrapper() },
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    const owner = { apiUrl: "http://test.local", actorId: "first", role: "admin" };
+    act(() => store.bind(owner));
+    expect(await screen.findByText("16:12")).toBeVisible();
+    act(() => store.bind({ ...owner, actorId: "second" }));
+    expect(screen.queryByText("16:12")).toBeNull();
+    expect(await screen.findByText("03:45")).toBeVisible();
+    act(() => store.observeSession({ data: null, isPending: false }));
+    expect(screen.queryByText("03:45")).toBeNull();
+    expect(screen.getByText("Backup schedule unavailable.")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("does not invent defaults when the host settings cannot be read", async () => {

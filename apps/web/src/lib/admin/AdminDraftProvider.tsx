@@ -143,5 +143,10 @@ export function useAdminDraftAuthority() {
     store?.authoritySnapshot ?? emptySnapshot,
     store?.authoritySnapshot ?? emptySnapshot,
   );
-  return { present: !!store, owner: store?.authority, generation: store?.generation ?? 0 };
+  return {
+    present: !!store,
+    owner: store?.authority,
+    generation: store?.generation ?? 0,
+    scopeKey: store?.scopeKey,
+  };
 }
