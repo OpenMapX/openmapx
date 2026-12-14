@@ -17,7 +17,8 @@
 #      the database role RESTORE_REHEARSAL_EXTENSION_ROLE owning the schema
 #      RESTORE_REHEARSAL_EXTENSION_SCHEMA. A marker table is written in that
 #      schema as that role, and a marker file into Traefik's certificate
-#      volume, which backups hold as a tar archive.
+#      volume, which backups hold as a tar archive. The instance also has
+#      a feed edit, paired catalogue pins, a search table and a nearby places preference.
 #   3. Multipart uploads against MinIO through the API's client and the S3
 #      target (restore-rehearsal-s3.ts); then the scheduled backup S of a slot
 #      set after the seeding, its encrypted copy, and S's restore test against
@@ -34,12 +35,13 @@
 #   7. `restore-instance S` through R2's launcher, which re-runs itself in R1,
 #      is stopped right after the database swap: the replay marker is set, the
 #      API and data-manager refuse to start, and the lease is still held. The
-#      resumed run takes the lease over and finishes.
+#      resumed run takes the lease over and keeps the selected catalogue.
 #   8. The restored instance is checked: sign-ins and sessions, saved places,
 #      the erased user, the secrets, the adopted configuration, the rewritten
 #      user and groups, the extension's role and data, the volume's marker
 #      file, the images pulled back, the checks restore-instance recorded
 #      (no failing service check), the stack's health and the attention item.
+#      The feed and nearby places preference survive. The search table does not.
 #   9. The restored host's launcher exports S. The stock age CLI decrypts
 #      the export for comparison with the manifest in the local store.
 #
@@ -107,6 +109,8 @@ scheduled_backup=""
 manual_backup=""
 marker=""
 volume_marker=""
+old_catalog_operation=""
+old_catalog_commit=""
 smtp_password=""
 admin_header=""
 pull_events_pid=""
@@ -346,6 +350,92 @@ old_environment() {
   set_env BACKUPS_VERIFY_WEEKLY false
 }
 
+# Only R1 gets bootstrap locks. Keep the expected selection outside both
+# instances and let the agent create its own managed generation on startup.
+seed_operator_inputs() {
+  local dir="$old_dir/infra/docker"
+  sudo -n install -m 0600 -o "$old_user" -g "$old_user" \
+    "$root/infra/docker/transitous.lock.json" "$root/infra/docker/gbfs-catalog.lock.json" "$dir/"
+  (cd "$root/scripts" && node --import tsx -e '
+    const { readFileSync } = require("node:fs");
+    const { createCatalogPinSet, decodeLegacyPin, transitousPinSchema, gbfsPinSchema } = require("@openmapx/core/catalog-pins");
+    const pair = createCatalogPinSet(
+      decodeLegacyPin(readFileSync("../infra/docker/transitous.lock.json"), transitousPinSchema),
+      decodeLegacyPin(readFileSync("../infra/docker/gbfs-catalog.lock.json"), gbfsPinSchema),
+    );
+    console.log(JSON.stringify(pair));
+  ') >"$work/expected-pair.json" || fail "could not validate the checkout catalogue locks"
+
+  cat >"$work/feeds-overlay.json" <<'JSON'
+{"version":1,"sources":[{"spec":"gbfs","type":"url","region":"de","name":"rehearsal","url":"https://rehearsal.invalid/gbfs.json"}],"patches":[],"quarantine":[]}
+JSON
+  sudo -n install -d -m 0700 -o "$old_user" -g "$old_user" "$dir/data/overrides"
+  sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$work/feeds-overlay.json" "$dir/data/overrides/"
+}
+
+# Read through the two services as their configured users. The agent binds
+# infra/docker at the host path, while Data Manager sees data at /data.
+assert_operator_inputs() {
+  local uid="$1" agent manager selection
+  agent="$(running_service_container ops-agent)"
+  manager="$(running_service_container data-manager)"
+  [[ -n "$agent" && -n "$manager" ]] || fail "the catalogue or feed reader is not running"
+  docker exec "$manager" cat /data/overrides/feeds-overlay.json | cmp - "$work/feeds-overlay.json" ||
+    fail "Data Manager cannot read the original feed overlay"
+  # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
+  selection="$(docker exec -i --workdir "$instance_dir/infra/docker" "$agent" node -e '
+    const fs = require("node:fs");
+    const assert = require("node:assert/strict");
+    const [uid, oldOperation, oldCommit] = process.argv.slice(1);
+    assert.equal(process.getuid(), Number(uid));
+    const expected = JSON.parse(fs.readFileSync(0));
+    const generation = `catalog-pins/generations/${expected.generationId}.json`;
+    for (const path of ["data/overrides", "data/overrides/feeds-overlay.json", "catalog-pins",
+                        "catalog-pins/current.json", "catalog-pins/generations", generation]) {
+      const stat = fs.lstatSync(path);
+      assert.equal(stat.uid, Number(uid), path);
+      assert.equal(stat.mode & 0o777, stat.isDirectory() ? 0o700 : 0o600, path);
+    }
+    const pointer = JSON.parse(fs.readFileSync("catalog-pins/current.json"));
+    assert.equal(pointer.generationId, expected.generationId);
+    assert.deepEqual(JSON.parse(fs.readFileSync(generation)), expected);
+    assert.match(pointer.operationKey, /^opk1_[A-Za-z0-9_-]{16,64}$/);
+    assert.match(pointer.commitId, /^[0-9a-f-]{36}$/);
+    assert(pointer.operationKey !== oldOperation, "reused the original catalogue operation");
+    assert.notEqual(pointer.commitId, oldCommit);
+    assert(!fs.existsSync("catalog-pins/pending.json"));
+    if (oldOperation) {
+      for (const role of ["ops-agent", "host-cli"]) {
+        const control = `state/${role}/control`;
+        assert(!fs.existsSync(`${control}/executions/${oldOperation}.json`));
+        assert(!fs.existsSync(`${control}/catalog-commits/initialization-${oldOperation}.json`));
+      }
+    }
+    console.log(pointer.operationKey, pointer.commitId);
+  ' "$uid" "$old_catalog_operation" "$old_catalog_commit" <"$work/expected-pair.json")" ||
+    fail "the managed catalogue selection or its owner is wrong"
+  if [[ "$instance_dir" == "$old_dir" ]]; then
+    read -r old_catalog_operation old_catalog_commit <<<"$selection"
+  else
+    cmp "$work/interrupted-pointer.json" "$new_dir/infra/docker/catalog-pins/current.json" ||
+      fail "the resumed restore replaced the catalogue pointer"
+  fi
+}
+
+# Check with the normal reader as the new owner before starting the API and
+# Data Manager. A later startup must not repair or replace the selection.
+record_interrupted_inputs() {
+  cmp "$work/feeds-overlay.json" "$new_dir/infra/docker/data/overrides/feeds-overlay.json" ||
+    fail "the feed overlay was not restored by the database swap"
+  (cd "$root/scripts" && node --import tsx -e '
+    const { readFileSync } = require("node:fs");
+    const { readCatalogPinSet } = require("@openmapx/core/catalog-pins");
+    const expected = JSON.parse(readFileSync(process.argv[2]));
+    require("node:assert/strict").deepEqual(readCatalogPinSet(process.argv[1]), expected);
+  ' "$new_dir" "$work/expected-pair.json") || fail "the catalogue pair was not selected by the database swap"
+  cp "$new_dir/infra/docker/catalog-pins/current.json" "$work/interrupted-pointer.json"
+}
+
 rehearsal_install_old_instance() {
   step "Create the user $old_user and its instance directory"
   sudo -n useradd -u 2001 -G docker --no-create-home --shell /usr/sbin/nologin "$old_user"
@@ -359,6 +449,7 @@ rehearsal_install_old_instance() {
 
   step "Install release R1 through its launcher"
   logged init-old openmapx init . || fail "openmapx init failed"
+  seed_operator_inputs
   edit_old_env old_environment
   logged release openmapx compose release || fail "compose release failed"
   local checked
@@ -374,6 +465,9 @@ rehearsal_install_old_instance() {
     fail "the API does not run R1"
   [[ "$(sudo -n stat -c %u "$old_dir/infra/docker/state")" == "$old_uid" ]] ||
     fail "the old instance's state is not owned by $old_user"
+  step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
+  assert_operator_inputs "$old_uid"
+  sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
   create_admin_session
   refresh_admin_header
 
@@ -559,7 +653,35 @@ INSERT INTO $extension_schema.rehearsal_marker (id, note) VALUES (1, '$marker'),
 SQL
 }
 
+seed_search_marker() {
+  local seeded
+  seeded="$(platform_sql <<'SQL'
+SET ROLE openmapx_data_manager;
+CREATE SCHEMA IF NOT EXISTS osm_search;
+CREATE TABLE osm_search.rehearsal_marker (id integer PRIMARY KEY);
+INSERT INTO osm_search.rehearsal_marker VALUES (1);
+INSERT INTO data_manager.ambient_places_setting (singleton, enabled) VALUES (1, true)
+  ON CONFLICT (singleton) DO UPDATE SET enabled = EXCLUDED.enabled;
+SELECT (SELECT count(*) FROM osm_search.rehearsal_marker), enabled
+  FROM data_manager.ambient_places_setting WHERE singleton = 1;
+SQL
+  )" || fail "could not seed generated search data and the nearby places preference"
+  [[ "$seeded" == '1|t' ]] || fail "the search marker or nearby places preference was not seeded"
+}
+
+assert_search_omitted() {
+  local restored
+  restored="$(platform_sql <<'SQL'
+SELECT to_regclass('osm_search.rehearsal_marker') IS NULL, enabled
+  FROM data_manager.ambient_places_setting WHERE singleton = 1;
+SQL
+  )" || fail "could not check restored search data and the nearby places preference"
+  [[ "$restored" == 't|t' ]] || fail "generated search data survived or the nearby places preference was lost"
+}
+
 rehearsal_seed_data() {
+  step "Seed generated search data and a durable nearby places preference"
+  seed_search_marker
   step "Create the users, their saved places and the secrets"
   read -r user_a_password < <(openssl rand -hex 24) || fail "could not generate a password"
   read -r user_b_password < <(openssl rand -hex 24) || fail "could not generate a password"
@@ -835,6 +957,7 @@ rehearsal_restore_instance() {
   step "Check the replay marker"
   pending="$(platform_sql <<<"SELECT backup FROM public.restore_replay_pending")"
   [[ "$pending" == "$scheduled_backup" ]] || fail "restore_replay_pending holds '${pending}', not $scheduled_backup"
+  record_interrupted_inputs
 
   step "Start the API and data-manager on the unreplayed database"
   restored_compose up --detach --no-deps api data-manager >/dev/null || fail "could not start api and data-manager"
@@ -877,6 +1000,9 @@ rehearsal_restore_instance() {
 
 rehearsal_assert_restored() {
   assert_stack_healthy
+  step "Check the restored feed, selected catalogue and nearby places preference without the generated search table"
+  assert_operator_inputs "$(id -u)"
+  assert_search_omitted
   step "Check the sign-ins and the session from before the backup"
   local status count service copies line id found tag digest
   local -a services=()
@@ -1042,7 +1168,7 @@ rehearsal_exit() {
 rehearsal_main() {
   step "Check preconditions"
   local tool
-  for tool in docker node openssl pnpm curl awk git sudo age age-keygen tar; do
+  for tool in docker node openssl pnpm curl awk git sudo age age-keygen tar cmp; do
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   [[ "$rehearsal_extension" =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
