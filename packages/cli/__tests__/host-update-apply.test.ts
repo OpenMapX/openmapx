@@ -577,6 +577,26 @@ describe("update apply from the host", () => {
     },
   );
 
+  it("releases the service leases and data fence when stopped waiting for a backup", async () => {
+    const stop = new AbortController();
+    const lock = services.withBackupStoreLock;
+    mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+    await lock(infraDir, async () => {
+      vi.spyOn(services, "withBackupStoreLock").mockImplementationOnce((dir, run, signal) => {
+        const waiting = lock(dir, run, signal, 500);
+        stop.abort();
+        return waiting;
+      });
+      expect(await apply({}, false, stop.signal)).toBe(1);
+      expect(errors.join("\n")).toMatch(/abort/i);
+      expectNothingChanged();
+      expect(fence.settle).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ outcome: "unused" }),
+      );
+      expect(await services.recoverableLockHeld(services.backupStoreLockPath(infraDir))).toBe(true);
+    });
+  });
+
   it("leaves a failed update open with the ways on, and refuses the next apply", async () => {
     expect(await apply({ runApply: helperEnding("partial") })).toBe(1);
     const updateId = applied[0]?.update.updateId;
