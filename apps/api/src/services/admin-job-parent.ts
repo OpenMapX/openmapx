@@ -85,7 +85,7 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
   }
   if (ctx.jobType === "service.batch.run") return opsExecutionBudget("services.buildAll").processMs;
   // The backup's own root, after the job's backup listing and its other steps.
-  if (ctx.jobType === "backup.operation.run" || ctx.jobType === "backup.schedule.run")
+  if (ctx.jobType === "backup.operation.run")
     return opsExecutionBudget("backup.create").processMs + 5 * 60_000;
   return opsExecutionBudget(kind).processMs;
 }

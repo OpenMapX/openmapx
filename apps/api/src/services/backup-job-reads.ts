@@ -129,28 +129,6 @@ export async function readRecentScheduledRuns(limit: number): Promise<TickJob[]>
   ).map(tickJobOf);
 }
 
-/**
- * Whether the slot is served: a `backup.schedule.run` exists for it in any
- * status, or one started at or after it. A run that waited in the queue past
- * the next slot serves that slot too, so the two never run back to back.
- */
-export async function readScheduleSlotServed(slot: Date): Promise<boolean> {
-  const rows = await db
-    .select({ id: adminJob.id })
-    .from(adminJob)
-    .where(
-      and(
-        eq(adminJob.type, "backup.schedule.run"),
-        or(
-          sql`${adminJob.payload}->>'slot' = ${slot.toISOString()}`,
-          gte(adminJob.startedAt, slot),
-        ),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
-}
-
 /** The names of backups whose retention delete failed at or after `since`. */
 export async function readFailedRetentionDeletesSince(since: Date): Promise<string[]> {
   const rows = await db

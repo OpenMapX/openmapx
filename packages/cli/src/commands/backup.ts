@@ -65,6 +65,7 @@ import {
   runRestoreTest,
   withRestoreTestLock,
 } from "../lib/backup-restore-test";
+import { runDueBackup } from "../lib/backup-schedule";
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
@@ -1450,6 +1451,26 @@ export function registerBackupCommands(program: Command): void {
       } catch (err) {
         log.err((err as Error).message);
         completeCliCommand(err instanceof BackupInterruptedError ? 130 : 1);
+      }
+    });
+
+  backup
+    .command("run-due")
+    .description("Take the latest due daily instance backup on this host")
+    .action(async () => {
+      try {
+        assertRunsOnHost("backup run-due");
+        const result = await runDueBackup(repoPaths().root, createBackup);
+        if (result === "busy") {
+          log.info(
+            "Daily backup deferred. Check running services and open operations if this persists.",
+          );
+        } else if (result === "existing") {
+          log.info("The backup for this daily slot already exists.");
+        }
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(error instanceof BackupInterruptedError ? 130 : 1);
       }
     });
 

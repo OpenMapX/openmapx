@@ -1,12 +1,4 @@
-/**
- * The backup tick: every five minutes the API enqueues the daily scheduled
- * backup, the deletes of local count retention, the copy to the off-host
- * target and the weekly restore test, and raises or resolves the backups'
- * attention items. Every step reads the job table afresh and is
- * idempotent, so a restart loses nothing; the scheduler's per-task lock keeps
- * two API processes from running it at once, and the maintenance slot's unique
- * index decides a race with an update.
- */
+/** Periodic backup maintenance and attention. Only the host creates daily backups. */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { type AdminJobType, BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
@@ -38,13 +30,12 @@ import {
   readRecentCopyRuns,
   readRecentScheduledRuns,
   readRestoreVerifyRunsSince,
-  readScheduleSlotServed,
   readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
-import { isoWeekStart, mostRecentSlot, tickWaitsFor } from "./backup-schedule";
+import { isoWeekStart } from "./backup-schedule";
 import { observeBackupSchedule, readBackupScheduleOrigin } from "./backup-schedule-observation";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { matchesCopy, readTargetListing } from "./backup-targets/listing";
@@ -75,7 +66,6 @@ export interface BackupsTickDeps {
   /** The scheduled-backup settings through the settings service. */
   readSettings(): Promise<{
     scheduleEnabled: boolean;
-    scheduleTime: string;
     keepLocal: number;
     verifyWeekly: boolean;
   }>;
@@ -85,11 +75,6 @@ export interface BackupsTickDeps {
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
   /** Jobs with status `queued`, `running` or `cancel_pending`. */
   activeJobs(): Promise<TickJob[]>;
-  /**
-   * Whether a `backup.schedule.run` with `payload.slot` equal to the slot
-   * exists in any status, or one started at or after the slot.
-   */
-  scheduleSlotServed(slot: Date): Promise<boolean>;
   /** The database setup time, independent of user accounts and process uptime. */
   installedAt(): Promise<Date | null>;
   /** The names of backups whose retention delete failed at or after `since`. */
@@ -142,7 +127,6 @@ export function backupsTickDeps(): BackupsTickDeps {
     readBackupInventory: () => readBackupInventory(),
     readReleaseStatus: () => readReleaseStatus(),
     activeJobs: readActiveJobs,
-    scheduleSlotServed: readScheduleSlotServed,
     installedAt: readBackupScheduleOrigin,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
     staleFallbackSince: readStaleFallbackSince,
@@ -363,9 +347,9 @@ async function enqueueWeeklyRestoreTest(
 
 /**
  * Record the schedule before consulting the agent. With inventory available,
- * run the scheduled backup, local count retention, the copy, the weekly
+ * run local count retention, the copy, the weekly
  * restore test and the attention checks. While `release.status`
- * cannot be read it neither creates nor deletes a backup. A step that fails
+ * cannot be read it skips deletions. A step that fails
  * does not stop the later ones; the first failure is thrown at the end.
  */
 export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal): Promise<void> {
@@ -386,10 +370,8 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     if (failures.length) throw failures[0];
     return;
   }
-  const [activeJobs, status, installedAt] = await Promise.all([
-    deps.activeJobs(),
+  const [status, installedAt] = await Promise.all([
     deps.readReleaseStatus(),
-    // An unreadable setup time must never suppress an otherwise due backup.
     deps.installedAt().catch(() => null),
   ]);
   // The host can hold all services before publishing a record and after closing it.
@@ -397,33 +379,6 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   const releaseBusy =
     "unavailable" in status ? null : status.open || status.releaseLeaseHeld === true;
   const now = deps.now();
-
-  if (signal.aborted) return;
-  try {
-    const slot = mostRecentSlot({
-      now,
-      scheduleEnabled: settings.scheduleEnabled,
-      scheduleTime: settings.scheduleTime,
-      instanceId: inventory.instanceId,
-    });
-    if (
-      slot !== null &&
-      // A queued or running scheduled backup holds the maintenance slot; a newer slot waits for it.
-      !activeJobs.some((job) => job.type === "backup.schedule.run") &&
-      !activeJobs.some(tickWaitsFor) &&
-      releaseBusy === false &&
-      (installedAt === null || slot >= installedAt) &&
-      !(await deps.scheduleSlotServed(slot))
-    ) {
-      try {
-        await deps.enqueue("backup.schedule.run", { slot: slot.toISOString() }, null);
-      } catch (error) {
-        if (!(error instanceof ActiveMaintenanceConflict)) throw error;
-      }
-    }
-  } catch (error) {
-    failures.push(error);
-  }
 
   if (signal.aborted) return;
   try {

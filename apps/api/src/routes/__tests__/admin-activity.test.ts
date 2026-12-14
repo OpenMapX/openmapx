@@ -314,7 +314,7 @@ describe("Activity canonical producer", () => {
     const app = await createAdminTestApp(adminActivityRoute);
     const url = "/admin/jobs/0193e4a0-0000-7000-8001-000000000001/cancel";
     const refusal = {
-      error: "This extension change belongs to the host operator and cannot be canceled here",
+      error: "This job belongs to the host operator and cannot be canceled here",
       code: "JOB_HOST_OWNED",
     };
     try {

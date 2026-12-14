@@ -58,7 +58,6 @@ let state: {
   now: Date;
   settings: {
     scheduleEnabled: boolean;
-    scheduleTime: string;
     keepLocal: number;
     verifyWeekly: boolean;
   };
@@ -177,8 +176,6 @@ const enqueueThrows = (error: Error) => {
 };
 const enqueueCalls = (type?: string) =>
   state.enqueueCalls.filter((call) => type === undefined || call[0] === type);
-const createdJobs = (type: string) =>
-  state.jobs.filter((job) => job.type === type && job.id.startsWith("created-"));
 const attentionCalls = () => state.attention;
 const raisedKeys = () =>
   state.attention.flatMap((call) => (call[0] === "raise" ? [call[1].key] : []));
@@ -195,13 +192,6 @@ const deps: BackupsTickDeps = {
   },
   readReleaseStatus: async () => state.release,
   activeJobs: async () => state.jobs.filter(isActive),
-  scheduleSlotServed: async (slot) =>
-    state.jobs.some(
-      (job) =>
-        job.type === "backup.schedule.run" &&
-        ((job.payload as { slot?: string })?.slot === slot.toISOString() ||
-          (job.startedAt !== null && Date.parse(job.startedAt) >= slot.getTime())),
-    ),
   failedRetentionDeletesSince: async (since) =>
     state.jobs.flatMap((job) => {
       const payload = job.payload as { operation?: string; name?: string; reason?: string };
@@ -235,11 +225,6 @@ const deps: BackupsTickDeps = {
     // A yield, so concurrent ticks interleave as they would around the insert.
     await Promise.resolve();
     if (state.enqueueError) throw state.enqueueError;
-    if (
-      type === "backup.schedule.run" &&
-      state.jobs.some((job) => isActive(job) && job.type === type)
-    )
-      throw new ActiveMaintenanceConflict();
     state.nextId += 1;
     const id = `created-${state.nextId}`;
     state.jobs.push({
@@ -308,7 +293,7 @@ const signal = new AbortController().signal;
 beforeEach(() => {
   state = {
     now: new Date("2026-12-10T12:00:00Z"),
-    settings: { scheduleEnabled: true, scheduleTime: "04:00", keepLocal: 3, verifyWeekly: false },
+    settings: { scheduleEnabled: true, keepLocal: 3, verifyWeekly: false },
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
@@ -329,229 +314,29 @@ beforeEach(() => {
 });
 
 describe("runBackupsTick", () => {
-  it("enqueues exactly one catch-up after a long outage, without an actor", async () => {
+  it("leaves missed daily backups to the host, including across simultaneous ticks", async () => {
     now("2026-12-10T12:00:00Z");
     jobs([]);
-    await runBackupsTick(deps, signal);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("does not enqueue again for a slot whose job already ended", async () => {
-    jobs([
-      {
-        type: "backup.schedule.run",
-        status: "failed",
-        payload: { slot: "2026-12-10T04:00:00.000Z" },
-        finishedAt: "2026-12-10T04:30:00.000Z",
-      },
-    ]);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-  });
-
-  it("enqueues nothing while the schedule is off", async () => {
-    settings({ scheduleEnabled: false });
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-  });
-
-  it("one job per slot when two runs see the same inventory", async () => {
     await Promise.all([runBackupsTick(deps, signal), runBackupsTick(deps, signal)]);
-    expect(createdJobs("backup.schedule.run")).toHaveLength(1);
-  });
-
-  it.each(["platform.apply", "extension.install", "extension.remove", "backup.operation.run"])(
-    "waits while %s is active",
-    async (type) => {
-      jobs([{ type, status: "running", payload: { operation: "apply" } }]);
-      await runBackupsTick(deps, signal);
-      expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-    },
-  );
-
-  it("waits while release.status reports an open update, and while it cannot be read", async () => {
-    releaseStatus({ open: true, update: { backupId: "pre-update-a" } });
-    await runBackupsTick(deps, signal);
-    releaseStatusUnavailable();
-    await runBackupsTick(deps, signal);
-    state.release = { unavailable: true, unreadable: true };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.schedule.run")).toEqual([]);
   });
 
-  it("does not wait for a data job", async () => {
-    jobs([{ type: "data.operation.run", status: "running" }]);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
-  });
-
-  it("starts one scheduled backup even when an update check is running", async () => {
-    jobs([{ type: "system.update", status: "running", payload: { operation: "check" } }]);
-    await runBackupsTick(deps, signal);
-    expect(state.jobs.filter((job) => job.type === "backup.schedule.run")).toHaveLength(1);
-  });
-
-  it("treats a maintenance-slot refusal as waiting", async () => {
-    enqueueThrows(new ActiveMaintenanceConflict());
-    await expect(runBackupsTick(deps, signal)).resolves.toBeUndefined();
-  });
-
-  it("still reports through attention items when an enqueue fails otherwise, and then fails", async () => {
-    enqueueThrows(new Error("database unavailable"));
-    await expect(runBackupsTick(deps, signal)).rejects.toThrow("database unavailable");
-    expect(attentionCalls().length).toBeGreaterThan(0);
-  });
-
-  it("supersedes a slot whose job never started", async () => {
-    jobs([
-      {
-        type: "backup.schedule.run",
-        status: "queued",
-        payload: { slot: "2026-12-09T04:00:00.000Z" },
-      },
-    ]);
-    now("2026-12-10T05:00:00Z");
-    await runBackupsTick(deps, signal);
-    // The queued job holds the maintenance slot; backup-stale reports the gap.
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-  });
-
-  it("counts a slot as served by an older slot's run that started after it", async () => {
-    jobs([
-      {
-        type: "backup.schedule.run",
-        status: "succeeded",
-        payload: { slot: "2026-12-09T04:00:00.000Z" },
-        startedAt: "2026-12-10T04:10:00.000Z",
-        finishedAt: "2026-12-10T09:00:00.000Z",
-      },
-    ]);
-    now("2026-12-10T09:05:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-  });
-
-  it("enqueues the next slot after a run that started before it", async () => {
-    jobs([
-      {
-        type: "backup.schedule.run",
-        status: "succeeded",
-        payload: { slot: "2026-12-09T04:00:00.000Z" },
-        startedAt: "2026-12-09T04:01:00.000Z",
-        finishedAt: "2026-12-09T05:00:00.000Z",
-      },
-    ]);
-    now("2026-12-10T05:00:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("uses the instance's offset for an empty schedule time", async () => {
-    settings({ scheduleTime: "" });
-    state.inventory = {
-      ...inventoryOf([]),
-      instanceId: "2b1f9a0e-0000-4000-8000-000000000000",
-    };
-    const { slotOffsetMinutes } = await import("../backup-schedule");
-    const offset = slotOffsetMinutes("2b1f9a0e-0000-4000-8000-000000000000");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      [
-        "backup.schedule.run",
-        { slot: new Date(Date.UTC(2026, 11, 10, 4, offset)).toISOString() },
-        null,
-      ],
-    ]);
-  });
-
-  it("takes no slot from before the install and the next slot when it arrives", async () => {
-    state.installedAt = new Date("2026-12-10T11:00:00Z");
-    now("2026-12-10T11:01:00Z");
-    await runBackupsTick(deps, signal);
-    now("2026-12-11T03:59:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-    now("2026-12-11T04:01:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-11T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("takes today's slot on an instance installed before it", async () => {
-    state.installedAt = new Date("2026-12-10T03:00:00Z");
-    now("2026-12-10T04:02:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("catches up exactly once on an instance installed long ago and down for days", async () => {
-    state.installedAt = new Date("2025-06-01T00:00:00Z");
-    jobs([
-      {
-        type: "backup.schedule.run",
-        status: "succeeded",
-        payload: { slot: "2026-12-05T04:00:00.000Z" },
-        startedAt: "2026-12-05T04:00:10.000Z",
-        finishedAt: "2026-12-05T05:00:00.000Z",
-      },
-    ]);
-    now("2026-12-10T12:00:00Z");
-    await runBackupsTick(deps, signal);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("catches up as before when the install time cannot be read", async () => {
-    state.installedAt = new Error("database unavailable");
-    now("2026-12-10T12:00:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("catches up once after a process restart before the first account exists", async () => {
+  it("reads the setup time for restore test warnings before the first account exists", async () => {
     const setup = new Date("2026-12-10T03:00:00Z");
     query.wheres = [];
-    query.rows = [[{ at: setup }], [{ at: setup }]];
-    now("2026-12-10T05:01:00Z");
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await runBackupsTick({ ...deps, installedAt: backupsTickDeps().installedAt }, signal);
-    }
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-    expect(query.wheres).toHaveLength(2);
+    query.rows = [[{ at: setup }]];
+    await runBackupsTick({ ...deps, installedAt: backupsTickDeps().installedAt }, signal);
+    expect(query.wheres).toHaveLength(1);
     const origin = new PgDialect().sqlToQuery(query.wheres[0] as SQL);
     expect(origin.params).toEqual(["backup-schedule-origin"]);
   });
 
-  it("still backs up when the setup timestamp is missing", async () => {
-    state.installedAt = null;
-    now("2026-12-10T05:01:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
-  });
-
-  it("includes the slot at the exact database setup time", async () => {
-    state.installedAt = new Date("2026-12-10T04:00:00Z");
-    now("2026-12-10T04:01:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
-    ]);
+  it("still reports attention items when retention cannot enqueue a job", async () => {
+    inventoryWithScheduled(10);
+    enqueueThrows(new Error("database unavailable"));
+    await expect(runBackupsTick(deps, signal)).rejects.toThrow("database unavailable");
+    expect(attentionCalls().length).toBeGreaterThan(0);
   });
 
   it("does not report a fresh instance as stale before its first slot", async () => {
@@ -562,15 +347,6 @@ describe("runBackupsTick", () => {
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.schedule.run")).toEqual([]);
     expect(raisedKeys()).not.toContain("backup-stale");
-  });
-
-  it("waits for the release lease before scheduling a backup during host update preparation", async () => {
-    releaseStatus({ open: false, releaseLeaseHeld: true });
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-    releaseStatus({ open: false });
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
   });
 
   it("waits for the release lease before pruning during host update preparation", async () => {
@@ -751,14 +527,6 @@ describe("runBackupsTick", () => {
     expect(enqueueCalls("backup.operation.run")).toEqual([]);
   });
 
-  it("plans no retention delete behind the scheduled backup it has just enqueued", async () => {
-    inventoryWithScheduled(10);
-    settings({ keepLocal: 3 });
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
-    expect(enqueueCalls("backup.operation.run")).toEqual([]);
-  });
-
   it("plans no retention delete while a manual create is active", async () => {
     inventoryWithScheduled(10);
     settings({ keepLocal: 3 });
@@ -884,14 +652,14 @@ describe("runBackupsTick", () => {
     expect(enqueueCalls()).toEqual([]);
   });
 
-  it("still takes the scheduled backup when the observation cannot be saved", async () => {
+  it("does not invent a stale warning when the observation cannot be saved", async () => {
     state.inventory = inventoryOf([]);
     state.staleFallbackSince = "2026-12-05T12:00:00.000Z";
     const error = new Error("Cannot record the schedule");
     const observeSchedule = vi.fn().mockRejectedValue(error);
     await expect(runBackupsTick({ ...deps, observeSchedule }, signal)).rejects.toBe(error);
     expect(observeSchedule).toHaveBeenCalledWith(true, state.now);
-    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
+    expect(enqueueCalls("backup.schedule.run")).toHaveLength(0);
     expect(raisedKeys()).not.toContain("backup-stale");
   });
 
@@ -1490,29 +1258,6 @@ describe("backupsTickDeps().latestOperationRuns", () => {
       at: "2026-12-09T05:00:00.000Z",
       jobId: "job-prune",
     });
-  });
-});
-
-describe("backupsTickDeps().scheduleSlotServed", () => {
-  beforeEach(() => {
-    query.wheres = [];
-    query.rows = [];
-  });
-
-  it("matches the slot's own run or a scheduled run started at or after the slot", async () => {
-    query.rows = [[{ id: "job-late" }]];
-    await expect(
-      backupsTickDeps().scheduleSlotServed(new Date("2026-12-10T04:00:00.000Z")),
-    ).resolves.toBe(true);
-    const source = new PgDialect().sqlToQuery(query.wheres[0] as SQL);
-    expect(source.sql).toContain(`"admin_job"."type" = $1`);
-    expect(source.sql).toContain(`"admin_job"."payload"->>'slot' = $2`);
-    expect(source.sql).toContain(`"admin_job"."started_at" >= $3`);
-    expect(source.params.slice(0, 2)).toEqual(["backup.schedule.run", "2026-12-10T04:00:00.000Z"]);
-    query.rows = [[]];
-    await expect(
-      backupsTickDeps().scheduleSlotServed(new Date("2026-12-10T04:00:00.000Z")),
-    ).resolves.toBe(false);
   });
 });
 

@@ -1025,7 +1025,6 @@ export async function resumeAdminJobObservation(
       "service.restart",
       "service.core.restart",
       "backup.operation.run",
-      "backup.schedule.run",
       "data.operation.run",
       "system.diagnostics.collect",
     ].includes(ctx.jobType ?? "") &&

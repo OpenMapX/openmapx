@@ -407,19 +407,52 @@ describe.skipIf(
     expect(await checksAfter(before)).toHaveLength(1);
   });
 
+  const hostRun = (admissionMarker: string) =>
+    state.db
+      .insert(adminJob)
+      .values({
+        type: "backup.schedule.run",
+        status: "running",
+        startedAt: new Date(),
+        payload: { slot: new Date().toISOString(), admissionMarker },
+      })
+      .onConflictDoNothing()
+      .returning();
+
+  it.each(["queued", "running"] as const)(
+    "leaves a %s scheduled backup to the host",
+    async (status) => {
+      const job = await seed("backup.schedule.run", {}, status);
+      await expect(jobRunner.enqueue(job.type, {}, null)).rejects.toThrow(/host/);
+      await expect(jobRunner.requestCancellation(job.id)).resolves.toBe("host-owned");
+      // Let the real pump inspect this fixture once. Restore the suite's hold
+      // before another case can enqueue work.
+      const target = jobRunner as unknown as { pump(): Promise<void> };
+      vi.mocked(target.pump).mockRestore();
+      const pump = vi.spyOn(target, "pump");
+      try {
+        await jobRunner.initialize();
+        expect(pump).toHaveBeenCalledOnce();
+        await pump.mock.results[0]?.value;
+        await jobRunner.reconcile();
+        expect(await row(job.id)).toEqual(job);
+      } finally {
+        pump.mockRestore();
+        holdPump();
+      }
+    },
+  );
+
   it("refuses update writes as unsupported, not busy, while a scheduled backup holds the slot", async () => {
     const admissionMarker = randomUUID();
-    const slot = new Date().toISOString();
     const before = await updateChecks();
-    await jobRunner.enqueue("backup.schedule.run", { slot, admissionMarker }, null);
+    await hostRun(admissionMarker);
     const { UnsupportedSystemUpdateOperation } = await import("../system-update-request");
     for (const operation of ["apply", "finish"])
       await expect(jobRunner.enqueue("system.update", { operation }, null)).rejects.toBeInstanceOf(
         UnsupportedSystemUpdateOperation,
       );
-    await expect(
-      jobRunner.enqueue("backup.schedule.run", { slot: `${slot}x`, admissionMarker }, null),
-    ).rejects.toThrow(/already active/);
+    expect(await hostRun(admissionMarker)).toHaveLength(0);
     expect(await jobsMarked(admissionMarker)).toHaveLength(1);
     expect(await checksAfter(before)).toEqual([]);
   });
@@ -432,8 +465,7 @@ describe.skipIf(
   ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
     const admissionMarker = randomUUID();
     const before = await updateChecks();
-    const enqueueBackup = () =>
-      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null);
+    const enqueueBackup = () => hostRun(admissionMarker);
     const enqueueReader = () =>
       reader === "diagnostics"
         ? jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null)
@@ -464,11 +496,7 @@ describe.skipIf(
     await expect(
       jobRunner.enqueue("backup.copy.run", { name: "nightly", admissionMarker }, null),
     ).rejects.toThrow(/already active/);
-    await jobRunner.enqueue(
-      "backup.schedule.run",
-      { slot: admissionMarker, admissionMarker },
-      null,
-    );
+    await hostRun(admissionMarker);
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 

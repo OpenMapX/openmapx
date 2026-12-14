@@ -85,9 +85,9 @@ export async function handleDataOperationJob(ctx: JobContext): Promise<Record<st
 }
 
 /** The labels the API gives a backup it creates for a job. */
-function backupJobLabels(purpose: "manual" | "scheduled", jobId: string): Record<string, string> {
+function backupJobLabels(jobId: string): Record<string, string> {
   return {
-    [services.BACKUP_RESERVED_LABELS.purpose]: purpose,
+    [services.BACKUP_RESERVED_LABELS.purpose]: "manual",
     [services.BACKUP_RESERVED_LABELS.job]: jobId,
   };
 }
@@ -249,7 +249,7 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
           kind: "backup.create",
           backupId,
           ...(scopeIds.length > 0 ? { scope: { serviceIds: scopeIds } } : {}),
-          labels: backupJobLabels("manual", ctx.jobId),
+          labels: backupJobLabels(ctx.jobId),
         },
         "admin-job.backup.create",
       );
@@ -314,62 +314,6 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
     }
     default:
       throw new Error(`Unsupported backup operation: ${String(op)}`);
-  }
-}
-
-/**
- * A `backup.schedule.run` job: the instance backup of one schedule slot,
- * named after the slot. The inventory is read outside the job's journal, so
- * the journal holds only the one `backup.create` and an API restart recovers
- * the job from that operation's retained result. A slot whose backup exists
- * already, as after the database was restored to before the slot's job,
- * succeeds without asking the agent for anything; an entry of that name that
- * is not a usable instance backup fails the job and names it.
- */
-export async function handleBackupScheduleJob(
-  ctx: JobContext,
-): Promise<{ backupId: string; slot: string }> {
-  try {
-    const slot = ctx.payload.slot;
-    const slotTime = typeof slot === "string" ? new Date(slot) : null;
-    if (
-      typeof slot !== "string" ||
-      !slotTime ||
-      Number.isNaN(slotTime.getTime()) ||
-      slotTime.toISOString() !== slot
-    )
-      throw new Error(`Invalid backup schedule slot: ${String(slot)}`);
-    const backupId = services.defaultBackupName(slotTime);
-    const inventory = await readBackupInventory({ maxAgeMs: 0 });
-    const existing = inventory.backups.find((backup) => backup.backupId === backupId);
-    if (existing) {
-      const reason = existing.corrupt
-        ? (existing.corruptReason ?? "corrupt")
-        : existing.foreign
-          ? "another instance"
-          : existing.incompatibleKeys
-            ? "incompatible keys"
-            : existing.checks?.integrity?.ok === false
-              ? "failed integrity check"
-              : existing.scope !== "instance"
-                ? `scope ${existing.scope ?? "unknown"}`
-                : null;
-      if (!reason) {
-        await ctx.log(`The backup ${backupId} of this slot exists already`);
-        return { backupId, slot };
-      }
-      throw new Error(
-        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); secure the existing backup and free the name before retrying`,
-      );
-    }
-    const result = await executeAdminJobOperation(
-      ctx,
-      { kind: "backup.create", backupId, labels: backupJobLabels("scheduled", ctx.jobId) },
-      "admin-job.backup.schedule",
-    );
-    return { backupId: result.backupId, slot };
-  } finally {
-    invalidateBackupInventory();
   }
 }
 

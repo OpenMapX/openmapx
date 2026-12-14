@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
+import { services } from "@openmapx/core/server";
 import { filesystemFor } from "@openmapx/core/storage";
 import { newestRestorableInstance, readBackupStaleness } from "./backup-attention";
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
@@ -12,7 +13,6 @@ import {
   readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
 } from "./backup-job-reads";
-import { nextSlot } from "./backup-schedule";
 import { resolveSetting, resolveSettingValues } from "./settings";
 import { readStorageStatus } from "./storage-status";
 
@@ -159,7 +159,7 @@ function summarise(
   const local = usable.filter((entry) => !entry.foreign && !entry.incompatibleKeys);
   const newest = newestOf(local);
   const newestInstance = newestOf(local.filter((entry) => entry.scope === "instance"));
-  const slot = nextSlot({
+  const slot = services.nextSlot({
     now,
     scheduleEnabled: settings.scheduleEnabled,
     scheduleTime: settings.scheduleTime,
@@ -280,7 +280,7 @@ export async function readAdminBackupStatus(
   };
   if (inventory === null) {
     const slot = settings.scheduleTime
-      ? nextSlot({
+      ? services.nextSlot({
           now,
           scheduleEnabled: settings.scheduleEnabled,
           scheduleTime: settings.scheduleTime,

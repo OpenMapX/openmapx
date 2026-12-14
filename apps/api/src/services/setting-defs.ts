@@ -1,5 +1,6 @@
 import { isComponentId } from "@openmapx/core/component-id";
 import { type PrivacySource, privacySourceSchema } from "@openmapx/core/privacy";
+import { services } from "@openmapx/core/server";
 import { camelToUpperSnake } from "@openmapx/core/services/config-env-names";
 
 /**
@@ -624,7 +625,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     type: "string",
     envOnly: true,
     default: "",
-    validate: (value) => typeof value === "string" && /^(|([01]\d|2[0-3]):[0-5]\d)$/.test(value),
+    validate: services.validBackupScheduleTime,
   },
   {
     group: "backups",

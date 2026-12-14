@@ -30,7 +30,15 @@ export function loadInfraEnv(rootDir?: string): void {
       const fileValues = parseInfraEnvFile(envFile);
       // Backup commands read these settings directly from the host file.
       const differing = Object.entries(fileValues)
-        .filter(([name]) => name !== "BACKUP_RECIPIENTS" && name !== "RETENTION_BACKUP_DAYS")
+        .filter(
+          ([name]) =>
+            ![
+              "BACKUP_RECIPIENTS",
+              "RETENTION_BACKUP_DAYS",
+              "BACKUPS_SCHEDULE_TIME",
+              "BACKUPS_SCHEDULE_ENABLED",
+            ].includes(name),
+        )
         .filter(([name, value]) => process.env[name] !== undefined && process.env[name] !== value)
         .map(([name]) => name)
         .sort();
