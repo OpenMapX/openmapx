@@ -514,7 +514,7 @@ describe("the recovery kit", () => {
 
   it("writes a kit that reads back with modes, platform, instance id and a bound journal", async () => {
     const infra = await infraWithKeysJournalAndGeneration({
-      platform: { version: 1, backupRetentionDays: { source: "database", value: 14 } },
+      platform: { version: 1, defaultRegion: { source: "database", value: "europe/austria" } },
     });
     await appendErasureRequest(journalPath(infra), Buffer.from(KEYS.journal, "base64url"), "u1");
     const out = join(tmp, "recovery-kit.tar");
@@ -523,7 +523,7 @@ describe("the recovery kit", () => {
     expect((kit.entries.get("secrets/secrets-key")?.mode ?? 0) & 0o777).toBe(0o444);
     expect(kit.entries.get(RECOVERY_KIT_PATHS.journal)?.mode).toBe(0o600);
     expect(kit.entries.get(RECOVERY_KIT_PATHS.instanceId)?.mode).toBe(0o644);
-    expect(kit.platform.backupRetentionDays).toEqual({ source: "database", value: 14 });
+    expect(kit.platform.defaultRegion).toEqual({ source: "database", value: "europe/austria" });
     expect(kit.instanceId).toBe(readInstanceId(infra));
     expect(result.journal).toEqual(kit.journal);
     expect(result.journal).toEqual({ coverageStartedAt: "2026-12-01T00:00:00.000Z", requests: 1 });

@@ -16,7 +16,7 @@ crashScenario({
       method: "POST",
       path: /\/configuration-maintenance\/[^/]+\/settle$/,
     });
-    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    const submitted = await host.changeDefaultRegion("europe/austria");
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     // The configuration helper ended before the agent settles the fence.
     await settle.entered;

@@ -12,7 +12,7 @@ crashScenario({
     const before = host.currentRevision();
     expect(before).not.toBeNull();
     const interrupted = host.interruptMaintenancePrepare();
-    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    const submitted = await host.changeDefaultRegion("europe/austria");
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     await interrupted;
     expect((await host.submitDataJob()).status).toBe(409);

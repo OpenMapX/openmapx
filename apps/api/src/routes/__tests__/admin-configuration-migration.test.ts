@@ -34,7 +34,7 @@ const document = {
   settings: {},
   platform: {
     version: 1,
-    backupRetentionDays: { source: "database", value: 14 },
+    defaultRegion: { source: "database", value: "europe/austria" },
   } as const,
   integrations: [],
   serviceConfigs: [],
@@ -85,7 +85,7 @@ it.each([
   },
 );
 
-it("previews a retention import without export keys", async () => {
+it("previews a region import without export keys", async () => {
   const result = {
     previewId: "11111111-1111-4111-8111-111111111111",
     fingerprint: "a".repeat(64),
@@ -110,7 +110,7 @@ it("previews a retention import without export keys", async () => {
   const response = await preview();
   expect(response.statusCode).toBe(200);
   expect(response.json()).toEqual(result);
-  expect(response.json().platform.values.backupRetentionDays).toBe(14);
+  expect(response.json().platform.values.defaultRegion).toBe("europe/austria");
   expect(response.body).not.toContain("backupRecipients");
   expect(mocks.preview).toHaveBeenCalledWith(expect.objectContaining({ document }));
 });

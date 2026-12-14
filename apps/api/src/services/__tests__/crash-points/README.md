@@ -64,7 +64,7 @@ Every `docker run` container gets its own `hostname`, `hosts` and `resolv.conf` 
 
 The fake engine answers ordinary `psql -c` queries in a read-only transaction. For a host release it accepts only the CLI’s complete data admission transactions, rebuilt from validated arguments. Each runs in a separate PostgreSQL session. The driver counts the writes as effects and omits the fingerprint, backup state and fence reads.
 
-Administrative configuration changes still run through the API, the agent and the data-manager's fence until the runtime Docker path is retired. `changePlatformConfiguration()` changes the backup retention from the admin panel, which the API and the agent read, so the change runs a configuration maintenance: the agent's prepare, the fence, the generation's render, the configuration helper's replacement of both services and the settle.
+`changeDefaultRegion()` changes the default region through Admin. Data Manager and the operations agent both read the region. The agent prepares the change, blocks new data jobs, renders the generation and replaces Data Manager. The configuration helper then replaces the agent. The new agent releases the data fence.
 
 ## Migrations, backups and probes
 

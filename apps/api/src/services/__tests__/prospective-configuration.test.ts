@@ -130,7 +130,7 @@ it("preserves the agent-observed platform projection when collecting unrelated d
   const platform = {
     version: 1 as const,
     domain: { source: "database" as const, value: "adopted.example.test" },
-    backupRetentionDays: { source: "database" as const, value: 45 },
+    defaultRegion: { source: "database" as const, value: "europe/austria" },
   };
   vi.stubEnv("DOMAIN", "host.example.test");
   const payload = await buildConfigurationInput(undefined, platform);

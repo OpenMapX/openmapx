@@ -248,7 +248,7 @@ it("reads the host channel on every invocation, independently of platform settin
       services: [],
       input: {
         ...input,
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 17 } },
+        platform: { version: 1, defaultRegion: { source: "database", value: "europe/austria" } },
       },
     });
     const docker = fakeDocker();
@@ -260,7 +260,7 @@ it("reads the host channel on every invocation, independently of platform settin
       release: services.parseReleaseManifest(manifestJson),
       input: {
         ...input,
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 31 } },
+        platform: { version: 1, defaultRegion: { source: "database", value: "europe/france" } },
       },
     });
     await expect(checkRelease({ docker })).rejects.toThrow(/disabled/);

@@ -151,9 +151,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           ...(release
             ? { runningRelease: releaseManifest("checked-runtime-release-00", "8", 999) }
             : {}),
+          // Give both protected services a shared input so the helper must
+          // replace both. The crash suite covers the real region consumers.
           environment: {
-            "ops-agent": { RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}" },
-            api: { RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}" },
+            "ops-agent": { OPENMAPX_REGION: "${OPENMAPX_REGION:-}" },
+            api: { OPENMAPX_REGION: "${OPENMAPX_REGION:-}" },
           },
           configurationHelperVersion: "1",
           configurationHelperLaunchResponseLoss: mode === "launch-reply-lost",
@@ -397,7 +399,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               await previewAdminPlatformConfiguration(
                 {
                   expectedCurrentRevisionId: host.initial.revisionId,
-                  changes: { version: 1, backupRetentionDays: { source: "database", value: 14 } },
+                  changes: {
+                    version: 1,
+                    defaultRegion: { source: "database", value: "europe/austria" },
+                  },
                 },
                 headers,
                 { client },
