@@ -4,25 +4,9 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-Data-manager publishes a rebuilt search index, notable places, Overture
-release, OSM POI snapshot or set of conflation links by renaming the new copy
-into place and dropping the old one afterwards. API searches no longer wait
-for a publication, also while a backup runs. Publications of the search index,
-notable places and Overture data instead wait for a running backup, at most a
-second per attempt, and fail after about two minutes of retries, leaving the
-data set as last published. A backup therefore always holds each data set as
-it was last published. A publication that commits in the first moments of a
-backup makes that backup fail; a backup that meets an Overture, OSM POI or
-link publication can fail with "deadlock detected". Both leave no archive.
+Data Manager publishes a rebuilt search index, notable places, Overture release, OSM POI snapshot or set of matching links by renaming the new copy into place and dropping the old one afterwards. Searches can continue during publication. A regional nearby-places build keeps the last good generation live if a source changes during the build.
 
-Backups leave out what data-manager rebuilds and never serves: unpublished and
-replaced copies (the `__staging` and `__previous` schemas and tables), nearby
-places' unfinished planet candidates, and the rows of Overture conflation's
-workspace and embedding cache. After a restore, an Overture conflation that was
-running starts again from OSM extraction, and a planet build of nearby places
-that was running cannot be resumed: discard its candidate and publish again.
-A regional nearby-places build fails, and keeps the last good generation live,
-when a source data set it read was republished during the build.
+Automatic rollback snapshots preserve published search and place data. They omit unpublished and replaced copies, unfinished nearby places candidates and the contents of the matching workspace and embedding cache. A publication can time out after about two minutes waiting for a snapshot. A concurrent publication can also cause the snapshot to fail.
 
 The API now deletes, once a day, the records whose period the privacy
 catalogue declares: sessions, administrator confirmations, OAuth tokens and
@@ -48,9 +32,4 @@ released installation exists. Operators who schedule backups or rebuilds.
 
 ## Required action
 
-Install fresh with an empty database volume, as for the migration baseline:
-there is no upgrade path for the API's migrations or for data-manager's runtime
-schemas. Rebuild the data sets after installing. Schedule backups so that they
-do not overlap planned rebuilds, and run a publication or backup that failed
-because of the other again afterwards. See Backup & restore in the
-administration docs.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or migration path from pre-beta, including through backup and restore. Rebuild the datasets after installing. Schedule updates outside large publications and [retry interrupted work](https://docs.openmapx.org/administration/backup-and-restore/#backups-during-data-publications).
