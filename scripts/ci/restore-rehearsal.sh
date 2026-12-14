@@ -403,6 +403,7 @@ assert_proxy_access() {
 
 assert_proxy_rules() {
   local uid="$1" path file
+  step "Check private proxy files, the authentication challenge and the authorized redirect"
   for path in traefik.yml dynamic/rehearsal.yml; do
     file="$instance_dir/infra/docker/overrides/services/traefik/config/$path"
     [[ "$(sudo -n stat -c '%u:%a:%h' "$file")" == "$uid:600:1" ]] ||
@@ -410,7 +411,7 @@ assert_proxy_rules() {
     sudo -n cmp "$work/${path##*/}" "$file" || fail "the proxy override $path differs"
   done
   assert_proxy_access
-  step "Verified private proxy files, HTTP 401 without credentials and authenticated redirect with the operator header"
+  echo "Verified HTTP 401 without credentials and authenticated redirect with the operator header"
 }
 
 # Only R1 gets bootstrap locks. Keep the expected selection outside both
@@ -531,8 +532,8 @@ rehearsal_install_old_instance() {
     fail "the API does not run R1"
   [[ "$(sudo -n stat -c %u "$old_dir/infra/docker/state")" == "$old_uid" ]] ||
     fail "the old instance's state is not owned by $old_user"
-  step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
   assert_proxy_rules "$old_uid"
+  step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
   assert_operator_inputs "$old_uid"
   sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
   create_admin_session
@@ -1067,8 +1068,8 @@ rehearsal_restore_instance() {
 
 rehearsal_assert_restored() {
   assert_stack_healthy
-  step "Check the restored feed, selected catalogue and nearby places preference without the generated search table"
   assert_proxy_rules "$(id -u)"
+  step "Check the restored feed, selected catalogue and nearby places preference without the generated search table"
   assert_operator_inputs "$(id -u)"
   assert_search_omitted
   step "Check the sign-ins and the session from before the backup"
