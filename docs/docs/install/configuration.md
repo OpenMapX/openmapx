@@ -218,6 +218,6 @@ Configure and inspect `/imprint`, `/terms` and `/privacy` before accepting users
 
 ### Backups and alerts
 
-- The host sets [daily backups, copy limits and weekly restore tests](../administration/backup-and-restore.md#scheduled-backups) in `infra/docker/.env`. The [age limit](../administration/backup-and-restore.md#count-retention) uses `RETENTION_BACKUP_DAYS` when the host manages it.
+- The host sets [daily backups, copy limits and weekly restore tests](../administration/backup-and-restore.md#scheduled-backups) in `infra/docker/.env` using `BACKUPS_SCHEDULE_ENABLED`, `BACKUPS_SCHEDULE_TIME`, `BACKUPS_KEEP_LOCAL`, `BACKUPS_KEEP_OFF_HOST` and `BACKUPS_VERIFY_WEEKLY`. The [age limit](../administration/backup-and-restore.md#count-retention) uses `RETENTION_BACKUP_DAYS` when the host manages it.
 - [Backup encryption](../administration/backup-and-restore.md#encryption) requires `BACKUP_RECIPIENTS` in `infra/docker/.env` for downloads, exports and off-host copies. The next transfer reads the file without a restart. Shell overrides have no effect on recipient selection.
 - [Notifications](../administration/monitoring.md#notifications) use `OPERATIONS_NOTIFY_SEVERITY`, `OPERATIONS_NOTIFY_EMAIL` and `OPERATIONS_NOTIFY_WEBHOOK_URL`. `OPERATIONS_WATCHDOG` controls [automatic restarts](../administration/monitoring.md#watchdog).
