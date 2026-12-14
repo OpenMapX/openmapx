@@ -12,11 +12,7 @@ import {
   readServiceOverrides,
   type ServiceOverrides,
 } from "./service-overrides";
-import {
-  TRAEFIK_DYNAMIC_FILE_NAME,
-  TRAEFIK_ROUTES_FILE,
-  TRAEFIK_STATIC_GENERATION_FILE,
-} from "./traefik-files";
+import { TRAEFIK_ROUTES_FILE, TRAEFIK_STATIC_GENERATION_FILE } from "./traefik-files";
 import { readWritableCopySeeds } from "./writable-copies";
 
 export const OVERRIDE_INPUTS = "override-inputs.json";
@@ -169,13 +165,16 @@ function verifyProxy(
   if (sha256(actual) !== proxy.static) throw new Error("Unmatched static configuration");
   const directory = relative(infraDir, agentStatePaths(infraDir).traefikDynamic).split(sep);
   withDirectories(root, directory, false, (live) => {
-    const watched = live
-      .listBounded(4096)
-      .filter((name) => name !== TRAEFIK_ROUTES_FILE && TRAEFIK_DYNAMIC_FILE_NAME.test(name));
+    // Traefik also loads nested rules and uppercase extensions. Account for
+    // every entry, including the generated file whose contents we omit.
+    live.fileIdentity(TRAEFIK_ROUTES_FILE);
+    const watched = live.listBounded(4096).filter((name) => name !== TRAEFIK_ROUTES_FILE);
     if (
       watched.length !== Object.keys(proxy.dynamic).length ||
       watched.some(
-        (name) => sha256(live.read(name, MAX_SERVICE_FILE_BYTES)) !== proxy.dynamic[name],
+        (name) =>
+          !Object.hasOwn(proxy.dynamic, name) ||
+          sha256(live.read(name, MAX_SERVICE_FILE_BYTES)) !== proxy.dynamic[name],
       )
     )
       throw new Error("Unmatched watched configuration");

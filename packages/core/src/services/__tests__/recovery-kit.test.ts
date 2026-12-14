@@ -386,52 +386,71 @@ describe("recovering applied service overrides", () => {
     );
   });
 
-  it.each(["removed", "pending", "added", "linked", "live", "extra", "deleted", "static"])(
-    "stops before creating an incomplete kit for a %s override",
-    async (problem) => {
-      const { infra, root, live, put } = await rendered();
-      checkRecoveryKitSources(infra);
-      const generation = currentConfigurationGeneration(infra);
-      checkRestoredOverrideGeneration(infra, generation);
-      switch (problem) {
-        case "removed":
-          rmSync(join(root, mounted));
-          break;
-        case "pending":
-          put(join(root, proxy), "different");
-          break;
-        case "added":
-          put(join(root, "traefik/config/dynamic/new.toml"), secret);
-          break;
-        case "linked":
-          linkSync(join(root, gate), join(tmp, "other"));
-          break;
-        case "live":
-          put(join(live, "auth.yml"), "different");
-          break;
-        case "extra":
-          put(join(live, "stray.yaml"), secret);
-          break;
-        case "deleted":
-          rmSync(join(live, "middlewares.yml"));
-          break;
-        case "static": {
-          const path = join(infra, "state/ops-agent/configuration/current/traefik/traefik.yml");
-          chmodSync(path, 0o600);
-          put(path, "different");
-        }
+  it.each([
+    "removed",
+    "pending",
+    "added",
+    "linked",
+    "live",
+    "extra",
+    "nested",
+    "uppercase",
+    "linked routes",
+    "deleted",
+    "static",
+  ])("stops before creating an incomplete kit for a %s override", async (problem) => {
+    const { infra, root, live, put } = await rendered();
+    checkRecoveryKitSources(infra);
+    const generation = currentConfigurationGeneration(infra);
+    checkRestoredOverrideGeneration(infra, generation);
+    switch (problem) {
+      case "removed":
+        rmSync(join(root, mounted));
+        break;
+      case "pending":
+        put(join(root, proxy), "different");
+        break;
+      case "added":
+        put(join(root, "traefik/config/dynamic/new.toml"), secret);
+        break;
+      case "linked":
+        linkSync(join(root, gate), join(tmp, "other"));
+        break;
+      case "live":
+        put(join(live, "auth.yml"), "different");
+        break;
+      case "extra":
+        put(join(live, "stray.yaml"), secret);
+        break;
+      case "nested":
+        put(join(live, "custom/auth.yml"), secret);
+        break;
+      case "uppercase":
+        put(join(live, "AUTH-EXTRA.YML"), secret);
+        break;
+      case "linked routes":
+        rmSync(join(live, "generated-routes.yml"));
+        symlinkSync(join(root, gate), join(live, "generated-routes.yml"));
+        break;
+      case "deleted":
+        rmSync(join(live, "middlewares.yml"));
+        break;
+      case "static": {
+        const path = join(infra, "state/ops-agent/configuration/current/traefik/traefik.yml");
+        chmodSync(path, 0o600);
+        put(path, "different");
       }
-      const file = join(tmp, "failed.tar");
-      const error =
-        "Cannot back up service overrides. Check file permissions and render the intended configuration before retrying.";
-      expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
-      expect(() => checkRestoredOverrideGeneration(infra, generation)).toThrow(
-        /Cannot verify the restored service overrides/,
-      );
-      await expect(writeRecoveryKit(infra, file)).rejects.toThrow(new Error(error));
-      expect(existsSync(file)).toBe(false);
-    },
-  );
+    }
+    const file = join(tmp, "failed.tar");
+    const error =
+      "Cannot back up service overrides. Check file permissions and render the intended configuration before retrying.";
+    expect(() => checkRecoveryKitSources(infra)).toThrow(new Error(error));
+    expect(() => checkRestoredOverrideGeneration(infra, generation)).toThrow(
+      /Cannot verify the restored service overrides/,
+    );
+    await expect(writeRecoveryKit(infra, file)).rejects.toThrow(new Error(error));
+    expect(existsSync(file)).toBe(false);
+  });
 
   it("refuses an override without an applied generation", async () => {
     const infra = await infraWithKeysJournalAndGeneration();

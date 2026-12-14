@@ -157,6 +157,8 @@ export interface RestoreInstanceDeps {
   /** The registered services, read when called. */
   registry(): Promise<Pick<coreServices.ServiceRegistry, "list">>;
   render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
+  applyHardlinksBeforeStart(): Promise<void>;
+  verifyRenderedOverrides: typeof coreServices.checkRestoredOverrideGeneration;
   /** `docker compose <args>` on the stack; resolves to its exit code. */
   compose(args: readonly string[]): Promise<number>;
   /**
@@ -256,18 +258,9 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
       return registry;
     },
     render: (options) => renderComposeForRepo({ rootDir, ...options }),
-    compose: async (args) => {
-      // A start applies the generation's hardlink plan first, as `compose up` does.
-      if (args[0] === "up" && !args.includes("--no-deps")) {
-        await applyGeneratedHardlinksBeforeStart();
-        const infraDir = join(rootDir, "infra", "docker");
-        coreServices.checkRestoredOverrideGeneration(
-          infraDir,
-          coreServices.currentConfigurationGeneration(infraDir),
-        );
-      }
-      return dockerComposeStream([...args]);
-    },
+    applyHardlinksBeforeStart: () => applyGeneratedHardlinksBeforeStart(),
+    verifyRenderedOverrides: coreServices.checkRestoredOverrideGeneration,
+    compose: (args) => dockerComposeStream([...args]),
     ensureImages: async (serviceIds, options) => {
       await ensureComposeImages(serviceIds, { ...options, paths: repoPaths(rootDir) });
     },
@@ -800,7 +793,7 @@ function kitRetentionDays(kit: RecoveryKit, env: Record<string, string | undefin
 /**
  * The checks a backup's kit fails for good, before anything of it is
  * written: the journal's backup (asked), its key set and coverage, the
- * kit's platform settings and retention, and the instance directory `.env`
+ * kit's service files, platform settings and retention, and the instance directory `.env`
  * will name. Null when the journal's backup was not confirmed.
  */
 async function checkKit(context: KitContext): Promise<KitChecks | null> {
@@ -818,6 +811,7 @@ async function checkKit(context: KitContext): Promise<KitChecks | null> {
   // The renders read it; refused here, as they would refuse it.
   const configuration = context.kit.entries.get(coreServices.RECOVERY_KIT_CONFIGURATION_PATH);
   if (configuration) coreServices.parseRecoveryKitConfiguration(configuration.bytes);
+  if (context.kit.serviceOverrides.length) await checkedOverrideRelease(context);
   const journalKit = await chooseJournalKit(context);
   if (journalKit === null) return null;
   const kitEnv = kitBytes(context.kit, coreServices.RECOVERY_KIT_PATHS.env).toString("utf8");
@@ -917,7 +911,7 @@ function assertDirectoriesOrMissing(infraDir: string, path: string): void {
     }
     if (!stats.isDirectory()) throw new Error(`infra/docker/${directory} is not a directory`);
     if (
-      path.startsWith(OVERRIDES_PREFIX) &&
+      (path.startsWith(OVERRIDES_PREFIX) || path.startsWith("state/ops-agent/")) &&
       (stats.uid !== process.geteuid?.() || (stats.mode & 0o022) !== 0)
     )
       throw new Error("Unsafe service overrides directory");
@@ -965,6 +959,14 @@ function restoredSelection(rootDir: string) {
 
 const OVERRIDES_PREFIX = "overrides/services/";
 
+/** Check the launcher's release before fencing a fresh host and again on resume. */
+async function checkedOverrideRelease({ deps, kit }: KitContext) {
+  const registry = await deps.registry();
+  const release = coreServices.releaseServiceFiles(registry.list());
+  coreServices.checkOverrideRelease(kit.serviceOverrides, release);
+  return release;
+}
+
 /**
  * The launcher has switched to the recorded release. Only that release's
  * built-in files and Traefik's supported dynamic files may be restored.
@@ -981,9 +983,7 @@ async function serviceOverrideFiles(run: RestoreRun, complete: boolean): Promise
       if (pathExists(serviceRoot)) throw new Error("Unexpected overrides");
       return [];
     }
-    const registry = await run.deps.registry();
-    const release = coreServices.releaseServiceFiles(registry.list());
-    coreServices.checkOverrideRelease(entries, release);
+    const release = await checkedOverrideRelease(run);
     const files = entries.map(({ key, bytes }) => ({
       path: OVERRIDES_PREFIX + key,
       bytes,
@@ -1534,7 +1534,12 @@ async function renderAndStart(run: RestoreRun): Promise<void> {
   removeRestoredConfiguration(run.infraDir);
   if (enabledServiceIds.length === 0) return;
   await run.deps.ensureImages(enabledServiceIds, { withDependencies: true });
+  await run.deps.applyHardlinksBeforeStart();
   await serviceOverrideFiles(run, true);
+  run.deps.verifyRenderedOverrides(
+    run.infraDir,
+    coreServices.currentConfigurationGeneration(run.infraDir),
+  );
   await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
 }
 

@@ -63,6 +63,8 @@ The kit saves the [service file overrides](../install/managing-services.md#servi
 
 If an instance backup reports a problem with overrides, check for edits or missing files under `infra/docker/overrides/services/`. Review the intended rules and permissions, apply the configuration and test access before retrying. Do not remove a restriction just to make a backup pass. Keep each file at or below 1 MiB. The kit accepts up to 256 files and 16 MiB of encoded overrides in total.
 
+For Traefik, also check `infra/docker/state/ops-agent/traefik/dynamic/` for unexpected files or subdirectories. Traefik can load rules there that the recovery kit cannot reproduce. Keep custom rules directly in `infra/docker/overrides/services/traefik/config/dynamic/` with lowercase `.yml`, `.yaml` or `.toml` extensions. Keep the site private while you reconcile any differences and verify access.
+
 For transit, the kit includes local feed edits at `infra/docker/data/overrides/feeds-overlay.json` and the selected Transitous and GBFS catalogue versions as a pair. It omits pending proposals, older versions, downloads and generated timetables. Protect private feed files and any alternative overlay path such as `TRANSITOUS_FEEDS_OVERLAY_PATH` separately. The backup always reads the default file if present.
 
 A damaged catalogue selection or an invalid local overlay stops the instance backup. If the backup reports a problem with the overlay, check the permissions even if you have never edited a feed. The deployment account must own `infra/docker`, `infra/docker/data` and, if present, `infra/docker/data/overrides`. Only that account may write to those directories.
