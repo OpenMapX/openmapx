@@ -12,7 +12,9 @@ const {
   STORED_SETTING_KEYS,
   settingEnvName,
 } = await import("../setting-defs");
-const { assertSettingsEnvironment, settingEnvVar } = await import("../settings");
+const { assertSettingsEnvironment, resolveSettingValues, settingEnvVar } = await import(
+  "../settings"
+);
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const API_SOURCE = join(REPO_ROOT, "apps/api/src");
@@ -180,6 +182,20 @@ describe("environment variables of settings", () => {
       expect(environment[name], name).toBeDefined();
       expect(example, name).toMatch(new RegExp(`^#? ?${name}=`, "m"));
       expect(docs, name).toContain(`\`${name}\``);
+    }
+  });
+
+  it("uses the schedule defaults for blank host values and refuses invalid overrides", async () => {
+    const controls = envSettings.filter((def) => def.group === "backups");
+    for (const def of controls) vi.stubEnv(settingEnvName(def.key), "");
+    expect(await resolveSettingValues(controls.map((def) => def.key))).toEqual(
+      Object.fromEntries(controls.map((def) => [def.key, def.default])),
+    );
+    for (const def of controls) {
+      const name = settingEnvName(def.key);
+      vi.stubEnv(name, "invalid");
+      expect(() => assertSettingsEnvironment()).toThrow(name);
+      vi.stubEnv(name, "");
     }
   });
 

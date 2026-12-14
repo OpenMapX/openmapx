@@ -28,7 +28,7 @@ import {
 } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { attentionObservation } from "../db/attention-item-schema";
+import { readScheduleEnabledSince } from "./backup-schedule-observation";
 import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
@@ -328,47 +328,6 @@ export async function readLastCopyRun(): Promise<{
 /** When the oldest job still in the table was created, or null when there is none. */
 export async function readOldestJobCreatedAt(): Promise<string | null> {
   const [row] = await db.select({ at: min(adminJob.createdAt) }).from(adminJob);
-  return row?.at ? new Date(row.at).toISOString() : null;
-}
-
-const SCHEDULE_OBSERVATION = "backup-schedule";
-
-/**
- * The scheduler records only the transition needed for the stale alert. Refresh
- * the off marker while disabled so it survives observation pruning. A first
- * sighting of an already active schedule must never postpone an overdue alert.
- */
-export async function observeBackupSchedule(enabled: boolean, now: Date, database = db) {
-  const values = { since: now, updatedAt: now, data: { enabled } };
-  if (!enabled) {
-    await database
-      .insert(attentionObservation)
-      .values({ key: SCHEDULE_OBSERVATION, ...values })
-      .onConflictDoUpdate({ target: attentionObservation.key, set: values });
-    return;
-  }
-  await database
-    .update(attentionObservation)
-    .set(values)
-    .where(
-      and(
-        eq(attentionObservation.key, SCHEDULE_OBSERVATION),
-        eq(attentionObservation.data, { enabled: false }),
-      ),
-    );
-}
-
-export async function readScheduleEnabledSince(database = db): Promise<string | null> {
-  const [row] = await database
-    .select({ at: attentionObservation.since })
-    .from(attentionObservation)
-    .where(
-      and(
-        eq(attentionObservation.key, SCHEDULE_OBSERVATION),
-        eq(attentionObservation.data, { enabled: true }),
-      ),
-    )
-    .limit(1);
   return row?.at ? new Date(row.at).toISOString() : null;
 }
 

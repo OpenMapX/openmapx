@@ -22,7 +22,7 @@ import {
 } from "./attention-notifications";
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
-import { observeBackupSchedule, readScheduleEnabledSince } from "./backup-job-reads";
+import { observeBackupSchedule, readScheduleEnabledSince } from "./backup-schedule-observation";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
@@ -1269,15 +1269,18 @@ dbDescribe("stored attention list", () => {
 
   it("grants the first backup slot time only after observing an off-to-on transition", async () => {
     const start = new Date("2026-12-10T09:00:00Z");
-    const enabled = new Date("2026-12-10T11:00:00Z");
+    const enabled = new Date("2026-12-20T11:00:00Z");
     await observeBackupSchedule(true, start, fixture.db);
     expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
     await observeBackupSchedule(false, start, fixture.db);
     expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
+    await pruneAttentionState(enabled, fixture.db);
     await observeBackupSchedule(true, enabled, fixture.db);
-    await observeBackupSchedule(true, new Date("2026-12-12T12:00:00Z"), fixture.db);
+    await observeBackupSchedule(true, new Date("2026-12-22T12:00:00Z"), fixture.db);
     expect(await readScheduleEnabledSince(fixture.db)).toBe(enabled.toISOString());
-    await observeBackupSchedule(false, new Date("2026-12-12T13:00:00Z"), fixture.db);
+    await pruneAttentionState(new Date("2026-12-30T12:00:00Z"), fixture.db);
+    expect(await readScheduleEnabledSince(fixture.db)).toBe(enabled.toISOString());
+    await observeBackupSchedule(false, new Date("2026-12-30T13:00:00Z"), fixture.db);
     expect(await readScheduleEnabledSince(fixture.db)).toBeNull();
   });
 

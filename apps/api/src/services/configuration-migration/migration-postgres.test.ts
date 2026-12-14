@@ -297,6 +297,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             maxErrorBytes: 65536,
           }),
         );
+      expect(Object.keys(portable.settings).filter((key) => key.startsWith("backups."))).toEqual(
+        [],
+      );
       expect(portable.integrations).toEqual(
         expect.arrayContaining([{ integrationId: "alpha", config: { value: "migrated" } }]),
       );
@@ -481,8 +484,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         operationKey: createDurableOpsKey("migration.test.backups", randomUUID()),
         document: { ...document("not-written"), settings: controls },
       });
-      for (const key of Object.keys(controls))
+      for (const key of Object.keys(controls)) {
         expect(denied.denials).toContain(`account:settings:${key}:not_portable`);
+        await expect(state.fixture.sql`INSERT INTO system_setting (key, value)
+          VALUES (${key}, 'false')`).rejects.toMatchObject({
+          constraint_name: "system_setting_key_check",
+        });
+      }
     });
     it("denies secret injection and stale source with zero selected writes", async () => {
       const { jobRunner } = await import("../job-runner");

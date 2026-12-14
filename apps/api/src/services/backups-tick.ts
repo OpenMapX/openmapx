@@ -31,7 +31,6 @@ import {
 import { backupExportEncryption } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import {
-  observeBackupSchedule,
   readActiveJobs,
   readFailedCopyCount,
   readFailedRetentionDeletesSince,
@@ -46,6 +45,7 @@ import {
 } from "./backup-job-reads";
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor } from "./backup-schedule";
+import { observeBackupSchedule } from "./backup-schedule-observation";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
@@ -80,6 +80,7 @@ export interface BackupsTickDeps {
     keepLocal: number;
     verifyWeekly: boolean;
   }>;
+  observeSchedule(enabled: boolean, now: Date): Promise<void>;
   /** `readBackupInventory()`; throws when the agent does not answer. */
   readBackupInventory(): Promise<BackupInventory>;
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
@@ -104,7 +105,7 @@ export interface BackupsTickDeps {
    * when the daily backup resumed; the stale reading's start when no
    * scheduled run exists.
    */
-  staleFallbackSince(enabled: boolean, now: Date): Promise<string | null>;
+  staleFallbackSince(): Promise<string | null>;
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
   /**
@@ -151,6 +152,7 @@ export function backupsTickDeps(): BackupsTickDeps {
   return {
     now: () => new Date(),
     readSettings: readBackupSettings,
+    observeSchedule: observeBackupSchedule,
     readBackupInventory: () => readBackupInventory(),
     readReleaseStatus: () => readReleaseStatus(),
     activeJobs: readActiveJobs,
@@ -158,10 +160,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     installedAt: readInstalledAt,
     startedAt: processStartedAt,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
-    staleFallbackSince: async (enabled, now) => {
-      await observeBackupSchedule(enabled, now);
-      return readStaleFallbackSince();
-    },
+    staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
     latestOperationRuns: async () => {
       const ofOperation = (operation: string) =>
@@ -405,18 +404,26 @@ async function enqueueWeeklyRestoreTest(
 }
 
 /**
- * One run: the scheduled backup, local count retention, the copy, the weekly restore test, then the items. When
- * the inventory cannot be read it does nothing else. While `release.status`
+ * Record the schedule before consulting the agent. With inventory available,
+ * run the scheduled backup, local count retention, the copy, the weekly
+ * restore test and the attention checks. While `release.status`
  * cannot be read it neither creates nor deletes a backup. A step that fails
  * does not stop the later ones; the first failure is thrown at the end.
  */
 export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
   const settings = await deps.readSettings();
+  const failures: unknown[] = [];
+  try {
+    await deps.observeSchedule(settings.scheduleEnabled, deps.now());
+  } catch (error) {
+    failures.push(error);
+  }
   let inventory: BackupInventory;
   try {
     inventory = await deps.readBackupInventory();
   } catch {
+    if (failures.length) throw failures[0];
     return;
   }
   const [activeJobs, status] = await Promise.all([deps.activeJobs(), deps.readReleaseStatus()]);
@@ -425,7 +432,6 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   const releaseBusy =
     "unavailable" in status ? null : status.open || status.releaseLeaseHeld === true;
   const now = deps.now();
-  const failures: unknown[] = [];
 
   if (signal.aborted) return;
   try {
@@ -527,7 +533,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       await Promise.all([
         deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
         deps.latestOperationRuns(),
-        deps.staleFallbackSince(settings.scheduleEnabled, now),
+        deps.staleFallbackSince(),
         deps.recentCopyRuns(COPY_RUNS_READ),
         deps.targetRuns(),
         deps.raisedCopyFailureKeys(),

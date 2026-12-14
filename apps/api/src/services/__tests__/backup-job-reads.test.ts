@@ -61,9 +61,9 @@ const {
   readOldestJobCreatedAt,
   readRecentCopyRuns,
   readRestoreVerifyRunsSince,
-  readScheduleEnabledSince,
   readStaleFallbackSince,
 } = await import("../backup-job-reads");
+const { readScheduleEnabledSince } = await import("../backup-schedule-observation");
 
 const rendered = (fragment: unknown) => new PgDialect().sqlToQuery(fragment as SQL);
 const only = () => {

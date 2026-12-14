@@ -102,6 +102,8 @@ import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./servi
 import { installedIntegrationTrust, readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
+import { observeBackupSchedule } from "./services/backup-schedule-observation";
+import { readBackupSettings } from "./services/backup-status";
 import { handleBackupCopyJob } from "./services/backup-targets/copy";
 import { registerBackupsTargetRetention } from "./services/backup-targets/retention";
 import { registerBackupsTick } from "./services/backups-tick";
@@ -678,6 +680,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         ONE_DAY_MS,
       ),
     );
+
+    // Record a host change before the first status request, even with the agent offline.
+    // The backup tick retries if the observation could not be written at startup.
+    await readBackupSettings()
+      .then(({ scheduleEnabled }) => observeBackupSchedule(scheduleEnabled, new Date()))
+      .catch((err) => server.log.warn(err, "Could not record backup schedule state"));
 
     runRetention();
     intervals.push(setInterval(runRetention, ONE_DAY_MS));
