@@ -598,9 +598,52 @@ apply_backup_schedule 23:56
     expect(script).toContain('assert_backup_schedule "$scheduled_time"');
   });
 
+  it.each(["ok", "early", "missing", "duplicate", "failed", "unreadable"])(
+    "requires one scheduled backup from competing host launches (%s)",
+    (mode) => {
+      const result = runFixture(
+        `
+date() { echo 120; }
+sleep() { [[ "$1" == 60 ]] && echo waited; }
+openmapx() {
+  [[ "$*" == "backup run-due" ]] || return 42
+  echo run >>"$work/invocations"
+  [[ "$mode" != failed ]]
+}
+platform_sql() {
+  local sql
+  sql="$(cat)"
+  [[ "$sql" == *"public.admin_job"* && "$sql" == *"backup.schedule.run"* && "$sql" == *"1970-01-01T00:03:00.000Z"* ]] || return 49
+  if [[ ! -e "$work/invocations" ]]; then
+    if [[ "$mode" == early ]]; then echo 1; else echo 0; fi
+    return
+  fi
+  case "$mode" in
+    missing) echo 0 ;;
+    duplicate) echo 2 ;;
+    unreadable) return 1 ;;
+    *) echo 1 ;;
+  esac
+}
+run_scheduled_backup 180 1970-01-01T00:03:00.000Z
+cat "$work/invocations"
+`,
+        mode,
+      );
+      if (mode === "ok") {
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim().split("\n")).toEqual(["waited", "run", "run"]);
+      } else {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("scheduled backup");
+      }
+    },
+  );
+
   it("restores the scheduled backup of the slot it set after the seeding", () => {
     expect(script).toContain("date -u -d '-1 hour' +%H:%M");
     expect(script).toContain("job.payload?.slot === process.env.SLOT");
+    expect(script).toContain('run_scheduled_backup "$slot_epoch" "$slot"');
     expect(script).toContain('wait_for_new_job backup.schedule.run "" 900 "$slot"');
     expect(script).toContain('".$scheduled_backup.omxbackup.age"');
   });

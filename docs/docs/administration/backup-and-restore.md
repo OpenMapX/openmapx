@@ -5,7 +5,7 @@ description: Verify a backup, protect an off-host copy, restore selected service
 
 # Back up and restore
 
-As a full administrator, open **Admin → System → Backups**. On the host, run `openmapx backup` from the instance directory as its owner. Both use `infra/docker/backups/`. The panel needs the operations agent to list the store. A [daily backup](#scheduled-backups) runs by default.
+As a full administrator, open **Admin → System → Backups**. On the host, run `openmapx backup` from the instance directory as its owner. Both use `infra/docker/backups/`. The panel needs the operations agent to list the store. For [daily backups](#scheduled-backups), set up a timer on the host.
 
 - [Create and test an instance backup](#creating-a-backup) before making changes.
 - [Keep an encrypted copy off the host](#off-host-copies-and-encryption) and store its decryption key separately.
@@ -83,7 +83,9 @@ After a rollback, check `openmapx data overture-status` before [resuming Overtur
 
 ## Scheduled backups
 
-See **System → Backups → Schedule and retention** for the current schedule and copy limits. Only the host operator can change them. Configuration transfer leaves them out.
+Set up **one timer on the host** to run `openmapx backup run-due` every five minutes. The command checks whether a daily backup is due and takes it locally, even when the API is down. It needs a running PostGIS service. The API still handles off-host copies, count retention, weekly restore tests and alerts.
+
+See **System → Backups → Schedule and retention** for the schedule and copy limits applied to the API. Only the host operator can change them. Configuration transfer leaves them out. An enabled schedule and a next run time do not confirm a timer is installed.
 
 To change the schedule, edit the existing `infra/docker/.env` as the deployment account. Set only the values you need.
 
@@ -95,9 +97,56 @@ To change the schedule, edit the existing `infra/docker/.env` as the deployment 
 | `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
 | `BACKUPS_VERIFY_WEEKLY`    | `true`  | [Test the database](#test-the-database) from the newest eligible local instance backup once a week. Set to `false` to skip automatic tests. |
 
-Check the limits before applying them. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**. The API waits during conflicting operations.
+The timer reads the file on each invocation. Pause it before making changes if a backup would interrupt service. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**.
 
 A new instance waits for the first scheduled time at or after database setup. After downtime, OpenMapX catches up only the most recent missed backup. Restarting the API, creating the first account or deleting an account does not change the setup time.
+
+### Set up the host timer
+
+On Linux with systemd, save the following as `/etc/systemd/system/openmapx-backup.service`. Replace the user, instance directory and launcher path with the ones from [installation](../install/getting-started.md). Use the deployment account with Docker access. Test the launcher from that directory first. Running it can immediately take a due backup and briefly stop services with archived volumes.
+
+```ini
+[Unit]
+Description=Take the daily OpenMapX backup when due
+
+[Service]
+Type=oneshot
+User=openmapx
+WorkingDirectory=/home/openmapx/openmapx
+ExecStart=/usr/local/bin/openmapx backup run-due
+```
+
+Save the following as `/etc/systemd/system/openmapx-backup.timer`.
+
+```ini
+[Unit]
+Description=Check the OpenMapX backup schedule every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable the timer and check its next invocation.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now openmapx-backup.timer
+systemctl list-timers openmapx-backup.timer
+```
+
+If you use cron instead, add this line to the deployment account’s crontab. Adjust both paths and make sure cron can find Docker.
+
+```cron
+*/5 * * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx backup run-due
+```
+
+After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers a busy store, a stopped database, an open update or a restore in progress. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
+
+The host records one attempt per scheduled time. After an interruption, let the next check inspect the recorded attempt, or run `openmapx backup run-due` yourself. If a service lease remains, first [check the interrupted operation](../install/upgrading.md#operations-whose-outcome-is-unknown). A failed attempt is not retried that day. Inspect any existing backup under that name and [take a manual backup](#creating-a-backup) if necessary.
 
 ### Count retention
 
@@ -260,7 +309,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 4. Check for erasures made after the newest available copy. The rebuild uses the newest usable journal for the instance in the local store. It cannot replay requests that never reached that copy. Resolve any missing coverage before exposing data. Re-import damaged or missing newer kits. Only confirm the newest-backup prompt after checking every target.
 5. **Before starting the rebuild**, block public traffic to the new host, block its access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
 6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
-7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated. Review the [restored schedule and copy limits](#scheduled-backups) and the [maximum backup age](#count-retention) before reconnecting the backup target.
+7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated. Review the [restored schedule and copy limits](#scheduled-backups) and the [maximum backup age](#count-retention) before reconnecting the backup target. On the replacement host, [set up the timer](#set-up-the-host-timer) after these checks. Leave it off on test instances.
 8. Review the restored service overrides against current access policy. A backup can bring back retired passwords or proxy rules. Replace outdated credentials and apply any changes. For [Traefik basic authentication](../guides/supporting-infrastructure.md#check-the-routes), verify that a private window prompts for credentials, the current credentials work and retired ones fail before reopening access.
 9. Check the restored feed edits and selected catalogue versions. Restore any external feed files before the next transit build. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
 

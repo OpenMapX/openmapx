@@ -20,8 +20,8 @@
 #      volume, which backups hold as a tar archive. The instance also has
 #      a feed edit, paired catalogue pins, a search table and a nearby places preference.
 #   3. Multipart uploads against MinIO through the API's client and the S3
-#      target (restore-rehearsal-s3.ts); then the scheduled backup S of a slot
-#      set after the seeding, its encrypted copy, and S's restore test against
+#      target (restore-rehearsal-s3.ts); then two launchers compete to take
+#      scheduled backup S, followed by its encrypted copy and restore test against
 #      the real PostGIS image.
 #   4. User B is erased, then the manual backup M is taken and copied, so M's
 #      erasure journal holds the erasure S does not.
@@ -845,6 +845,30 @@ SQL
   done <<<"$jobs"
 }
 
+# The slot comes from date -u below. No API worker should serve it, even if
+# applying the schedule took longer than expected. Both launchers must exit
+# cleanly and the one winner must leave its result visible in Admin.
+run_scheduled_backup() {
+  local epoch="$1" slot="$2" delay query count first second failed=0
+  delay=$((epoch - $(date -u +%s)))
+  if ((delay > 0)); then
+    sleep "$delay"
+  fi
+  query="SELECT count(*) FROM public.admin_job WHERE type='backup.schedule.run' AND payload->>'slot'='$slot'"
+  count="$(platform_sql <<<"$query")" || fail "could not check for a scheduled backup"
+  [[ "$count" == 0 ]] || fail "scheduled backup started before the host command"
+
+  logged daily-first openmapx backup run-due &
+  first=$!
+  logged daily-second openmapx backup run-due &
+  second=$!
+  wait "$first" || failed=1
+  wait "$second" || failed=1
+  ((failed == 0)) || fail "a scheduled backup launcher failed"
+  count="$(platform_sql <<<"$query")" || fail "could not count scheduled backup jobs"
+  [[ "$count" == 1 ]] || fail "expected one scheduled backup job after competing launches, found $count"
+}
+
 rehearsal_scheduled_backup() {
   step "Wait for Data Manager to apply the extension's endpoints"
   wait_for_extension_apply
@@ -856,8 +880,7 @@ rehearsal_scheduled_backup() {
   scheduled_time="$(date -u -d "@$slot_epoch" +%H:%M)"
   slot="$(date -u -d "@$slot_epoch" +%Y-%m-%dT%H:%M:00.000Z)"
   apply_backup_schedule "$scheduled_time"
-  # The schedule runs every five minutes, so the slot is served within ten.
-  # Only this slot's job was taken after the seeding.
+  run_scheduled_backup "$slot_epoch" "$slot"
   job="$(wait_for_new_job backup.schedule.run "" 900 "$slot")"
   wait_for_job "$job" 1800
   scheduled_backup="$(job_result "$job" 'r.backupId')" || fail "the scheduled backup has no name"
