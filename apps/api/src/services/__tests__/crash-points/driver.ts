@@ -2441,15 +2441,11 @@ export class CrashHost {
   private clientCounter = 0;
 
   /**
-   * Changes the platform configuration from the admin panel: the backup
-   * retention, which the API and the agent read, so the change runs a
-   * configuration maintenance (the agent's prepare, the data-manager's fence,
-   * the generation's render, the configuration helper's replacement of both
-   * services and the settle). Reviews the preview, then applies it under the
-   * same idempotency key, as the panel does; returns the apply's answer
-   * (202 with the job).
+   * Change the default region through Admin. Data Manager and the agent
+   * consume it, so applying the reviewed preview fences data jobs, renders
+   * a generation and replaces both services before releasing the fence.
    */
-  async changePlatformConfiguration(input: { backupRetentionDays: number }): Promise<Submission> {
+  async changeDefaultRegion(defaultRegion: string): Promise<Submission> {
     const current = await this.api("GET", "/api/admin/platform/configuration");
     if (current.status !== 200)
       throw new Error(
@@ -2464,7 +2460,7 @@ export class CrashHost {
           .expectedCurrentRevisionId,
         changes: {
           version: 1,
-          backupRetentionDays: { source: "database", value: input.backupRetentionDays },
+          defaultRegion: { source: "database", value: defaultRegion },
         },
       },
       { fresh: true, headers },

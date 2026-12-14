@@ -588,7 +588,10 @@ describe.skipIf(!enabled)(
               "legal.hosting.locations": "Synthetic migrated locations",
               "auth.passwordMinLength": 12,
             },
-            platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
+            platform: {
+              version: 1,
+              defaultRegion: { source: "database", value: "europe/austria" },
+            },
             integrations: [],
             serviceConfigs: [],
             bindings: [],
@@ -596,9 +599,9 @@ describe.skipIf(!enabled)(
             prerequisites: [],
           },
         });
-        expect(preview.platform?.configuration.backupRetentionDays).toEqual({
+        expect(preview.platform?.configuration.defaultRegion).toEqual({
           source: "database",
-          value: 60,
+          value: "europe/austria",
         });
         const result = await jobRunner.runImmediateConfigurationMigration({
           actorId: input.actorId,
@@ -626,9 +629,10 @@ describe.skipIf(!enabled)(
         await expect(
           (await import("../account/auth-policy")).loadAuthPolicy(state.fixture.db),
         ).resolves.toMatchObject({ passwordMinLength: 8 });
-        expect(
-          services.readAppliedConfiguration(host.infraDir).platform?.backupRetentionDays,
-        ).toEqual({ source: "database", value: 60 });
+        expect(services.readAppliedConfiguration(host.infraDir).platform?.defaultRegion).toEqual({
+          source: "database",
+          value: "europe/austria",
+        });
         expect(dm.preparePosts).toBe(1);
       }, 90000);
     });

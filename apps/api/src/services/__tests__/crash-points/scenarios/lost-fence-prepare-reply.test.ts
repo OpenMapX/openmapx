@@ -14,7 +14,7 @@ crashScenario({
       method: "POST",
       path: /\/configuration-maintenance\/prepare$/,
     });
-    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    const submitted = await host.changeDefaultRegion("europe/austria");
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     await lost;
     expect((await host.submitDataJob()).status).toBe(409);

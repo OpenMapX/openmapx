@@ -152,22 +152,22 @@ describe("platform configuration preview", () => {
       }),
     ).toThrow();
   });
-  it("preserves unrelated adopted settings and derives actual retention consumers", () => {
+  it("preserves unrelated adopted settings and derives the consumers of the default region", () => {
     const preview = buildPlatformConfigurationPreview({
       ...input(),
       currentPlatform: {
         version: 1,
         acmeEmail: { source: "database", value: "saved@example.test" },
       },
-      changes: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
+      changes: { version: 1, defaultRegion: { source: "database", value: "europe/austria" } },
     });
     expect(preview.configuration.acmeEmail).toEqual({
       source: "database",
       value: "saved@example.test",
     });
-    expect(preview.values.backupRetentionDays).toBe(60);
+    expect(preview.values.defaultRegion).toBe("europe/austria");
     expect(preview.requiredConfirmation.domain).toBe(false);
-    expect(preview.affectedServiceIds).toEqual(["api", "ops-agent"]);
+    expect(preview.affectedServiceIds).toEqual(["data-manager", "ops-agent"]);
   });
   it("keeps export keys out of preview data and the intent fingerprint", () => {
     const preview = buildPlatformConfigurationPreview(input());

@@ -17,7 +17,7 @@ crashScenario({
       path: /^\/v1\/operations$/,
       kind: "stack.render",
     });
-    const submitted = await host.changePlatformConfiguration({ backupRetentionDays: 14 });
+    const submitted = await host.changeDefaultRegion("europe/austria");
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
     await render.entered;
     await host.kill("api");
@@ -28,9 +28,17 @@ crashScenario({
     const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
     expect(host.agentOperations("stack.render")).toHaveLength(1);
+    // The agent brings up dependencies without recreating them, then replaces
+    // Data Manager. Only the helper can replace the agent itself.
     const recreated = host
-      .dockerEffects({ command: "compose up", caller: "helper", since: start })
-      .map((call) => call.args.at(-1));
-    expect(recreated).toEqual(["api", "ops-agent"]);
+      .dockerEffects({ command: "compose up", since: start })
+      .filter((call) => !call.args.includes("--no-recreate"));
+    for (const call of recreated) {
+      expect(call.args).toEqual(expect.arrayContaining(["--force-recreate", "--no-deps"]));
+    }
+    expect(recreated.map((call) => [call.caller, call.args.at(-1)])).toEqual([
+      ["agent", "data-manager"],
+      ["helper", "ops-agent"],
+    ]);
   },
 });

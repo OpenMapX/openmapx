@@ -118,12 +118,12 @@ dbDescribe("durable exact platform preview", () => {
       expectedCurrentRevisionId: null,
       changes: {
         version: 1 as const,
-        backupRetentionDays: { source: "database" as const, value: 14 },
+        defaultRegion: { source: "database" as const, value: "europe/austria" },
       },
     };
     const first = await previewPlatformConfiguration(input),
       again = await previewPlatformConfiguration(input);
-    expect(first.preview.values.backupRetentionDays).toBe(14);
+    expect(first.preview.values.defaultRegion).toBe("europe/austria");
     expect(again).toEqual(first);
     const stored = await readPlatformPreview({
       actorId,
@@ -134,7 +134,7 @@ dbDescribe("durable exact platform preview", () => {
     await expect(
       previewPlatformConfiguration({
         ...input,
-        changes: { version: 1, backupRetentionDays: { source: "database", value: 15 } },
+        changes: { version: 1, defaultRegion: { source: "database", value: "europe/france" } },
       }),
     ).rejects.toThrow();
     expect(await fixture.db.select().from(systemSetting)).toHaveLength(0);
