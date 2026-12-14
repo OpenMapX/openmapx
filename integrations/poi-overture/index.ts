@@ -319,6 +319,13 @@ async function fetchOverturePlaceByGers(
   gers: string,
   _lang?: string,
 ): Promise<OvertureRow | null> {
+  // Data-manager publishes the entire schema atomically. A saved GERS can
+  // outlive the index after a restore, but a broken live schema is an error.
+  const [schema] = await db.execute<{ present: boolean }[]>(
+    "SELECT to_regnamespace('overture_places') IS NOT NULL AS present",
+  );
+  if (schema?.present === false) return null;
+
   const rows = await db.execute<OvertureRow[]>(
     `SELECT
        (SELECT 'osm:' || link.osm_type || '/' || link.osm_id::TEXT
