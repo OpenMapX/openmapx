@@ -6,7 +6,7 @@ import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useAdminSettings } from "@/components/admin/settings/useAdminSettings";
 import { useSettingText } from "@/lib/admin/useSettingText";
 
@@ -18,23 +18,31 @@ const SCHEDULE_FIELDS = [
   ["backups.verifyWeekly", "boolean"],
 ] as const;
 
+/** Keep the Admin page in its scroll area when following a link within this page. */
+export function focusBackupRetention() {
+  const age = document.getElementById("backup-retention");
+  age?.scrollIntoView?.({ block: "nearest" });
+  age?.focus({ preventScroll: true });
+}
+
 export function BackupScheduleSettings({
   targetConfigured = true,
+  inventoryLoading = false,
   retentionDays,
 }: {
   targetConfigured?: boolean;
+  inventoryLoading?: boolean;
   retentionDays?: number | null;
 }) {
   const t = useTranslations("adminServices.backupsPage.settings");
   const settingText = useSettingText();
   const { query, accessChanged } = useAdminSettings();
-  const retention = useRef<HTMLElement>(null);
+  // The list and the schedule both change the height above the anchor.
+  const loading = inventoryLoading || query.isLoading;
   useEffect(() => {
-    if (window.location.hash !== "#backup-retention") return;
-    const element = retention.current;
-    element?.scrollIntoView?.({ block: "center" });
-    element?.focus({ preventScroll: true });
-  }, []);
+    if (!loading && !accessChanged && window.location.hash === "#backup-retention")
+      focusBackupRetention();
+  }, [accessChanged, loading]);
   const settings = query.data?.groups.find((group) => group.id === "backups")?.settings;
   const rows = SCHEDULE_FIELDS.flatMap(([key, type]) => {
     const setting = settings?.find((item) => item.key === key);
@@ -98,7 +106,6 @@ export function BackupScheduleSettings({
       )}
       <Box
         component="section"
-        ref={retention}
         id="backup-retention"
         aria-labelledby="backup-age-title"
         tabIndex={-1}

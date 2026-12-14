@@ -37,6 +37,25 @@ afterEach(() => {
 });
 
 describe("BackupScheduleSettings", () => {
+  it("waits for the backup list before focusing a direct link to the applied age", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ groups: [] }));
+    const previous = window.location.href;
+    window.history.replaceState(null, "", "#backup-retention");
+    try {
+      const view = render(<BackupScheduleSettings inventoryLoading />, {
+        wrapper: createQueryWrapper(),
+      });
+      await screen.findByText("Backup schedule unavailable.");
+      const policy = screen.getByRole("region", { name: "Maximum backup age" });
+      expect(policy).not.toHaveFocus();
+      view.rerender(<BackupScheduleSettings retentionDays={14} />);
+      expect(policy).toHaveFocus();
+      expect(policy).toHaveTextContent("14 days");
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
   it("shows the five host settings without controls even if a response omits the lock", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({

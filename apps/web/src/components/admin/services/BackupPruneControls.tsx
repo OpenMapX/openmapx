@@ -19,6 +19,7 @@ import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
 import { useAdminToast } from "../shared/AdminToast";
+import { focusBackupRetention } from "./BackupScheduleSettings";
 
 type Preview = Extract<
   Awaited<ReturnType<typeof sdk.previewAdminBackupPrune>>,
@@ -89,7 +90,12 @@ export function BackupPruneControls() {
         >
           {t("previewExpiredBackups")}
         </Button>
-        <Button component={Link} href="/admin/system/backups#backup-retention">
+        <Button
+          component={Link}
+          href="/admin/system/backups#backup-retention"
+          scroll={false}
+          onNavigate={focusBackupRetention}
+        >
           {t("viewBackupRetentionPolicy")}
         </Button>
       </Stack>

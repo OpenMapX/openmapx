@@ -1052,6 +1052,7 @@ function BackupsView() {
         </DialogActions>
       </Dialog>
       <BackupScheduleSettings
+        inventoryLoading={isLoading || status.isLoading}
         targetConfigured={targetEnabled}
         retentionDays={isError || inventoryUnavailable ? null : data?.retentionDays}
       />
