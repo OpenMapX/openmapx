@@ -122,6 +122,15 @@ describe("restore rehearsal", () => {
     }
   });
 
+  it("sets the hybrid recipient on the host and checks export readiness before and after the restore", () => {
+    expect(script).toContain('set_env BACKUP_RECIPIENTS "$age_recipient"');
+    expect(script).toContain("edit_old_env set_backup_recipient");
+    expect(script).not.toContain("backupRecipients");
+    expect(script).toContain("json_get 'j.encryption'");
+    expect(script.match(/^ {2}assert_adopted_configuration$/gm)).toHaveLength(2);
+    expect(script).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+  });
+
   it("restores the scheduled backup of the slot it set after the seeding", () => {
     expect(script).toContain("date -u -d '-1 hour' +%H:%M");
     expect(script).toContain("job.payload?.slot === process.env.SLOT");

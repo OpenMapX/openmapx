@@ -12,7 +12,7 @@
 #      lifecycle rule for the target's prefix, and a post-quantum hybrid age
 #      key is generated with the stock age-keygen.
 #   2. Two users with saved places, a secret setting, the target's
-#      credentials in the vault, the adopted backup retention and recipient,
+#      credentials in the vault, the adopted retention and host recipient,
 #      and the catalogue extension RESTORE_REHEARSAL_EXTENSION, which requests
 #      the database role RESTORE_REHEARSAL_EXTENSION_ROLE owning the schema
 #      RESTORE_REHEARSAL_EXTENSION_SCHEMA. A marker table is written in that
@@ -464,19 +464,23 @@ wait_for_target_listing() {
   done
 }
 
+set_backup_recipient() {
+  set_env BACKUP_RECIPIENTS "$age_recipient"
+}
+
 rehearsal_adopt_configuration() {
-  step "Adopt the backup retention and recipient"
+  step "Set the export key on the host and adopt the backup retention"
+  edit_old_env set_backup_recipient
   local body job
   prepare_agent_registry_access update-smoke-r1
   api_ok "$admin_header" GET /api/admin/platform/configuration
-  body="$(RECIPIENT="$age_recipient" DAYS="$retention_days" node -e '
+  body="$(DAYS="$retention_days" node -e '
     const current = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
     console.log(JSON.stringify({
       expectedCurrentRevisionId: current.expectedCurrentRevisionId ?? null,
       changes: {
         version: 1,
         backupRetentionDays: { source: "database", value: Number(process.env.DAYS) },
-        backupRecipients: { source: "database", value: [process.env.RECIPIENT] },
       },
     }));
   ' "$work/response.json")"
@@ -499,11 +503,8 @@ assert_adopted_configuration() {
   api_ok "$admin_header" GET /api/admin/platform/configuration
   [[ "$(json_get 'j.values.backupRetentionDays')" == "$retention_days" ]] ||
     fail "the applied backup retention is not $retention_days days"
-  json_get 'j.values.backupRecipients' >"$work/recipients.json" || fail "no backup recipients are applied"
-  RECIPIENT="$age_recipient" node -e '
-    const recipients = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    process.exit(recipients.includes(process.env.RECIPIENT) ? 0 : 1);
-  ' "$work/recipients.json" || fail "the applied backup recipients do not hold the rehearsal's key"
+  api_ok "$admin_header" GET /api/admin/services/backups/status
+  [[ "$(json_get 'j.encryption')" == on ]] || fail "the host has no usable backup recipient"
 }
 
 # The extension with the settings its acceptance program prints, as the
@@ -891,6 +892,8 @@ rehearsal_assert_restored() {
   copies="$(wait_for_target_listing)"
   [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
     fail "the target's listing with the vault's credentials lacks S or M: $copies"
+  grep -Fxq "BACKUP_RECIPIENTS=$age_recipient" "$new_dir/infra/docker/.env" ||
+    fail "the restored host does not have the rehearsal's export key"
   assert_adopted_configuration
 
   step "Check the rewritten user and groups"
