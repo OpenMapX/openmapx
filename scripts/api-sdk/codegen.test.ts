@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, deleteAdminServiceBackup } from "./service-admin.generated";
+      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, copyAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -180,11 +180,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       runAdminServicesBulkAction({action:"update",serviceIds:["sample"]}, {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error Build-only fields cannot enter lifecycle actions.
       runAdminServicesBulkAction({action: "start", serviceIds: ["sample"], all: true}, {"idempotency-key":"synthetic-intent-0001"});
-      deleteAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
-      // @ts-expect-error Deletion requires an explicit idempotency key even with no body.
-      deleteAdminServiceBackup("sample");
-      // @ts-expect-error An optional deletion body cannot occupy the required header argument.
-      deleteAdminServiceBackup("sample", {locations: ["local"]});
+      copyAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
+      // @ts-expect-error A copy requires an explicit idempotency key even with no body.
+      copyAdminServiceBackup("sample");
+      // @ts-expect-error Only the host deletes a local backup.
+      import("./service-admin.generated").then(sdk => sdk.deleteAdminServiceBackup);
       // @ts-expect-error Live restores are unavailable to administrator clients.
       import("./service-admin.generated").then(sdk => sdk.restoreAdminServiceBackup);
     `,
@@ -1219,8 +1219,8 @@ describe("service administration custom-client generation", () => {
       );
       expect(sdk).not.toHaveProperty("getRestoreAdminServiceBackupUrl");
       expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
-      expect(sdk.getDeleteAdminServiceBackupUrl("a/b?#")).toBe(
-        "/api/admin/services/backups/a%2Fb%3F%23",
+      expect(sdk.getDeleteAdminServiceBackupCopyUrl("a/b?#")).toBe(
+        "/api/admin/services/backups/a%2Fb%3F%23/copy",
       );
       let acquire: () => Response = () =>
         new Response("services:\n  synthetic: {}\n", {

@@ -6,7 +6,7 @@ const status: OpsJobStatus = {
   version: 1,
   operationId: "job1_abcdefghijklmnop",
   operationKey: "opk1_abcdefghijklmnop",
-  kind: "backup.delete",
+  kind: "backup.create",
   resourceId: "daily",
   state: "succeeded",
   result: { backupId: "daily" },

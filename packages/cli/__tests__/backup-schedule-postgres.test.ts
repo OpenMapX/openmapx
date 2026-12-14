@@ -135,7 +135,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(create).not.toHaveBeenCalled();
     });
 
-    it.each(["platform.apply", "extension.install", "extension.remove", "backup.operation.run"])(
+    it.each(["platform.apply", "extension.install", "extension.remove"])(
       "defers for %s without consuming the slot",
       async (type) => {
         await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'running')`;
@@ -475,7 +475,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(lstatSync(join(infra, "backups", NAME)).isDirectory()).toBe(true);
       });
 
-      it.each(["platform.apply", "extension.install", "extension.remove", "backup.operation.run"])(
+      it.each(["platform.apply", "extension.install", "extension.remove"])(
         "waits for an active %s",
         async (type) => {
           configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
@@ -491,17 +491,14 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         },
       );
 
-      it.each(["backup.copy.run", "backup.verify.run"])(
-        "leaves the backup an active %s reads and starts no test beside it",
-        async (type) => {
-          configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
-          for (const day of [12, 13, 14]) daily(day);
-          await db.sql`INSERT INTO admin_job(type,status,payload) VALUES (${type},'running','{"name":"d12"}')`;
-          await run();
-          expect(store()).toEqual(["d12", "d14"]);
-          expect(restoreTest).not.toHaveBeenCalled();
-        },
-      );
+      it("leaves the backup an active copy reads and starts no test beside it", async () => {
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+        for (const day of [12, 13, 14]) daily(day);
+        await db.sql`INSERT INTO admin_job(type,status,payload) VALUES ('backup.copy.run','running','{"name":"d12"}')`;
+        await run();
+        expect(store()).toEqual(["d12", "d14"]);
+        expect(restoreTest).not.toHaveBeenCalled();
+      });
 
       it("does neither during a rebuild or an open update", async () => {
         configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);

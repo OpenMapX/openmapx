@@ -54,12 +54,8 @@
       "artifactTransfer.settle",
       "artifactTransfer.validate",
       "backup.create",
-      "backup.delete",
       "backup.export.open",
       "backup.list",
-      "backup.prune",
-      "backup.prune.preview",
-      "backup.verify",
       "catalogPins.inspect",
       "communityServices.inspect",
       "configuration.hardlinks.apply",
@@ -162,8 +158,6 @@
     "serviceConfig.apply",
     "vault.apply",
     "backup.create",
-    "backup.delete",
-    "backup.verify",
     "backup.export.open",
     "motis.primary.promote",
     "feedProxy.validateAndReload",
@@ -185,7 +179,6 @@
       "overture-ingest",
       "overture-extract"
     ],
-    "apps/api/src/services/admin-job-handlers.ts#BackupOperation": ["create", "delete"],
     "apps/api/src/services/service-batch-action.ts#BulkServiceAction": [
       "start",
       "stop",
@@ -233,12 +226,8 @@
     {
       "id": "api.admin-cli.backup",
       "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
-        "apps/api/src/services/admin-job-handlers.ts#handleBackupOperationJob",
-        "apps/api/src/services/extension-installer.ts#installExtension"
-      ],
-      "typedKinds": ["backup.create", "backup.delete", "backup.list"]
+      "semanticSources": ["apps/api/src/services/extension-installer.ts#installExtension"],
+      "typedKinds": ["backup.create", "backup.list"]
     },
     {
       "id": "api.admin-cli.bulk-service",
@@ -512,24 +501,6 @@
         "artifactTransfer.previewImport",
         "artifactTransfer.capabilities"
       ]
-    },
-    {
-      "id": "api.backup-prune",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-backup-maintenance.ts#handleBackupPruneJob",
-        "apps/ops-agent/src/backup-prune-runtime.ts#installBackupPruneRuntime"
-      ],
-      "typedKinds": ["backup.prune", "backup.prune.preview"]
-    },
-    {
-      "id": "api.backup-verify",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-job-handlers.ts#handleBackupVerifyJob",
-        "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime"
-      ],
-      "typedKinds": ["backup.verify"]
     },
     {
       "id": "api.backup-export",

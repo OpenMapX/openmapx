@@ -68,7 +68,6 @@ const status: AdminBackupStatus = {
   verifying: false,
   verifyWeekly: true,
   lastRestoreTest: null,
-  verification: null,
   count: 2,
   totalBytes: 4096,
   inventoryAvailable: true,
@@ -132,8 +131,7 @@ function serve(
     importLeftovers = [] as string[],
     retentionDays = 30 as number | null,
     invalidEntryCount = 0,
-    deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
-    verifyResponse = () => Response.json({ ok: true, jobId: "verify-job" }),
+    deleteResponse = () => Response.json({ ok: true }),
     statusResponse = (): Response | Promise<Response> => Response.json(statusBody),
     target = null as AdminServiceBackups["target"],
   } = {},
@@ -148,11 +146,7 @@ function serve(
       });
     if (init?.method === "POST" && url.pathname.endsWith("/copy"))
       return Response.json({ ok: true, jobId: "copy-job" });
-    if (init?.method === "POST" && url.pathname.endsWith("/verify")) return verifyResponse();
-    if (init?.method === "POST" && url.pathname === "/api/admin/services/backups")
-      return Response.json({ ok: true, jobId: "create-job" });
-    if (init?.method === "DELETE" && url.pathname.startsWith("/api/admin/services/backups/"))
-      return deleteResponse();
+    if (init?.method === "DELETE" && url.pathname.endsWith("/copy")) return deleteResponse();
     if (url.pathname.startsWith("/api/admin/jobs/"))
       return Response.json({ error: "Not found" }, { status: 404 });
     if (url.pathname === "/api/admin/services/backups/status") return statusResponse();
@@ -256,8 +250,7 @@ describe("BackupsPage", () => {
     expect(within(row).getByText("2026.12.0")).toBeVisible();
   });
 
-  it("disables Delete for an unsafe entry and says what to do instead", async () => {
-    const user = userEvent.setup();
+  it("names the host command and offers no create, test, delete or prune", async () => {
     serve([scheduled, unsafe]);
     mount();
     const row = (await screen.findByText("backup-link")).closest("tr") as HTMLElement;
@@ -267,12 +260,12 @@ describe("BackupsPage", () => {
         "This is not a backup directory (for example a link or a file). Remove it on the host.",
       ),
     ).toBeVisible();
-    const remove = within(row).getByRole("button", { name: /^Delete backup: / });
-    expect(remove).toBeDisabled();
-    await user.hover(remove.parentElement as HTMLElement);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Remove it on the host/);
-    const valid = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
-    expect(within(valid).getByRole("button", { name: /^Delete backup: / })).toBeEnabled();
+    const line = screen.getByText(/^Create, test, delete and prune local backups on the host with/);
+    expect(line).toBeVisible();
+    expect(within(line).getByText("openmapx backup")).toBeVisible();
+    for (const name of [/^Create backup/, /^Delete backup/, /^Test restore/, /prune/i])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /Backup name/ })).toBeNull();
   });
 
   it.each([
@@ -333,9 +326,7 @@ describe("BackupsPage", () => {
       expect(screen.queryByRole("table")).toBeNull();
       expect(within(card).getByText("Scheduled")).toBeVisible();
       expect(within(card).getByText(/^Verified /)).toBeVisible();
-      expect(within(card).getByRole("button", { name: /^Delete backup: / })).toBeEnabled();
-      const broken = screen.getByText("backup-link").closest("li") as HTMLElement;
-      expect(within(broken).getByRole("button", { name: /^Delete backup: / })).toBeDisabled();
+      expect(within(card).getByRole("button", { name: /^Download backup: / })).toBeVisible();
       await user.click(within(card).getByRole("button", { name: /^Restore on the host: / }));
       expect(await screen.findByRole("dialog")).toBeVisible();
     } finally {
@@ -407,24 +398,6 @@ describe("BackupsPage", () => {
     expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeDisabled();
   });
 
-  it.each([
-    "A scheduled backup is running; try again when it has finished",
-    "An update to 2026.12.1 is open. Finish it or return to 2026.11.1 first.",
-  ])("keeps the delete dialog open and shows the refusal %j inline", async (error) => {
-    const user = userEvent.setup();
-    serve([scheduled], {
-      deleteResponse: () => Response.json({ error, jobId: "job-busy" }, { status: 409 }),
-    });
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByText(error)).toBeVisible();
-    expect(screen.getByRole("dialog")).toBe(dialog);
-    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
-  });
-
   it("downloads directly using backup status alone, without a platform request", async () => {
     const user = userEvent.setup();
     serve([scheduled]);
@@ -454,7 +427,6 @@ describe("BackupsPage", () => {
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     expect(within(row).getByRole("button", { name: /^Download backup: / })).toBeDisabled();
     expect(within(row).getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
-    expect(screen.getByLabelText("Also copy off-host")).toBeDisabled();
     expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
   });
 
@@ -472,7 +444,6 @@ describe("BackupsPage", () => {
     expect(await screen.findByText(/backup status could not be loaded/i)).toBeVisible();
     expect(button).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
-    expect(screen.getByLabelText("Also copy off-host")).not.toBeChecked();
     expect(screen.queryByText(/BACKUP_RECIPIENTS/)).toBeNull();
   });
 
@@ -484,116 +455,20 @@ describe("BackupsPage", () => {
   });
 });
 
-describe("BackupsPage restore tests", () => {
-  const services: AdminServiceBackup = {
-    ...scheduled,
-    name: "backup-services",
-    createdAt: "2026-11-30T04:23:00.000Z",
-    scope: "services",
-  };
-  const testButton = (row: HTMLElement) =>
-    within(row).getByRole("button", { name: /^Test restore now: / });
-  const offered = (button: HTMLElement) => expect(button).not.toHaveAttribute("aria-disabled");
-  const blocked = (button: HTMLElement, reason: string) => {
-    expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button).toHaveAccessibleDescription(reason);
-  };
-
-  it("test-restores an instance backup now and offers it for no services backup", async () => {
-    const user = userEvent.setup();
-    serve([scheduled, services]);
+describe("BackupsPage row actions and checks", () => {
+  it("orders the row's actions download, copy, restore", async () => {
+    serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    const other = screen.getByText("backup-services").closest("tr") as HTMLElement;
-    blocked(testButton(other), "Only an instance backup can be test-restored");
-    // A blocked test stays reachable by keyboard, says why, and does nothing when pressed.
-    expect(testButton(other)).not.toBeDisabled();
-    await user.hover(testButton(other));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Only an instance backup can be test-restored",
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(
+      ["Download backup", "Copy off-host now", "Restore on the host"].map(
+        (label) => `${label}: backup-scheduled`,
+      ),
     );
-    await user.click(testButton(other));
-    expect(mutations).toEqual([]);
-    await vi.waitFor(() => offered(testButton(row)));
-    await user.click(testButton(row));
-    await vi.waitFor(() =>
-      expect(mutations).toContainEqual({
-        method: "POST",
-        path: "/api/admin/services/backups/backup-scheduled/verify",
-        body: { level: "restore" },
-      }),
-    );
-  });
-
-  it("offers the test again after the server refused it", async () => {
-    const user = userEvent.setup();
-    serve([scheduled], {
-      verifyResponse: () =>
-        Response.json({ error: "A copy or restore test is already running" }, { status: 409 }),
-    });
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await vi.waitFor(() => offered(testButton(row)));
-    await user.click(testButton(row));
-    await vi.waitFor(() => expect(mutations).toHaveLength(1));
-    await vi.waitFor(() => offered(testButton(row)));
-  });
-
-  it("offers no test while a copy runs, and orders the row's actions download, copy, test, restore, delete", async () => {
-    serve([scheduled], {
-      statusBody: {
-        ...status,
-        slotHolder: {
-          jobId: "copy-job",
-          type: "backup.copy.run",
-          operation: null,
-          status: "running",
-          startedAt: "2026-12-01T06:00:00.000Z",
-        },
-      },
-    });
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await vi.waitFor(() => blocked(testButton(row), "A copy or restore test is already running"));
-    const labels = within(row)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
-    const order = [
-      "Download backup",
-      "Copy off-host now",
-      "Test restore now",
-      "Restore on the host",
-      "Delete backup",
-    ].map((label) => labels.indexOf(`${label}: backup-scheduled`));
-    expect(order.every((index) => index >= 0)).toBe(true);
-    expect([...order].sort((left, right) => left - right)).toEqual(order);
-  });
-
-  it("marks the backup under test and offers no second test while one runs", async () => {
-    serve(
-      [scheduled, { ...scheduled, name: "backup-older", createdAt: "2026-11-28T04:23:00.000Z" }],
-      {
-        statusBody: {
-          ...status,
-          verifying: true,
-          verification: {
-            jobId: "verify-job",
-            name: "backup-scheduled",
-            level: "restore",
-            status: "running",
-            startedAt: "2026-12-01T06:00:00.000Z",
-          },
-        },
-      },
-    );
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    expect(await within(row).findByText("Restore test running")).toBeVisible();
-    expect(within(row).getByRole("progressbar", { name: "Restore test running" })).toBeVisible();
-    const older = screen.getByText("backup-older").closest("tr") as HTMLElement;
-    expect(within(older).queryByText("Restore test running")).toBeNull();
-    blocked(testButton(older), "A copy or restore test is already running");
-    blocked(testButton(row), "A copy or restore test is already running");
   });
 
   it("shows each backup's own restore test result in its checks", async () => {
@@ -614,28 +489,6 @@ describe("BackupsPage restore tests", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     expect(within(row).getByText(/^Restore test failed /)).toBeVisible();
-  });
-
-  it("keeps the test action on the cards of a narrow screen", async () => {
-    const matchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
-    try {
-      serve([scheduled]);
-      mount();
-      const card = (await screen.findByText("backup-scheduled")).closest("li") as HTMLElement;
-      await vi.waitFor(() => expect(testButton(card)).toBeEnabled());
-    } finally {
-      window.matchMedia = matchMedia;
-    }
   });
 });
 
@@ -702,66 +555,6 @@ describe("BackupsPage off-host copies", () => {
     );
   });
 
-  it("copies a new backup off-host unless the operator unticks it", async () => {
-    const user = userEvent.setup();
-    serve([copied], withTarget());
-    mount();
-    const box = await screen.findByLabelText("Also copy off-host");
-    expect(box).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "Create backup" }));
-    await vi.waitFor(() =>
-      expect(mutations.at(-1)).toMatchObject({
-        path: "/api/admin/services/backups",
-        body: { copyOffHost: true },
-      }),
-    );
-    await user.click(box);
-    await user.click(screen.getByRole("button", { name: "Create backup" }));
-    await vi.waitFor(() => expect(mutations).toHaveLength(2));
-    expect(mutations[1]?.body).toEqual({});
-  });
-
-  it("deletes the copies the operator ticks and needs at least one", async () => {
-    const user = userEvent.setup();
-    serve([copied], withTarget());
-    mount();
-    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-    const dialog = await screen.findByRole("dialog");
-    const local = within(dialog).getByRole("checkbox", { name: "On this host" });
-    const offHost = within(dialog).getByRole("checkbox", {
-      name: "On the off-host target (Example Storage)",
-    });
-    expect(local).toBeChecked();
-    expect(offHost).toBeChecked();
-    await user.click(local);
-    await user.click(offHost);
-    expect(within(dialog).getByText("Choose at least one place.")).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
-    await user.click(offHost);
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await vi.waitFor(() =>
-      expect(mutations).toContainEqual({
-        method: "DELETE",
-        path: "/api/admin/services/backups/backup-scheduled",
-        body: { locations: ["target"] },
-      }),
-    );
-  });
-
-  it("asks nothing about locations for a backup without an off-host copy and deletes it locally", async () => {
-    const user = userEvent.setup();
-    serve([localOnly], withTarget());
-    mount();
-    const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("checkbox")).toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await vi.waitFor(() => expect(mutations).toHaveLength(1));
-    expect(mutations[0]?.body).toEqual({ locations: ["local"] });
-  });
-
   it("states the target, the checked rule and the newest copy", async () => {
     serve([copied], withTarget());
     mount();
@@ -806,9 +599,8 @@ describe("BackupsPage off-host copies", () => {
   });
 
   it.each(["off", "unsupported", null] as const)(
-    "blocks exports but keeps local creation and recovery with encryption %s",
+    "blocks exports but keeps recovery on the host with encryption %s",
     async (encryption) => {
-      const user = userEvent.setup();
       serve([localOnly], withTarget({}, { encryption }));
       mount();
       await screen.findByRole("region", { name: "Backup status" });
@@ -817,19 +609,11 @@ describe("BackupsPage off-host copies", () => {
       const copyButton = within(row).getByRole("button", { name: /^Copy off-host now: / });
       expect(downloadButton).toBeDisabled();
       expect(copyButton).toBeDisabled();
-      expect(screen.getByLabelText("Also copy off-host")).toBeDisabled();
-      expect(screen.getByLabelText("Also copy off-host")).not.toBeChecked();
       expect(screen.getByText(/BACKUP_RECIPIENTS/)).toHaveTextContent("infra/docker/.env");
       expect(screen.getByText(/local backups and recovery/i)).toBeVisible();
       expect(within(section()).getByText(/configured target is Example Storage/)).toBeVisible();
       expect(within(section()).getByRole("link", { name: "Target settings" })).toBeVisible();
       expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeEnabled();
-      await user.click(screen.getByRole("button", { name: "Create backup" }));
-      await vi.waitFor(() =>
-        expect(mutations).toEqual([
-          { method: "POST", path: "/api/admin/services/backups", body: {} },
-        ]),
-      );
     },
   );
 
@@ -872,6 +656,29 @@ describe("BackupsPage off-host copies", () => {
     ).toBeVisible();
   });
 
+  it("keeps the delete dialog open and shows the target's refusal inline", async () => {
+    const user = userEvent.setup();
+    const error = "Access denied";
+    serve([copied], {
+      ...withTarget(),
+      deleteResponse: () => Response.json({ error }, { status: 502 }),
+    });
+    mount();
+    await screen.findByRole("region", { name: "Off-host copies" });
+    await user.click(
+      await within(section()).findByRole("button", {
+        name: "Delete the copy of backup-gone-here on the target",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(
+      await within(dialog).findByText(`No copy was deleted before this failure: ${error}`),
+    ).toBeVisible();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
+  });
+
   it("lists copies only on the target and deletes all of this instance's copies there", async () => {
     const user = userEvent.setup();
     serve([copied], withTarget());
@@ -898,13 +705,13 @@ describe("BackupsPage off-host copies", () => {
     expect(mutations).toEqual([
       {
         method: "DELETE",
-        path: "/api/admin/services/backups/backup-scheduled",
-        body: { locations: ["target"] },
+        path: "/api/admin/services/backups/backup-scheduled/copy",
+        body: undefined,
       },
       {
         method: "DELETE",
-        path: "/api/admin/services/backups/backup-gone-here",
-        body: { locations: ["target"] },
+        path: "/api/admin/services/backups/backup-gone-here/copy",
+        body: undefined,
       },
     ]);
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -8,7 +8,6 @@ import type { GetAdminBackupStatus200LastRun } from "./getAdminBackupStatus200La
 import type { GetAdminBackupStatus200SlotHolder } from "./getAdminBackupStatus200SlotHolder";
 import type { GetAdminBackupStatus200Stale } from "./getAdminBackupStatus200Stale";
 import type { GetAdminBackupStatus200Target } from "./getAdminBackupStatus200Target";
-import type { GetAdminBackupStatus200Verification } from "./getAdminBackupStatus200Verification";
 
 export type GetAdminBackupStatus200 = {
   lastSucceededAt: string | null;
@@ -26,7 +25,6 @@ export type GetAdminBackupStatus200 = {
   verifying: boolean | null;
   verifyWeekly: boolean;
   lastRestoreTest: GetAdminBackupStatus200LastRestoreTest;
-  verification: GetAdminBackupStatus200Verification;
   count: number | null;
   totalBytes: number | null;
   inventoryAvailable: boolean;

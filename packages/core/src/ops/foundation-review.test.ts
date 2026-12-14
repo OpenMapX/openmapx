@@ -54,8 +54,8 @@ describe("reviewed ops foundation contract", () => {
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     // Exact existing long-running owners, plus the release root's maintenance,
     // the approved ownership-only maintenance hour, a backup's create and
-    // verification and bounded artifact transfer days. Every other kind retains
-    // the original 30 minute cap.
+    // bounded artifact transfer days. Every other kind retains the original
+    // 30 minute cap.
     const extendedBudgets: Record<string, number> = {
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
@@ -63,7 +63,6 @@ describe("reviewed ops foundation contract", () => {
       "artifactTransfer.import": 72 * 3600_000,
       "artifactTransfer.export": 72 * 3600_000,
       "backup.create": 12 * 3600_000,
-      "backup.verify": 12 * 3600_000,
       "service.build": 12 * 3600_000,
       "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,
@@ -109,25 +108,12 @@ describe("reviewed ops foundation contract", () => {
       execution: "async",
       maxResultBytes: 1024 * 1024,
     });
-    expect(OPS_KIND_POLICIES["backup.verify"]).toMatchObject({
-      role: "api",
-      execution: "async",
-      timeoutMs: 12 * 3600_000,
-    });
     // Opening a stream answers at once; the bytes travel on the stream route.
     expect(OPS_KIND_POLICIES["backup.export.open"]).toMatchObject({
       role: "api",
       execution: "sync",
       timeoutMs: 30_000,
       maxResultBytes: 64 * 1024,
-    });
-    expect(OPS_KIND_POLICIES["backup.prune.preview"]).toMatchObject({
-      execution: "sync",
-      maxResultBytes: 256 * 1024,
-    });
-    expect(OPS_KIND_POLICIES["backup.prune"]).toMatchObject({
-      execution: "async",
-      maxResultBytes: 128 * 1024,
     });
     for (const kind of [
       "service.logs.follow",

@@ -26,7 +26,7 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await fixture.sql`INSERT INTO admin_job (type, status, payload) VALUES
         ('service.restart', 'failed', '{"service":"valhalla","initiator":"watchdog"}'),
         ('service.restart', 'succeeded', '{"service":"valhalla"}'),
-        ('backup.prune', 'succeeded', '{}')`;
+        ('backup.copy.run', 'succeeded', '{}')`;
       await fixture.sql`UPDATE admin_job SET created_by_user_id = 'activity-admin' WHERE type = 'service.restart' AND status = 'succeeded'`;
       await fixture.sql`INSERT INTO integration_task_run (integration_id, task_name, status, finished_at) VALUES
         ('demo', 'refresh', 'succeeded', now()), ('demo', 'other', 'failed', now())`;

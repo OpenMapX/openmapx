@@ -3,7 +3,6 @@ import { ACTIVE_JOB_STATUSES, BACKUP_JOB_TYPES } from "../../../jobs/vocabulary"
 import { dataInspectionResultSchema } from "../../../ops/data-inventory-records";
 import { BACKUP_PURPOSES } from "../../../services/backup-labels";
 import { adminCountSchema, adminTimestampSchema } from "../admin";
-import { adminServiceIdListSchema } from "./common";
 
 export const adminServiceDataQuerySchema = z.strictObject({
   osmLimit: z.coerce.number().int().min(1).max(500).optional(),
@@ -107,8 +106,6 @@ const adminBackupRestoreTestSchema = z.strictObject({
   message: z.string().nullable(),
   reason: z.enum(ADMIN_BACKUP_RESTORE_TEST_REASONS).nullable(),
 });
-/** What a verification checks: every file's digest, or that the platform dump loads into a throwaway database. */
-export const ADMIN_BACKUP_VERIFY_LEVELS = ["integrity", "restore"] as const;
 /** Where a backup can be kept: the host's own store, or the off-host target. */
 export const ADMIN_BACKUP_LOCATIONS = ["local", "target"] as const;
 /**
@@ -207,37 +204,6 @@ export const adminServiceBackupsSchema = z.strictObject({
   /** The off-host target and this instance's copies on it; null while no target is enabled. */
   target: adminBackupTargetCopiesSchema.nullable(),
 });
-export const adminServiceBackupCreateSchema = z
-  .strictObject({
-    name: adminServiceBackupNameSchema.or(z.string().trim().length(0)).optional(),
-    /** Back up only these services instead of the whole instance. */
-    scope: z.strictObject({ serviceIds: adminServiceIdListSchema.min(1) }).optional(),
-    /**
-     * Copy the new backup to the off-host target once it exists. Refused
-     * while no target is enabled; while another copy or a restore test runs,
-     * the copy is left to the backup schedule, which copies the newest
-     * instance backup.
-     */
-    copyOffHost: z.boolean().optional(),
-  })
-  .optional();
-/** Which copies of a backup a delete removes; both when omitted. */
-export const adminServiceBackupDeleteSchema = z
-  .strictObject({
-    locations: z
-      .array(z.enum(ADMIN_BACKUP_LOCATIONS))
-      .min(1)
-      .max(ADMIN_BACKUP_LOCATIONS.length)
-      .refine((locations) => new Set(locations).size === locations.length, {
-        message: "A location is named twice",
-      })
-      .optional(),
-  })
-  .optional();
-/** A verification to run now; `restore` loads the backup's platform dump into a throwaway database. */
-export const adminServiceBackupVerifySchema = z.strictObject({
-  level: z.enum(ADMIN_BACKUP_VERIFY_LEVELS),
-});
 /** What the Backups page shows about the off-host target. */
 const adminBackupTargetStatusSchema = z.strictObject({
   id: z.string(),
@@ -282,13 +248,12 @@ export const adminBackupStatusSchema = z.strictObject({
   lastSucceededAt: adminTimestampSchema.nullable(),
   /** When the newest restorable instance backup was taken. */
   lastInstanceBackupAt: adminTimestampSchema.nullable(),
-  /** When the newest failed scheduled run or manual create ended. */
+  /** When the newest failed scheduled run ended. */
   lastFailedAt: adminTimestampSchema.nullable(),
-  /** The newest scheduled run or manual create that ended or waits for recovery. */
+  /** The newest scheduled run that ended or waits for recovery. */
   lastRun: z
     .strictObject({
       jobId: z.string(),
-      type: z.enum(["backup.schedule.run", "backup.operation.run"]),
       outcome: z.enum(["succeeded", "failed", "recovery_required"]),
       at: adminTimestampSchema,
     })
@@ -326,7 +291,6 @@ export const adminBackupStatusSchema = z.strictObject({
     .strictObject({
       jobId: z.string(),
       type: z.enum(BACKUP_JOB_TYPES),
-      operation: z.string().nullable(),
       status: z.enum(ACTIVE_JOB_STATUSES),
       startedAt: adminTimestampSchema.nullable(),
     })
@@ -340,17 +304,6 @@ export const adminBackupStatusSchema = z.strictObject({
    * that backup. Null when none is recorded or the store cannot be listed.
    */
   lastRestoreTest: adminBackupRestoreTestSchema.nullable(),
-  /** The queued or running `backup.verify.run` job; null when none is. */
-  verification: z
-    .strictObject({
-      jobId: z.string(),
-      /** The backup it verifies; null when the job names none. */
-      name: z.string().nullable(),
-      level: z.enum(ADMIN_BACKUP_VERIFY_LEVELS).nullable(),
-      status: z.enum(ACTIVE_JOB_STATUSES),
-      startedAt: adminTimestampSchema.nullable(),
-    })
-    .nullable(),
   /** Backups that are not corrupt, and their size; null when the store cannot be listed. */
   count: adminCountSchema.nullable(),
   totalBytes: adminCountSchema.nullable(),
@@ -376,9 +329,5 @@ export type AdminServiceData = z.infer<typeof adminServiceDataSchema>;
 export type AdminServiceSelection = z.infer<typeof adminServiceSelectionSchema>;
 export type AdminServiceBackup = z.infer<typeof adminServiceBackupSchema>;
 export type AdminServiceBackups = z.infer<typeof adminServiceBackupsSchema>;
-export type AdminServiceBackupCreate = z.infer<typeof adminServiceBackupCreateSchema>;
-export type AdminServiceBackupDelete = z.infer<typeof adminServiceBackupDeleteSchema>;
-export type AdminServiceBackupVerify = z.infer<typeof adminServiceBackupVerifySchema>;
-export type AdminBackupVerifyLevel = (typeof ADMIN_BACKUP_VERIFY_LEVELS)[number];
 export type AdminBackupLocation = (typeof ADMIN_BACKUP_LOCATIONS)[number];
 export type AdminBackupStatus = z.infer<typeof adminBackupStatusSchema>;

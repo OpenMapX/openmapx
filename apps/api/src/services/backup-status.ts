@@ -6,7 +6,6 @@ import { newestRestorableInstance, readBackupStaleness } from "./backup-attentio
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
   readActiveBackupJob,
-  readActiveVerification,
   readLastCreateRun,
   readLastFailedCreateAt,
   readRecentScheduledRuns,
@@ -175,7 +174,7 @@ function summarise(
 /**
  * The backups in brief, from the cached inventory (read from the agent when
  * the cache is empty): the newest backup that is not corrupt, the newest
- * failed scheduled run or manual create, the count and size of the backups
+ * failed scheduled run, the count and size of the backups
  * that are not corrupt, the newest instance backup's size and the next slot
  * (null while the schedule is off). Throws when the agent does not answer.
  */
@@ -232,7 +231,7 @@ function restoreTestView(test: RestoreTest | null) {
  * newest run, the backups filesystem (on a one-disk host the shared one), the
  * agent's last prune, the stale reading `backup-stale` is raised from, the
  * backup job holding the backup slot, the weekly restore test's setting, the
- * newest recorded restore test and the verification job queued or running.
+ * newest recorded restore test.
  *
  * When the agent cannot list the store, `inventoryAvailable` is false and only
  * what the database and the settings hold is stated: the slot holder, the last
@@ -253,7 +252,6 @@ export async function readAdminBackupStatus(
     scheduledRuns,
     staleFallbackSince,
     backupsFilesystem,
-    verification,
   ] = await Promise.all([
     inventoryRead.catch(() => null),
     readBackupSettings(),
@@ -263,7 +261,6 @@ export async function readAdminBackupStatus(
     readRecentScheduledRuns(SCHEDULED_RUNS_READ),
     readStaleFallbackSince(),
     readBackupsFilesystem(),
-    readActiveVerification(),
   ]);
   const schedule = {
     lastFailedAt,
@@ -273,7 +270,6 @@ export async function readAdminBackupStatus(
     backupsFilesystem,
     slotHolder,
     verifyWeekly: settings.verifyWeekly,
-    verification,
   };
   if (inventory === null) {
     const slot = settings.scheduleTime

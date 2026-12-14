@@ -235,9 +235,7 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
 const DOTTED_IDENTIFIERS = new Set([
   "backup.copy.run",
   "backup.export.open",
-  "backup.operation.run",
   "backup.schedule.run",
-  "backup.verify.run",
   "configuration.candidate.read",
   "data.link",
   "data.operation.run",

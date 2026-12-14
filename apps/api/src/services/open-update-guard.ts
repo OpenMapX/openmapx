@@ -30,21 +30,19 @@ export class UpdateOpenUnknown extends Error {
 
 /**
  * The job types refused while an update is open: the shared host-changing
- * list, plus a competing release check, restarting a core service and the administrator's backup
- * prune, which the list leaves out. The host CLI refuses its own prune the
- * same way.
+ * list, plus a competing release check and restarting a core service, which
+ * the list leaves out.
  */
 const REFUSED_WHILE_OPEN = new Set<string>([
   ...HOST_MUTATING_JOB_TYPES,
   "system.update",
   "service.core.restart",
-  "backup.prune",
 ] satisfies AdminJobType[]);
 
 /**
  * Refuses a host change an administrator asks for while an update is open:
- * every job in `HOST_MUTATING_JOB_TYPES`, checking for updates,
- * restarting a core service and pruning backups. No
+ * every job in `HOST_MUTATING_JOB_TYPES`, checking for updates and
+ * restarting a core service. No
  * administrator job ends an open update; the host's `openmapx update finish`
  * and `openmapx update revert` do. Jobs the system enqueues without an actor
  * need no configuration maintenance

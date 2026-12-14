@@ -44,9 +44,6 @@ import {
   BACKUP_RESTORE_TEST_REASONS,
   BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
-  backupPrunePreviewSchema,
-  backupPruneProofSchema,
-  backupPruneResultSchema,
   backupTimestampSchema,
   receivedBackupRestoreTestReasonSchema,
   receivedBackupRestoreTestSkipSchema,
@@ -196,10 +193,6 @@ export const OPS_OPERATION_KINDS = [
   "release.status",
   "backup.list",
   "backup.create",
-  "backup.delete",
-  "backup.prune.preview",
-  "backup.prune",
-  "backup.verify",
   "backup.export.open",
   "system.diagnostics",
   "system.inspect",
@@ -353,12 +346,6 @@ export const OPS_KIND_POLICIES = {
   // A large instance's dump and archives take hours. Only the host operator's
   // CLI restores a backup; the agent never does.
   "backup.create": asyncEffect("api", 12 * 3600_000),
-  "backup.delete": asyncEffect("api", 5 * 60_000),
-  // Both hold a full store of backups with the longest names; never lowered.
-  "backup.prune.preview": sync("api", 30_000, 256 * 1024),
-  "backup.prune": asyncEffect("api", 5 * 60_000, 128 * 1024),
-  // Re-reading every file of a large backup takes as long as writing it.
-  "backup.verify": asyncEffect("api", 12 * 3600_000),
   // Opens the stream and returns; the bytes travel on the stream route.
   "backup.export.open": sync("api", 30_000),
   // Up to 1,024 checks of 500 characters each; never lowered.
@@ -647,20 +634,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     scope: z.strictObject({ serviceIds: z.array(serviceIdSchema).min(1).max(64) }).optional(),
     labels: backupLabelsSchema.optional(),
   }),
-  z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
-  z.strictObject({ kind: z.literal("backup.prune.preview") }),
-  z.strictObject({ kind: z.literal("backup.prune"), proof: backupPruneProofSchema }),
-  z
-    .strictObject({
-      kind: z.literal("backup.verify"),
-      backupId: backupIdSchema,
-      level: z.enum(["integrity", "restore"]),
-      manifestWithoutExpirySha256: sha256Schema.optional(),
-    })
-    .refine(
-      (operation) =>
-        (operation.level === "restore") === (operation.manifestWithoutExpirySha256 !== undefined),
-    ),
   // Opens a backup's portable file for one read on the agent's stream route.
   z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
   kindOnly("system.diagnostics"),
@@ -970,7 +943,7 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (
-    kind: "backup.create" | "backup.delete" | "backup.verify" | "backup.export.open",
+    kind: "backup.create" | "backup.export.open",
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
@@ -1014,8 +987,6 @@ export async function authorizeOpsResources(
       return allowed(
         policy.allowBackup?.(operation.kind, operation.backupId, operation.scope?.serviceIds),
       );
-    case "backup.delete":
-    case "backup.verify":
     case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "motis.primary.promote":
@@ -1677,30 +1648,6 @@ export const OPS_RESULT_SCHEMAS = {
       .nullable(),
   }),
   "backup.create": backup,
-  "backup.delete": backup,
-  "backup.prune.preview": backupPrunePreviewSchema,
-  "backup.prune": backupPruneResultSchema,
-  /**
-   * A restore-level verification checks integrity first. When the backup's
-   * deletion, replacement or a prepared update cancels its restore test, it
-   * records no test and names the reason in `restoreTestCancelled`;
-   * `integrity` is then the check it completed, else the last one recorded,
-   * else null: the run was cancelled before any integrity was read. A null
-   * `integrity` comes only with `restoreTestCancelled` and never with a
-   * `restoreTest`, and is never a pass.
-   */
-  "backup.verify": z
-    .strictObject({
-      integrity: backupIntegrityCheck.nullable(),
-      restoreTest: backupRestoreTestCheck.optional(),
-      restoreTestCancelled: z.enum(["update", "deletion", "replacement"]).optional(),
-    })
-    .refine(
-      (result) =>
-        result.integrity !== null ||
-        (result.restoreTestCancelled !== undefined && result.restoreTest === undefined),
-      { message: "A verification without integrity must be a cancelled one" },
-    ),
   /**
    * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
    * authenticated by the API token and `capability`. `contentLength` is the

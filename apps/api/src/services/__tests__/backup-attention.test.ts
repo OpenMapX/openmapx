@@ -83,7 +83,6 @@ interface Overrides {
   retentionDays?: number | null;
   lastPrune?: { at: string; ok: boolean; problems?: string[] } | null;
   scheduledRuns?: ScheduledRun[];
-  operationRuns?: Partial<BackupAttentionInput["operationRuns"]>;
   offHost?: Partial<
     Pick<
       BackupAttentionInput,
@@ -117,12 +116,6 @@ function evaluate(overrides: Overrides = {}) {
       retentionDays: overrides.retentionDays === undefined ? 30 : overrides.retentionDays,
     },
     scheduledRuns: overrides.scheduledRuns ?? [succeeded()],
-    operationRuns: {
-      create: null,
-      delete: null,
-      prune: null,
-      ...overrides.operationRuns,
-    },
     ...overrides.offHost,
     ...(overrides.now ? { now: overrides.now } : {}),
     ...overrides.verify,
@@ -145,11 +138,6 @@ function everythingFailing(): Overrides {
       problems: Array.from({ length: 64 }, (_, index) => `scheduled-${"x".repeat(100)}-${index}`),
     },
     scheduledRuns: [failed(hoursAgo(1), "0193a1b2-0000-7000-8000-000000000001"), failed()],
-    operationRuns: {
-      create: { failed: true, at: hoursAgo(1), jobId: "0193a1b2-0000-7000-8000-000000000002" },
-      delete: { failed: true, at: hoursAgo(1) },
-      prune: { failed: true, at: hoursAgo(1) },
-    },
     offHost: {
       targetId: TARGET,
       recipients: [],
@@ -528,24 +516,6 @@ describe("evaluateBackupAttention", () => {
     expect(result.resolve).not.toContain("backup-failed:scheduled");
   });
 
-  it.each(["create", "delete", "prune"] as const)(
-    "raises a failed %s and resolves it once its newest run succeeded",
-    (operation) => {
-      const key = `backup-operation-failed:${operation}`;
-      const failing = raised(
-        evaluate({ operationRuns: { [operation]: { failed: true, at: hoursAgo(1) } } }),
-        key,
-      );
-      expect(failing).toMatchObject({ severity: "warning", title: `A backup ${operation} failed` });
-      expect(
-        evaluate({ operationRuns: { [operation]: { failed: false, at: hoursAgo(1) } } }).resolve,
-      ).toContain(key);
-      const unknown = evaluate();
-      expect(raisedKeys(unknown)).not.toContain(key);
-      expect(unknown.resolve).not.toContain(key);
-    },
-  );
-
   it("raises stale after 48 hours and critical after 7 days, only with the schedule on", () => {
     expect(raised(evaluate({ newestInstanceAgeHours: 49 }), "backup-stale").severity).toBe(
       "warning",
@@ -599,7 +569,6 @@ describe("evaluateBackupAttention", () => {
         inventory: { backups: [], lastPrune: null, retentionDays: 30 },
         scheduledRuns: [],
         staleFallbackSince: since,
-        operationRuns: { create: null, delete: null, prune: null },
       });
     expect(raised(fallback(hoursAgo(8 * 24)), "backup-stale").severity).toBe("critical");
     expect(raisedKeys(fallback(hoursAgo(12)))).not.toContain("backup-stale");
@@ -613,7 +582,6 @@ describe("evaluateBackupAttention", () => {
       inventory: { backups: [], lastPrune: null, retentionDays: 30 },
       scheduledRuns: [failed(hoursAgo(1))],
       staleFallbackSince: hoursAgo(30 * 24),
-      operationRuns: { create: null, delete: null, prune: null },
     });
     expect(raisedKeys(result)).not.toContain("backup-stale");
   });
@@ -720,9 +688,6 @@ describe("evaluateBackupAttention", () => {
       "backup-expiring",
       "backup-failed:scheduled",
       "backup-offhost-unencrypted",
-      "backup-operation-failed:create",
-      "backup-operation-failed:delete",
-      "backup-operation-failed:prune",
       "backup-prune-failed",
       "backup-stale",
     ]);
@@ -737,8 +702,8 @@ describe("evaluateBackupAttention", () => {
         clearance: "condition",
       });
     }
-    expect(raised(result, "backup-operation-failed:create").detail).toContain(
-      "0193a1b2-0000-7000-8000-000000000002",
+    expect(raised(result, "backup-failed:scheduled").detail).toContain(
+      "0193a1b2-0000-7000-8000-000000000001",
     );
   });
 

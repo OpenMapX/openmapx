@@ -88,14 +88,8 @@ import {
   handlePreparedArtifactImportJob,
   handlePreparedArtifactValidationJob,
 } from "./services/admin-artifact-validation";
-import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
-import {
-  handleBackupOperationJob,
-  handleBackupVerifyJob,
-  handleDataOperationJob,
-  handleServiceBulkJob,
-} from "./services/admin-job-handlers";
+import { handleDataOperationJob, handleServiceBulkJob } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
 import { installedIntegrationTrust, readLoadableIntegrations } from "./services/agent-integrations";
@@ -600,11 +594,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   });
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
-  jobRunner.register("backup.operation.run", handleBackupOperationJob);
-  jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
-  jobRunner.register("backup.prune", handleBackupPruneJob);
   jobRunner.register("compose.render", handleComposeRenderJob);
   jobRunner.register("artifact.validate", handlePreparedArtifactValidationJob);
   jobRunner.register("artifact.import", handlePreparedArtifactImportJob);

@@ -181,28 +181,12 @@ describe("operation-specific authority policy", () => {
       claimer.claim({ kind: "backup.export.open", backupId: "present" }, "b".repeat(64), signal),
     ).resolves.not.toBeNull();
     await expect(
-      claimer.claim({ kind: "backup.delete", backupId: "fresh" }, "c".repeat(64), signal),
-    ).resolves.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "backup.verify", backupId: "present", level: "integrity" },
-        "d".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "backup.verify", backupId: "fresh", level: "integrity" },
-        "e".repeat(64),
-        signal,
-      ),
+      claimer.claim({ kind: "backup.export.open", backupId: "fresh" }, "c".repeat(64), signal),
     ).resolves.toBeNull();
     expect(backupClaims).toEqual([
       "backup.create:fresh",
       "backup.export.open:present",
-      "backup.delete:fresh",
-      "backup.verify:present",
-      "backup.verify:fresh",
+      "backup.export.open:fresh",
     ]);
     expect(trustedClaims).toEqual([]);
   });

@@ -411,7 +411,6 @@ async function wire(max = 1000) {
   });
   for (const route of [
     adminServicesRoute,
-    (await import("../admin-backup-maintenance")).adminBackupMaintenanceRoute,
     adminOperationsRoute,
     adminDawarichRoute,
     registerAdminComposeRoutes,
@@ -744,19 +743,6 @@ describe("actual service producers through final exported SDK", () => {
             { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
             options,
           ),
-        () =>
-          sdk.createAdminServiceBackup(
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-            undefined,
-            options,
-          ),
-        () =>
-          sdk.deleteAdminServiceBackup(
-            "nightly",
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-            undefined,
-            options,
-          ),
         () => sdk.listAdminOperations(options),
         () => sdk.previewAdminOperation("download-fonts", null, options),
         () => sdk.runAdminOperation("download-fonts", undefined, options),
@@ -811,12 +797,7 @@ describe("actual service producers through final exported SDK", () => {
           },
         }),
       );
-      expect(enqueue).toHaveBeenCalledTimes(5);
-      expect(
-        enqueue.mock.calls
-          .filter(([type]) => type === "backup.operation.run")
-          .map(([, payload]) => payload.operation),
-      ).toEqual(["create", "delete"]);
+      expect(enqueue).toHaveBeenCalledTimes(3);
       expect(cancelJob).not.toHaveBeenCalled();
       expect(opsCancel).not.toHaveBeenCalled();
     } finally {
@@ -1406,7 +1387,7 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
     );
     const anonymous = await app.inject({
       method: "POST",
-      url: "/api/admin/services/backups",
+      url: "/api/admin/services/backups/nightly/copy",
       headers,
       payload: JSON.stringify({ name: "x".repeat(9000) }),
     });
@@ -1414,7 +1395,7 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
     requireAdmin.mockClear();
     const oversized = await app.inject({
       method: "POST",
-      url: "/api/admin/services/backups",
+      url: "/api/admin/services/backups/nightly/copy",
       headers,
       payload: JSON.stringify({ name: "x".repeat(9000) }),
     });
@@ -1422,14 +1403,14 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
     expect(oversized.json()).toMatchObject({ statusCode: 413, message: expect.any(String) });
     const unsupported = await app.inject({
       method: "POST",
-      url: "/api/admin/services/backups",
+      url: "/api/admin/services/backups/nightly/copy",
       headers: { "content-type": "application/octet-stream" },
       payload: "data",
     });
     expect(unsupported.statusCode).toBe(415);
     const forbidden = await app.inject({
       method: "POST",
-      url: "/api/admin/services/backups",
+      url: "/api/admin/services/backups/nightly/copy",
       headers: { ...headers, cookie: "session=synthetic", origin: "https://evil.test" },
       payload: "{",
     });
@@ -1444,11 +1425,20 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
   }
 });
 
-it("has no SDK operation to replace the live database", () => {
-  expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
+it("has no SDK operation to replace the live database or change the local backup store", () => {
+  for (const operation of [
+    "restoreAdminServiceBackup",
+    "createAdminServiceBackup",
+    "deleteAdminServiceBackup",
+    "verifyAdminServiceBackup",
+    "previewAdminBackupPrune",
+    "pruneAdminServiceBackups",
+  ])
+    expect(sdk).not.toHaveProperty(operation);
 });
 
-it("retains public corrupt backup metadata and refuses deletion of missing backups", async () => {
+it("retains public corrupt backup metadata", async () => {
+  (await import("../../services/backup-status")).invalidateBackupInventory();
   const { options, close } = await wire();
   const corrupt = {
     backupId: "broken",
@@ -1481,18 +1471,6 @@ it("retains public corrupt backup metadata and refuses deletion of missing backu
         ],
       },
     });
-    expect(
-      await sdk.deleteAdminServiceBackup(
-        "missing",
-        { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-        undefined,
-        options,
-      ),
-    ).toMatchObject({
-      status: 404,
-      data: { error: "Backup not found: missing" },
-    });
-    expect(enqueue).not.toHaveBeenCalled();
   } finally {
     await close();
   }
@@ -1596,7 +1574,6 @@ it("serves the backup status and the extended backup listing through the SDK", a
           verifying: false,
           verifyWeekly: true,
           lastRestoreTest: null,
-          verification: null,
           count: 1,
           totalBytes: 42,
           inventoryAvailable: true,
@@ -1636,7 +1613,6 @@ vi.mock("../../services/backup-job-reads", () => ({
   readLastFailedCreateAt: async () => null,
   readStaleFallbackSince: async () => null,
   readRecentScheduledRuns: async () => [],
-  readActiveVerification: async () => null,
 }));
 
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({

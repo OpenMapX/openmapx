@@ -80,8 +80,6 @@ interface KindSettlement {
   beginsOwnEffect?: (operation: OpsOperation) => boolean;
   /** Recorded under the root's authority before the effect begins. */
   beforeEffect?: (job: JobRecord, authority: ExecutionHandle, claim: Claim) => Promise<void>;
-  /** A failed run records that it was refused before any effect, unless one began. */
-  refusesBeforeEffectOnError?: true;
   /** Completes with its validated result after a cancel or timeout: its host call had settled. */
   completesAfterCancel?: (job: JobRecord, result: unknown) => boolean;
   /** Outside the admission lock, before the terminal write. */
@@ -125,11 +123,6 @@ const motisLeaf: KindSettlement = { completesAfterCancel: onlyFor("data-manager"
 
 const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
   "coreService.restart": { beginsOwnEffect: always },
-  "backup.prune": {
-    beginsOwnEffect: always,
-    refusesBeforeEffectOnError: true,
-    completesAfterCancel: onlyFor("api"),
-  },
   "services.buildAll": { dropsFailureResultOnSuccess: true },
   // A cancelled maintenance ends with the step that was in flight.
   "configurationMaintenance.apply": { completesAfterCancel: onlyFor("api") },
@@ -288,9 +281,6 @@ export async function beforeEffect(
   claim: Claim,
 ): Promise<void> {
   await kindSettlement(job.operation)?.beforeEffect?.(job, authority, claim);
-}
-export function refusesBeforeEffectOnError(operation: OpsOperation): boolean {
-  return kindSettlement(operation)?.refusesBeforeEffectOnError === true;
 }
 export function completesAfterCancel(job: JobRecord, result: unknown): boolean {
   return kindSettlement(job.operation)?.completesAfterCancel?.(job, result) ?? false;

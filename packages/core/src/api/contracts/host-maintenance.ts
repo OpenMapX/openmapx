@@ -9,7 +9,6 @@ export const HOST_MUTATING_JOB_TYPES = [
   "service.apply",
   "service.batch.run",
   "data.operation.run",
-  "backup.operation.run",
   "extension.install",
   "extension.remove",
   "extension.enable",

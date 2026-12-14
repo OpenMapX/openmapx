@@ -35,13 +35,6 @@ describe("refuseWhileUpdateOpen", () => {
     });
   });
 
-  it("refuses an administrator's backup prune while an update is open", async () => {
-    open();
-    await expect(refuseWhileUpdateOpen("backup.prune", "admin")).rejects.toBeInstanceOf(
-      UpdateOpenConflict,
-    );
-  });
-
   it("refuses an administrator's check while a host update is open", async () => {
     open();
     await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
@@ -51,7 +44,7 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("does not refuse jobs the system enqueues", async () => {
     open();
-    await expect(refuseWhileUpdateOpen("backup.operation.run", null)).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("service.restart", null)).resolves.toBeUndefined();
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 

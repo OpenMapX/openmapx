@@ -104,7 +104,7 @@ export class BackupStreams {
     const abort = new AbortController();
     let opened = false;
     let cancelled: BackupClaimCancelReason | undefined;
-    const claim = this.claims.claim(backupId, "export", (reason) => {
+    const claim = this.claims.claim(backupId, (reason) => {
       if (opened) this.#cancel(streamId, reason);
       else {
         cancelled = reason;

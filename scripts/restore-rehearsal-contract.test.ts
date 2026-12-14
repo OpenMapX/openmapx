@@ -660,6 +660,12 @@ cat "$work/invocations"
     );
   });
 
+  it("takes the manual backup with the host command and waits for the instance's copy", () => {
+    expect(script).toContain('logged manual-backup openmapx backup create --name "$manual_backup"');
+    expect(script).not.toMatch(/POST \/api\/admin\/services\/backups[ '"]/);
+    expect(script).toContain('wait_for_new_job backup.copy.run "$manual_backup" 900');
+  });
+
   it("checks a backed-up tar volume after the restore", () => {
     expect(script).toContain("service_volume traefik /etc/traefik");
     expect(script).toContain(">/v/rehearsal-marker");

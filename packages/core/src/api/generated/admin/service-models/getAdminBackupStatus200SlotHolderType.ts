@@ -5,9 +5,6 @@ export type GetAdminBackupStatus200SlotHolderType =
   (typeof GetAdminBackupStatus200SlotHolderType)[keyof typeof GetAdminBackupStatus200SlotHolderType];
 
 export const GetAdminBackupStatus200SlotHolderType = {
-  backupoperationrun: "backup.operation.run",
-  backupprune: "backup.prune",
   backupschedulerun: "backup.schedule.run",
   backupcopyrun: "backup.copy.run",
-  backupverifyrun: "backup.verify.run",
 } as const;

@@ -460,7 +460,7 @@ describe("ops-agent backup stream route", () => {
           .catch(() => undefined);
       };
       const cancel = vi.fn();
-      claims.claim("b1", "export", cancel);
+      claims.claim("b1", cancel);
       await prepare({ state: "prepared", steps: [{ phase: "configuration-render" }] });
       await prepare({ state: "settled", steps: [{ phase: "release-handoff" }] });
       expect(cancel).not.toHaveBeenCalled();

@@ -52,8 +52,8 @@ describe("the admin job admission indexes", () => {
     expect(sqlText).not.toContain("system.revert");
   });
 
-  it("admit one long backup job, a copy or a verification, and leave the scheduled backup out of it", () => {
-    expect(types(ACTIVE_BACKUP_LONG_JOB_INDEX)).toEqual(["backup.copy.run", "backup.verify.run"]);
+  it("admit one copy at a time and leave the scheduled backup out of it", () => {
+    expect(types(ACTIVE_BACKUP_LONG_JOB_INDEX)).toEqual(["backup.copy.run"]);
     expect(getTableConfig(adminJob).indexes.map((entry) => entry.config.name)).not.toContain(
       "admin_job_active_backup_store_key",
     );

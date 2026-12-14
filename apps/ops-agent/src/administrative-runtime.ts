@@ -37,17 +37,12 @@ import {
   type OpsResultFor,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import {
-  BACKUP_DELETE_CLAIM_WAIT_MS,
-  type BackupClaimCancelReason,
-  BackupClaims,
-} from "./backup-claims";
+import type { BackupClaims } from "./backup-claims";
 import type { BackupStreams } from "./backup-streams/store";
 import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import { inspectDataInventory } from "./data-inventory";
 import {
   type DescriptorDirectoryEntry,
-  hashDescriptorAnchoredFileAsync,
   listDescriptorAnchoredDirectory,
   readDescriptorAnchoredUtf8,
 } from "./descriptor-file";
@@ -69,8 +64,6 @@ import {
 const MAX_BACKUP_VOLUMES = 4_096;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const MAX_CLI_DURATION_MS = 30 * 60_000;
-/** How long a cancelled restore test may take to remove its container and volume. */
-const RESTORE_TEST_CLEANUP_MS = 60_000;
 // data-manager on the stack's private network. The CLI's default, its
 // published loopback port, is the host's; inside this container it reaches
 // nothing.
@@ -88,7 +81,7 @@ const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
 
-type BackupKind = "backup.create" | "backup.delete" | "backup.verify" | "backup.export.open";
+type BackupKind = "backup.create" | "backup.export.open";
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -122,16 +115,8 @@ const FIXED_CLI_CAPTURE_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface AdministrativeRuntimeOptions {
   rootDir: string;
-  /** Read claims keep the agent from deleting a backup while it is being read. */
-  backupClaims?: BackupClaims;
   /** Without it `backup.export.open` is not wired. */
   backupStreams?: BackupStreams;
-  /**
-   * Whether a release maintenance is prepared or applying. A restore test,
-   * which can take three times a dump on the Docker filesystem, is refused
-   * meanwhile.
-   */
-  releaseUpdatePending?: () => boolean;
   runFixedCli?: FixedCliRunner;
   releaseEffects?: AdministrativeReleaseEffects;
   loadBuildAuthority?: () => Promise<readonly BuildAuthorityService[]>;
@@ -622,10 +607,9 @@ export async function inspectBackupAuthority(
     const present = listBackupStore(rootDir).names.includes(backupId);
     if (kind === "backup.create") return !present && storeEntryAbsent(rootDir, backupId);
     if (!present) return false;
-    if (kind === "backup.delete") return true;
-    // Both read the backup, so its manifest must parse.
+    // An export reads the backup, so its manifest must parse.
     parseManifest(rootDir, backupId);
-    return kind === "backup.verify" || kind === "backup.export.open";
+    return kind === "backup.export.open";
   } catch {
     return false;
   }
@@ -645,7 +629,7 @@ function infraDirectory(rootDir: string): string {
   return join(rootDir, "infra", "docker");
 }
 
-/** A host restore or a test on the host or agent can hold the restore-test lock. */
+/** A host restore or restore test holds the restore-test lock. */
 function restoreTestLockHeld(rootDir: string): Promise<boolean> {
   return coreServices.recoverableLockHeld(
     join(infraDirectory(rootDir), coreServices.BACKUP_RESTORE_TEST_LOCK_FILE),
@@ -725,61 +709,6 @@ export async function runScheduledBackupRetention(
     }
     return "done";
   }
-}
-
-/**
- * Removes, at agent start, the containers and volumes restore tests left when
- * an earlier agent stopped during one: `backup remove-test-leftovers` through
- * the fixed CLI, which holds the restore-test lock, so a host CLI's running
- * test keeps its own. Never fails; the next restore test removes what is left.
- */
-export async function removeRestoreTestLeftovers(runFixedCli: FixedCliRunner): Promise<void> {
-  try {
-    await runFixedCli(["backup", "remove-test-leftovers"], {
-      signal: new AbortController().signal,
-      emitLog: () => {},
-    });
-  } catch {
-    // A busy lock or an unreachable Docker leaves them to the next test.
-  }
-}
-
-/**
- * Re-reads every component file of a backup, known and foreign, and compares
- * size and SHA-256 with its manifest; for the recovery kit also checks that
- * it reads as a kit. Nothing is changed. The files are read a chunk at a
- * time off the event loop; once the signal is aborted the inspection ends
- * with its reason and reaches no verdict.
- */
-async function inspectBackupIntegrity(
-  rootDir: string,
-  backupId: string,
-  manifest: coreServices.BackupManifest,
-  signal: AbortSignal,
-): Promise<boolean> {
-  for (const component of [...manifest.components, ...manifest.foreignComponents]) {
-    try {
-      await hashDescriptorAnchoredFileAsync(backupRoot(rootDir), [backupId, component.file], {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        expectedBytes: component.sizeBytes,
-        expectedSha256: component.sha256,
-        signal,
-      });
-    } catch {
-      signal.throwIfAborted();
-      return false;
-    }
-  }
-  signal.throwIfAborted();
-  for (const component of manifest.components) {
-    if (component.kind !== "recovery-kit") continue;
-    try {
-      await coreServices.readRecoveryKit(join(backupRoot(rootDir), backupId, component.file));
-    } catch {
-      return false;
-    }
-  }
-  return true;
 }
 
 function stackBindings(rootDir: string) {
@@ -1323,7 +1252,6 @@ export function createAdministrativeRuntime(
   options: AdministrativeRuntimeOptions,
 ): OpsRuntime {
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
-  const claims = options.backupClaims ?? options.backupStreams?.claims ?? new BackupClaims();
   const releaseEffects = options.releaseEffects ?? createDefaultReleaseEffects(options.rootDir);
   const loadBuildAuthority = options.loadBuildAuthority ?? (async () => []);
   const buildArgs = (serviceId: string, regionId?: string): string[] => [
@@ -1420,14 +1348,8 @@ export function createAdministrativeRuntime(
       throw new OpsExecutionFailure("runtime", { serviceBatch: batch([]) });
     return { completedServiceIds, failedServiceIds };
   };
-  // A restore test the agent runs now; the agent runs one at a time.
-  let restoreTestRunning = false;
   runtime["backup.list"] = async (operation) =>
-    inspectBackupInventory(
-      options.rootDir,
-      operation,
-      restoreTestRunning || (await restoreTestLockHeld(options.rootDir)),
-    );
+    inspectBackupInventory(options.rootDir, operation, await restoreTestLockHeld(options.rootDir));
   runtime["backup.create"] = async (operation, context) => {
     await withBackupStoreLock(options.rootDir, () =>
       runFixedCli(
@@ -1452,163 +1374,12 @@ export function createAdministrativeRuntime(
     );
     return { backupId: operation.backupId };
   };
-  runtime["backup.delete"] = async (operation, context) => {
-    // Readers get a minute to finish before the store is locked, so a delete
-    // waiting for them never holds up a backup.
-    if (!(await claims.waitReleased(operation.backupId, BACKUP_DELETE_CLAIM_WAIT_MS)))
-      throw new OpsExecutionFailure("busy", {});
-    await withBackupStoreLock(options.rootDir, () => {
-      if (claims.isClaimed(operation.backupId)) throw new OpsExecutionFailure("busy", {});
-      return runFixedCli(["backup", "delete", operation.backupId], {
-        ...context,
-        operationKind: context.claim.operation.kind,
-        storeLockHeld: true,
-      });
-    });
-    return { backupId: operation.backupId };
-  };
   runtime["backup.export.open"] = async (operation) => {
     const streams = options.backupStreams;
     if (!streams) throw new OpsNotWiredError();
     assertBackupId(operation.backupId);
     return streams.open(options.rootDir, operation.backupId);
   };
-  /**
-   * Re-hashes the backup and records its integrity, under the caller's read
-   * claim instead of the store lock, so backups are created meanwhile. Ends
-   * with the signal's reason when the claim is cancelled.
-   */
-  const checkIntegrity = async (
-    backupId: string,
-    manifest: coreServices.BackupManifest,
-    signal: AbortSignal,
-  ) => {
-    const ok = await inspectBackupIntegrity(options.rootDir, backupId, manifest, signal);
-    const integrity = { at: new Date().toISOString(), ok };
-    await coreServices.updateBackupChecks(infraDirectory(options.rootDir), (record) => {
-      const kept = coreServices.checksFor(record, manifest);
-      record.backups[backupId] = {
-        components: coreServices.componentDigests(manifest),
-        integrity,
-        restoreTest: kept?.restoreTest ?? null,
-      };
-    });
-    return integrity;
-  };
-  /** A read claim whose cancellation aborts the returned signal, together with the operation's. */
-  const claimForRead = (backupId: string, kind: "verify" | "restore-test", signal: AbortSignal) => {
-    const controller = new AbortController();
-    let cancelled: BackupClaimCancelReason | null = null;
-    const claim = claims.claim(backupId, kind, (reason) => {
-      cancelled = reason;
-      controller.abort(new OpsExecutionFailure("busy", {}));
-    });
-    return {
-      signal: AbortSignal.any([signal, controller.signal]),
-      cancelled: () => cancelled,
-      release: () => claim.release(),
-    };
-  };
-  runtime["backup.verify"] = async (operation, context) => {
-    assertBackupId(operation.backupId);
-    if (operation.level === "integrity") {
-      const { manifest } = parseManifest(options.rootDir, operation.backupId);
-      const read = claimForRead(operation.backupId, "verify", context.signal);
-      try {
-        return { integrity: await checkIntegrity(operation.backupId, manifest, read.signal) };
-      } catch (error) {
-        // The backup's deletion or a prepared update ended the read.
-        if (read.cancelled() !== null && !context.signal.aborted)
-          throw new OpsExecutionFailure("busy", {});
-        throw error;
-      } finally {
-        read.release();
-      }
-    }
-    return runRestoreTest(operation.backupId, operation.manifestWithoutExpirySha256, context);
-  };
-
-  /**
-   * The restore test: integrity first, then the fixed CLI's
-   * `backup verify --restore-test`, which records its result; the claim's
-   * cancellation stops the CLI, which removes its container and volume and
-   * records nothing. One runs at a time, and none while a release update is
-   * prepared or applying or another holds the restore-test lock.
-   */
-  async function runRestoreTest(
-    backupId: string,
-    selectedDigest: string | undefined,
-    context: OpsExecutionContext,
-  ): Promise<OpsResultFor<"backup.verify">> {
-    const infraDir = infraDirectory(options.rootDir);
-    if (restoreTestRunning || options.releaseUpdatePending?.())
-      throw new OpsExecutionFailure("busy", {});
-    restoreTestRunning = true;
-    try {
-      // A host CLI's test holds the lock without this agent knowing.
-      if (await restoreTestLockHeld(options.rootDir)) throw new OpsExecutionFailure("busy", {});
-    } catch (error) {
-      restoreTestRunning = false;
-      throw error;
-    }
-    const read = claimForRead(backupId, "restore-test", context.signal);
-    const startedAt = Date.now();
-    try {
-      const { manifest, manifestWithoutExpirySha256 } = parseManifest(options.rootDir, backupId);
-      if (manifestWithoutExpirySha256 !== selectedDigest)
-        return { integrity: null, restoreTestCancelled: "replacement" };
-      const recordedIntegrity = () => {
-        const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
-        return kept?.integrity
-          ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok }
-          : null;
-      };
-      let integrity: { at: string; ok: boolean };
-      try {
-        integrity = await checkIntegrity(backupId, manifest, read.signal);
-      } catch (error) {
-        const reason = read.cancelled();
-        if (reason === null || context.signal.aborted) throw error;
-        // Nothing completed: the last recorded check, or none. Never a pass nothing proved.
-        return { integrity: recordedIntegrity(), restoreTestCancelled: reason };
-      }
-      if (!integrity.ok) return { integrity };
-      let failure: unknown = null;
-      try {
-        await runFixedCli(["backup", "verify", backupId, "--restore-test"], {
-          ...context,
-          operationKind: context.claim.operation.kind,
-          signal: read.signal,
-          // The CLI removes its container and volume before it exits.
-          killGraceMs: RESTORE_TEST_CLEANUP_MS,
-        });
-      } catch (error) {
-        failure = error;
-      }
-      const reason = read.cancelled();
-      if (reason !== null && !context.signal.aborted)
-        return { integrity, restoreTestCancelled: reason };
-      const { restoreTests, lastExcludedRestoreTest } = coreServices.readBackupChecks(infraDir);
-      const recorded = [lastExcludedRestoreTest, ...restoreTests].find(
-        (test) => test?.backup === backupId && Date.parse(test.at) >= startedAt,
-      );
-      if (recorded)
-        return {
-          integrity,
-          restoreTest: {
-            at: resultTime(recorded.at),
-            ok: recorded.ok,
-            durationMs: recorded.durationMs,
-            skipped: recorded.skipped,
-          },
-        };
-      if (failure !== null) throw failure;
-      throw new OpsExecutionFailure("runtime", {});
-    } finally {
-      read.release();
-      restoreTestRunning = false;
-    }
-  }
   runtime["data.inspect"] = async (operation) => inspectDataInventory(options.rootDir, operation);
   async function runMatchingDataCommand(
     operation: import("@openmapx/core/ops").OpsOperation,

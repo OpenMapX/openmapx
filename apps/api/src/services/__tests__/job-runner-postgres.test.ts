@@ -109,7 +109,7 @@ describe.skipIf(
     vi.unstubAllEnvs();
   });
   async function seed(
-    type: (typeof adminJob.$inferInsert)["type"] = "backup.operation.run",
+    type: (typeof adminJob.$inferInsert)["type"] = "data.operation.run",
     result: Record<string, unknown> = {},
     status: (typeof adminJob.$inferInsert)["status"] = "running",
   ) {
@@ -505,13 +505,9 @@ describe.skipIf(
     expect((await jobsMarked(admissionMarker)).length + (await checksAfter(before)).length).toBe(2);
   });
 
-  it("admits a copy and a verification one at a time, beside a scheduled backup", async () => {
+  it("admits one copy at a time, beside a scheduled backup", async () => {
     const admissionMarker = randomUUID();
-    await jobRunner.enqueue(
-      "backup.verify.run",
-      { name: "nightly", level: "restore", admissionMarker },
-      null,
-    );
+    await jobRunner.enqueue("backup.copy.run", { name: "older", admissionMarker }, null);
     await expect(
       jobRunner.enqueue("backup.copy.run", { name: "nightly", admissionMarker }, null),
     ).rejects.toThrow(/already active/);
@@ -519,7 +515,7 @@ describe.skipIf(
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 
-  it("answers a retained copy request that meets an active verification as an active-maintenance conflict", async () => {
+  it("answers a retained copy request that meets an active copy as an active-maintenance conflict", async () => {
     const admissionMarker = randomUUID();
     const actor = `synthetic-${admissionMarker}`;
     // Not an administrator: deleting the last one is refused, and the
@@ -531,11 +527,7 @@ describe.skipIf(
       role: "user",
     });
     try {
-      await jobRunner.enqueue(
-        "backup.verify.run",
-        { name: "nightly", level: "restore", admissionMarker },
-        null,
-      );
+      await jobRunner.enqueue("backup.copy.run", { name: "older", admissionMarker }, null);
       const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
       await expect(
         jobRunner.enqueueMaintenance(
@@ -731,7 +723,7 @@ describe.skipIf(
         fingerprint: "a".repeat(64),
         operationId: opId,
         operationKey: key,
-        kind: "backup.delete",
+        kind: "backup.create",
         resourceId: "nightly",
         ...(backendFailed
           ? {
@@ -759,7 +751,7 @@ describe.skipIf(
           terminal.deadlineAt = options.execution.requestedDeadlineAt;
           return {
             execution: "async",
-            kind: "backup.delete",
+            kind: "backup.create",
             operationId: opId,
             operationKey: terminal.operationKey,
             fingerprint: terminal.fingerprint,
@@ -790,8 +782,8 @@ describe.skipIf(
       jobRunner.register(job.type, async (ctx) => {
         await executeAdminJobOperation(
           ctx,
-          { kind: "backup.delete", backupId: "nightly" },
-          "admin-job.backup.delete",
+          { kind: "backup.create", backupId: "nightly" },
+          "admin-job.backup.create",
           { client: state.client, operationKey: key },
         );
         return { backupId: "nightly" };
@@ -818,7 +810,7 @@ describe.skipIf(
           "retained failure",
         );
       expect(
-        execute.mock.calls.filter(([operation]) => operation.kind === "backup.delete"),
+        execute.mock.calls.filter(([operation]) => operation.kind === "backup.create"),
       ).toHaveLength(1);
       expect(state.client.cancel).not.toHaveBeenCalled();
       if (!backendFailed) expect(outcomes).not.toContain("failed");
@@ -857,7 +849,7 @@ describe.skipIf(
     const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
     async function seedObserved(status: "running" | "cancel_pending") {
       const job = await seed(
-        "backup.operation.run",
+        "data.operation.run",
         {
           observation: {
             state: "unknown",
@@ -985,7 +977,7 @@ describe.skipIf(
         operation: OpsOperation,
         options: NonNullable<Parameters<ApiOpsClient["execute"]>[1]>,
       ) => {
-        if (operation.kind !== "backup.delete" || !options.operationKey || !options.execution)
+        if (operation.kind !== "backup.create" || !options.operationKey || !options.execution)
           throw Error("Unsupported fixture operation");
         mutations++;
         const id = `job1_${randomUUID().replaceAll("-", "")}`,
@@ -1058,7 +1050,7 @@ describe.skipIf(
               notAfter: deadlineAt,
               nonce: Buffer.from(n.toString(16).padStart(32, "0"), "hex"),
             });
-      const operation = { kind: "backup.delete" as const, backupId: `old-${n}` };
+      const operation = { kind: "backup.create" as const, backupId: `old-${n}` };
       const attempt: ApiJobChildAttempt | undefined =
         mixed && n % 2 === 0
           ? undefined
@@ -1162,12 +1154,12 @@ describe.skipIf(
     const candidates = holders.contexts.map((ctx, index) => ({
       ctx,
       backupId: `candidate-${index}`,
-      preparedRoot: prepareAdminJobOperationRoot(ctx, "backup.delete", operationKey, {
+      preparedRoot: prepareAdminJobOperationRoot(ctx, "backup.create", operationKey, {
         budgetMs: (index + 1) * 60_000,
       }),
     }));
     const attempts = candidates.map(({ ctx, backupId, preparedRoot }) =>
-      executeAdminJobOperation(ctx, { kind: "backup.delete", backupId }, "test", {
+      executeAdminJobOperation(ctx, { kind: "backup.create", backupId }, "test", {
         operationKey,
         preparedRoot,
         client: remote.client,
@@ -1186,7 +1178,7 @@ describe.skipIf(
     const selected = required(
       candidates.find((candidate) => candidate.preparedRoot.operationKey === winner.operationKey),
     );
-    const operation = { kind: "backup.delete", backupId: selected.backupId };
+    const operation = { kind: "backup.create", backupId: selected.backupId };
     expect(required(saved.operations.operations[winner.operationKey]).operation).toEqual(operation);
     expect(remote.client.execute).toHaveBeenCalledWith(
       operation,
@@ -1352,7 +1344,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[0]),
-        { kind: "backup.delete", backupId: "original" },
+        { kind: "backup.create", backupId: "original" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client },
       ),
@@ -1364,7 +1356,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[1]),
-        { kind: "backup.delete", backupId: "changed" },
+        { kind: "backup.create", backupId: "changed" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client, pollIntervalMs: 1 },
       ),
@@ -1378,7 +1370,7 @@ describe.skipIf(
       remote = successfulClient();
     await Promise.allSettled(
       holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: `new-${n}` }, "test", {
+        executeAdminJobOperation(ctx, { kind: "backup.create", backupId: `new-${n}` }, "test", {
           operationKey: `opk1_distinctaddress${n}`,
           client: remote.client,
           pollIntervalMs: 1,
@@ -1399,7 +1391,7 @@ describe.skipIf(
       remote = successfulClient();
     const results = await Promise.allSettled(
       holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: `last-${n}` }, "test", {
+        executeAdminJobOperation(ctx, { kind: "backup.create", backupId: `last-${n}` }, "test", {
           operationKey: `opk1_lastslotaddress${n}`,
           client: remote.client,
           pollIntervalMs: 1,
@@ -1428,14 +1420,14 @@ describe.skipIf(
       ctx = required(holders.contexts[0]);
     const before = structuredClone(await row(job.id));
     await expect(
-      executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: "refused" }, "test", {
+      executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "refused" }, "test", {
         operationKey: "opk1_missingfulladdress",
         client: remote.client,
       }),
     ).rejects.toBeInstanceOf((await import("../admin-job-state")).JobStepCapacityExceeded);
     const address = required(Object.keys(checkedCheckpoint(job).operations.steps)[0]);
     await expect(
-      executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: "changed" }, "test", {
+      executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "changed" }, "test", {
         operationKey: address,
         client: remote.client,
       }),

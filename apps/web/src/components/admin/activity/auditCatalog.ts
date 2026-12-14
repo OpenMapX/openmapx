@@ -66,15 +66,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
   },
   {
     group: "backups",
-    actions: [
-      "backup.create",
-      "backup.restored",
-      "backup.delete",
-      "backup.prune",
-      "backup.download",
-      "backup.copy",
-      "backup.verify",
-    ],
+    actions: ["backup.restored", "backup.delete", "backup.download", "backup.copy"],
   },
   {
     group: "settings",
@@ -168,7 +160,6 @@ export const DESTRUCTIVE_AUDIT_ACTIONS: ReadonlySet<string> = new Set<AuditActio
   "service.stop",
   "service.credential.delete",
   "backup.delete",
-  "backup.prune",
   "ambient_places.discard",
   "extension.remove",
   "extension.purge",

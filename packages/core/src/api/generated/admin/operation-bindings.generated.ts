@@ -146,13 +146,6 @@ export async function createAdminArtifactTransferRequest<T>(
 ): Promise<T> {
   return createAdminArtifactTransferBound<T>(url, options);
 }
-const createAdminServiceBackupBound = bindAdminOperation("createAdminServiceBackup");
-export async function createAdminServiceBackupRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return createAdminServiceBackupBound<T>(url, options);
-}
 const createPrivacyAdminCaseBound = bindAdminOperation("createPrivacyAdminCase");
 export async function createPrivacyAdminCaseRequest<T>(
   url: string,
@@ -190,12 +183,12 @@ export async function deleteAdminIntegrationCredentialRequest<T>(
 ): Promise<T> {
   return deleteAdminIntegrationCredentialBound<T>(url, options);
 }
-const deleteAdminServiceBackupBound = bindAdminOperation("deleteAdminServiceBackup");
-export async function deleteAdminServiceBackupRequest<T>(
+const deleteAdminServiceBackupCopyBound = bindAdminOperation("deleteAdminServiceBackupCopy");
+export async function deleteAdminServiceBackupCopyRequest<T>(
   url: string,
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
-  return deleteAdminServiceBackupBound<T>(url, options);
+  return deleteAdminServiceBackupCopyBound<T>(url, options);
 }
 const deleteAdminServiceCredentialBound = bindAdminOperation("deleteAdminServiceCredential");
 export async function deleteAdminServiceCredentialRequest<T>(
@@ -953,13 +946,6 @@ export async function previewAdminArtifactImportRequest<T>(
 ): Promise<T> {
   return previewAdminArtifactImportBound<T>(url, options);
 }
-const previewAdminBackupPruneBound = bindAdminOperation("previewAdminBackupPrune");
-export async function previewAdminBackupPruneRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminBackupPruneBound<T>(url, options);
-}
 const previewAdminConfigurationMigrationBound = bindAdminOperation(
   "previewAdminConfigurationMigration",
 );
@@ -1012,13 +998,6 @@ export async function provisionAdminDawarichRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return provisionAdminDawarichBound<T>(url, options);
-}
-const pruneAdminServiceBackupsBound = bindAdminOperation("pruneAdminServiceBackups");
-export async function pruneAdminServiceBackupsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return pruneAdminServiceBackupsBound<T>(url, options);
 }
 const refreshAdminExtensionCatalogBound = bindAdminOperation("refreshAdminExtensionCatalog");
 export async function refreshAdminExtensionCatalogRequest<T>(
@@ -1261,13 +1240,6 @@ export async function verifyAdminAccountRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return verifyAdminAccountBound<T>(url, options);
-}
-const verifyAdminServiceBackupBound = bindAdminOperation("verifyAdminServiceBackup");
-export async function verifyAdminServiceBackupRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return verifyAdminServiceBackupBound<T>(url, options);
 }
 const verifyPrivacyAdminIdentityBound = bindAdminOperation("verifyPrivacyAdminIdentity");
 export async function verifyPrivacyAdminIdentityRequest<T>(

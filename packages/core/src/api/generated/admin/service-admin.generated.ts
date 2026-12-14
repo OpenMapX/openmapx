@@ -16,9 +16,8 @@ import {
   clearAdminCacheRequest,
   copyAdminServiceBackupRequest,
   createAdminArtifactTransferRequest,
-  createAdminServiceBackupRequest,
   deleteAdminArtifactTransferRequest,
-  deleteAdminServiceBackupRequest,
+  deleteAdminServiceBackupCopyRequest,
   deleteAdminServiceCredentialRequest,
   downloadAdminArtifactTransferContentRequest,
   downloadAdminDiagnosticsReportRequest,
@@ -57,11 +56,9 @@ import {
   listAdminServicePresetsRequest,
   listAdminServicesRequest,
   previewAdminArtifactImportRequest,
-  previewAdminBackupPruneRequest,
   previewAdminOperationRequest,
   previewAdminPlatformConfigurationRequest,
   provisionAdminDawarichRequest,
-  pruneAdminServiceBackupsRequest,
   renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
   rotateAdminDawarichOidcSecretRequest,
@@ -76,7 +73,6 @@ import {
   updateAdminSettingsRequest,
   uploadAdminArtifactTransferContentRequest,
   validateAdminArtifactTransferRequest,
-  verifyAdminServiceBackupRequest,
 } from "./operation-bindings.generated";
 import type {
   ApplyAdminPlatformConfiguration202,
@@ -147,17 +143,6 @@ import type {
   CreateAdminArtifactTransfer507,
   CreateAdminArtifactTransferBody,
   CreateAdminArtifactTransferHeaders,
-  CreateAdminServiceBackup200,
-  CreateAdminServiceBackup400,
-  CreateAdminServiceBackup401,
-  CreateAdminServiceBackup403,
-  CreateAdminServiceBackup409,
-  CreateAdminServiceBackup413,
-  CreateAdminServiceBackup415,
-  CreateAdminServiceBackup429,
-  CreateAdminServiceBackup500,
-  CreateAdminServiceBackupBody,
-  CreateAdminServiceBackupHeaders,
   DeleteAdminArtifactTransfer200,
   DeleteAdminArtifactTransfer400,
   DeleteAdminArtifactTransfer401,
@@ -172,18 +157,16 @@ import type {
   DeleteAdminArtifactTransfer500,
   DeleteAdminArtifactTransfer503,
   DeleteAdminArtifactTransfer507,
-  DeleteAdminServiceBackup200,
-  DeleteAdminServiceBackup400,
-  DeleteAdminServiceBackup401,
-  DeleteAdminServiceBackup403,
-  DeleteAdminServiceBackup404,
-  DeleteAdminServiceBackup409,
-  DeleteAdminServiceBackup413,
-  DeleteAdminServiceBackup415,
-  DeleteAdminServiceBackup429,
-  DeleteAdminServiceBackup500,
-  DeleteAdminServiceBackupBody,
-  DeleteAdminServiceBackupHeaders,
+  DeleteAdminServiceBackupCopy200,
+  DeleteAdminServiceBackupCopy400,
+  DeleteAdminServiceBackupCopy401,
+  DeleteAdminServiceBackupCopy403,
+  DeleteAdminServiceBackupCopy409,
+  DeleteAdminServiceBackupCopy413,
+  DeleteAdminServiceBackupCopy415,
+  DeleteAdminServiceBackupCopy429,
+  DeleteAdminServiceBackupCopy500,
+  DeleteAdminServiceBackupCopy502,
   DeleteAdminServiceCredential200,
   DeleteAdminServiceCredential400,
   DeleteAdminServiceCredential401,
@@ -570,15 +553,6 @@ import type {
   PreviewAdminArtifactImport500,
   PreviewAdminArtifactImport503,
   PreviewAdminArtifactImport507,
-  PreviewAdminBackupPrune200,
-  PreviewAdminBackupPrune400,
-  PreviewAdminBackupPrune401,
-  PreviewAdminBackupPrune403,
-  PreviewAdminBackupPrune413,
-  PreviewAdminBackupPrune415,
-  PreviewAdminBackupPrune429,
-  PreviewAdminBackupPrune500,
-  PreviewAdminBackupPrune503,
   PreviewAdminOperation200,
   PreviewAdminOperation400,
   PreviewAdminOperation401,
@@ -613,18 +587,6 @@ import type {
   ProvisionAdminDawarich500,
   ProvisionAdminDawarich503,
   ProvisionAdminDawarichBody,
-  PruneAdminServiceBackups202,
-  PruneAdminServiceBackups400,
-  PruneAdminServiceBackups401,
-  PruneAdminServiceBackups403,
-  PruneAdminServiceBackups409,
-  PruneAdminServiceBackups413,
-  PruneAdminServiceBackups415,
-  PruneAdminServiceBackups429,
-  PruneAdminServiceBackups500,
-  PruneAdminServiceBackups503,
-  PruneAdminServiceBackupsBody,
-  PruneAdminServiceBackupsHeaders,
   RenderAdminComposeConfiguration202,
   RenderAdminComposeConfiguration400,
   RenderAdminComposeConfiguration401,
@@ -784,18 +746,6 @@ import type {
   ValidateAdminArtifactTransfer503,
   ValidateAdminArtifactTransfer507,
   ValidateAdminArtifactTransferHeaders,
-  VerifyAdminServiceBackup200,
-  VerifyAdminServiceBackup400,
-  VerifyAdminServiceBackup401,
-  VerifyAdminServiceBackup403,
-  VerifyAdminServiceBackup404,
-  VerifyAdminServiceBackup409,
-  VerifyAdminServiceBackup413,
-  VerifyAdminServiceBackup415,
-  VerifyAdminServiceBackup429,
-  VerifyAdminServiceBackup500,
-  VerifyAdminServiceBackupBody,
-  VerifyAdminServiceBackupHeaders,
 } from "./service-models";
 export type listAdminArtifactTransfersResponse200 = {
   data: ListAdminArtifactTransfers200;
@@ -4492,301 +4442,6 @@ export const listAdminServiceBackups = async (
   );
 };
 
-export type createAdminServiceBackupResponse200 = {
-  data: CreateAdminServiceBackup200;
-  status: 200;
-};
-
-export type createAdminServiceBackupResponse400 = {
-  data: CreateAdminServiceBackup400;
-  status: 400;
-};
-
-export type createAdminServiceBackupResponse401 = {
-  data: CreateAdminServiceBackup401;
-  status: 401;
-};
-
-export type createAdminServiceBackupResponse403 = {
-  data: CreateAdminServiceBackup403;
-  status: 403;
-};
-
-export type createAdminServiceBackupResponse409 = {
-  data: CreateAdminServiceBackup409;
-  status: 409;
-};
-
-export type createAdminServiceBackupResponse413 = {
-  data: CreateAdminServiceBackup413;
-  status: 413;
-};
-
-export type createAdminServiceBackupResponse415 = {
-  data: CreateAdminServiceBackup415;
-  status: 415;
-};
-
-export type createAdminServiceBackupResponse429 = {
-  data: CreateAdminServiceBackup429;
-  status: 429;
-};
-
-export type createAdminServiceBackupResponse500 = {
-  data: CreateAdminServiceBackup500;
-  status: 500;
-};
-
-export type createAdminServiceBackupResponseSuccess = createAdminServiceBackupResponse200 & {
-  headers: Headers;
-};
-export type createAdminServiceBackupResponseError = (
-  | createAdminServiceBackupResponse400
-  | createAdminServiceBackupResponse401
-  | createAdminServiceBackupResponse403
-  | createAdminServiceBackupResponse409
-  | createAdminServiceBackupResponse413
-  | createAdminServiceBackupResponse415
-  | createAdminServiceBackupResponse429
-  | createAdminServiceBackupResponse500
-) & {
-  headers: Headers;
-};
-
-export type createAdminServiceBackupResponse =
-  | createAdminServiceBackupResponseSuccess
-  | createAdminServiceBackupResponseError;
-
-export const getCreateAdminServiceBackupUrl = () => {
-  return `/api/admin/services/backups`;
-};
-
-export const createAdminServiceBackup = async (
-  headers: CreateAdminServiceBackupHeaders,
-  createAdminServiceBackupBody?: CreateAdminServiceBackupBody,
-  options?: Parameters<typeof createAdminServiceBackupRequest>[1],
-): Promise<createAdminServiceBackupResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return createAdminServiceBackupRequest<createAdminServiceBackupResponse>(
-    getCreateAdminServiceBackupUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(createAdminServiceBackupBody),
-    },
-  );
-};
-
-export type pruneAdminServiceBackupsResponse202 = {
-  data: PruneAdminServiceBackups202;
-  status: 202;
-};
-
-export type pruneAdminServiceBackupsResponse400 = {
-  data: PruneAdminServiceBackups400;
-  status: 400;
-};
-
-export type pruneAdminServiceBackupsResponse401 = {
-  data: PruneAdminServiceBackups401;
-  status: 401;
-};
-
-export type pruneAdminServiceBackupsResponse403 = {
-  data: PruneAdminServiceBackups403;
-  status: 403;
-};
-
-export type pruneAdminServiceBackupsResponse409 = {
-  data: PruneAdminServiceBackups409;
-  status: 409;
-};
-
-export type pruneAdminServiceBackupsResponse413 = {
-  data: PruneAdminServiceBackups413;
-  status: 413;
-};
-
-export type pruneAdminServiceBackupsResponse415 = {
-  data: PruneAdminServiceBackups415;
-  status: 415;
-};
-
-export type pruneAdminServiceBackupsResponse429 = {
-  data: PruneAdminServiceBackups429;
-  status: 429;
-};
-
-export type pruneAdminServiceBackupsResponse500 = {
-  data: PruneAdminServiceBackups500;
-  status: 500;
-};
-
-export type pruneAdminServiceBackupsResponse503 = {
-  data: PruneAdminServiceBackups503;
-  status: 503;
-};
-
-export type pruneAdminServiceBackupsResponseSuccess = pruneAdminServiceBackupsResponse202 & {
-  headers: Headers;
-};
-export type pruneAdminServiceBackupsResponseError = (
-  | pruneAdminServiceBackupsResponse400
-  | pruneAdminServiceBackupsResponse401
-  | pruneAdminServiceBackupsResponse403
-  | pruneAdminServiceBackupsResponse409
-  | pruneAdminServiceBackupsResponse413
-  | pruneAdminServiceBackupsResponse415
-  | pruneAdminServiceBackupsResponse429
-  | pruneAdminServiceBackupsResponse500
-  | pruneAdminServiceBackupsResponse503
-) & {
-  headers: Headers;
-};
-
-export type pruneAdminServiceBackupsResponse =
-  | pruneAdminServiceBackupsResponseSuccess
-  | pruneAdminServiceBackupsResponseError;
-
-export const getPruneAdminServiceBackupsUrl = () => {
-  return `/api/admin/services/backups/prune`;
-};
-
-export const pruneAdminServiceBackups = async (
-  pruneAdminServiceBackupsBody: PruneAdminServiceBackupsBody,
-  headers: PruneAdminServiceBackupsHeaders,
-  options?: Parameters<typeof pruneAdminServiceBackupsRequest>[1],
-): Promise<pruneAdminServiceBackupsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return pruneAdminServiceBackupsRequest<pruneAdminServiceBackupsResponse>(
-    getPruneAdminServiceBackupsUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(pruneAdminServiceBackupsBody),
-    },
-  );
-};
-
-export type previewAdminBackupPruneResponse200 = {
-  data: PreviewAdminBackupPrune200;
-  status: 200;
-};
-
-export type previewAdminBackupPruneResponse400 = {
-  data: PreviewAdminBackupPrune400;
-  status: 400;
-};
-
-export type previewAdminBackupPruneResponse401 = {
-  data: PreviewAdminBackupPrune401;
-  status: 401;
-};
-
-export type previewAdminBackupPruneResponse403 = {
-  data: PreviewAdminBackupPrune403;
-  status: 403;
-};
-
-export type previewAdminBackupPruneResponse413 = {
-  data: PreviewAdminBackupPrune413;
-  status: 413;
-};
-
-export type previewAdminBackupPruneResponse415 = {
-  data: PreviewAdminBackupPrune415;
-  status: 415;
-};
-
-export type previewAdminBackupPruneResponse429 = {
-  data: PreviewAdminBackupPrune429;
-  status: 429;
-};
-
-export type previewAdminBackupPruneResponse500 = {
-  data: PreviewAdminBackupPrune500;
-  status: 500;
-};
-
-export type previewAdminBackupPruneResponse503 = {
-  data: PreviewAdminBackupPrune503;
-  status: 503;
-};
-
-export type previewAdminBackupPruneResponseSuccess = previewAdminBackupPruneResponse200 & {
-  headers: Headers;
-};
-export type previewAdminBackupPruneResponseError = (
-  | previewAdminBackupPruneResponse400
-  | previewAdminBackupPruneResponse401
-  | previewAdminBackupPruneResponse403
-  | previewAdminBackupPruneResponse413
-  | previewAdminBackupPruneResponse415
-  | previewAdminBackupPruneResponse429
-  | previewAdminBackupPruneResponse500
-  | previewAdminBackupPruneResponse503
-) & {
-  headers: Headers;
-};
-
-export type previewAdminBackupPruneResponse =
-  | previewAdminBackupPruneResponseSuccess
-  | previewAdminBackupPruneResponseError;
-
-export const getPreviewAdminBackupPruneUrl = () => {
-  return `/api/admin/services/backups/prune/preview`;
-};
-
-export const previewAdminBackupPrune = async (
-  options?: Parameters<typeof previewAdminBackupPruneRequest>[1],
-): Promise<previewAdminBackupPruneResponse> => {
-  return previewAdminBackupPruneRequest<previewAdminBackupPruneResponse>(
-    getPreviewAdminBackupPruneUrl(),
-    {
-      ...options,
-      method: "POST",
-    },
-  );
-};
-
 export type getAdminBackupStatusResponse200 = {
   data: GetAdminBackupStatus200;
   status: 200;
@@ -4863,117 +4518,6 @@ export const getAdminBackupStatus = async (
     ...options,
     method: "GET",
   });
-};
-
-export type deleteAdminServiceBackupResponse200 = {
-  data: DeleteAdminServiceBackup200;
-  status: 200;
-};
-
-export type deleteAdminServiceBackupResponse400 = {
-  data: DeleteAdminServiceBackup400;
-  status: 400;
-};
-
-export type deleteAdminServiceBackupResponse401 = {
-  data: DeleteAdminServiceBackup401;
-  status: 401;
-};
-
-export type deleteAdminServiceBackupResponse403 = {
-  data: DeleteAdminServiceBackup403;
-  status: 403;
-};
-
-export type deleteAdminServiceBackupResponse404 = {
-  data: DeleteAdminServiceBackup404;
-  status: 404;
-};
-
-export type deleteAdminServiceBackupResponse409 = {
-  data: DeleteAdminServiceBackup409;
-  status: 409;
-};
-
-export type deleteAdminServiceBackupResponse413 = {
-  data: DeleteAdminServiceBackup413;
-  status: 413;
-};
-
-export type deleteAdminServiceBackupResponse415 = {
-  data: DeleteAdminServiceBackup415;
-  status: 415;
-};
-
-export type deleteAdminServiceBackupResponse429 = {
-  data: DeleteAdminServiceBackup429;
-  status: 429;
-};
-
-export type deleteAdminServiceBackupResponse500 = {
-  data: DeleteAdminServiceBackup500;
-  status: 500;
-};
-
-export type deleteAdminServiceBackupResponseSuccess = deleteAdminServiceBackupResponse200 & {
-  headers: Headers;
-};
-export type deleteAdminServiceBackupResponseError = (
-  | deleteAdminServiceBackupResponse400
-  | deleteAdminServiceBackupResponse401
-  | deleteAdminServiceBackupResponse403
-  | deleteAdminServiceBackupResponse404
-  | deleteAdminServiceBackupResponse409
-  | deleteAdminServiceBackupResponse413
-  | deleteAdminServiceBackupResponse415
-  | deleteAdminServiceBackupResponse429
-  | deleteAdminServiceBackupResponse500
-) & {
-  headers: Headers;
-};
-
-export type deleteAdminServiceBackupResponse =
-  | deleteAdminServiceBackupResponseSuccess
-  | deleteAdminServiceBackupResponseError;
-
-export const getDeleteAdminServiceBackupUrl = (name: string) => {
-  return `/api/admin/services/backups/${encodeURIComponent(String(name))}`;
-};
-
-export const deleteAdminServiceBackup = async (
-  name: string,
-  headers: DeleteAdminServiceBackupHeaders,
-  deleteAdminServiceBackupBody?: DeleteAdminServiceBackupBody,
-  options?: Parameters<typeof deleteAdminServiceBackupRequest>[1],
-): Promise<deleteAdminServiceBackupResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return deleteAdminServiceBackupRequest<deleteAdminServiceBackupResponse>(
-    getDeleteAdminServiceBackupUrl(name),
-    {
-      ...options,
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(deleteAdminServiceBackupBody),
-    },
-  );
 };
 
 export type copyAdminServiceBackupResponse200 = {
@@ -5083,6 +4627,95 @@ export const copyAdminServiceBackup = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(copyAdminServiceBackupBody),
+    },
+  );
+};
+
+export type deleteAdminServiceBackupCopyResponse200 = {
+  data: DeleteAdminServiceBackupCopy200;
+  status: 200;
+};
+
+export type deleteAdminServiceBackupCopyResponse400 = {
+  data: DeleteAdminServiceBackupCopy400;
+  status: 400;
+};
+
+export type deleteAdminServiceBackupCopyResponse401 = {
+  data: DeleteAdminServiceBackupCopy401;
+  status: 401;
+};
+
+export type deleteAdminServiceBackupCopyResponse403 = {
+  data: DeleteAdminServiceBackupCopy403;
+  status: 403;
+};
+
+export type deleteAdminServiceBackupCopyResponse409 = {
+  data: DeleteAdminServiceBackupCopy409;
+  status: 409;
+};
+
+export type deleteAdminServiceBackupCopyResponse413 = {
+  data: DeleteAdminServiceBackupCopy413;
+  status: 413;
+};
+
+export type deleteAdminServiceBackupCopyResponse415 = {
+  data: DeleteAdminServiceBackupCopy415;
+  status: 415;
+};
+
+export type deleteAdminServiceBackupCopyResponse429 = {
+  data: DeleteAdminServiceBackupCopy429;
+  status: 429;
+};
+
+export type deleteAdminServiceBackupCopyResponse500 = {
+  data: DeleteAdminServiceBackupCopy500;
+  status: 500;
+};
+
+export type deleteAdminServiceBackupCopyResponse502 = {
+  data: DeleteAdminServiceBackupCopy502;
+  status: 502;
+};
+
+export type deleteAdminServiceBackupCopyResponseSuccess =
+  deleteAdminServiceBackupCopyResponse200 & {
+    headers: Headers;
+  };
+export type deleteAdminServiceBackupCopyResponseError = (
+  | deleteAdminServiceBackupCopyResponse400
+  | deleteAdminServiceBackupCopyResponse401
+  | deleteAdminServiceBackupCopyResponse403
+  | deleteAdminServiceBackupCopyResponse409
+  | deleteAdminServiceBackupCopyResponse413
+  | deleteAdminServiceBackupCopyResponse415
+  | deleteAdminServiceBackupCopyResponse429
+  | deleteAdminServiceBackupCopyResponse500
+  | deleteAdminServiceBackupCopyResponse502
+) & {
+  headers: Headers;
+};
+
+export type deleteAdminServiceBackupCopyResponse =
+  | deleteAdminServiceBackupCopyResponseSuccess
+  | deleteAdminServiceBackupCopyResponseError;
+
+export const getDeleteAdminServiceBackupCopyUrl = (name: string) => {
+  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/copy`;
+};
+
+export const deleteAdminServiceBackupCopy = async (
+  name: string,
+  options?: Parameters<typeof deleteAdminServiceBackupCopyRequest>[1],
+): Promise<deleteAdminServiceBackupCopyResponse> => {
+  return deleteAdminServiceBackupCopyRequest<deleteAdminServiceBackupCopyResponse>(
+    getDeleteAdminServiceBackupCopyUrl(name),
+    {
+      ...options,
+      method: "DELETE",
     },
   );
 };
@@ -5208,117 +4841,6 @@ export const getDownloadAdminServiceBackupTarget = (
     getDownloadAdminServiceBackupUrl(name),
     options,
   );
-
-export type verifyAdminServiceBackupResponse200 = {
-  data: VerifyAdminServiceBackup200;
-  status: 200;
-};
-
-export type verifyAdminServiceBackupResponse400 = {
-  data: VerifyAdminServiceBackup400;
-  status: 400;
-};
-
-export type verifyAdminServiceBackupResponse401 = {
-  data: VerifyAdminServiceBackup401;
-  status: 401;
-};
-
-export type verifyAdminServiceBackupResponse403 = {
-  data: VerifyAdminServiceBackup403;
-  status: 403;
-};
-
-export type verifyAdminServiceBackupResponse404 = {
-  data: VerifyAdminServiceBackup404;
-  status: 404;
-};
-
-export type verifyAdminServiceBackupResponse409 = {
-  data: VerifyAdminServiceBackup409;
-  status: 409;
-};
-
-export type verifyAdminServiceBackupResponse413 = {
-  data: VerifyAdminServiceBackup413;
-  status: 413;
-};
-
-export type verifyAdminServiceBackupResponse415 = {
-  data: VerifyAdminServiceBackup415;
-  status: 415;
-};
-
-export type verifyAdminServiceBackupResponse429 = {
-  data: VerifyAdminServiceBackup429;
-  status: 429;
-};
-
-export type verifyAdminServiceBackupResponse500 = {
-  data: VerifyAdminServiceBackup500;
-  status: 500;
-};
-
-export type verifyAdminServiceBackupResponseSuccess = verifyAdminServiceBackupResponse200 & {
-  headers: Headers;
-};
-export type verifyAdminServiceBackupResponseError = (
-  | verifyAdminServiceBackupResponse400
-  | verifyAdminServiceBackupResponse401
-  | verifyAdminServiceBackupResponse403
-  | verifyAdminServiceBackupResponse404
-  | verifyAdminServiceBackupResponse409
-  | verifyAdminServiceBackupResponse413
-  | verifyAdminServiceBackupResponse415
-  | verifyAdminServiceBackupResponse429
-  | verifyAdminServiceBackupResponse500
-) & {
-  headers: Headers;
-};
-
-export type verifyAdminServiceBackupResponse =
-  | verifyAdminServiceBackupResponseSuccess
-  | verifyAdminServiceBackupResponseError;
-
-export const getVerifyAdminServiceBackupUrl = (name: string) => {
-  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/verify`;
-};
-
-export const verifyAdminServiceBackup = async (
-  name: string,
-  verifyAdminServiceBackupBody: VerifyAdminServiceBackupBody,
-  headers: VerifyAdminServiceBackupHeaders,
-  options?: Parameters<typeof verifyAdminServiceBackupRequest>[1],
-): Promise<verifyAdminServiceBackupResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return verifyAdminServiceBackupRequest<verifyAdminServiceBackupResponse>(
-    getVerifyAdminServiceBackupUrl(name),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(verifyAdminServiceBackupBody),
-    },
-  );
-};
 
 export type runAdminServicesBulkActionResponse200 = {
   data: RunAdminServicesBulkAction200;

@@ -25,7 +25,6 @@ const jobReads = vi.hoisted(() => ({
   readLastFailedCreateAt: vi.fn(),
   readStaleFallbackSince: vi.fn(),
   readRecentScheduledRuns: vi.fn(),
-  readActiveVerification: vi.fn(),
 }));
 vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
 const readStorageStatus = vi.fn();
@@ -280,7 +279,6 @@ describe("the backup summary and status", () => {
     jobReads.readLastFailedCreateAt.mockResolvedValue(null);
     jobReads.readStaleFallbackSince.mockResolvedValue(null);
     jobReads.readRecentScheduledRuns.mockResolvedValue([]);
-    jobReads.readActiveVerification.mockResolvedValue(null);
   });
 
   it("counts foreign storage without reporting it as a local success", async () => {
@@ -396,25 +394,15 @@ describe("the backup summary and status", () => {
         ],
       },
     );
-    const verification = {
-      jobId: "job-verify",
-      name: "s1",
-      level: "restore",
-      status: "running",
-      startedAt: "2026-12-10T11:00:00.000Z",
-    };
-    jobReads.readActiveVerification.mockResolvedValue(verification);
     settings({ "backups.scheduleTime": "02:30" });
     const lastRun = {
       jobId: "job-run",
-      type: "backup.schedule.run",
       outcome: "failed",
       at: "2026-12-10T02:45:00.000Z",
     };
     const slotHolder = {
-      jobId: "job-verify",
-      type: "backup.verify.run",
-      operation: null,
+      jobId: "job-copy",
+      type: "backup.copy.run",
       status: "running",
       startedAt: "2026-12-10T11:00:00.000Z",
     };
@@ -434,7 +422,6 @@ describe("the backup summary and status", () => {
       stale: { severity: "warning", since: "2026-12-07T04:00:00.000Z" },
       slotHolder,
       verifyWeekly: true,
-      verification,
       verifying: true,
       // The newest test, though the backup it tested is gone.
       lastRestoreTest: {
@@ -490,13 +477,11 @@ describe("the backup summary and status", () => {
     const slotHolder = {
       jobId: "job-run",
       type: "backup.schedule.run",
-      operation: null,
       status: "running",
       startedAt: "2026-12-10T02:30:00.000Z",
     };
     const lastRun = {
       jobId: "job-old",
-      type: "backup.schedule.run",
       outcome: "succeeded",
       at: "2026-12-09T03:00:00.000Z",
     };
@@ -516,7 +501,6 @@ describe("the backup summary and status", () => {
       stale: null,
       slotHolder,
       verifyWeekly: false,
-      verification: null,
       verifying: null,
       lastRestoreTest: null,
       count: null,

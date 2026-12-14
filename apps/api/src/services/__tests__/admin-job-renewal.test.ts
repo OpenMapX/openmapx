@@ -22,7 +22,7 @@ it("keeps API parent preparation pure until the allocation CAS wins", () => {
   expect(
     prepareApiJobChildAttempt(
       ctx,
-      { kind: "backup.delete", backupId: "old" },
+      { kind: "backup.create", backupId: "old" },
       "opk1_abcdefghijklmnop",
     ),
   ).toBeDefined();
@@ -39,7 +39,7 @@ it("checkpoints a stable address and final timed root together before signing or
     throw Error("uncertain CAS");
   });
   await expect(
-    executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: "old" }, "test.renewal", {
+    executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "old" }, "test.renewal", {
       client: { execute } as never,
       operationKey: "opk1_stableaddress12345",
     }),
@@ -77,7 +77,7 @@ it("keeps a fixed pre-admission prerequisite separate from an agent terminal rec
     lookup = vi.fn();
   try {
     await expect(
-      executeAdminJobOperation(ctx, { kind: "backup.delete", backupId: "daily" }, "test", {
+      executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "daily" }, "test", {
         client: { execute, lookup } as never,
       }),
     ).rejects.toMatchObject({ errorClass: "validation" });
@@ -103,7 +103,7 @@ it("refuses an unowned direct mutation before it can send an opaque root", async
   await expect(
     executeAndWait(
       { execute } as never,
-      { kind: "backup.delete", backupId: "daily" },
+      { kind: "backup.create", backupId: "daily" },
       "opk1_opaqueDirect12345",
     ),
   ).rejects.toMatchObject({ errorClass: "validation" });

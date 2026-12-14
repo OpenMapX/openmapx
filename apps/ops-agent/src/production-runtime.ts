@@ -16,7 +16,6 @@ import {
   type FixedCliRunner,
 } from "./administrative-runtime";
 import { BackupClaims } from "./backup-claims";
-import { installBackupPruneRuntime } from "./backup-prune-runtime";
 import { BackupStreams } from "./backup-streams/store";
 import { installCatalogApprovalRuntime } from "./catalog-approval-runtime";
 import { installCatalogValidationInputsRuntime } from "./catalog-validation-inputs";
@@ -37,7 +36,6 @@ import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
 import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
 import { installHostStorageRuntime } from "./host-storage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
-import { releaseMaintenanceUnsettled } from "./maintenance";
 import {
   assertOwnedMaintenanceRecreateRuntime,
   registerConfigurationMaintenanceSource,
@@ -366,11 +364,6 @@ export async function createProductionOpsRuntime(
     ? new BackupStreams({ apiToken: options.apiToken, claims: backupClaims })
     : undefined;
   backupReads.set(runtime, { claims: backupClaims, streams: backupStreams });
-  installBackupPruneRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    token: options.apiToken,
-    claims: backupClaims,
-  });
   const releaseEffects = installReleaseCapabilityBoundary(
     options.rootDir,
     options.stack.infraDir,
@@ -398,15 +391,10 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile,
   });
   installCatalogApprovalRuntime(runtime, { rootDir: options.rootDir });
-  const installation = options.controlInstallation;
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,
-    backupClaims,
     ...(backupStreams ? { backupStreams } : {}),
-    ...(installation
-      ? { releaseUpdatePending: () => releaseMaintenanceUnsettled(installation) }
-      : {}),
     runFixedCli,
     releaseEffects,
     loadBuildAuthority: async () => {

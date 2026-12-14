@@ -31,7 +31,6 @@ const status: AdminBackupStatus = {
   verifying: false,
   verifyWeekly: true,
   lastRestoreTest: null,
-  verification: null,
   count: 0,
   totalBytes: 0,
   inventoryAvailable: true,

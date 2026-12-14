@@ -758,7 +758,6 @@ function assertConfigurationPreEffectSource(handle: ExecutionHandle) {
     handle.installation.installation.role !== "ops-agent" ||
     opsOperationFingerprint(operation) !== handle.execution.operationFingerprint ||
     !(
-      operation.kind === "backup.prune" ||
       operation.kind === "coreService.restart" ||
       (operation.kind === "service.start" && operation.serviceId !== "data-manager")
     )

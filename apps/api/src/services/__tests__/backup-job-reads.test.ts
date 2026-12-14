@@ -52,7 +52,6 @@ vi.mock("../../db", async (importOriginal) => {
 
 const {
   readActiveBackupJob,
-  readActiveVerification,
   readFailedCopyCount,
   readLastCopyRun,
   readLastCreateRun,
@@ -85,13 +84,12 @@ describe("readFailedCopyCount", () => {
     expect(where.sql).toContain(`"admin_job"."status" = $2`);
     expect(where.sql).toContain(`"admin_job"."payload"->>'name' = $3`);
     expect(where.sql).toContain(
-      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8))`,
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7))`,
     );
     expect(where.params).toEqual([
       "backup.copy.run",
       "failed",
       "scheduled-01",
-      "interrupted by backup replacement",
       "interrupted by restart",
       "interrupted by update",
       "interrupted by handoff",
@@ -146,7 +144,7 @@ describe("readLastCopyRun", () => {
     const where = rendered(query?.where);
     expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
     expect(where.sql).toContain(
-      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8))`,
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7))`,
     );
     expect(where.params.slice(0, 3)).toEqual(["backup.copy.run", "succeeded", "failed"]);
   });
@@ -164,17 +162,15 @@ describe("readOldestJobCreatedAt", () => {
 });
 
 describe("readLastFailedCreateAt", () => {
-  it("reads the newest failed scheduled run or manual create by its end", async () => {
+  it("reads the newest failed scheduled run by its end", async () => {
     recorded.rows = [[{ finishedAt: new Date("2026-12-09T05:00:00.000Z") }], []];
     await expect(readLastFailedCreateAt()).resolves.toBe("2026-12-09T05:00:00.000Z");
     await expect(readLastFailedCreateAt()).resolves.toBeNull();
     const [query] = recorded.queries;
     const where = rendered(query?.where);
     expect(where.sql).toContain(`"admin_job"."type" = $1`);
-    expect(where.sql).toContain(`"admin_job"."type" = $2`);
-    expect(where.sql).toContain(`"admin_job"."payload"->>'operation' = 'create'`);
-    expect(where.sql).toContain(`"admin_job"."status" = $3`);
-    expect(where.params).toEqual(["backup.schedule.run", "backup.operation.run", "failed"]);
+    expect(where.sql).toContain(`"admin_job"."status" = $2`);
+    expect(where.params).toEqual(["backup.schedule.run", "failed"]);
     expect(query?.orderBy.map((order) => rendered(order).sql)).toEqual([
       `coalesce("admin_job"."finished_at", "admin_job"."created_at") desc`,
     ]);
@@ -185,46 +181,33 @@ describe("readLastFailedCreateAt", () => {
 describe("readLastCreateRun", () => {
   const row = (status: string, recoveryRequired = false) => ({
     id: "job-1",
-    type: "backup.operation.run",
+    type: "backup.schedule.run",
     status,
-    payload: { operation: "create" },
+    payload: { slot: "x" },
     createdAt: new Date("2026-12-09T04:00:00.000Z"),
     finishedAt: status === "running" ? null : new Date("2026-12-09T05:00:00.000Z"),
     recoveryRequired,
   });
 
-  it("reads the newest finished or parked create and names its outcome", async () => {
-    recorded.rows = [
-      [row("succeeded")],
-      [row("failed")],
-      [{ ...row("running", true), type: "backup.schedule.run" }],
-      [],
-    ];
+  it("reads the newest finished or parked scheduled run and names its outcome", async () => {
+    recorded.rows = [[row("succeeded")], [row("failed")], [row("running", true)], []];
     await expect(readLastCreateRun()).resolves.toEqual({
       jobId: "job-1",
-      type: "backup.operation.run",
       outcome: "succeeded",
       at: "2026-12-09T05:00:00.000Z",
     });
     await expect(readLastCreateRun()).resolves.toMatchObject({ outcome: "failed" });
     await expect(readLastCreateRun()).resolves.toEqual({
       jobId: "job-1",
-      type: "backup.schedule.run",
       outcome: "recovery_required",
       at: "2026-12-09T04:00:00.000Z",
     });
     await expect(readLastCreateRun()).resolves.toBeNull();
     const [query] = recorded.queries;
     const where = rendered(query?.where);
-    expect(where.sql).toContain(`"admin_job"."payload"->>'operation' = 'create'`);
     expect(where.sql).toContain(`->'observation'->>'reason' = 'recovery_required'`);
-    expect(where.sql).toContain(`"admin_job"."status" in ($3, $4)`);
-    expect(where.params.slice(0, 4)).toEqual([
-      "backup.schedule.run",
-      "backup.operation.run",
-      "succeeded",
-      "failed",
-    ]);
+    expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
+    expect(where.params.slice(0, 3)).toEqual(["backup.schedule.run", "succeeded", "failed"]);
     expect(query?.orderBy.map((order) => rendered(order).sql)).toEqual([
       `coalesce("admin_job"."finished_at", "admin_job"."created_at") desc`,
       `"admin_job"."created_at" desc`,
@@ -234,87 +217,35 @@ describe("readLastCreateRun", () => {
 });
 
 describe("readActiveBackupJob", () => {
-  it("reads the oldest active backup job and its operation", async () => {
+  it("reads the oldest active backup job", async () => {
     recorded.rows = [
       [
         {
-          id: "job-op",
-          type: "backup.operation.run",
+          id: "job-copy",
+          type: "backup.copy.run",
           status: "running",
-          payload: { operation: "restore" },
           startedAt: new Date("2026-12-10T10:00:00.000Z"),
         },
       ],
-      [
-        {
-          id: "job-run",
-          type: "backup.schedule.run",
-          status: "queued",
-          payload: { slot: "x" },
-          startedAt: null,
-        },
-      ],
+      [{ id: "job-run", type: "backup.schedule.run", status: "queued", startedAt: null }],
       [],
     ];
     await expect(readActiveBackupJob()).resolves.toEqual({
-      jobId: "job-op",
-      type: "backup.operation.run",
-      operation: "restore",
+      jobId: "job-copy",
+      type: "backup.copy.run",
       status: "running",
       startedAt: "2026-12-10T10:00:00.000Z",
     });
-    await expect(readActiveBackupJob()).resolves.toMatchObject({
-      operation: null,
-      startedAt: null,
-    });
+    await expect(readActiveBackupJob()).resolves.toMatchObject({ startedAt: null });
     await expect(readActiveBackupJob()).resolves.toBeNull();
     const [query] = recorded.queries;
     const where = rendered(query?.where);
     expect(where.sql).toMatch(/^\("admin_job"\."type" in \(\$1(, \$\d+)*\) and /);
-    expect(where.params).toEqual(
-      expect.arrayContaining(["backup.schedule.run", "backup.operation.run", "backup.verify.run"]),
-    );
+    expect(where.params).toEqual(["backup.schedule.run", "backup.copy.run"]);
     expect(where.sql).toContain(`"admin_job"."status" IN ('queued', 'running', 'cancel_pending')`);
     expect(query?.orderBy.map((order) => rendered(order).sql)).toEqual([
       `"admin_job"."created_at" asc`,
     ]);
-    expect(query?.limit).toBe(1);
-  });
-});
-
-describe("readActiveVerification", () => {
-  it("reads the oldest active verification with the backup and level it names", async () => {
-    recorded.rows = [
-      [
-        {
-          id: "job-verify",
-          status: "running",
-          payload: { name: "scheduled-01", level: "restore" },
-          startedAt: new Date("2026-12-10T10:00:00.000Z"),
-        },
-      ],
-      [{ id: "job-odd", status: "queued", payload: { level: "deep" }, startedAt: null }],
-      [],
-    ];
-    await expect(readActiveVerification()).resolves.toEqual({
-      jobId: "job-verify",
-      name: "scheduled-01",
-      level: "restore",
-      status: "running",
-      startedAt: "2026-12-10T10:00:00.000Z",
-    });
-    await expect(readActiveVerification()).resolves.toEqual({
-      jobId: "job-odd",
-      name: null,
-      level: null,
-      status: "queued",
-      startedAt: null,
-    });
-    await expect(readActiveVerification()).resolves.toBeNull();
-    const [query] = recorded.queries;
-    const where = rendered(query?.where);
-    expect(where.params).toEqual(["backup.verify.run"]);
-    expect(where.sql).toContain(`"admin_job"."status" IN ('queued', 'running', 'cancel_pending')`);
     expect(query?.limit).toBe(1);
   });
 });

@@ -104,9 +104,8 @@ export const adminJob = pgTable(
       .where(
         sql`${literalsIn(table.type, BACKUP_MAINTENANCE_JOB_TYPES)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
       ),
-    // One long backup job at a time: a copy or a verification, each of which
-    // can read a backup for hours. Neither holds the backup-store lock, so a
-    // scheduled backup runs beside it.
+    // One copy at a time: it can read a backup for hours. It does not hold the
+    // backup-store lock, so a scheduled backup runs beside it.
     uniqueIndex(ACTIVE_BACKUP_LONG_JOB_INDEX)
       .on(sql`(true)`)
       .where(

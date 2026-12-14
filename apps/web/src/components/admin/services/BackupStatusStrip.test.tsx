@@ -22,7 +22,6 @@ const baseStatus: AdminBackupStatus = {
   lastFailedAt: null,
   lastRun: {
     jobId: "job-run",
-    type: "backup.schedule.run",
     outcome: "succeeded",
     at: "2026-12-01T04:40:00.000Z",
   },
@@ -36,7 +35,6 @@ const baseStatus: AdminBackupStatus = {
   verifying: false,
   verifyWeekly: true,
   lastRestoreTest: null,
-  verification: null,
   count: 3,
   totalBytes: 12 * GiB,
   inventoryAvailable: true,
@@ -134,7 +132,6 @@ describe("BackupStatusStrip", () => {
       slotHolder: {
         jobId: "job-scheduled",
         type: "backup.schedule.run",
-        operation: null,
         status: "running",
         startedAt: "2026-12-02T04:23:05.000Z",
       },
@@ -154,18 +151,17 @@ describe("BackupStatusStrip", () => {
     );
   });
 
-  it("names a queued manual restore", async () => {
+  it("names a queued off-host copy", async () => {
     serveStatus({
       slotHolder: {
-        jobId: "job-restore",
-        type: "backup.operation.run",
-        operation: "restore",
+        jobId: "job-copy",
+        type: "backup.copy.run",
         status: "queued",
         startedAt: null,
       },
     });
     render(<BackupStatusStrip />, { wrapper });
-    expect(await screen.findByText("A restore is queued.")).toBeVisible();
+    expect(await screen.findByText("An off-host copy is queued.")).toBeVisible();
   });
 
   it("warns when no instance backup succeeded for two days", async () => {
@@ -179,7 +175,6 @@ describe("BackupStatusStrip", () => {
       lastFailedAt: "2026-12-01T04:30:00.000Z",
       lastRun: {
         jobId: "job-failed",
-        type: "backup.schedule.run",
         outcome: "failed",
         at: "2026-12-01T04:30:00.000Z",
       },
@@ -217,7 +212,6 @@ describe("BackupStatusStrip", () => {
       slotHolder: {
         jobId: "job-scheduled",
         type: "backup.schedule.run",
-        operation: null,
         status: "running",
         startedAt: "2026-12-02T04:23:05.000Z",
       },
@@ -327,52 +321,6 @@ describe("BackupStatusStrip", () => {
         "Message from the operations agent: 12 GB free, 30 GB needed",
       );
       expect(within(alert).getByText("12 GB free, 30 GB needed")).toHaveAttribute("lang", "en");
-    });
-
-    it("says a restore test runs without naming a backup when its job names none", async () => {
-      serveStatus({
-        verification: {
-          jobId: "job-verify",
-          name: null,
-          level: "restore",
-          status: "queued",
-          startedAt: null,
-        },
-      });
-      render(<BackupStatusStrip />, { wrapper });
-      expect(await screen.findByText("A restore test is queued.")).toBeVisible();
-      expect(screen.queryByText(/restore test of\s+is/)).toBeNull();
-    });
-
-    it("names the backup under test and links its job instead of a generic holder notice", async () => {
-      const verification = {
-        jobId: "job-verify",
-        name: "backup-2026-11-30",
-        level: "restore" as const,
-        status: "running" as const,
-        startedAt: "2026-12-01T06:00:00.000Z",
-      };
-      serveStatus({
-        verifying: true,
-        verification,
-        slotHolder: {
-          jobId: "job-verify",
-          type: "backup.verify.run",
-          operation: null,
-          status: "running",
-          startedAt: "2026-12-01T06:00:00.000Z",
-        },
-      });
-      render(<BackupStatusStrip />, { wrapper });
-      const alert = (
-        await screen.findByText(/A restore test of backup-2026-11-30 has been running since/)
-      ).closest("[role=alert]") as HTMLElement;
-      expect(within(alert).getByRole("link", { name: "Open job" })).toHaveAttribute(
-        "href",
-        expect.stringContaining("job-verify"),
-      );
-      expect(screen.queryByText(/A backup verification/)).toBeNull();
-      expect(screen.queryByText(/holds the restore-test lock/)).toBeNull();
     });
 
     it("explains the shared restore lock without suggesting it is safe to remove", async () => {
