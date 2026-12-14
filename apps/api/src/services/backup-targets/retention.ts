@@ -81,8 +81,8 @@ function payloadOf(
  * pre-update, pre-extension-update and manual copies keep only the ceiling.
  * An unreadable sidecar goes only once its loosely read `expiresAt` has
  * passed, and never counts. A deleted sidecar's payload follows it, in either
- * encryption variant; a payload in the variant its readable sidecar does not
- * name goes at once; a payload without a sidecar and an unfinished upload go
+ * encryption variant; only a complete encrypted pair allows immediate
+ * removal of the other variant; a payload without a sidecar and an unfinished upload go
  * once they are older than a day.
  */
 export function planTargetRetention(input: {
@@ -104,19 +104,20 @@ export function planTargetRetention(input: {
   // The backup names whose copies go.
   const doomed = new Set<string>();
   const kept: services.BackupSidecar[] = [];
-  // The payload object each readable own sidecar names.
-  const namedPayloads = new Map<string, string>();
+  const complete = new Set<string>();
   for (const parse of input.sidecars) {
     if (parse.ok) {
       const { sidecar } = parse;
       if (sidecar.instance !== instanceId) continue;
-      namedPayloads.set(sidecar.name, sidecar.payload.file);
       const until = Math.min(
         Date.parse(sidecar.expiresAt),
         Date.parse(sidecar.createdAt) + ceilingMs,
       );
       if (until < now) doomed.add(sidecar.name);
-      else if (!payloadProblem(sidecar, listed)) kept.push(sidecar);
+      else if (!payloadProblem(sidecar, listed)) {
+        kept.push(sidecar);
+        complete.add(sidecar.name);
+      }
     } else if (parse.instance === instanceId && parse.name !== null) {
       if (time(parse.expiresAt) < now) doomed.add(parse.name);
     }
@@ -140,10 +141,8 @@ export function planTargetRetention(input: {
     const payload = payloadOf(instanceId, object.name);
     if (payload === null) continue;
     if (listed.has(services.sidecarObjectName(instanceId, payload.name))) {
-      // A readable sidecar naming the other variant leaves this one orphaned;
-      // no copy writes a payload once the sidecar exists.
-      const named = namedPayloads.get(payload.name);
-      if (named !== undefined && named !== object.name) deletePayloads.add(object.name);
+      // A plaintext, short or unreadable pair proves neither variant is redundant.
+      if (!payload.encrypted && complete.has(payload.name)) deletePayloads.add(object.name);
       continue;
     }
     if (now - time(object.lastModified) > ORPHAN_AGE_MS) deletePayloads.add(object.name);

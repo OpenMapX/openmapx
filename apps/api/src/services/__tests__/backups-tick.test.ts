@@ -941,7 +941,11 @@ describe("runBackupsTick", () => {
 describe("runBackupsTick, copy step", () => {
   const ME = "11111111-1111-4111-8111-111111111111";
   const TARGET = "backup-target-s3";
-  const copied = (manifestSha256: string, expiresAt = "2027-01-30T04:00:00.000Z") =>
+  const copied = (
+    manifestSha256: string,
+    expiresAt = "2027-01-30T04:00:00.000Z",
+    encrypted = true,
+  ) =>
     services.buildBackupSidecar({
       instance: ME,
       manifestSha256,
@@ -955,11 +959,11 @@ describe("runBackupsTick, copy step", () => {
         release: null,
       },
       payload: {
-        file: services.payloadObjectName(ME, "scheduled-10", false),
+        file: services.payloadObjectName(ME, "scheduled-10", encrypted),
         sizeBytes: 1,
         sha256: "c".repeat(64),
-        encrypted: false,
-        recipients: [],
+        encrypted,
+        recipients: encrypted ? [`age1${"q".repeat(58)}`] : [],
       },
     });
   const sidecarOf = (name: string) => `${ME}.${name}.omxbackup.json`;
@@ -1002,6 +1006,7 @@ describe("runBackupsTick, copy step", () => {
         backupEntry("import", "scheduled", 10, { foreign: true }),
       ]),
       instanceId: ME,
+      recipients: [`age1${"q".repeat(58)}`],
     };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.operation.run")).toEqual([]);
@@ -1018,6 +1023,7 @@ describe("runBackupsTick, copy step", () => {
         }),
       ]),
       instanceId: ME,
+      recipients: [`age1${"q".repeat(58)}`],
     };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.operation.run")).toEqual([]);
@@ -1060,6 +1066,26 @@ describe("runBackupsTick, copy step", () => {
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
+
+  it("does not skip work for an exact plaintext manifest match", async () => {
+    state.sidecarObjects = new Map([
+      [sidecarOf("scheduled-10"), copied("a".repeat(64), undefined, false)],
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+
+  it.each([{ recipients: [] }, { recipients: undefined }, { recipients: ["unsupported"] }])(
+    "holds only copying when host keys are unusable (case %#)",
+    async ({ recipients }) => {
+      state.inventory = { ...(state.inventory as BackupInventory), recipients };
+      settings({ keepLocal: 1 });
+      await runBackupsTick(deps, signal);
+      expect(enqueueCalls("backup.copy.run")).toEqual([]);
+      expect(enqueueCalls("backup.operation.run")).toHaveLength(1);
+      expect(raisedKeys()).toContain("backup-offhost-unencrypted");
+    },
+  );
 
   it("does not skip a same-name copy with a different manifest", async () => {
     state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("b".repeat(64))]]);
@@ -1106,7 +1132,7 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
 
-  it("raises the copy failure and the unencrypted warning from stored state", async () => {
+  it("raises the copy failure and missing recipient warning from stored state", async () => {
     state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
     state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("a".repeat(64))]]);
     state.targetRuns = [

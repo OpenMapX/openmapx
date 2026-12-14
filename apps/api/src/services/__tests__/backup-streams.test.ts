@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock("../ops-client", async (original) => ({
@@ -12,6 +12,7 @@ vi.mock("../ops-client", async (original) => ({
   executeAndWait: mocks.execute,
 }));
 
+const RECIPIENT = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
 const STREAM_ID = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
 const CAPABILITY = "bkcap1.body.signature";
 const BYTES = Buffer.from("portable file bytes");
@@ -19,8 +20,8 @@ const result = {
   streamId: STREAM_ID,
   capability: CAPABILITY,
   contentLength: BYTES.length,
-  encrypted: false,
-  recipients: [],
+  encrypted: true,
+  recipients: [RECIPIENT],
   manifestSha256: "c".repeat(64),
   manifest: {
     name: "b1",
@@ -33,29 +34,16 @@ const result = {
 };
 
 let directory: string;
-let server: Server;
-let seen: { url?: string; headers?: IncomingHttpHeaders }[];
-beforeEach(async () => {
+beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "backup-streams-"));
   writeFileSync(join(directory, "token"), "agent-token\n", { mode: 0o600 });
-  seen = [];
-  server = createServer((request, response) => {
-    seen.push({ url: request.url, headers: request.headers });
-    response.writeHead(200, {
-      "content-type": "application/octet-stream",
-      "content-length": String(BYTES.length),
-    });
-    response.end(BYTES);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  vi.stubEnv("OPS_AGENT_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  vi.stubEnv("OPS_AGENT_URL", "https://agent.invalid");
   vi.stubEnv("OPS_AGENT_TOKEN_FILE", join(directory, "token"));
   mocks.execute.mockResolvedValue(result);
 });
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
-  await new Promise((resolve) => server.close(resolve));
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -66,6 +54,18 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
 }
 
 it("opens the stream through the agent and reads it with the capability", async () => {
+  const seen: { url?: string; headers?: IncomingHttpHeaders }[] = [];
+  const server = createServer((request, response) => {
+    seen.push({ url: request.url, headers: request.headers });
+    response.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": String(BYTES.length),
+    });
+    response.end(BYTES);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  vi.stubEnv("OPS_AGENT_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const { openBackupStream } = await import("../backup-streams");
   const signal = new AbortController().signal;
   const stream = await openBackupStream("b1", signal);
@@ -77,8 +77,8 @@ it("opens the stream through the agent and reads it with the capability", async 
   );
   expect(stream).toMatchObject({
     contentLength: BYTES.length,
-    encrypted: false,
-    recipients: [],
+    encrypted: true,
+    recipients: [RECIPIENT],
     manifestSha256: "c".repeat(64),
     manifest: result.manifest,
   });
@@ -95,6 +95,17 @@ it("opens the stream through the agent and reads it with the capability", async 
       }),
     },
   ]);
+});
+
+it("refuses an empty encrypted descriptor without disclosing the capability or keys", async () => {
+  const { openBackupStream } = await import("../backup-streams");
+  mocks.execute.mockResolvedValueOnce({ ...result, contentLength: 0 });
+  const failure = await openBackupStream("b1", new AbortController().signal).catch(
+    (error: Error) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect(String(failure)).not.toContain(CAPABILITY);
+  expect(String(failure)).not.toContain(RECIPIENT);
 });
 
 it("uses a new operation key for every open", async () => {

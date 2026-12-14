@@ -34,7 +34,12 @@ const {
 const ME = "11111111-1111-4111-8111-111111111111";
 const THEM = "22222222-2222-4222-8222-222222222222";
 
-function sidecar(instance: string, name: string, createdAt: string): services.BackupSidecar {
+function sidecar(
+  instance: string,
+  name: string,
+  createdAt: string,
+  encrypted = true,
+): services.BackupSidecar {
   return services.buildBackupSidecar({
     instance,
     manifest: {
@@ -48,11 +53,11 @@ function sidecar(instance: string, name: string, createdAt: string): services.Ba
     manifestSha256: "a".repeat(64),
     manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
-      file: services.payloadObjectName(instance, name, false),
+      file: services.payloadObjectName(instance, name, encrypted),
       sizeBytes: 1,
       sha256: "b".repeat(64),
-      encrypted: false,
-      recipients: [],
+      encrypted,
+      recipients: encrypted ? [`age1${"q".repeat(58)}`] : [],
     },
   });
 }
@@ -76,13 +81,42 @@ describe("readTargetListing", () => {
     expect(await readTargetListing()).toBeNull();
   });
 
+  it("flags a matching plaintext pair without counting it", async () => {
+    const plain = sidecar(ME, "plain", "2026-12-01T04:00:00.000Z", false);
+    put(`${ME}.plain.omxbackup.json`, JSON.stringify(plain));
+    put(plain.payload.file, "p");
+    expect(await readTargetListing()).toMatchObject({
+      sidecars: [],
+      unreadable: [
+        { object: `${ME}.plain.omxbackup.json`, reason: expect.stringMatching(/encrypt/i) },
+      ],
+    });
+  });
+
+  it("records unverified payloads even without sidecars for privacy disclosure", async () => {
+    const good = sidecar(ME, "good", "2026-12-01T04:00:00.000Z");
+    put(`${ME}.good.omxbackup.json`, JSON.stringify(good));
+    put(good.payload.file, "g");
+    expect((await readTargetListing())?.hasUnverifiedPayload).toBe(false);
+    put(`${ME}.legacy.omxbackup`, "p");
+    expect((await readTargetListing({ maxAgeMs: 0 }))?.hasUnverifiedPayload).toBe(true);
+  });
+
+  it("rejects an empty encrypted payload even when the sidecar says zero", async () => {
+    const empty = sidecar(ME, "empty", "2026-12-01T04:00:00.000Z");
+    empty.payload.sizeBytes = 0;
+    put(`${ME}.empty.omxbackup.json`, JSON.stringify(empty));
+    put(empty.payload.file, "");
+    expect((await readTargetListing())?.sidecars).toEqual([]);
+  });
+
   it("reports incomplete pairs without listing them as available", async () => {
     for (const name of ["missing", "short"])
       put(
         services.sidecarObjectName(ME, name),
         JSON.stringify(sidecar(ME, name, "2026-12-01T04:00:00.000Z")),
       );
-    put(services.payloadObjectName(ME, "short", false), "");
+    put(services.payloadObjectName(ME, "short", true), "");
     const listing = await readTargetListing();
     expect(listing?.sidecars).toEqual([]);
     expect(listing?.unreadable.map((entry) => entry.reason)).toEqual([
@@ -97,8 +131,8 @@ describe("readTargetListing", () => {
     put(`${ME}.c.omxbackup.json`, "not json");
     put(`${ME}.d.omxbackup.json`, JSON.stringify(sidecar(THEM, "d", "2026-12-02T04:00:00.000Z")));
     put(`${ME}.e.omxbackup.json`, "x".repeat(TARGET_SIDECAR_MAX_BYTES + 1));
-    put(`${ME}.a.omxbackup`, "a");
-    put(`${ME}.b.omxbackup`, "b");
+    put(`${ME}.a.omxbackup.age`, "a");
+    put(`${ME}.b.omxbackup.age`, "b");
     put(`${THEM}.f.omxbackup.json`, JSON.stringify(sidecar(THEM, "f", "2026-12-02T04:00:00.000Z")));
     const listing = await readTargetListing();
     expect(listing?.targetId).toBe("fake-target");

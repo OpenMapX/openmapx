@@ -28,6 +28,7 @@ import {
   VERIFY_FAILURE_LIMIT,
   type VerifyRun,
 } from "./backup-attention";
+import { backupExportEncryption } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import {
   readActiveJobs,
@@ -288,7 +289,12 @@ async function enqueueCopy(
 ): Promise<void> {
   const instanceId = inventory.instanceId;
   const newest = newestCopyable(inventory.backups);
-  if (instanceId === null || newest === null) return;
+  if (
+    instanceId === null ||
+    newest === null ||
+    backupExportEncryption(inventory.recipients) !== "on"
+  )
+    return;
   const current = await deps.activeJobs();
   if (current.some(holdsCopyBack) || releaseBusy !== false) return;
   const sidecars = await deps.targetSidecarObjects();

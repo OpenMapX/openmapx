@@ -8,6 +8,7 @@
  */
 import type { AttentionInput, AttentionSeverity } from "@openmapx/core/api-contracts";
 import type { JobStatus } from "@openmapx/core/jobs";
+import { backupExportRefusal } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import { isoWeekKey, isoWeekStart, isoWeekStartOffset } from "./backup-schedule";
 import { interruptedJobError } from "./job-interruption";
@@ -68,9 +69,6 @@ export function restoreTestPassed(test: Pick<RestoreTestRecord, "ok" | "skipped"
   return test.ok && test.skipped === null;
 }
 
-/** What copies that leave the host without recipients expose, as the copy settings and downloads say too. */
-export const UNENCRYPTED_COPY_WARNING =
-  "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.";
 const K = BACKUP_ATTENTION_KEYS;
 
 const HOUR_MS = 3_600_000;
@@ -115,7 +113,7 @@ export interface BackupAttentionInput {
   targetId?: string | null;
   /**
    * The enabled target still waits for settings or credentials: nothing can be
-   * copied, so neither a copy failure nor unencrypted copies are reported.
+   * copied, so neither a copy failure nor a recipient warning is reported.
    */
   targetNotSetUp?: boolean;
   /** The agent's applied recipients; null when the agent could not state them. */
@@ -544,14 +542,14 @@ function evaluateOffHost(
     );
   else if (lastCopySuccess !== null) resolve.push(copyKey);
 
-  if (input.recipients === undefined || input.recipients === null) return;
-  if (input.recipients.length === 0)
+  const refusal = backupExportRefusal(input.recipients, "no backups can be exported");
+  if (refusal)
     raise.push(
       item(
         K.offHostUnencrypted,
         "warning",
-        "Off-host copies are not encrypted",
-        UNENCRYPTED_COPY_WARNING,
+        "Backup downloads and off-host copies are blocked",
+        refusal,
       ),
     );
   else resolve.push(K.offHostUnencrypted);

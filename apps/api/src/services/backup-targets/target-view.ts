@@ -9,6 +9,7 @@
 import type { AdminBackupStatus, AdminServiceBackups } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import type { BackupTargetProvider } from "@openmapx/integration-framework/backup-target";
+import { backupExportEncryption } from "../backup-export";
 import { readLastCopyRun } from "../backup-job-reads";
 import { readBackupInventory } from "../backup-status";
 import { readTargetListing, type TargetListing } from "./listing";
@@ -160,8 +161,8 @@ function copiesNeedingRemovedKey(
 
 /**
  * The off-host fields of the backup status. Never throws: what cannot be read
- * is stated as unknown, and a target whose listing failed keeps its name and
- * its last runs.
+ * is stated as unknown. Keep failures visible even when listing fails; a
+ * historical success needs a matching complete pair.
  */
 export async function readOffHostStatus(): Promise<OffHostStatus> {
   const [inventory, view] = await Promise.all([
@@ -169,14 +170,7 @@ export async function readOffHostStatus(): Promise<OffHostStatus> {
     readTargetView(),
   ]);
   const recipients = inventory?.recipients ?? null;
-  const encryption =
-    recipients === null
-      ? null
-      : !services.isWritableRecipientList(recipients)
-        ? "unsupported"
-        : recipients.length > 0
-          ? "on"
-          : "off";
+  const encryption = backupExportEncryption(recipients);
   if (!view) return { newestOffHostCopyAt: null, encryption, target: null };
   const [lastCopy, targetRun] = await Promise.all([
     readLastCopyRun().catch(() => null),
@@ -203,7 +197,12 @@ export async function readOffHostStatus(): Promise<OffHostStatus> {
         ? copiesNeedingRemovedKey(listing.sidecars, recipients, retentionDays)
         : null,
       unreadable: listing?.unreadable ?? [],
-      lastCopy,
+      // A historical job may have succeeded with a plaintext or incomplete pair.
+      lastCopy:
+        lastCopy?.outcome === "succeeded" &&
+        !listing?.sidecars.some((sidecar) => sidecar.name === lastCopy.name)
+          ? null
+          : lastCopy,
       lastRetention: targetRun
         ? { at: targetRun.finishedAt, ok: targetRun.ok, error: targetRun.error }
         : null,

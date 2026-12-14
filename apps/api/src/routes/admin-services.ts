@@ -13,6 +13,7 @@ import {
 } from "../services/active-maintenance-conflict";
 import { assertValidBackupName, getServiceSelectionSummary } from "../services/admin-cli";
 import { readCachedServicesStats } from "../services/agent-read-cache";
+import { backupExportRefusal } from "../services/backup-export";
 import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
@@ -1107,6 +1108,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           ? `Backup ${name} belongs to another instance`
           : `Backup ${name} requires another key set`,
       };
+    }
+
+    const refusal = backupExportRefusal(inventory.recipients, "nothing was copied");
+    if (refusal) {
+      reply.status(409);
+      return { error: refusal };
     }
 
     let jobId: string;

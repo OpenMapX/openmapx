@@ -27,7 +27,9 @@ const LISTING_TIMEOUT_MS = 120_000;
 
 export interface TargetListing {
   targetId: string;
+  /** Complete encrypted pairs only. */
   sidecars: services.BackupSidecar[];
+  hasUnverifiedPayload: boolean;
   unreadable: Array<{ object: string; reason: string }>;
   lifecycleRule: "present" | "unchecked";
   /** Why the last check refused the bucket as unsafe, when it did; the expiry rule then reads as unchecked. */
@@ -41,6 +43,7 @@ export function matchesCopy(
   remote: services.BackupSidecar,
 ): boolean {
   if (
+    !remote.payload.encrypted ||
     !local.manifestWithoutExpirySha256 ||
     remote.manifestBindingSha256 !==
       services.backupManifestBinding(remote, local.manifestWithoutExpirySha256)
@@ -58,13 +61,15 @@ export function matchesCopy(
   );
 }
 
-/** Only a payload of the recorded size completes a listed copy. */
+/** Only an encrypted payload of the recorded size completes a listed copy. */
 export function payloadProblem(
   sidecar: services.BackupSidecar,
   sizes: ReadonlyMap<string, number>,
 ): string | null {
+  if (!sidecar.payload.encrypted) return "Backup payload is not encrypted";
   const size = sizes.get(sidecar.payload.file);
   if (size === undefined) return "Backup payload is missing";
+  if (size === 0) return "Backup payload is empty";
   return size === sidecar.payload.sizeBytes ? null : "Backup payload size differs from the sidecar";
 }
 
@@ -260,10 +265,16 @@ async function listTarget(
       rememberCheckFailure(target.provider, error);
     }
   }
+  const verified = new Set(sidecars.map((sidecar) => sidecar.payload.file));
+  const hasUnverifiedPayload = objects.some(
+    ({ name }) =>
+      (name.endsWith(".omxbackup") || name.endsWith(".omxbackup.age")) && !verified.has(name),
+  );
   const checked = lifecycleRules.get(target.provider);
   return {
     targetId: target.id,
     sidecars,
+    hasUnverifiedPayload,
     unreadable,
     lifecycleRule: checked?.rule ?? "unchecked",
     refusal: checked?.refusal ?? null,

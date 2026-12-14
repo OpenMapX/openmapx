@@ -1,5 +1,6 @@
 import type { PrivacySource } from "@openmapx/core/privacy";
 import type { FastifyPluginAsync } from "fastify";
+import { backupExportEncryption } from "../services/backup-export";
 import { cachedBackupRecipients } from "../services/backup-status";
 import { lastTargetListing } from "../services/backup-targets/listing";
 import { activeBackupTarget } from "../services/backup-targets/registry";
@@ -50,10 +51,15 @@ function targetLabel(target: NonNullable<ReturnType<typeof activeBackupTarget>>)
  */
 function copiesEncrypted(): boolean | null {
   const recipients = cachedBackupRecipients();
-  if (recipients === null) return null;
-  if (recipients.length === 0) return false;
+  if (backupExportEncryption(recipients) !== "on") return null;
   const listing = lastTargetListing();
-  if (!listing || listing.sidecars.some((sidecar) => !sidecar.payload.encrypted)) return null;
+  if (
+    !listing?.sidecars.length ||
+    listing.unreadable.length ||
+    listing.hasUnverifiedPayload ||
+    listing.sidecars.some((sidecar) => !sidecar.payload.encrypted)
+  )
+    return null;
   return true;
 }
 

@@ -59,7 +59,7 @@ function sidecar(
   createdDay: number,
   options: { purpose?: string; expiresDay?: number; encrypted?: boolean } = {},
 ): services.BackupSidecar {
-  const encrypted = options.encrypted ?? false;
+  const encrypted = options.encrypted ?? true;
   return services.buildBackupSidecar({
     instance,
     manifest: {
@@ -123,6 +123,38 @@ const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
   });
 
 describe("planTargetRetention", () => {
+  it("does not displace a complete encrypted copy with newer plaintext", () => {
+    const result = plan({
+      sidecars: [mine("good", 1), mine("plain", 2, { encrypted: false })],
+      keepOffHost: 1,
+    });
+    expect(result.deleteSidecars).toEqual([]);
+    expect(result.deletePayloads).toEqual([]);
+  });
+
+  it("keeps both variants for a plaintext, short or unreadable pair until expiry", () => {
+    const sidecars = [
+      mine("plain", 1, { encrypted: false }),
+      mine("short", 1),
+      unreadable("broken", DAY(31).toISOString()),
+    ];
+    const objects = ["plain", "short", "broken"].flatMap((name) =>
+      [".json", "", ".age"].map((suffix) => ({
+        name: `${ME}.${name}.omxbackup${suffix}`,
+        size: name === "short" && suffix === ".age" ? 9 : 10,
+        lastModified: DAY(1).toISOString(),
+      })),
+    );
+    expect(plan({ sidecars, objects })).toEqual({
+      deleteSidecars: [],
+      deletePayloads: [],
+      abortUploads: [],
+    });
+    const expired = plan({ sidecars, objects, now: DAY(32) });
+    expect(expired.deleteSidecars).toHaveLength(3);
+    expect(expired.deletePayloads).toHaveLength(6);
+  });
+
   it("never counts a missing or truncated replacement", () => {
     const result = plan({
       sidecars: [mine("good", 1), mine("short", 2), mine("missing", 3)],
@@ -136,7 +168,7 @@ describe("planTargetRetention", () => {
           ? []
           : [
               {
-                name: services.payloadObjectName(ME, name, false),
+                name: services.payloadObjectName(ME, name, true),
                 size: name === "good" ? 10 : 9,
                 lastModified: DAY(1).toISOString(),
               },
@@ -219,14 +251,14 @@ describe("planTargetRetention", () => {
     expect(result.deletePayloads).toEqual([`${ME}.odd.omxbackup`, `${ME}.old.omxbackup.age`]);
   });
 
-  it("deletes a payload in the variant its readable sidecar does not name, and both with a doomed one", () => {
+  it("removes redundant plaintext for a complete encrypted pair and both variants at expiry", () => {
     const now = DAY(4);
     const at = HOURS_BEFORE(now, 1);
     const result = plan({
       sidecars: [mine("kept", 3, { encrypted: true }), mine("gone", -40, { encrypted: true })],
       objects: [
         { name: `${ME}.kept.omxbackup.json`, size: 1, lastModified: at },
-        { name: `${ME}.kept.omxbackup.age`, size: 1, lastModified: at },
+        { name: `${ME}.kept.omxbackup.age`, size: 10, lastModified: at },
         { name: `${ME}.kept.omxbackup`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.json`, size: 1, lastModified: at },
         { name: `${ME}.gone.omxbackup.age`, size: 1, lastModified: at },
@@ -299,14 +331,14 @@ describe("applyTargetRetention", () => {
     expect(target.calls().filter((call) => !call.startsWith("get "))).toEqual([
       "list",
       `delete ${ME}.s1.omxbackup.json`,
-      `delete ${ME}.s1.omxbackup`,
+      `delete ${ME}.s1.omxbackup.age`,
     ]);
     expect(target.calls()).not.toContain(`get ${THEM}.t1.omxbackup.json`);
     expect([...target.objects.keys()].sort()).toEqual(
       [
-        `${ME}.s2.omxbackup`,
+        `${ME}.s2.omxbackup.age`,
         `${ME}.s2.omxbackup.json`,
-        `${THEM}.t1.omxbackup`,
+        `${THEM}.t1.omxbackup.age`,
         `${THEM}.t1.omxbackup.json`,
       ].sort(),
     );

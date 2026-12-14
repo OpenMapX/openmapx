@@ -1044,6 +1044,7 @@ describe("backup administration", () => {
     const listing = (...backups: ReturnType<typeof local>[]) => ({
       ...BACKUP_STORE,
       instanceId: INSTANCE,
+      recipients: [`age1${"q".repeat(58)}`],
       backups,
     });
     const enableTarget = () => {
@@ -1090,6 +1091,7 @@ describe("backup administration", () => {
           listing: {
             targetId: "backup-target-s3",
             sidecars: [sidecar("only-off-host"), sidecar("nightly")],
+            hasUnverifiedPayload: false,
             unreadable: [],
             lifecycleRule: "present",
             refusal: null,
@@ -1143,6 +1145,20 @@ describe("backup administration", () => {
         details: { target: "backup-target-s3", jobId: "job-123" },
       });
     });
+
+    it.each([{ recipients: [] }, { recipients: undefined }, { recipients: ["unsupported-key"] }])(
+      "refuses a new copy with unusable host keys (case %#)",
+      async ({ recipients }) => {
+        enableTarget();
+        mockExecuteAndWait.mockResolvedValueOnce({ ...listing(local("nightly")), recipients });
+        const response = await app.inject(copyRequest());
+        expect(response.statusCode).toBe(409);
+        expect(response.json().error).toMatch(/BACKUP_RECIPIENTS/);
+        expect(response.body).not.toContain("unsupported-key");
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+        expect(mockWriteAuditLog).not.toHaveBeenCalled();
+      },
+    );
 
     it("answers a retried copy with its job, even while another copy runs", async () => {
       enableTarget();

@@ -43,7 +43,7 @@ function sidecar(
   createdAt: string,
   options: { expiresAt?: string; purpose?: string; recipients?: string[] } = {},
 ): services.BackupSidecar {
-  const recipients = options.recipients ?? [];
+  const recipients = options.recipients ?? [R1];
   const encrypted = recipients.length > 0;
   return services.buildBackupSidecar({
     instance: ME,
@@ -168,7 +168,7 @@ describe("targetCopies", () => {
           scope: "instance",
           purpose: "manual",
           sizeBytes: 2048,
-          encrypted: false,
+          encrypted: true,
         },
       ],
     });
@@ -186,7 +186,7 @@ describe("targetCopies", () => {
 });
 
 describe("readOffHostStatus", () => {
-  it("says nothing about a target while none is enabled, but still whether copies would be encrypted", async () => {
+  it("reports export readiness even without a target", async () => {
     state.target = null;
     expect(await readOffHostStatus()).toEqual({
       newestOffHostCopyAt: null,
@@ -208,6 +208,30 @@ describe("readOffHostStatus", () => {
     expect((await readOffHostStatus()).encryption).toBeNull();
     state.inventory = null;
     expect((await readOffHostStatus()).encryption).toBeNull();
+  });
+
+  it("does not show a plaintext pair as a location, recent success or replacement for an encrypted copy", async () => {
+    put(sidecar("good", "2026-12-08T04:00:00.000Z", { recipients: [R2] }));
+    put(sidecar("plain", "2026-12-09T04:00:00.000Z", { recipients: [] }));
+    state.lastCopy = {
+      jobId: "old-job",
+      name: "plain",
+      outcome: "succeeded",
+      at: "2026-12-09T05:00:00.000Z",
+      error: null,
+    };
+    const view = await readTargetView();
+    expect(copiedNames(view)).toEqual(new Set(["good"]));
+    expect(targetCopies(view, null)?.copies.map((copy) => copy.name)).toEqual(["good"]);
+    expect(await readOffHostStatus()).toMatchObject({
+      newestOffHostCopyAt: "2026-12-08T04:00:00.000Z",
+      target: {
+        copyCount: 1,
+        copiesNeedingRemovedKey: { count: 1 },
+        unreadable: [{ object: `${ME}.plain.omxbackup.json` }],
+        lastCopy: null,
+      },
+    });
   });
 
   it("states the newest copy, the expiry rule, removed keys, unreadable sidecars and the last runs", async () => {
@@ -262,6 +286,15 @@ describe("readOffHostStatus", () => {
     });
   });
 
+  it("does not use a historical success as evidence with an unavailable listing", async () => {
+    state.inventory = null;
+    const run = { jobId: "old-job", name: "plain", at: "2026-12-09T05:00:00.000Z" };
+    state.lastCopy = { ...run, outcome: "succeeded", error: null };
+    expect((await readOffHostStatus()).target?.lastCopy).toBeNull();
+    state.lastCopy = { ...run, outcome: "failed", error: "Access denied" };
+    expect((await readOffHostStatus()).target?.lastCopy).toEqual(state.lastCopy);
+  });
+
   it("states why the bucket was refused", async () => {
     assert(state.target);
     rememberLifecycleRule(state.target, "unchecked", "Locked buckets keep deleted backups");
@@ -271,7 +304,7 @@ describe("readOffHostStatus", () => {
     });
   });
 
-  it("keeps the target's name and the last runs when the listing fails or the retention is unknown", async () => {
+  it("keeps the target's name when the listing fails or the retention is unknown", async () => {
     state.target?.failing("list", new Error("timeout"));
     state.inventory = { backups: [], instanceId: ME, retentionDays: null };
     const status = await readOffHostStatus();

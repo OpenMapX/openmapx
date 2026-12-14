@@ -1,7 +1,7 @@
 import { ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION } from "@openmapx/core/api-contracts";
-import { services } from "@openmapx/core/server";
 import type { FastifyInstance } from "fastify";
 import { hasFreshAssurance } from "../privacy/session-assurance";
+import { BACKUP_RECIPIENT_GUIDANCE, backupExportRefusal } from "../services/backup-export";
 import { readBackupInventory } from "../services/backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../services/backup-streams";
 import { ApiOpsError } from "../services/ops-client";
@@ -20,7 +20,10 @@ function openRefusal(error: unknown, name: string): { status: number; error: str
     if (error.errorClass === "busy")
       return { status: 409, error: "The backup is in use; try again when it has finished" };
   }
-  return { status: 503, error: "The backup download is unavailable" };
+  return {
+    status: 503,
+    error: `The encrypted backup download is unavailable. ${BACKUP_RECIPIENT_GUIDANCE}`,
+  };
 }
 
 /** Reads nothing and closes the stream, so the agent's claim ends now rather than after its unread lifetime. */
@@ -61,14 +64,12 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
           .header("location", ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION)
           .send();
       const { name } = request.params;
-      // The agent refuses these too, but its refusal reaches the API only as
-      // an error class; refusing here names the cause. An inventory that
-      // cannot be read leaves the decision to the agent.
-      const inventory = await readBackupInventory().catch(() => null);
-      const unusable =
-        inventory?.recipients === undefined
-          ? null
-          : services.unusableRecipientsMessage(inventory.recipients, "nothing was downloaded");
+      const inventory = await readBackupInventory({ maxAgeMs: 0 }).catch(() => null);
+      if (!inventory)
+        return reply.code(503).send({
+          error: "Cannot check backup recipients. Check the operations agent on the host.",
+        });
+      const unusable = backupExportRefusal(inventory.recipients, "nothing was downloaded");
       if (unusable !== null) return reply.code(409).send({ error: unusable });
       // A browser that leaves ends the agent's request, and with it the claim.
       const controller = new AbortController();
@@ -99,7 +100,7 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
         const headers = new Headers({
           "content-type": "application/octet-stream",
           "content-length": String(stream.contentLength),
-          "content-disposition": `attachment; filename="${name}${stream.encrypted ? ".omxbackup.age" : ".omxbackup"}"`,
+          "content-disposition": `attachment; filename="${name}.omxbackup.age"`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
         });
