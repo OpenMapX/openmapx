@@ -101,7 +101,7 @@ it("says the platform failed, not the integration, when its code was never tried
     enabled: false,
     status: "failed",
     loadState: "failed",
-    loadError: "not loaded: the reload after leaving safe mode failed (disk full)",
+    loadError: "could not read extension state",
     loadErrorPhase: "platform",
   });
   mount("acme-places");
@@ -111,9 +111,7 @@ it("says the platform failed, not the integration, when its code was never tried
   expect(notice).toHaveTextContent(
     "This integration is not loaded: the platform could not load it.",
   );
-  expect(notice).toHaveTextContent(
-    "not loaded: the reload after leaving safe mode failed (disk full)",
-  );
+  expect(notice).toHaveTextContent("could not read extension state");
   expect(notice).toHaveTextContent(
     "Nothing points to a fault in the integration. Select Reload to try again.",
   );
@@ -184,6 +182,8 @@ it("explains that safe mode holds an installed integration back", async () => {
   expect(within(header).getByRole("img", { name: "Not loaded: safe mode" })).toBeInTheDocument();
   const notice = screen.getByRole("status");
   expect(notice).toHaveTextContent("Not loaded: the API runs in safe mode.");
+  expect(notice).toHaveTextContent("Only the host operator can leave safe mode.");
+  expect(notice).toHaveTextContent("Open the integration list for recovery instructions.");
   expect(within(notice).getByRole("link", { name: "Open the integration list" })).toHaveAttribute(
     "href",
     "/admin/integrations",

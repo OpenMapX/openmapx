@@ -87,7 +87,7 @@ it.each([
   ["backup-stale", "/admin/system/backups", "Open Backups"],
   ["platform-update-failed", "/admin/system/updates", "Open Updates"],
   ["extension-incompatible", "/admin/extensions", "Open extensions"],
-  ["safe-mode", "/admin/integrations", "Leave safe mode"],
+  ["safe-mode", "/admin/integrations", "View safe mode details"],
 ])("localizes the action for %s", (code, href, label) => {
   mount([item({ code, action: { href, label: "Stored label" } })]);
   expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);

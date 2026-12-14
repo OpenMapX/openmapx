@@ -2102,22 +2102,6 @@ export function isEnabledIntegrationScheme(scheme: string): boolean {
   return !(heldBackRecords.has(i) && i.loadState === "disabled");
 }
 
-/**
- * The reload after leaving safe mode failed, so the registry still holds the
- * records safe mode held back. Each becomes a failed load that says so, which
- * the administration shows with the way to reload; safe mode itself is off.
- */
-export function markSafeModeRecordsFailed(message: string): void {
-  for (const integration of integrations.values()) {
-    if (integration.loadState !== "safe-mode") continue;
-    integration.loadState = "failed";
-    integration.loadError = {
-      phase: "platform",
-      message: `not loaded: the reload after leaving safe mode failed (${message})`,
-    };
-  }
-}
-
 export function getIntegrationsByDomain(domain: string): LoadedIntegration[] {
   return Array.from(integrations.values()).filter(
     (i) => i.enabled && i.manifest.domains.includes(domain),
@@ -2484,10 +2468,7 @@ export async function shutdownIntegrations(): Promise<void> {
   }
 }
 
-// Leaving safe mode reloads through this host, and the attention item names
-// the integration automatic safe mode blames.
+// The attention item can name the integration that was loading during the crashes.
 setSafeModeHost({
-  reload: () => reloadIntegrations(),
   integrationName: (integrationId) => integrations.get(integrationId)?.manifest.name,
-  reloadFailed: markSafeModeRecordsFailed,
 });

@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,9 +13,7 @@ import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const host = {
-  reloadIntegrations: vi.fn(async () => ({ message: "", reloaded: 0, enabled: 0 })),
   integrationName: vi.fn((_id: string): string | undefined => undefined),
-  reloadFailed: vi.fn((_message: string) => {}),
 };
 
 const attention = vi.hoisted(() => ({
@@ -31,10 +28,8 @@ import {
   getSafeMode,
   initSafeMode,
   isSafeModeActive,
-  leaveSafeMode,
   markIntegrationLoading,
   readSafeMode,
-  SafeModeForcedError,
   setSafeModeHost,
   syncSafeModeAttention,
 } from "../safe-mode.js";
@@ -44,9 +39,7 @@ let runtimeDir: string;
 beforeEach(() => {
   runtimeDir = mkdtempSync(join(tmpdir(), "omx-safe-mode-"));
   setSafeModeHost({
-    reload: () => host.reloadIntegrations(),
     integrationName: (id) => host.integrationName(id),
-    reloadFailed: (message) => host.reloadFailed(message),
   });
 });
 
@@ -204,115 +197,6 @@ describe("the process's safe mode", () => {
   });
 });
 
-describe("leaveSafeMode", () => {
-  it("removes the file, forgets the unclean exits, resolves the item and reloads", async () => {
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"automatic","integrationId":"a"}');
-    const marker = {
-      version: 1,
-      running: true,
-      installedCodeStarted: true,
-      current: null,
-      lastFatal: { integrationId: "a", at: "2026-11-27T10:00:00.000Z" },
-      uncleanExits: [
-        { at: "2026-11-27T09:58:00.000Z", integrationId: "a" },
-        { at: "2026-11-27T09:59:00.000Z", integrationId: "a" },
-      ],
-    };
-    writeFileSync(join(runtimeDir, "boot-marker.json"), JSON.stringify(marker));
-    initSafeMode({}, runtimeDir);
-    host.reloadIntegrations.mockImplementationOnce(async () => {
-      expect(isSafeModeActive()).toBe(false);
-      return { message: "", reloaded: 0, enabled: 0 };
-    });
-
-    await expect(leaveSafeMode()).resolves.toEqual({
-      active: false,
-      reason: null,
-      integrationId: null,
-    });
-
-    expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(false);
-    expect(JSON.parse(readFileSync(join(runtimeDir, "boot-marker.json"), "utf8"))).toEqual({
-      ...marker,
-      uncleanExits: [],
-    });
-    expect(attention.resolveAttention).toHaveBeenCalledWith("safe-mode");
-    expect(host.reloadIntegrations).toHaveBeenCalledTimes(1);
-    expect(isSafeModeActive()).toBe(false);
-  });
-
-  it("marks what safe mode held back as failed when the reload after leaving fails", async () => {
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"operator"}');
-    initSafeMode({}, runtimeDir);
-    host.reloadIntegrations.mockRejectedValueOnce(new Error("disk full"));
-
-    await expect(leaveSafeMode()).rejects.toThrow("disk full");
-
-    expect(isSafeModeActive()).toBe(false);
-    expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(false);
-    expect(host.reloadFailed).toHaveBeenCalledWith("disk full");
-  });
-
-  it("refuses safe mode the environment forces and changes nothing", async () => {
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"operator"}');
-    initSafeMode({ OPENMAPX_SAFE_MODE: "1" }, runtimeDir);
-
-    await expect(leaveSafeMode()).rejects.toThrow(SafeModeForcedError);
-    await expect(leaveSafeMode()).rejects.toThrow("Safe mode is forced by OPENMAPX_SAFE_MODE");
-
-    expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(true);
-    expect(isSafeModeActive()).toBe(true);
-    expect(host.reloadIntegrations).not.toHaveBeenCalled();
-    expect(attention.resolveAttention).not.toHaveBeenCalled();
-  });
-
-  it("still reloads when the attention item cannot be resolved", async () => {
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"operator"}');
-    initSafeMode({}, runtimeDir);
-    attention.resolveAttention.mockRejectedValueOnce(new Error("db down"));
-
-    await expect(leaveSafeMode()).resolves.toMatchObject({ active: false });
-    expect(host.reloadIntegrations).toHaveBeenCalledTimes(1);
-  });
-
-  it("changes nothing when no integration host is running", async () => {
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"operator"}');
-    initSafeMode({}, runtimeDir);
-    setSafeModeHost(null);
-
-    await expect(leaveSafeMode()).rejects.toThrow("The integration host is not running");
-    expect(existsSync(join(runtimeDir, "safe-mode.json"))).toBe(true);
-    expect(isSafeModeActive()).toBe(true);
-  });
-
-  it("does nothing outside safe mode", async () => {
-    initSafeMode({}, runtimeDir);
-    await expect(leaveSafeMode()).resolves.toEqual({
-      active: false,
-      reason: null,
-      integrationId: null,
-    });
-    expect(host.reloadIntegrations).not.toHaveBeenCalled();
-  });
-
-  it("keeps this process's own part of the boot marker", async () => {
-    const now = Date.now();
-    beginBoot(runtimeDir, new Date(now - 120_000));
-    markIntegrationLoading("acme", "setup");
-    beginBoot(runtimeDir, new Date(now - 60_000));
-    markIntegrationLoading("acme", "setup");
-    beginBoot(runtimeDir, new Date(now));
-    writeFileSync(join(runtimeDir, "safe-mode.json"), '{"mode":"operator"}');
-    initSafeMode({}, runtimeDir);
-    const marker = () => JSON.parse(readFileSync(join(runtimeDir, "boot-marker.json"), "utf8"));
-    expect(marker().uncleanExits).toHaveLength(2);
-
-    await leaveSafeMode();
-
-    expect(marker()).toMatchObject({ running: true, uncleanExits: [] });
-  });
-});
-
 describe("syncSafeModeAttention", () => {
   const item = {
     key: "safe-mode",
@@ -321,7 +205,7 @@ describe("syncSafeModeAttention", () => {
     severity: "warning",
     source: "safe-mode",
     title: "Safe mode is on",
-    action: { label: "Leave safe mode", href: "/admin/integrations" },
+    action: { label: "View safe mode details", href: "/admin/integrations" },
   };
 
   it("raises the item with the integration's name while safe mode is automatic", async () => {
@@ -339,7 +223,7 @@ describe("syncSafeModeAttention", () => {
       ...item,
       params: { mode: "automatic" },
       title: "Safe mode after repeated crashes",
-      detail: expect.stringContaining("Acme Places"),
+      detail: expect.stringMatching(/Acme Places.*openmapx control safe-mode off/),
     });
     expect(attention.resolveAttention).not.toHaveBeenCalled();
   });
@@ -347,12 +231,19 @@ describe("syncSafeModeAttention", () => {
   it.each([
     [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "OPENMAPX_SAFE_MODE"],
     [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "then run openmapx compose up"],
+    [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "Ask the host operator"],
+    [
+      { OPENMAPX_SAFE_MODE: "1" },
+      null,
+      "Safe mode is on",
+      "disabled services are no longer selected",
+    ],
     [{}, '{"mode":"operator"}', "Safe mode is on", "openmapx control safe-mode off"],
     [
       {},
       '{"mode":"automatic","integrationId":null}',
       "Safe mode after repeated crashes",
-      "OpenMapX stopped three times within ten minutes after installed extensions had started loading, so installed extensions were not loaded. The crashes name no extension: find the error OpenMapX stopped with at the end of the API log, disable or update the extension it names, then leave safe mode. If it names none, the cause may be in OpenMapX itself.",
+      "openmapx control safe-mode off",
     ],
   ])("names the reason for %j with file %j", async (env, file, title, text) => {
     if (file) writeFileSync(join(runtimeDir, "safe-mode.json"), file);

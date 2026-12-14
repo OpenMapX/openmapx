@@ -147,7 +147,6 @@ export function useIntegrationAdmin() {
         ),
       healthSweep: () =>
         integrationOrThrow(sdk.runAdminIntegrationHealthChecks(undefined, { client })),
-      leaveSafeMode: () => integrationOrThrow(sdk.leaveAdminSafeMode(undefined, { client })),
       patchConfig: (id: string, updates: Record<string, unknown>) =>
         integrationOrThrow(
           sdk.patchAdminIntegrationConfig(

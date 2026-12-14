@@ -186,16 +186,6 @@ import type {
   GetAdminSafeMode415,
   GetAdminSafeMode429,
   GetAdminSafeMode500,
-  LeaveAdminSafeMode200,
-  LeaveAdminSafeMode400,
-  LeaveAdminSafeMode401,
-  LeaveAdminSafeMode403,
-  LeaveAdminSafeMode409,
-  LeaveAdminSafeMode413,
-  LeaveAdminSafeMode415,
-  LeaveAdminSafeMode429,
-  LeaveAdminSafeMode500,
-  LeaveAdminSafeModeBody,
   ListAdminAttention200,
   ListAdminAttention400,
   ListAdminAttention401,
@@ -372,7 +362,6 @@ import {
   getAdminOverviewRequest,
   getAdminProviderOrderRequest,
   getAdminSafeModeRequest,
-  leaveAdminSafeModeRequest,
   listAdminAttentionRequest,
   listAdminCredentialsRequest,
   listAdminIntegrationBindingsRequest,
@@ -3542,106 +3531,6 @@ export const getAdminSafeMode = async (
   return getAdminSafeModeRequest<getAdminSafeModeResponse>(getGetAdminSafeModeUrl(), {
     ...options,
     method: "GET",
-  });
-};
-
-export type leaveAdminSafeModeResponse200 = {
-  data: LeaveAdminSafeMode200;
-  status: 200;
-};
-
-export type leaveAdminSafeModeResponse400 = {
-  data: LeaveAdminSafeMode400;
-  status: 400;
-};
-
-export type leaveAdminSafeModeResponse401 = {
-  data: LeaveAdminSafeMode401;
-  status: 401;
-};
-
-export type leaveAdminSafeModeResponse403 = {
-  data: LeaveAdminSafeMode403;
-  status: 403;
-};
-
-export type leaveAdminSafeModeResponse409 = {
-  data: LeaveAdminSafeMode409;
-  status: 409;
-};
-
-export type leaveAdminSafeModeResponse413 = {
-  data: LeaveAdminSafeMode413;
-  status: 413;
-};
-
-export type leaveAdminSafeModeResponse415 = {
-  data: LeaveAdminSafeMode415;
-  status: 415;
-};
-
-export type leaveAdminSafeModeResponse429 = {
-  data: LeaveAdminSafeMode429;
-  status: 429;
-};
-
-export type leaveAdminSafeModeResponse500 = {
-  data: LeaveAdminSafeMode500;
-  status: 500;
-};
-
-export type leaveAdminSafeModeResponseSuccess = leaveAdminSafeModeResponse200 & {
-  headers: Headers;
-};
-export type leaveAdminSafeModeResponseError = (
-  | leaveAdminSafeModeResponse400
-  | leaveAdminSafeModeResponse401
-  | leaveAdminSafeModeResponse403
-  | leaveAdminSafeModeResponse409
-  | leaveAdminSafeModeResponse413
-  | leaveAdminSafeModeResponse415
-  | leaveAdminSafeModeResponse429
-  | leaveAdminSafeModeResponse500
-) & {
-  headers: Headers;
-};
-
-export type leaveAdminSafeModeResponse =
-  | leaveAdminSafeModeResponseSuccess
-  | leaveAdminSafeModeResponseError;
-
-export const getLeaveAdminSafeModeUrl = () => {
-  return `/api/admin/safe-mode/leave`;
-};
-
-export const leaveAdminSafeMode = async (
-  leaveAdminSafeModeBody?: LeaveAdminSafeModeBody,
-  options?: Parameters<typeof leaveAdminSafeModeRequest>[1],
-): Promise<leaveAdminSafeModeResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return leaveAdminSafeModeRequest<leaveAdminSafeModeResponse>(getLeaveAdminSafeModeUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(leaveAdminSafeModeBody),
   });
 };
 

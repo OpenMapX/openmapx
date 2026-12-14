@@ -1,5 +1,5 @@
 ---
-impacts: [breaking, migration, operator-action]
+impacts: [breaking, migration, security, operator-action]
 ---
 
 ## What changes
@@ -109,12 +109,8 @@ record of pending erasures. The account deletion page and the user documentation
 now say that data in OpenMapX itself is deleted immediately and that installed
 extensions erase theirs, usually at once and otherwise once they run again.
 
-**Safe mode and recovery.** Safe mode starts the API without any installed
-extension; built-in integrations, the administration and all containers run as
-usual, and installed integrations stay listed with the chip **Safe mode**. It is
-turned on with `openmapx control safe-mode on` (which works while the API is down),
-forced with `OPENMAPX_SAFE_MODE=1`, or turned on automatically; it is left from
-**Admin → Integrations → Leave safe mode** or with `openmapx control safe-mode off`.
+**Safe mode and recovery.** The API can start without installed extensions while built-in integrations, administration and containers keep running. **Admin → Integrations** lists affected integrations with the **Safe mode** chip and explains how to recover. The host operator can turn safe mode on with `openmapx control safe-mode on` even while the API is down. After addressing the cause, run `openmapx control safe-mode off` on the host. If `OPENMAPX_SAFE_MODE=1` forces safe mode, follow the [recovery guide](../docs/docs/administration/safe-mode.md#leave-safe-mode) to remove the override.
+
 The state lives in a new bind mount, `infra/docker/data/api-runtime` (in the
 container `/var/lib/openmapx/runtime`). Loader gates hold back the integrations of
 a disabled extension (**Extension disabled**) and of an extension this release
@@ -134,18 +130,11 @@ the API with SIGKILL when its event loop stays blocked for 30 seconds
 extension's load until the API listens; such a kill counts like a crash. The API
 image now starts Node under `tini`, so that kill takes effect.
 
-A disabled extension is enabled again with **Enable** under **Admin →
-Extensions → Installed** or `pnpm openmapx extensions enable <id>`; an update
-enables it too.
+To enable a disabled extension, the host operator runs `openmapx ext enable <id>` or updates it to a safe version.
 
-**Admin API.** Integration `status` gains `safe-mode` and `incompatible`, and
-`loadErrorPhase` gains `platform` (the API could not try the integration's code,
-for example because the extension state could not be read). New routes:
-`GET /api/admin/safe-mode` and `POST /api/admin/safe-mode/leave`. Activity jobs gain
-the source `integration-task`, whose cancel answers 409. Privacy case tasks gain
-an optional `integrationName`, case events the type `export_incomplete`, and the
-audit log the action `safe_mode.leave`. Clients that parse these values strictly
-reject the new ones.
+**Admin API.** Integration `status` gains `safe-mode` and `incompatible`. A `loadErrorPhase` of `platform` means the API could not try the integration's code. Clients can read `GET /api/admin/safe-mode`. The Admin exit endpoint and the `safe_mode.leave` audit action are removed. Check the host control audit for safe mode changes.
+
+Activity jobs gain the source `integration-task`, whose cancel answers 409. Privacy case tasks gain an optional `integrationName` and case events gain the type `export_incomplete`.
 
 ## Who is affected
 
@@ -164,8 +153,4 @@ source, case event type and audit action. Extension authors whose extension keep
 personal data must register a subject-data handler, and must use
 `ON DELETE CASCADE` for keys that a deletion outside their schema can reach.
 
-The database baseline changes in place: its checks gain the case event type
-`export_incomplete` and the audit action `safe_mode.leave`. There is no migration,
-and no released version precedes this change, so new installations need no
-action; a development database created from an earlier baseline must be
-recreated.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or data migration path from pre-beta, including through backup and restore.
