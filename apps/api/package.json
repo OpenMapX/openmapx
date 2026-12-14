@@ -43,7 +43,7 @@
     "@openmapx/presets": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/exporter-prometheus": "^0.301.0",
+    "@opentelemetry/exporter-prometheus": "^0.302.0",
     "@opentelemetry/sdk-metrics": "^3.0.0",
     "acorn": "^8.19.0",
     "better-auth": "1.7.18",
