@@ -419,29 +419,48 @@ describe.skipIf(
       .onConflictDoNothing()
       .returning();
 
-  it.each(["queued", "running"] as const)(
-    "leaves a %s scheduled backup to the host",
-    async (status) => {
-      const job = await seed("backup.schedule.run", {}, status);
-      await expect(jobRunner.enqueue(job.type, {}, null)).rejects.toThrow(/host/);
-      await expect(jobRunner.requestCancellation(job.id)).resolves.toBe("host-owned");
-      // Let the real pump inspect this fixture once. Restore the suite's hold
-      // before another case can enqueue work.
-      const target = jobRunner as unknown as { pump(): Promise<void> };
-      vi.mocked(target.pump).mockRestore();
-      const pump = vi.spyOn(target, "pump");
-      try {
-        await jobRunner.initialize();
-        expect(pump).toHaveBeenCalledOnce();
-        await pump.mock.results[0]?.value;
-        await jobRunner.reconcile();
-        expect(await row(job.id)).toEqual(job);
-      } finally {
-        pump.mockRestore();
-        holdPump();
-      }
-    },
-  );
+  /** A restart `openmapx services recover-due` records while it runs on the host. */
+  const watchdogRestart = async () => {
+    const [job] = await state.db
+      .insert(adminJob)
+      .values({
+        type: "service.restart",
+        status: "running",
+        startedAt: new Date(),
+        payload: { service: "photon", initiator: "watchdog", containerId: "a".repeat(64) },
+      })
+      .returning();
+    if (!job) throw new Error("no receipt");
+    ids.push(job.id);
+    return job;
+  };
+
+  it.each([
+    ["a queued scheduled backup", () => seed("backup.schedule.run", {}, "queued")],
+    ["a running scheduled backup", () => seed("backup.schedule.run", {}, "running")],
+    ["a running watchdog restart", watchdogRestart],
+  ] as const)("leaves %s to the host", async (_label, create) => {
+    const job = await create();
+    await expect(
+      jobRunner.enqueue(job.type, job.payload as Record<string, unknown>, null),
+    ).rejects.toThrow(/host/);
+    await expect(jobRunner.requestCancellation(job.id)).resolves.toBe("host-owned");
+    // Let the real pump inspect this fixture once. Restore the suite's hold
+    // before another case can enqueue work.
+    const target = jobRunner as unknown as { pump(): Promise<void> };
+    vi.mocked(target.pump).mockRestore();
+    const pump = vi.spyOn(target, "pump");
+    try {
+      await jobRunner.initialize();
+      expect(pump).toHaveBeenCalledOnce();
+      await pump.mock.results[0]?.value;
+      await jobRunner.reconcile();
+      expect(await row(job.id)).toEqual(job);
+    } finally {
+      pump.mockRestore();
+      holdPump();
+    }
+  });
 
   it("refuses update writes as unsupported, not busy, while a scheduled backup holds the slot", async () => {
     const admissionMarker = randomUUID();

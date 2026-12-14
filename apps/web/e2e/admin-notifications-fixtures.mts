@@ -72,12 +72,14 @@ export function notificationSettingsGroup(state: NotificationState): AdminSettin
         value: withWebhook(state) ? "***" : "",
         source: withWebhook(state) ? "database" : "default",
       }),
+      // Only the host sets it.
       setting("operations.watchdog", "Restart unhealthy services", {
         description:
           "Allow the watchdog to restart persistently unhealthy services within its limits.",
         type: "boolean",
         value: true,
         source: "default",
+        envOverride: true,
       }),
     ],
     ...(state === "mail-not-configured" ? { notices: ["mail-not-configured" as const] } : {}),

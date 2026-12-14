@@ -12,6 +12,7 @@ import { repoPaths } from "../lib/paths";
 import { expandPresets, PRESET_HELP, UnknownPresetError } from "../lib/presets";
 import { buildServices } from "../lib/service-builds";
 import { runCliServiceLifecycle, ServiceLifecycleCommandError } from "../lib/service-lifecycle";
+import { hostRecoveryDeps, recoverDueServices } from "../lib/service-recovery";
 import {
   applyServiceSelection,
   disableSelectedServices,
@@ -429,6 +430,27 @@ export function registerServicesCommands(program: Command): void {
           dockerComposeStream(["restart", ...allIds]),
         ),
       );
+    });
+
+  services
+    .command("recover-due")
+    .description(
+      "Restart services that stay unhealthy, within the watchdog's limits. Run every minute on the host",
+    )
+    .action(async () => {
+      refuseInAgent("services recover-due");
+      try {
+        const root = repoPaths().root;
+        const result = await recoverDueServices(root, hostRecoveryDeps(root));
+        if (result === "busy")
+          log.info(
+            "Service recovery deferred: another run, an update, a restore or a backup holds the host.",
+          );
+        else for (const id of result) log.info(`The watchdog restarted ${id}.`);
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
     });
 
   services

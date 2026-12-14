@@ -194,15 +194,6 @@ export async function serviceStop(service: string, ctx: JobContext): Promise<voi
 }
 
 export async function serviceRestart(service: string, ctx: JobContext) {
-  if (ctx.payload.initiator === "watchdog") {
-    const { watchdogRestartStillWanted } = await import("./operations-watchdog");
-    if (!(await watchdogRestartStillWanted(service, ctx))) {
-      await ctx.log(
-        `${service} was skipped because the watchdog could not confirm restart eligibility.`,
-      );
-      return { service, action: "restart", skipped: true };
-    }
-  }
   await ctx.log(`Restarting ${service}...`);
   const r = await serviceComposeAction(service, "restart", ctx);
   if (r.exitCode !== 0) throw new Error(`docker compose restart exited with ${r.exitCode}`);

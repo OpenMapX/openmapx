@@ -30,10 +30,6 @@ vi.mock("../service-preparation", () => ({
 vi.mock("../service-registry.js", () => ({
   getServiceRegistry: () => ({ get: registryGet }),
 }));
-const watchdogRestartStillWanted = vi.fn();
-vi.mock("../operations-watchdog", () => ({
-  watchdogRestartStillWanted: (...args: unknown[]) => watchdogRestartStillWanted(...args),
-}));
 
 let serviceApply: typeof import("../admin-ops.js").serviceApply;
 let serviceRestart: typeof import("../admin-ops.js").serviceRestart;
@@ -132,39 +128,6 @@ describe("admin service authority split", () => {
     await expect(serviceRestart("community-weather", context())).rejects.toThrow("is disabled");
     expect(dockerComposeAction).not.toHaveBeenCalled();
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
-  });
-
-  it("skips a queued watchdog restart that is no longer wanted, and asks only for the watchdog's", async () => {
-    registryGet.mockReturnValue({ manifest: { id: "photon" }, enabled: true, isBuiltIn: true });
-    const watchdogJob = () => ({
-      ...context(),
-      payload: { service: "photon", initiator: "watchdog" },
-    });
-
-    watchdogRestartStillWanted.mockResolvedValue(false);
-    const skipped = watchdogJob();
-    await expect(serviceRestart("photon", skipped)).resolves.toEqual({
-      service: "photon",
-      action: "restart",
-      skipped: true,
-    });
-    expect(watchdogRestartStillWanted).toHaveBeenCalledWith("photon", skipped);
-    expect(executeAdminJobOperation).not.toHaveBeenCalled();
-    expect(skipped.log).toHaveBeenCalledWith(
-      "photon was skipped because the watchdog could not confirm restart eligibility.",
-    );
-
-    watchdogRestartStillWanted.mockResolvedValue(true);
-    await expect(serviceRestart("photon", watchdogJob())).resolves.toEqual({
-      service: "photon",
-      action: "restart",
-    });
-    expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
-
-    watchdogRestartStillWanted.mockClear();
-    await serviceRestart("photon", context());
-    expect(watchdogRestartStillWanted).not.toHaveBeenCalled();
-    expect(executeAdminJobOperation).toHaveBeenCalledTimes(2);
   });
 
   it("denies unknown services before any operation is submitted", async () => {

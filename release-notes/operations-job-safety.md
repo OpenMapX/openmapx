@@ -4,9 +4,7 @@ impacts: [operator-action]
 
 ## What changes
 
-The watchdog skips queued restarts when it cannot confirm the same container
-is still unhealthy and eligible. Activity accepts cancellation requests while
-the job waits for confirmation. Interrupted diagnostics, backup copies and
+Activity accepts cancellation requests while a job waits for confirmation. Interrupted diagnostics, backup copies and
 verification runs release their slots after the database returns and the
 abandoned claim expires.
 

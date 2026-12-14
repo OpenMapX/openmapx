@@ -762,6 +762,16 @@ export {
   recoveredOverrideHistory,
   staleOverrides,
 } from "./service-overrides";
+export {
+  observeWatchdogReading,
+  recordWatchdogAttempt,
+  WATCHDOG_BUDGET,
+  WATCHDOG_WINDOW_MS,
+  type WatchdogReading,
+  type WatchdogServiceState,
+  watchdogDependentsOf,
+  watchdogRefusal,
+} from "./service-watchdog";
 export { TRAEFIK_ROUTES_FILE } from "./traefik-files";
 export {
   renderTraefikDynamicConfiguration,

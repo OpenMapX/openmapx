@@ -98,7 +98,7 @@ export const OPERATIONS_ITEM_TEXT = {
   }): OperationsItemText => ({
     code: "service-watchdog-restarted",
     params: { serviceId },
-    title: `The watchdog queued a restart for ${serviceId}`,
+    title: `The watchdog tried to restart ${serviceId}`,
     action: openJob(jobId, "application"),
   }),
   "service-watchdog-exhausted": ({ serviceId }: { serviceId: string }): OperationsItemText => ({

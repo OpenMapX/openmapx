@@ -37,6 +37,7 @@ export function loadInfraEnv(rootDir?: string): void {
               "RETENTION_BACKUP_DAYS",
               "BACKUPS_SCHEDULE_TIME",
               "BACKUPS_SCHEDULE_ENABLED",
+              "OPERATIONS_WATCHDOG",
             ].includes(name),
         )
         .filter(([name, value]) => process.env[name] !== undefined && process.env[name] !== value)

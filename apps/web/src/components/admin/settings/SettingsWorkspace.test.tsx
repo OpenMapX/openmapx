@@ -109,9 +109,10 @@ describe("notifications settings", () => {
     const severity = await screen.findByRole("combobox", { name: "Notify about problems" });
     expect(severity).toHaveAccessibleDescription(/Off/);
     expect(screen.getByRole("heading", { name: "Automatic recovery" })).toBeVisible();
-    expect(
-      screen.getByRole("switch", { name: "Restart unhealthy services" }),
-    ).toHaveAccessibleDescription(/restart/i);
+    const watchdog = screen.getByRole("switch", { name: "Restart unhealthy services" });
+    expect(watchdog).toHaveAccessibleDescription(/restart/i);
+    // Only the host sets the watchdog policy.
+    expect(watchdog).toBeDisabled();
     expect(screen.getByText(/saved channels.*active administrators/i)).toBeVisible();
     const save = screen.getByRole("button", { name: "Save changes" });
     expect(save).toBeDisabled();

@@ -412,7 +412,7 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       cancelable:
         CANCELABLE_APPLICATION_STATUSES.some((status) => status === job.status) &&
         !(job.type === "integration.reload" && job.status === "running") &&
-        !isHostOwnedJobType(job.type) &&
+        !isHostOwnedJobType(job.type, job.payload) &&
         !isPendingRecoveryRow(job),
       logs,
       stages: [],

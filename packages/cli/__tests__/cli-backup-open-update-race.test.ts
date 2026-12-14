@@ -171,6 +171,21 @@ it("defers the daily host timer under the lock for an open release update", asyn
     expect(effect).not.toHaveBeenCalled();
 });
 
+it("pauses the service watchdog for an open release update", async () => {
+  const { recoverDueServices } = await import("../src/lib/service-recovery");
+  writeFileSync(join(infraDir, ".env"), "", { mode: 0o600 });
+  publishOpenUpdate();
+  const docker = vi.fn();
+  await expect(
+    recoverDueServices(root, {
+      docker,
+      receipts: {} as never,
+      services: async () => [{ id: "photon", dependsOn: [] }],
+    }),
+  ).resolves.toBe("busy");
+  expect(docker).not.toHaveBeenCalled();
+});
+
 describe("backup commands that waited for the store lock while an update was prepared", () => {
   it.each([BACKUP, null])(
     "refuses create after the update publishes while it waits (rollback copy %s)",
