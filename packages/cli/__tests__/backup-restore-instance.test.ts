@@ -16,10 +16,18 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
-import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
+import {
+  agentStoreLeases,
+  type LeaseSettlement,
+  provisionControlDirectories,
+} from "@openmapx/core/build-artifacts";
 import { createCatalogPinSet, readCatalogPinSet } from "@openmapx/core/catalog-pins";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
-import { canonicalJson, createControlRootOperationKey } from "@openmapx/core/ops";
+import {
+  canonicalJson,
+  createControlRootOperationKey,
+  executionFingerprint,
+} from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -285,7 +293,7 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
         throw new HostTargetsBusyError(`postgis is held by ${busy}`, {
           leaseId: busy,
           ownerKind: leases.kinds.get(busy) ?? "backup.restore-instance",
-          owner: { operationKey: `op${busy.slice(1)}` },
+          owner: { executor: "host-cli", operationKey: `op${busy.slice(1)}` },
           state: "held",
         } as never);
       }
@@ -980,6 +988,8 @@ describe("recovering local transit inputs", () => {
     expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
     expect(readFileSync(join(infra, feedPath), "utf8")).toBe(feedBytes);
     expect(statSync(join(infra, feedPath)).mode & 0o777).toBe(0o600);
+    for (const lock of ["transitous.lock.json", "gbfs-catalog.lock.json"])
+      expect(existsSync(join(infra, lock))).toBe(false);
     const pins = join(infra, "catalog-pins");
     expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
     expect(readdirSync(join(pins, "generations"))).toEqual([`${selectedPair.generationId}.json`]);
@@ -1012,26 +1022,119 @@ describe("recovering local transit inputs", () => {
     expectNoKitFiles();
   });
 
-  it("uses a matching local release's seed files without changing them", async () => {
-    delete process.env.OPENMAPX_LAUNCHER_VERSION;
-    delete process.env.OPENMAPX_LAUNCHER_RELEASE;
-    await addBackup("b1", { release: null, prepare: writeTransitInputs });
-    const locks = [
-      ["transitous.lock.json", selectedPair.transitous],
-      ["gbfs-catalog.lock.json", selectedPair.gbfs],
-    ] as const;
-    for (const [file, pin] of locks)
-      writeFileSync(join(infra, file), JSON.stringify({ $schema: "local", ...pin }), {
-        mode: 0o644,
+  it.each([selectedPair, priorPair])(
+    "leaves a checkout's original locks untouched ($generationId)",
+    async (checkout) => {
+      delete process.env.OPENMAPX_LAUNCHER_VERSION;
+      delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+      await addBackup("b1", { release: null, prepare: writeTransitInputs });
+      const locks = [
+        ["transitous.lock.json", checkout.transitous],
+        ["gbfs-catalog.lock.json", checkout.gbfs],
+      ] as const;
+      for (const [file, pin] of locks)
+        writeFileSync(join(infra, file), JSON.stringify({ $schema: "local", ...pin }), {
+          mode: 0o644,
+        });
+      expect(await run({ localRelease: true }), printed()).toBe(0);
+      expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+      for (const [file, pin] of locks) {
+        expect(readFileSync(join(infra, file), "utf8")).toBe(
+          JSON.stringify({ $schema: "local", ...pin }),
+        );
+        expect(state()?.wrote).not.toContain(file);
+      }
+    },
+  );
+
+  it.each(["incomplete", "invalid", "no-selection"])(
+    "refuses unsafe checkout seeds (%s)",
+    async (mode) => {
+      delete process.env.OPENMAPX_LAUNCHER_VERSION;
+      delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+      await addBackup("b1", {
+        release: null,
+        ...(mode === "no-selection" ? {} : { prepare: writeTransitInputs }),
       });
-    expect(await run({ localRelease: true }), printed()).toBe(0);
+      writeFileSync(join(infra, "transitous.lock.json"), JSON.stringify(priorPair.transitous));
+      if (mode !== "incomplete")
+        writeFileSync(
+          join(infra, "gbfs-catalog.lock.json"),
+          mode === "invalid" ? "PRIVATE_VALUE" : JSON.stringify(priorPair.gbfs),
+        );
+      expect(await run({ localRelease: true })).toBe(1);
+      expectNoKitFiles();
+      expect(printed()).not.toContain("PRIVATE_VALUE");
+    },
+  );
+
+  it.each(["data", "data/overrides"])(
+    "refuses a shared writable %s before restoring any private files",
+    async (path) => {
+      await addBackup("b1", { prepare: writeTransitInputs });
+      mkdirSync(join(infra, path), { recursive: true });
+      chmodSync(join(infra, path), 0o775);
+      expect(await run()).toBe(1);
+      expectNoKitFiles();
+      expect(printed()).toContain("transit feed overlay");
+    },
+  );
+
+  it("secures an existing overlay directory and reports later corruption during restore", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    const directory = dirname(join(infra, feedPath));
+    mkdirSync(directory, { recursive: true });
+    chmodSync(directory, 0o755);
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+    writeFileSync(join(infra, feedPath), "PRIVATE_VALUE");
+    expect(await run({ resume: true })).toBe(1);
+    expect(printed()).toContain("transit feed overlay changed during recovery");
+    expect(printed()).not.toContain("PRIVATE_VALUE");
+  });
+
+  it("identifies the held MOTIS operation before selection without clearing it", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    provisionControlDirectories(infra);
+    const deadlineAt = Date.now() + 60_000;
+    const operationKey = createControlRootOperationKey({
+      notAfter: deadlineAt,
+      nonce: randomBytes(16),
+    });
+    const kind = "catalog-pins.initialize";
+    const operationFingerprint = "d".repeat(64);
+    const store = agentStoreLeases(infra, "host-cli");
+    const held = await store.acquire({
+      owner: {
+        executor: "host-cli",
+        principal: "host-cli",
+        executionId: randomUUID(),
+        operationKey,
+        operationFingerprint,
+        deadlineAt,
+        fingerprint: executionFingerprint({ kind, operationFingerprint, deadlineAt }),
+      },
+      ownerKind: kind,
+      targets: ["motis"],
+    });
+    expect(await run()).toBe(1);
+    expect(printed()).toContain(`openmapx control resolve --op ${operationKey} --as failed`);
+    expect(printed()).toContain("restore-instance --resume");
+    expect(stepsDone()).toEqual(["1"]);
+    expect(readCatalogPinSet(join(root, "instance"))).toBeNull();
+    expect(await store.read(held.leaseId)).toMatchObject({ leaseId: held.leaseId });
+  }, 15_000);
+
+  it("identifies a held catalogue lease after selection without taking it over", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    leases.held.add("L9");
+    leases.kinds.set("L9", "catalog-pins.initialize");
+    expect(await run()).toBe(1);
     expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
-    for (const [file, pin] of locks) {
-      expect(readFileSync(join(infra, file), "utf8")).toBe(
-        JSON.stringify({ $schema: "local", ...pin }),
-      );
-      expect(state()?.wrote).not.toContain(file);
-    }
+    expect(printed()).toContain("openmapx control resolve --op op9 --as failed");
+    expect(printed()).toContain("restore-instance --resume");
+    expect(takeOver).not.toHaveBeenCalled();
   });
 
   it.each(["before", "after"])(
@@ -1064,6 +1167,7 @@ describe("recovering local transit inputs", () => {
     expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
     writeFileSync(join(infra, "catalog-pins/current.json"), "{}");
     expect(await run({ resume: true })).toBe(1);
+    expect(printed()).toContain("transit catalogues changed during recovery");
     expect(stepsDone()).toEqual(["1", "2", "3"]);
   });
 });

@@ -231,9 +231,11 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 
 The launcher trusts `ghcr.io/openmapx/release-manifest`. Independently verify any alternative repository before giving `--release-repository registry/namespace/release-manifest` on both start and resume. For a local source build, use a compatible checkout and `pnpm openmapx backup restore-instance weekly --local-release` on both attempts.
 
-A local checkout can already contain `infra/docker/transitous.lock.json` and `infra/docker/gbfs-catalog.lock.json`. A local release can reuse both files when they match the backed-up selection exactly. If recovery reports conflicting files, keep both safely outside the instance before resuming. Never replace the restored catalogue with an older checkout copy.
+With `--local-release`, a checkout may contain `infra/docker/transitous.lock.json` and `infra/docker/gbfs-catalog.lock.json`. If the backup has a selected catalogue pair, recovery restores that selection even when the checkout defaults are older. It leaves both files unchanged. Repair incomplete or damaged defaults before resuming. If the backup has no selection, keep both files outside the recovery directory so the first start cannot select them.
 
 ### If the run stops
+
+If a catalogue operation still holds MOTIS, run `openmapx control status`. Confirm that the earlier command has stopped and the operation ID matches the interrupted catalogue initialization before following the printed `openmapx control resolve` command. Never release a running operation's lock.
 
 Correct the reported problem, keep `infra/docker/state/restore-instance.json` intact and run `openmapx backup restore-instance weekly --resume` using the original backup, release and options. A pending rebuild blocks routine starts and standalone erasure replay. If the launcher cannot establish whether the old operation ended, [inspect the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) before following its recovery instruction. To abandon a failed rebuild, keep independent verified backups and start on a fresh host.
 

@@ -142,19 +142,37 @@ function writeGeneration(pins: AnchoredDirectory, pair: CatalogPinSet) {
     generations.close();
   }
 }
-/** The pair an empty store would initialize. Never a replacement for a managed selection. */
-export function preflightCatalogPinInitialization(rootDir: string): CatalogPinSet | null {
+function checkoutPins(docker: AnchoredDirectory) {
+  const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
+    gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
+  if (!transitous && !gbfs) return null;
+  if (!transitous || !gbfs)
+    throw Error("Both legacy catalog locks are required for paired initialization");
+  const tIdentity = docker.fileIdentity("transitous.lock.json", false),
+    gIdentity = docker.fileIdentity("gbfs-catalog.lock.json", false);
+  const pair = createCatalogPinSet(
+    decodeLegacyPin(transitous, transitousPinSchema),
+    decodeLegacyPin(gbfs, gbfsPinSchema),
+  );
+  return {
+    pair,
+    verify() {
+      if (
+        canonicalJson(tIdentity) !==
+          canonicalJson(docker.fileIdentity("transitous.lock.json", false)) ||
+        canonicalJson(gIdentity) !==
+          canonicalJson(docker.fileIdentity("gbfs-catalog.lock.json", false)) ||
+        !transitous.equals(docker.read("transitous.lock.json", 256 * 1024, false)) ||
+        !gbfs.equals(docker.read("gbfs-catalog.lock.json", 256 * 1024, false))
+      )
+        throw Error("Legacy catalog locks changed during initialization");
+    },
+  };
+}
+export function preflightCatalogPinInitialization(rootDir: string): boolean {
   const docker = new AnchoredDirectory(join(rootDir, "infra/docker"));
   try {
-    const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
-      gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
-    if (!transitous && !gbfs) return null;
-    if (!transitous || !gbfs)
-      throw Error("Both legacy catalog locks are required for paired initialization");
-    return createCatalogPinSet(
-      decodeLegacyPin(transitous, transitousPinSchema),
-      decodeLegacyPin(gbfs, gbfsPinSchema),
-    );
+    return checkoutPins(docker) !== null;
   } finally {
     docker.close();
   }
@@ -163,8 +181,14 @@ export function preflightCatalogPinInitialization(rootDir: string): CatalogPinSe
 export async function initializeCatalogPinSet(options: {
   rootDir: string;
   lease: TargetLeaseAuthority;
+  restored?: CatalogPinSet;
 }): Promise<CatalogPinSet | null> {
   const owner = await catalogPinTargetOwner(options.lease);
+  if (
+    options.restored &&
+    (owner.installation.role !== "host-cli" || owner.execution.executor !== "host-cli")
+  )
+    throw Error("Catalogue recovery requires the host CLI");
   assertCatalogRoot(options.rootDir, owner.installation);
   return writeDirectories(options.rootDir, async (docker, pins) => {
     const record = (pair: CatalogPinSet | null) => {
@@ -186,28 +210,12 @@ export async function initializeCatalogPinSet(options: {
     };
     const current = selected(pins);
     if (current) return record(current);
-    const transitous = optionalRead(docker, "transitous.lock.json", 256 * 1024, false),
-      gbfs = optionalRead(docker, "gbfs-catalog.lock.json", 256 * 1024, false);
-    if (!transitous && !gbfs) return record(null);
-    if (!transitous || !gbfs)
-      throw Error("Both legacy catalog locks are required for paired initialization");
-    const tIdentity = docker.fileIdentity("transitous.lock.json", false),
-      gIdentity = docker.fileIdentity("gbfs-catalog.lock.json", false);
-    const pair = createCatalogPinSet(
-      decodeLegacyPin(transitous, transitousPinSchema),
-      decodeLegacyPin(gbfs, gbfsPinSchema),
-    );
+    const checkout = options.restored ? null : checkoutPins(docker);
+    const pair = options.restored ? parseCatalogPinSet(options.restored) : checkout?.pair;
+    if (!pair) return record(null);
     writeGeneration(pins, pair);
     await catalogPinTargetOwner(options.lease);
-    if (
-      canonicalJson(tIdentity) !==
-        canonicalJson(docker.fileIdentity("transitous.lock.json", false)) ||
-      canonicalJson(gIdentity) !==
-        canonicalJson(docker.fileIdentity("gbfs-catalog.lock.json", false)) ||
-      !transitous.equals(docker.read("transitous.lock.json", 256 * 1024, false)) ||
-      !gbfs.equals(docker.read("gbfs-catalog.lock.json", 256 * 1024, false))
-    )
-      throw Error("Legacy catalog locks changed during initialization");
+    checkout?.verify();
     pins.write(
       "current.json",
       canonicalJson(

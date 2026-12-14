@@ -16,20 +16,28 @@ import {
 } from "../build-artifacts/target-lease";
 import { createControlRootOperationKey } from "../ops/control-root-key";
 import { executionFingerprint } from "../ops/execution-identity";
+import { parseCatalogPinSet } from "./generation";
 import {
   initializeCatalogPinSet,
   preflightCatalogPinInitialization,
   readCatalogPinSet,
 } from "./store";
+import type { CatalogPinSet } from "./types";
+
 /** Local startup/CLI bootstrap only: no HTTP operation, child edge or activation. */
 export async function initializeManagedCatalogPins(options: {
   rootDir: string;
   installation: ControlInstallation;
+  /** A validated recovery-kit selection takes precedence over checkout defaults. */
+  restored?: CatalogPinSet;
 }) {
+  const role = options.installation.role;
+  if (options.restored && role !== "host-cli")
+    throw Error("Catalogue recovery requires the host CLI");
   const current = readCatalogPinSet(options.rootDir);
   if (current) return current;
-  if (!preflightCatalogPinInitialization(options.rootDir)) return null;
-  const role = options.installation.role;
+  const restored = options.restored && parseCatalogPinSet(options.restored);
+  if (!restored && !preflightCatalogPinInitialization(options.rootDir)) return null;
   if (role !== "ops-agent" && role !== "host-cli")
     throw Error("Catalog initialization is host-owned");
   const operation = { kind: "catalog-pins.initialize" },
@@ -60,7 +68,7 @@ export async function initializeManagedCatalogPins(options: {
   try {
     lease = await acquireArtifactTargetLease({ serviceIds: ["motis"], owner: authority });
     await beginControlEffect(authority);
-    const pins = await initializeCatalogPinSet({ rootDir: options.rootDir, lease });
+    const pins = await initializeCatalogPinSet({ rootDir: options.rootDir, lease, restored });
     await retainControlEffectReceipt(authority, {
       outcome: "committed",
       publication: "committed",
