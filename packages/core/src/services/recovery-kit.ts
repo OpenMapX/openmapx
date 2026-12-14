@@ -29,6 +29,12 @@ import {
 } from "./configuration-generation";
 import { serviceSelectionPath } from "./deployment";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
+import {
+  CATALOG_PAIR_PATH,
+  FEED_OVERLAY_PATH,
+  readRecoveryTransit,
+  transitRecoveryEntries,
+} from "./recovery-kit-transit";
 
 /**
  * The kit's paths. Every later release's `restore-instance` reads them, so a
@@ -95,8 +101,9 @@ export interface RecoveryKitEntry {
 }
 
 export interface RecoveryKit {
-  /** The required and optional paths and `configuration.json` only. */
+  /** Only entries recognized by this release. */
   entries: ReadonlyMap<string, RecoveryKitEntry>;
+  catalogPins: ReturnType<typeof readRecoveryTransit>;
   /** Regular files a later release added; `restore-instance` never writes them. */
   unknownPaths: string[];
   /** Parsed as JSON only; `restore-instance` applies the platform schema itself. */
@@ -121,6 +128,8 @@ const KNOWN_PATHS = new Set<string>([
   ...REQUIRED_PATHS,
   ...RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_CONFIGURATION_PATH,
+  CATALOG_PAIR_PATH,
+  FEED_OVERLAY_PATH,
 ]);
 const PATH_COMPONENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const MAX_PATH_LENGTH = 1024;
@@ -327,7 +336,7 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
   }
   if (erasureKey === undefined) throw new Error("The erasure journal key was not read");
 
-  const optional: RecoveryKitEntry[] = [];
+  const optional = transitRecoveryEntries(infraDir);
   for (const path of RECOVERY_KIT_OPTIONAL_PATHS) {
     const { source, maxBytes } = OPTIONAL_SOURCES[path];
     const file = readOptionalFile(source(infraDir), `The file ${path}`, maxBytes);
@@ -567,6 +576,7 @@ export async function readRecoveryKit(file: string): Promise<RecoveryKit> {
   return {
     entries,
     unknownPaths,
+    catalogPins: readRecoveryTransit(entries),
     platform: platform as Record<string, unknown> & { version: 1 },
     instanceId,
     keys: backupKeyFingerprints(bytesOf),

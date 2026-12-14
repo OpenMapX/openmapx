@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -17,8 +17,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
+import { createCatalogPinSet, readCatalogPinSet } from "@openmapx/core/catalog-pins";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
-import { canonicalJson } from "@openmapx/core/ops";
+import { canonicalJson, createControlRootOperationKey } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -910,6 +911,160 @@ describe("step 1", () => {
       "A restore-instance run of backup b1 is already open on this host; pass --resume to continue it",
     );
     expect(readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toEqual(before);
+  });
+});
+
+const feedPath = "data/overrides/feeds-overlay.json";
+const feedBytes = JSON.stringify({
+  version: 1,
+  sources: [],
+  patches: [{ sourceId: "de:test", skip: true }],
+  quarantine: [],
+});
+const stamp = "2026-10-12T12:00:00.000Z";
+const commit = "b".repeat(40);
+const selectedPair = createCatalogPinSet(
+  {
+    ref: `main@${"a".repeat(40)}`,
+    submodules: { "transitland-atlas": "c".repeat(40) },
+    lockedBy: "test",
+    lockedAt: stamp,
+  },
+  {
+    schemaVersion: 1,
+    source: "mobilitydata-gbfs",
+    commit,
+    url: `https://raw.githubusercontent.com/MobilityData/gbfs/${commit}/systems.csv`,
+    sha256: "d".repeat(64),
+    lockedAt: stamp,
+    lockedBy: "test",
+  },
+);
+const priorPair = createCatalogPinSet(
+  { ...selectedPair.transitous, ref: `main@${"f".repeat(40)}` },
+  selectedPair.gbfs,
+);
+function writeTransitInputs(source: string) {
+  const write = (path: string, value: unknown) => {
+    const file = join(source, path);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+  };
+  write(feedPath, JSON.parse(feedBytes));
+  write("transitous.lock.json", priorPair.transitous);
+  write("gbfs-catalog.lock.json", priorPair.gbfs);
+  for (const pair of [priorPair, selectedPair])
+    write(`catalog-pins/generations/${pair.generationId}.json`, pair);
+  write("catalog-pins/current.json", {
+    version: 1,
+    generationId: selectedPair.generationId,
+    commitId: randomUUID(),
+    operationKey: createControlRootOperationKey({
+      notAfter: Date.now() + 60_000,
+      nonce: randomBytes(16),
+    }),
+    fingerprint: "e".repeat(64),
+    committedAt: stamp,
+  });
+}
+
+describe("recovering local transit inputs", () => {
+  it("initializes just the selected pair under this host's authority before the first render", async () => {
+    const { source, directory } = await addBackup("b1", { prepare: writeTransitInputs });
+    mkdirSync(join(infra, "catalog-pins"), { mode: 0o755 });
+    const bytes = readFileSync(join(directory, "recovery-kit.tar"));
+    expect(bytes.includes(priorPair.generationId)).toBe(false);
+    expect(bytes.includes("e".repeat(64))).toBe(false);
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
+    expect(readFileSync(join(infra, feedPath), "utf8")).toBe(feedBytes);
+    expect(statSync(join(infra, feedPath)).mode & 0o777).toBe(0o600);
+    const pins = join(infra, "catalog-pins");
+    expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+    expect(readdirSync(join(pins, "generations"))).toEqual([`${selectedPair.generationId}.json`]);
+    const pointer = readFileSync(join(pins, "current.json"));
+    expect(pointer).not.toEqual(readFileSync(join(source, "catalog-pins/current.json")));
+    expect(await run({ resume: true }), printed()).toBe(0);
+    expect(readFileSync(join(pins, "current.json"))).toEqual(pointer);
+  });
+
+  it.each([
+    feedPath,
+    "catalog-pins/current.json",
+    "transitous.lock.json",
+    "gbfs-catalog.lock.json",
+  ])("refuses a foreign %s before writing kit files", async (path) => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    const file = join(infra, path);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, "PRIVATE_VALUE", { mode: 0o600 });
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+    expect(readFileSync(file, "utf8")).toBe("PRIVATE_VALUE");
+    expect(printed()).not.toContain("PRIVATE_VALUE");
+  });
+
+  it("does not activate a target's feed overlay or selection when the backup has neither", async () => {
+    await addBackup("b1");
+    writeTransitInputs(infra);
+    expect(await run()).toBe(1);
+    expectNoKitFiles();
+  });
+
+  it("uses a matching local release's seed files without changing them", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_VERSION;
+    delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+    await addBackup("b1", { release: null, prepare: writeTransitInputs });
+    const locks = [
+      ["transitous.lock.json", selectedPair.transitous],
+      ["gbfs-catalog.lock.json", selectedPair.gbfs],
+    ] as const;
+    for (const [file, pin] of locks)
+      writeFileSync(join(infra, file), JSON.stringify({ $schema: "local", ...pin }), {
+        mode: 0o644,
+      });
+    expect(await run({ localRelease: true }), printed()).toBe(0);
+    expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+    for (const [file, pin] of locks) {
+      expect(readFileSync(join(infra, file), "utf8")).toBe(
+        JSON.stringify({ $schema: "local", ...pin }),
+      );
+      expect(state()?.wrote).not.toContain(file);
+    }
+  });
+
+  it.each(["before", "after"])(
+    "can resume the file step %s catalogue pointer selection",
+    async (when) => {
+      await addBackup("b1", { prepare: writeTransitInputs });
+      failing.add("render");
+      expect(await run()).toBe(1);
+      const recorded = state();
+      if (!recorded) throw new Error("no progress file");
+      const file = join(infra, "catalog-pins/current.json");
+      const first = readFileSync(file);
+      if (when === "before") rmSync(file);
+      coreServices.writeRestoreInstanceState(infra, {
+        ...recorded,
+        steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+        lease: null,
+        completedAt: null,
+      });
+      expect(await run({ resume: true }), printed()).toBe(0);
+      expect(readCatalogPinSet(join(root, "instance"))).toEqual(selectedPair);
+      if (when === "after") expect(readFileSync(file)).toEqual(first);
+    },
+  );
+
+  it("checks a completed file step again before resuming a render", async () => {
+    await addBackup("b1", { prepare: writeTransitInputs });
+    failing.add("render");
+    expect(await run()).toBe(1);
+    expect(stepsDone(), printed()).toEqual(["1", "2", "3"]);
+    writeFileSync(join(infra, "catalog-pins/current.json"), "{}");
+    expect(await run({ resume: true })).toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
   });
 });
 

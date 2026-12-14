@@ -546,6 +546,7 @@ export {
   readRecoveryKit,
   writeRecoveryKit,
 } from "./recovery-kit";
+export { FEED_OVERLAY_PATH, readRecoveryFeedOverlay } from "./recovery-kit-transit";
 export { ServiceRegistry, type ServiceRegistryOptions } from "./registry";
 export {
   type BuiltInServiceReadOptions,
