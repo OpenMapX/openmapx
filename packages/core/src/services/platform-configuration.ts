@@ -22,20 +22,17 @@ const region = z
   .min(1)
   .max(128)
   .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
-const retention = z.number().int().min(1).max(36500);
 export const platformConfigurationSchema = z.strictObject({
   version: z.literal(1),
   domain: field(domain).optional(),
   acmeEmail: field(email).optional(),
   defaultRegion: field(region).optional(),
-  backupRetentionDays: field(retention).optional(),
 });
 export type PlatformConfiguration = z.infer<typeof platformConfigurationSchema>;
 export type PlatformValues = {
   domain: string;
   acmeEmail: string;
   defaultRegion: string | null;
-  backupRetentionDays: number;
 };
 export function resolvePlatformConfiguration({
   saved,
@@ -53,7 +50,6 @@ export function resolvePlatformConfiguration({
     domain: () => env.DOMAIN || "localhost",
     acmeEmail: () => env.ACME_EMAIL || "admin@example.com",
     defaultRegion: () => env.OPENMAPX_REGION || null,
-    backupRetentionDays: () => Number(env.RETENTION_BACKUP_DAYS || 30),
   };
   const values = {} as PlatformValues;
   const sources = {} as Record<keyof PlatformValues, "host" | "database" | "invocation">;
@@ -76,7 +72,6 @@ export function resolvePlatformConfiguration({
       domain,
       acmeEmail: email,
       defaultRegion: region.nullable(),
-      backupRetentionDays: retention,
     }[key];
     Object.assign(values, { [key]: schema.parse(value) });
   }

@@ -1,3 +1,14 @@
+/** The host supplies the same decimal day limit to Compose, the CLI and the API. */
+export function hostBackupRetentionDays(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.RETENTION_BACKUP_DAYS?.trim() || "30";
+  const days = Number(raw);
+  if (!/^\d+(?:\.0+)?$/.test(raw) || !Number.isSafeInteger(days) || days < 1 || days > 36500)
+    throw Error("RETENTION_BACKUP_DAYS must be an integer between 1 and 36500");
+  return days;
+}
+
 /** Portable expiry is a ceiling: a later policy may shorten it, never extend it. */
 const day = 24 * 60 * 60 * 1000;
 export function backupRetentionExpiry(

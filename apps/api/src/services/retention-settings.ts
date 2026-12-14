@@ -12,12 +12,7 @@ const RETENTION_SETTINGS: Record<Exclude<RetentionPeriod, "backup">, string> = {
   adminJob: "retention.adminJobDays",
 };
 
-/**
- * Every retention period in days, as the settings resolve them now. The
- * backup period is the one the operations agent applies (an adopted platform
- * value overrides the host default), not the `retention.backupDays` setting
- * alone. Resolve it before opening a transaction: it may wait for the agent.
- */
+/** Read before opening a transaction. The applied backup age can take up to five seconds to obtain. */
 export async function retentionPeriods(
   options: { database?: typeof db | null } = {},
 ): Promise<Record<RetentionPeriod, number>> {
@@ -27,7 +22,7 @@ export async function retentionPeriods(
       periods.map((period) => RETENTION_SETTINGS[period]),
       options,
     ),
-    readBackupRetentionDays(options),
+    readBackupRetentionDays(),
   ]);
   return {
     ...Object.fromEntries(
@@ -42,6 +37,6 @@ export async function retentionDays(
   period: RetentionPeriod,
   options: { database?: typeof db | null } = {},
 ): Promise<number> {
-  if (period === "backup") return (await readBackupRetentionDays(options)).days;
+  if (period === "backup") return (await readBackupRetentionDays()).days;
   return (await resolveSetting(RETENTION_SETTINGS[period], options)) as number;
 }

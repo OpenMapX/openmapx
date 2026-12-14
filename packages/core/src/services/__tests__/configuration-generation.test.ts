@@ -34,7 +34,7 @@ import {
   initializeConfigurationGenerations,
   makeGenerationCurrent,
   readAppliedConfiguration,
-  readAppliedPlatformValues,
+  readAppliedPlatformConfiguration,
   readAppliedRelease,
   readAppliedServiceIds,
   readGenerationCliImage,
@@ -982,26 +982,22 @@ it("refuses stale recipient ownership when reading an applied generation", async
   writeFileSync(path, JSON.stringify({ ...config, platform }));
   chmodSync(path, 0o400);
   expect(() => readAppliedConfiguration(infraDir)).toThrow(/backupRecipients/);
-  expect(() => readAppliedPlatformValues(infraDir, {})).toThrow(/backupRecipients/);
+  expect(() => readAppliedPlatformConfiguration(infraDir)).toThrow(/backupRecipients/);
   await expect(
     commitConfigurationGeneration({ infraDir, services, input: input() }),
   ).rejects.toThrow(/backupRecipients/);
 });
 
-it("checks the previous host retention from the commit environment before adopting a value", async () => {
+it("rejects invalid host retention before publishing the first generation", async () => {
   const { infraDir } = checkout();
   const options = {
     infraDir,
     services,
-    input: input({
-      platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
-    }),
+    input: input(),
   };
   vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
   try {
-    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
-      "Too small: expected number to be >=1",
-    );
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(/RETENTION_BACKUP_DAYS/);
     expect(currentConfigurationGeneration(infraDir)).toBeNull();
     await commitConfigurationGeneration({ ...options, env: { RETENTION_BACKUP_DAYS: "14" } });
     expect(currentConfigurationGeneration(infraDir)).not.toBeNull();
@@ -1096,12 +1092,11 @@ it("records Compose's host retention even if the agent or release helper has an 
 
 it("refuses to publish a new generation when the previous backup age cannot be established", async () => {
   const { infraDir } = checkout();
+  writeFileSync(join(infraDir, ".env"), "RETENTION_BACKUP_DAYS=30\n", { mode: 0o600 });
   const { revisionId } = await commitConfigurationGeneration({
     infraDir,
     services,
-    input: input({
-      platform: { version: 1, backupRetentionDays: { source: "database", value: 30 } },
-    }),
+    input: input(),
   });
   const record = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATION_ENV_RECORD_FILE);
   const valid = JSON.parse(readFileSync(record, "utf8"));
@@ -1113,38 +1108,24 @@ it("refuses to publish a new generation when the previous backup age cannot be e
     ).rejects.toThrow();
     expect(currentConfigurationGeneration(infraDir)).toBe(revisionId);
   }
+  rmSync(record);
+  await expect(
+    commitConfigurationGeneration({ infraDir, services, input: input() }),
+  ).rejects.toThrow();
+  expect(currentConfigurationGeneration(infraDir)).toBe(revisionId);
 });
 
-it("retention follows the current generation and explicit return to host", async () => {
-  const { infraDir } = checkout();
-  writeFileSync(join(infraDir, ".env"), "BACKUP_RECIPIENTS=invalid-key\n", { mode: 0o600 });
-  const env = { RETENTION_BACKUP_DAYS: "30", BACKUP_RECIPIENTS: "another-invalid-key" };
-  await commitConfigurationGeneration({
-    infraDir,
-    services,
-    input: input({
-      platform: {
-        version: 1,
-        backupRetentionDays: { source: "database", value: 60 },
-      },
-    }),
-  });
-  expect(readAppliedPlatformValues(infraDir, env).backupRetentionDays).toBe(60);
-  await commitConfigurationGeneration({
-    infraDir,
-    services,
-    input: input({
-      platform: {
-        version: 1,
-        backupRetentionDays: { source: "host" },
-      },
-    }),
-  });
-  expect(
-    readAppliedPlatformValues(infraDir, { ...env, RETENTION_BACKUP_DAYS: "45" })
-      .backupRetentionDays,
-  ).toBe(45);
-});
+it.each([{ source: "database", value: 60 }, { source: "host" }])(
+  "refuses backup age in a platform generation (%j)",
+  async (backupRetentionDays) => {
+    const { infraDir } = checkout();
+    const platform = { version: 1 as const, backupRetentionDays };
+    await expect(
+      commitConfigurationGeneration({ infraDir, services, input: input({ platform }) }),
+    ).rejects.toThrow(/backupRetentionDays/);
+    expect(currentConfigurationGeneration(infraDir)).toBeNull();
+  },
+);
 
 describe("a secret setting value", () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a value that looks like Compose interpolation

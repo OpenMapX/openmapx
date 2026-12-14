@@ -93,7 +93,7 @@ export {
   isWritableRecipientList,
   unusableRecipientsMessage,
 } from "./backup-recipients";
-export { backupRetentionExpiry } from "./backup-retention";
+export { backupRetentionExpiry, hostBackupRetentionDays } from "./backup-retention";
 export {
   assertBackupStoreHasRoom,
   BACKUP_STORE_MAX_ENTRIES,
@@ -217,7 +217,6 @@ export {
   readAppliedComposeServiceIds,
   readAppliedConfiguration,
   readAppliedPlatformConfiguration,
-  readAppliedPlatformValues,
   readAppliedRelease,
   readAppliedServiceIds,
   readAppliedServiceSelection,

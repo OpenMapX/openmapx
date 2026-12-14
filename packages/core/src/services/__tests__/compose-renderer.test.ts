@@ -84,18 +84,23 @@ describe("renderServiceSnippet platform slots", () => {
     expect(snippet.environment).not.toHaveProperty("BACKUP_RECIPIENTS");
   });
 
-  it("renders adopted retention without an export key slot", () => {
-    const snippet = renderServiceSnippet(builtIn("ops-agent"), {
+  it.each(["api", "ops-agent"])("keeps the host age on %s even with stale platform data", (id) => {
+    const platform = {
+      version: 1 as const,
+      backupRetentionDays: { source: "database" as const, value: 14 },
+    };
+    const platformValues = {
+      domain: "localhost",
+      acmeEmail: "admin@example.com",
+      defaultRegion: null,
+      backupRetentionDays: 14,
+    };
+    const snippet = renderServiceSnippet(builtIn(id), {
       existsSync: () => true,
-      platform: { version: 1, backupRetentionDays: { source: "database", value: 14 } },
-      platformValues: {
-        domain: "localhost",
-        acmeEmail: "admin@example.com",
-        defaultRegion: null,
-        backupRetentionDays: 14,
-      },
+      platform,
+      platformValues,
     });
-    expect(snippet.environment?.RETENTION_BACKUP_DAYS).toBe("14");
+    expect(snippet.environment?.RETENTION_BACKUP_DAYS).toBe("${RETENTION_BACKUP_DAYS:-30}");
     expect(snippet.environment).not.toHaveProperty("BACKUP_RECIPIENTS");
   });
 });

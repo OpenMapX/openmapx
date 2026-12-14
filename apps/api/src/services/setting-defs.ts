@@ -560,7 +560,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "retention.backupDays",
     label: "Backup retention (days)",
     description:
-      "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides.",
+      "The host sets the maximum backup age with RETENTION_BACKUP_DAYS. The privacy page shows the applied limit when available.",
     type: "number",
     envOnly: true,
     default: 30,

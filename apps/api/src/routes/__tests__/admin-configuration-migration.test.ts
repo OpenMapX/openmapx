@@ -62,28 +62,32 @@ afterEach(async () => {
 });
 
 it.each([
-  { source: "host" },
-  { source: "database", value: [] },
-  { source: "database", value: ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"] },
-])(
-  "rejects export key ownership before previewing an import or direct edit (%j)",
-  async (backupRecipients) => {
-    const platform = { ...document.platform, backupRecipients };
-    const imported = await preview(platform);
-    const direct = await app.inject({
-      method: "POST",
-      url: "/api/admin/platform/configuration/preview",
-      headers: { "idempotency-key": "platform-preview-key-01" },
-      payload: { expectedCurrentRevisionId: null, changes: platform },
-    });
-    for (const result of [imported, direct]) {
-      expect(result.statusCode).toBe(400);
-      expect(result.body).not.toContain("age15qy");
-    }
-    expect(mocks.preview).not.toHaveBeenCalled();
-    expect(mocks.platformPreview).not.toHaveBeenCalled();
+  { backupRecipients: { source: "host" } },
+  { backupRecipients: { source: "database", value: [] } },
+  {
+    backupRecipients: {
+      source: "database",
+      value: ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"],
+    },
   },
-);
+  { backupRetentionDays: { source: "host" } },
+  { backupRetentionDays: { source: "database", value: 14 } },
+])("rejects backup policy before previewing an import or direct edit (%j)", async (policy) => {
+  const platform = { ...document.platform, ...policy };
+  const imported = await preview(platform);
+  const direct = await app.inject({
+    method: "POST",
+    url: "/api/admin/platform/configuration/preview",
+    headers: { "idempotency-key": "platform-preview-key-01" },
+    payload: { expectedCurrentRevisionId: null, changes: platform },
+  });
+  for (const result of [imported, direct]) {
+    expect(result.statusCode).toBe(400);
+    expect(result.body).not.toContain("age15qy");
+  }
+  expect(mocks.preview).not.toHaveBeenCalled();
+  expect(mocks.platformPreview).not.toHaveBeenCalled();
+});
 
 it("previews a region import without export keys", async () => {
   const result = {
@@ -112,6 +116,7 @@ it("previews a region import without export keys", async () => {
   expect(response.json()).toEqual(result);
   expect(response.json().platform.values.defaultRegion).toBe("europe/austria");
   expect(response.body).not.toContain("backupRecipients");
+  expect(response.body).not.toContain("backupRetentionDays");
   expect(mocks.preview).toHaveBeenCalledWith(expect.objectContaining({ document }));
 });
 

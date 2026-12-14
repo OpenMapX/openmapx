@@ -438,7 +438,3 @@ export async function listRunningServices(ctx: ComposeContext): Promise<Set<stri
   }
   return running;
 }
-
-export function configuredBackupRetentionDays(rootDir?: string): number {
-  return coreServices.readAppliedPlatformValues(repoPaths(rootDir).infraDir).backupRetentionDays;
-}

@@ -28,10 +28,6 @@ const jobReads = vi.hoisted(() => ({
   readActiveVerification: vi.fn(),
 }));
 vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
-const { processLogger } = vi.hoisted(() => ({
-  processLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
-vi.mock("../../process-logger", () => ({ processLogger }));
 const readStorageStatus = vi.fn();
 vi.mock("../storage-status", () => ({
   readStorageStatus: (...args: unknown[]) => readStorageStatus(...args),
@@ -558,31 +554,21 @@ describe("the applied backup retention", () => {
     stored.rows = [{ key: "platform.configuration", value }];
   }
 
-  it("takes the retention from the agent, and from the saved configuration when the agent is unreachable", async () => {
+  it("takes the retention from the agent, and ignores saved platform data when the agent is unreachable", async () => {
     inventory([], { retentionDays: 60 });
     vi.stubEnv(ENV, "30");
     await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
     invalidateBackupInventory();
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
     storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 45 } });
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 45, source: "configuration" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 30, source: "configuration" });
   });
 
-  it("falls back to the host default when no value is adopted or the agent cannot read the configuration", async () => {
+  it("uses the host age when the inventory cannot confirm retention", async () => {
     vi.stubEnv(ENV, "21");
     inventory([], { retentionDays: null });
-    storedPlatform({ version: 1, backupRetentionDays: { source: "host" } });
+    storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 90 } });
     await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
-    expect(processLogger.warn).not.toHaveBeenCalled();
-    storedPlatform({ version: 2 });
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
-    expect(resolveSetting).toHaveBeenCalledWith("retention.backupDays", expect.anything());
-    expect(processLogger.warn).toHaveBeenCalledTimes(1);
-    expect(processLogger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ setting: "platform.configuration" }),
-      expect.any(String),
-    );
   });
 
   it("asks a failing agent at most once a minute", async () => {
@@ -654,12 +640,12 @@ describe("the applied backup retention", () => {
     await Promise.resolve();
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    await expect(read).resolves.toEqual({ days: 45, source: "configuration" });
+    await expect(read).resolves.toEqual({ days: 30, source: "configuration" });
   });
 
-  it("reads the saved configuration and the host default from the given database", async () => {
+  it("reads the host fallback without a database", async () => {
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
-    await expect(readBackupRetentionDays({ database: null })).resolves.toEqual({
+    await expect(readBackupRetentionDays()).resolves.toEqual({
       days: 30,
       source: "configuration",
     });

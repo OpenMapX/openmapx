@@ -783,8 +783,8 @@ function kitRetentionDays(kit: RecoveryKit, env: Record<string, string | undefin
     );
   }
   try {
-    return coreServices.resolvePlatformConfiguration({ saved: saved.data, env }).values
-      .backupRetentionDays;
+    coreServices.resolvePlatformConfiguration({ saved: saved.data, env });
+    return coreServices.hostBackupRetentionDays(env);
   } catch {
     throw new Error("The recovery kit's platform settings are not valid in this release");
   }

@@ -327,7 +327,18 @@ describe("backup retention", () => {
     async (mode) => {
       const { services } = await import("@openmapx/core/server"),
         infraDir = join(tmp, "infra", "docker");
-      process.env.RETENTION_BACKUP_DAYS = "30";
+      writeFileSync(join(infraDir, ".env"), "RETENTION_BACKUP_DAYS=30\n");
+      await services.commitConfigurationGeneration({
+        infraDir,
+        services: [],
+        input: {
+          domain: "maps.example.test",
+          selectedRoots: [],
+          serviceConfigs: [],
+          serviceSecrets: [],
+        },
+      });
+      writeFileSync(join(infraDir, ".env"), "RETENTION_BACKUP_DAYS=1\n");
       const dir = writeBackup("legacy", {
           name: "legacy",
           createdAt: "2026-08-01T00:00:00.000Z",
@@ -346,7 +357,6 @@ describe("backup retention", () => {
             selectedRoots: mode === "invalid-selection" ? ["missing"] : [],
             serviceConfigs: [],
             serviceSecrets: [],
-            platform: { version: 1, backupRetentionDays: { source: "database", value: 1 } },
           },
         }),
       ).rejects.toThrow();
@@ -368,15 +378,11 @@ describe("backup retention", () => {
       serviceConfigs: [],
       serviceSecrets: [],
     };
+    writeFileSync(join(infraDir, ".env"), "RETENTION_BACKUP_DAYS=30\n");
+    await services.commitConfigurationGeneration({ infraDir, services: [], input });
     for (const days of [60, 5, 365]) {
-      await services.commitConfigurationGeneration({
-        infraDir,
-        services: [],
-        input: {
-          ...input,
-          platform: { version: 1, backupRetentionDays: { source: "database", value: days } },
-        },
-      });
+      writeFileSync(join(infraDir, ".env"), `RETENTION_BACKUP_DAYS=${days}\n`);
+      await services.commitConfigurationGeneration({ infraDir, services: [], input });
       expect(readBackupManifest(join(dir, "manifest.json")).expiresAt).toBe(
         days === 60 ? "2026-08-31T00:00:00.000Z" : "2026-08-06T00:00:00.000Z",
       );
@@ -2191,32 +2197,12 @@ describe("restore data-protection preflight", () => {
     );
   }
 
-  it("uses applied retention for restore and observes return to host on the next call", async () => {
-    const { services } = await import("@openmapx/core/server"),
-      infraDir = join(tmp, "infra", "docker");
-    const input = {
-      domain: "maps.example.test",
-      selectedRoots: [],
-      serviceConfigs: [],
-      serviceSecrets: [],
-    };
-    process.env.RETENTION_BACKUP_DAYS = "30";
-    await services.commitConfigurationGeneration({
-      infraDir,
-      services: [],
-      input: {
-        ...input,
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
-      },
-    });
+  it("observes a shorter host limit on the next restore", () => {
     const manifest = protectedManifest("2026-07-01T00:00:00.000Z"),
       opts = { rootDir: tmp, now: new Date("2026-08-01T00:00:00.000Z") };
+    process.env.RETENTION_BACKUP_DAYS = "60";
     expect(() => validateRestoreDataProtection(manifest, opts)).not.toThrow();
-    await services.commitConfigurationGeneration({
-      infraDir,
-      services: [],
-      input: { ...input, platform: { version: 1, backupRetentionDays: { source: "host" } } },
-    });
+    process.env.RETENTION_BACKUP_DAYS = "30";
     expect(() => validateRestoreDataProtection(manifest, opts)).toThrow(/retention policy/);
   });
   it("accepts an in-policy OpenMapX backup covered by the external journal", () => {

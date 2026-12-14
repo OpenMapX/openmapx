@@ -34,7 +34,6 @@ import {
   type BackupVolumeMode,
   backupIntegrityProblems,
   type ComposeContext,
-  configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   type HostUpdateBackupDatabaseState,
@@ -474,7 +473,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   if (refusal) throw new BackupPreflightError(refusal);
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
-  const retentionDays = configuredBackupRetentionDays(opts.rootDir);
+  const retentionDays = coreServices.hostBackupRetentionDays();
 
   const backupDir = resolveBackupDir(opts.rootDir, name);
 
@@ -1572,7 +1571,7 @@ export function registerBackupCommands(program: Command): void {
       try {
         const retentionDays =
           options.retentionDays === undefined
-            ? configuredBackupRetentionDays()
+            ? coreServices.hostBackupRetentionDays()
             : Number(options.retentionDays);
         result = await withStoreLock(() => {
           refuseUnderLockWhileUpdateOpen("backup prune");

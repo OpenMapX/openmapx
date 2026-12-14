@@ -256,14 +256,11 @@ function stopOnAbort(
   });
 }
 
-/**
- * The retention an import applies: the applied platform configuration's when
- * a generation applies one, otherwise none beyond the backup's own ceiling.
- */
+/** Before the first render, the backup's own ceiling applies until the kit can be checked. */
 function importRetentionDays(infraDir: string): number {
-  if (coreServices.readAppliedPlatformConfiguration(infraDir) === undefined)
-    return FRESH_HOST_RETENTION_DAYS;
-  return coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
+  return coreServices.currentConfigurationGeneration(infraDir) === null
+    ? FRESH_HOST_RETENTION_DAYS
+    : coreServices.hostBackupRetentionDays();
 }
 
 export const SIDECAR_MISMATCH_MESSAGE = "This file does not match its sidecar";

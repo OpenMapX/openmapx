@@ -94,7 +94,7 @@ export const backupPrunePreviewSchema = z.strictObject({
   proof: backupPruneProofSchema,
   cutoff: backupTimestampSchema,
   retentionDays: z.number().int().min(1).max(36500),
-  policySource: z.enum(["host", "database"]),
+  policySource: z.literal("host"),
   candidates: z
     .array(
       z.strictObject({

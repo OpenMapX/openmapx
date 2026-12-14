@@ -3149,7 +3149,7 @@ describe("backup prune result budgets", () => {
       },
       cutoff: at,
       retentionDays: 36500,
-      policySource: "database" as const,
+      policySource: "host" as const,
       candidates: ids.map((backupId) => ({
         backupId,
         createdAt: at,

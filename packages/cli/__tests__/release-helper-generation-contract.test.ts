@@ -79,7 +79,11 @@ describe("generation files, version 1", () => {
     });
     expect(environment("brouter")).toMatchObject({ REGION: "europe/austria", MAXTHREADS: "4" });
     // The platform section.
-    expect(environment("api")).toMatchObject({ RETENTION_BACKUP_DAYS: "14" });
+    for (const id of ["api", "ops-agent"]) {
+      expect(environment(id)).toMatchObject({
+        RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}",
+      });
+    }
     expect(environment("data-manager")).toMatchObject({ OPENMAPX_REGION: "europe/germany" });
   });
 });

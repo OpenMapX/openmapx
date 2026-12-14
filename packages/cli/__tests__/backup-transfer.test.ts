@@ -587,7 +587,8 @@ describe("backup import", () => {
     });
   });
 
-  it("applies the retention of a generation that sets one", async () => {
+  it("applies the host limit to an installed generation without platform settings", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "21");
     await coreServices.commitConfigurationGeneration({
       infraDir,
       services: [],
@@ -596,7 +597,6 @@ describe("backup import", () => {
         selectedRoots: [],
         serviceConfigs: [],
         serviceSecrets: [],
-        platform: { version: 1, backupRetentionDays: { source: "database", value: 30 } },
       },
     });
     const file = await portableOf({
@@ -604,7 +604,7 @@ describe("backup import", () => {
       expiresAt: DAY(90).toISOString(),
     });
     await expect(importBackup({ infraDir, file, now: DAY(45) })).rejects.toThrow(
-      `This backup expired on ${DAY(30).toISOString()} and cannot be imported`,
+      `This backup expired on ${DAY(21).toISOString()} and cannot be imported`,
     );
     expect(leftovers()).toEqual([]);
     await expect(
