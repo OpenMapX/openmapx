@@ -35,11 +35,7 @@ Renamed environment variables:
 | `ADMIN_JOB_RETENTION_DAYS`                                                                                     | `RETENTION_ADMIN_JOB_DAYS`                                                                                                                                                                  |
 | `BACKUP_RETENTION_DAYS`                                                                                        | `RETENTION_BACKUP_DAYS` (also read by the operations agent and the CLI)                                                                                                                     |
 
-The audit-log and admin-job periods are now settings that can also be changed
-at `/admin/privacy-setup`; the backup period remains set only by the environment
-or the platform configuration, since the operations agent and the CLI share it.
-Every variable that sets a setting now reaches the API container; before, the
-`LEGAL_*`, data-use and email-verification variables did not.
+You can change the audit log and admin job retention periods at `/admin/privacy-setup`. Only the host operator can set the maximum backup age, using `RETENTION_BACKUP_DAYS` in `infra/docker/.env`. All settings variables now reach the API container, including the `LEGAL_*`, data use and email verification variables.
 
 The SMTP setting `smtp.security` replaces the boolean "Use TLS / STARTTLS",
 which a Compose install never applied. `starttls` (the default, for port 587)

@@ -48,9 +48,28 @@ describe("BackupScheduleSettings", () => {
       await screen.findByText("Backup schedule unavailable.");
       const policy = screen.getByRole("region", { name: "Maximum backup age" });
       expect(policy).not.toHaveFocus();
+      expect(policy).not.toHaveTextContent("Unavailable");
+      expect(policy).toHaveAttribute("aria-busy", "true");
       view.rerender(<BackupScheduleSettings retentionDays={14} />);
       expect(policy).toHaveFocus();
+      expect(policy).not.toHaveAttribute("aria-busy", "true");
       expect(policy).toHaveTextContent("14 days");
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
+  it("focuses the age on a hash change after the schedule is visible", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ groups: [] }));
+    const previous = window.location.href;
+    try {
+      render(<BackupScheduleSettings retentionDays={30} />, { wrapper: createQueryWrapper() });
+      await screen.findByText("Backup schedule unavailable.");
+      const policy = screen.getByRole("region", { name: "Maximum backup age" });
+      expect(policy).not.toHaveFocus();
+      window.history.replaceState(null, "", "#backup-retention");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(policy).toHaveFocus();
     } finally {
       window.history.replaceState(null, "", previous);
     }

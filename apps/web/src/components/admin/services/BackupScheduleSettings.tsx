@@ -37,11 +37,17 @@ export function BackupScheduleSettings({
   const t = useTranslations("adminServices.backupsPage.settings");
   const settingText = useSettingText();
   const { query, accessChanged } = useAdminSettings();
+  const ageLoading = inventoryLoading && !accessChanged;
   // The list and the schedule both change the height above the anchor.
   const loading = inventoryLoading || query.isLoading;
   useEffect(() => {
-    if (!loading && !accessChanged && window.location.hash === "#backup-retention")
-      focusBackupRetention();
+    if (loading || accessChanged) return;
+    const followLink = () => {
+      if (window.location.hash === "#backup-retention") focusBackupRetention();
+    };
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
   }, [accessChanged, loading]);
   const settings = query.data?.groups.find((group) => group.id === "backups")?.settings;
   const rows = SCHEDULE_FIELDS.flatMap(([key, type]) => {
@@ -108,6 +114,7 @@ export function BackupScheduleSettings({
         component="section"
         id="backup-retention"
         aria-labelledby="backup-age-title"
+        aria-busy={ageLoading}
         tabIndex={-1}
         sx={{
           mt: 2,
@@ -127,11 +134,15 @@ export function BackupScheduleSettings({
           >
             {t("ageTitle")}
           </Typography>
-          <Typography variant="subtitle1">
-            {accessChanged || retentionDays == null
-              ? t("ageUnavailable")
-              : t("ageDays", { days: retentionDays })}
-          </Typography>
+          {ageLoading ? (
+            <Skeleton width={80} />
+          ) : (
+            <Typography variant="subtitle1">
+              {accessChanged || retentionDays == null
+                ? t("ageUnavailable")
+                : t("ageDays", { days: retentionDays })}
+            </Typography>
+          )}
         </Box>
         <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: "anywhere" }}>
           {t("ageHelp")}
