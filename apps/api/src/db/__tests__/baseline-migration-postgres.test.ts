@@ -4,7 +4,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres, { type Sql } from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 const MIGRATIONS = join(import.meta.dirname, "..", "migrations");
 
@@ -46,15 +46,23 @@ integration("the API migration baseline", () => {
   it("migrates an empty database to head once and applies nothing on a second run", async () => {
     const sql = await freshDatabase("fresh");
     try {
+      const [start] = await sql<{ at: string }[]>`SELECT now()::text AS at`;
+      assert.isDefined(start);
       await migrateToHead(sql);
       expect(await sql`SELECT active_count FROM account_admin_guard WHERE id = 1`).toEqual([
         { active_count: 0 },
       ]);
+      const origin = () =>
+        sql`SELECT since::text FROM attention_observation
+            WHERE key = 'backup-schedule-origin' AND since BETWEEN ${start.at}::timestamptz AND now()`;
+      const setup = await origin();
+      expect(setup).toHaveLength(1);
       const before =
         await sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id`;
       const journal = JSON.parse(readFileSync(join(MIGRATIONS, "meta/_journal.json"), "utf8"));
       expect(before).toHaveLength(journal.entries.length);
       await migrateToHead(sql);
+      expect(await origin()).toEqual(setup);
       expect(
         await sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id`,
       ).toEqual(before);

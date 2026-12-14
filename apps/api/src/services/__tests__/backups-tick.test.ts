@@ -66,7 +66,6 @@ let state: {
   release: ReleaseStatus | ReleaseStatusUnavailable;
   jobs: StoredJob[];
   installedAt: Date | null | Error;
-  startedAt: Date;
   staleFallbackSince: string | null;
   operationRuns: Awaited<ReturnType<BackupsTickDeps["latestOperationRuns"]>>;
   enqueueCalls: Array<[AdminJobType, Record<string, unknown>, string | null]>;
@@ -220,7 +219,6 @@ const deps: BackupsTickDeps = {
     if (state.installedAt instanceof Error) throw state.installedAt;
     return state.installedAt;
   },
-  startedAt: () => state.startedAt,
   staleFallbackSince: async () => state.staleFallbackSince,
   recentScheduledRuns: async (limit) =>
     state.jobs
@@ -315,7 +313,6 @@ beforeEach(() => {
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
     installedAt: new Date("2026-01-01T00:00:00Z"),
-    startedAt: new Date("2026-01-01T00:00:00Z"),
     staleFallbackSince: null,
     operationRuns: { create: null, delete: null, prune: null },
     enqueueCalls: [],
@@ -523,34 +520,37 @@ describe("runBackupsTick", () => {
     ]);
   });
 
-  it("takes no slot from before the API started on an instance without an account yet", async () => {
-    state.installedAt = null;
-    state.startedAt = new Date("2026-12-10T05:00:00Z");
+  it("catches up once after a process restart before the first account exists", async () => {
+    const setup = new Date("2026-12-10T03:00:00Z");
+    query.wheres = [];
+    query.rows = [[{ at: setup }], [{ at: setup }]];
     now("2026-12-10T05:01:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await runBackupsTick({ ...deps, installedAt: backupsTickDeps().installedAt }, signal);
+    }
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
+    ]);
+    expect(query.wheres).toHaveLength(2);
+    const origin = new PgDialect().sqlToQuery(query.wheres[0] as SQL);
+    expect(origin.params).toEqual(["backup-schedule-origin"]);
   });
 
-  it("takes a slot after the API started on an instance without an account yet", async () => {
+  it("still backs up when the setup timestamp is missing", async () => {
     state.installedAt = null;
-    state.startedAt = new Date("2026-12-10T03:00:00Z");
-    now("2026-12-10T04:01:00Z");
+    now("2026-12-10T05:01:00Z");
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.schedule.run")).toEqual([
       ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
     ]);
   });
 
-  it("counts from the oldest remaining account once the first one is deleted", async () => {
-    // The first account dated 2026-01-01; the oldest left was created after the missed slot.
-    state.installedAt = new Date("2026-12-10T08:00:00Z");
-    now("2026-12-10T12:00:00Z");
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
-    now("2026-12-11T04:01:00Z");
+  it("includes the slot at the exact database setup time", async () => {
+    state.installedAt = new Date("2026-12-10T04:00:00Z");
+    now("2026-12-10T04:01:00Z");
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.schedule.run")).toEqual([
-      ["backup.schedule.run", { slot: "2026-12-11T04:00:00.000Z" }, null],
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
     ]);
   });
 

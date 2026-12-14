@@ -22,7 +22,11 @@ import {
 } from "./attention-notifications";
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
-import { observeBackupSchedule, readScheduleObservation } from "./backup-schedule-observation";
+import {
+  observeBackupSchedule,
+  readBackupScheduleOrigin,
+  readScheduleObservation,
+} from "./backup-schedule-observation";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
@@ -575,6 +579,30 @@ dbDescribe("stored attention list", () => {
     beforeEach(async () => {
       await fixture.sql`DELETE FROM attention_observation`;
       await fixture.sql`DELETE FROM admin_job`;
+    });
+
+    it("keeps the original backup cutoff through account removal, a long pause and pruning", async () => {
+      const setup = new Date("2026-01-02T03:00:00Z");
+      const resumed = new Date("2026-02-01T04:30:00Z");
+      await fixture.sql`
+        INSERT INTO attention_observation (key, since, updated_at)
+        VALUES ('backup-schedule-origin', ${setup.toISOString()}, ${setup.toISOString()})`;
+      expect(await readBackupScheduleOrigin(fixture.db)).toEqual(setup);
+      await fixture.db.insert(user).values({
+        id: "backup-owner",
+        email: "backup-owner@example.org",
+        name: "Owner",
+        createdAt: new Date("2026-01-02T08:00:00Z"),
+      });
+      await observeBackupSchedule(false, setup, fixture.db);
+      await fixture.sql`DELETE FROM "user" WHERE id = 'backup-owner'`;
+      await pruneAttentionState(resumed, fixture.db);
+      await observeBackupSchedule(true, resumed, fixture.db);
+      expect(await readScheduleObservation(fixture.db)).toEqual({
+        enabled: true,
+        since: resumed.toISOString(),
+      });
+      expect(await readBackupScheduleOrigin(fixture.db)).toEqual(setup);
     });
 
     async function insertJob(job: {

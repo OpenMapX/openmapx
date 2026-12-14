@@ -95,7 +95,9 @@ To change the schedule, edit the existing `infra/docker/.env` as the deployment 
 | `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
 | `BACKUPS_VERIFY_WEEKLY`    | `true`  | [Test the database](#test-the-database) from the newest eligible local instance backup once a week. Set to `false` to skip automatic tests. |
 
-Check the limits before applying them. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**. The API waits during conflicting operations and can catch up the latest missed slot.
+Check the limits before applying them. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**. The API waits during conflicting operations.
+
+A new instance waits for the first scheduled time at or after database setup. After downtime, OpenMapX catches up only the most recent missed backup. Restarting the API, creating the first account or deleting an account does not change the setup time.
 
 ### Count retention
 
