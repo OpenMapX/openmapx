@@ -97,9 +97,15 @@ it.each([
   writeFileSync(join(infraDir, ".env"), "BACKUPS_SCHEDULE_ENABLED=true", { mode: 0o600 });
   const release = await holdTargets(["postgis"], kind);
   try {
-    const create = vi.fn();
-    await expect(runDueBackup(root, create, async () => [{ id: "postgis" }])).resolves.toBe("busy");
-    expect(create).not.toHaveBeenCalled();
+    const host = {
+      create: vi.fn(),
+      discover: async () => [{ id: "postgis" }],
+      remove: vi.fn(),
+      restoreTest: vi.fn(),
+    };
+    await expect(runDueBackup(root, host)).resolves.toBe("busy");
+    for (const effect of [host.create, host.remove, host.restoreTest])
+      expect(effect).not.toHaveBeenCalled();
     expect(held()).toEqual(["postgis"]);
   } finally {
     await release();

@@ -1284,7 +1284,6 @@ it.each([
     "a delete that names both locations",
     { operation: "delete", name: "b1", locations: ["local", "target"] },
   ],
-  ["a retention delete", { operation: "delete", name: "b1", reason: "retention" }],
 ])("ends %s cut before any agent operation as interrupted by restart", async (_label, payload) => {
   vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
   const events = await recoverWithoutOperation(payload);

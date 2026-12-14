@@ -424,6 +424,16 @@ async function loadIntoThrowaway(input: {
   };
 }
 
+export interface RestoreTestInput {
+  infraDir: string;
+  backupId: string;
+  runDocker: DockerRunner;
+  measure?: typeof measureStorage;
+  now?: () => Date;
+  signal: AbortSignal;
+  log?: (line: string) => void;
+}
+
 /**
  * Runs the test; on `signal` abort it removes the container and volume and
  * records nothing. It holds the restore-test lock, never the backup-store
@@ -433,169 +443,158 @@ async function loadIntoThrowaway(input: {
  * warning level. Leftovers of earlier tests are removed first. The result
  * is recorded in the backup's entry and, for local tests, in the health history.
  */
-export async function runRestoreTest(input: {
-  infraDir: string;
-  backupId: string;
-  runDocker: DockerRunner;
-  measure?: typeof measureStorage;
-  now?: () => Date;
-  signal: AbortSignal;
-  log?: (line: string) => void;
-}): Promise<RestoreTestResult | null> {
+export function runRestoreTest(input: RestoreTestInput): Promise<RestoreTestResult | null> {
+  return withRestoreTestLock(input.infraDir, () => restoreTestUnderLock(input), input.signal);
+}
+
+/** The test itself, for a caller that already holds the restore-test lock. */
+export async function restoreTestUnderLock(
+  input: RestoreTestInput,
+): Promise<RestoreTestResult | null> {
   const { infraDir, backupId, runDocker, signal } = input;
   const now = input.now ?? (() => new Date());
   const measure = input.measure ?? measureStorage;
   const log = input.log ?? (() => {});
-  return withRestoreTestLock(
-    infraDir,
-    async () => {
-      const directory = join(infraDir, "backups", backupId);
-      const manifest = readBackupManifest(join(directory, "manifest.json"));
-      if (manifest.name !== backupId)
-        throw Error(`The manifest of backup ${backupId} names another backup`);
-      const dump = manifest.components.find(
-        (component): component is coreServices.BackupDatabaseComponent =>
-          component.kind === "database" &&
-          component.postgresDb === coreServices.PLATFORM_DATABASE_NAME,
-      );
-      if (!dump) throw Error(`Backup ${backupId} holds no platform database dump`);
-      let excludeFromHealth = true;
-      try {
-        const { foreign, incompatibleKeys } = coreServices.backupOwnership(
-          manifest,
-          coreServices.readInstanceId(infraDir),
-          coreServices.readBackupKeyFingerprints(infraDir),
-        );
-        excludeFromHealth = foreign || incompatibleKeys;
-      } catch {
-        // A manual test can still run when host identity is unavailable.
-      }
-      // Opened now, so a backup deleted while it is tested is still read whole.
-      const descriptor = openSync(
-        join(directory, dump.file),
-        constants.O_RDONLY | constants.O_NOFOLLOW,
-      );
-      let streamed = false;
-      try {
-        const startedAt = now();
-        const finish = async (
-          outcome: Pick<RestoreTestResult, "ok" | "skipped" | "message" | "reason">,
-        ): Promise<RestoreTestResult> => {
-          const { reason, ...rest } = outcome;
-          const result: RestoreTestResult = {
-            at: startedAt.toISOString(),
-            backup: backupId,
-            durationMs: Math.max(0, now().getTime() - startedAt.getTime()),
-            ...rest,
-            ...(reason && !outcome.ok ? { reason } : {}),
-          };
-          await recordRestoreTest(infraDir, manifest, result, excludeFromHealth);
-          return result;
-        };
-        const stats = fstatSync(descriptor);
-        if (!stats.isFile() || stats.size !== dump.sizeBytes)
-          return finish({
-            ok: false,
-            skipped: null,
-            message: "The platform database dump does not match its manifest",
-            reason: "digest_mismatch",
-          });
-
-        const info = await runDocker(["info", "--format", "{{.Driver}}"], {
-          signal,
-          timeoutMs: STEP_TIMEOUT_MS,
-        });
-        const driver = info.exitCode === 0 ? info.stdout.trim() || null : null;
-        let note: string | null = UNMEASURED_DOCKER_MESSAGE;
-        if (driver && (MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver)) {
-          const docker = filesystemFor(
-            await measure(instanceStorageRoots(infraDir, driver)),
-            "docker",
-          );
-          if (docker) {
-            note = null;
-            const needed = 3 * dump.sizeBytes;
-            const level = storageLevel({
-              ...docker,
-              freeBytes: Math.max(0, docker.freeBytes - needed),
-            });
-            if (level !== "ok")
-              return finish({
-                ok: false,
-                skipped: "disk",
-                message: `${formatGiB(docker.freeBytes)} free on the Docker filesystem; the test needs about ${formatGiB(needed)} and would leave less than its warning level`,
-              });
-          }
-        }
-        if (signal.aborted) return null;
-
-        const removed = await removeRestoreTestLeftovers(runDocker);
-        if (removed > 0) log(`Removed ${removed} leftovers of an earlier restore test`);
-        const image = restoreTestImage(infraDir);
-        let present: Awaited<ReturnType<typeof ensureRestoreTestImage>>;
-        try {
-          present = await ensureRestoreTestImage(runDocker, infraDir, image, signal);
-        } catch (error) {
-          if (signal.aborted) return null;
-          throw error;
-        }
-        if (signal.aborted) return null;
-        if (present !== "present")
-          return finish({
-            ok: false,
-            skipped: null,
-            message:
-              present === "missing"
-                ? IMAGE_MISSING_MESSAGE
-                : "Docker could not inspect the postgis image",
-            reason: present === "missing" ? "image_missing" : "docker_error",
-          });
-        const nonce = randomBytes(8).toString("hex");
-        if (!NONCE.test(nonce)) throw Error("Restore test nonce is malformed");
-        const name = `${BACKUP_VERIFY_NAME_PREFIX}${nonce}`;
-        const digest = digestPassThrough();
-        // The stream owns the descriptor from here and closes it when destroyed.
-        streamed = true;
-        const source = createReadStream("", { fd: descriptor, start: 0 });
-        // A read that fails ends the restore's input with the failure, never with a short dump.
-        source.on("error", (error) => digest.stream.destroy(error));
-        source.pipe(digest.stream);
-        let outcome: LoadOutcome;
-        try {
-          outcome = await loadIntoThrowaway({
-            runDocker,
-            name,
-            nonce,
-            image,
-            dump: digest.stream,
-            signal,
-            log,
-          });
-        } finally {
-          source.destroy();
-          await runDocker(["rm", "-f", "-v", name], { cleanup: true });
-          await runDocker(["volume", "rm", "-f", name], { cleanup: true });
-        }
-        if (signal.aborted) return null;
-        if (outcome.ok) {
-          const read = digest.digest();
-          if (read.bytes !== dump.sizeBytes || read.sha256 !== dump.sha256)
-            outcome = {
-              ok: false,
-              message: "The platform database dump does not match its manifest",
-              reason: "digest_mismatch",
-            };
-        }
-        return finish({
-          ok: outcome.ok,
-          skipped: null,
-          message: outcome.message ?? note,
-          reason: outcome.reason,
-        });
-      } finally {
-        if (!streamed) closeSync(descriptor);
-      }
-    },
-    signal,
+  const directory = join(infraDir, "backups", backupId);
+  const manifest = readBackupManifest(join(directory, "manifest.json"));
+  if (manifest.name !== backupId)
+    throw Error(`The manifest of backup ${backupId} names another backup`);
+  const dump = manifest.components.find(
+    (component): component is coreServices.BackupDatabaseComponent =>
+      component.kind === "database" && component.postgresDb === coreServices.PLATFORM_DATABASE_NAME,
   );
+  if (!dump) throw Error(`Backup ${backupId} holds no platform database dump`);
+  let excludeFromHealth = true;
+  try {
+    const { foreign, incompatibleKeys } = coreServices.backupOwnership(
+      manifest,
+      coreServices.readInstanceId(infraDir),
+      coreServices.readBackupKeyFingerprints(infraDir),
+    );
+    excludeFromHealth = foreign || incompatibleKeys;
+  } catch {
+    // A manual test can still run when host identity is unavailable.
+  }
+  // Opened now, so a backup deleted while it is tested is still read whole.
+  const descriptor = openSync(
+    join(directory, dump.file),
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  let streamed = false;
+  try {
+    const startedAt = now();
+    const finish = async (
+      outcome: Pick<RestoreTestResult, "ok" | "skipped" | "message" | "reason">,
+    ): Promise<RestoreTestResult> => {
+      const { reason, ...rest } = outcome;
+      const result: RestoreTestResult = {
+        at: startedAt.toISOString(),
+        backup: backupId,
+        durationMs: Math.max(0, now().getTime() - startedAt.getTime()),
+        ...rest,
+        ...(reason && !outcome.ok ? { reason } : {}),
+      };
+      await recordRestoreTest(infraDir, manifest, result, excludeFromHealth);
+      return result;
+    };
+    const stats = fstatSync(descriptor);
+    if (!stats.isFile() || stats.size !== dump.sizeBytes)
+      return finish({
+        ok: false,
+        skipped: null,
+        message: "The platform database dump does not match its manifest",
+        reason: "digest_mismatch",
+      });
+
+    const info = await runDocker(["info", "--format", "{{.Driver}}"], {
+      signal,
+      timeoutMs: STEP_TIMEOUT_MS,
+    });
+    const driver = info.exitCode === 0 ? info.stdout.trim() || null : null;
+    let note: string | null = UNMEASURED_DOCKER_MESSAGE;
+    if (driver && (MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver)) {
+      const docker = filesystemFor(await measure(instanceStorageRoots(infraDir, driver)), "docker");
+      if (docker) {
+        note = null;
+        const needed = 3 * dump.sizeBytes;
+        const level = storageLevel({
+          ...docker,
+          freeBytes: Math.max(0, docker.freeBytes - needed),
+        });
+        if (level !== "ok")
+          return finish({
+            ok: false,
+            skipped: "disk",
+            message: `${formatGiB(docker.freeBytes)} free on the Docker filesystem; the test needs about ${formatGiB(needed)} and would leave less than its warning level`,
+          });
+      }
+    }
+    if (signal.aborted) return null;
+
+    const removed = await removeRestoreTestLeftovers(runDocker);
+    if (removed > 0) log(`Removed ${removed} leftovers of an earlier restore test`);
+    const image = restoreTestImage(infraDir);
+    let present: Awaited<ReturnType<typeof ensureRestoreTestImage>>;
+    try {
+      present = await ensureRestoreTestImage(runDocker, infraDir, image, signal);
+    } catch (error) {
+      if (signal.aborted) return null;
+      throw error;
+    }
+    if (signal.aborted) return null;
+    if (present !== "present")
+      return finish({
+        ok: false,
+        skipped: null,
+        message:
+          present === "missing"
+            ? IMAGE_MISSING_MESSAGE
+            : "Docker could not inspect the postgis image",
+        reason: present === "missing" ? "image_missing" : "docker_error",
+      });
+    const nonce = randomBytes(8).toString("hex");
+    if (!NONCE.test(nonce)) throw Error("Restore test nonce is malformed");
+    const name = `${BACKUP_VERIFY_NAME_PREFIX}${nonce}`;
+    const digest = digestPassThrough();
+    // The stream owns the descriptor from here and closes it when destroyed.
+    streamed = true;
+    const source = createReadStream("", { fd: descriptor, start: 0 });
+    // A read that fails ends the restore's input with the failure, never with a short dump.
+    source.on("error", (error) => digest.stream.destroy(error));
+    source.pipe(digest.stream);
+    let outcome: LoadOutcome;
+    try {
+      outcome = await loadIntoThrowaway({
+        runDocker,
+        name,
+        nonce,
+        image,
+        dump: digest.stream,
+        signal,
+        log,
+      });
+    } finally {
+      source.destroy();
+      await runDocker(["rm", "-f", "-v", name], { cleanup: true });
+      await runDocker(["volume", "rm", "-f", name], { cleanup: true });
+    }
+    if (signal.aborted) return null;
+    if (outcome.ok) {
+      const read = digest.digest();
+      if (read.bytes !== dump.sizeBytes || read.sha256 !== dump.sha256)
+        outcome = {
+          ok: false,
+          message: "The platform database dump does not match its manifest",
+          reason: "digest_mismatch",
+        };
+    }
+    return finish({
+      ok: outcome.ok,
+      skipped: null,
+      message: outcome.message ?? note,
+      reason: outcome.reason,
+    });
+  } finally {
+    if (!streamed) closeSync(descriptor);
+  }
 }

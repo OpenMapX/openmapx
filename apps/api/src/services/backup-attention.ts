@@ -8,9 +8,10 @@
  */
 import type { AttentionInput, AttentionSeverity } from "@openmapx/core/api-contracts";
 import type { JobStatus } from "@openmapx/core/jobs";
+import { isoWeekStart } from "@openmapx/core/services/backup-schedule";
 import { backupExportRefusal } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
-import { isoWeekKey, isoWeekStart, isoWeekStartOffset } from "./backup-schedule";
+import { isoWeekKey, isoWeekStartOffset } from "./backup-schedule";
 import { interruptedJobError } from "./job-interruption";
 
 export const BACKUP_ATTENTION_SOURCE = "backups";
@@ -34,35 +35,6 @@ export const BACKUP_ATTENTION_KEYS = {
 export type RestoreTestRecord = NonNullable<BackupInventory["restoreTests"]>[number];
 /** Why a recorded restore test failed; a reason this release does not know reads as `other`. */
 export type RestoreTestReason = NonNullable<RestoreTestRecord["reason"]>;
-
-/** Restore-level verification jobs failed in one ISO week after which the tick enqueues none until the next. */
-export const VERIFY_FAILURE_LIMIT = 2;
-
-/** A finished `backup.verify.run` job of level `restore`, as the tick and the item read it. */
-export interface VerifyRun {
-  status: JobStatus;
-  error: string | null;
-  finishedAt: string | null;
-  /** The backup it tested; null when the payload names none. */
-  name?: string | null;
-}
-
-/**
- * The restore-level verification jobs that failed in the ISO week holding
- * `now`, oldest first. A job a restart or an update cut short is not one.
- */
-export function failedVerifyRunsThisWeek(runs: readonly VerifyRun[], now: Date): VerifyRun[] {
-  const weekStart = isoWeekStart(now).getTime();
-  return runs
-    .filter(
-      (run) =>
-        run.status === "failed" &&
-        !interruptedJobError(run.error) &&
-        run.finishedAt !== null &&
-        Date.parse(run.finishedAt) >= weekStart,
-    )
-    .sort((left, right) => Date.parse(left.finishedAt ?? "") - Date.parse(right.finishedAt ?? ""));
-}
 
 /** Whether the restore test passed: it ran and the dump loaded. */
 export function restoreTestPassed(test: Pick<RestoreTestRecord, "ok" | "skipped">): boolean {
@@ -128,8 +100,6 @@ export interface BackupAttentionInput {
    * Absent (an agent that runs no restore test) decides nothing about them.
    */
   restoreTests?: RestoreTestRecord[];
-  /** Finished restore-level `backup.verify.run` jobs of at least the current ISO week. */
-  verifyRuns?: VerifyRun[];
   /** Whether the weekly restore test is on. */
   verifyWeekly?: boolean;
   /**
@@ -366,7 +336,7 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
 }
 
 function verifyFailedItem(
-  reason: "failed" | "twice" | "overdue",
+  reason: "failed" | "overdue",
   title: string,
   detail: string,
   occurrenceRef: string,
@@ -389,12 +359,10 @@ const RESTORE_TEST_REASON_DETAIL: Record<RestoreTestReason, string> = {
 };
 
 /**
- * `backup-verify-failed`, from the recorded restore tests and the
- * restore-level verification jobs alone. Three cases raise it:
+ * `backup-verify-failed`, from the recorded restore tests alone. Two cases
+ * raise it:
  *
  * - the newest test failed; it occurred when that test started;
- * - two jobs failed in the current ISO week and no test passed since the
- *   second; it occurred when the second finished, and the week names it;
  * - with the weekly test on, no test passed in either of the two most recent
  *   completed ISO weeks while both started after the week the instance was
  *   first watched from (`monitoredSince`); it occurred when the later week
@@ -402,7 +370,7 @@ const RESTORE_TEST_REASON_DETAIL: Record<RestoreTestReason, string> = {
  *   whose test is still due raise nothing.
  *
  * When several hold, the one that occurred last is raised, so an acknowledged
- * old failure does not hide later failed jobs or weeks without a pass. A
+ * old failure does not hide later weeks without a pass. A
  * skipped test counts as not passed. Resolved when the newest test passed;
  * otherwise only an acknowledgement ends it.
  */
@@ -429,22 +397,6 @@ function evaluateRestoreTests(
         "A restore test failed",
         `The restore test of ${newest.backup} that started at ${newest.at} failed${cause ? `: ${cause}` : ""}.`,
         newest.at,
-      ),
-    });
-  }
-
-  const failed = failedVerifyRunsThisWeek(input.verifyRuns ?? [], input.now);
-  const second = failed[VERIFY_FAILURE_LIMIT - 1];
-  const secondAt = second ? Date.parse(second.finishedAt ?? "") : Number.NaN;
-  if (!Number.isNaN(secondAt) && (lastPass === null || lastPass <= secondAt)) {
-    const latest = failed[failed.length - 1];
-    candidates.push({
-      at: secondAt,
-      item: verifyFailedItem(
-        "twice",
-        "Restore tests failed twice this week",
-        `${failed.length} restore test jobs failed this week before a result was recorded${latest?.name ? `, the latest for ${latest.name}` : ""}. No further test runs until next week; the jobs say why.`,
-        isoWeekKey(input.now),
       ),
     });
   }

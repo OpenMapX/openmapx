@@ -1,5 +1,6 @@
+import { isoWeekStart } from "@openmapx/core/services/backup-schedule";
 import { describe, expect, it } from "vitest";
-import { isoWeekKey, isoWeekStart, isoWeekStartOffset } from "../backup-schedule";
+import { isoWeekKey, isoWeekStartOffset } from "../backup-schedule";
 
 describe("backup schedule", () => {
   it.each([

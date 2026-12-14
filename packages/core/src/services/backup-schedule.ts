@@ -62,3 +62,10 @@ export function nextSlot(input: ScheduleInput): Date | null {
 export function validBackupScheduleTime(value: unknown): boolean {
   return typeof value === "string" && (value === "" || SCHEDULE_TIME.test(value));
 }
+
+/** The start of the ISO week holding `date`: Monday 00:00 UTC. */
+export function isoWeekStart(date: Date): Date {
+  const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const daysSinceMonday = (new Date(midnight).getUTCDay() + 6) % 7;
+  return new Date(midnight - daysSinceMonday * DAY_MS);
+}

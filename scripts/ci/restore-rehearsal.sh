@@ -21,8 +21,8 @@
 #      a feed edit, paired catalogue pins, a search table and a nearby places preference.
 #   3. Multipart uploads against MinIO through the API's client and the S3
 #      target (restore-rehearsal-s3.ts); then two launchers compete to take
-#      scheduled backup S, followed by its encrypted copy and restore test against
-#      the real PostGIS image.
+#      scheduled backup S, followed by its encrypted copy and the host's weekly
+#      restore test against the real PostGIS image.
 #   4. User B is erased, then the manual backup M is taken and copied, so M's
 #      erasure journal holds the erasure S does not.
 #   5. Release R2 (R1 with one more label) is published and its launcher
@@ -347,9 +347,6 @@ old_environment() {
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE main
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY "$registry/release-manifest"
-  # The weekly restore test would hold the one long backup job the rehearsal's
-  # own restore test needs.
-  set_env BACKUPS_VERIFY_WEEKLY false
   # The first slot must predate setup so a scheduled run cannot race the seed.
   set_env BACKUPS_SCHEDULE_TIME "$(date -u -d '-1 hour' +%H:%M)"
 }
@@ -804,8 +801,8 @@ assert_backup_schedule() {
   [[ -n "$origin" && "$origin" == "$backup_origin" ]] || fail "the backup schedule origin changed"
   api_ok "$admin_header" GET /api/admin/services/backups/status
   [[ "$(json_get 'j.scheduleTime')" == "$1" ]] || fail "the backup time $1 was not adopted"
-  [[ "$(json_get 'j.scheduleEnabled === true && j.verifyWeekly === false')" == true ]] ||
-    fail "expected daily backups with weekly tests disabled"
+  [[ "$(json_get 'j.scheduleEnabled === true && j.verifyWeekly === true')" == true ]] ||
+    fail "expected daily backups with weekly tests"
 }
 
 apply_backup_schedule() {
@@ -873,7 +870,7 @@ rehearsal_scheduled_backup() {
   step "Wait for Data Manager to apply the extension's endpoints"
   wait_for_extension_apply
   step "Take the scheduled backup S and copy it"
-  local slot_epoch slot job copy verify
+  local slot_epoch slot job copy
   # The slot two minutes from now, with its date, which is tomorrow's when the
   # time passes midnight.
   slot_epoch=$((($(date -u +%s) + 120) / 60 * 60))
@@ -891,11 +888,11 @@ rehearsal_scheduled_backup() {
     fail "could not list the target"
   target_object "$work/target-listing.json" ".$scheduled_backup.omxbackup.age" >/dev/null
 
-  step "Verify S with the restore test"
-  api_ok "$admin_header" POST "/api/admin/services/backups/$scheduled_backup/verify" '{"level":"restore"}'
-  verify="$(json_get 'j.jobId')" || fail "the verify returned no job"
-  wait_for_job "$verify" 3600
-  api_ok "$admin_header" GET /api/admin/services/backups
+  step "Check the host's weekly restore test of S"
+  # The winning launcher tests S unless the copy had already been queued. One
+  # more check runs the test then, and changes nothing otherwise.
+  logged weekly-test openmapx backup run-due || fail "the host check after the scheduled backup failed"
+  openmapx backup list --json >"$work/response.json" || fail "could not list the backups on the host"
   [[ "$(BACKUP="$scheduled_backup" json_get '(j.backups.find((b) => b.name === process.env.BACKUP)?.checks?.restoreTest ?? {}).ok === true')" == true ]] ||
     fail "the restore test of $scheduled_backup did not pass"
 }

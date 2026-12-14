@@ -107,8 +107,11 @@ describe("setting keys", () => {
     const sources = sourceFiles(API_SOURCE)
       .filter((path) => !settingsModules.has(path))
       .map((path) => ({ path: relative(REPO_ROOT, path), text: readFileSync(path, "utf8") }));
-    // The restart watchdog's reader is installed with its runner.
-    const unread = SETTING_DEFS.filter((def) => def.key !== "operations.watchdog")
+    // The restart watchdog's reader is installed with its runner. The host
+    // timer applies the local backup count; Admin only shows it.
+    const unread = SETTING_DEFS.filter(
+      (def) => !["operations.watchdog", "backups.keepLocal"].includes(def.key),
+    )
       .map((def) => def.key)
       .filter((key) => !sources.some(({ text }) => text.includes(`"${key}"`)));
     expect(unread).toEqual([]);

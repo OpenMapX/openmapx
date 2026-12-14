@@ -8,7 +8,7 @@ import { BACKUP_STREAM_CAPABILITY_MAX_LIFETIME_MS } from "@openmapx/core/ops";
 export type BackupClaimKind = "export" | "verify" | "restore-test";
 export type BackupClaimCancelReason = "deletion" | "update";
 
-/** How long a manual or count-retention delete waits for a backup's readers. */
+/** How long a delete waits for a backup's readers. */
 export const BACKUP_DELETE_CLAIM_WAIT_MS = 60_000;
 /** How long an opened stream waits for its reader; as long as its capability lives. */
 export const BACKUP_STREAM_UNREAD_TTL_MS = BACKUP_STREAM_CAPABILITY_MAX_LIFETIME_MS;
@@ -63,7 +63,7 @@ export class BackupClaims {
     }
   }
 
-  /** Count-retention and manual delete: resolves false after `timeoutMs` if a claim is still held. */
+  /** A delete: resolves false after `timeoutMs` if a claim is still held. */
   waitReleased(backupId: string, timeoutMs: number): Promise<boolean> {
     if (!this.isClaimed(backupId)) return Promise.resolve(true);
     return new Promise((resolve) => {

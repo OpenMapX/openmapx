@@ -1,4 +1,4 @@
-/** Periodic backup maintenance and attention. Only the host creates daily backups. */
+/** Off-host copies and backup attention. The host takes daily backups, keeps the local count and tests restores. */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { type AdminJobType, BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
@@ -16,26 +16,19 @@ import {
   type BackupAttentionInput,
   type BackupAttentionOperation,
   evaluateBackupAttention,
-  failedVerifyRunsThisWeek,
-  VERIFY_FAILURE_LIMIT,
-  type VerifyRun,
 } from "./backup-attention";
 import { backupExportEncryption } from "./backup-export";
 import type { BackupInventory } from "./backup-inventory";
 import {
   readActiveJobs,
   readFailedCopyCount,
-  readFailedRetentionDeletesSince,
   readLatestRunWhere,
   readRecentCopyRuns,
   readRecentScheduledRuns,
-  readRestoreVerifyRunsSince,
   readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
-import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
-import { isoWeekStart } from "./backup-schedule";
 import { observeBackupSchedule, readBackupScheduleOrigin } from "./backup-schedule-observation";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { matchesCopy, readTargetListing } from "./backup-targets/listing";
@@ -52,8 +45,6 @@ import { registerPeriodicTask } from "./scheduler";
 export const BACKUPS_TICK_TASK = "backups-tick";
 
 const BACKUPS_TICK_INTERVAL_MS = 300_000;
-/** How long a backup whose retention delete failed is left alone before the tick tries again. */
-const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
 /** Failed copies of one backup after which the tick leaves it to the next day's backup. */
 const COPY_FAILURE_LIMIT = 2;
 /** Enough finished copies to find the newest one a restart or an update did not cut short. */
@@ -66,7 +57,6 @@ export interface BackupsTickDeps {
   /** The scheduled-backup settings through the settings service. */
   readSettings(): Promise<{
     scheduleEnabled: boolean;
-    keepLocal: number;
     verifyWeekly: boolean;
   }>;
   observeSchedule(enabled: boolean, now: Date): Promise<void>;
@@ -77,8 +67,6 @@ export interface BackupsTickDeps {
   activeJobs(): Promise<TickJob[]>;
   /** The database setup time, independent of user accounts and process uptime. */
   installedAt(): Promise<Date | null>;
-  /** The names of backups whose retention delete failed at or after `since`. */
-  failedRetentionDeletesSince(since: Date): Promise<string[]>;
   /**
    * The later of when the oldest admin job still recorded was created and
    * when the daily backup resumed; the stale reading's start when no
@@ -110,8 +98,6 @@ export interface BackupsTickDeps {
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
   recentCopyRuns(limit: number): Promise<NonNullable<BackupAttentionInput["copyRuns"]>>;
-  /** Finished restore-level `backup.verify.run` jobs that ended at or after `since`, newest first. */
-  restoreVerifyRunsSince(since: Date): Promise<VerifyRun[]>;
   /** Every stored target retention run. */
   targetRuns(): Promise<StoredTargetRun[]>;
   /** The keys of the stored `backup-copy-failed:` items. */
@@ -128,7 +114,6 @@ export function backupsTickDeps(): BackupsTickDeps {
     readReleaseStatus: () => readReleaseStatus(),
     activeJobs: readActiveJobs,
     installedAt: readBackupScheduleOrigin,
-    failedRetentionDeletesSince: readFailedRetentionDeletesSince,
     staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
     latestOperationRuns: async () => {
@@ -169,25 +154,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     recentCopyRuns: readRecentCopyRuns,
     targetRuns: () => readTargetRuns(),
     raisedCopyFailureKeys: () => listAttentionKeys(BACKUP_ATTENTION_KEYS.copyFailedPrefix),
-    restoreVerifyRunsSince: readRestoreVerifyRunsSince,
   };
-}
-
-function payloadField(job: { payload: unknown }, field: string): unknown {
-  return typeof job.payload === "object" && job.payload !== null
-    ? (job.payload as Record<string, unknown>)[field]
-    : undefined;
-}
-
-/** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
-function holdsBackupStore(job: TickJob): boolean {
-  if (job.type === "backup.schedule.run") return true;
-  return job.type === "backup.operation.run" && payloadField(job, "operation") === "create";
-}
-
-/** Extension installs also take a backup under the store lock. */
-function holdsRetentionBack(job: TickJob): boolean {
-  return holdsBackupStore(job) || job.type === "extension.install";
 }
 
 /** The newest instance backup that is not corrupt, with a readable creation time, or null. */
@@ -212,9 +179,8 @@ function newestCopyable(
 }
 
 /**
- * What holds a copy or a restore test back: another copy or restore test (one
- * of them runs at a time), or a configuration handoff, which would cut the
- * copy's stream and replace the agent running the test.
+ * What holds a copy back: another copy or a verification (one of them runs at
+ * a time), or a configuration handoff, which would cut the copy's stream.
  */
 function holdsCopyBack(job: TickJob): boolean {
   return isLongBackupJob(job) || job.type === "platform.apply";
@@ -227,7 +193,7 @@ function isLongBackupJob(job: TickJob): boolean {
 
 /**
  * The copy step: the newest instance backup without a matching copy
- * on the target is copied, unless a copy or restore test, an update or a
+ * on the target is copied, unless a copy or verification, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
  * restart, an update, a handoff or a deletion cut short do not
  * count; the next day's backup is copied once two failed.
@@ -294,63 +260,10 @@ function restoreTestsMonitoredSince(
   return times.length > 0 ? new Date(Math.min(...times)).toISOString() : null;
 }
 
-const WEEK_MS = 7 * 86_400_000;
-
-/**
- * The verify step: with the weekly restore test on, the newest instance
- * backup is test-restored once per ISO week. Nothing is enqueued while the
- * record holds a test started in the current week (passed, failed or
- * skipped; the list outlives the backups it tested, so deleting the tested
- * backup does not test again), while a test runs, while a copy, a
- * verification, a configuration handoff or an update is active, or once two
- * restore-level verifications failed this week (interrupted jobs
- * do not count). An agent that reports no restore tests is left
- * alone.
- */
-async function enqueueWeeklyRestoreTest(
-  deps: BackupsTickDeps,
-  inventory: BackupInventory,
-  releaseBusy: boolean | null,
-  verifyRuns: readonly VerifyRun[],
-  now: Date,
-): Promise<void> {
-  const tests = inventory.restoreTests;
-  if (tests === undefined || inventory.verifying) return;
-  const weekStart = isoWeekStart(now).getTime();
-  if (
-    tests.some((test) => {
-      const at = Date.parse(test.at);
-      return at >= weekStart && at < weekStart + WEEK_MS;
-    })
-  )
-    return;
-  if (failedVerifyRunsThisWeek(verifyRuns, now).length >= VERIFY_FAILURE_LIMIT) return;
-  const newest = newestCopyable(inventory.backups);
-  if (newest === null) return;
-  const current = await deps.activeJobs();
-  if (current.some(holdsCopyBack) || releaseBusy !== false) return;
-  try {
-    await deps.enqueue(
-      "backup.verify.run",
-      {
-        name: newest.backupId,
-        level: "restore",
-        manifestWithoutExpirySha256: newest.manifestWithoutExpirySha256,
-      },
-      null,
-    );
-  } catch (error) {
-    // Another copy or verification was queued since: one long job at a time.
-    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
-  }
-}
-
 /**
  * Record the schedule before consulting the agent. With inventory available,
- * run local count retention, the copy, the weekly
- * restore test and the attention checks. While `release.status`
- * cannot be read it skips deletions. A step that fails
- * does not stop the later ones; the first failure is thrown at the end.
+ * run the copy and the attention checks. A step that fails does not stop the
+ * later ones; the first failure is thrown at the end.
  */
 export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
@@ -374,56 +287,9 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     deps.readReleaseStatus(),
     deps.installedAt().catch(() => null),
   ]);
-  // The host can hold all services before publishing a record and after closing it.
-  // An open update without a running command still allows unrelated retention deletes.
   const releaseBusy =
     "unavailable" in status ? null : status.open || status.releaseLeaseHeld === true;
   const now = deps.now();
-
-  if (signal.aborted) return;
-  try {
-    if (!("unavailable" in status) && !status.releaseLeaseHeld) {
-      const current = await deps.activeJobs();
-      if (!current.some(holdsRetentionBack)) {
-        // A backup a copy or verification reads would hold its delete for a
-        // minute and fail it busy; it is deleted once the read has ended.
-        const busy = new Set(
-          current.flatMap((job) =>
-            (job.type === "backup.operation.run" && payloadField(job, "operation") === "delete") ||
-            isLongBackupJob(job)
-              ? [payloadField(job, "name")]
-              : [],
-          ),
-        );
-        // A delete that keeps failing is tried again an hour later, not every run.
-        const backingOff = new Set(
-          await deps.failedRetentionDeletesSince(
-            new Date(now.getTime() - RETENTION_DELETE_BACKOFF_MS),
-          ),
-        );
-        const doomed = planLocalCountRetention({
-          backups: inventory.backups.map(retentionCandidate),
-          keepLocal: settings.keepLocal,
-          openUpdateBackupId: status.open ? (status.update?.backupId ?? null) : null,
-        });
-        for (const name of doomed) {
-          if (signal.aborted) return;
-          if (busy.has(name) || backingOff.has(name)) continue;
-          try {
-            await deps.enqueue(
-              "backup.operation.run",
-              { operation: "delete", name, reason: "retention" },
-              null,
-            );
-          } catch (error) {
-            if (!(error instanceof ActiveMaintenanceConflict)) throw error;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    failures.push(error);
-  }
 
   if (signal.aborted) return;
   const targetId = deps.activeTargetId();
@@ -431,18 +297,6 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   try {
     if (targetId !== null && !targetNotSetUp)
       await enqueueCopy(deps, inventory, releaseBusy, signal);
-  } catch (error) {
-    failures.push(error);
-  }
-
-  if (signal.aborted) return;
-  let verifyRuns: VerifyRun[] | null = null;
-  let monitoredSince: string | null = null;
-  try {
-    verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
-    monitoredSince = restoreTestsMonitoredSince(installedAt, inventory.backups);
-    if (settings.verifyWeekly === true && !signal.aborted)
-      await enqueueWeeklyRestoreTest(deps, inventory, releaseBusy, verifyRuns, now);
   } catch (error) {
     failures.push(error);
   }
@@ -490,13 +344,11 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
           ...copyKeys.map((key) => key.slice(BACKUP_ATTENTION_KEYS.copyFailedPrefix.length)),
         ]),
       ],
-      // Without the week's verification jobs nothing is decided about restore tests.
-      ...(verifyRuns !== null && inventory.restoreTests !== undefined
+      ...(inventory.restoreTests !== undefined
         ? {
             restoreTests: inventory.restoreTests,
-            verifyRuns,
             verifyWeekly: settings.verifyWeekly === true,
-            monitoredSince,
+            monitoredSince: restoreTestsMonitoredSince(installedAt, inventory.backups),
           }
         : {}),
     });

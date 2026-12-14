@@ -62,6 +62,7 @@ import {
   RESTORE_TEST_LOCK_NAME,
   RestoreTestBusyError,
   removeRestoreTestLeftovers,
+  restoreTestUnderLock,
   runRestoreTest,
   withRestoreTestLock,
 } from "../lib/backup-restore-test";
@@ -1456,15 +1457,37 @@ export function registerBackupCommands(program: Command): void {
 
   backup
     .command("run-due")
-    .description("Take the latest due daily instance backup on this host")
+    .description(
+      "Take the due daily instance backup, delete local backups beyond the count and run the weekly restore test",
+    )
     .action(async () => {
       try {
         assertRunsOnHost("backup run-due");
-        const result = await runDueBackup(
-          repoPaths().root,
-          createBackup,
-          discoverBackupableServices,
-        );
+        const { root, infraDir } = repoPaths();
+        const result = await runDueBackup(root, {
+          create: createBackup,
+          discover: discoverBackupableServices,
+          remove: (name) => deleteBackup({ name }),
+          restoreTest: async (name) => {
+            // A stopped timer removes the throwaway container and records nothing.
+            const controller = new AbortController();
+            const onSignal = () => controller.abort();
+            process.on("SIGINT", onSignal);
+            process.on("SIGTERM", onSignal);
+            try {
+              return await restoreTestUnderLock({
+                infraDir,
+                backupId: name,
+                runDocker: defaultRestoreTestDocker,
+                signal: controller.signal,
+                log: (line) => log.dim(line),
+              });
+            } finally {
+              process.removeListener("SIGINT", onSignal);
+              process.removeListener("SIGTERM", onSignal);
+            }
+          },
+        });
         if (result === "busy") {
           log.info(
             "Daily backup deferred. Check running services and open operations if this persists.",

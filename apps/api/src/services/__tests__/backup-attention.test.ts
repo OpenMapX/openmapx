@@ -91,9 +91,7 @@ interface Overrides {
     >
   >;
   now?: Date;
-  verify?: Partial<
-    Pick<BackupAttentionInput, "restoreTests" | "verifyRuns" | "verifyWeekly" | "monitoredSince">
-  >;
+  verify?: Partial<Pick<BackupAttentionInput, "restoreTests" | "verifyWeekly" | "monitoredSince">>;
 }
 
 function evaluate(overrides: Overrides = {}) {
@@ -319,12 +317,6 @@ const restoreTest = (
   skipped: outcome === "skipped" ? "disk" : null,
   message: outcome === "failed" ? "pg_restore exited with code 1" : null,
 });
-const verifyRun = (
-  finishedAt: string,
-  error: string | null = "The operations agent is busy",
-  name = "scheduled-a",
-) => ({ status: "failed" as const, error, finishedAt, name });
-
 describe("restore test item", () => {
   it("raises verify-failed with the test time", () => {
     const T = hoursAgo(5);
@@ -420,48 +412,13 @@ describe("restore test item", () => {
     }
   });
 
-  it("raises verify-failed with the ISO week when two jobs failed this week, not counting interrupted ones", () => {
-    const now = inWeek("2026-W50");
-    const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
-    const twice = evaluate({
-      now,
-      verify: {
-        restoreTests: [],
-        verifyRuns: [verifyRun(at(2), "busy", "scheduled-c"), verifyRun(at(5))],
-      },
-    });
-    expect(raised(twice, VERIFY_FAILED)).toMatchObject({
-      occurrenceRef: "2026-W50",
-      clearance: "acknowledge",
-      severity: "critical",
-    });
-    expect(raised(twice, VERIFY_FAILED).detail).toContain("scheduled-c");
-    for (const error of ["interrupted by restart", "interrupted by update"]) {
-      const interrupted = evaluate({
-        now,
-        verify: { restoreTests: [], verifyRuns: [verifyRun(at(2), error), verifyRun(at(5))] },
-      });
-      expect(raisedKeys(interrupted)).not.toContain(VERIFY_FAILED);
-    }
-    // One failure last week and one this week are not two in this week.
-    const acrossWeeks = evaluate({
-      now,
-      verify: {
-        restoreTests: [],
-        verifyRuns: [verifyRun(at(2)), verifyRun(new Date(now.getTime() - 7 * DAY).toISOString())],
-      },
-    });
-    expect(raisedKeys(acrossWeeks)).not.toContain(VERIFY_FAILED);
-  });
-
-  it("resolves once the newest test passed, also after two failed jobs before it", () => {
+  it("resolves once the newest test passed", () => {
     const now = inWeek("2026-W50");
     const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
     const result = evaluate({
       now,
       verify: {
         restoreTests: [restoreTest(at(1), "passed"), restoreTest(at(30), "failed")],
-        verifyRuns: [verifyRun(at(3)), verifyRun(at(4))],
         monitoredSince: inWeek("2026-W40").toISOString(),
         verifyWeekly: true,
       },
@@ -475,31 +432,12 @@ describe("restore test item", () => {
     expect(skippedNewest.resolve).not.toContain(VERIFY_FAILED);
   });
 
-  it("raises two failed jobs this week over an older failed test that was acknowledged", () => {
-    const now = inWeek("2026-W50");
-    const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
-    const result = evaluate({
-      now,
-      verify: {
-        restoreTests: [restoreTest(inWeek("2026-W47").toISOString(), "failed")],
-        verifyRuns: [verifyRun(at(2)), verifyRun(at(5))],
-        monitoredSince: inWeek("2026-W40").toISOString(),
-        verifyWeekly: true,
-      },
-    });
-    expect(raised(result, VERIFY_FAILED)).toMatchObject({
-      title: "Restore tests failed twice this week",
-      occurrenceRef: "2026-W50",
-    });
-  });
-
   it("raises two weeks without a pass over an older failed test, naming the later week", () => {
     const failedAt = inWeek("2026-W46").toISOString();
     const result = evaluate({
       now: inWeek("2026-W50"),
       verify: {
         restoreTests: [restoreTest(failedAt, "failed", "scheduled-b")],
-        verifyRuns: [],
         monitoredSince: inWeek("2026-W40").toISOString(),
         verifyWeekly: true,
       },
@@ -516,7 +454,6 @@ describe("restore test item", () => {
       now: inWeek("2026-W50"),
       verify: {
         restoreTests: [restoreTest(freshFailure, "failed")],
-        verifyRuns: [],
         monitoredSince: inWeek("2026-W40").toISOString(),
         verifyWeekly: true,
       },

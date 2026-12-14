@@ -434,7 +434,7 @@ rehearsal_export_restored_backup`,
       "docker image rm",
       "event=pull",
       "restore-rehearsal-s3.ts",
-      "verify",
+      "weekly-test",
     ]) {
       expect(script, fragment).toContain(fragment);
     }
@@ -546,7 +546,7 @@ rehearsal_scheduled_backup
       `
 backup_origin=100.000000
 platform_sql() { echo "$mode"; }
-api_ok() { echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":false}' > "$work/response.json"; }
+api_ok() { echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":true}' > "$work/response.json"; }
 assert_backup_schedule 23:56
 `,
       value,
@@ -559,7 +559,7 @@ assert_backup_schedule 23:56
     const result = runFixture(
       `
 mkdir -p "$old_dir/infra/docker"
-printf 'BACKUPS_SCHEDULE_TIME=03:00\nBACKUPS_VERIFY_WEEKLY=false\n' > "$old_dir/infra/docker/.env"
+printf 'BACKUPS_SCHEDULE_TIME=03:00\nBACKUPS_KEEP_LOCAL=3\n' > "$old_dir/infra/docker/.env"
 env_file="$work/unrelated"
 sudo() {
   [[ "$1 $2" == "-n install" ]] || exit 90
@@ -568,7 +568,7 @@ sudo() {
 logged() {
   [[ "$2 $3 $4 $5" == "openmapx services start api" ]] || exit 21
   grep -Fxq 'BACKUPS_SCHEDULE_TIME=23:56' "$old_dir/infra/docker/.env" || exit 22
-  grep -Fxq 'BACKUPS_VERIFY_WEEKLY=false' "$old_dir/infra/docker/.env" || exit 23
+  grep -Fxq 'BACKUPS_KEEP_LOCAL=3' "$old_dir/infra/docker/.env" || exit 23
   [[ "$env_file" == "$work/unrelated" && ! -e "$work/old.env" ]] || exit 24
   echo start-api
 }
@@ -582,7 +582,7 @@ platform_sql() {
 api_ok() {
   [[ "$2 $3" == "GET /api/admin/services/backups/status" ]] || exit 25
   echo status
-  echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":false}' > "$work/response.json"
+  echo '{"scheduleTime":"23:56","scheduleEnabled":true,"verifyWeekly":true}' > "$work/response.json"
 }
 apply_backup_schedule 23:56
 `,
@@ -649,6 +649,15 @@ cat "$work/invocations"
     expect(script).toContain('run_scheduled_backup "$slot_epoch" "$slot"');
     expect(script).toContain('wait_for_new_job backup.schedule.run "" 900 "$slot"');
     expect(script).toContain('".$scheduled_backup.omxbackup.age"');
+  });
+
+  it("leaves the weekly restore test of the scheduled backup to the host", () => {
+    expect(script).not.toContain("BACKUPS_VERIFY_WEEKLY");
+    expect(script).not.toMatch(/backups\/\$scheduled_backup\/verify/);
+    expect(script).toContain("logged weekly-test openmapx backup run-due");
+    expect(script).toMatch(
+      /openmapx backup list --json >"\$work\/response\.json"[\s\S]*checks\?\.restoreTest \?\? \{\}\)\.ok === true/,
+    );
   });
 
   it("checks a backed-up tar volume after the restore", () => {

@@ -17,7 +17,6 @@ import {
   count,
   desc,
   eq,
-  gte,
   inArray,
   isNull,
   min,
@@ -129,23 +128,6 @@ export async function readRecentScheduledRuns(limit: number): Promise<TickJob[]>
   ).map(tickJobOf);
 }
 
-/** The names of backups whose retention delete failed at or after `since`. */
-export async function readFailedRetentionDeletesSince(since: Date): Promise<string[]> {
-  const rows = await db
-    .select({ name: sql<string | null>`${adminJob.payload}->>'name'` })
-    .from(adminJob)
-    .where(
-      and(
-        eq(adminJob.type, "backup.operation.run"),
-        eq(adminJob.status, "failed"),
-        sql`${adminJob.payload}->>'operation' = 'delete'`,
-        sql`${adminJob.payload}->>'reason' = 'retention'`,
-        gte(adminJob.finishedAt, since),
-      ),
-    );
-  return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
-}
-
 /** A copy job's stored error that says something outside it cut it short (`INTERRUPTED_JOB_ERRORS`). */
 const INTERRUPTED_SQL = sql`${adminJob.error} IN (${sql.join(
   INTERRUPTED_JOB_ERRORS.map((error) => sql`${error}`),
@@ -185,44 +167,6 @@ export async function readRecentCopyRuns(
     status: row.status,
     error: row.error,
     finishedAt: row.finishedAt?.toISOString() ?? null,
-  }));
-}
-
-/**
- * Finished restore-level `backup.verify.run` jobs that ended at or after
- * `since`, newest first, with their error and the backup they named.
- */
-export async function readRestoreVerifyRunsSince(since: Date): Promise<
-  Array<{
-    status: JobStatus;
-    error: string | null;
-    finishedAt: string | null;
-    name: string | null;
-  }>
-> {
-  const rows = await db
-    .select({
-      status: adminJob.status,
-      error: adminJob.error,
-      finishedAt: adminJob.finishedAt,
-      name: sql<string | null>`${adminJob.payload}->>'name'`,
-    })
-    .from(adminJob)
-    .where(
-      and(
-        eq(adminJob.type, "backup.verify.run"),
-        sql`${adminJob.payload}->>'level' = 'restore'`,
-        sql`${adminJob.payload}->>'excludeFromHealth' IS DISTINCT FROM 'true'`,
-        inArray(adminJob.status, [...FINISHED]),
-        gte(adminJob.finishedAt, since),
-      ),
-    )
-    .orderBy(...newestFirst);
-  return rows.map((row) => ({
-    status: row.status,
-    error: row.error,
-    finishedAt: row.finishedAt?.toISOString() ?? null,
-    name: typeof row.name === "string" ? row.name : null,
   }));
 }
 

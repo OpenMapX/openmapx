@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { leaseStoreDirectory, openLeaseStore } from "@openmapx/core/build-artifacts";
@@ -10,14 +10,20 @@ import {
   dockerCompose,
   listRunningServices,
 } from "./backup-common";
+import { RestoreTestBusyError, withRestoreTestLock } from "./backup-restore-test";
 import { databaseClientExec } from "./database-session";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
-type CreateInstance = (options: {
-  name: string;
-  labels: Record<string, string>;
-}) => Promise<unknown>;
+/** What a check changes on the host. No name or path reaches it from the command line. */
+export interface DueBackupEffects {
+  create(options: { name: string; labels: Record<string, string> }): Promise<unknown>;
+  discover(): Promise<{ id: string }[]>;
+  /** Deletes one local backup. The caller holds the store lock. */
+  remove(name: string): void;
+  /** Tests and records one backup, or returns null when interrupted. The caller holds the restore-test lock. */
+  restoreTest(name: string): Promise<services.RestoreTestResult | null>;
+}
 const labels = services.BACKUP_RESERVED_LABELS;
 const attempt = z.object({
   id: z.uuid(),
@@ -30,15 +36,26 @@ function schedule(infraDir: string) {
   const file = services.readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
   if (!file) throw Error("Scheduled backups require infra/docker/.env");
   const env = parseEnv(file.toString("utf8"));
-  const enabled = env.BACKUPS_SCHEDULE_ENABLED?.trim() || "true";
-  if (!["true", "false", "1", "0"].includes(enabled))
-    throw Error("Invalid BACKUPS_SCHEDULE_ENABLED");
+  const on = (name: string) => {
+    const value = env[name]?.trim() || "true";
+    if (!["true", "false", "1", "0"].includes(value)) throw Error(`Invalid ${name}`);
+    return value === "1" || value === "true";
+  };
+  const scheduleEnabled = on("BACKUPS_SCHEDULE_ENABLED");
   const scheduleTime = env.BACKUPS_SCHEDULE_TIME?.trim() ?? "";
   if (!services.validBackupScheduleTime(scheduleTime)) throw Error("Invalid BACKUPS_SCHEDULE_TIME");
-  return { scheduleEnabled: enabled === "1" || enabled === "true", scheduleTime };
+  const keep = env.BACKUPS_KEEP_LOCAL?.trim() || "3";
+  if (!/^[1-9]\d{0,3}$/.test(keep) || Number(keep) > 1000)
+    throw Error("Invalid BACKUPS_KEEP_LOCAL");
+  return {
+    scheduleEnabled,
+    scheduleTime,
+    keepLocal: Number(keep),
+    verifyWeekly: on("BACKUPS_VERIFY_WEEKLY"),
+  };
 }
 
-type DiscoverServices = () => Promise<{ id: string }[]>;
+type DiscoverServices = DueBackupEffects["discover"];
 
 async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
   // The restore progress file still fences a rebuild between leased steps.
@@ -207,62 +224,216 @@ function existingBackup(
   );
 }
 
+const adminWorkSchema = z.object({ busy: z.boolean(), reading: z.array(z.string().nullable()) });
+
+/** Admin work that changes the store or the instance, and the backups a copy or verification reads. */
+async function adminWork(ctx: ComposeContext) {
+  return adminWorkSchema.parse(
+    JSON.parse(
+      await query(
+        ctx,
+        `SELECT json_build_object(
+      'busy', EXISTS (SELECT FROM public.admin_job WHERE ${active}
+        AND type IN ('platform.apply','extension.install','extension.remove','backup.operation.run')),
+      'reading', COALESCE((SELECT json_agg(payload->>'name') FROM public.admin_job WHERE ${active}
+        AND type IN ('backup.copy.run','backup.verify.run')), '[]'::json))::text`,
+      ),
+    ),
+  );
+}
+
+/** Every readable backup in the store. An entry without a readable manifest is never counted or deleted. */
+function localBackups(infraDir: string, instanceId: string) {
+  const root = join(infraDir, "backups");
+  const keys = services.readBackupKeyFingerprints(infraDir);
+  const checks = services.readBackupChecks(infraDir);
+  return readdirSync(root).flatMap((name) => {
+    try {
+      const { manifest, members } = services.openPortableSource(join(root, name));
+      if (manifest.name !== name) return [];
+      const owner = services.backupOwnership(manifest, instanceId, keys);
+      const complete = members.every(({ file, sizeBytes }) => {
+        const stat = lstatSync(join(root, name, file), { throwIfNoEntry: false });
+        return stat?.isFile() && stat.nlink === 1 && stat.size === sizeBytes;
+      });
+      return [
+        {
+          name,
+          createdAt: manifest.createdAt,
+          purpose: services.backupPurposeOf(manifest.labels),
+          extensionId: Object.hasOwn(manifest.labels, labels.extension)
+            ? (manifest.labels[labels.extension] ?? null)
+            : null,
+          foreign: owner.foreign || owner.incompatibleKeys,
+          corrupt: !complete || services.checksFor(checks, manifest)?.integrity?.ok === false,
+          scope: manifest.scope,
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const UNFINISHED_TEST = "The test stopped before it produced a result. Check the host backup log.";
+
+/**
+ * One restore test per ISO week. Any recorded result settles the week, also a
+ * failed or skipped one. A test that stopped without a result is tried once
+ * more; after two the week is left alone.
+ */
+function restoreTestDue(tests: readonly services.RestoreTestResult[], now: Date): boolean {
+  const weekStart = services.isoWeekStart(now).getTime();
+  const week = tests.filter(({ at }) => Date.parse(at) >= weekStart);
+  return (
+    week.length < 2 &&
+    week.every((test) => !test.ok && test.skipped === null && test.reason === "other")
+  );
+}
+
+/** The restore-test lock spans the decision and the test, so competing checks run one test. */
+async function weeklyRestoreTest(
+  infraDir: string,
+  name: string,
+  host: DueBackupEffects,
+  now: () => Date,
+): Promise<void> {
+  const due = () => restoreTestDue(services.readBackupChecks(infraDir).restoreTests, now());
+  // Most checks find the week settled and leave the lock to a restore.
+  if (!due()) return;
+  try {
+    await withRestoreTestLock(infraDir, async () => {
+      if (!due()) return;
+      const startedAt = now();
+      try {
+        const result = await host.restoreTest(name);
+        if (result && !result.ok)
+          log.warn(
+            `The weekly restore test of ${name} ${result.skipped ? "was skipped" : "failed"}: ${result.message ?? ""}`,
+          );
+      } catch (error) {
+        log.warn(`The weekly restore test of ${name} stopped: ${(error as Error).message}`);
+        await services.updateBackupChecks(infraDir, (record) => {
+          record.restoreTests.unshift({
+            at: startedAt.toISOString(),
+            backup: name,
+            ok: false,
+            durationMs: Math.max(0, now().getTime() - startedAt.getTime()),
+            skipped: null,
+            message: UNFINISHED_TEST,
+            reason: "other",
+          });
+        });
+      }
+    });
+  } catch (error) {
+    // A restore or a manual test holds the lock. The next check decides again.
+    if (!(error instanceof RestoreTestBusyError)) throw error;
+  }
+}
+
+async function dailyBackup(
+  infraDir: string,
+  ctx: ComposeContext,
+  instanceId: string,
+  policy: ReturnType<typeof schedule>,
+  create: DueBackupEffects["create"],
+  now: Date,
+): Promise<"busy" | "idle" | "created" | "existing"> {
+  const prior = await previousAttempt(ctx);
+  if (prior === "busy") return "busy";
+  if (prior) {
+    const name = services.defaultBackupName(new Date(prior.slot));
+    let found = false;
+    try {
+      found = existingBackup(infraDir, instanceId, name, prior.id);
+    } catch {
+      // A killed writer can leave a partial directory. Preserve it for
+      // inspection without preventing the next, distinct daily slot.
+      log.warn(`Could not confirm the previous scheduled backup ${name}. Inspect it on the host.`);
+    }
+    await finish(ctx, prior, found ? name : null);
+  }
+  const slot = services.mostRecentSlot({ ...policy, now, instanceId });
+  if (!slot) return "idle";
+  const job = await claim(ctx, slot.toISOString());
+  if (typeof job === "string") return job;
+  const name = services.defaultBackupName(slot);
+  let existing: boolean;
+  try {
+    existing = existingBackup(infraDir, instanceId, name);
+    if (!existing)
+      await create({ name, labels: { [labels.purpose]: "scheduled", [labels.job]: job.id } });
+  } catch (error) {
+    try {
+      await finish(ctx, job, null);
+    } catch {
+      // The next check reconciles the running row. Preserve the writer's
+      // error, including the exit status for an interrupted backup.
+      log.warn("Could not record the failure. Run openmapx backup run-due again.");
+    }
+    throw error;
+  }
+  await finish(ctx, job, name);
+  return existing ? "existing" : "created";
+}
+
+/**
+ * One check of the host timer: the due daily backup, then local count
+ * retention, all under the store lock, then the weekly restore test under its
+ * own lock. Anything busy defers the whole check to the next one.
+ */
 export async function runDueBackup(
   rootDir: string,
-  create: CreateInstance,
-  discover: DiscoverServices,
+  host: DueBackupEffects,
   now = () => new Date(),
 ): Promise<"busy" | "idle" | "created" | "existing"> {
   const { infraDir } = repoPaths(rootDir);
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+  type Status = "busy" | "idle" | "created" | "existing";
+  let checked: { status: Status; test?: string };
   try {
-    return await services.withBackupStoreLock(
+    checked = await services.withBackupStoreLock(
       infraDir,
       async () => {
-        if (await hostBusy(infraDir, discover)) return "busy";
+        const busy = { status: "busy" as const };
+        if (await hostBusy(infraDir, host.discover)) return busy;
         const policy = schedule(infraDir);
         const ctx = ctxFromRepo(rootDir);
-        if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return "busy";
+        if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const prior = await previousAttempt(ctx);
-        if (prior === "busy") return "busy";
-        if (prior) {
-          const name = services.defaultBackupName(new Date(prior.slot));
-          let found = false;
+        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
+        if (daily === "busy") return busy;
+        const work = await adminWork(ctx);
+        if (work.busy) return { status: daily };
+        const { reading } = work;
+        const backups = localBackups(infraDir, instanceId);
+        // An open update defers the whole check, so none names a backup to keep here.
+        for (const name of services.planLocalCountRetention({
+          backups,
+          keepLocal: policy.keepLocal,
+        })) {
+          if (reading.includes(name)) continue;
           try {
-            found = existingBackup(infraDir, instanceId, name, prior.id);
+            host.remove(name);
           } catch {
-            // A killed writer can leave a partial directory. Preserve it for
-            // inspection without preventing the next, distinct daily slot.
             log.warn(
-              `Could not confirm the previous scheduled backup ${name}. Inspect it on the host.`,
+              `Could not delete backup ${name} beyond the local count. The next check tries again.`,
             );
           }
-          await finish(ctx, prior, found ? name : null);
         }
-        const slot = services.mostRecentSlot({ ...policy, now: now(), instanceId });
-        if (!slot) return "idle";
-        const job = await claim(ctx, slot.toISOString());
-        if (typeof job === "string") return job;
-        const name = services.defaultBackupName(slot);
-        let existing: boolean;
-        try {
-          existing = existingBackup(infraDir, instanceId, name);
-          if (!existing)
-            await create({ name, labels: { [labels.purpose]: "scheduled", [labels.job]: job.id } });
-        } catch (error) {
-          try {
-            await finish(ctx, job, null);
-          } catch {
-            // The next check reconciles the running row. Preserve the writer's
-            // error, including the exit status for an interrupted backup.
-            log.warn("Could not record the failure. Run openmapx backup run-due again.");
-          }
-          throw error;
-        }
-        await finish(ctx, job, name);
-        return existing ? "existing" : "created";
+        if (!policy.verifyWeekly || reading.length > 0) return { status: daily };
+        const newest = backups
+          .filter(
+            (backup) =>
+              backup.scope === "instance" &&
+              !backup.foreign &&
+              !backup.corrupt &&
+              !Number.isNaN(Date.parse(backup.createdAt)),
+          )
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+        return { status: daily, test: newest?.name };
       },
       undefined,
       0,
@@ -276,4 +447,6 @@ export async function runDueBackup(
       return "busy";
     throw error;
   }
+  if (checked.test !== undefined) await weeklyRestoreTest(infraDir, checked.test, host, now);
+  return checked.status;
 }
