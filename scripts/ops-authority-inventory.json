@@ -235,7 +235,7 @@
       "callSiteIds": [],
       "semanticSources": [
         "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
-        "apps/api/src/services/admin-job-handlers.ts#handleBackupScheduleJob",
+        "apps/api/src/services/admin-job-handlers.ts#handleBackupOperationJob",
         "apps/api/src/services/extension-installer.ts#installExtension"
       ],
       "typedKinds": ["backup.create", "backup.delete", "backup.list"]
