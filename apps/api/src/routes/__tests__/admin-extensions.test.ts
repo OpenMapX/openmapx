@@ -53,7 +53,10 @@ vi.mock("@openmapx/core/server", async (original) => {
 
 const mockRegistryGet = vi.fn().mockReturnValue(null);
 vi.mock("../../services/service-registry.js", () => ({
-  getServiceRegistry: () => ({ get: (...a: unknown[]) => mockRegistryGet(...a) }),
+  getServiceRegistry: () => ({
+    get: (...a: unknown[]) => mockRegistryGet(...a),
+    list: () => [mockRegistryGet("ingest")].filter(Boolean),
+  }),
 }));
 vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => [] }));
 
@@ -164,7 +167,9 @@ const lifecycle = vi.hoisted(() => ({
   revocationCheck: true,
   optIns: [] as string[],
 }));
+const extensionEnabled = vi.hoisted(() => vi.fn(async (_id: string) => true));
 vi.mock("../../services/extension-state.js", () => ({
+  extensionEnabled,
   extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
 }));
 vi.mock("../../services/extension-compatibility.js", () => ({
@@ -828,6 +833,26 @@ describe("extension settings", () => {
     expect((await put({ unknownKey: "x" })).statusCode).toBe(400);
     expect((await put({ secretsKey: "chosen-by-the-admin" })).statusCode).toBe(409);
     expect(mockSaveSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save or apply settings that would reactivate a disabled extension", async () => {
+    installed();
+    mockRegistryGet.mockReturnValue({
+      ...INGEST,
+      extension: { id: "demo-ext", approvedGrants: [] },
+    });
+    extensionEnabled.mockResolvedValueOnce(false);
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values: { instanceId: "maps.example.org" } },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/extension.*host/i);
+    expect(mockSaveSettings).not.toHaveBeenCalled();
+    expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 
   it("stores a value, audits its key without the value and applies the service it reaches", async () => {

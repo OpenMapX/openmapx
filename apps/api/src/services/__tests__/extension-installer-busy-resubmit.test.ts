@@ -133,6 +133,8 @@ const installedExtensionState = vi.hoisted(() => ({
   enabled: false,
 }));
 vi.mock("../extension-state", () => ({
+  withExtensionAdmission: (owners: string[], admit: (allowed: boolean) => Promise<unknown>) =>
+    admit(owners.every((id) => id === "bundle-x" && installedExtensionState.enabled)),
   extensionPendingErasures: vi.fn(async () => 0),
   installedExtensionIds: vi.fn(async () => ["bundle-x"]),
   installedExtensionRecord: vi.fn(async (id: string) =>

@@ -128,10 +128,11 @@ async function serviceComposeAction(
 export async function serviceStart(
   service: string,
   ctx: JobContext,
-  scope: "start" | "extension-restore" = "start",
+  intent: "start" | "extension-restore" | { installingExtensionId: string } = "start",
   retry = 0,
 ): Promise<void> {
   assertKnownService(service);
+  const scope = typeof intent === "string" ? intent : "start";
   const identity = retry === 0 ? service : `${service}:retry-${retry}`;
   const prepared = await prepareServiceGeneration(ctx, `${scope}:${identity}`, {
     coordinatorMode: "ensure-running",
@@ -154,7 +155,7 @@ export async function serviceStart(
       expectedConfigurationRevisionId: prepared.revisionId,
     },
     scope === "start" ? "admin-job.service.start" : "admin-job.extension.restore",
-    { durableIdentity: identity },
+    { durableIdentity: identity, ...(typeof intent === "string" ? {} : intent) },
   );
 }
 

@@ -451,27 +451,28 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       }));
       vi.doMock("./extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
       vi.doMock("../integration-host", () => ({ getAllIntegrations: () => [] }));
+      const ingest = {
+        enabled: true,
+        isBuiltIn: false,
+        extension: { id: manifest.id, approvedGrants: [] },
+        manifest: {
+          id: "ingest",
+          container: {},
+          configSchema: {
+            type: "object",
+            properties: {
+              OPENCONDITIONS_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+              OPENCONDITIONS_INSTANCE_ID: { type: "string" },
+              OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
+              OPENCONDITIONS_LOG_LEVEL: { type: "string" },
+            },
+          },
+        },
+      };
       vi.doMock("./service-registry", () => ({
         getServiceRegistry: () => ({
-          get: (id: string) =>
-            id === "ingest"
-              ? {
-                  enabled: true,
-                  isBuiltIn: false,
-                  manifest: {
-                    id: "ingest",
-                    configSchema: {
-                      type: "object",
-                      properties: {
-                        OPENCONDITIONS_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
-                        OPENCONDITIONS_INSTANCE_ID: { type: "string" },
-                        OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
-                        OPENCONDITIONS_LOG_LEVEL: { type: "string" },
-                      },
-                    },
-                  },
-                }
-              : null,
+          get: (id: string) => (id === ingest.manifest.id ? ingest : null),
+          list: () => [ingest],
         }),
       }));
       const Fastify = (await import("fastify")).default;
@@ -542,6 +543,16 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       fixture.sql`SELECT details FROM admin_audit_log WHERE action = 'extension.settings.update'`;
     const storedRows = () =>
       fixture.sql`SELECT key FROM extension_setting WHERE key = 'instanceId'`;
+
+    it("refuses a new settings apply when the host disables a selected extension", async () => {
+      await fixture.sql`UPDATE installed_extension SET enabled = false WHERE id = ${manifest.id}`;
+      const response = await put("disabled.example.org");
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toMatch(/extension.*host/i);
+      expect(await storedRows()).toHaveLength(0);
+      expect(await auditRows()).toHaveLength(0);
+      expect(enqueueMaintenance).not.toHaveBeenCalled();
+    });
 
     it("lets the second wait, then refuses it with 409 when its values differ", async () => {
       const { entered, release } = holdFirstLookup();

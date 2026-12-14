@@ -88,6 +88,10 @@ export interface ExecuteAdminJobOperationOptions {
   pollIntervalMs?: number;
   durableIdentity?: string;
   preparedRoot?: ApiPreparedRoot;
+  /** Only the validated configuration candidate names the services its apply can start. */
+  maintenanceServiceIds?: readonly string[];
+  /** The reviewed package on its forward service start only. */
+  installingExtensionId?: string;
   /** A configuration apply's payload, sent with its first submission only. */
   payload?: TrustedConfigurationPayload;
 }
@@ -414,50 +418,74 @@ async function observeOperation(
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
       const watchdogRestart =
         projected.kind === "service.restart" && context.payload.initiator === "watchdog";
-      if (!fresh && watchdogRestart) {
-        // Only the live eligibility check may initiate an automatic restart.
-        const deadline = entryRequestedDeadlineAt(projected);
-        const expired = deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
-        const lookup = await lookupOpsOperationWithRecovery(
-          client,
-          projected.operation,
-          projected.operationKey,
-          {
-            signal,
-            recoveryTimeoutMs: 2000,
-            maxAttempts: expired ? undefined : 1,
-            execution: projected.attempt
-              ? { requestedDeadlineAt: projected.attempt.requestedDeadlineAt }
-              : undefined,
-          },
-        );
-        if (lookup.outcome !== "found") {
-          if (expired && lookup.outcome === "not_found") throw new ApiOpsError("expired");
-          throw new JobObservationPending("transport");
+      const operation = projected.operation;
+      const submit = async (allowed: boolean) => {
+        if (fresh && !allowed) throw new ApiOpsError("authorization");
+        if (!fresh && (watchdogRestart || !allowed)) {
+          // Confirm an earlier admission without starting disabled code or retrying a watchdog restart.
+          const deadline = entryRequestedDeadlineAt(projected);
+          const expired =
+            deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
+          const lookup = await lookupOpsOperationWithRecovery(
+            client,
+            operation,
+            projected.operationKey,
+            {
+              signal,
+              recoveryTimeoutMs: 2000,
+              maxAttempts: expired ? undefined : 1,
+              execution: projected.attempt
+                ? { requestedDeadlineAt: projected.attempt.requestedDeadlineAt }
+                : undefined,
+            },
+          );
+          if (lookup.outcome !== "found") {
+            if (expired && lookup.outcome === "not_found") throw new ApiOpsError("expired");
+            throw new JobObservationPending("transport");
+          }
+          return lookup.admission;
         }
-        admission = lookup.admission;
-      } else
-        admission = await submitOpsOperationWithRecovery(
-          client,
-          projected.operation,
-          projected.operationKey,
-          {
-            signal: sendDespiteAbort ? observer.signal : signal,
-            admissionAlreadyAttempted: !fresh,
-            settleBusyRefusal: watchdogRestart,
-            recoveryTimeoutMs: 2_000,
-            ...(projected.attempt
-              ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
-              : {}),
-            ...(projected.attempt
-              ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
-              : {}),
-            ...(options.payload ? { payload: options.payload } : {}),
-          },
-        ).catch((error: unknown) => {
+        return submitOpsOperationWithRecovery(client, operation, projected.operationKey, {
+          signal: sendDespiteAbort ? observer.signal : signal,
+          admissionAlreadyAttempted: !fresh,
+          settleBusyRefusal: watchdogRestart,
+          recoveryTimeoutMs: 2_000,
+          ...(projected.attempt
+            ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
+            : {}),
+          ...(projected.attempt
+            ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
+            : {}),
+          ...(options.payload ? { payload: options.payload } : {}),
+        }).catch((error: unknown) => {
           if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
           throw error;
         });
+      };
+      const targets =
+        operation.kind === "configurationMaintenance.apply"
+          ? options.maintenanceServiceIds
+          : operation.kind === "service.start" ||
+              operation.kind === "service.restart" ||
+              operation.kind === "service.recreate" ||
+              operation.kind === "service.recreateIsolated"
+            ? [operation.serviceId]
+            : [];
+      if (targets === undefined) {
+        // A generic observer can look up an apply but lacks its original targets.
+        admission = await submit(false);
+      } else if (targets.length) {
+        const { getServiceRegistry } = await import("./service-registry");
+        const { withServiceActivationCheck } = await import("./extension-service-guard");
+        admission = await withServiceActivationCheck(
+          getServiceRegistry().list(),
+          targets,
+          submit,
+          context.jobType === "extension.install" && operation.kind === "service.start"
+            ? options.installingExtensionId
+            : undefined,
+        );
+      } else admission = await submit(true);
       if (admission.execution === "sync") {
         projected.result = admission.value;
         projected.terminal = true;

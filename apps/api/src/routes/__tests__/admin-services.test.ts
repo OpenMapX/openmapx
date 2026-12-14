@@ -29,6 +29,13 @@ vi.mock("../../utils/docker-compose.js", () => ({
 
 // Service registry
 const mockRegistryList = vi.fn().mockReturnValue([]);
+const extensionEnabled = vi.hoisted(() =>
+  vi.fn(async (_id: string): Promise<boolean | null> => true),
+);
+vi.mock("../../services/extension-state.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-state.js")>()),
+  extensionEnabled,
+}));
 const mockRegistryGet = vi.fn().mockReturnValue(null);
 const mockGetServiceRegistry = vi.fn().mockReturnValue({
   list: mockRegistryList,
@@ -1643,6 +1650,58 @@ describe("GET /admin/services/:id/logs", () => {
 });
 
 describe("POST /admin/services/:id/action", () => {
+  const member = {
+    ...MOCK_SERVICE_RUNNING,
+    isBuiltIn: false,
+    extension: { id: "maps", approvedGrants: [] },
+    manifest: { ...MOCK_SERVICE_RUNNING.manifest, id: "map-cache" },
+  };
+  const consumer = {
+    ...MOCK_SERVICE_STOPPED,
+    manifest: {
+      ...MOCK_SERVICE_STOPPED.manifest,
+      container: { dependsOn: [{ service: "map-cache" }] },
+    },
+  };
+  it.each([
+    ["start", "map-cache"],
+    ["apply", "map-cache"],
+    ["restart", "map-cache"],
+    ["start", "valhalla"],
+    ["apply", "valhalla"],
+    ["start", "bulk"],
+    ["restart", "bulk"],
+  ])("refuses %s on %s while a selected extension is disabled", async (action, id) => {
+    const loaded = [member, consumer, MOCK_SERVICE_RUNNING];
+    mockRegistryGet.mockImplementation((key: string) => loaded.find((s) => s.manifest.id === key));
+    mockRegistryList.mockReturnValueOnce(loaded);
+    extensionEnabled.mockResolvedValueOnce(false);
+    const bulk = id === "bulk";
+    const response = await app.inject({
+      headers: { "idempotency-key": "disabled-extension-request-0001" },
+      method: "POST",
+      url: bulk ? "/admin/services/bulk-action" : `/admin/services/${id}/action`,
+      payload: bulk ? { action, serviceIds: ["motis", "map-cache"] } : { action },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toMatch(/extension.*host/i);
+    expect(extensionEnabled).toHaveBeenCalledWith("maps", undefined);
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("can stop a disabled extension's service without starting any dependencies", async () => {
+    mockRegistryGet.mockReturnValue(member);
+    const response = await app.inject({
+      headers: { "idempotency-key": "disabled-extension-request-0002" },
+      method: "POST",
+      url: "/admin/services/map-cache/action",
+      payload: { action: "stop" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(extensionEnabled).not.toHaveBeenCalled();
+  });
+
   it.each(coreServices.CORE_RESTART_SERVICE_IDS)(
     "queues the dedicated %s restart workflow",
     async (id) => {
@@ -2403,6 +2462,29 @@ describe("service credentials", () => {
     expect(mockSetServiceSecret).not.toHaveBeenCalled();
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
+
+  it.each(["PUT", "DELETE"] as const)(
+    "blocks %s of a credential that would restart a disabled service",
+    async (method) => {
+      const disabled = {
+        ...SECRET_SERVICE,
+        manifest: { ...SECRET_SERVICE.manifest, container: {} },
+        extension: { id: "maps" },
+      };
+      mockRegistryGet.mockReturnValue(disabled);
+      mockRegistryList.mockReturnValueOnce([disabled]);
+      extensionEnabled.mockResolvedValueOnce(false);
+      const res = await app.inject({
+        method,
+        url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
+        headers: { "idempotency-key": "disabled-extension-request-0003" },
+        ...(method === "PUT" ? { payload: { value: "secret-123" } } : {}),
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatch(/extension.*host/i);
+      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+    },
+  );
 
   it("PUT stores the secret and enqueues an apply when Docker is available", async () => {
     const res = await app.inject({

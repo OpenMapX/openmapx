@@ -16,6 +16,25 @@ import {
 import type { AdminJobProtocol } from "../admin-job-state";
 import type { JobContext } from "../job-runner";
 
+vi.mock("../extension-state", async (original) => ({
+  ...(await original<typeof import("../extension-state")>()),
+  withExtensionAdmission: (owners: string[], admit: (allowed: boolean) => Promise<unknown>) =>
+    admit(!owners.includes("maps")),
+}));
+vi.mock("../service-registry", () => ({
+  getServiceRegistry: () => ({
+    list: () => [
+      { manifest: { id: "photon", container: {} } },
+      { manifest: { id: "valhalla", container: {} } },
+      {
+        manifest: { id: "reader", container: { dependsOn: [{ service: "map-cache" }] } },
+        extension: { id: "reader-pack" },
+      },
+      { manifest: { id: "map-cache", container: {} }, extension: { id: "maps" } },
+    ],
+  }),
+}));
+
 const previousAuthSecret = vi.hoisted(() => {
   const previous = process.env.BETTER_AUTH_SECRET;
   process.env.BETTER_AUTH_SECRET ??= "task012-unit-only-synthetic-auth-secret";
@@ -91,6 +110,129 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
 }
 
 describe("administrative job operations broker", () => {
+  it.each([
+    ["service.start", "service.start", "map-cache"],
+    ["service.apply", "service.recreate", "map-cache"],
+    ["service.batch.run", "service.start", "reader"],
+    ["service.restart", "service.restart", "map-cache"],
+  ] as const)(
+    "rechecks the extension before a queued %s can dispatch",
+    async (type, kind, serviceId) => {
+      const ctx = context();
+      ctx.jobType = type;
+      const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
+      const operation =
+        kind === "service.restart"
+          ? { kind, serviceId }
+          : { kind, serviceId, expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` };
+      await expect(
+        executeAdminJobOperation(ctx, operation, "admin-job.service.test", {
+          client: client as never,
+        }),
+      ).rejects.toMatchObject({ errorClass: "authorization" });
+      expect(client.execute).not.toHaveBeenCalled();
+      expect(Object.values(readProjection(ctx.protocol).operations)).toEqual([
+        expect.objectContaining({ phase: "refused", terminal: true, errorClass: "authorization" }),
+      ]);
+    },
+  );
+
+  it.each([
+    ["extension.install", "map-cache", "maps", true],
+    ["extension.install", "map-cache", undefined, false],
+    ["extension.install", "map-cache", "different", false],
+    ["extension.install", "reader", "reader-pack", false],
+    ["extension.enable", "map-cache", undefined, false],
+    ["extension.enable", "reader", undefined, false],
+    ["extension.enable", "photon", undefined, true],
+    ["service.start", "map-cache", "maps", false],
+  ] as const)(
+    "limits the forward install exception for %s of %s to its own owner %s (allowed=%s)",
+    async (jobType, serviceId, installingExtensionId, allowed) => {
+      const ctx = context();
+      ctx.jobType = jobType;
+      const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
+      await expect(
+        executeAdminJobOperation(
+          ctx,
+          {
+            kind: "service.start",
+            serviceId,
+            expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+          },
+          "admin-job.service.start",
+          { client: client as never, installingExtensionId },
+        ),
+      ).rejects.toMatchObject({ errorClass: allowed ? "validation" : "authorization" });
+      expect(client.execute).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    },
+  );
+
+  it("checks the candidate's targets before allowing a configuration maintenance to apply", async () => {
+    const ctx = context();
+    ctx.jobType = "platform.apply";
+    const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
+    await expect(
+      executeAdminJobOperation(
+        ctx,
+        {
+          kind: "configurationMaintenance.apply",
+          maintenanceId: ctx.jobId,
+        },
+        "configuration-maintenance.apply",
+        {
+          client: client as never,
+          maintenanceServiceIds: ["reader"],
+        },
+      ),
+    ).rejects.toMatchObject({ errorClass: "authorization" });
+    expect(client.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["found", "missing"])(
+    "looks up an interrupted restart after disable without reissuing it (%s)",
+    async (state) => {
+      const ctx = context();
+      ctx.jobType = "service.restart";
+      const operationKey = createControlRootOperationKey({
+        nonce: Buffer.alloc(16, 5),
+        notAfter: Date.now() + 60_000,
+      });
+      const operation = { kind: "service.restart", serviceId: "map-cache" } as const;
+      seedProjection(ctx, operationKey, operation.kind);
+      const projection = readProjection(ctx.protocol);
+      const entry = projection.operations[operationKey];
+      assert(entry);
+      entry.operation = operation;
+      ctx.protocol = { operations: projection };
+      const receipt = {
+        ...identity,
+        kind: operation.kind,
+        operationKey,
+        operationId: "job1_abcdefghijklmnop",
+        state: "succeeded",
+        result: { changed: true },
+      };
+      const client = {
+        execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)),
+        lookup:
+          state === "found"
+            ? vi.fn().mockResolvedValue(receipt)
+            : vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
+        status: vi.fn().mockResolvedValue(receipt),
+        events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
+      };
+      const result = executeAdminJobOperation(ctx, operation, "admin-job.service.restart", {
+        operationKey,
+        client: client as never,
+      });
+      if (state === "found") await expect(result).resolves.toEqual(receipt.result);
+      else await expect(result).rejects.toMatchObject({ reason: "transport" });
+      expect(client.lookup).toHaveBeenCalled();
+      expect(client.execute).not.toHaveBeenCalled();
+    },
+  );
+
   it("submits an exact typed operation under a deterministic durable key", async () => {
     const ctx = context();
     const operation = { kind: "backup.list" } as const;

@@ -19,6 +19,10 @@ import {
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
 import { readExtensionPolicy } from "../services/extension-policy";
 import {
+  canActivateServices,
+  EXTENSION_SERVICE_DISABLED,
+} from "../services/extension-service-guard";
+import {
   describeExtensionSettings,
   installedExtensionManifest,
   readExtensionSettingRows,
@@ -500,6 +504,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           ? await findExtensionSettingsReload(actorId, idempotencyKey, digest, tx)
           : null;
         if (!earlier && !earlierReload) {
+          if (applied.length && !(await canActivateServices(registry.list(), applied, tx)))
+            return null;
           // An empty value clears an optional entry; a required one was refused above.
           const entered = Object.fromEntries(
             Object.entries(values).filter(([, value]) => value !== ""),
@@ -546,6 +552,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           );
         return queued;
       });
+      if (!jobIds) return reply.status(409).send({ error: EXTENSION_SERVICE_DISABLED });
       jobRunner.wake();
       reply.status(202);
       return { jobIds };

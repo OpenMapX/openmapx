@@ -33,13 +33,38 @@ export async function disabledIntegrationIds(
 }
 
 /** Whether the extension is enabled; null when it is not installed. */
-export async function extensionEnabled(id: string): Promise<boolean | null> {
-  const [row] = await db
+export async function extensionEnabled(
+  id: string,
+  database: DbTransaction | typeof db = db,
+): Promise<boolean | null> {
+  const [row] = await database
     .select({ enabled: installedExtension.enabled })
     .from(installedExtension)
     .where(eq(installedExtension.id, id))
     .limit(1);
   return row ? row.enabled : null;
+}
+
+/** Hold enabled rows through agent admission only. A concurrent host disable
+ * (including its offline SQL path) must wait until the agent has acquired its
+ * leases, or win first and prevent us from initiating the operation. */
+export async function withExtensionAdmission<T>(
+  owners: string[],
+  admit: (allowed: boolean) => Promise<T>,
+): Promise<T> {
+  if (!owners.length) return admit(true);
+  const accepted = await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: installedExtension.id })
+      .from(installedExtension)
+      .where(and(inArray(installedExtension.id, owners), eq(installedExtension.enabled, true)))
+      .orderBy(installedExtension.id)
+      .for("share");
+    if (rows.length !== owners.length) return null;
+    return { value: await admit(true) };
+  });
+  // Looking up a prior receipt needs neither a pool connection nor row locks.
+  return accepted ? accepted.value : admit(false);
 }
 
 export async function setExtensionEnabled(
