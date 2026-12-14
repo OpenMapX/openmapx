@@ -168,7 +168,10 @@ vi.mock("../ops-client.js", async (importActual) => ({
   createApiOpsClient: () => agentClient,
 }));
 vi.mock("../service-registry.js", () => ({
-  getServiceRegistry: () => ({ get: registryGet }),
+  getServiceRegistry: () => ({
+    get: registryGet,
+    list: () => ["redis", "osrm", "photon"].map((id) => registryGet(id)),
+  }),
 }));
 // The in-memory row replaces PostgreSQL; real checkpoint merge/identity guards
 // still run. This double does not establish locking, CAS or host authority proof.
@@ -267,7 +270,11 @@ beforeEach(async () => {
   };
   database.updates.length = 0;
   vi.clearAllMocks();
-  registryGet.mockReturnValue({ manifest: { id: "redis" }, enabled: true, isBuiltIn: true });
+  registryGet.mockImplementation((id: string) => ({
+    manifest: { id, container: {} },
+    enabled: true,
+    isBuiltIn: true,
+  }));
   ({ serviceStop, serviceRestart } = await import("../admin-ops.js"));
   ({ createDurableOpsKey } = await import("../ops-client.js"));
   ({ jobRunner } = await import("../job-runner.js"));

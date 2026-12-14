@@ -40,6 +40,10 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import {
+  canActivateServices,
+  EXTENSION_SERVICE_DISABLED,
+} from "../services/extension-service-guard";
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
 import { managedServiceCredential } from "../services/managed-service-credentials";
@@ -95,6 +99,8 @@ async function editableCredential({ id, key }: { id: string; key: string }) {
     return { status: 400, body: { error: "Invalid credential key" } } as const;
   const refusal = await credentialRefusal(service, key);
   if (refusal) return { status: 409, body: refusal } as const;
+  if (!(await canActivateServices(getServiceRegistry().list(), [id])))
+    return { status: 409, body: { error: EXTENSION_SERVICE_DISABLED } } as const;
   return { service } as const;
 }
 
@@ -379,6 +385,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(404);
         return { error: `Service "${id}" not found` };
       }
+      if (action !== "stop" && !coreRestart && !(await canActivateServices(registry.list(), [id])))
+        return reply.code(409).send({ error: EXTENSION_SERVICE_DISABLED });
       if (coreRestart) {
         try {
           const inventory = await executeAndWait(
@@ -448,6 +456,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
 
     let serviceIds: string[];
+    let registry: ReturnType<typeof getServiceRegistry>;
     try {
       serviceIds = [
         ...new Set([
@@ -455,7 +464,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           ...coreServices.expandPresets(req.body.presetIds ?? []),
         ]),
       ];
-      const registry = getServiceRegistry();
+      registry = getServiceRegistry();
       if (serviceIds.some((id) => !registry.get(id)))
         return reply
           .code(400)
@@ -477,6 +486,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       reply.status(400);
       return { error: 'Build action requires serviceIds or explicit "all": true' };
     }
+
+    if (
+      (action === "start" || action === "restart") &&
+      !(await canActivateServices(registry.list(), serviceIds))
+    )
+      return reply.code(409).send({ error: EXTENSION_SERVICE_DISABLED });
 
     const region = "region" in req.body ? req.body.region?.trim() || undefined : undefined;
     await refuseWhileUpdateOpen("service.batch.run", adminSession.user.id);

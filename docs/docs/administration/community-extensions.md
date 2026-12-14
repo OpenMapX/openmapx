@@ -91,7 +91,9 @@ If the publisher removed a component, uninstall before installing the replacemen
 
 Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. OpenMapX retries incomplete disables at startup and every five minutes.
 
-Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
+Admin refuses to start, restart or apply changes to a disabled extension’s services, even when they remain selected. This includes starting another service that depends on them. You can still stop a running service from Admin.
+
+Host commands such as `openmapx compose up` can start selected services again. Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
 
 Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
 
@@ -122,6 +124,8 @@ Open **Admin → Activity** and inspect the original job. Admin can show progres
 | Pending recovery             | Read which rollback steps failed. Fix those conditions and use **Retry recovery** after automatic retries finish. Check for services left stopped. |
 
 Failed installs and updates attempt rollback. If undoing the change fails, the job retains ownership and retries after 2, 10 and 30 minutes. It cannot be cancelled. Until recovery finishes, you cannot install or update any extension or make other lifecycle changes to the affected extension. If the selection names a service that disappeared, restore it or correct the selection before retrying.
+
+Rollback leaves a service stopped if the host operator deselected it or disabled an extension it needs. **Retry recovery** respects those decisions. Check **Admin → Activity** for the services left stopped and any volumes kept.
 
 If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.md). Safe mode skips extension code in the API but leaves service containers running. Offline disable requires a running PostGIS service.
 

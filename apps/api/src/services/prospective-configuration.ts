@@ -105,6 +105,7 @@ import {
   assertRetainedCoordinatorLifecycleProvenance,
   type CoordinatorLifecycleIntent,
 } from "./coordinator-lifecycle";
+import { canActivateServices, EXTENSION_SERVICE_DISABLED } from "./extension-service-guard";
 import { capturedBindingState } from "./integration-binding-state";
 import type { JobContext } from "./job-runner";
 import { isManagedTransitCredential } from "./managed-service-credentials";
@@ -1151,6 +1152,13 @@ export async function prepareProspectiveConfiguration(input: {
           (input.followUp && affectedServiceIds[0] === "data-manager")
             ? randomUUID()
             : null;
+        // An import, platform change or credential write can recreate services
+        // without using the service action routes. Refuse before staging rows.
+        if (
+          (maintenanceId || input.followUp) &&
+          !(await canActivateServices(context.services, affectedServiceIds))
+        )
+          throw new AdminJobFailure(EXTENSION_SERVICE_DISABLED, {});
         const apiFollowUp =
           (platformIntent
             ? "platform-apply"
@@ -1767,7 +1775,7 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
         job,
         { kind: "configurationMaintenance.apply", maintenanceId },
         "configuration-maintenance.apply",
-        { durableIdentity: maintenanceId },
+        { durableIdentity: maintenanceId, maintenanceServiceIds: state.record.affectedServiceIds },
       );
       generation = applied.generation;
     } catch (error) {
@@ -1775,10 +1783,13 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
       // another release: the row's settlement says what the apply committed,
       // and the record is read again.
       if (error instanceof OpsSettledByOtherRelease) generation = error.configuration;
-      // The agent refused the apply: its deadline passed (`stale`) or the
-      // maintenance no longer takes one. The record says what ran; it is
-      // settled below like a cancelled one.
-      else if (!(error instanceof ApiOpsError) || !["stale", "conflict"].includes(error.errorClass))
+      // If the service was disabled before admission, the deadline passed,
+      // or the maintenance no longer takes an apply, read the record and
+      // settle it below. A prepared but unused maintenance still owns a fence.
+      else if (
+        !(error instanceof ApiOpsError) ||
+        !["stale", "conflict", "authorization", "expired"].includes(error.errorClass)
+      )
         throw error;
     }
   let record = applied?.record ?? (await inspectConfigurationMaintenance(maintenanceId));

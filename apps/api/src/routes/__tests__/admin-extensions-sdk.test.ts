@@ -137,6 +137,7 @@ beforeEach(async () => {
   retained.mockResolvedValue(["kept"]);
   optIn.mockResolvedValue(undefined);
   registry.mockReturnValue({
+    list: () => [{ enabled: true, manifest: service }],
     get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: service } : undefined),
   });
   app = Fastify({ bodyLimit: 4096 });
@@ -209,6 +210,7 @@ function useSettingsManifest() {
     },
   };
   registry.mockReturnValue({
+    list: () => [{ enabled: true, manifest: labelled }],
     get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: labelled } : undefined),
   });
 }

@@ -95,6 +95,26 @@ describe("admin service authority split", () => {
     expect(dockerComposeAction).not.toHaveBeenCalled();
   });
 
+  it("forwards the installing owner only for the forward start, never for a rollback retry", async () => {
+    registryGet.mockReturnValue({ manifest: { id: "map-cache" }, enabled: true, isBuiltIn: false });
+    const ctx = context();
+    ctx.jobType = "extension.install";
+    await serviceStart("map-cache", ctx, { installingExtensionId: "maps" });
+    expect(executeAdminJobOperation).toHaveBeenLastCalledWith(
+      ctx,
+      expect.objectContaining({ kind: "service.start" }),
+      "admin-job.service.start",
+      { durableIdentity: "map-cache", installingExtensionId: "maps" },
+    );
+    await serviceStart("map-cache", ctx, "extension-restore", 2);
+    expect(executeAdminJobOperation).toHaveBeenLastCalledWith(
+      ctx,
+      expect.objectContaining({ kind: "service.start" }),
+      "admin-job.extension.restore",
+      { durableIdentity: "map-cache:retry-2" },
+    );
+  });
+
   it("passes disabled known-service Stop to agent ownership policy but still denies Restart", async () => {
     registryGet.mockReturnValue({
       manifest: { id: "community-weather" },

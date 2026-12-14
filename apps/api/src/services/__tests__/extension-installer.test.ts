@@ -127,6 +127,7 @@ vi.mock("../extension-revocation-check", () => ({
   enforceRevocations: enforceRevocationsMock,
 }));
 vi.mock("../extension-state", () => ({
+  extensionEnabled: async (id: string) => id !== "bundle-x",
   installedExtensionRecord: async () =>
     installedState.manifest ? { enabled: false, components: [] } : null,
   extensionPendingErasures: vi.fn(async (id: string) => pendingErasures.get(id) ?? 0),
@@ -2050,61 +2051,74 @@ describe("installExtension", () => {
     });
   });
 
-  it("leaves a service deselected since a failed update stopped, and still finishes its rollback", async () => {
-    installedState.manifest = MANIFEST;
-    composeMock.mockImplementation(async (_id, action) => ({
-      exitCode: 0,
-      stdout: "",
-      stderr: "",
-      ...(action === "remove" ? { retainedVolumes: ["demo-data"] } : {}),
-    }));
-    let selected = true;
-    const svcOne = () => ({ ...(SVC_DEF as object), enabled: selected }) as never;
-    vi.mocked(getServiceRegistry).mockReturnValue({
-      list: () => [svcOne(), SVC_TWO_DEF],
-      get: (id: string) =>
-        id === "svc-one" ? svcOne() : id === "svc-two" ? SVC_TWO_DEF : undefined,
-      applyEnabledIds,
-    } as never);
-    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
-      source: "file",
-      selectedRoots: ["svc-one"],
-    } as never);
-    vi.mocked(waitForExtensionServicesHealthy).mockImplementation(async () => {
-      // Meanwhile the administrator deselects the extension's service.
-      selected = false;
+  it.each(["deselected", "disabled"])(
+    "finishes rollback without restarting a service the host %s",
+    async (change) => {
+      installedState.manifest = MANIFEST;
+      composeMock.mockImplementation(async (_id, action) => ({
+        exitCode: 0,
+        stdout: "",
+        stderr: "",
+        ...(action === "remove" ? { retainedVolumes: ["demo-data"] } : {}),
+      }));
+      let selected = true;
+      const svcOne = () =>
+        ({
+          ...(SVC_DEF as object),
+          enabled: selected,
+          extension: { id: "bundle-x", approvedGrants: [] },
+        }) as never;
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [svcOne(), SVC_TWO_DEF],
+        get: (id: string) =>
+          id === "svc-one" ? svcOne() : id === "svc-two" ? SVC_TWO_DEF : undefined,
+        applyEnabledIds,
+      } as never);
       vi.mocked(getServiceSelectionSummary).mockResolvedValue({
         source: "file",
-        selectedRoots: [],
+        selectedRoots: ["svc-one"],
       } as never);
-      throw new Error("unhealthy");
-    });
-    const opts = { manifest: MANIFEST, sourceTrust: "community" as const, backup: false };
-    const ctx = makeCtx();
-    const error = await installExtension(ctx, {
-      ...opts,
-      confirmation: await confirmationFor(opts),
-    }).catch((caught: unknown) => caught);
-    expect((error as { result?: unknown }).result).toMatchObject({
-      rollback: {
-        outcome: "completed",
-        leftStopped: ["svc-one"],
-        retainedVolumes: ["demo-data"],
-      },
-    });
-    expect(ctx.log).toHaveBeenCalledWith("Retained volumes: demo-data.");
-    expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
-    expect(removeExtensionVolumes).toHaveBeenCalledWith(
-      "bundle-x",
-      expect.objectContaining({ keep: ["demo-data"] }),
-    );
-    expect(
-      serviceStartMock.mock.calls.filter(([, , reason]) => reason === "extension-restore"),
-    ).toEqual([]);
-    expect(writeSelectionMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ selectedRoots: [] }),
-    );
-  });
+      vi.mocked(waitForExtensionServicesHealthy).mockImplementation(async () => {
+        // An offline disable can leave the service selected.
+        selected = change === "disabled";
+        vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+          source: "file",
+          selectedRoots: selected ? ["svc-one"] : [],
+        } as never);
+        throw new Error("unhealthy");
+      });
+      const opts = { manifest: MANIFEST, sourceTrust: "community" as const, backup: false };
+      const ctx = makeCtx();
+      const error = await installExtension(ctx, {
+        ...opts,
+        confirmation: await confirmationFor(opts),
+      }).catch((caught: unknown) => caught);
+      expect((error as { result?: unknown }).result).toMatchObject({
+        rollback: {
+          outcome: "completed",
+          leftStopped: ["svc-one"],
+          retainedVolumes: ["demo-data"],
+        },
+      });
+      expect(ctx.log).toHaveBeenCalledWith("Retained volumes: demo-data.");
+      expect(ctx.log).toHaveBeenCalledWith(
+        expect.stringContaining(
+          change === "disabled" ? "a required extension is disabled" : "it is no longer selected",
+        ),
+      );
+      expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
+      expect(removeExtensionVolumes).toHaveBeenCalledWith(
+        "bundle-x",
+        expect.objectContaining({ keep: ["demo-data"] }),
+      );
+      expect(
+        serviceStartMock.mock.calls.filter(([, , reason]) => reason === "extension-restore"),
+      ).toEqual([]);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: selected ? ["svc-one"] : [] }),
+      );
+    },
+  );
 
   it("holds an update's values for the installed version's entries back until its commit point", async () => {
     inspectMock.mockImplementation(
@@ -2484,7 +2498,9 @@ describe("installExtension", () => {
 
     expect(publishMock).toHaveBeenCalledTimes(1);
     expect(composeMock).toHaveBeenCalledWith("svc-one", "pull", expect.anything());
-    expect(serviceStartMock).toHaveBeenCalledWith("svc-one", expect.anything());
+    expect(serviceStartMock).toHaveBeenCalledWith("svc-one", expect.anything(), {
+      installingExtensionId: "bundle-x",
+    });
     expect(publishIntegrationMock).toHaveBeenCalledTimes(1);
     expect(publishIntegrationMock).toHaveBeenCalledWith(
       {

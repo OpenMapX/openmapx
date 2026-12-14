@@ -338,6 +338,51 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     const phase = (ctx: { protocol?: unknown }) =>
       (ctx.protocol as { candidate?: { phase?: string } } | undefined)?.candidate?.phase;
 
+    it("refuses a configuration that would recreate a disabled extension before preparing maintenance", async () => {
+      await fixture.db.insert(schema.installedExtension).values({
+        id: "tiles",
+        name: "Tiles",
+        installedVersion: "1.0.0",
+        enabled: false,
+      });
+      state.services = host.loaded.map((service) =>
+        service.manifest.id === "motis"
+          ? {
+              ...service,
+              isBuiltIn: false,
+              extension: { id: "tiles", approvedGrants: [] },
+            }
+          : service,
+      );
+      const ctx = await job();
+      await expect(
+        owned(ctx, () =>
+          prospective.prepareProspectiveConfiguration({
+            actorId: ctx.jobId,
+            operationKey: `opk1_${ctx.jobId.replaceAll("-", "")}`,
+            expectedCurrentRevisionId: host.initial.revisionId,
+            followUp: "service-apply",
+            overlay: {
+              purpose: "service-secret",
+              coordinatorMode: "require-running",
+              changes: [
+                {
+                  kind: "service-secret",
+                  serviceId: "motis",
+                  key: "TOKEN",
+                  action: "set",
+                  value: "test-value",
+                },
+              ],
+            },
+          }),
+        ),
+      ).rejects.toThrow(/extension.*host/i);
+      expect(admitted("configurationMaintenance.prepare")).toHaveLength(0);
+      expect(await fixture.db.select().from(schema.serviceSecret)).toHaveLength(0);
+      expect(heldTargets(host.infraDir)).toEqual([]);
+    }, 60_000);
+
     it.each([false, true])(
       "applies a coordinator credential through one record, each step once (lost settle reply=%s)",
       async (loseSettleResponseOnce) => {

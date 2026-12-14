@@ -78,6 +78,7 @@ import {
   findExtensionJobPendingRecovery,
   type RollbackRetryRequest,
 } from "./extension-rollback-retry";
+import { canActivateServices } from "./extension-service-guard";
 import {
   type ExtensionBeingInstalled,
   withExtensionBeingInstalled,
@@ -292,11 +293,11 @@ export async function applySelectionRoots(
   });
 }
 
-/** `extensionVersion` is the version being installed, which revocation is checked against. */
+/** Only a forward install supplies the reviewed package. */
 export function extensionEffects(
   workflow: ExtensionWorkflow,
   ctx: JobContext,
-  extensionVersion?: string,
+  installing?: Pick<coreServices.ExtensionManifest, "id" | "version">,
 ) {
   return {
     publishServiceRepository: (
@@ -305,7 +306,7 @@ export function extensionEffects(
     ) =>
       extensionStep(workflow, `repository.publish:${options.operationKey}`, request, async () => {
         if (!hasRetainedAdminJobOperation(ctx, options.operationKey))
-          await assertNotRevoked(request.extensionId, extensionVersion);
+          await assertNotRevoked(request.extensionId, installing?.version);
         return publishServiceRepository(request, options);
       }),
     settleServiceRepository: (
@@ -328,7 +329,7 @@ export function extensionEffects(
     ) =>
       extensionStep(workflow, `integration.publish:${options.operationKey}`, request, async () => {
         if (!hasRetainedAdminJobOperation(ctx, options.operationKey))
-          await assertNotRevoked(request.extensionId, extensionVersion);
+          await assertNotRevoked(request.extensionId, installing?.version);
         return publishIntegration(request, options);
       }),
     settleIntegration: (
@@ -361,7 +362,11 @@ export function extensionEffects(
         renderAndPersistCompose(options),
       ),
     serviceStart: (service: string, _ctx: JobContext) =>
-      extensionStep(workflow, `start:${service}`, { service }, () => serviceStart(service, ctx)),
+      extensionStep(workflow, `start:${service}`, { service }, () =>
+        installing
+          ? serviceStart(service, ctx, { installingExtensionId: installing.id })
+          : serviceStart(service, ctx),
+      ),
   };
 }
 
@@ -413,7 +418,7 @@ class RollbackIncomplete extends Error {
 
 /**
  * A rollback that finished. `leftStopped` names services it did not restart
- * because the administrator deselected them since the run. The volumes
+ * because the host deselected them or disabled a required extension. The volumes
  * attached to those containers survive the rollback.
  */
 interface RollbackDone {
@@ -569,7 +574,7 @@ async function installExtensionNow(
     dockerComposeAction,
     renderAndPersistCompose,
     serviceStart,
-  } = extensionEffects(workflow, ctx, opts.manifest.version);
+  } = extensionEffects(workflow, ctx, opts.manifest);
   const rollback = completedExtensionStep<{ ledger: InstallLedger } & InstallFailure>(
     workflow,
     "rollback.intent",
@@ -1423,7 +1428,7 @@ async function finishRollback(
   if (leftStopped.length > 0)
     await ctx
       .log(
-        `Left stopped because they are no longer selected: ${leftStopped.join(", ")}. Select them again to start them.`,
+        `Left stopped: ${leftStopped.join(", ")}. Ask the host operator to check service selection and the required extensions.`,
       )
       .catch(() => {});
   if (done?.retainedVolumes?.length)
@@ -1760,25 +1765,25 @@ async function rollbackInstall(
         operationKey: key("extension.rollback.render", ctx.jobId),
         signal: ctx.signal,
       });
-      // A service deselected since the run stays stopped: the agent refuses
-      // to start a service the selection does not enable, and the
-      // administrator's choice is not this rollback's to undo.
+      // Recovery can be retried from Activity. Respect both the current
+      // selection and a host disable that left the service selected.
       await initServiceRegistry({ strict: true });
       const registry = getServiceRegistry();
-      const deselected: string[] = [];
+      const skipped: string[] = [];
       for (const serviceId of ledger.previouslyEnabledServiceIds) {
-        if (registry.get(serviceId)?.enabled !== true) {
-          deselected.push(serviceId);
+        const selected = registry.get(serviceId)?.enabled === true;
+        if (!selected || !(await canActivateServices(registry.list(), [serviceId]))) {
+          skipped.push(serviceId);
           await ctx
             .log(
-              `Rollback: ${serviceId} is no longer selected, so it is left stopped instead of restarted`,
+              `Rollback: ${serviceId} is left stopped because ${selected ? "a required extension is disabled or unavailable" : "it is no longer selected"}`,
             )
             .catch(() => {});
           continue;
         }
         await serviceStart(serviceId, ctx, "extension-restore", attempt);
       }
-      return { leftStopped: deselected };
+      return { leftStopped: skipped };
     })) as Partial<RollbackDone> | null | undefined;
     leftStopped = selectionUndo?.leftStopped ?? [];
     // Keep each receipt independently, including when a later removal needs a retry.
