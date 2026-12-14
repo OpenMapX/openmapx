@@ -360,6 +360,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           OPS_AGENT_TOKEN_FILE: tokenFile,
           OPENMAPX_SECRETS_KEY: Buffer.alloc(32, 0x31).toString("base64url"),
           DOMAIN: "example.test",
+          OPENMAPX_REGION: "",
           DATA_MANAGER_URL: dm.baseUrl,
           DATA_MANAGER_TOKEN_FILE: dataManagerTokenFile(dm.token),
         }))
