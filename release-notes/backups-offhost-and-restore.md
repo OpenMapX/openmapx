@@ -12,7 +12,7 @@ create, deletion on this host, on the target or both, and deletion of all of
 this instance's copies on the target. Each copy is a portable file
 `<instance id>.<name>.omxbackup.age` with a plaintext sidecar
 `<instance id>.<name>.omxbackup.json` written last. The target's retention
-uses `RETENTION_BACKUP_DAYS` and `backups.keepOffHost` (default `14` scheduled
+uses `RETENTION_BACKUP_DAYS` and `BACKUPS_KEEP_OFF_HOST` (default `14` scheduled
 copies), every six hours and after each copy, and touches only objects with
 the instance's own id, so instances may share a prefix. OpenMapX checks the bucket before each copy and refuses buckets with Object Lock. Current objects must expire within retention plus one day. Versioned buckets require readable lifecycle rules that expire noncurrent versions within one day without a minimum version count. For unversioned storage that lacks lifecycle checks, verify expiry independently. `http://` endpoints are accepted only for
 addresses on a private network or the host. While the target is enabled, the
@@ -31,7 +31,7 @@ encrypted file and holds the backup-store lock throughout, so a scheduled backup
 that starts meanwhile fails as busy; `openmapx backup import <file>
 [--identity <age key file>]` adds a portable file to the store.
 
-**Restore test.** With `backups.verifyWeekly` on (the default), the API tests the newest instance backup's platform database in a disposable container without network access once per ISO week. **Test restore now** and `openmapx backup verify <name> --restore-test` run the same check on demand. A live `openmapx backup restore` and a test share the restore-test lock. If a command stops unexpectedly, [check the lock holder](https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains) before intervening. Failures raise the critical `backup-verify-failed` item with a reason. The scheduler runs one copy or restore test at a time alongside the scheduled backup.
+**Restore test.** With `BACKUPS_VERIFY_WEEKLY` on (the default), the API tests the newest instance backup's platform database in a disposable container without network access once per ISO week. **Test restore now** and `openmapx backup verify <name> --restore-test` run the same check on demand. A live `openmapx backup restore` and a test share the restore-test lock. If a command stops unexpectedly, [check the lock holder](https://docs.openmapx.org/administration/backup-and-restore/#if-a-restore-lock-remains) before intervening. Failures raise the critical `backup-verify-failed` item with a reason. The scheduler runs one copy or restore test at a time alongside the scheduled backup.
 
 **Restore safety.** A restore now writes a replay marker into the restored
 database, and the API, data-manager and the one-off migration of

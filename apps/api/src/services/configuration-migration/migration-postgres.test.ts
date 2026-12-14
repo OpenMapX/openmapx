@@ -297,6 +297,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             maxErrorBytes: 65536,
           }),
         );
+      expect(Object.keys(portable.settings).filter((key) => key.startsWith("backups."))).toEqual(
+        [],
+      );
       expect(portable.integrations).toEqual(
         expect.arrayContaining([{ integrationId: "alpha", config: { value: "migrated" } }]),
       );
@@ -467,6 +470,28 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         vi.mocked(fsPromises.unlink).mockImplementation(originalUnlink);
       }
     }, 90000);
+    it("refuses imported backup schedules and copy limits even without host overrides", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const controls = {
+        "backups.scheduleEnabled": false,
+        "backups.scheduleTime": "19:05",
+        "backups.keepLocal": 1,
+        "backups.keepOffHost": 1,
+        "backups.verifyWeekly": false,
+      };
+      const denied = await jobRunner.runImmediateConfigurationMigrationPreview({
+        actorId: "migration-admin",
+        operationKey: createDurableOpsKey("migration.test.backups", randomUUID()),
+        document: { ...document("not-written"), settings: controls },
+      });
+      for (const key of Object.keys(controls)) {
+        expect(denied.denials).toContain(`account:settings:${key}:not_portable`);
+        await expect(state.fixture.sql`INSERT INTO system_setting (key, value)
+          VALUES (${key}, 'false')`).rejects.toMatchObject({
+          constraint_name: "system_setting_key_check",
+        });
+      }
+    });
     it("denies secret injection and stale source with zero selected writes", async () => {
       const { jobRunner } = await import("../job-runner");
       const beforePreview = await state.fixture.db

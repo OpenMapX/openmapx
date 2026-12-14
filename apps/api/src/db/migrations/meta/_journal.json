@@ -99,6 +99,13 @@
       "when": 1797223529078,
       "tag": "0013_ambient_places_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797246845057,
+      "tag": "0014_host_backup_schedule",
+      "breakpoints": true
     }
   ]
 }

@@ -189,6 +189,7 @@ const isActive = (job: TickJob) => ACTIVE.has(job.status);
 const deps: BackupsTickDeps = {
   now: () => state.now,
   readSettings: async () => state.settings,
+  observeSchedule: async () => {},
   readBackupInventory: async () => {
     if (state.inventory instanceof Error) throw state.inventory;
     return state.inventory;
@@ -883,9 +884,31 @@ describe("runBackupsTick", () => {
     expect(enqueueCalls()).toEqual([]);
   });
 
-  it("does nothing when the inventory cannot be read", async () => {
+  it("still takes the scheduled backup when the observation cannot be saved", async () => {
+    state.inventory = inventoryOf([]);
+    state.staleFallbackSince = "2026-12-05T12:00:00.000Z";
+    const error = new Error("Cannot record the schedule");
+    const observeSchedule = vi.fn().mockRejectedValue(error);
+    await expect(runBackupsTick({ ...deps, observeSchedule }, signal)).rejects.toBe(error);
+    expect(observeSchedule).toHaveBeenCalledWith(true, state.now);
+    expect(enqueueCalls("backup.schedule.run")).toHaveLength(1);
+    expect(raisedKeys()).not.toContain("backup-stale");
+  });
+
+  it("still reports a stale backup with a known creation time when observation fails", async () => {
+    state.inventory = inventoryOf([backupEntry("scheduled-01", "scheduled", 1)]);
+    const error = new Error("Cannot record the schedule");
+    const observeSchedule = vi.fn().mockRejectedValue(error);
+    await expect(runBackupsTick({ ...deps, observeSchedule }, signal)).rejects.toBe(error);
+    expect(raisedKeys()).toContain("backup-stale");
+  });
+
+  it("observes the host schedule even when the inventory cannot be read", async () => {
     inventoryFails();
-    await runBackupsTick(deps, signal);
+    settings({ scheduleEnabled: false });
+    const observeSchedule = vi.fn(async () => {});
+    await runBackupsTick({ ...deps, observeSchedule }, signal);
+    expect(observeSchedule).toHaveBeenCalledWith(false, state.now);
     expect(enqueueCalls()).toEqual([]);
     expect(attentionCalls()).toEqual([]);
   });

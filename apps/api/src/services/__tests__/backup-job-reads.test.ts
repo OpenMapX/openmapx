@@ -61,9 +61,9 @@ const {
   readOldestJobCreatedAt,
   readRecentCopyRuns,
   readRestoreVerifyRunsSince,
-  readScheduleEnabledSince,
   readStaleFallbackSince,
 } = await import("../backup-job-reads");
+const { readScheduleObservation } = await import("../backup-schedule-observation");
 
 const rendered = (fragment: unknown) => new PgDialect().sqlToQuery(fragment as SQL);
 const only = () => {
@@ -381,32 +381,48 @@ describe("the stale reading's fallback time", () => {
   const DAY = 86_400_000;
   const NOW = Date.parse("2026-12-10T12:00:00.000Z");
 
-  it("reads when the daily backup was stored as on", async () => {
-    recorded.rows = [[{ at: new Date(NOW - 3_600_000) }], []];
-    await expect(readScheduleEnabledSince()).resolves.toBe("2026-12-10T11:00:00.000Z");
-    await expect(readScheduleEnabledSince()).resolves.toBeNull();
+  it("reads when the scheduler observed the daily backup resume", async () => {
+    recorded.rows = [[{ at: new Date(NOW - 3_600_000), data: { enabled: true } }], []];
+    await expect(readScheduleObservation()).resolves.toEqual({
+      enabled: true,
+      since: "2026-12-10T11:00:00.000Z",
+    });
+    await expect(readScheduleObservation()).resolves.toBeNull();
     const [query] = recorded.queries;
     expect(query?.limit).toBe(1);
     const where = rendered(query?.where);
-    expect(where.sql).toContain(`"system_setting"."key" = $1`);
-    expect(where.sql).toContain(`"system_setting"."value" = 'true'::jsonb`);
-    expect(where.params).toEqual(["backups.scheduleEnabled"]);
+    expect(where.sql).toContain(`"attention_observation"."key" = $1`);
+    expect(where.params).toEqual(["backup-schedule"]);
+  });
+
+  it("ignores old job history while the last observed schedule is still off", async () => {
+    recorded.rows = [
+      [{ at: new Date(NOW - 30 * DAY) }],
+      [{ at: new Date(NOW - 10 * DAY), data: { enabled: false } }],
+    ];
+    await expect(readStaleFallbackSince()).resolves.toBeNull();
   });
 
   it("counts from the schedule switched on over 30 days of job history", async () => {
-    recorded.rows = [[{ at: new Date(NOW - 30 * DAY) }], [{ at: new Date(NOW - 3_600_000) }]];
+    recorded.rows = [
+      [{ at: new Date(NOW - 30 * DAY) }],
+      [{ at: new Date(NOW - 3_600_000), data: { enabled: true } }],
+    ];
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-10T11:00:00.000Z");
   });
 
-  it("counts from the oldest job when the schedule was stored as on before it, or never stored", async () => {
-    recorded.rows = [[{ at: new Date(NOW - 3 * DAY) }], [{ at: new Date(NOW - 9 * DAY) }]];
+  it("counts from the oldest job when the schedule resumed earlier or has no recorded transition", async () => {
+    recorded.rows = [
+      [{ at: new Date(NOW - 3 * DAY) }],
+      [{ at: new Date(NOW - 9 * DAY), data: { enabled: true } }],
+    ];
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
     recorded.rows = [[{ at: new Date(NOW - 3 * DAY) }], []];
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
   });
 
   it("gives no time when no job is recorded", async () => {
-    recorded.rows = [[{ at: null }], [{ at: new Date(NOW - 3_600_000) }]];
+    recorded.rows = [[{ at: null }], [{ at: new Date(NOW - 3_600_000), data: { enabled: true } }]];
     await expect(readStaleFallbackSince()).resolves.toBeNull();
   });
 });

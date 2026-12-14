@@ -26,18 +26,16 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import {
-  getAdminSettings,
   sendAdminTestEmail,
   testAdminAttentionNotification,
   unwrapAdminResponse,
   updateAdminSettings,
 } from "@openmapx/core/api-admin-sdk";
 import type { AdminSetting, AdminSettingsGroup } from "@openmapx/core/api-contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AdminDraftContext } from "@/lib/admin/AdminDraftProvider";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
@@ -51,6 +49,8 @@ import {
   EmailSettingsSection,
   savedEmailProvider,
 } from "./EmailSettingsSection";
+
+import { useAdminSettings } from "./useAdminSettings";
 
 export type ResolvedSetting = AdminSetting;
 
@@ -971,15 +971,10 @@ export function SystemSettings({
   const t = useTranslations("adminSettings");
   const defaultText = useDefaultEditorText();
   const text = textProp ?? defaultText;
-  const { apiUrl, client } = useActivityClient();
-  const draftStore = useContext(AdminDraftContext);
+  const { query, accessChanged } = useAdminSettings();
   const [toast, setToast] = useState<{ msg: string; sev: "success" | "error" } | null>(null);
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: ["admin", "settings", apiUrl, draftStore?.scopeKey ?? "isolated"],
-    enabled: !draftStore || draftStore.scopeKey !== null,
-    queryFn: async ({ signal }) => unwrapAdminResponse(await getAdminSettings({ client, signal })),
-  });
+  const { data, isLoading, refetch } = query;
 
   const ordinarySettings = (data?.groups ?? [])
     .flatMap((group) => group.settings)
@@ -1055,7 +1050,7 @@ export function SystemSettings({
   }
 
   if (!data) {
-    return draftStore && draftStore.scopeKey === null ? (
+    return accessChanged ? (
       <Alert
         severity="warning"
         action={<Button onClick={() => window.location.reload()}>{t("reload")}</Button>}

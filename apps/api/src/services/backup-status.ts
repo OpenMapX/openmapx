@@ -116,7 +116,7 @@ export interface BackupSettings {
   verifyWeekly: boolean;
 }
 
-/** The scheduled-backup settings, from the environment or the database. */
+/** The host schedule and copy limits, including defaults for unset variables. */
 export async function readBackupSettings(): Promise<BackupSettings> {
   const values = await resolveSettingValues([
     "backups.scheduleEnabled",

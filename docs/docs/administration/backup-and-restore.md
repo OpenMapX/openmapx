@@ -83,11 +83,23 @@ After a rollback, check `openmapx data overture-status` before [resuming Overtur
 
 ## Scheduled backups
 
-Review **System → Backups → Schedule and retention**. By default an instance backup runs daily at a fixed time for that instance between 04:00 and 04:59 UTC. The API waits during conflicting operations and can catch up the latest missed slot. Weekly verification tests the newest eligible local instance backup.
+See **System → Backups → Schedule and retention** for the current schedule and copy limits. Only the host operator can change them. Configuration transfer leaves them out.
+
+To change the schedule, edit the existing `infra/docker/.env` as the deployment account. Set only the values you need.
+
+| Variable                   | Default | Effect                                                                                                                                      |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKUPS_SCHEDULE_ENABLED` | `true`  | Set to `false` to stop daily instance backups. Retention and weekly tests run independently.                                                |
+| `BACKUPS_SCHEDULE_TIME`    | Blank   | Enter `HH:MM` in UTC, for example `03:15`. A blank value selects a fixed time for this instance between 04:00 and 04:59 UTC.                |
+| `BACKUPS_KEEP_LOCAL`       | `3`     | Keep 1 to 1,000 daily backups on this host.                                                                                                 |
+| `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
+| `BACKUPS_VERIFY_WEEKLY`    | `true`  | [Test the database](#test-the-database) from the newest eligible local instance backup once a week. Set to `false` to skip automatic tests. |
+
+Check the limits before applying them. Lowering a count can delete older copies on the next retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**. The API waits during conflicting operations and can catch up the latest missed slot.
 
 ### Count retention
 
-The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only. See [configuration](../install/configuration.md) for the `BACKUPS_*` overrides.
+The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
 
 The age limit (`RETENTION_BACKUP_DAYS`, default 30) applies even to manual backups and off-host copies. The earlier of the recorded expiry and current policy governs pruning and ordinary restore. Raising the limit cannot recover an expired snapshot or restore lost journal coverage. Prune under the old policy before raising a host-owned limit. When lowering retention, update the bucket lifecycle first and verify remote pruning before raising it again. A shorter local expiry can survive a failed configuration change.
 
@@ -236,7 +248,7 @@ Use an **instance** backup. A services-only snapshot lacks the recovery kit and 
 4. Check for erasures made after the newest available copy. The rebuild uses the newest usable journal for the instance in the local store. It cannot replay requests that never reached that copy. Resolve any missing coverage before exposing data. Re-import damaged or missing newer kits. Only confirm the newest-backup prompt after checking every target.
 5. **Before starting the rebuild**, block public traffic to the new host, block its access to the backup target and restrict access to Admin and the host CLI. The rebuild starts services automatically and can restore old recipients, including public keys you have since removed. The private key used for import does not set future recipients.
 6. Run `openmapx backup restore-instance weekly`. The launcher selects the recorded release, restores settings, keys and extension records, recreates roles, restores data and starts services. Check the final report and `openmapx data status`.
-7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated.
+7. Compare `BACKUP_RECIPIENTS` in the restored `infra/docker/.env` with the current approved list. [Correct the recipients](#encryption) and test a new export with a current private key before allowing downloads, other exports or off-host copies. If you have no approved recipients, clear the setting to keep transfers blocked. Keep test instances isolated. Review the [restored schedule and copy limits](#scheduled-backups) before reconnecting the backup target.
 8. Review the restored service overrides against current access policy. A backup can bring back retired passwords or proxy rules. Replace outdated credentials and apply any changes. For [Traefik basic authentication](../guides/supporting-infrastructure.md#check-the-routes), verify that a private window prompts for credentials, the current credentials work and retired ones fail before reopening access.
 9. Check the restored feed edits and selected catalogue versions. Restore any external feed files before the next transit build. [Rebuild missing engine data](../install/preparing-data.md) and [restore search and place coverage](#rebuild-search-and-place-data). Verify service health, then update DNS and check HTTPS and fresh sign-in.
 

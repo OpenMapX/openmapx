@@ -4,27 +4,9 @@ impacts: [breaking, migration]
 
 ## What changes
 
-OpenMapX takes an instance backup every day. By default it starts at a time
-between 04:00 and 04:59 UTC that is fixed for each instance, and **System →
-Backups** shows the schedule, the backup storage, the last run and prune, and a
-running backup job. Five settings control it, each also an environment
-variable that always wins:
+OpenMapX takes an instance backup every day. The default time is fixed for each instance between 04:00 and 04:59 UTC. **System → Backups** shows the schedule, storage, last run and prune, and running jobs. The host operator sets the [schedule, copy limits and weekly tests](https://docs.openmapx.org/administration/backup-and-restore/#scheduled-backups) in `infra/docker/.env`.
 
-- `backups.scheduleEnabled` / `BACKUPS_SCHEDULE_ENABLED`, default `true`;
-- `backups.scheduleTime` / `BACKUPS_SCHEDULE_TIME`, `HH:MM` in UTC, default
-  blank (the instance's own time);
-- `backups.keepLocal` / `BACKUPS_KEEP_LOCAL`, default `3`;
-- `backups.keepOffHost` / `BACKUPS_KEEP_OFF_HOST`, default `14`, and
-  `backups.verifyWeekly` / `BACKUPS_VERIFY_WEEKLY`, default `true`, which the
-  note on off-host backups and restores describes.
-
-Inside the `RETENTION_BACKUP_DAYS` ceiling, local backups are also deleted by
-count: scheduled backups beyond `backups.keepLocal`, backups before an update
-beyond the newest 2, backups before an extension update beyond the newest 2 of
-each extension. Manual backups are deleted only when they expire. Attention
-items report a failed scheduled backup, a failed backup operation, no recent
-backup, a newest backup about to expire and a prune that could not delete
-everything. The scheduled prune removes the leftovers of an interrupted import
+Within the age limit, the local store keeps up to `BACKUPS_KEEP_LOCAL` scheduled backups, the newest two backups before an update and the newest two before extension updates for each extension. Manual backups are deleted only when they expire. Attention items report a failed scheduled backup, a failed backup operation, no recent backup, a newest backup about to expire and a prune that could not delete everything. The scheduled prune removes the leftovers of an interrupted import
 and reports the entries it could not handle instead of stopping at the first.
 
 Manifest format 1 replaces the previous backup layout (see the note on the
@@ -67,10 +49,7 @@ except `list`, `verify --restore-test` (which holds the restore-test lock
 instead), `replay-erasures` and `restore-instance` (which holds it only while
 it restores the data). Plain SQL dumps (`.sql.gz`) can no longer be restored.
 
-The migration baseline changed: a privacy request's acting session id no
-longer has a foreign key to the session table, the database accepts the five
-`backups.*` settings, and a unique index keeps a scheduled backup from running
-beside an update.
+A privacy request's acting session ID no longer has a foreign key to the session table. A unique index keeps a scheduled backup from running beside an update. The database no longer accepts the five `backups.*` settings.
 
 ## Who is affected
 
@@ -80,10 +59,4 @@ exists.
 
 ## Required action
 
-Recreate existing databases with a fresh setup from the new baseline. Backups
-written by earlier development builds are refused with "Unsupported backup
-format in …: the backup was written before backup format 1"; take a new backup
-after the fresh setup. When the store reaches 512 backups, delete backups you
-no longer need or lower `backups.keepLocal`, since count retention never
-removes manual backups. Protect `infra/docker/backups/` and every copy of it
-like the host's secrets.
+Install beta from scratch with an empty database and new instance storage. There is no upgrade or data migration path from pre-beta, including through backup and restore. Take a new backup after setup. When the store reaches 512 backups, delete backups you no longer need or lower `BACKUPS_KEEP_LOCAL`. Count retention never removes manual backups. Protect `infra/docker/backups/` and every copy of it like the host's secrets.

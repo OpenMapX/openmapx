@@ -154,15 +154,25 @@ describe("admin journey fixtures", () => {
     expect(target("unencrypted")?.copyCount).toBe(0);
     for (const answers of Object.values(backupStates))
       expect(answers).not.toHaveProperty("/api/admin/platform/configuration");
-    // The weekly test's switch in the settings agrees with the strip.
+    // The schedule is host-managed and agrees with the status strip.
     const weeklySwitch = (state: keyof typeof backupStates) => {
       const settings = merged(
         fixtures["/api/admin/settings"],
         (backupStates[state] as Record<string, unknown>)["/api/admin/settings"] ?? {},
-      ) as { groups: { settings: { key: string; value: unknown }[] }[] };
-      return settings.groups
+      ) as {
+        groups: {
+          settings: { key: string; value: unknown; envOverride: boolean; envVar?: string }[];
+        }[];
+      };
+      const backups = settings.groups
         .flatMap((group) => group.settings)
-        .find((entry) => entry.key === "backups.verifyWeekly")?.value;
+        .filter((entry) => entry.key.startsWith("backups."));
+      expect(backups).toHaveLength(5);
+      for (const entry of backups) {
+        expect(entry.envOverride).toBe(true);
+        expect(entry.envVar).toMatch(/^BACKUPS_/);
+      }
+      return backups.find((entry) => entry.key === "backups.verifyWeekly")?.value;
     };
     for (const state of Object.keys(backupStates) as (keyof typeof backupStates)[])
       expect(weeklySwitch(state)).toBe(status(state).verifyWeekly);
