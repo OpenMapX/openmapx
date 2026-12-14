@@ -24,8 +24,6 @@ export interface WatchdogReceipts {
   /** Records an attempt on `containerId` as running and returns the receipt's id. */
   begin(serviceId: string, containerId: string): Promise<string>;
   settle(id: string, ok: boolean): Promise<void>;
-  /** Marks the service's newest receipt as the one after which the watchdog gave up, or no longer. */
-  markExhausted(serviceId: string, exhausted: boolean): Promise<void>;
 }
 
 export interface RecoveryDeps {
@@ -41,11 +39,7 @@ const serviceState = z.strictObject({
   containerId: z.string().regex(CONTAINER_ID),
   everHealthy: z.boolean(),
   unhealthy: z.number().int().nonnegative(),
-  good: z.number().int().nonnegative(),
   attempts: z.array(z.iso.datetime({ precision: 3 })),
-  exhausted: z.boolean(),
-  /** The exhaustion as the receipts last recorded it. */
-  exhaustedRecorded: z.boolean(),
 });
 const stateSchema = z.strictObject({
   version: z.literal(1),
@@ -58,7 +52,13 @@ type State = z.infer<typeof stateSchema>;
 function readState(infraDir: string): State {
   const file = services.readOwnedStateFile(join(infraDir, STATE_FILE), 1024 * 1024);
   if (!file) return { version: 1, open: false, services: {} };
-  const parsed = stateSchema.safeParse(JSON.parse(file.toString("utf8")));
+  let value: unknown;
+  try {
+    value = JSON.parse(file.toString("utf8"));
+  } catch {
+    value = undefined;
+  }
+  const parsed = stateSchema.safeParse(value);
   if (!parsed.success) throw Error(`Invalid ${STATE_FILE}. Remove it to start over.`);
   return parsed.data;
 }
@@ -193,21 +193,12 @@ async function recover(infraDir: string, deps: RecoveryDeps): Promise<"busy" | s
     new Set(leases.flatMap((lease) => lease.targets)),
   );
   const readings = await readServices(deps.docker);
-  for (const [serviceId, reading] of readings) {
-    const previous = state.services[serviceId];
-    const next = services.observeWatchdogReading(previous, reading, now());
-    // Turning the watchdog off ends the exhaustion, as Admin no longer expects a restart.
-    if (!policyOn) next.exhausted = false;
-    state.services[serviceId] = {
-      ...next,
-      exhaustedRecorded: previous?.exhaustedRecorded ?? false,
-    };
-  }
-  for (const [serviceId, entry] of Object.entries(state.services)) {
-    if (entry.exhausted === entry.exhaustedRecorded) continue;
-    const marked = await record(() => deps.receipts.markExhausted(serviceId, entry.exhausted));
-    if (marked !== null) entry.exhaustedRecorded = entry.exhausted;
-  }
+  for (const [serviceId, reading] of readings)
+    state.services[serviceId] = services.observeWatchdogReading(
+      state.services[serviceId],
+      reading,
+      now(),
+    );
   writeState(infraDir, state);
 
   const restarted: string[] = [];
@@ -235,10 +226,7 @@ async function recover(infraDir: string, deps: RecoveryDeps): Promise<"busy" | s
           const [current] = await inspect(deps.docker, [containerId]);
           if (current?.reading.state !== "running" || current.reading.health !== "unhealthy")
             return false;
-          state.services[serviceId] = {
-            ...services.recordWatchdogAttempt(entry, now()),
-            exhaustedRecorded: entry.exhaustedRecorded,
-          };
+          state.services[serviceId] = services.recordWatchdogAttempt(entry, now());
           state.open = true;
           writeState(infraDir, state);
           const receipt = await record(() => deps.receipts.begin(serviceId, containerId));
@@ -299,12 +287,6 @@ export function databaseReceipts(rootDir: string): WatchdogReceipts {
             : "status='failed', error='The container did not restart. Check the host log.'"
         } WHERE id=${literal(id, UUID)} AND ${RECEIPTS} AND status='running'`,
       );
-    },
-    async markExhausted(serviceId, exhausted) {
-      await query(`UPDATE public.admin_job
-        SET result=coalesce(result,'{}'::jsonb) || jsonb_build_object('exhausted',${exhausted})
-        WHERE id=(SELECT id FROM public.admin_job WHERE ${RECEIPTS}
-          AND payload->>'service'=${literal(serviceId, SERVICE_ID)} ORDER BY created_at DESC LIMIT 1)`);
     },
   };
 }

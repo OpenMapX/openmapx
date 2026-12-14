@@ -61,9 +61,9 @@ A host timer runs `openmapx services recover-due` every minute. The watchdog res
 
 The watchdog excludes `ops-agent`, `api`, `traefik`, `data-manager`, `postgis`, `redis` and services outside the selection. It skips the run during an update, a restore or a backup, and leaves alone services reserved by other work and those that depend on them. It records each attempt in the database first and restarts nothing while it cannot.
 
-The limit is three attempts per service per hour. After the limit, `service-watchdog-exhausted:<id>` means you need to fix the cause. The watchdog stops trying until the service has ten good readings.
+The limit is three attempts per service per hour. While the service stays unhealthy, the watchdog keeps trying at most three times per hour. `service-watchdog-exhausted:<id>` stays open while three attempts fall within the last hour and means you need to fix the cause.
 
-Only the host sets the policy. To suspend restarts during investigation, set `OPERATIONS_WATCHDOG=false` in `infra/docker/.env`. The next run reads the file and also ends an exhaustion. Health alerts continue. **Settings → Notifications → Restart unhealthy services** shows the value after you [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`.
+Only the host sets the policy. To suspend restarts during investigation, set `OPERATIONS_WATCHDOG=false` in `infra/docker/.env`. The next run reads the file. Health alerts continue. **Settings → Notifications → Restart unhealthy services** shows the value after you [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`.
 
 #### Set up the watchdog timer
 

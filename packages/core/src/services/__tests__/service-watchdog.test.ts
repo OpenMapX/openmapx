@@ -4,7 +4,6 @@ import {
   recordWatchdogAttempt,
   WATCHDOG_BUDGET,
   WATCHDOG_EXCLUDED_SERVICE_IDS,
-  WATCHDOG_EXHAUSTION_CLEAR_READINGS,
   WATCHDOG_WINDOW_MS,
   type WatchdogCandidate,
   type WatchdogReading,
@@ -26,9 +25,7 @@ describe("watchdogRefusal", () => {
     containerId: "c1",
     everHealthy: true,
     unhealthy: 3,
-    good: 0,
     attempts: [],
-    exhausted: false,
   };
   const candidate: WatchdogCandidate = {
     serviceId: "photon",
@@ -50,7 +47,6 @@ describe("watchdogRefusal", () => {
     ["excluded", { serviceId: "postgis" }, {}, true],
     ["excluded", { serviceId: "redis" }, {}, true],
     ["leased", { leased: true }, {}, true],
-    ["exhausted", {}, { exhausted: true }, true],
     ["not-unhealthy", { reading: reading(undefined, "restarting") }, {}, true],
     ["not-unhealthy", { reading: reading(undefined, "exited") }, {}, true],
     ["not-unhealthy", { reading: reading("healthy") }, {}, true],
@@ -130,27 +126,14 @@ describe("observeWatchdogReading", () => {
     });
   });
 
-  it("gives up three readings after the last attempt of the budget and recovers after ten good ones", () => {
+  it("forgets attempts once they leave the window", () => {
     let state = observe([reading("healthy")]);
-    for (let attempt = 0; attempt < WATCHDOG_BUDGET; attempt++) {
-      state = observe([reading("unhealthy"), reading("unhealthy"), reading("unhealthy")], state);
-      expect(state.exhausted).toBe(false);
+    for (let attempt = 0; attempt < WATCHDOG_BUDGET; attempt++)
       state = recordWatchdogAttempt(state, at(attempt));
-    }
-    state = observe([reading("unhealthy"), reading("unhealthy")], state, 10);
-    expect(state.exhausted).toBe(false);
-    state = observe([reading("unhealthy")], state, 12);
-    expect(state.exhausted).toBe(true);
-    // Exhaustion holds after the attempts leave the window.
-    state = observe([reading("unhealthy")], state, 10 + WATCHDOG_WINDOW_MS / 60_000);
-    expect(state).toMatchObject({ exhausted: true, attempts: [] });
-    const healthy = Array.from({ length: WATCHDOG_EXHAUSTION_CLEAR_READINGS }, () =>
-      reading("healthy"),
-    );
-    state = observe(healthy.slice(1), state, 200);
-    expect(state.exhausted).toBe(true);
-    state = observe([reading(undefined, "exited")], state, 300);
-    expect(state.exhausted).toBe(false);
+    state = observe([reading("unhealthy")], state, 59);
+    expect(state.attempts).toHaveLength(WATCHDOG_BUDGET);
+    state = observe([reading("unhealthy")], state, WATCHDOG_WINDOW_MS / 60_000 + 2);
+    expect(state.attempts).toEqual([]);
   });
 });
 

@@ -95,28 +95,26 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       ]);
     });
 
-    it("fails an interrupted receipt and marks the newest one when the watchdog gives up", async () => {
+    it("fails interrupted receipts and keeps settled ones", async () => {
       const receipts = databaseReceipts(root);
       const first = await receipts.begin("photon", PHOTON);
       await receipts.settle(first, false);
       await receipts.begin("photon", PHOTON);
       const other = await receipts.begin("otp", "b".repeat(64));
       await receipts.settleInterrupted();
-      await receipts.markExhausted("photon", true);
       expect(await rows()).toEqual([
-        expect.objectContaining({ status: "failed", result: null }),
+        expect.objectContaining({ status: "failed", error: expect.stringContaining("did not") }),
         expect.objectContaining({
           status: "failed",
           error: expect.stringContaining("interrupted"),
-          result: { exhausted: true },
         }),
-        expect.objectContaining({ status: "failed", result: null }),
+        expect.objectContaining({
+          status: "failed",
+          error: expect.stringContaining("interrupted"),
+        }),
       ]);
-      // A settled receipt stays settled.
       await receipts.settle(other, true);
-      expect((await rows())[2]).toMatchObject({ status: "failed" });
-      await receipts.markExhausted("photon", false);
-      expect((await rows())[1]).toMatchObject({ result: { exhausted: false } });
+      expect((await rows())[2]).toMatchObject({ status: "failed", finished: true });
     });
 
     it("refuses a database it cannot reach without echoing diagnostics", async () => {

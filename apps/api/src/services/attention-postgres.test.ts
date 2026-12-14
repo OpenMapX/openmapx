@@ -1034,12 +1034,11 @@ dbDescribe("stored attention list", () => {
         hooks,
       });
     /** A receipt as `openmapx services recover-due` writes it on the host. */
-    const receipt = async (status: string, minutesAgo: number, result: unknown = null) => {
+    const receipt = async (status: string, minutesAgo: number) => {
       const [row] = await fixture.sql<{ id: string }[]>`
-        INSERT INTO admin_job (type, status, payload, result, created_at, started_at)
+        INSERT INTO admin_job (type, status, payload, created_at, started_at)
         VALUES ('service.restart', ${status},
           ${JSON.stringify({ service: "photon", initiator: "watchdog", containerId: "a".repeat(64) })}::jsonb,
-          ${result === null ? null : JSON.stringify(result)}::jsonb,
           now() - make_interval(mins => ${minutesAgo}), now() - make_interval(mins => ${minutesAgo}))
         RETURNING id`;
       if (!row) throw new Error("no receipt");
@@ -1060,16 +1059,18 @@ dbDescribe("stored attention list", () => {
       hooks = createWatchdogHooks({
         raise: (input) => raiseAttention(input, fixture.db),
         resolve: (key) => resolveAttention(key, fixture.db),
-        receipts: () => watchdogReceipts(fixture.db),
+        receipts: (since) => watchdogReceipts(since, fixture.db),
         inspect: async () => ({ ok: true, result: { services: [] }, at: 0 }),
         services: async () => services,
       });
     });
 
-    it("shows the newest host attempt of the last hour and the exhaustion it records", async () => {
+    it("shows the newest host attempt of the last hour and the hourly limit", async () => {
       await receipt("failed", 90);
       await sweep();
       expect(await item("service-watchdog-restarted:photon")).toBeUndefined();
+      await receipt("failed", 50);
+      await receipt("succeeded", 20);
       const running = await receipt("running", 1);
       await sweep();
       expect(await item("service-watchdog-restarted:photon")).toMatchObject({
@@ -1077,16 +1078,12 @@ dbDescribe("stored attention list", () => {
         clearance: "acknowledge",
         occurrenceRef: running,
       });
-      expect(await item("service-watchdog-exhausted:photon")).toBeUndefined();
-      await fixture.sql`UPDATE admin_job SET status = 'failed', finished_at = now(),
-        result = '{"exhausted":true}'::jsonb WHERE id = ${running}`;
-      await sweep();
       expect(await item("service-watchdog-exhausted:photon")).toMatchObject({
         severity: "critical",
         clearance: "condition",
       });
-      await fixture.sql`UPDATE admin_job SET result = '{"exhausted":false}'::jsonb WHERE id = ${running}`;
-      await sweep();
+      // Eleven minutes later the attempt from 50 minutes ago has left the hour.
+      await sweep(new Date(Date.now() + 11 * 60_000));
       expect(await item("service-watchdog-exhausted:photon")).toBeUndefined();
       expect(await item("service-watchdog-restarted:photon")).toMatchObject({
         occurrenceRef: running,

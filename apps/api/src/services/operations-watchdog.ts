@@ -1,6 +1,6 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { processLogger } from "../process-logger";
@@ -13,19 +13,18 @@ const RESTARTED = "service-watchdog-restarted:";
 const EXHAUSTED = "service-watchdog-exhausted:";
 export const WATCHDOG_HOOK_PREFIXES = [RESTARTED, EXHAUSTED] as const;
 
-/** The newest receipt the host's watchdog wrote for one service. */
+/** A receipt the host's watchdog wrote for one attempt. */
 export interface WatchdogReceipt {
   id: string;
   serviceId: string;
   createdAt: Date;
-  /** The watchdog gave up after this attempt. */
-  exhausted: boolean;
 }
 
 export interface WatchdogDeps {
   raise(input: AttentionInput): Promise<unknown>;
   resolve(key: string): Promise<void>;
-  receipts(): Promise<readonly WatchdogReceipt[]>;
+  /** The receipts created at or after `since`. */
+  receipts(since: Date): Promise<readonly WatchdogReceipt[]>;
   /** The services the registry knows and whether each is enabled. */
   services(): Promise<ReadonlyArray<{ id: string; enabled: boolean }>>;
   /** This sweep's inspection, from the shared cache the service probe read. */
@@ -33,33 +32,35 @@ export interface WatchdogDeps {
 }
 
 /**
- * The newest `service.restart` receipt of each service that `openmapx services
- * recover-due` wrote on the host. The API never queues these restarts.
+ * The `service.restart` receipts `openmapx services recover-due` wrote on the
+ * host since `since`, oldest first. The API never queues these restarts.
  */
-export async function watchdogReceipts(database: typeof db = db): Promise<WatchdogReceipt[]> {
-  const service = sql<string>`${adminJob.payload}->>'service'`;
+export async function watchdogReceipts(
+  since: Date,
+  database: typeof db = db,
+): Promise<WatchdogReceipt[]> {
   return database
-    .selectDistinctOn([service], {
+    .select({
       id: adminJob.id,
-      serviceId: service,
+      serviceId: sql<string>`${adminJob.payload}->>'service'`,
       createdAt: adminJob.createdAt,
-      exhausted: sql<boolean>`coalesce(${adminJob.result}->>'exhausted', '') = 'true'`,
     })
     .from(adminJob)
     .where(
       and(
         eq(adminJob.type, "service.restart"),
         sql`${adminJob.payload}->>'initiator' = 'watchdog'`,
+        gte(adminJob.createdAt, since),
       ),
     )
-    .orderBy(service, desc(adminJob.createdAt));
+    .orderBy(asc(adminJob.createdAt));
 }
 
 function defaultDeps(): WatchdogDeps {
   return {
     raise: (input) => raiseAttention(input),
     resolve: (key) => resolveAttention(key),
-    receipts: () => watchdogReceipts(),
+    receipts: (since) => watchdogReceipts(since),
     inspect: () => readCachedServicesInspect(),
     services: async () => {
       const { getServiceRegistry } = await import("./service-registry");
@@ -77,10 +78,10 @@ const serviceIdOf = (key: string): string | null => {
 };
 
 /**
- * The watchdog's items after the sweep's probes, from the host's receipts:
- * `service-watchdog-restarted:<id>` for an attempt within the last hour and
- * `service-watchdog-exhausted:<id>` while the newest receipt says the watchdog
- * gave up. A disabled or removed service keeps neither.
+ * The watchdog's items after the sweep's probes, from the host's receipts of
+ * the last hour: `service-watchdog-restarted:<id>` for the newest attempt and
+ * `service-watchdog-exhausted:<id>` while the attempts have reached the hourly
+ * limit. A disabled or removed service keeps neither.
  */
 export async function runWatchdog(
   context: SweepContext,
@@ -90,8 +91,11 @@ export async function runWatchdog(
 ): Promise<void> {
   if (!context.selfHosted) return;
   const itemKeys = new Set(after.itemKeys);
-  const receipts = new Map((await deps.receipts()).map((receipt) => [receipt.serviceId, receipt]));
-  const subjects = new Set(receipts.keys());
+  const attempts = new Map<string, WatchdogReceipt[]>();
+  const since = new Date(context.now.getTime() - coreServices.WATCHDOG_WINDOW_MS);
+  for (const receipt of await deps.receipts(since))
+    attempts.set(receipt.serviceId, [...(attempts.get(receipt.serviceId) ?? []), receipt]);
+  const subjects = new Set(attempts.keys());
   for (const key of itemKeys) {
     const serviceId = serviceIdOf(key);
     if (serviceId !== null) subjects.add(serviceId);
@@ -122,11 +126,9 @@ export async function runWatchdog(
         await resolveItem(restartedKey);
         continue;
       }
-      const receipt = receipts.get(serviceId);
-      if (
-        receipt &&
-        context.now.getTime() - receipt.createdAt.getTime() < coreServices.WATCHDOG_WINDOW_MS
-      ) {
+      const recent = attempts.get(serviceId) ?? [];
+      const receipt = recent.at(-1);
+      if (receipt) {
         // Raising the same receipt again changes nothing, also once acknowledged.
         await deps.raise({
           key: restartedKey,
@@ -138,7 +140,7 @@ export async function runWatchdog(
         });
         itemKeys.add(restartedKey);
       }
-      if (receipt?.exhausted) {
+      if (recent.length >= coreServices.WATCHDOG_BUDGET) {
         await deps.raise({
           key: exhaustedKey,
           severity: "critical",

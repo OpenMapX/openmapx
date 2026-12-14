@@ -104,7 +104,7 @@ export const OPERATIONS_ITEM_TEXT = {
   "service-watchdog-exhausted": ({ serviceId }: { serviceId: string }): OperationsItemText => ({
     code: "service-watchdog-exhausted",
     params: { serviceId },
-    title: `The watchdog gave up restarting ${serviceId}`,
+    title: `The watchdog reached its hourly restart limit for ${serviceId}`,
     action: openService(serviceId),
   }),
   "storage-low": ({

@@ -52,7 +52,7 @@ function scenario(services = [{ id: "photon", enabled: true }]) {
   const hooks = createWatchdogHooks({
     raise,
     resolve,
-    receipts: async () => receipts,
+    receipts: async (since) => receipts.filter((receipt) => receipt.createdAt >= since),
     services: async () => services,
     inspect: async () => ({ ok: true, result: { services: read }, at: 0 }),
   });
@@ -61,11 +61,9 @@ function scenario(services = [{ id: "photon", enabled: true }]) {
     receipts,
     services,
     /** The host's receipt of an attempt `ago` minutes before the next sweep. */
-    attempt(id: string, ago = 0, exhausted = false) {
+    attempt(id: string, ago = 0) {
       const createdAt = new Date(NOW.getTime() + (minute - ago) * 60_000);
-      const index = receipts.findIndex((receipt) => receipt.serviceId === "photon");
-      if (index >= 0) receipts.splice(index, 1);
-      receipts.push({ id, serviceId: "photon", createdAt, exhausted });
+      receipts.push({ id, serviceId: "photon", createdAt });
     },
     async sweep(times: number, entries: InspectEntry[]) {
       for (let i = 0; i < times; i++) {
@@ -132,25 +130,30 @@ describe("the watchdog's items", () => {
     expect(s.items.get("service-watchdog-restarted:photon")?.occurrenceRef).toBe("job-1");
   });
 
-  it("shows the exhaustion while the newest receipt records it", async () => {
+  it("shows the hourly limit while three attempts are within the last hour", async () => {
     const s = scenario();
-    s.attempt("job-2", 5, true);
+    s.attempt("job-2", 50);
+    s.attempt("job-3", 30);
+    await s.sweep(1, [entry("photon", "unhealthy")]);
+    expect(s.items.has("service-watchdog-exhausted:photon")).toBe(false);
+    s.attempt("job-4", 0);
     await s.sweep(1, [entry("photon", "unhealthy")]);
     expect(s.items.get("service-watchdog-exhausted:photon")).toMatchObject({
       severity: "critical",
       clearance: "condition",
-      title: "The watchdog gave up restarting photon",
+      title: "The watchdog reached its hourly restart limit for photon",
     });
-    await s.sweep(90, [entry("photon", "unhealthy")]);
+    expect(s.items.get("service-watchdog-restarted:photon")?.occurrenceRef).toBe("job-4");
+    // The first attempt, from minute -50, leaves the window at minute 11.
+    await s.sweep(9, [entry("photon", "unhealthy")]);
     expect(s.items.has("service-watchdog-exhausted:photon")).toBe(true);
-    s.attempt("job-2", 95, false);
-    await s.sweep(1, [entry("photon", "healthy")]);
+    await s.sweep(1, [entry("photon", "unhealthy")]);
     expect(s.items.has("service-watchdog-exhausted:photon")).toBe(false);
   });
 
   it("resolves its items for a disabled service but keeps them for one not loaded yet", async () => {
     const s = scenario([]);
-    s.attempt("job-3", 1, true);
+    for (const ago of [3, 2, 1]) s.attempt(`job-${ago}`, ago);
     await s.sweep(1, [entry("photon", "unhealthy")]);
     expect(s.items.size).toBe(0);
     s.services.push({ id: "photon", enabled: true });

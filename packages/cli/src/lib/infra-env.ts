@@ -28,7 +28,7 @@ export function loadInfraEnv(rootDir?: string): void {
     const envFile = join(paths.infraDir, ".env");
     if (existsSync(envFile) && !coreServices.deploymentEnvironmentFileProblem(envFile)) {
       const fileValues = parseInfraEnvFile(envFile);
-      // Backup commands read these settings directly from the host file.
+      // Backup and watchdog commands read these settings directly from the host file.
       const differing = Object.entries(fileValues)
         .filter(
           ([name]) =>

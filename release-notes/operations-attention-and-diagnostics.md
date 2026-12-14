@@ -221,8 +221,8 @@ submitting another batch.
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
 running while its health check fails. The host's watchdog restarts such a
 service and Admin shows each attempt as a restart by "Watchdog" in Activity and
-as `service-watchdog-restarted:<id>`, and `service-watchdog-exhausted:<id>` once
-it gives up. See `host-service-watchdog.md` for its rules. The operations agent
+as `service-watchdog-restarted:<id>`, and `service-watchdog-exhausted:<id>` while
+it has reached its hourly limit. See `host-service-watchdog.md` for its rules. The operations agent
 and `openmapx services restart` now also refuse restarts while a
 `backup restore-instance` run is open, as they already refused starting
 services.

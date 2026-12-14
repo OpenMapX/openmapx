@@ -99,7 +99,6 @@ interface Row {
   service: string;
   containerId: string;
   status: "running" | "succeeded" | "failed";
-  exhausted?: boolean;
 }
 
 /** The receipts in `public.admin_job` as the API reads them. */
@@ -124,11 +123,6 @@ function receiptsDouble() {
       guard();
       const row = rows.find((candidate) => candidate.id === id);
       if (row?.status === "running") row.status = ok ? "succeeded" : "failed";
-    },
-    async markExhausted(service, exhausted) {
-      guard();
-      const newest = rows.filter((row) => row.service === service).at(-1);
-      if (newest) newest.exhausted = exhausted;
     },
   };
   return { receipts, rows, state };
@@ -273,10 +267,9 @@ describe("openmapx services recover-due", () => {
     expect(heldTargets(infraDir)).toEqual([]);
   });
 
-  it("refuses a fourth attempt within the hour, gives up and records the exhaustion", async () => {
+  it("refuses a fourth attempt within the hour and tries again once the first leaves it", async () => {
     const s = setup({ [PHOTON]: healthy("photon") });
     await s.run();
-    s.containers[PHOTON] = unhealthy("photon");
     for (let attempt = 1; attempt <= 3; attempt++) {
       s.containers[PHOTON] = unhealthy("photon");
       await s.run(3);
@@ -285,29 +278,11 @@ describe("openmapx services recover-due", () => {
     s.containers[PHOTON] = unhealthy("photon");
     await s.run(20);
     expect(s.restarts).toHaveLength(3);
-    expect(s.rows.at(-1)).toMatchObject({ exhausted: true });
-    // Exhaustion holds after the hour, and ten good readings end it.
-    minute += 60;
-    await s.run(3);
-    expect(s.restarts).toHaveLength(3);
-    s.containers[PHOTON] = healthy("photon");
-    await s.run(9);
-    expect(s.rows.at(-1)).toMatchObject({ exhausted: true });
-    await s.run();
-    expect(s.rows.at(-1)).toMatchObject({ exhausted: false });
-  });
-
-  it("ends the exhaustion when the deployment turns the watchdog off", async () => {
-    const s = setup({ [PHOTON]: healthy("photon") });
-    await s.run();
-    for (let attempt = 0; attempt <= 3; attempt++) {
-      s.containers[PHOTON] = unhealthy("photon");
-      await s.run(3);
-    }
-    expect(s.rows.at(-1)).toMatchObject({ exhausted: true });
-    writeFileSync(join(infraDir, ".env"), "OPERATIONS_WATCHDOG=false\n", { mode: 0o600 });
-    await s.run();
-    expect(s.rows.at(-1)).toMatchObject({ exhausted: false });
+    expect(s.rows).toHaveLength(3);
+    // The first attempt ran at minute 3.
+    minute = 63;
+    expect(await s.run()).toEqual(["photon"]);
+    expect(s.rows).toHaveLength(4);
   });
 
   it("counts an attempt whose run died and settles its receipt as failed", async () => {
@@ -466,5 +441,16 @@ describe("openmapx services recover-due", () => {
       open: false,
       services: { photon: { containerId: PHOTON, everHealthy: true, attempts: [] } },
     });
+  });
+
+  it("asks to remove a state file it cannot read", async () => {
+    const s = setup({ [PHOTON]: healthy("photon") });
+    for (const text of ["{", JSON.stringify({ version: 2 })]) {
+      writeFileSync(join(infraDir, "state/service-recovery.json"), text, { mode: 0o600 });
+      await expect(s.run()).rejects.toThrow(
+        "Invalid state/service-recovery.json. Remove it to start over.",
+      );
+    }
+    expect(s.restarts).toEqual([]);
   });
 });
