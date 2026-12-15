@@ -64,6 +64,8 @@ COPY --parents \
     services/dawarich-app/scripts/ \
     services/dawarich-sidekiq/scripts/ \
     services/martin/config/martin.yaml \
+    services/motis-feed-proxy/scripts/openmapx-entrypoint.sh \
+    services/motis/scripts/openmapx-serve.sh \
     services/otp/config/ \
     services/pelias/config/pelias.json \
     services/postgis/scripts/extension-roles.sh \

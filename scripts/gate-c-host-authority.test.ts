@@ -209,8 +209,13 @@ describe("Gate C — host authority", () => {
     for (const { id, volume } of fromStore) {
       expect(volume).toMatch(/:ro$/);
       const owner = volume.slice(store.length).split("/")[0];
-      // pelias-pip and pelias-placeholder read pelias's file, through @service:.
-      expect(owner === id || (owner === "pelias" && id.startsWith("pelias-"))).toBe(true);
+      // pelias-pip and pelias-placeholder read pelias's file, and the MOTIS
+      // staging slot the primary's entrypoint, through @service:.
+      expect(
+        owner === id ||
+          (owner === "pelias" && id.startsWith("pelias-")) ||
+          (owner === "motis" && id === "motis-staging"),
+      ).toBe(true);
     }
     // Nothing of a service's directory is mounted from the checkout any more.
     for (const service of Object.values(rendered)) {

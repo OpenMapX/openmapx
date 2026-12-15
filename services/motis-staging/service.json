@@ -18,11 +18,8 @@
     "digest": "sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9",
     "expose": [8080],
     "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
-    "workingDir": "/motis-data",
-    "entrypoint": ["/bin/sh", "-c"],
-    "command": [
-      "until [ -f /motis-data/config.yml ]; do echo 'motis-staging: waiting for /motis-data/config.yml'; sleep 5; done; /motis import && /motis server || { echo 'motis-staging: import/serve failed; holding (a pipeline restart will retry)'; while true; do sleep 3600; done; }"
-    ],
+    "entrypoint": ["/bin/sh", "/opt/openmapx/openmapx-serve.sh"],
+    "command": ["staging"],
     "dependsOn": [
       {
         "service": "motis-feed-proxy",
@@ -44,9 +41,14 @@
   "provides": ["transit-engine-staging"],
   "bindMounts": [
     {
-      "source": "@infra:data/motis/staging",
+      "source": "@infra:data/motis",
       "target": "/motis-data",
       "readOnly": false
+    },
+    {
+      "source": "@service:motis:scripts/openmapx-serve.sh",
+      "target": "/opt/openmapx/openmapx-serve.sh",
+      "readOnly": true
     }
   ],
   "exposure": {

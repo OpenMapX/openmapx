@@ -17,6 +17,8 @@
     "tag": "1.31.8-alpine",
     "digest": "sha256:785835ea65db4bba6f021acc0f3be91b0fef76a53fe41f8588c6698d2aed0606",
     "expose": [80],
+    "entrypoint": ["/bin/sh", "/opt/openmapx/openmapx-entrypoint.sh"],
+    "command": ["nginx", "-g", "daemon off;"],
     "memory": "256m",
     "restart": "unless-stopped",
     "healthcheck": {
@@ -35,6 +37,18 @@
       "mountAt": "/etc/nginx/conf.d",
       "readOnly": true,
       "required": true
+    }
+  ],
+  "bindMounts": [
+    {
+      "source": "scripts/openmapx-entrypoint.sh",
+      "target": "/opt/openmapx/openmapx-entrypoint.sh",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:data/motis-feed-proxy/control",
+      "target": "/control",
+      "readOnly": false
     }
   ],
   "ui": {

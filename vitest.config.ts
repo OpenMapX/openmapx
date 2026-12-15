@@ -91,6 +91,7 @@ export default defineConfig({
             "services/dawarich-app/**/*.test.ts",
             "services/dawarich-sidekiq/**/*.test.ts",
             "services/data-manager/**/*.test.ts",
+            "services/motis/**/*.test.ts",
             "services/motis-feed-proxy/**/*.test.ts",
             "services/valhalla/**/*.test.ts",
             "services/brouter/**/*.test.ts",

@@ -88,7 +88,14 @@ describe("operator runtime resources", () => {
       expect(
         renderServiceSnippet(
           { manifest: manifest(id), directory: "/fake", isBuiltIn: true, enabled: true },
-          { existsSync: () => true, resolvedServiceConfigs: values },
+          {
+            existsSync: () => true,
+            resolvedServiceConfigs: values,
+            // The staging slot runs the primary's entrypoint script.
+            allServices: [
+              { manifest: manifest("motis"), directory: "/fake", isBuiltIn: true, enabled: true },
+            ],
+          },
         ).deploy?.resources?.limits,
       ).toEqual({ memory: "32768m", cpus: "8" });
     expect(

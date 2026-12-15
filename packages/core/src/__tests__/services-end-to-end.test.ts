@@ -284,11 +284,14 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     expect(motisPlanEntry).toBeUndefined();
 
     // Writable (no `:ro`) — MOTIS imports in place + writes its compiled
-    // timetable into the mounted dir.
-    expect(result.composeYaml).toContain("./data/motis/live:/motis-data");
-    expect(result.composeYaml).not.toContain("./data/motis/live:/motis-data:ro");
+    // timetable into the dataset its alias names. It mounts the directory
+    // that holds the aliases, so it sees an alias change without being
+    // recreated.
+    expect(result.composeYaml).toContain("./data/motis:/motis-data");
+    expect(result.composeYaml).not.toContain("./data/motis:/motis-data:ro");
+    expect(result.composeYaml).not.toContain("./data/motis/live:");
     // The deploy step pre-creates this writable data dir as the data-owning user.
-    expect(result.writableBindDirs?.some((d) => d.endsWith("/data/motis/live"))).toBe(true);
+    expect(result.writableBindDirs?.some((d) => d.endsWith("/data/motis"))).toBe(true);
     expect(result.composeYaml).not.toContain("./data/motis/osm-pbf");
     expect(result.composeYaml).not.toContain("./data/motis/gtfs");
   });
