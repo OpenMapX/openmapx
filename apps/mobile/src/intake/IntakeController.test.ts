@@ -53,17 +53,21 @@ it("correlates an empty list without claiming apply authority", async () => {
   expect(f.send).toHaveBeenCalledWith(
     "intake.items",
     { items: [], canApply: false, scheme: "openmapx" },
-    { forMessageId: "request1" },
+    { forMessageId: "request1", channelNonce: "first" },
   );
 });
-it("drops replies after a document reload", async () => {
+it("addresses a late reply to the document that asked, for the bridge to drop", async () => {
   const f = fixture();
   f.delay();
   const pending = f.controller.dispatch(message("intake.list") as never);
   f.reset();
   f.release();
   await pending;
-  expect(f.send).not.toHaveBeenCalled();
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.send).toHaveBeenCalledWith("intake.items", expect.anything(), {
+    forMessageId: "request1",
+    channelNonce: "first",
+  });
 });
 it("does not delete read items, and completes only explicitly", async () => {
   const f = fixture();
@@ -91,6 +95,6 @@ it("does not query unavailable navigation authority for an empty inbox", async (
   expect(f.send).toHaveBeenCalledWith(
     "intake.items",
     expect.objectContaining({ items: [], canApply: false }),
-    { forMessageId: "request1" },
+    { forMessageId: "request1", channelNonce: "first" },
   );
 });

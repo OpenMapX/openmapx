@@ -41,7 +41,7 @@ import {
   type ForegroundNavigation,
 } from "../createForegroundNavigation";
 import { foregroundCoordinator } from "../foregroundCoordinator";
-import type { NavigationCoordinator, SessionEnded } from "../NavigationCoordinator";
+import type { BridgePort, NavigationCoordinator, SessionEnded } from "../NavigationCoordinator";
 
 /**
  * The shipped foreground navigation composition, running on a fake phone.
@@ -437,6 +437,7 @@ export interface SentMessage {
   sessionId?: string;
   revision?: number;
   forMessageId?: string;
+  channelNonce?: string;
 }
 
 export interface ForegroundHarness {
@@ -494,6 +495,12 @@ export interface HarnessOptions {
   auxiliary?: AuxiliaryCommandHandler;
   locale?: "en" | "de";
   apiOrigin?: string;
+  /**
+   * Where the composition's messages go after they are recorded in `sent`.
+   * Defaults to a page that receives everything; a test passes the real
+   * bridge's `send` to see what a document actually receives.
+   */
+  send?: BridgePort["send"];
 }
 
 /**
@@ -565,7 +572,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     locale: options.locale ?? "en",
     send: (type, payload, stamp) => {
       sent.push({ type, payload, ...stamp });
-      return "sent";
+      return options.send ? options.send(type, payload, stamp) : "sent";
     },
     permissionUi: phone.permissionScreens,
     isAppActive: () => phone.app.visible,

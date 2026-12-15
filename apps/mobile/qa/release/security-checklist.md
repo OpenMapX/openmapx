@@ -8,6 +8,7 @@ bridge tests do not establish binary or deployed-browser behavior.
 ## The bridge
 
 - [ ] Send a command with a nonce from a previous document. Expect rejection.
+- [ ] Reload the page while a sign-in or a location prompt is open, then finish it. Expect no `auth.result` or `location.result` in the new document.
 - [ ] Send one with no handshake. Expect rejection.
 - [ ] Send one at a protocol version that was not negotiated. Expect rejection.
 - [ ] Send the same message id twice. Expect the second to be refused.

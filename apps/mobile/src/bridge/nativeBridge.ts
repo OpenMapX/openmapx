@@ -87,12 +87,23 @@ interface OutboundDraft {
   payload: unknown;
   sessionId?: string;
   revision?: number;
+  channelNonce?: string;
 }
 
 interface SendOptions {
   sessionId?: string;
   revision?: number;
   forMessageId?: string;
+  /**
+   * The document a reply answers: the `channelNonce` of its command.
+   *
+   * A reply can finish after a reload or navigation (a sign-in in the system
+   * browser, a location prompt), and it belongs to the page that asked, not to
+   * whichever page is loaded by then. With a nonce, a reply whose document is no
+   * longer current is dropped. Without one, the message is addressed to the
+   * current document, which is right only for events native starts itself.
+   */
+  channelNonce?: string;
 }
 
 export class NativeBridge {
@@ -164,7 +175,11 @@ export class NativeBridge {
   ): Extract<ReceiveOutcome, { status: "failed" }> {
     try {
       this.emit(
-        { type: "native.error", payload: { code: "internal-error" } },
+        {
+          type: "native.error",
+          payload: { code: "internal-error" },
+          channelNonce: command.channelNonce,
+        },
         immediate ? { immediate: true, protocolVersion: command.protocolVersion } : {},
         command.messageId,
       );
@@ -212,6 +227,7 @@ export class NativeBridge {
           minProtocolVersion: MOBILE_PROTOCOL_MIN,
           maxProtocolVersion: MOBILE_PROTOCOL_MAX,
         },
+        channelNonce: channel.nonce,
       },
       // The handshake reply is the one message that must go out before a
       // handshake exists — including when negotiation failed.
@@ -230,7 +246,8 @@ export class NativeBridge {
     payload: NativeToWebPayload<T>,
     options: SendOptions = {},
   ): SendOutcome {
-    return this.emit({ type, payload, ...options }, {}, options.forMessageId);
+    const { forMessageId, ...stamp } = options;
+    return this.emit({ type, payload, ...stamp }, {}, forMessageId);
   }
 
   private emit(
@@ -241,6 +258,7 @@ export class NativeBridge {
     const { registry } = this.deps;
     const channel = registry.current();
     if (!channel) return "dropped";
+    if (draft.channelNonce !== undefined && draft.channelNonce !== channel.nonce) return "dropped";
 
     const handshake = registry.handshake();
     const protocolVersion =
@@ -280,6 +298,7 @@ export class NativeBridge {
         payload: validated.data.payload,
         ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
         ...(draft.revision === undefined ? {} : { revision: draft.revision }),
+        ...(draft.channelNonce === undefined ? {} : { channelNonce: draft.channelNonce }),
       });
 
     this.deps.inject(buildOutboundScript(validated.data));

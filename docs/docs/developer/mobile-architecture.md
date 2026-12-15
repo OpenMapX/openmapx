@@ -37,7 +37,7 @@ For transit, keep schedule-based estimates distinct from GPS and stale evidence.
 
 ## The bridge protocol
 
-Negotiate the protocol and capabilities for each document. Accept messages only for the expected origin and live document. Cancel outstanding work at teardown. An unknown command receives `unsupported-capability`. Browser extensions inside the WebView share the page's access. Keep the exposed surface narrow.
+Negotiate the protocol and capabilities for each document. Accept messages only for the expected origin and live document. Address each reply to the document whose command it answers: pass that command's `channelNonce` to `NativeBridge.send`, and the bridge drops the reply if a reload or navigation has replaced the document in the meantime. A sign-in result, a location fix or a replayed session answer therefore never reaches the next page. Only messages native starts itself, such as snapshots, inbox changes and the answer to a start or stop from the car, go to whichever document is current. Cancel outstanding work at teardown. An unknown command receives `unsupported-capability`. Browser extensions inside the WebView share the page's access. Keep the exposed surface narrow.
 
 ### The native client contract
 

@@ -89,9 +89,11 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
       if (message.type === "destinations.update") {
         const { preserveSaved, ...payload } = message.payload;
         await receiveCarDestinations(options.webOrigin, payload, preserveSaved);
-        if (registry.isCurrent(message.channelNonce)) {
-          bridge.send("destinations.updated", {}, { forMessageId: message.messageId });
-        }
+        bridge.send(
+          "destinations.updated",
+          {},
+          { forMessageId: message.messageId, channelNonce: message.channelNonce },
+        );
         return;
       }
       if (options.dispatch) {
@@ -104,7 +106,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
       bridge.send(
         "native.error",
         { code: "unsupported-capability" },
-        { forMessageId: message.messageId },
+        { forMessageId: message.messageId, channelNonce: message.channelNonce },
       );
     },
     describeShell: () => describeShell(options),

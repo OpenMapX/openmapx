@@ -225,7 +225,7 @@ describe("answerCommand", () => {
     expect(send).toHaveBeenCalledWith(
       "location.result",
       { requestId: "r1", status: "timeout" },
-      { forMessageId: "m-1" },
+      { forMessageId: "m-1", channelNonce: envelope.channelNonce },
     );
   });
 
@@ -236,7 +236,7 @@ describe("answerCommand", () => {
     expect(send).toHaveBeenCalledWith(
       "native.error",
       { code: "unsupported-capability" },
-      { forMessageId: "m-1" },
+      { forMessageId: "m-1", channelNonce: envelope.channelNonce },
     );
   });
 });
