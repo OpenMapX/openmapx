@@ -10,7 +10,7 @@ For a source checkout, [pack the SDK and its companion dependencies](https://doc
 
 Use TypeScript's `moduleResolution: "Bundler"` and include `"geojson"` in an explicit `types` list for this browser SDK; `NodeNext` with library checking enabled fails inside a MapLibre dependency's declarations.
 
-The SDK's major version matches the `webPlatform` protocol major. Once its API report is frozen, its minor matches the protocol minor. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and deprecation policy. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
+The SDK's major version matches the `webPlatform` protocol major. During beta the SDK can change in breaking ways; each breaking change is announced in the release notes with what to change. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and the beta change policy. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
 
 The installer accepts an artifact with browser code. An author ships it as one prebuilt, bundled file, `dist/web/index.mjs`, which the manifest declares as `frontend.entry`, together with the `manifest.webPlatform` it was built for. The declaration and the file must match: a declared entry without the file, the file without the declaration, or any other file below `dist/web/` is refused.
 

@@ -9,12 +9,14 @@ import ts from "typescript";
 //
 // Tag an interface declaration with `@hostImplemented` only when an author never writes
 // an object of that type (the OpenMapX host constructs it and tests use an SDK factory
-// or a `Partial` seam, for example `IntegrationContext` or `WebSdk`). Once a report is
-// frozen, adding a required member to a `@hostImplemented` interface requires a minor
-// bump unless an untagged type alias intersects that interface; untagged interfaces
-// default to author-implemented, where adding a required member requires a major bump.
-// Adding or removing `@hostImplemented` on a frozen interface counts as a changed entry
-// and requires a major bump.
+// or a `Partial` seam, for example `IntegrationContext` or `WebSdk`). Adding a required
+// member to a `@hostImplemented` interface is not breaking unless an untagged type alias
+// intersects that interface; untagged interfaces default to author-implemented, where a
+// new required member is breaking. Adding or removing `@hostImplemented` counts as a
+// changed entry.
+//
+// The `frozen` field is carried over from the committed report and has no effect during
+// beta; stable compatibility rules will be defined at the stable release.
 /**
  * @typedef {object} Deprecation
  * @property {string} since
@@ -144,15 +146,6 @@ function parseIsoDate(text) {
   return { year, month, day };
 }
 
-function addSixCalendarMonths({ year, month, day }) {
-  const totalMonths = year * 12 + (month - 1) + 6;
-  const targetYear = Math.floor(totalMonths / 12);
-  const targetMonth = (totalMonths % 12) + 1;
-  const lastDayOfMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-  const targetDay = Math.min(day, lastDayOfMonth);
-  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`;
-}
-
 /**
  * @param {string} text
  * @returns {Deprecation | { error: string }}
@@ -178,22 +171,6 @@ export function parseDeprecation(text) {
       error: "Deprecation tag does not match required form: invalid version or ISO date.",
     };
   }
-  const [sinceMajor, sinceMinor] = sinceParts;
-  const [remMajor, remMinor] = removableParts;
-  const validVersionWindow =
-    (remMajor === sinceMajor && remMinor >= sinceMinor + 2) ||
-    (remMajor === sinceMajor + 1 && remMinor === 0);
-  if (!validVersionWindow) {
-    return {
-      error: `removableFrom (${removableFrom}) must be at least two minor versions after since (${since}) or the next major (${sinceMajor + 1}.0).`,
-    };
-  }
-  const earliestRemovalDate = addSixCalendarMonths(parsedSinceDate);
-  if (removableAfter < earliestRemovalDate) {
-    return {
-      error: `removableAfter (${removableAfter}) must be at least six months after sinceDate (${sinceDate}) (earliest ${earliestRemovalDate}).`,
-    };
-  }
   return {
     since,
     sinceDate,
@@ -201,13 +178,6 @@ export function parseDeprecation(text) {
     removableAfter,
     note,
   };
-}
-
-function versionAtLeast(actual, minimum) {
-  const a = parseMajorMinor(actual);
-  const b = parseMajorMinor(minimum);
-  if (!a || !b) return false;
-  return a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]);
 }
 
 function referencedDeclarationName(key) {
@@ -329,57 +299,24 @@ function collectIntersectedByUntaggedAlias(report) {
 }
 
 /**
- * @param {{ base: ApiReport | null; head: ApiReport; today: string }} options
+ * Lists the breaking changes from `base` to `head`: a removed export or member, a changed
+ * signature, kind or modifier, and a new required member on an interface that extension
+ * authors implement. Additions are not listed. During beta a breaking change is allowed
+ * but needs a release note that tells extension developers what to change.
+ *
+ * @param {{ base: ApiReport | null; head: ApiReport }} options
  * @returns {string[]}
  */
-export function compareReports({ base, head, today }) {
-  if (!base || (!base.frozen && !head.frozen)) return [];
-  if (base.frozen && !head.frozen) return [`${head.package}: frozen cannot be set back to false.`];
-  const constantName =
-    head.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
-  const baseVersion = parseMajorMinor(base.version);
-  const headVersion = parseMajorMinor(head.version);
-  if (!baseVersion || !headVersion) {
-    return [
-      `${head.package}: invalid report version (base ${base.version}, head ${head.version}).`,
-    ];
-  }
-  const [baseMajor] = baseVersion;
-  const [headMajor] = headVersion;
-
-  const canRemove = (deprecated) =>
-    Boolean(deprecated) &&
-    headMajor > baseMajor &&
-    versionAtLeast(head.version, deprecated.removableFrom) &&
-    today >= deprecated.removableAfter;
-
-  const removalFailure = (subpath, symbolName, deprecated) => {
-    if (!deprecated) {
-      return `${head.package} ${subpath} ${symbolName} was removed without prior deprecation. Removal is breaking: raise ${constantName} to the next major after deprecation, or restore it.`;
-    }
-    if (headMajor <= baseMajor) {
-      return `${head.package} ${subpath} ${symbolName} cannot be removed in the same major version (${base.version} -> ${head.version}). Removal is breaking: raise ${constantName} to the next major.`;
-    }
-    if (!versionAtLeast(head.version, deprecated.removableFrom)) {
-      return `${head.package} ${subpath} ${symbolName} cannot be removed before version ${deprecated.removableFrom} (head is ${head.version}).`;
-    }
-    return `${head.package} ${subpath} ${symbolName} cannot be removed before ${deprecated.removableAfter} (today is ${today}).`;
-  };
+export function listBreakingChanges({ base, head }) {
+  if (!base) return [];
 
   const failures = [];
-  let additions = 0;
   const intersectedByUntaggedAlias = collectIntersectedByUntaggedAlias(base);
   const pushChanged = (target, subpath, label) => {
-    if (headMajor > baseMajor) return;
-    target.push(
-      `${head.package} ${subpath} ${label} changed its signature. A changed signature is a breaking change: raise ${constantName} to the next major, or restore it and add a new export.`,
-    );
+    target.push(`${head.package} ${subpath} ${label} changed its signature.`);
   };
   const pushAddedRequired = (target, subpath, label) => {
-    if (headMajor > baseMajor) return;
-    target.push(
-      `${head.package} ${subpath} ${label} is a newly added required member. Adding a required member is a breaking change: raise ${constantName} to the next major, or make it optional.`,
-    );
+    target.push(`${head.package} ${subpath} ${label} is a newly added required member.`);
   };
   const compareRecord = (before, after, subpath, label, outFailures, outAdditions) => {
     if (
@@ -418,8 +355,7 @@ export function compareReports({ base, head, today }) {
       if (!after) {
         const counterpart = name.endsWith("?") ? name.slice(0, -1) : `${name}?`;
         if (members && next[counterpart]) pushChanged(outFailures, subpath, label);
-        else if (!canRemove(before.deprecated))
-          outFailures.push(removalFailure(subpath, label, before.deprecated));
+        else outFailures.push(`${head.package} ${subpath} ${label} was removed.`);
         continue;
       }
       compareRecord(before, after, subpath, label, outFailures, outAdditions);
@@ -448,7 +384,6 @@ export function compareReports({ base, head, today }) {
       entryAdditions,
     );
   }
-  additions += entryAdditions.count;
 
   const baseRefGroups = new Map();
   for (const [key, record] of Object.entries(base.referenced ?? {})) {
@@ -528,42 +463,28 @@ export function compareReports({ base, head, today }) {
       if (!best) continue;
       claimed.add(best.index);
       failures.push(...best.failures);
-      additions += best.additions.count;
     }
   }
 
-  if (additions && !versionAtLeast(head.version, `${baseMajor}.${baseVersion[1] + 1}`)) {
-    failures.push(
-      `${head.package}: ${additions} entries or optional members added; raise ${constantName} to the next minor before release.`,
-    );
-  }
   return failures;
 }
 
 /**
- * @param {{ packageVersion: string; constant: string; frozen: boolean; pendingMinor: boolean; packageName?: string; constantName?: string }} options
+ * Ties the SDK package major to its protocol major.
+ *
+ * @param {{ packageVersion: string; constant: string; packageName?: string; constantName?: string }} options
  * @returns {string | null}
  */
 export function checkVersionTie({
   packageVersion,
   constant,
-  frozen,
-  pendingMinor,
   packageName = "package",
   constantName = "PLATFORM_VERSION",
 }) {
   const pkg = parseSemverMajorMinor(packageVersion);
   const proto = parseMajorMinor(constant);
   const failMessage = `${packageName} is ${packageVersion} but ${constantName} is ${constant}.`;
-  if (!pkg || !proto) return failMessage;
-  const [pkgMajor, pkgMinor] = pkg;
-  const [protoMajor, protoMinor] = proto;
-  if (pkgMajor !== protoMajor) return failMessage;
-  if (frozen) {
-    const minorMatches =
-      pkgMinor === protoMinor || (Boolean(pendingMinor) && pkgMinor === protoMinor - 1);
-    if (!minorMatches) return failMessage;
-  }
+  if (!pkg || !proto || pkg[0] !== proto[0]) return failMessage;
   return null;
 }
 
@@ -1346,54 +1267,6 @@ function readBaseReport(root, baseRef, relPath) {
   return JSON.parse(show.stdout);
 }
 
-function countAddedExports(base, head) {
-  let added = 0;
-  const countMembers = (prev, next, hostImplemented) => {
-    for (const [name, record] of Object.entries(next)) {
-      if (!(name in prev)) {
-        const counterpart = name.endsWith("?") ? name.slice(0, -1) : `${name}?`;
-        if ((name.endsWith("?") || hostImplemented) && !(counterpart in prev)) added += 1;
-      } else {
-        countMembers(
-          prev[name].members ?? {},
-          record.members ?? {},
-          Boolean(prev[name].hostImplemented),
-        );
-      }
-    }
-  };
-  for (const [subpath, headEntry] of Object.entries(head.entries ?? {})) {
-    const baseEntry = base.entries?.[subpath] ?? {};
-    for (const [name, record] of Object.entries(headEntry)) {
-      if (!(name in baseEntry)) added += 1;
-      else
-        countMembers(
-          baseEntry[name].members ?? {},
-          record.members ?? {},
-          Boolean(baseEntry[name].hostImplemented),
-        );
-    }
-  }
-  const baseByDecl = new Map();
-  for (const [key, record] of Object.entries(base.referenced ?? {})) {
-    const declName = referencedDeclarationName(key);
-    if (!baseByDecl.has(declName)) baseByDecl.set(declName, []);
-    baseByDecl.get(declName).push(record);
-  }
-  for (const [key, record] of Object.entries(head.referenced ?? {})) {
-    const declName = referencedDeclarationName(key);
-    const prevList = baseByDecl.get(declName);
-    if (prevList?.length === 1) {
-      countMembers(
-        prevList[0].members ?? {},
-        record.members ?? {},
-        Boolean(prevList[0].hostImplemented),
-      );
-    }
-  }
-  return added;
-}
-
 function describeDrift(committed, built) {
   if (!committed?.entries) return [];
   const changes = [];
@@ -1461,8 +1334,8 @@ export function writeReports({ root, packages, versions }) {
   return errors;
 }
 
-/** @param {{ root: string; packages: typeof REPORTED_PACKAGES; versions: { platform: string; webPlatform: string }; base?: (path: string) => ApiReport | null; today: string }} options */
-export function checkReports({ root, packages, versions, base, today }) {
+/** @param {{ root: string; packages: typeof REPORTED_PACKAGES; versions: { platform: string; webPlatform: string }; base?: (path: string) => ApiReport | null }} options */
+export function checkReports({ root, packages, versions, base }) {
   const { builtByDir, committedByDir, committedTextByDir } = prepareReports(
     root,
     packages,
@@ -1483,8 +1356,6 @@ export function checkReports({ root, packages, versions, base, today }) {
     const versionTie = checkVersionTie({
       packageVersion: manifest.version,
       constant: versions[spec.governedBy],
-      frozen: built.frozen,
-      pendingMinor: false,
       packageName: manifest.name,
       constantName: spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION",
     });
@@ -1499,34 +1370,23 @@ export function checkReports({ root, packages, versions, base, today }) {
       failures.push(
         `${relPath} is out of date. Run pnpm api-report:generate and review the diff.${detail}`,
       );
-      const constantName =
-        spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
-      if (built.frozen || committedJson?.frozen) {
-        failures.push(
-          `Removed or changed (-, ~): breaking, needs the next major of ${constantName}. Added (+): needs the next minor before the release.`,
-        );
-      } else {
-        failures.push(
-          `This report is unfrozen; once frozen, removed or changed (-, ~) will need the next major of ${constantName} and added (+) the next minor.`,
-        );
-      }
+      failures.push(
+        "Removed or changed entries (-, ~) can break extensions: describe them in a release-notes fragment with the breaking impact.",
+      );
     }
 
     failures.push(...deprecationErrors);
 
     if (base) {
-      const baseReport = base(relPath);
-      if (baseReport) {
-        const headForCompare = committedJson ?? built;
-        failures.push(...compareReports({ base: baseReport, head: headForCompare, today }));
-        const added = countAddedExports(baseReport, headForCompare);
-        if (added > 0) {
-          const constantName =
-            spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
-          notices.push(
-            `${added} entries or optional members added to ${headForCompare.package} since the base. Raise ${constantName} by one minor if this is the first addition since the last release.`,
-          );
-        }
+      const breaking = listBreakingChanges({
+        base: base(relPath),
+        head: committedJson ?? built,
+      });
+      if (breaking.length > 0) {
+        notices.push(
+          `${relPath} has breaking changes since the base. Describe them in a release-notes fragment with the breaking impact:`,
+          ...breaking.map((change) => `  ${change}`),
+        );
       }
     }
   }
@@ -1546,7 +1406,6 @@ function runCli(argv) {
       ? { failures: writeReports(options), notices: [] }
       : checkReports({
           ...options,
-          today: new Date().toISOString().slice(0, 10),
           base: baseRef ? (path) => readBaseReport(REPO_ROOT, baseRef, path) : undefined,
         });
   for (const notice of notices) console.log(notice);

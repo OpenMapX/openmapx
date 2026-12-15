@@ -6,7 +6,7 @@ import {
   buildReport,
   checkReports,
   checkVersionTie,
-  compareReports,
+  listBreakingChanges,
   parseDeprecation,
   REPORTED_PACKAGES,
   serializeReport,
@@ -212,44 +212,36 @@ describe("buildReport", () => {
 
 describe("parseDeprecation", () => {
   it.each([
-    ["since 1.3 (2026-12-01); removable from 2.1 and after 2027-06-01. x", /two minor/],
-    ["since 1.0 (2026-12-01); removable from 1.1 and after 2027-06-01. x", /two minor/],
-    ["since 1.0 (2026-12-01); removable from 1.2 and after 2027-05-31. x", /six months/],
     ["use something else", /form/],
+    ["since 1.0 (2026-02-30); removable from 1.2 and after 2027-06-01. x", /ISO date/],
   ])("rejects %s", (text, message) => {
     expect(parseDeprecation(text)).toEqual({ error: expect.stringMatching(message) });
   });
-  it("accepts the next major as removal version", () => {
+  it("accepts any planned removal version and date during beta", () => {
     expect(
-      parseDeprecation("since 1.3 (2026-12-01); removable from 2.0 and after 2027-06-01. x"),
-    ).toMatchObject({ removableFrom: "2.0" });
+      parseDeprecation("since 1.3 (2026-12-01); removable from 1.4 and after 2026-12-15. x"),
+    ).toMatchObject({ removableFrom: "1.4", removableAfter: "2026-12-15" });
   });
 });
 
-describe("compareReports", () => {
-  it("allows a minor backend protocol bump after the SDK freezes", () => {
+describe("listBreakingChanges", () => {
+  it("lists nothing without a base or for an unchanged report", () => {
     const base: ReturnType<typeof buildReport> = JSON.parse(
       readFileSync(
         resolve(import.meta.dirname, "../packages/integration-sdk/api-report.json"),
         "utf8",
       ),
     );
-    base.frozen = true;
-    const head = structuredClone(base);
-    const [major, minor] = base.version.split(".");
-    head.version = `${major}.${Number(minor) + 1}`;
-    const version = required(head.entries["."]?.PLATFORM_VERSION);
-    if (version.signature === JSON.stringify(base.version))
-      version.signature = JSON.stringify(head.version);
-    expect(compareReports({ base, head, today: "2027-07-01" })).toEqual([]);
+    expect(listBreakingChanges({ base: null, head: base })).toEqual([]);
+    expect(listBreakingChanges({ base, head: structuredClone(base) })).toEqual([]);
   });
 
   const baseline = {
     schemaVersion: 1,
-    package: "@fixture/frozen",
+    package: "@fixture/sdk",
     governedBy: "webPlatform",
     version: "1.0",
-    frozen: true,
+    frozen: false,
     entries: {
       ".": {
         fn: { kind: "function", signature: "(x: string): void", deprecated: DEP },
@@ -289,6 +281,15 @@ describe("compareReports", () => {
       },
     ],
     [
+      "member modifier",
+      (next: typeof baseline) => {
+        required(required(required(next.entries["."]).I).members).x = {
+          modifiers: ["readonly"],
+          signature: "string",
+        };
+      },
+    ],
+    [
       "optional to required",
       (next: typeof baseline) => {
         const members = required(required(required(next.entries["."]).I).members);
@@ -324,97 +325,41 @@ describe("compareReports", () => {
       },
     ],
     [
-      "enum removal",
-      (next: typeof baseline) => {
-        required(required(next.entries["."]).E).signature = "A = 1";
-      },
-    ],
-    [
       "referenced type",
       (next: typeof baseline) => {
         required(required(required(required(next.referenced).Hidden).members).value).signature =
           "number";
       },
     ],
-  ])("requires a major for %s changes", (_name, mutate) => {
+  ])("lists a %s change, whatever the version", (_name, mutate) => {
     const next = structuredClone(baseline);
     mutate(next);
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([
-      expect.stringMatching(/breaking.*WEB_PLATFORM_VERSION.*major/),
-    ]);
+    expect(listBreakingChanges({ base: baseline, head: next })).toHaveLength(1);
     next.version = "2.0";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([]);
+    expect(listBreakingChanges({ base: baseline, head: next })).toHaveLength(1);
   });
-  it.each(["export", "optional member"])("requires a minor for an added %s", (kind) => {
+  it("lists a removed export even when it was deprecated", () => {
+    const next = structuredClone(baseline);
+    delete required(next.entries["."]).fn;
+    delete required(next.entries["."]).I;
+    expect(listBreakingChanges({ base: baseline, head: next })).toEqual([
+      "@fixture/sdk . fn was removed.",
+      "@fixture/sdk . I was removed.",
+    ]);
+  });
+  it.each(["export", "optional member"])("does not list an added %s", (kind) => {
     const next = structuredClone(baseline);
     if (kind === "export") required(next.entries["."]).added = { kind: "const", signature: "1" };
     else
       required(required(required(next.entries["."]).I).members)["added?"] = { signature: "string" };
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([
-      expect.stringMatching(/WEB_PLATFORM_VERSION.*minor/),
-    ]);
-    next.version = "1.1";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([]);
+    expect(listBreakingChanges({ base: baseline, head: next })).toEqual([]);
   });
-  it("refuses unfreezing even with a major increase", () => {
-    expect(
-      compareReports({
-        base: baseline,
-        head: { ...baseline, frozen: false, version: "2.0" },
-        today: "2027-07-01",
-      }),
-    ).toEqual([expect.stringContaining("frozen cannot be set back to false")]);
+  it("ignores a frozen flag", () => {
+    expect(listBreakingChanges({ base: { ...baseline, frozen: true }, head: baseline })).toEqual(
+      [],
+    );
   });
-  it("requires prior deprecation even for a removal in a new major", () => {
-    const next = structuredClone(baseline);
-    delete required(next.entries["."]).I;
-    next.version = "2.0";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([
-      expect.stringContaining("without prior deprecation"),
-    ]);
-  });
-  it("requires a major even after a deprecated export's removal window", () => {
-    const next = structuredClone(baseline);
-    delete required(next.entries["."]).fn;
-    next.version = "1.2";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toHaveLength(1);
-    next.version = "2.0";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([]);
-  });
-  const head = (over: Partial<ReturnType<typeof buildReport>>) => ({
-    ...report(),
-    frozen: true,
-    ...over,
-  });
-  const without = (name: string) => {
-    const copy = structuredClone(report());
-    delete copy.entries["."]?.[name];
-    return copy;
-  };
-  it("accepts any change while the report is not frozen", () => {
-    expect(
-      compareReports({
-        base: report(),
-        head: { ...without("LIMIT"), frozen: false },
-        today: "2027-01-01",
-      }),
-    ).toEqual([]);
-  });
-  it("refuses a removed export in the same major", () => {
-    const failures = compareReports({
-      base: head({}),
-      head: { ...without("LIMIT"), frozen: true },
-      today: "2027-01-01",
-    });
-    expect(failures).toEqual([expect.stringContaining("LIMIT")]);
-  });
-  it("refuses removing a member before its window has passed, in a new major too", () => {
-    const next = structuredClone(head({ version: "2.0" }));
-    delete next.entries["."]?.Ctx?.members?.["cron?"];
-    expect(compareReports({ base: head({}), head: next, today: "2027-05-31" })).toHaveLength(1);
-    expect(compareReports({ base: head({}), head: next, today: "2027-06-01" })).toEqual([]);
-  });
-  it("treats added required members as minor on @hostImplemented interfaces and major otherwise", () => {
+  it("treats added required members as additive on @hostImplemented interfaces and breaking otherwise", () => {
     const tempRoot = createTempPackage({
       "src/index.ts": [
         "/** @hostImplemented */",
@@ -423,7 +368,7 @@ describe("compareReports", () => {
       ].join("\n"),
     });
     try {
-      const base = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
+      const base = buildReport({ ...options, root: tempRoot });
       writeFileSync(
         join(tempRoot, "pkg/src/index.ts"),
         [
@@ -432,12 +377,9 @@ describe("compareReports", () => {
           "export interface AuthorIface { id: string; }",
         ].join("\n"),
       );
-      const headSame = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
-      expect(compareReports({ base, head: headSame, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/PLATFORM_VERSION.*minor/),
-      ]);
-      const headMinor = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.1" });
-      expect(compareReports({ base, head: headMinor, today: "2027-07-01" })).toEqual([]);
+      expect(
+        listBreakingChanges({ base, head: buildReport({ ...options, root: tempRoot }) }),
+      ).toEqual([]);
       // Adding @hostImplemented alongside a required member on a previously author-implemented interface stays breaking.
       writeFileSync(
         join(tempRoot, "pkg/src/index.ts"),
@@ -448,12 +390,13 @@ describe("compareReports", () => {
           "export interface AuthorIface { id: string; extra: number; }",
         ].join("\n"),
       );
-      const headSneaky = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.1" });
-      expect(compareReports({ base, head: headSneaky, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/AuthorIface changed.*breaking.*major/),
-        expect.stringMatching(/AuthorIface\.extra.*required member.*breaking.*major/),
+      expect(
+        listBreakingChanges({ base, head: buildReport({ ...options, root: tempRoot }) }),
+      ).toEqual([
+        expect.stringMatching(/AuthorIface changed its signature/),
+        expect.stringMatching(/AuthorIface\.extra is a newly added required member/),
       ]);
-      // Adding @hostImplemented alone on a frozen interface counts as a changed entry (major).
+      // Adding or removing @hostImplemented alone counts as a changed entry.
       writeFileSync(
         join(tempRoot, "pkg/src/index.ts"),
         [
@@ -463,32 +406,9 @@ describe("compareReports", () => {
           "export interface AuthorIface { id: string; }",
         ].join("\n"),
       );
-      const headTagAdded10 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "1.0",
-      });
-      const headTagAdded11 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "1.1",
-      });
-      const headTagAdded20 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "2.0",
-      });
-      expect(compareReports({ base, head: headTagAdded10, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/AuthorIface.*breaking.*PLATFORM_VERSION.*major/),
-      ]);
-      expect(compareReports({ base, head: headTagAdded11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/AuthorIface.*breaking.*PLATFORM_VERSION.*major/),
-      ]);
-      expect(compareReports({ base, head: headTagAdded20, today: "2027-07-01" })).toEqual([]);
-      // Removing @hostImplemented alone on a frozen interface also counts as a changed entry (major).
+      expect(
+        listBreakingChanges({ base, head: buildReport({ ...options, root: tempRoot }) }),
+      ).toEqual([expect.stringMatching(/AuthorIface changed its signature/)]);
       writeFileSync(
         join(tempRoot, "pkg/src/index.ts"),
         [
@@ -496,143 +416,54 @@ describe("compareReports", () => {
           "export interface AuthorIface { id: string; }",
         ].join("\n"),
       );
-      const headTagRemoved11 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "1.1",
-      });
-      const headTagRemoved20 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "2.0",
-      });
-      expect(compareReports({ base, head: headTagRemoved11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/HostCtx.*breaking.*PLATFORM_VERSION.*major/),
-      ]);
-      expect(compareReports({ base, head: headTagRemoved20, today: "2027-07-01" })).toEqual([]);
+      expect(
+        listBreakingChanges({ base, head: buildReport({ ...options, root: tempRoot }) }),
+      ).toEqual([expect.stringMatching(/HostCtx changed its signature/)]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
   it("does not extend host-implemented leniency through an untagged intersecting type alias", () => {
-    const tempRoot = createTempPackage({
-      "src/index.ts": [
+    const source = (tagged: string, indirect: string, pure: string) =>
+      [
         "/** @hostImplemented */",
-        "export interface Tagged { id: string; }",
+        `export interface Tagged { id: string;${tagged} }`,
         "export type Intersected = Tagged & { x: number };",
         "/** @hostImplemented */",
-        "export interface Indirect { id: string; }",
+        `export interface Indirect { id: string;${indirect} }`,
         "export type DirectAlias = Indirect;",
         "export type IndirectIntersected = DirectAlias & { y: string };",
         "/** @hostImplemented */",
-        "export interface PureHost { id: string; }",
+        `export interface PureHost { id: string;${pure} }`,
         "export type PureFn = (ctx: PureHost) => void;",
-      ].join("\n"),
-    });
+      ].join("\n");
+    const tempRoot = createTempPackage({ "src/index.ts": source("", "", "") });
     try {
-      const base = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
-      writeFileSync(
-        join(tempRoot, "pkg/src/index.ts"),
-        [
-          "/** @hostImplemented */",
-          "export interface Tagged { id: string; extra: boolean; }",
-          "export type Intersected = Tagged & { x: number };",
-          "/** @hostImplemented */",
-          "export interface Indirect { id: string; }",
-          "export type DirectAlias = Indirect;",
-          "export type IndirectIntersected = DirectAlias & { y: string };",
-          "/** @hostImplemented */",
-          "export interface PureHost { id: string; }",
-          "export type PureFn = (ctx: PureHost) => void;",
-        ].join("\n"),
-      );
-      const headTagged11 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "1.1",
-      });
-      const headTagged20 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "2.0",
-      });
-      expect(compareReports({ base, head: headTagged11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/Tagged\.extra.*required member.*breaking.*major/),
+      const base = buildReport({ ...options, root: tempRoot });
+      const headFor = (tagged: string, indirect: string, pure: string) => {
+        writeFileSync(join(tempRoot, "pkg/src/index.ts"), source(tagged, indirect, pure));
+        return buildReport({ ...options, root: tempRoot });
+      };
+      expect(listBreakingChanges({ base, head: headFor(" extra: boolean;", "", "") })).toEqual([
+        expect.stringMatching(/Tagged\.extra is a newly added required member/),
       ]);
-      expect(compareReports({ base, head: headTagged20, today: "2027-07-01" })).toEqual([]);
-
-      writeFileSync(
-        join(tempRoot, "pkg/src/index.ts"),
-        [
-          "/** @hostImplemented */",
-          "export interface Tagged { id: string; }",
-          "export type Intersected = Tagged & { x: number };",
-          "/** @hostImplemented */",
-          "export interface Indirect { id: string; extra: boolean; }",
-          "export type DirectAlias = Indirect;",
-          "export type IndirectIntersected = DirectAlias & { y: string };",
-          "/** @hostImplemented */",
-          "export interface PureHost { id: string; }",
-          "export type PureFn = (ctx: PureHost) => void;",
-        ].join("\n"),
-      );
-      const headIndirect11 = buildReport({
-        ...options,
-        root: tempRoot,
-        frozen: true,
-        version: "1.1",
-      });
-      expect(compareReports({ base, head: headIndirect11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/Indirect\.extra.*required member.*breaking.*major/),
+      expect(listBreakingChanges({ base, head: headFor("", " extra: boolean;", "") })).toEqual([
+        expect.stringMatching(/Indirect\.extra is a newly added required member/),
       ]);
-
-      writeFileSync(
-        join(tempRoot, "pkg/src/index.ts"),
-        [
-          "/** @hostImplemented */",
-          "export interface Tagged { id: string; }",
-          "export type Intersected = Tagged & { x: number };",
-          "/** @hostImplemented */",
-          "export interface Indirect { id: string; }",
-          "export type DirectAlias = Indirect;",
-          "export type IndirectIntersected = DirectAlias & { y: string };",
-          "/** @hostImplemented */",
-          "export interface PureHost { id: string; extra: boolean; }",
-          "export type PureFn = (ctx: PureHost) => void;",
-        ].join("\n"),
-      );
-      const headPure11 = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.1" });
-      expect(compareReports({ base, head: headPure11, today: "2027-07-01" })).toEqual([]);
+      expect(listBreakingChanges({ base, head: headFor("", "", " extra: boolean;") })).toEqual([]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
-  it("requires a major when member modifiers change on a frozen report", () => {
-    const next = structuredClone(baseline);
-    required(required(required(next.entries["."]).I).members).x = {
-      modifiers: ["readonly"],
-      signature: "string",
-    };
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([
-      expect.stringMatching(/breaking.*WEB_PLATFORM_VERSION.*major/),
-    ]);
-    next.version = "2.0";
-    expect(compareReports({ base: baseline, head: next, today: "2027-07-01" })).toEqual([]);
-  });
-  it("allows a referenced type to become exported, disappear with a deprecated caller, or rename on collision", () => {
+  it("allows a referenced type to become exported, disappear with its caller, or rename on collision", () => {
     // Case (a): unexported referenced type gains export
     const rootA = createTempPackage({
       "src/index.ts": "interface Opts { a: string; }\nexport function run(o: Opts): void {}",
     });
-    // Case (b): deprecated export using a referenced type is removed in 2.0 after its window
-    const depTag =
-      "since 1.0 (2026-12-01); removable from 1.2 and after 2027-06-01. Use nextRun instead.";
+    // Case (b): an export using a referenced type is removed
     const rootB = createTempPackage({
-      "src/index.ts": `interface FOpts { a: string; }\n/** @deprecated ${depTag} */\nexport function oldRun(o?: FOpts): void {}\nexport function keep(): void {}`,
+      "src/index.ts":
+        "interface FOpts { a: string; }\nexport function oldRun(o?: FOpts): void {}\nexport function keep(): void {}",
     });
     // Case (c): second unexported type of the same name causes key rename Opts -> Opts@pkg/src/a.ts
     const rootC = createTempPackage({
@@ -640,31 +471,30 @@ describe("compareReports", () => {
       "src/index.ts": 'export { runA } from "./a";',
     });
     try {
-      const baseA = buildReport({ ...options, root: rootA, frozen: true, version: "1.0" });
+      const baseA = buildReport({ ...options, root: rootA });
       writeFileSync(
         join(rootA, "pkg/src/index.ts"),
         "export interface Opts { a: string; }\nexport function run(o: Opts): void {}",
       );
-      const headA11 = buildReport({ ...options, root: rootA, frozen: true, version: "1.1" });
-      expect(compareReports({ base: baseA, head: headA11, today: "2027-07-01" })).toEqual([]);
-      // If Opts also changed when exported, 1.1 must still fail and 2.0 must pass.
+      expect(
+        listBreakingChanges({ base: baseA, head: buildReport({ ...options, root: rootA }) }),
+      ).toEqual([]);
+      // If Opts also changed when exported, the change is breaking.
       writeFileSync(
         join(rootA, "pkg/src/index.ts"),
         "export interface Opts { a: number; }\nexport function run(o: Opts): void {}",
       );
-      const headABreak11 = buildReport({ ...options, root: rootA, frozen: true, version: "1.1" });
-      expect(compareReports({ base: baseA, head: headABreak11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/breaking.*PLATFORM_VERSION.*major/),
-      ]);
-      const headABreak20 = buildReport({ ...options, root: rootA, frozen: true, version: "2.0" });
-      expect(compareReports({ base: baseA, head: headABreak20, today: "2027-07-01" })).toEqual([]);
+      expect(
+        listBreakingChanges({ base: baseA, head: buildReport({ ...options, root: rootA }) }),
+      ).toEqual([expect.stringMatching(/Opts\.a changed its signature/)]);
 
-      const baseB = buildReport({ ...options, root: rootB, frozen: true, version: "1.0" });
+      const baseB = buildReport({ ...options, root: rootB });
       writeFileSync(join(rootB, "pkg/src/index.ts"), "export function keep(): void {}");
-      const headB20 = buildReport({ ...options, root: rootB, frozen: true, version: "2.0" });
-      expect(compareReports({ base: baseB, head: headB20, today: "2027-07-01" })).toEqual([]);
+      expect(
+        listBreakingChanges({ base: baseB, head: buildReport({ ...options, root: rootB }) }),
+      ).toEqual([expect.stringMatching(/oldRun was removed/)]);
 
-      const baseC = buildReport({ ...options, root: rootC, frozen: true, version: "1.0" });
+      const baseC = buildReport({ ...options, root: rootC });
       writeFileSync(
         join(rootC, "pkg/src/b.ts"),
         "export interface Opts { b: number; }\nexport function runB(o: Opts): void {}",
@@ -673,21 +503,18 @@ describe("compareReports", () => {
         join(rootC, "pkg/src/index.ts"),
         'export { runA } from "./a";\nexport { runB } from "./b";',
       );
-      const headC11 = buildReport({ ...options, root: rootC, frozen: true, version: "1.1" });
-      expect(headC11.referenced?.["Opts@pkg/src/a.ts"]).toBeDefined();
-      expect(headC11.referenced?.["Opts@pkg/src/b.ts"]).toBeDefined();
-      expect(compareReports({ base: baseC, head: headC11, today: "2027-07-01" })).toEqual([]);
-      // Changing a.ts's Opts alongside the collision must still fail in 1.1 and pass in 2.0.
+      const headC = buildReport({ ...options, root: rootC });
+      expect(headC.referenced?.["Opts@pkg/src/a.ts"]).toBeDefined();
+      expect(headC.referenced?.["Opts@pkg/src/b.ts"]).toBeDefined();
+      expect(listBreakingChanges({ base: baseC, head: headC })).toEqual([]);
+      // Changing a.ts's Opts alongside the collision is still breaking.
       writeFileSync(
         join(rootC, "pkg/src/a.ts"),
         "export interface Opts { a: boolean; }\nexport function runA(o: Opts): void {}",
       );
-      const headCBreak11 = buildReport({ ...options, root: rootC, frozen: true, version: "1.1" });
-      expect(compareReports({ base: baseC, head: headCBreak11, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/breaking.*PLATFORM_VERSION.*major/),
-      ]);
-      const headCBreak20 = buildReport({ ...options, root: rootC, frozen: true, version: "2.0" });
-      expect(compareReports({ base: baseC, head: headCBreak20, today: "2027-07-01" })).toEqual([]);
+      expect(
+        listBreakingChanges({ base: baseC, head: buildReport({ ...options, root: rootC }) }),
+      ).toEqual([expect.stringMatching(/Opts\.a changed its signature/)]);
     } finally {
       rmSync(rootA, { recursive: true, force: true });
       rmSync(rootB, { recursive: true, force: true });
@@ -697,17 +524,10 @@ describe("compareReports", () => {
 });
 
 describe("checkVersionTie", () => {
-  const tie = (packageVersion: string, constant: string, frozen: boolean, pendingMinor = false) =>
-    checkVersionTie({ packageVersion, constant, frozen, pendingMinor });
-  it("ties only the major before the report is frozen", () => {
-    expect(tie("1.0.0", "1.3", false)).toBeNull();
-    expect(tie("0.1.0", "1.0", false)).toMatch(/0\.1\.0/);
-  });
-  it("ties the minor once frozen, allowing one behind while a minor change is pending", () => {
-    expect(tie("1.1.2", "1.1", true)).toBeNull();
-    expect(tie("1.0.4", "1.1", true)).toMatch(/1\.0\.4/);
-    expect(tie("1.0.4", "1.1", true, true)).toBeNull();
-    expect(tie("1.0.4", "1.2", true, true)).toMatch(/1\.0\.4/);
+  it("ties only the major to the protocol", () => {
+    expect(checkVersionTie({ packageVersion: "1.0.0", constant: "1.3" })).toBeNull();
+    expect(checkVersionTie({ packageVersion: "1.4.2", constant: "1.1" })).toBeNull();
+    expect(checkVersionTie({ packageVersion: "0.1.0", constant: "1.0" })).toMatch(/0\.1\.0/);
   });
 });
 
@@ -1025,28 +845,9 @@ describe("additional export kinds and machine independence", () => {
 describe("checkReports", () => {
   const packages = [{ directory: "pkg", governedBy: "platform" }] as const;
   const versions = { platform: "1.0", webPlatform: "1.0" };
-  it("rejects a frozen SDK minor behind its protocol even while the report is stale", () => {
+  it("rejects a package major that no longer matches its protocol", () => {
     const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
-    try {
-      writeReports({ root: tempRoot, packages, versions });
-      const path = join(tempRoot, "pkg/api-report.json");
-      const report = JSON.parse(readFileSync(path, "utf8"));
-      writeFileSync(path, serializeReport({ ...report, frozen: true }));
-      const result = checkReports({
-        root: tempRoot,
-        packages,
-        versions: { ...versions, platform: "1.1" },
-        today: "2027-07-01",
-      });
-      expect(result.failures).toContain("@fixture/temp is 1.0.0 but PLATFORM_VERSION is 1.1.");
-      expect(result.failures.some((failure: string) => failure.includes("out of date"))).toBe(true);
-    } finally {
-      rmSync(tempRoot, { recursive: true, force: true });
-    }
-  });
-  it("rejects a package version that no longer matches its protocol", () => {
-    const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
-    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
+    const args = { root: tempRoot, packages, versions };
     try {
       writeReports(args);
       const path = join(tempRoot, "pkg/package.json");
@@ -1059,9 +860,9 @@ describe("checkReports", () => {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
-  it("checks drift, malformed deprecations, base compatibility and addition notices", () => {
+  it("checks drift and malformed deprecations, and names breaking changes since the base", () => {
     const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
-    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
+    const args = { root: tempRoot, packages, versions };
     try {
       writeReports(args);
       expect(checkReports(args)).toEqual({ failures: [], notices: [] });
@@ -1070,9 +871,7 @@ describe("checkReports", () => {
       const drift = checkReports(args);
       expect(drift.failures.join("\n")).toMatch(/out of date.*api-report:generate.*~value/);
       expect(drift.failures.join("\n").match(/api-report:generate/g)).toHaveLength(1);
-      expect(drift.failures.join("\n")).toContain("This report is unfrozen;");
-      expect(drift.failures.join("\n")).toMatch(/PLATFORM_VERSION/);
-      expect(drift.failures.join("\n")).toMatch(/minor/);
+      expect(drift.failures.join("\n")).toMatch(/release-notes fragment with the breaking impact/);
       writeFileSync(
         join(tempRoot, "pkg/src/index.ts"),
         "/** @deprecated invalid */\nexport const value = 1;",
@@ -1081,21 +880,26 @@ describe("checkReports", () => {
         expect.stringContaining("Deprecation tag does not match required form"),
       ]);
       writeFileSync(join(tempRoot, "pkg/src/index.ts"), "export const value = 1;");
-      const base = { ...stored, frozen: true, entries: { ".": {} } };
-      expect(checkReports({ ...args, base: () => base }).failures).toEqual([
-        expect.stringContaining("frozen cannot be set back to false"),
-      ]);
       const additiveBase = { ...stored, entries: { ".": {} } };
-      expect(checkReports({ ...args, base: () => additiveBase }).notices).toEqual([
-        expect.stringMatching(/1 entries or optional members added.*PLATFORM_VERSION.*minor/),
-      ]);
+      expect(checkReports({ ...args, base: () => additiveBase })).toEqual({
+        failures: [],
+        notices: [],
+      });
+      const removedBase = { ...stored, entries: { ".": { ...stored.entries["."], gone: {} } } };
+      expect(checkReports({ ...args, base: () => removedBase })).toEqual({
+        failures: [],
+        notices: [
+          expect.stringMatching(/pkg\/api-report\.json has breaking changes.*breaking impact/),
+          "  @fixture/temp . gone was removed.",
+        ],
+      });
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
-  it("keeps frozen on write and counts added optional members", () => {
+  it("keeps frozen on write without applying version rules", () => {
     const tempRoot = createTempPackage({ "src/index.ts": "export interface I { x: string }" });
-    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
+    const args = { root: tempRoot, packages, versions };
     try {
       const base = buildReport({ ...options, root: tempRoot, frozen: true });
       writeFileSync(join(tempRoot, "pkg/api-report.json"), serializeReport(base));
@@ -1107,27 +911,18 @@ describe("checkReports", () => {
       expect(JSON.parse(readFileSync(join(tempRoot, "pkg/api-report.json"), "utf8")).frozen).toBe(
         true,
       );
-      const result = checkReports({ ...args, base: () => base });
-      expect(result.failures).toEqual([expect.stringMatching(/PLATFORM_VERSION.*minor/)]);
-      expect(result.notices).toEqual([
-        expect.stringMatching(/1 entries or optional members added/),
-      ]);
+      expect(checkReports({ ...args, base: () => base })).toEqual({ failures: [], notices: [] });
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
-  it("reports WEB_PLATFORM_VERSION, caps drift detail at 20 names, and reports version-only drift", () => {
+  it("caps drift detail at 20 names and reports version-only drift", () => {
     const exports22 = Array.from({ length: 22 }, (_, i) => `export const v${i} = ${i};`).join("\n");
     const tempRoot = createTempPackage({ "src/index.ts": exports22 });
     const webPackages = [{ directory: "pkg", governedBy: "webPlatform" }] as const;
-    const args = { root: tempRoot, packages: webPackages, versions, today: "2027-07-01" };
+    const args = { root: tempRoot, packages: webPackages, versions };
     try {
-      const base = buildReport({
-        ...options,
-        root: tempRoot,
-        governedBy: "webPlatform",
-        frozen: true,
-      });
+      const base = buildReport({ ...options, root: tempRoot, governedBy: "webPlatform" });
       writeFileSync(join(tempRoot, "pkg/api-report.json"), serializeReport(base));
       // Version-only drift
       const versionDrift = checkReports({
@@ -1135,7 +930,6 @@ describe("checkReports", () => {
         versions: { platform: "1.0", webPlatform: "1.1" },
       });
       expect(versionDrift.failures.join("\n")).toContain("(~version)");
-      expect(versionDrift.failures.join("\n")).toContain("WEB_PLATFORM_VERSION");
       // >20 drifted names capped at 20
       const changed22 = Array.from({ length: 22 }, (_, i) => `export const v${i} = ${i + 1};`).join(
         "\n",
@@ -1145,44 +939,7 @@ describe("checkReports", () => {
       expect(manyDrift.failures[0]).toContain("and 2 more");
       expect(manyDrift.failures[0]).not.toContain("~v8");
       expect(manyDrift.failures[0]).not.toContain("~v9");
-      expect(manyDrift.failures.join("\n")).toMatch(
-        /Removed or changed \(-, ~\).*major.*WEB_PLATFORM_VERSION/,
-      );
       expect(manyDrift.failures.join("\n").match(/api-report:generate/g)).toHaveLength(1);
-    } finally {
-      rmSync(tempRoot, { recursive: true, force: true });
-    }
-  });
-  it("requires a minor for optional additions on referenced types and counts host-implemented additions in notices", () => {
-    const tempRoot = createTempPackage({
-      "src/index.ts": [
-        "interface Hidden { a: string; }",
-        "/** @hostImplemented */",
-        "export interface HostCtx { id: string; }",
-        "export function run(h: Hidden): void {}",
-      ].join("\n"),
-    });
-    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
-    try {
-      const base = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
-      writeFileSync(
-        join(tempRoot, "pkg/src/index.ts"),
-        [
-          "interface Hidden { a: string; extra?: number; }",
-          "/** @hostImplemented */",
-          "export interface HostCtx { id: string; nextMethod(): void; }",
-          "export function run(h: Hidden): void {}",
-        ].join("\n"),
-      );
-      const headSame = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
-      expect(compareReports({ base, head: headSame, today: "2027-07-01" })).toEqual([
-        expect.stringMatching(/2 entries or optional members added.*PLATFORM_VERSION.*minor/),
-      ]);
-      writeFileSync(join(tempRoot, "pkg/api-report.json"), serializeReport(headSame));
-      const checked = checkReports({ ...args, base: () => base });
-      expect(checked.notices).toEqual([
-        expect.stringMatching(/2 entries or optional members added/),
-      ]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }

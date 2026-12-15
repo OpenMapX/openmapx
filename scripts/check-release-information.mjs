@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { matchesGlob, posix, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseAllDocuments, parseDocument } from "yaml";
@@ -22,6 +23,11 @@ const globalInputs = new Set([
   "LICENSE",
   "LICENSING.md",
 ]);
+// The committed reports of REPORTED_PACKAGES in scripts/api-report.mjs.
+const sdkApiReports = [
+  "packages/integration-sdk/api-report.json",
+  "packages/web-sdk/api-report.json",
+];
 const notePath = (path) =>
   /^\.changeset\/[a-z0-9][a-z0-9-]*\.md$/.test(path) && path !== ".changeset/README.md";
 const fragmentPath = (path) =>
@@ -558,6 +564,13 @@ export function contributionCheck({ before, after, changed, body }) {
   const required = new Set(disposition.impacts.filter((x) => importantImpacts.includes(x)));
   if (changed.some((path) => /^apps\/api\/src\/db\/migrations\/.*\.sql$/.test(path)))
     required.add("migration");
+  const breakingApi = [];
+  for (const path of changed.filter((item) => sdkApiReports.includes(item))) {
+    const head = after.json(path);
+    // Loaded only here: the report comparison imports the TypeScript compiler.
+    const { listBreakingChanges } = createRequire(import.meta.url)("./api-report.mjs");
+    if (head) breakingApi.push(...listBreakingChanges({ base: before.json(path), head }));
+  }
   const covered = new Set();
   const fragments = changed.filter(fragmentPath);
   const added = fragments.filter((path) => !before.entries.has(path));
@@ -598,6 +611,10 @@ export function contributionCheck({ before, after, changed, body }) {
   }
   if (covered.size && disposition.impacts.some((x) => ["none", "ordinary"].includes(x)))
     errors.push("Product impact declaration contradicts the committed important product fragment");
+  if (breakingApi.length && !covered.has("breaking"))
+    errors.push(
+      `Breaking SDK API change (${breakingApi.slice(0, 5).join(" ")}${breakingApi.length > 5 ? ` and ${breakingApi.length - 5} more` : ""}) requires a committed release-notes fragment with impacts: [breaking] that tells extension developers what to change`,
+    );
   for (const impact of required)
     if (!covered.has(impact))
       errors.push(

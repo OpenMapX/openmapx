@@ -71,7 +71,7 @@ These manifest fields, and `databaseMigrationHead` and `stateEpoch`, are frozen 
 
 ## Deprecations and the upgrade floor
 
-- A renamed or removed environment variable, setting key, service configuration key of a built-in service, host CLI command or flag, admin API route or request field keeps working, mapped to its replacement, for at least two named minor releases and six months after the release that deprecates it, whichever is longer. This matches the extension platform's promise for SDK exports ([Extension compatibility](./extension-compatibility.md#deprecation-promise)).
+- A renamed or removed environment variable, setting key, service configuration key of a built-in service, host CLI command or flag, admin API route or request field keeps working, mapped to its replacement, for at least two named minor releases and six months after the release that deprecates it, whichever is longer.
 - A release that removes a deprecated name raises `upgradeFloor` in `release-floor.json` to at least the release that introduced the replacement ([Ordering fields and the upgrade floor](#ordering-fields-and-the-upgrade-floor)), so an instance can never skip the releases that warned it.
 - Exceptions: a security necessity, or a new `stateEpoch`. Both are marked `breaking`. Names stored in the database are migrated by SQL migrations.
 - Experimental surfaces may be marked so in the documentation and are exempt.

@@ -6,7 +6,7 @@ For a source checkout, [pack the SDK and its companion dependencies](https://doc
 
 `openmapx-ext build` leaves this package and its subpaths external. Never bundle the SDK into an extension: OpenMapX provides it at runtime, preserving the host's shared instances and source policies. Private workspace implementations are inlined into the SDK's published files; consumers install no private host packages.
 
-The SDK's major version matches the `platform` protocol major. Once its API report is frozen, its minor matches the protocol minor. The first publication uses `1.0.0`. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and deprecation policy.
+The SDK's major version matches the `platform` protocol major. During beta the SDK can change in breaking ways; each breaking change is announced in the release notes with what to change. The first publication uses `1.0.0`. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and the beta change policy.
 
 Use the root entry point for context and registration contracts, domain subpaths for provider types and helpers, and `@openmapx/integration-sdk/testing` for `createMockIntegrationContext`. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
 

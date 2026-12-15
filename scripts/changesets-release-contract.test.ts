@@ -733,6 +733,39 @@ describe("important product fragments", () => {
       }).status,
     ).toBe(1);
   });
+  it("requires a breaking fragment for a breaking SDK API report change only", () => {
+    const path = "packages/integration-sdk/api-report.json";
+    const report = (members: Record<string, { signature: string }>) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        package: "@fixture/sdk",
+        governedBy: "platform",
+        version: "1.0",
+        frozen: false,
+        entries: { ".": { Ctx: { kind: "interface", signature: "", members } } },
+        referenced: {},
+      });
+    const f = fixture();
+    f.write(path, report({ id: { signature: "string" } }));
+    f.git("add", ".");
+    f.git("commit", "-m", "test: SDK report");
+    f.advanceBase();
+    expect(
+      f.run({ [path]: report({ id: { signature: "string" }, "label?": { signature: "string" } }) })
+        .status,
+    ).toBe(0);
+    f.advanceBase();
+    const removed = f.run({ [path]: report({ "label?": { signature: "string" } }) });
+    expect(removed.status).toBe(1);
+    expect(removed.output).toContain("@fixture/sdk . Ctx.id was removed.");
+    expect(removed.output).toContain("impacts: [breaking]");
+    expect(
+      f.run(
+        { "release-notes/sdk-change.md": fragment("breaking") },
+        "## Release and upgrade impact\n\nProduct impact: breaking\n",
+      ).status,
+    ).toBe(0);
+  }, 60_000);
   it("requires both audiences' notes on a mixed change", () => {
     expect(
       fixture().run(
