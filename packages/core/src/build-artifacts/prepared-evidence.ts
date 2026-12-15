@@ -45,7 +45,8 @@ export function preparedArtifactPath(dataRoot: string, path: string): string {
   }
   return path;
 }
-function excluded(path: string, dir: boolean, patterns: readonly string[]) {
+/** Whether a build input the artifact leaves out, such as a linked source extract. */
+export function excludedArtifactPath(path: string, dir: boolean, patterns: readonly string[]) {
   return patterns.some((pattern) =>
     pattern.startsWith("*.")
       ? path.endsWith(pattern.slice(1))
@@ -61,7 +62,7 @@ export function incompletePreparedLayout(
   const has = (p: string) => files.some((file) => file.path === p && file.sizeBytes > 0);
   if (
     service === "osrm" &&
-    !["region.osrm", "region.osrm.partition", "region.osrm.cells", "region.osrm.mldgr"].every((n) =>
+    !["region.osrm.partition", "region.osrm.cells", "region.osrm.mldgr"].every((n) =>
       has(`osrm-graph/${n}`),
     )
   )
@@ -102,11 +103,11 @@ export async function capturePreparedBuildEvidence(options: {
       );
     if (stat.isSymbolicLink()) throw Error("Prepared artifact symlink refused");
     if (stat.isDirectory()) {
-      if (excluded(path, true, spec.exclude)) return;
+      if (excludedArtifactPath(path, true, spec.exclude)) return;
       const names = withDataDirectory(dataRoot, physical, (dir) => dir.listBounded(10000));
       for (const name of names) await visit(`${path}/${name}`);
     } else {
-      if (excluded(path, false, spec.exclude)) return;
+      if (excludedArtifactPath(path, false, spec.exclude)) return;
       const metadata = inspectDataFile(dataRoot, physical),
         previous = known.get(path);
       if (previous && previous.sizeBytes !== metadata.sizeBytes)

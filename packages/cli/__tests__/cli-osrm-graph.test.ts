@@ -6,6 +6,7 @@ import {
   buildOsrmGraph,
   type CommandRunner,
   DEFAULT_OSRM_PROFILE,
+  OSRM_CUSTOMIZED_FILENAME,
   OSRM_GRAPH_BASENAME,
   OSRM_GRAPH_DIR,
   OSRM_INPUT_FILENAME,
@@ -74,7 +75,7 @@ describe("buildOsrmGraph", () => {
     const runner: CommandRunner = async (command, args, opts) => {
       calls.push({ command, args, cwd: opts.cwd });
       if (args.includes("osrm-customize")) {
-        writeFileSync(join(mountedDataDir(args), OSRM_GRAPH_BASENAME), "GRAPH");
+        writeFileSync(join(mountedDataDir(args), OSRM_CUSTOMIZED_FILENAME), "GRAPH");
       }
     };
 
@@ -117,7 +118,7 @@ describe("buildOsrmGraph", () => {
         `/data/${OSRM_INPUT_FILENAME}`,
       ]),
     );
-    expect(existsSync(result.graphPath)).toBe(true);
+    expect(existsSync(`${result.graphPath}.mldgr`)).toBe(true);
   });
 
   it("creates an empty segment-speed CSV and threads --segment-speed-file into osrm-customize", async () => {
@@ -129,7 +130,7 @@ describe("buildOsrmGraph", () => {
     const runner: CommandRunner = async (command, args) => {
       calls.push({ command, args });
       if (args.includes("osrm-customize")) {
-        writeFileSync(join(mountedDataDir(args), OSRM_GRAPH_BASENAME), "GRAPH");
+        writeFileSync(join(mountedDataDir(args), OSRM_CUSTOMIZED_FILENAME), "GRAPH");
       }
     };
 
@@ -164,7 +165,7 @@ describe("buildOsrmGraph", () => {
     const runner: CommandRunner = async (_command, args) => {
       if (args.includes("osrm-customize")) {
         buildCount += 1;
-        writeFileSync(join(mountedDataDir(args), OSRM_GRAPH_BASENAME), "GRAPH");
+        writeFileSync(join(mountedDataDir(args), OSRM_CUSTOMIZED_FILENAME), "GRAPH");
       }
     };
 
@@ -203,7 +204,7 @@ describe("buildOsrmGraph", () => {
     const runner: CommandRunner = async (_command, args) => {
       if (args.includes("osrm-customize")) {
         buildCount += 1;
-        writeFileSync(join(mountedDataDir(args), OSRM_GRAPH_BASENAME), "GRAPH");
+        writeFileSync(join(mountedDataDir(args), OSRM_CUSTOMIZED_FILENAME), "GRAPH");
       }
     };
     const build = (image: string) =>

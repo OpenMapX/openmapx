@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -14,7 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyHardlinkPlan } from "@openmapx/hardlinks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import {
   BUNDLE_MANIFEST_PATH,
@@ -23,8 +25,14 @@ import {
   exportBuildBundle,
   importBuildBundle,
   readBuildRecord,
+  rollbackBuild,
   writeBuildRecord,
 } from "../src/lib/build-artifacts";
+
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, statfsSync: vi.fn(actual.statfsSync) };
+});
 
 const DIGEST_A = `sha256:${"a".repeat(64)}`;
 const DIGEST_B = `sha256:${"b".repeat(64)}`;
@@ -50,6 +58,13 @@ function writeServiceManifest(root: string, id: string, image: string, digest: s
       version: "1.0.0",
       quality: "built-in",
       container: { image, tag: "latest", digest, expose: [5000] },
+      // OSRM consumes its own graph through the generation's hardlink plan.
+      ...(id === "osrm"
+        ? {
+            produces: [{ type: "osrm-graph", sourceDir: "data/osrm-graph" }],
+            consumes: [{ type: "osrm-graph", mountAt: "/data", readOnly: true, required: true }],
+          }
+        : {}),
     }),
   );
 }
@@ -92,6 +107,58 @@ function seedOsrmBuild(root: string): void {
 }
 
 const noneRunning = async () => [];
+
+/** As `services build osrm` leaves it: the graph built from a linked source
+ * extract, then linked into its consumer by the rendered generation's plan. */
+async function linkOsrmBuild(root: string): Promise<void> {
+  const data = dataDir(root);
+  mkdirSync(join(data, "osm"), { recursive: true });
+  rmSync(join(data, "osrm-graph/region.osm.pbf"));
+  writeFileSync(join(data, "osm/europe-germany.osm.pbf"), "PBF");
+  linkSync(join(data, "osm/europe-germany.osm.pbf"), join(data, "osrm-graph/region.osm.pbf"));
+  const infraDir = join(root, "infra/docker");
+  const registry = new services.ServiceRegistry({ rootDir: root });
+  await registry.load();
+  const { revisionId } = await services.commitConfigurationGeneration({
+    infraDir,
+    services: registry.list(),
+    input: {
+      domain: "maps.example.test",
+      selectedRoots: ["osrm"],
+      serviceConfigs: [],
+      serviceSecrets: [],
+    },
+    allowMissingSelected: true,
+  });
+  const { readGenerationHardlinkPlan } = await import("@openmapx/core/build-artifacts");
+  applyHardlinkPlan(readGenerationHardlinkPlan(infraDir, revisionId).plan, { rootDir: data });
+  expect(lstatSync(join(data, "osrm/osrm-graph/region.osrm")).ino).toBe(
+    lstatSync(join(data, "osrm-graph/region.osrm")).ino,
+  );
+}
+
+/** Exports the build host's OSRM graph with `graph` as its main file. */
+async function osrmBundle(name: string, graph: string): Promise<string> {
+  writeFileSync(join(dataDir(buildHost), "osrm-graph/region.osrm"), graph);
+  writeBuildRecord(
+    { ...osrmRecord(), builtAt: `2026-10-0${graph.at(-1)}T00:00:00.000Z` },
+    buildHost,
+  );
+  const bundle = join(tmp, `${name}.tar`);
+  await exportBuildBundle({
+    runningServices: noneRunning,
+    serviceId: "osrm",
+    bundle,
+    rootDir: buildHost,
+  });
+  return bundle;
+}
+const served = (root: string) =>
+  readFileSync(join(dataDir(root), "osrm-graph/region.osrm"), "utf8");
+const kept = (root: string) => {
+  const path = join(dataDir(root), ".openmapx-previous/osrm/osrm-graph/region.osrm");
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+};
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "openmapx-build-artifacts-"));
@@ -516,6 +583,129 @@ describe("build bundles", () => {
       }),
     ).rejects.toThrow(/No build record for "osrm"/);
   });
+
+  it("exports a graph after the build linked it into its consumer, and nothing linked elsewhere", async () => {
+    seedOsrmBuild(buildHost);
+    await linkOsrmBuild(buildHost);
+    const exported = await exportBuildBundle({
+      runningServices: noneRunning,
+      serviceId: "osrm",
+      bundle: join(tmp, "linked.tar"),
+      rootDir: buildHost,
+    });
+    expect(exported.files.map((file) => file.path)).toContain("osrm-graph/region.osrm");
+    expect(exported.files.map((file) => file.path)).not.toContain("osrm-graph/region.osm.pbf");
+    await importBuildBundle({
+      bundle: join(tmp, "linked.tar"),
+      rootDir: serveHost,
+      runningServices: noneRunning,
+    });
+    expect(served(serveHost)).toBe("GRAPH");
+
+    // A link outside the consumer targets could carry another file's content out.
+    // With a retained digest the refusal comes under the export's target lease.
+    const { artifactFingerprint } = await import("@openmapx/core/build-artifacts");
+    writeBuildRecord(
+      {
+        ...osrmRecord(),
+        schemaVersion: 2,
+        sourceFingerprints: [],
+        artifactFingerprint: artifactFingerprint(exported.files),
+      },
+      buildHost,
+    );
+    linkSync(
+      join(dataDir(buildHost), "osrm-graph/region.osrm.cells"),
+      join(dataDir(buildHost), "elsewhere"),
+    );
+    await expect(
+      exportBuildBundle({
+        runningServices: noneRunning,
+        serviceId: "osrm",
+        bundle: join(tmp, "escaped.tar"),
+        rootDir: buildHost,
+      }),
+    ).rejects.toThrow(/linked outside its consumers: osrm-graph\/region.osrm.cells/);
+    // The refusal released the target: the export runs again once the link is gone.
+    rmSync(join(dataDir(buildHost), "elsewhere"));
+    await exportBuildBundle({
+      runningServices: noneRunning,
+      serviceId: "osrm",
+      bundle: join(tmp, "retried.tar"),
+      rootDir: buildHost,
+    });
+  }, 60000);
+
+  it("keeps one previous generation and rolls back to it and forward again", async () => {
+    seedOsrmBuild(buildHost);
+    const first = await osrmBundle("first", "GRAPH 1"),
+      second = await osrmBundle("second", "GRAPH 2"),
+      third = await osrmBundle("third", "GRAPH 3");
+    const importing = (bundle: string) =>
+      importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning });
+    const rollback = () =>
+      rollbackBuild({ serviceId: "osrm", rootDir: serveHost, runningServices: noneRunning });
+
+    await importing(first);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 1", null]);
+    await expect(rollback()).rejects.toThrow(/No previous osrm data/);
+    await importing(second);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 2", "GRAPH 1"]);
+
+    // A failed refresh changes neither the served nor the kept generation.
+    const truncated = join(tmp, "truncated.tar");
+    writeFileSync(truncated, readFileSync(third).subarray(0, 3000));
+    await expect(importing(truncated)).rejects.toThrow(/Truncated/);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 2", "GRAPH 1"]);
+
+    await importing(third);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 3", "GRAPH 2"]);
+    expect(readdirSync(join(dataDir(serveHost), ".openmapx-previous"))).toEqual(["osrm"]);
+
+    await expect(
+      rollbackBuild({
+        serviceId: "osrm",
+        rootDir: serveHost,
+        runningServices: async (ids) => ids.filter((id) => id === "osrm"),
+      }),
+    ).rejects.toThrow(/osrm is running/);
+    const rolledBack = await rollback();
+    expect(rolledBack.builtAt).toBe(readBuildRecord("osrm", serveHost)?.builtAt);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 2", "GRAPH 3"]);
+    await rollback();
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 3", "GRAPH 2"]);
+    expect(
+      readdirSync(dataDir(serveHost)).filter((name) => name.startsWith(".openmapx-import")),
+    ).toEqual([]);
+  }, 120000);
+
+  it("refuses an import before unpacking when the data filesystem cannot hold it", async () => {
+    seedOsrmBuild(buildHost);
+    const bundle = await osrmBundle("first", "GRAPH 1");
+    const { statfsSync } = await import("node:fs");
+    const actual = statfsSync(tmp, { bigint: true });
+    vi.mocked(statfsSync).mockReturnValueOnce({ ...actual, bavail: 1n, bsize: 4096n });
+    await expect(
+      importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning }),
+    ).rejects.toThrow(/Not enough free space on the data filesystem/);
+    expect(readdirSync(dataDir(serveHost))).toEqual([]);
+  }, 60000);
+
+  it("refuses to roll back to a kept generation whose files changed, and keeps it", async () => {
+    seedOsrmBuild(buildHost);
+    const first = await osrmBundle("first", "GRAPH 1"),
+      second = await osrmBundle("second", "GRAPH 2");
+    for (const bundle of [first, second])
+      await importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning });
+    writeFileSync(
+      join(dataDir(serveHost), ".openmapx-previous/osrm/osrm-graph/region.osrm"),
+      "GRAPH X",
+    );
+    await expect(
+      rollbackBuild({ serviceId: "osrm", rootDir: serveHost, runningServices: noneRunning }),
+    ).rejects.toThrow(/not committed/);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 2", "GRAPH X"]);
+  }, 60000);
 
   it("refuses symlinks inside an artifact", async () => {
     seedOsrmBuild(buildHost);

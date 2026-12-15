@@ -20,6 +20,7 @@ import {
   buildRecordSchema,
   DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
   runtimeImageMismatches as sharedRuntimeImageMismatches,
+  type ValidatedBuildBundle,
   validateBuildBundle,
   withDataDirectory,
   writeBuildBundle,
@@ -30,6 +31,8 @@ import {
 } from "@openmapx/core/build-artifacts/motis-destination";
 import {
   artifactPublicationFingerprint,
+  movePreviousGeneration,
+  previousGenerationBundle,
   publishValidatedBuild,
 } from "@openmapx/core/build-artifacts/publication";
 import * as dm from "@openmapx/core/data-manager-sdk";
@@ -51,6 +54,7 @@ import {
   cliAcquisitionOptions,
   cliProcessOptions,
 } from "./execution-deadline";
+import { formatBytes } from "./output";
 import { repoPaths, resolveInvocationPath } from "./paths";
 
 export {
@@ -163,6 +167,12 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
       throw Error("Prepared data runtime images differ from this host");
   };
   await compatible();
+  const infraDir = repoPaths(opts.rootDir).infraDir;
+  // Built files are linked into their consumers by the current generation's plan.
+  const consumerLinks = () => {
+    const revision = services.currentConfigurationGeneration(infraDir);
+    return revision ? control.readGenerationHardlinkPlan(infraDir, revision).plan : [];
+  };
   let expectedArtifactFingerprint: string;
   if (record.schemaVersion === 2 && opts.serviceId !== "motis")
     expectedArtifactFingerprint = record.artifactFingerprint;
@@ -180,6 +190,7 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
       }),
       limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
       signal: cliAcquisitionOptions().signal ?? new AbortController().signal,
+      consumerLinks: consumerLinks(),
     });
     expectedArtifactFingerprint = inspected.artifactFingerprint;
   }
@@ -216,6 +227,7 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
           target: output,
           limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
           signal: owner.signal,
+          consumerLinks: consumerLinks(),
         });
         await compatible();
         if (
@@ -231,6 +243,8 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
     return written.manifest;
   } catch (error) {
     target?.destroy();
+    // A refused export changed no managed file: release the target for a retry.
+    await settleCliReadOnlyExport(owner).catch(() => undefined);
     throw error;
   } finally {
     closeCliArtifactOwner(owner);
@@ -252,24 +266,62 @@ export class ArtifactImportCommittedError extends Error {
     );
   }
 }
+/** Kept free beyond the unpacked data for records, journals and evidence. */
+const IMPORT_SPACE_MARGIN = 64n * 1024n * 1024n;
 export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise<BundleManifest> {
-  const paths = repoPaths(opts.rootDir),
-    dataRoot = dataRootFor(opts.rootDir),
-    stageId = randomUUID();
+  const dataRoot = dataRootFor(opts.rootDir);
   mkdirSync(dataRoot, { recursive: true });
-  const stagingRoot = join(dataRoot, `.openmapx-import-${stageId}`);
-  mkdirSync(stagingRoot, { mode: 0o700 });
-  let owner: CliArtifactOwner | undefined,
-    discard = true,
-    settled = false;
-  try {
-    const bundle = await validateBuildBundle({
+  return publishPreparedData(opts, (stagingRoot) => {
+    mkdirSync(stagingRoot, { mode: 0o700 });
+    return validateBuildBundle({
       source:
         opts.bundle === "-" ? process.stdin : createReadStream(resolveInvocationPath(opts.bundle)),
       stagingRoot,
       limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
       signal: cliAcquisitionOptions().signal ?? new AbortController().signal,
+      // Refuse before unpacking: the current data stays as the previous generation.
+      reservePayload: ({ expandedBytes, entries }) => {
+        const space = statfsSync(dataRoot, { bigint: true }),
+          available = space.bavail * space.bsize;
+        if (available < BigInt(expandedBytes) + IMPORT_SPACE_MARGIN || space.ffree < entries + 64)
+          throw Error(
+            `Not enough free space on the data filesystem: the unpacked bundle needs ${formatBytes(expandedBytes)} plus ${formatBytes(Number(IMPORT_SPACE_MARGIN))}, and ${formatBytes(Number(available))} is free. The current data is kept as the previous generation, so the import frees nothing before it completes.`,
+          );
+      },
     });
+  });
+}
+export interface RollbackBuildOptions {
+  serviceId: string;
+  rootDir?: string;
+  runningServices: (ids: string[]) => Promise<string[]>;
+}
+/** Publishes the service's retained previous generation again, the way an
+ * import publishes a bundle; the generation it replaces becomes the previous one. */
+export async function rollbackBuild(opts: RollbackBuildOptions): Promise<BundleManifest> {
+  const dataRoot = dataRootFor(opts.rootDir),
+    bundle = previousGenerationBundle(dataRoot, opts.serviceId);
+  if (!bundle) throw Error(`No previous ${opts.serviceId} data is kept on this host`);
+  return publishPreparedData(opts, async () => bundle, {
+    adopt: (stageId) => movePreviousGeneration(dataRoot, opts.serviceId, stageId, "stage"),
+    abandon: (stageId) => movePreviousGeneration(dataRoot, opts.serviceId, stageId, "keep"),
+  });
+}
+async function publishPreparedData(
+  opts: { rootDir?: string; runningServices: (ids: string[]) => Promise<string[]> },
+  prepare: (stagingRoot: string) => Promise<ValidatedBuildBundle>,
+  /** A rollback moves the retained generation into staging only once it owns the target. */
+  retained?: { adopt: (stageId: string) => void; abandon: (stageId: string) => void },
+): Promise<BundleManifest> {
+  const paths = repoPaths(opts.rootDir),
+    dataRoot = dataRootFor(opts.rootDir),
+    stageId = randomUUID();
+  const stagingRoot = join(dataRoot, `.openmapx-import-${stageId}`);
+  let owner: CliArtifactOwner | undefined,
+    discard = true,
+    settled = false;
+  try {
+    const bundle = await prepare(stagingRoot);
     const { manifest } = bundle,
       spec = buildArtifactSpec(manifest.service);
     const compatible = async () => {
@@ -371,6 +423,7 @@ export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise
           ).materialization;
         }
       : undefined;
+    retained?.adopt(stageId);
     const result = await publishValidatedBuild({
       bundle,
       materializeMotis,
@@ -396,7 +449,8 @@ export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise
     if (result.outcome !== "committed") {
       await settleCliArtifactOwner(owner, result);
       settled = true;
-      discard = !result.cleanupFailed;
+      discard = !result.cleanupFailed && !retained;
+      retained?.abandon(stageId);
       throw Error(
         `Prepared artifacts were not committed (${result.reason}); existing data was preserved.`,
       );
