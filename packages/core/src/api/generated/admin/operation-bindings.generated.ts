@@ -3,7 +3,6 @@
 import {
   type AdminEventStreamTargetOptions,
   type AdminSdkRequestOptions,
-  bindAdminBinaryUploadOperation,
   bindAdminByteOperation,
   bindAdminOperation,
   bindAdminStreamOperation,
@@ -139,13 +138,6 @@ export async function createAdminAccountRequest<T>(
 ): Promise<T> {
   return createAdminAccountBound<T>(url, options);
 }
-const createAdminArtifactTransferBound = bindAdminOperation("createAdminArtifactTransfer");
-export async function createAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return createAdminArtifactTransferBound<T>(url, options);
-}
 const createPrivacyAdminCaseBound = bindAdminOperation("createPrivacyAdminCase");
 export async function createPrivacyAdminCaseRequest<T>(
   url: string,
@@ -159,13 +151,6 @@ export async function decidePrivacyAdminCaseRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return decidePrivacyAdminCaseBound<T>(url, options);
-}
-const deleteAdminArtifactTransferBound = bindAdminOperation("deleteAdminArtifactTransfer");
-export async function deleteAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return deleteAdminArtifactTransferBound<T>(url, options);
 }
 const deleteAdminIntegrationBindingBound = bindAdminOperation("deleteAdminIntegrationBinding");
 export async function deleteAdminIntegrationBindingRequest<T>(
@@ -213,15 +198,6 @@ export async function disableAdminIntegrationRequest<T>(
 ): Promise<T> {
   return disableAdminIntegrationBound<T>(url, options);
 }
-const downloadAdminArtifactTransferContentBound = bindAdminByteOperation(
-  "downloadAdminArtifactTransferContent",
-);
-export async function downloadAdminArtifactTransferContentRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return downloadAdminArtifactTransferContentBound<T>(url, options);
-}
 const downloadAdminDiagnosticsReportBound = bindAdminByteOperation(
   "downloadAdminDiagnosticsReport",
 );
@@ -244,13 +220,6 @@ export async function enableAdminIntegrationRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return enableAdminIntegrationBound<T>(url, options);
-}
-const exportAdminArtifactTransferBound = bindAdminOperation("exportAdminArtifactTransfer");
-export async function exportAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return exportAdminArtifactTransferBound<T>(url, options);
 }
 const exportAdminAuditLogBound = bindAdminOperation("exportAdminAuditLog");
 export async function exportAdminAuditLogRequest<T>(
@@ -311,22 +280,6 @@ export async function getAdminActivityJobStreamMetricsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminActivityJobStreamMetricsBound<T>(url, options);
-}
-const getAdminArtifactTransferBound = bindAdminOperation("getAdminArtifactTransfer");
-export async function getAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminArtifactTransferBound<T>(url, options);
-}
-const getAdminArtifactTransferCapabilitiesBound = bindAdminOperation(
-  "getAdminArtifactTransferCapabilities",
-);
-export async function getAdminArtifactTransferCapabilitiesRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminArtifactTransferCapabilitiesBound<T>(url, options);
 }
 const getAdminAuthPolicyBound = bindAdminOperation("getAdminAuthPolicy");
 export async function getAdminAuthPolicyRequest<T>(
@@ -662,13 +615,6 @@ export async function getPrivacyAdminCaseRequest<T>(
 ): Promise<T> {
   return getPrivacyAdminCaseBound<T>(url, options);
 }
-const importAdminArtifactTransferBound = bindAdminOperation("importAdminArtifactTransfer");
-export async function importAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return importAdminArtifactTransferBound<T>(url, options);
-}
 const inviteAdminAccountBound = bindAdminOperation("inviteAdminAccount");
 export async function inviteAdminAccountRequest<T>(
   url: string,
@@ -682,13 +628,6 @@ export async function listAdminActivityJobsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return listAdminActivityJobsBound<T>(url, options);
-}
-const listAdminArtifactTransfersBound = bindAdminOperation("listAdminArtifactTransfers");
-export async function listAdminArtifactTransfersRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return listAdminArtifactTransfersBound<T>(url, options);
 }
 const listAdminAttentionBound = bindAdminOperation("listAdminAttention");
 export async function listAdminAttentionRequest<T>(
@@ -938,13 +877,6 @@ export async function postApiDataManagerTransitSyncPreflightRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return postApiDataManagerTransitSyncPreflightBound<T>(url, options);
-}
-const previewAdminArtifactImportBound = bindAdminOperation("previewAdminArtifactImport");
-export async function previewAdminArtifactImportRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminArtifactImportBound<T>(url, options);
 }
 const previewAdminConfigurationMigrationBound = bindAdminOperation(
   "previewAdminConfigurationMigration",
@@ -1210,22 +1142,6 @@ export async function updateAdminSettingsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return updateAdminSettingsBound<T>(url, options);
-}
-const uploadAdminArtifactTransferContentBound = bindAdminBinaryUploadOperation(
-  "uploadAdminArtifactTransferContent",
-);
-export async function uploadAdminArtifactTransferContentRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return uploadAdminArtifactTransferContentBound<T>(url, options);
-}
-const validateAdminArtifactTransferBound = bindAdminOperation("validateAdminArtifactTransfer");
-export async function validateAdminArtifactTransferRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return validateAdminArtifactTransferBound<T>(url, options);
 }
 const validateAdminTransitPinsBound = bindAdminOperation("validateAdminTransitPins");
 export async function validateAdminTransitPinsRequest<T>(

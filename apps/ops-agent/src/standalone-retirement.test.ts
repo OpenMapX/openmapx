@@ -76,14 +76,6 @@ const RETIRED_OPERATIONS = [
     decision: "commit",
     expectedContentDigest: digest,
   },
-  {
-    kind: "artifactTransfer.create",
-    ownerId: "admin",
-    purpose: "integration-artifact",
-    direction: "upload",
-    declaredBytes: 4,
-    operationKey: "opk1_integrationArtifact01",
-  },
 ] as const;
 
 interface Reply {
@@ -115,20 +107,9 @@ async function serve(): Promise<Served> {
   });
   const leaseStore = openLeaseStore({ directory: leaseStoreDirectory(root), purpose: "test" });
   const handler = (result: unknown) => vi.fn(async () => structuredClone(result));
-  const stage = {
-    stageId: uuid,
-    purpose: "prepared-artifact",
-    direction: "upload",
-    state: "created",
-    bytes: 0,
-    sha256: null,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    cleanup: "pending",
-  };
   // A handler for every retired kind as well, so only admission decides.
   const runtime: Record<string, ReturnType<typeof vi.fn>> = {
     ...Object.fromEntries(RETIRED_OPERATIONS.map(({ kind }) => [kind, handler({})])),
-    "artifactTransfer.create": handler(stage),
     "installedIntegrations.inspect": handler({ integrations: [], unrecorded: [] }),
     "catalogIntegration.inspect": handler({
       integrationId: null,
@@ -203,13 +184,7 @@ async function expectRefusedBeforeAdmission(
   for (const spy of Object.values(served.runtime)) expect(spy).not.toHaveBeenCalled();
 }
 
-const cases = RETIRED_OPERATIONS.map((operation) => {
-  const label =
-    operation.kind === "artifactTransfer.create"
-      ? `${operation.kind} (${operation.purpose})`
-      : operation.kind;
-  return [label, operation] as const;
-});
+const cases = RETIRED_OPERATIONS.map((operation) => [operation.kind, operation] as const);
 
 describe("the retired standalone integration installer at the agent's admission", () => {
   it("is no longer an operation kind", () => {
@@ -239,24 +214,11 @@ describe("the retired standalone integration installer at the agent's admission"
     );
   });
 
-  it("still admits the API's catalog integration inspection, installed inventory and ordinary uploads", async () => {
+  it("still admits the API's catalog integration inspection and installed inventory", async () => {
     const served = await serve();
     const inventory = await served.submit({ kind: "installedIntegrations.inspect" }, "inventory");
     expect(inventory.statusCode).toBe(200);
     expect(served.runtime["installedIntegrations.inspect"]).toHaveBeenCalledTimes(1);
-    const upload = await served.submit(
-      {
-        kind: "artifactTransfer.create",
-        ownerId: "admin",
-        purpose: "prepared-artifact",
-        direction: "upload",
-        declaredBytes: 4,
-        operationKey: "opk1_preparedArtifact0001",
-      },
-      "preparedUpload",
-    );
-    expect(upload.statusCode).toBe(200);
-    expect(served.runtime["artifactTransfer.create"]).toHaveBeenCalledTimes(1);
     const inspect = await served.submit(
       {
         kind: "catalogIntegration.inspect",

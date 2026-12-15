@@ -83,11 +83,6 @@ import {
   pruneDataManagerJobs,
   pruneExpiredVerifications,
 } from "./services/activity-retention";
-import {
-  handlePreparedArtifactExportJob,
-  handlePreparedArtifactImportJob,
-  handlePreparedArtifactValidationJob,
-} from "./services/admin-artifact-validation";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
 import { handleDataOperationJob, handleServiceBulkJob } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
@@ -232,12 +227,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   registerControlledRequestLogging(server);
   // Registered before every other request hook so a request that is rejected
-  // early is still held to the deadline. Artifact uploads stream for as long as
-  // the transfer takes, so they are exempt.
-  registerBodyReadDeadline(server, {
-    ms: 60_000,
-    exemptRoutePrefixes: ["/api/admin/artifact-transfers"],
-  });
+  // early is still held to the deadline.
+  registerBodyReadDeadline(server, { ms: 60_000 });
 
   server.setErrorHandler(uniformErrorHandler);
 
@@ -597,9 +588,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
   jobRunner.register("compose.render", handleComposeRenderJob);
-  jobRunner.register("artifact.validate", handlePreparedArtifactValidationJob);
-  jobRunner.register("artifact.import", handlePreparedArtifactImportJob);
-  jobRunner.register("artifact.export", handlePreparedArtifactExportJob);
   jobRunner.register("system.update", handleSystemUpdateJob);
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
 

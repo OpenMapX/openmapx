@@ -1,6 +1,5 @@
 import { createApiClient } from "@openmapx/core";
 import {
-  artifactTransferAdminOperations,
   auditAdminOperations,
   cacheAdminOperations,
   coverageAdminOperations,
@@ -598,7 +597,6 @@ describe("actual service producers through final exported SDK", () => {
         ...Object.keys(cacheAdminOperations), // Scoped route/SDK/real Valkey coverage is dedicated.
         ...Object.keys(providerHealthAdminOperations), // admin-provider-health.test.ts
         ...Object.keys(platformAdminOperations),
-        ...Object.keys(artifactTransferAdminOperations),
         // Settings, logs, audit, system and coverage producers have their own route suites.
         ...Object.keys(settingsAdminOperations),
         ...Object.keys(auditAdminOperations),

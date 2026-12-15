@@ -70,9 +70,6 @@ export type DataJobTrigger = (typeof DATA_JOB_TRIGGERS)[number];
  * `<area>.<verb>`) with an imperative verb and a singular object.
  */
 export const ADMIN_JOB_TYPES = [
-  "artifact.export",
-  "artifact.import",
-  "artifact.validate",
   "backup.copy.run",
   "backup.schedule.run",
   "compose.render",

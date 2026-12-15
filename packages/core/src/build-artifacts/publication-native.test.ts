@@ -9,7 +9,7 @@ import { executionRefSchema } from "../ops/execution-ref";
 import { configurationWriterLockPath } from "../services/configuration-ownership";
 import { readLockHolder } from "../services/recoverable-lock";
 import type { ValidatedBuildBundle } from "./archive";
-import { inspectArtifactPublication, publishValidatedBuild } from "./publication";
+import { publishValidatedBuild } from "./publication";
 import * as control from "./test-fixtures/control";
 import * as leases from "./test-fixtures/control";
 
@@ -90,7 +90,6 @@ it.each(["old-directory", "build-record"])(
     const lease = leases.restoreArtifactTargetLeaseForSettlement(authority);
     cleanup.push(() => leases.closeArtifactTargetLeaseHandle(lease));
     expect(lease.leaseId).toBe(state.leaseId);
-    expect(inspectArtifactPublication(authority)?.phase).toBe("prepared");
     const input = {
       dataRoot: join(root, "data"),
       stagingRoot: state.stagingRoot,

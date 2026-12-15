@@ -33,10 +33,6 @@ import {
 import { MAX_STACK_SERVICES } from "../services/service-limits";
 import { storageStatusSchema } from "../storage/storage-schema";
 import {
-  artifactTransferOperationSchemas,
-  artifactTransferResultSchemas,
-} from "./artifact-transfer";
-import {
   BACKUP_INVENTORY_MAX_ENTRIES,
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   BACKUP_PRUNE_MAX_PROBLEMS,
@@ -143,18 +139,6 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
 export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 80 * 1024;
 
 export const OPS_OPERATION_KINDS = [
-  "artifactTransfer.create",
-  "artifactTransfer.validate",
-  "artifactTransfer.previewImport",
-  "artifactTransfer.export",
-  "artifactTransfer.capabilities",
-  "artifactTransfer.import",
-  "artifactTransfer.list",
-  "artifactTransfer.inspect",
-  "artifactTransfer.delete",
-  "artifactTransfer.claim",
-  "artifactTransfer.inspectClaim",
-  "artifactTransfer.settle",
   "docker.status",
   "stack.status",
   "services.inspect",
@@ -283,19 +267,6 @@ const RENDER_TIMEOUT_MS = 15 * 60_000 + 120_000;
 const LIFECYCLE_TIMEOUT_MS = 10 * 60_000 + 30_000;
 
 export const OPS_KIND_POLICIES = {
-  "artifactTransfer.create": sync("api", 30_000),
-  "artifactTransfer.validate": asyncEffect("api", 72 * 3600_000),
-  "artifactTransfer.previewImport": sync("api", 120_000, 768 * 1024),
-  "artifactTransfer.import": asyncEffect("api", 72 * 3600_000),
-  "artifactTransfer.export": asyncEffect("api", 72 * 3600_000),
-  "artifactTransfer.capabilities": sync("api", 120_000),
-  "artifactTransfer.list": sync("api", 30_000),
-  "artifactTransfer.inspect": sync("api", 30_000),
-  "artifactTransfer.delete": sync("api", 30_000),
-  "artifactTransfer.claim": sync("api", 30_000),
-  "artifactTransfer.inspectClaim": sync("api", 30_000),
-  "artifactTransfer.settle": sync("api", 30_000),
-
   "docker.status": sync("api", 5_000),
   "stack.status": sync("api", 15_000, 256 * 1024),
   "services.inspect": sync("api", 15_000, 512 * 1024),
@@ -517,7 +488,6 @@ const serviceOperation = <T extends OpsOperationKind>(kind: T) =>
   z.strictObject({ kind: z.literal(kind), serviceId: serviceIdSchema });
 
 export const opsOperationSchema = z.discriminatedUnion("kind", [
-  ...artifactTransferOperationSchemas,
   kindOnly("docker.status"),
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
@@ -1374,7 +1344,6 @@ export {
 };
 
 export const OPS_RESULT_SCHEMAS = {
-  ...artifactTransferResultSchemas,
   "docker.status": z.strictObject({
     reachable: z.boolean(),
     version: z.string().max(128).optional(),

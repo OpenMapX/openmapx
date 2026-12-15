@@ -32,7 +32,7 @@ Cookie-bearing mutations require an exact trusted origin in `CORS_ORIGIN`. Bette
 
 A Fastify `response` schema changes serialization. An undeclared field can disappear between the handler and the client. A `body` or `querystring` schema can change which inputs receive `400`. Add tests for actual serialized responses and headers, rejected input, unauthenticated callers and wrong owners.
 
-Keep requests within the default 1 MiB body limit. Document exceptions beside their declarations. Integration handlers can request up to 8 MiB with `bodyLimit`. The host closes incomplete body uploads after 60 seconds, except for administrative artifact transfers. A deadline on the whole response would interrupt healthy streams and long-running jobs.
+Keep requests within the default 1 MiB body limit. Document exceptions beside their declarations. Integration handlers can request up to 8 MiB with `bodyLimit`. The host closes incomplete body uploads after 60 seconds. A deadline on the whole response would interrupt healthy streams and long-running jobs.
 
 Before changing a native route, check [the native client contract](./mobile-architecture.md#the-native-client-contract). Before adding persistent fields, review the [user-data trust model](./user-data-trust-model.md).
 

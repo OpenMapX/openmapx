@@ -70,7 +70,7 @@ const bind = () =>
   });
 const download = {
   method: "GET",
-  path: "/api/admin/artifact-transfers/fixture/content",
+  path: "/api/admin/fixture/content",
   auth: "admin",
   responses: {
     200: {
@@ -704,7 +704,7 @@ describe("byte responses and uploads", () => {
   it("caps byte-upload success JSON at 64 KiB even when the caller asks for more", async () => {
     const operation = {
       method: "PUT",
-      path: "/api/admin/artifact-transfers/fixture/content",
+      path: "/api/admin/fixture/content",
       auth: "admin",
       requestBody: { kind: "bytes", mediaType: "application/octet-stream" },
       responses: { 200: { kind: "json", schema: z.object({ padding: z.string() }) } },

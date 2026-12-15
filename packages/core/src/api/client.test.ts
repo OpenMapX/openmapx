@@ -456,7 +456,7 @@ describe("SDK response-consumer cancellation", () => {
 
 describe("browser-owned targets and byte requests", () => {
   const client = createApiClient({ baseUrl: "https://app.example", credentials: "include" });
-  const downloadPath = "/api/admin/artifact-transfers/fixture/content";
+  const downloadPath = "/api/admin/fixture/content";
   it("never returns configured URL credentials or accepts non-HTTP and authority-replacing targets", () => {
     for (const baseUrl of [
       "https://username:secret@app.example",

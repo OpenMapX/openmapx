@@ -13,10 +13,8 @@ export * from "./provider-health";
 export * from "./settings";
 export * from "./system";
 
-import { artifactTransferAdminOperations } from "./artifact-transfers";
 import { platformAdminOperations } from "./platform";
 
-export * from "./artifact-transfers";
 export * from "./platform";
 
 import z from "zod/v4";
@@ -106,7 +104,6 @@ export const serviceAdminOperations = {
   ...auditAdminOperations,
   ...systemAdminOperations,
   ...coverageAdminOperations,
-  ...artifactTransferAdminOperations,
   ...platformAdminOperations,
   listAdminServicePresets: {
     method: "GET",

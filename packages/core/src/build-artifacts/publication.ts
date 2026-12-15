@@ -5,28 +5,19 @@ import { fsyncSync, lstatSync, mkdirSync, renameSync, rmdirSync, unlinkSync } fr
 import { dirname, relative, resolve } from "node:path";
 import { z } from "zod";
 import { canonicalJson } from "../ops/canonical-json";
-import { opsOperationSchema } from "../ops/contract";
-import { opsOperationFingerprint } from "../ops/fingerprint";
 import {
   currentConfigurationGeneration,
   withConfigurationGenerationWriter,
 } from "../services/configuration-generation";
-import type { DataManagerTransport } from "../services/data-manager/transport";
 import type { ValidatedBuildBundle } from "./archive";
 import { controlDigest } from "./control-records";
 import { hashArtifactFile, inspectArtifactTree } from "./copy-tree";
 import {
   beginControlEffect,
-  cancelControlExecution,
   type ExecutionHandle,
   executionEffectStarted,
-  inspectControlChildPublication,
-  retainControlEffectReceipt,
-  verifyControlEffectSettlement,
-  verifyLocalArtifactTargetRootRelease,
 } from "./execution-record";
 import { AnchoredDirectory, type FileIdentity, identity, sameInode } from "./filesystem";
-import { inspectGenerationLinks } from "./generation-link";
 import {
   BUILD_RECORD_DIR,
   buildArtifactSpec,
@@ -820,204 +811,4 @@ export async function publishValidatedBuild(
       }
     }
   });
-}
-
-/** Read the sole local publisher's recorded, indexed commit evidence. Local consumers
- * use this to settle a stage; public receipt IDs or result strings are insufficient. */
-export function inspectArtifactPublication(authority: ExecutionHandle) {
-  const state = authority;
-  if (state.kind !== "artifactTransfer.import") throw Error("Original import authority required");
-  const journal = readJournal({ ...state, origin: state.origin });
-  if (!journal) return null;
-  if (journal.executionDigest !== controlDigest(state.execution))
-    throw Error("Original artifact publication is unavailable");
-  return {
-    phase: journal.phase,
-    stageId: journal.stageId,
-    archiveSha256: journal.archiveSha256,
-    serviceId: journal.serviceId,
-    artifactFingerprint: journal.artifactFingerprint,
-    cleanupFailed: journal.cleanupFailed,
-  };
-}
-
-/** Remove only the empty owned rollback directory after proved restoration and
- * physical release. This permits a new deliberate import of the same stage. */
-export async function cleanupRestoredArtifactPublication(
-  authority: ExecutionHandle,
-): Promise<void> {
-  const state = authority;
-  if (state.kind !== "artifactTransfer.import") throw Error("Original import authority required");
-  const journal = readJournal({ ...state, origin: state.origin });
-  if (
-    !journal ||
-    journal.phase !== "restored" ||
-    journal.executionDigest !== controlDigest(state.execution)
-  )
-    throw Error("Original restored publication required");
-  await verifyLocalArtifactTargetRootRelease(authority);
-  const root = new AnchoredDirectory(state.installation.dataRoot);
-  let source: ReturnType<typeof directoryAt> | undefined, backups: AnchoredDirectory | undefined;
-  try {
-    source = directoryAt(root, journal.stagingRelative);
-    if (!sameInode(identity(source.dir.stat), journal.stagingIdentity))
-      throw Error("Restored staging identity changed");
-    const name = `publication-${journal.stageId}`;
-    try {
-      backups = source.dir.directory(name, false, true);
-    } catch (error) {
-      if (missing(error)) return;
-      throw error;
-    }
-    if (!sameInode(identity(backups.stat), journal.backupIdentity) || backups.listBounded(1).length)
-      throw Error("Restored rollback directory is not empty and owned");
-    backups.close();
-    backups = undefined;
-    if (!equal(dirIdentity(source.dir, name), journal.backupIdentity))
-      throw Error("Restored rollback identity changed");
-    rmdirSync(source.dir.name(name));
-    fsyncSync(source.dir.fd);
-  } finally {
-    backups?.close();
-    source?.close();
-    root.close();
-  }
-}
-
-/** Close only this purpose's proved historical publication. The original
- * canonical status/digest/time remain unchanged even if delivery failed after
- * files committed; containment is a separate, source-verified fact. */
-export async function inspectSettledArtifactImport(
-  authority: ExecutionHandle,
-  links: { transport: DataManagerTransport; infraDir: string; revisionId: string | undefined },
-) {
-  const owner = authority;
-  if (owner.kind !== "artifactTransfer.import") throw Error("Original import required");
-  const journal = readJournal({ ...owner, origin: owner.origin });
-  if (!journal || !["committed", "restored"].includes(journal.phase))
-    throw Error("Original settled import required");
-  await verifyLocalArtifactTargetRootRelease(authority);
-  const effect = await verifyControlEffectSettlement(
-    owner.installation.installation,
-    owner.execution,
-  );
-  if (
-    journal.phase === "committed"
-      ? effect.outcome !== "committed" || effect.publication !== "committed"
-      : effect.outcome === "unknown" || effect.publication !== "not_started"
-  )
-    throw Error("Original settled effect required");
-  // The import's hardlink application, read back from data-manager by its key.
-  const followUp =
-    !links.revisionId ||
-    (await inspectGenerationLinks({
-      transport: links.transport,
-      infraDir: links.infraDir,
-      issuer: owner.execution,
-      revisionId: links.revisionId,
-    })) === "complete"
-      ? ("complete" as const)
-      : ("failed" as const);
-  if (journal.phase === "restored")
-    return {
-      outcome: "not_committed" as const,
-      reason: "failed" as const,
-      cleanupFailed: journal.cleanupFailed,
-    };
-  return {
-    outcome: "committed" as const,
-    serviceId: journal.serviceId,
-    artifactFingerprint: journal.artifactFingerprint,
-    cleanupFailed: journal.cleanupFailed,
-    followUp,
-  };
-}
-
-/** A transfer claim may be released only after this exact import never began
- * publication and the original whole target tree is physically released. */
-export async function inspectUnstartedArtifactImport(authority: ExecutionHandle) {
-  const owner = authority;
-  if (owner.kind !== "artifactTransfer.import" || readJournal({ ...owner, origin: owner.origin }))
-    throw Error("Unstarted original import required");
-  if (await executionEffectStarted(authority)) throw Error("Import publication began");
-  const effect = await verifyControlEffectSettlement(
-    owner.installation.installation,
-    owner.execution,
-  );
-  if (
-    !["failed_without_effect", "contained"].includes(effect.outcome) ||
-    effect.publication !== "not_started"
-  )
-    throw Error("Unstarted import containment required");
-  await verifyLocalArtifactTargetRootRelease(authority);
-  return originalArtifactImportOperation(authority);
-}
-
-/** Actual fixed runtime has finished without starting publication. Freeze the
- * original issuer, prove every finite child unused, then retain nonissuance. */
-export async function retainUnstartedArtifactImport(authority: ExecutionHandle) {
-  const owner = authority;
-  if (owner.kind !== "artifactTransfer.import" || readJournal({ ...owner, origin: owner.origin }))
-    throw Error("Unstarted import required");
-  if (await executionEffectStarted(authority)) throw Error("Import publication began");
-  if ((await cancelControlExecution(authority)).length)
-    throw Error("Original import child remains attempted");
-  for (const slot of owner.reservations) {
-    const source = await inspectControlChildPublication(authority, slot);
-    if (source.binding !== null || source.publication.state !== "unissued")
-      throw Error("Original import child remains attempted");
-  }
-  await retainControlEffectReceipt(authority, {
-    outcome: "failed_without_effect",
-    publication: "not_started",
-    receipt: { kind: "not-started" },
-  });
-}
-
-/** Fixed original body projection; callers cannot substitute stage/owner IDs. */
-export function originalArtifactImportOperation(authority: ExecutionHandle) {
-  const owner = authority;
-  if (owner.kind !== "artifactTransfer.import") throw Error("Original import required");
-  const operation = opsOperationSchema.parse(owner.operation);
-  if (
-    operation.kind !== "artifactTransfer.import" ||
-    opsOperationFingerprint(operation) !== owner.execution.operationFingerprint
-  )
-    throw Error("Original import body required");
-  return operation;
-}
-
-export function originalArtifactValidationOperation(authority: ExecutionHandle) {
-  const owner = authority;
-  if (
-    owner.kind !== "artifactTransfer.validate" ||
-    owner.installation.installation.role !== "ops-agent"
-  )
-    throw Error("Original validation required");
-  const operation = opsOperationSchema.parse(owner.operation);
-  if (
-    operation.kind !== "artifactTransfer.validate" ||
-    opsOperationFingerprint(operation) !== owner.execution.operationFingerprint ||
-    owner.plan.length ||
-    owner.reservations.length
-  )
-    throw Error("Original private-only validation body required");
-  return operation;
-}
-/** This fixed private-only operation has no managed target or child. The live
- * store producer first proves its extraction is contained and cleaned. Match
- * its actual recorded effect result before upgrading only the retained knowledge;
- * the original public status tuple, deadline and timestamp remain unchanged. */
-export async function assertKnownArtifactStageReceipt(authority: ExecutionHandle) {
-  const owner = authority;
-  if (!["artifactTransfer.import", "artifactTransfer.validate"].includes(owner.kind))
-    throw Error("Original prepared purpose required");
-  const effect = await verifyControlEffectSettlement(
-    owner.installation.installation,
-    owner.execution,
-  );
-  if (effect.outcome === "unknown" || effect.publication === "unknown")
-    throw Error("Prepared purpose remains unknown");
-  if (owner.kind === "artifactTransfer.import")
-    await verifyLocalArtifactTargetRootRelease(authority);
 }

@@ -21,9 +21,6 @@ import { requireBulkServiceAction } from "./service-batch-action";
 export type RetainedMaintenanceJobType = Extract<
   AdminJobType,
   | "compose.render"
-  | "artifact.validate"
-  | "artifact.import"
-  | "artifact.export"
   | "service.start"
   | "service.stop"
   | "service.restart"

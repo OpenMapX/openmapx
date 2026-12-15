@@ -199,9 +199,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "service.core.restart",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
-  "artifact.validate",
-  "artifact.import",
-  "artifact.export",
 ] as const satisfies readonly AdminJobType[];
 
 /**
@@ -1571,20 +1568,6 @@ class AdminJobRunner {
         }
         if (current.status === "cancel_pending") {
           const original = jobCheckpoint(current.result, current.protocol);
-          const artifactObservation =
-            retainedMaintenance &&
-            ["artifact.import", "artifact.validate"].includes(type) &&
-            Object.values(readProjection(current.protocol, original).operations).some(
-              (operation) =>
-                operation.operationId &&
-                operation.attempt &&
-                operation.fingerprint &&
-                operation.deadlineAt &&
-                operation.kind ===
-                  (type === "artifact.import"
-                    ? "artifactTransfer.import"
-                    : "artifactTransfer.validate"),
-            );
           const outcome = directJobBeforeDispatch(current)
             ? "canceled"
             : await cancelAdminJobOperations(original, current.protocol, undefined, {
@@ -1598,20 +1581,12 @@ class AdminJobRunner {
                     .set(mergeJobCheckpoint(evidence))
                     .where(jobOwnership(jobId, execution, ["cancel_pending"]));
                 },
-              }).catch((error) => {
-                // Failed artifact canonicals require a durable purpose copy BEFORE
-                // ACK. Let only their fixed read-only handler obtain that copy.
-                if (artifactObservation && error instanceof JobObservationPending)
-                  return "pending" as const;
-                throw error;
               });
           if (outcome === "pending") {
-            if (artifactObservation) ctx.observationOnly = true; // The fixed handler can only rejoin an already-admitted identity.
             if (
-              !artifactObservation &&
-              (!retainedConfiguration ||
-                Object.keys(readProjection(current.protocol, original).operations).length !== 0 ||
-                original?._dataExecutions !== undefined)
+              !retainedConfiguration ||
+              Object.keys(readProjection(current.protocol, original).operations).length !== 0 ||
+              original?._dataExecutions !== undefined
             ) {
               await pending("transport");
               return;

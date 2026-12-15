@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { artifactPublicationResultSchema } from "../ops/artifact-transfer";
 import type { PreparedConfigurationRecord } from "../ops/configuration-preparation";
 import {
   configurationGenerationRevisionSchema,
@@ -303,7 +304,6 @@ function requestedAdmission(
       LOCAL_CREDENTIAL_TEMPLATE_KIND,
       "artifactTransfer.import",
       "artifactTransfer.export",
-      "artifactTransfer.validate",
       "transit-maintenance",
       ...LOCAL_DATA_EXECUTION_KINDS,
       "configurationMaintenance.prepare",
@@ -843,7 +843,11 @@ function receiptSettlement(
         throw Error("Expected the host service update's final generation");
       return { outcome: "committed", publication: "committed" };
     case "ops-result": {
-      receipt.result = parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
+      // The host CLI's import is no operation of the agent's protocol.
+      receipt.result =
+        handle.kind === "artifactTransfer.import"
+          ? artifactPublicationResultSchema.parse(receipt.result)
+          : parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
       const result = receipt.result as { outcome?: string };
       // A restored import published nothing.
       if (handle.kind === "artifactTransfer.import" && result.outcome === "not_committed")

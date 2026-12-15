@@ -2,12 +2,7 @@
 import { z } from "zod";
 import { JobObservationPending } from "./admin-job-failure";
 import type { JobContext } from "./job-runner";
-export const MAINTENANCE_JOB_TYPES = [
-  "compose.render",
-  "artifact.validate",
-  "artifact.import",
-  "artifact.export",
-] as const;
+export const MAINTENANCE_JOB_TYPES = ["compose.render"] as const;
 const maintenanceRequestSchema = z.object({
   actorId: z.string().min(1),
   key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/),

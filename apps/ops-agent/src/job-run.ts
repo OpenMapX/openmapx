@@ -77,7 +77,6 @@ export function createJobRunner(options: {
   reportedFailures: Set<string>;
   classify: (error: unknown) => { errorClass: OpsErrorClass };
   literalProductionRuntime: boolean;
-  activeStreams: () => number;
   audit: OpsAudit;
   now: () => Date;
 }) {
@@ -89,7 +88,7 @@ export function createJobRunner(options: {
       (other) =>
         other.operationId !== operationId &&
         configurationHandoffBlocksReplacement(other.operation.kind, other.state),
-    ) + options.activeStreams();
+    );
 
   const checkpoint = async (job: JobRecord, evidence: OpsFailureResult) => {
     await table.withAdmissionLock(async () => {
