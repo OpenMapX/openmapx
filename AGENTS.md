@@ -28,8 +28,9 @@ installed integrations import only `@openmapx/integration-sdk` and `@openmapx/we
   Raw `fetch` is refused by `pnpm check-provider-http`.
 - Keep integrations' web-host imports within the focused `@/integration-api/...` surface.
 - A change to anything the SDK packages export changes their API report: run
-  `pnpm api-report:generate`, review the diff, and deprecate before removing
-  (see the [compatibility policy](docs/docs/developer/extension-compatibility.md)).
+  `pnpm api-report:generate` and review the diff. During beta a breaking SDK change
+  is allowed but needs a `breaking` release-notes fragment telling extension developers
+  what to change (see the [compatibility policy](docs/docs/developer/extension-compatibility.md)).
 - For statically declared upstreams, update manifest source/privacy metadata and
   source-ID-keyed localized disclosures together. Credit the sources that supplied the result.
 

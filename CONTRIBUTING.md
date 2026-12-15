@@ -198,7 +198,7 @@ For important product effects, add a fragment following [release-notes/README.md
 Product impact: migration, operator-action
 ```
 
-The allowed categories are `breaking`, `migration`, `security` and `operator-action`. Ordinary product work needs no marker or fragment. Database migration SQL changes require migration information automatically. Keep embargoed security details private under [SECURITY.md](SECURITY.md). Maintainers review classification, bump correctness, instructions and no-release explanations; CI cannot prove their semantic accuracy and does not introduce another required reviewer.
+The allowed categories are `breaking`, `migration`, `security` and `operator-action`. Ordinary product work needs no marker or fragment. Database migration SQL changes require migration information automatically. A breaking change to an SDK API report requires breaking information that tells extension developers what to change; see [Extension compatibility](docs/docs/developer/extension-compatibility.md#changing-an-sdk-export). Keep embargoed security details private under [SECURITY.md](SECURITY.md). Maintainers review classification, bump correctness, instructions and no-release explanations; CI cannot prove their semantic accuracy and does not introduce another required reviewer.
 
 Release preparation combines the fragments with merged PRs in a versioned page. See [Product releases](docs/docs/developer/product-releases.md).
 

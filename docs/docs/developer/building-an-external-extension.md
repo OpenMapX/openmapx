@@ -361,4 +361,4 @@ The test installs the extension, removes it while keeping data, reinstalls it an
 
 ## Compatibility
 
-Set `platform` for the backend and manifest. Include `webPlatform` for a browser entry. Both use `major.minor` requirements. Match the host major and require only a minor it supports. See [extension compatibility](./extension-compatibility.md) for deprecations, reports and host updates.
+Set `platform` for the backend and manifest. Include `webPlatform` for a browser entry. Both use `major.minor` requirements. Match the host major and require only a minor it supports. During beta the SDKs can change in breaking ways. See [extension compatibility](./extension-compatibility.md) for where those changes are announced and how host updates treat your extension.
