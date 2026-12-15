@@ -478,9 +478,8 @@ describe("handleBackupCopyJob", () => {
       /^interrupted by deletion$/,
     );
     expect(interruptedJobError(INTERRUPTED_BY_DELETION)).toBe(true);
-    // A delete job of another backup does not make the cut a deletion's.
+    // A cut while the backup is still listed is not a deletion's.
     state.local = ["b1", "b2"];
-    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "delete" } }];
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
   });
 

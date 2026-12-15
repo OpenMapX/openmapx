@@ -365,20 +365,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
   "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
-  "backup.delete": { kind: "backup.delete", backupId: "pre-update-20260823" },
   "backup.export.open": { kind: "backup.export.open", backupId: "pre-update-20260823" },
-  "backup.prune.preview": { kind: "backup.prune.preview" },
-  "backup.prune": {
-    kind: "backup.prune",
-    proof: {
-      inventoryDigest: "a".repeat(64),
-      policyRevision: "b".repeat(64),
-      previewedAt: issuedAt,
-      expiresAt,
-      authenticator: "c".repeat(64),
-    },
-  },
-  "backup.verify": { kind: "backup.verify", backupId: "pre-update-20260823", level: "integrity" },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
   "host.storage.inspect": { kind: "host.storage.inspect" },
@@ -901,7 +888,7 @@ describe("ops contract", () => {
       "a".repeat(OPS_MAX_BACKUP_ID_LENGTH + 1),
     ]) {
       expect(() =>
-        parseOpsRequest(request({ kind: "backup.delete", backupId }), { role: "api" }),
+        parseOpsRequest(request({ kind: "backup.export.open", backupId }), { role: "api" }),
       ).toThrow(OpsContractError);
     }
     expect(() =>
@@ -1058,62 +1045,6 @@ describe("ops contract", () => {
     expect(received.backups[0]?.backupId).toBe("b1");
   });
 
-  it("accepts both verification levels and refuses unknown keys in the request and result", () => {
-    const restore = { kind: "backup.verify", backupId: "b1", level: "restore" };
-    for (const operation of [
-      { ...restore, level: "integrity" },
-      { ...restore, manifestWithoutExpirySha256: "a".repeat(64) },
-    ])
-      expect(parseOpsRequest(request(operation), { role: "api" }).operation).toEqual(operation);
-    for (const operation of [
-      restore,
-      { ...restore, manifestWithoutExpirySha256: "bad" },
-      { kind: "backup.verify", backupId: "b1", level: "integrity", force: true },
-      { kind: "backup.verify", backupId: "b1", level: "full" },
-      { kind: "backup.verify", backupId: "b1" },
-      { kind: "backup.verify", backupId: "../b1", level: "integrity" },
-    ])
-      expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow(OpsContractError);
-    const at = "2026-12-01T04:30:00.000Z";
-    const result = {
-      integrity: { at, ok: true },
-      restoreTest: { at, ok: false, durationMs: 12, skipped: "disk" },
-    };
-    expect(parseOpsResult("backup.verify", result)).toEqual(result);
-    expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
-      integrity: { at, ok: false },
-    });
-    for (const reason of ["update", "deletion", "replacement"] as const) {
-      const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
-      expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
-      // Cancelled before any integrity was read or recorded: none is reported.
-      const unread = { integrity: null, restoreTestCancelled: reason };
-      expect(parseOpsResult("backup.verify", unread)).toEqual(unread);
-      expect(parseReceivedOpsResult("backup.verify", { ...unread, later: 1 })).toEqual(unread);
-    }
-    const refused = [
-      { integrity: null },
-      { integrity: null, restoreTest: result.restoreTest },
-      { integrity: null, restoreTest: result.restoreTest, restoreTestCancelled: "update" },
-      // Only the host operator restores, and a host restore cancels no agent claim.
-      { integrity: { at, ok: true }, restoreTestCancelled: "restore" },
-      { integrity: null, restoreTestCancelled: "restore" },
-    ];
-    for (const invalid of [
-      { ...result, extra: 1 },
-      { integrity: { at, ok: true, extra: 1 } },
-      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: 7 } },
-      { integrity: { at, ok: true }, restoreTestCancelled: "timeout" },
-      {},
-      ...refused,
-    ])
-      expect(() => parseOpsResult("backup.verify", invalid)).toThrow();
-    // A reader ignores keys a later agent adds, but never reads a missing integrity as a pass.
-    expect(parseReceivedOpsResult("backup.verify", { ...result, later: 1 })).toEqual(result);
-    for (const invalid of refused)
-      expect(() => parseReceivedOpsResult("backup.verify", invalid)).toThrow();
-  });
-
   describe("backup export", () => {
     const manifest = {
       name: "b1",
@@ -1251,52 +1182,15 @@ describe("ops contract", () => {
   it("accepts backup times only as toISOString writes them, at most to the millisecond", () => {
     const precise = "2026-12-01T04:30:00.1234Z";
     const offset = "2026-12-01T04:30:00.123+01:00";
-    const preview = (at: string) => ({
-      proof: {
-        inventoryDigest: "a".repeat(64),
-        policyRevision: "b".repeat(64),
-        previewedAt: at,
-        expiresAt: at,
-        authenticator: "c".repeat(64),
-      },
-      cutoff: at,
-      retentionDays: 30,
-      policySource: "host" as const,
-      candidates: [{ backupId: "b1", createdAt: at, expiresAt: at, totalBytes: 1, corrupt: false }],
-      retainedCount: 0,
-      corruptBackups: [],
-    });
     for (const at of [
       "2026-12-01T04:30:00Z",
       "2026-12-01T04:30:00.1Z",
       "2026-12-01T04:30:00.123Z",
     ]) {
-      expect(parseOpsResult("backup.verify", { integrity: { at, ok: true } })).toBeTruthy();
-      expect(parseOpsResult("backup.prune.preview", preview(at))).toEqual(preview(at));
+      const page = { ...emptyInventory, backups: [{ ...inventoryEntry("b1"), createdAt: at }] };
+      expect(parseOpsResult("backup.list", page)).toEqual(page);
     }
     for (const at of [precise, offset]) {
-      for (const field of ["previewedAt", "expiresAt"] as const)
-        expect(() =>
-          parseOpsResult("backup.prune.preview", {
-            ...preview("2026-12-01T04:30:00.123Z"),
-            proof: { ...preview("2026-12-01T04:30:00.123Z").proof, [field]: at },
-          }),
-        ).toThrow();
-      const valid = preview("2026-12-01T04:30:00.123Z");
-      expect(() => parseOpsResult("backup.prune.preview", { ...valid, cutoff: at })).toThrow();
-      expect(() =>
-        parseOpsResult("backup.prune.preview", {
-          ...valid,
-          candidates: [{ ...valid.candidates[0], createdAt: at }],
-        }),
-      ).toThrow();
-      expect(() =>
-        parseOpsResult("backup.prune.preview", {
-          ...valid,
-          candidates: [{ ...valid.candidates[0], expiresAt: at }],
-        }),
-      ).toThrow();
-      expect(() => parseOpsResult("backup.verify", { integrity: { at, ok: true } })).toThrow();
       expect(() =>
         parseOpsResult("backup.list", {
           ...emptyInventory,
@@ -2892,9 +2786,8 @@ it("refuses a request body of another protocol version", () => {
   ).toThrow(OpsContractError);
 });
 
-it("gives a backup's create and its verification twelve hours", () => {
+it("gives a backup's create twelve hours", () => {
   expect(opsExecutionBudget("backup.create").processMs).toBe(12 * 3600_000);
-  expect(opsExecutionBudget("backup.verify").processMs).toBe(12 * 3600_000);
 });
 
 it("accepts backup.create with scope and labels and authorizes each scope service", async () => {
@@ -3090,11 +2983,6 @@ describe("backup inventory result budget", () => {
     const received = parseReceivedOpsResult("backup.list", page);
     expect(received.restoreTests).toEqual([{ ...first, skipped: "other" }]);
     expect(received.backups[0]?.checks?.restoreTest).toEqual({ ...later, skipped: "other" });
-    const verify = parseReceivedOpsResult("backup.verify", {
-      integrity: { at, ok: true },
-      restoreTest: later,
-    });
-    expect(verify.restoreTest?.skipped).toBe("other");
     for (const malformed of [7, true])
       expect(() =>
         parseReceivedOpsResult("backup.list", {
@@ -3113,58 +3001,6 @@ describe("backup inventory result budget", () => {
       OPS_KIND_POLICIES["backup.list"].maxResultBytes,
     );
     expect(parseBoundedOpsResult("backup.list", page)).toEqual(page);
-  });
-});
-
-describe("backup prune result budgets", () => {
-  const ids = Array.from(
-    { length: OPS_MAX_BACKUP_INVENTORY_ENTRIES },
-    (_, index) => `${String(index).padStart(3, "0")}${"b".repeat(OPS_MAX_BACKUP_ID_LENGTH - 3)}`,
-  );
-  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
-  const digest = "f".repeat(64);
-
-  it("holds a prune of a full store of backups with the longest names", () => {
-    const result = {
-      deleted: ids,
-      retainedCount: Number.MAX_SAFE_INTEGER,
-      inventoryDigest: digest,
-    };
-    const size = bytes(parseOpsResult("backup.prune", result));
-    expect(size).toBeGreaterThan(64 * 1024);
-    expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.prune"].maxResultBytes);
-    expect(OPS_KIND_POLICIES["backup.prune"].maxResultBytes).toBe(128 * 1024);
-    expect(parseBoundedOpsResult("backup.prune", result)).toEqual(result);
-  });
-
-  it("holds a preview in which every backup of a full store has the longest name and is corrupt", () => {
-    const at = "2026-12-01T00:00:00.000Z";
-    const preview = {
-      proof: {
-        inventoryDigest: digest,
-        policyRevision: digest,
-        previewedAt: at,
-        expiresAt: at,
-        authenticator: digest,
-      },
-      cutoff: at,
-      retentionDays: 36500,
-      policySource: "host" as const,
-      candidates: ids.map((backupId) => ({
-        backupId,
-        createdAt: at,
-        expiresAt: at,
-        totalBytes: Number.MAX_SAFE_INTEGER,
-        corrupt: true,
-      })),
-      retainedCount: Number.MAX_SAFE_INTEGER,
-      corruptBackups: ids,
-    };
-    const size = bytes(parseOpsResult("backup.prune.preview", preview));
-    expect(size).toBeGreaterThan(128 * 1024);
-    expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes);
-    expect(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes).toBe(256 * 1024);
-    expect(parseBoundedOpsResult("backup.prune.preview", preview)).toEqual(preview);
   });
 });
 

@@ -17,12 +17,8 @@ import { interruptedJobError } from "./job-interruption";
 export const BACKUP_ATTENTION_SOURCE = "backups";
 export const BACKUPS_ACTION = { label: "Open Backups", href: "/admin/system/backups" } as const;
 
-export const BACKUP_OPERATIONS = ["create", "delete", "prune"] as const;
-export type BackupAttentionOperation = (typeof BACKUP_OPERATIONS)[number];
-
 export const BACKUP_ATTENTION_KEYS = {
   scheduledFailed: "backup-failed:scheduled",
-  operationFailedPrefix: "backup-operation-failed:",
   stale: "backup-stale",
   expiring: "backup-expiring",
   pruneFailed: "backup-prune-failed",
@@ -72,11 +68,6 @@ export interface BackupAttentionInput {
    * that never made a backup is still told. Null gives no reading.
    */
   staleFallbackSince?: string | null;
-  /** The most recent finished (or parked) run of each operation. */
-  operationRuns: Record<
-    BackupAttentionOperation,
-    { failed: boolean; at: string; jobId?: string } | null
-  >;
   /** Finished `backup.copy.run` jobs, newest first. Absent decides nothing off-host. */
   copyRuns?: Array<{ status: JobStatus; error: string | null; finishedAt: string | null }>;
   /** The stored retention runs on the enabled target: the last one and when one last failed. */
@@ -238,23 +229,6 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     );
   } else if (newestRun) {
     resolve.push(K.scheduledFailed);
-  }
-
-  for (const operation of BACKUP_OPERATIONS) {
-    const run = input.operationRuns[operation];
-    const key = `${K.operationFailedPrefix}${operation}`;
-    if (run === null) continue;
-    if (run.failed)
-      raise.push(
-        item(
-          key,
-          "warning",
-          `A backup ${operation} failed`,
-          run.jobId ? `Job ${run.jobId} failed.` : undefined,
-          { operation },
-        ),
-      );
-    else resolve.push(key);
   }
 
   const newest = newestRestorableInstance(input.inventory.backups);

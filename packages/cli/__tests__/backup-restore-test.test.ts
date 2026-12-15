@@ -308,7 +308,6 @@ describe("the restore test", () => {
     }
     const record = coreServices.readBackupChecks(infra);
     expect(record.restoreTests).toEqual([local]);
-    expect(record.lastExcludedRestoreTest).toEqual(last);
     expect(record.backups.import?.restoreTest).toMatchObject({ at: last?.at, ok: true });
   });
 
@@ -354,11 +353,6 @@ describe("the restore test", () => {
     expect(docker.containers.size).toBe(0);
     expect(docker.volumes.size).toBe(0);
     const record = coreServices.readBackupChecks(infra);
-    expect(record.lastExcludedRestoreTest).toMatchObject({
-      backup: "b1",
-      ok: true,
-    });
-    expect(record.lastExcludedRestoreTest).not.toHaveProperty("reason");
     expect(record.backups.b1?.restoreTest).toMatchObject({ ok: true, skipped: null });
   });
 
@@ -381,8 +375,8 @@ describe("the restore test", () => {
     expect(roots[0]?.docker).toBe("/");
     expect(docker.verbs()).not.toContain("run");
     expect(docker.verbs()).not.toContain("volume create");
-    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest).toMatchObject({
-      backup: "b1",
+    expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest).toMatchObject({
+      ok: false,
       skipped: "disk",
     });
   });
@@ -415,9 +409,6 @@ describe("the restore test", () => {
       message: "pg_restore exited with code 1",
       reason: "restore_failed",
     });
-    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest?.reason).toBe(
-      "restore_failed",
-    );
     expect(docker.verbs()).toContain("volume rm");
     expect(docker.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
     expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest?.ok).toBe(false);
@@ -458,11 +449,9 @@ describe("the restore test", () => {
     });
     expect(docker.verbs()).not.toContain("volume create");
     expect(docker.verbs()).not.toContain("run");
-    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest).toMatchObject({
-      backup: "b1",
+    expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest).toMatchObject({
       ok: false,
-      message: "The postgis image is not present on this host",
-      reason: "image_missing",
+      skipped: null,
     });
   });
 

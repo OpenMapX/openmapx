@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
@@ -7,7 +6,6 @@ import {
   lstatSync,
   opendirSync,
   openSync,
-  read,
   readSync,
   statSync,
 } from "node:fs";
@@ -47,17 +45,6 @@ export interface DescriptorReadOptions extends DescriptorWriteModeOption {
   descriptorAnchorRoot?: string;
   hooks?: DescriptorReadHooks;
 }
-
-export interface DescriptorHashOptions {
-  maximumBytes: number;
-  expectedBytes?: number;
-  expectedSha256?: string;
-  descriptorAnchorRoot?: string;
-  /** `afterRead` runs after each chunk. */
-  hooks?: Pick<DescriptorReadHooks, "descriptorOpened" | "afterRead">;
-}
-
-const HASH_CHUNK_BYTES = 1024 * 1024;
 
 interface OpenedEntry {
   descriptor: number;
@@ -261,180 +248,6 @@ export function readDescriptorAnchoredUtf8(
       }
     }
   }
-}
-
-function readAt(descriptor: number, buffer: Buffer, length: number, position: number) {
-  return new Promise<number>((resolve, reject) => {
-    read(descriptor, buffer, 0, length, position, (error, count) =>
-      error ? reject(error) : resolve(count),
-    );
-  });
-}
-
-/**
- * Hash one fixed relative file while it is held open.  This is intentionally
- * separate from the bounded UTF-8 reader: backup members can be multi-gigabyte
- * binary streams and must never be concatenated in memory.  The descriptor,
- * its parent chain and the directory entry are checked before and after the
- * read so a replacement/rename cannot make a previously trusted digest refer
- * to different bytes.  It reads a chunk at a time off the event loop, so the
- * agent keeps answering while a large file is read. The
- * signal is checked before every chunk; once it is aborted the hash ends with
- * the signal's reason instead of a digest.
- */
-export async function hashDescriptorAnchoredFileAsync(
-  rootDir: string,
-  components: readonly string[],
-  options: DescriptorHashOptions & { signal?: AbortSignal },
-): Promise<{ sizeBytes: number; sha256: string }> {
-  const descriptors: number[] = [];
-  try {
-    options.signal?.throwIfAborted();
-    const target = openHashTarget(rootDir, components, options, descriptors);
-    const hash = createHash("sha256");
-    const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
-    let offset = 0;
-    while (offset < target.sizeBytes) {
-      options.signal?.throwIfAborted();
-      const count = await readAt(
-        target.descriptor,
-        chunk,
-        Math.min(chunk.byteLength, target.sizeBytes - offset),
-        offset,
-      );
-      if (count < 1) throw new Error("short read");
-      hash.update(chunk.subarray(0, count));
-      offset += count;
-      options.hooks?.afterRead?.();
-    }
-    options.signal?.throwIfAborted();
-    const extra = Buffer.alloc(1);
-    if ((await readAt(target.descriptor, extra, 1, target.sizeBytes)) !== 0)
-      throw new Error("file grew");
-    return finishHash(target, hash.digest("hex"), options);
-  } catch (error) {
-    if (options.signal?.aborted) throw options.signal.reason ?? error;
-    throw new Error("Trusted file hash rejected");
-  } finally {
-    closeDescriptors(descriptors);
-  }
-}
-
-function closeDescriptors(descriptors: number[]): void {
-  for (const descriptor of descriptors.reverse()) {
-    try {
-      closeSync(descriptor);
-    } catch {
-      /* continue closing */
-    }
-  }
-}
-
-interface HashTarget {
-  descriptor: number;
-  sizeBytes: number;
-  rootIdentity: BigIntStats;
-  opened: OpenedEntry[];
-}
-
-/** Opens the file and its parents through descriptors and checks each; nothing is read. */
-function openHashTarget(
-  rootDir: string,
-  components: readonly string[],
-  options: DescriptorHashOptions,
-  descriptors: number[],
-): HashTarget {
-  const opened: OpenedEntry[] = [];
-  const filename = components.at(-1);
-  if (
-    !isAbsolute(rootDir) ||
-    filename === undefined ||
-    components.length > MAX_PATH_COMPONENTS ||
-    components.some(
-      (component) =>
-        !SAFE_COMPONENT.test(component) ||
-        Buffer.byteLength(component, "utf8") > MAX_COMPONENT_BYTES,
-    ) ||
-    !Number.isSafeInteger(options.maximumBytes) ||
-    options.maximumBytes < 0 ||
-    (options.expectedBytes !== undefined &&
-      (!Number.isSafeInteger(options.expectedBytes) || options.expectedBytes < 0)) ||
-    (options.expectedSha256 !== undefined && !/^[a-f0-9]{64}$/.test(options.expectedSha256))
-  ) {
-    throw new Error("invalid descriptor hash request");
-  }
-  const anchor = options.descriptorAnchorRoot ?? "/proc/self/fd";
-  if (!statSync(anchor).isDirectory()) throw new Error("descriptor anchor unavailable");
-  const rootDescriptor = openSync(
-    rootDir,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  descriptors.push(rootDescriptor);
-  const rootIdentity = fstatSync(rootDescriptor, { bigint: true });
-  if (!safeRoot(rootIdentity)) throw new Error("unsafe root");
-  opened.push({
-    descriptor: rootDescriptor,
-    identity: rootIdentity,
-    pathname: rootDir,
-    kind: "directory",
-  });
-  options.hooks?.descriptorOpened?.(rootDescriptor);
-  let parentDescriptor = rootDescriptor;
-  for (const name of components.slice(0, -1)) {
-    const descriptor = openSync(
-      anchoredPath(anchor, parentDescriptor, name),
-      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-    );
-    descriptors.push(descriptor);
-    const identity = fstatSync(descriptor, { bigint: true });
-    if (!safeDirectory(identity, rootIdentity.uid)) throw new Error("unsafe directory");
-    opened.push({
-      descriptor,
-      identity,
-      pathname: anchoredPath(anchor, parentDescriptor, name),
-      kind: "directory",
-    });
-    options.hooks?.descriptorOpened?.(descriptor);
-    parentDescriptor = descriptor;
-  }
-  const pathname = anchoredPath(anchor, parentDescriptor, filename);
-  const descriptor = openSync(
-    pathname,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
-  descriptors.push(descriptor);
-  options.hooks?.descriptorOpened?.(descriptor);
-  const identity = fstatSync(descriptor, { bigint: true });
-  if (!safeFile(identity, rootIdentity.uid, 0, options.maximumBytes))
-    throw new Error("unsafe file");
-  const sizeBytes = Number(identity.size);
-  if (options.expectedBytes !== undefined && options.expectedBytes !== sizeBytes)
-    throw new Error("file size changed");
-  opened.push({ descriptor, identity, pathname, kind: "file" });
-  return { descriptor, sizeBytes, rootIdentity, opened };
-}
-
-/** Checks that nothing opened was replaced or changed while it was read, then the digest. */
-function finishHash(
-  target: HashTarget,
-  digest: string,
-  options: DescriptorHashOptions,
-): { sizeBytes: number; sha256: string } {
-  for (const entry of target.opened) {
-    const descriptorIdentity = fstatSync(entry.descriptor, { bigint: true });
-    const pathIdentity = lstatSync(entry.pathname, { bigint: true });
-    if (
-      !sameIdentity(entry.identity, descriptorIdentity) ||
-      !sameIdentity(entry.identity, pathIdentity) ||
-      (entry.kind === "directory"
-        ? !safeDirectory(descriptorIdentity, target.rootIdentity.uid)
-        : !safeFile(descriptorIdentity, target.rootIdentity.uid, 0, options.maximumBytes))
-    )
-      throw new Error("unstable file identity");
-  }
-  if (options.expectedSha256 !== undefined && digest !== options.expectedSha256)
-    throw new Error("file digest changed");
-  return { sizeBytes: target.sizeBytes, sha256: digest };
 }
 
 export function listDescriptorAnchoredDirectory(

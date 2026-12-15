@@ -100,22 +100,6 @@ export async function readActiveJobs(): Promise<TickJob[]> {
   ).map(tickJobOf);
 }
 
-/** The most recent finished or parked job matching `condition`, or null. */
-export async function readLatestRunWhere(condition: SQL | undefined) {
-  const [row] = await db
-    .select(tickJobColumns)
-    .from(adminJob)
-    .where(and(condition, finishedOrParked()))
-    .orderBy(...newestFirst)
-    .limit(1);
-  if (!row) return null;
-  return {
-    failed: row.status === "failed" || row.recoveryRequired === true,
-    at: (row.finishedAt ?? row.createdAt).toISOString(),
-    jobId: row.id,
-  };
-}
-
 /** Finished or parked `backup.schedule.run` rows, newest first, at most `limit`. */
 export async function readRecentScheduledRuns(limit: number): Promise<TickJob[]> {
   return (
@@ -168,46 +152,6 @@ export async function readRecentCopyRuns(
     error: row.error,
     finishedAt: row.finishedAt?.toISOString() ?? null,
   }));
-}
-
-export interface ActiveVerification {
-  jobId: string;
-  name: string | null;
-  level: "integrity" | "restore" | null;
-  status: ActiveJobStatus;
-  startedAt: string | null;
-}
-
-/** The oldest queued or running `backup.verify.run` job, or null. */
-export async function readActiveVerification(): Promise<ActiveVerification | null> {
-  const [row] = await db
-    .select({
-      id: adminJob.id,
-      status: adminJob.status,
-      payload: adminJob.payload,
-      startedAt: adminJob.startedAt,
-    })
-    .from(adminJob)
-    .where(
-      and(
-        eq(adminJob.type, "backup.verify.run"),
-        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
-      ),
-    )
-    .orderBy(asc(adminJob.createdAt))
-    .limit(1);
-  if (!row) return null;
-  const payload =
-    typeof row.payload === "object" && row.payload !== null
-      ? (row.payload as { name?: unknown; level?: unknown })
-      : {};
-  return {
-    jobId: row.id,
-    name: typeof payload.name === "string" ? payload.name : null,
-    level: payload.level === "integrity" || payload.level === "restore" ? payload.level : null,
-    status: row.status as ActiveJobStatus,
-    startedAt: row.startedAt?.toISOString() ?? null,
-  };
 }
 
 /** The newest finished copy that no restart, update or handoff cut short, or null. */
@@ -270,18 +214,12 @@ export async function readStaleFallbackSince(): Promise<string | null> {
   return Date.parse(schedule.since) > Date.parse(oldestJob) ? schedule.since : oldestJob;
 }
 
-/** A job that creates a backup: a scheduled run or a manual create. */
-const CREATES_BACKUP_SQL = or(
-  eq(adminJob.type, "backup.schedule.run"),
-  and(eq(adminJob.type, "backup.operation.run"), sql`${adminJob.payload}->>'operation' = 'create'`),
-);
-
-/** When the newest failed job that creates a backup finished, or null. */
+/** When the newest failed scheduled run finished, or null. */
 export async function readLastFailedCreateAt(): Promise<string | null> {
   const [row] = await db
     .select({ finishedAt: adminJob.finishedAt })
     .from(adminJob)
-    .where(and(CREATES_BACKUP_SQL, eq(adminJob.status, "failed")))
+    .where(and(eq(adminJob.type, "backup.schedule.run"), eq(adminJob.status, "failed")))
     .orderBy(desc(sql`coalesce(${adminJob.finishedAt}, ${adminJob.createdAt})`))
     .limit(1);
   return row?.finishedAt?.toISOString() ?? null;
@@ -289,23 +227,21 @@ export async function readLastFailedCreateAt(): Promise<string | null> {
 
 export interface BackupCreateRun {
   jobId: string;
-  type: "backup.schedule.run" | "backup.operation.run";
   outcome: "succeeded" | "failed" | "recovery_required";
   at: string;
 }
 
-/** The newest job that creates a backup and ended or waits for recovery, or null. */
+/** The newest scheduled run that ended or waits for recovery, or null. */
 export async function readLastCreateRun(): Promise<BackupCreateRun | null> {
   const [row] = await db
     .select(tickJobColumns)
     .from(adminJob)
-    .where(and(CREATES_BACKUP_SQL, finishedOrParked()))
+    .where(and(eq(adminJob.type, "backup.schedule.run"), finishedOrParked()))
     .orderBy(...newestFirst)
     .limit(1);
   if (!row) return null;
   return {
     jobId: row.id,
-    type: row.type === "backup.schedule.run" ? "backup.schedule.run" : "backup.operation.run",
     outcome:
       row.recoveryRequired === true
         ? "recovery_required"
@@ -319,7 +255,6 @@ export async function readLastCreateRun(): Promise<BackupCreateRun | null> {
 export interface ActiveBackupJob {
   jobId: string;
   type: BackupJobType;
-  operation: string | null;
   status: ActiveJobStatus;
   startedAt: string | null;
 }
@@ -331,7 +266,6 @@ export async function readActiveBackupJob(): Promise<ActiveBackupJob | null> {
       id: adminJob.id,
       type: adminJob.type,
       status: adminJob.status,
-      payload: adminJob.payload,
       startedAt: adminJob.startedAt,
     })
     .from(adminJob)
@@ -344,14 +278,9 @@ export async function readActiveBackupJob(): Promise<ActiveBackupJob | null> {
     .orderBy(asc(adminJob.createdAt))
     .limit(1);
   if (!row) return null;
-  const operation =
-    typeof row.payload === "object" && row.payload !== null
-      ? (row.payload as { operation?: unknown }).operation
-      : undefined;
   return {
     jobId: row.id,
     type: row.type as BackupJobType,
-    operation: typeof operation === "string" ? operation : null,
     status: row.status as ActiveJobStatus,
     startedAt: row.startedAt?.toISOString() ?? null,
   };

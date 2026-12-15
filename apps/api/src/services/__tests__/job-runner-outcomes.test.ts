@@ -291,7 +291,7 @@ it("refuses a child reservation that does not carry its operations", async () =>
   expect(effect).not.toHaveBeenCalled();
 });
 
-it.each(["backup.prune", "compose.render"] as const)(
+it.each(["compose.render"] as const)(
   "resumes %s through its registered checked handler instead of finalizing one retained leaf",
   async (type) => {
     const handler = vi.fn(async (ctx) => {
@@ -1252,7 +1252,7 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
 
 async function recoverWithoutOperation(
   payload: Record<string, unknown>,
-  type = "backup.operation.run",
+  type: string,
   status = "running",
 ) {
   const protocol = { execution };
@@ -1276,37 +1276,6 @@ async function recoverWithoutOperation(
   }
   return events;
 }
-
-it.each([
-  ["a target-only delete", { operation: "delete", name: "b1", locations: ["target"] }],
-  ["a delete of both locations", { operation: "delete", name: "b1" }],
-  [
-    "a delete that names both locations",
-    { operation: "delete", name: "b1", locations: ["local", "target"] },
-  ],
-])("ends %s cut before any agent operation as interrupted by restart", async (_label, payload) => {
-  vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
-  const events = await recoverWithoutOperation(payload);
-  const write = store.writes.at(-1)?.values;
-  expect(write).toMatchObject({
-    status: "failed",
-    error: "interrupted by restart",
-    finishedAt: expect.any(Date),
-  });
-  expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
-  expect(events).toContainEqual(
-    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
-  );
-});
-
-it("keeps parking a backup create cut before any agent operation for recovery", async () => {
-  await recoverWithoutOperation({ operation: "create", name: "b1" });
-  expect(store.writes.some((write) => write.values.status === "failed")).toBe(false);
-  const observationPatch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
-  expect(firstJsonParam(observationPatch)).toMatchObject({
-    observation: { state: "unknown", reason: "recovery_required" },
-  });
-});
 
 it.each(["stop", "restart"])(
   "closes a reclaimed bulk %s cancellation before reservation",

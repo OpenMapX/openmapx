@@ -14,7 +14,7 @@ Sign in with an [administrator account](./users-and-access.md#the-first-admin) a
 | [Inspect a failed job or review logs](./monitoring.md)                                               | **Activity**                        |
 | [See service health or restart a container](../install/managing-services.md)                         | **System → Services**               |
 | [Change the domain or check the service selection](../install/configuration.md#changing-the-domain)  | **System → Deployment**             |
-| [Check a release](../install/upgrading.md) or [make a backup](./backup-and-restore.md)               | **System → Updates** or **Backups** |
+| [Check a release](../install/upgrading.md) or [check backups](./backup-and-restore.md)               | **System → Updates** or **Backups** |
 | [Collect a diagnostic report](./monitoring.md#health-page-and-the-report)                            | **System → Health**                 |
 | [Prepare regional data](../install/preparing-data.md) or [check coverage](./coverage-freshness.md)   | **Data**                            |
 | [Choose a provider or set a key](./integrations-administration.md)                                   | **Integrations**                    |

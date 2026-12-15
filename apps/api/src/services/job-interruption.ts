@@ -7,7 +7,7 @@
 /** Startup fails a running job the runner cannot observe again with this error. */
 export const INTERRUPTED_BY_RESTART_ERROR = "interrupted by restart";
 
-/** A backup copy or restore test whose stream or test ended while an update was active. */
+/** A backup copy whose stream ended while an update was active. */
 export const INTERRUPTED_BY_UPDATE = "interrupted by update";
 
 /** A backup copy whose stream was refused or cut while a configuration handoff replaced the agent. */
@@ -16,11 +16,7 @@ export const INTERRUPTED_BY_HANDOFF = "interrupted by handoff";
 /** A backup copy whose stream was cut because its backup was deleted meanwhile. */
 export const INTERRUPTED_BY_DELETION = "interrupted by deletion";
 
-/** Another backup took the selected name before a restore test started. */
-export const INTERRUPTED_BY_REPLACEMENT = "interrupted by backup replacement";
-
 export const INTERRUPTED_JOB_ERRORS = [
-  INTERRUPTED_BY_REPLACEMENT,
   INTERRUPTED_BY_RESTART_ERROR,
   INTERRUPTED_BY_UPDATE,
   INTERRUPTED_BY_HANDOFF,

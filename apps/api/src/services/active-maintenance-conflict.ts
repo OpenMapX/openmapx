@@ -12,12 +12,12 @@ const MAINTENANCE_INDEXES: readonly unknown[] = [
   ACTIVE_DIAGNOSTICS_INDEX,
 ];
 
-/** The 409 message while a long backup job, a copy or a restore test, is queued or running. */
-export const LONG_BACKUP_JOB_RUNNING = "A copy or restore test is already running";
+/** The 409 message while a copy is queued or running. */
+export const LONG_BACKUP_JOB_RUNNING = "A copy is already running";
 
 /**
  * A system update, diagnostics or scheduled backup job is already queued or
- * running, or a copy or verification when one of those was asked for.
+ * running, or a copy when one was asked for.
  */
 export class ActiveMaintenanceConflict extends Error {
   constructor() {

@@ -171,10 +171,7 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
   const inventory = status.inventoryAvailable;
   const holder = status.slotHolder;
   const holderJob = holder
-    ? t("backupsPage.status.holder", {
-        type: holder.type.replaceAll(".", "_"),
-        operation: holder.operation ?? "",
-      })
+    ? t("backupsPage.status.holder", { type: holder.type.replaceAll(".", "_") })
     : null;
   const lastRun = status.lastRun;
   const prune = status.lastPrune;
@@ -188,26 +185,7 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
       : "unknown";
   // An older API states nothing about restore tests.
   const lastRestoreTest = status.lastRestoreTest ?? null;
-  const verification = status.verification ?? null;
-  const restoreTestJob = verification?.level === "restore" ? verification : null;
   const restoreTestOutcomeNow = lastRestoreTest ? restoreTestOutcome(lastRestoreTest) : null;
-  // A job whose payload names no backup gets the sentences without a name.
-  const restoreTestJobText = (job: NonNullable<typeof restoreTestJob>) => {
-    const backup = job.name;
-    if (job.status === "queued")
-      return backup !== null
-        ? t("backupsPage.status.restoreTestQueued", { backup })
-        : t("backupsPage.status.restoreTestQueuedUnnamed");
-    if (job.startedAt) {
-      const since = format.dateTime(job.startedAt);
-      return backup !== null
-        ? t("backupsPage.status.restoreTestRunningSince", { backup, since })
-        : t("backupsPage.status.restoreTestRunningSinceUnnamed", { since });
-    }
-    return backup !== null
-      ? t("backupsPage.status.restoreTestRunning", { backup })
-      : t("backupsPage.status.restoreTestRunningUnnamed");
-  };
   return (
     <Stack sx={{ gap: 1 }}>
       <Paper
@@ -332,7 +310,7 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
           <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
         </Alert>
       )}
-      {holder && holderJob && holder.jobId !== restoreTestJob?.jobId && (
+      {holder && holderJob && (
         <Alert severity="info" action={<JobLink jobId={holder.jobId} />}>
           <Typography variant="body2">
             {holder.status === "queued"
@@ -347,12 +325,7 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
           <Typography variant="body2">{t("backupsPage.status.concurrent")}</Typography>
         </Alert>
       )}
-      {restoreTestJob && (
-        <Alert severity="info" action={<JobLink jobId={restoreTestJob.jobId} />}>
-          {restoreTestJobText(restoreTestJob)}
-        </Alert>
-      )}
-      {status.verifying === true && !restoreTestJob && holder?.type !== "backup.verify.run" && (
+      {status.verifying === true && (
         <Alert severity="info">
           {t("backupsPage.status.verifying")}
           <Typography variant="body2">{t("backupsPage.status.restoreLockHelp")}</Typography>

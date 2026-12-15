@@ -1157,7 +1157,6 @@ dbDescribe("stored attention list", () => {
       scheduleEnabled: false,
       inventory: { backups: [], lastPrune: null, retentionDays: 30 },
       scheduledRuns: [],
-      operationRuns: { create: null, delete: null, prune: null },
       copyRuns: [],
       targetRun: targetRuns.find((run) => run.targetId === "backup-target-s3") ?? null,
       targetId: "backup-target-s3",

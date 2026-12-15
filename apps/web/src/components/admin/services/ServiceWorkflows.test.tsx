@@ -162,6 +162,45 @@ const backupStatus = {
   encryption: null,
   target: null,
 };
+/** An enabled off-host target with encryption on, so the page offers a copy. */
+const copyTarget = {
+  id: "backup-target-s3",
+  label: "Example Storage",
+  state: "listed",
+  error: null,
+};
+const copyReady = (url: URL, backups: unknown[] = [backup]) =>
+  url.pathname.endsWith("/backups/status")
+    ? Response.json({
+        ...backupStatus,
+        verifyWeekly: true,
+        lastRestoreTest: null,
+        encryption: "on",
+        target: {
+          ...copyTarget,
+          prefix: "openmapx/",
+          copyCount: 0,
+          lifecycleRule: "present",
+          refusal: null,
+          expiryDays: 31,
+          copiesNeedingRemovedKey: null,
+          unreadable: [],
+          lastCopy: null,
+          lastRetention: null,
+        },
+      })
+    : url.pathname.endsWith("/backups")
+      ? Response.json({
+          backups,
+          warnings: [],
+          root: "ops-agent-managed",
+          ...listExtras,
+          target: { ...copyTarget, copies: [] },
+        })
+      : undefined;
+const copyButton = () => screen.findByRole("button", { name: /^Copy off-host now: / });
+const isCopy = (url: URL, init: RequestInit) =>
+  init.method === "POST" && url.pathname.endsWith("/copy");
 const operation: AdminOperationContract = {
   id: "update",
   version: 3,
@@ -323,7 +362,6 @@ describe("service workflows through actual generated transport", () => {
             ...backupStatus,
             verifyWeekly: true,
             lastRestoreTest: null,
-            verification: null,
             encryption: "unsupported",
           })
         : undefined,
@@ -607,60 +645,6 @@ describe("embedded operation callers", () => {
   );
 });
 
-describe("backup dialog and input ownership", () => {
-  it.each(["success", "missing-job", "failure"])(
-    "retains replacement create input on %s and never retries",
-    async (result) => {
-      const deferred = pending<Response>();
-      const calls = setup((url, init) =>
-        url.pathname.endsWith("/backups") && init.method === "POST" ? deferred.promise : undefined,
-      );
-      mount(<BackupsPage />);
-      await screen.findByText("snapshot-1");
-      fireEvent.change(screen.getByLabelText("Backup name (optional)"), {
-        target: { value: "first" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Create backup" }));
-      await waitFor(() => expect(calls.some((r) => r.init.method === "POST")).toBe(true));
-      fireEvent.change(screen.getByLabelText("Backup name (optional)"), {
-        target: { value: "replacement" },
-      });
-      await act(async () =>
-        deferred.resolve(
-          Response.json(
-            result === "success"
-              ? { ok: true, jobId: "job-1" }
-              : result === "missing-job"
-                ? { ok: true }
-                : { error: "Synthetic failure" },
-            { status: result === "failure" ? 500 : 200 },
-          ),
-        ),
-      );
-      expect(screen.getByLabelText("Backup name (optional)")).toHaveValue("replacement");
-      expect(toast).not.toHaveBeenCalled();
-      expect(calls.filter((r) => r.init.method === "POST")).toHaveLength(1);
-    },
-  );
-  it("keeps a reopened delete dialog when an earlier request finishes", async () => {
-    const deferred = pending<Response>();
-    const calls = setup((_url, init) => (init.method === "DELETE" ? deferred.promise : undefined));
-    mount(<BackupsPage />);
-    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-    const open = () =>
-      fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(calls.some((r) => r.init.method === "DELETE")).toBe(true));
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    open();
-    await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(toast).not.toHaveBeenCalled();
-  });
-});
-
 describe("accepted jobs refresh concrete workflows", () => {
   it.each(["succeeded", "failed", "cancelled"] as const)(
     "refreshes backup inventory and data independently for concurrent %s jobs after view disposal",
@@ -668,19 +652,13 @@ describe("accepted jobs refresh concrete workflows", () => {
       const done = new Set<string>();
       let accepted = 0;
       const calls = setup((url, init) => {
-        if (url.pathname.endsWith("/backups") && init.method === "POST")
-          return Response.json({ ok: true, jobId: `job-${++accepted}` });
+        if (isCopy(url, init)) return Response.json({ ok: true, jobId: `job-${++accepted}` });
         if (url.pathname.includes("/jobs/")) {
           const id = url.pathname.split("/").at(-1) ?? "missing";
           return Response.json(job({ id, status: done.has(id) ? terminal : "cancel_pending" }));
         }
-        if (url.pathname.endsWith("/backups"))
-          return Response.json({
-            backups: [{ ...backup, serviceCount: 17 + done.size }],
-            warnings: [],
-            root: "ops-agent-managed",
-            ...listExtras,
-          });
+        const backups = copyReady(url, [{ ...backup, serviceCount: 17 + done.size }]);
+        if (backups) return backups;
         if (url.pathname.endsWith("/services/data"))
           return Response.json({
             ...inventory,
@@ -701,11 +679,12 @@ describe("accepted jobs refresh concrete workflows", () => {
         </>,
       );
       await screen.findByText("generation-0");
-      fireEvent.click(await screen.findByRole("button", { name: "Create backup" }));
+      await waitFor(async () => expect(await copyButton()).toBeEnabled());
+      fireEvent.click(await copyButton());
       await waitFor(() =>
         expect(calls.some((r) => r.url.pathname.endsWith("/jobs/job-1"))).toBe(true),
       );
-      fireEvent.click(await screen.findByRole("button", { name: "Create backup" }));
+      fireEvent.click(await copyButton());
       await waitFor(() =>
         expect(calls.some((r) => r.url.pathname.endsWith("/jobs/job-2"))).toBe(true),
       );
@@ -741,8 +720,7 @@ describe("accepted jobs refresh concrete workflows", () => {
     async (mismatch) => {
       let changed = false;
       setup((url, init) => {
-        if (url.pathname.endsWith("/backups") && init.method === "POST")
-          return Response.json({ ok: true, jobId: "job-1" });
+        if (isCopy(url, init)) return Response.json({ ok: true, jobId: "job-1" });
         if (url.pathname.includes("/jobs/")) {
           changed = true;
           return Response.json(
@@ -764,7 +742,7 @@ describe("accepted jobs refresh concrete workflows", () => {
               })),
             },
           });
-        return undefined;
+        return copyReady(url);
       });
       const { qc } = mount(
         <>
@@ -773,7 +751,8 @@ describe("accepted jobs refresh concrete workflows", () => {
         </>,
       );
       await screen.findByText("original");
-      fireEvent.click(await screen.findByRole("button", { name: "Create backup" }));
+      await waitFor(async () => expect(await copyButton()).toBeEnabled());
+      fireEvent.click(await copyButton());
       await waitFor(() =>
         expect(
           qc.getQueryState(["admin", "jobs", "detail", apiUrl, "application", "job-1"])?.status,
@@ -900,31 +879,22 @@ describe("wire intent, validation, polling and policy", () => {
     expect(toast).not.toHaveBeenCalled();
   });
   it("encodes backup names through the generated path and preserves a server refusal", async () => {
-    const calls = setup((url, init) => {
-      if (init.method === "DELETE")
-        return Response.json({ error: "Invalid backup name" }, { status: 400 });
-      if (url.pathname.endsWith("/backups"))
-        return Response.json({
-          backups: [{ ...backup, name: "unsafe/name %?" }],
-          warnings: [],
-          root: "ops-agent-managed",
-          ...listExtras,
-        });
-      return undefined;
-    });
-    mount(<BackupsPage />);
-    const row = (await screen.findByText("unsafe/name %?")).closest("tr") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Invalid backup name", "error"));
-    expect(calls.find((r) => r.init.method === "DELETE")?.url.pathname).toBe(
-      "/api/admin/services/backups/unsafe%2Fname%20%25%3F",
+    const calls = setup((url, init) =>
+      isCopy(url, init)
+        ? Response.json({ error: "Invalid backup name" }, { status: 400 })
+        : copyReady(url, [{ ...backup, name: "unsafe/name %?" }]),
     );
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    mount(<BackupsPage />);
+    await screen.findByText("unsafe/name %?");
+    await waitFor(async () => expect(await copyButton()).toBeEnabled());
+    fireEvent.click(await copyButton());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Invalid backup name", "error"));
+    expect(calls.find((r) => r.init.method === "POST")?.url.pathname).toBe(
+      "/api/admin/services/backups/unsafe%2Fname%20%25%3F/copy",
+    );
   });
   it.each([
-    "create",
-    "delete",
+    "copy",
     "preview",
     "run",
     "overture-sync",
@@ -932,19 +902,17 @@ describe("wire intent, validation, polling and policy", () => {
     "search-index-build",
     "notable-places-build",
   ])("never retries %s under retrying mutation defaults", async (kind) => {
-    let calls = setup((_url, init) =>
-      init.method === "POST" || init.method === "DELETE"
+    let calls = setup((url, init) =>
+      init.method === "POST"
         ? Response.json({ error: "Synthetic refused" }, { status: 500 })
-        : undefined,
+        : kind === "copy"
+          ? copyReady(url)
+          : undefined,
     );
-    if (kind === "create") {
+    if (kind === "copy") {
       mount(<BackupsPage />);
-      fireEvent.click(await screen.findByRole("button", { name: "Create backup" }));
-    } else if (kind === "delete") {
-      mount(<BackupsPage />);
-      const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-      fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await waitFor(async () => expect(await copyButton()).toBeEnabled());
+      fireEvent.click(await copyButton());
     } else if (kind === "preview" || kind === "run") {
       // Run needs a valid preview before its controlled refusal.
       if (kind === "run")
@@ -967,12 +935,10 @@ describe("wire intent, validation, polling and policy", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 15));
     });
-    expect(
-      calls.filter((r) => r.init.method === "POST" || r.init.method === "DELETE"),
-    ).toHaveLength(kind === "run" ? 2 : 1);
-    if (kind === "create")
+    expect(calls.filter((r) => r.init.method === "POST")).toHaveLength(kind === "run" ? 2 : 1);
+    if (kind === "copy")
       expect(calls.filter((r) => r.init.method === "POST").map((r) => r.url.pathname)).toEqual([
-        "/api/admin/services/backups",
+        "/api/admin/services/backups/snapshot-1/copy",
       ]);
   });
   it("keeps full MOTIS/GBFS evidence in the query and shows each category's source decision", async () => {
@@ -1230,15 +1196,13 @@ it.each([
   },
 );
 
-it("keeps the current delete dialog open when acceptance lacks a job ID", async () => {
-  const calls = setup((_url, init) =>
-    init.method === "DELETE" ? Response.json({ ok: true }) : undefined,
+it("reports a copy whose acceptance lacks a job ID and tracks no job", async () => {
+  const calls = setup((url, init) =>
+    isCopy(url, init) ? Response.json({ ok: true }) : copyReady(url),
   );
   mount(<BackupsPage />);
-  const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-  fireEvent.click(within(row).getByRole("button", { name: /^Delete backup: / }));
-  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(async () => expect(await copyButton()).toBeEnabled());
+  fireEvent.click(await copyButton());
   await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), "error"));
-  expect(await screen.findByRole("dialog")).toBeInTheDocument();
   expect(calls.filter((r) => r.url.pathname.includes("/jobs/"))).toHaveLength(0);
 });

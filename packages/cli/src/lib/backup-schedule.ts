@@ -172,7 +172,7 @@ async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy
       SELECT 'backup.schedule.run','running',jsonb_build_object('slot',${at}::text),now()
       FROM due WHERE ${ready} AND NOT EXISTS (
         SELECT FROM public.admin_job WHERE ${active}
-          AND type IN ('platform.apply','extension.install','extension.remove','backup.operation.run')
+          AND type IN ('platform.apply','extension.install','extension.remove')
       )
       ON CONFLICT DO NOTHING RETURNING id
     )
@@ -235,7 +235,7 @@ function existingBackup(
 
 const adminWorkSchema = z.object({ busy: z.boolean(), reading: z.array(z.string().nullable()) });
 
-/** Admin work that changes the store or the instance, and the backups a copy or verification reads. */
+/** Admin work that changes the store or the instance, and the backups an off-host copy reads. */
 async function adminWork(ctx: ComposeContext) {
   return adminWorkSchema.parse(
     JSON.parse(
@@ -243,9 +243,9 @@ async function adminWork(ctx: ComposeContext) {
         ctx,
         `SELECT json_build_object(
       'busy', EXISTS (SELECT FROM public.admin_job WHERE ${active}
-        AND type IN ('platform.apply','extension.install','extension.remove','backup.operation.run')),
+        AND type IN ('platform.apply','extension.install','extension.remove')),
       'reading', COALESCE((SELECT json_agg(payload->>'name') FROM public.admin_job WHERE ${active}
-        AND type IN ('backup.copy.run','backup.verify.run')), '[]'::json))::text`,
+        AND type='backup.copy.run'), '[]'::json))::text`,
       ),
     ),
   );

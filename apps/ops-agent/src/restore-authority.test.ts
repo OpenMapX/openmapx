@@ -3,9 +3,9 @@
  * the operations agent. A `backup.restore` request with parameters an earlier
  * agent accepted is refused at admission as no operation at all, before any
  * job, lease, runtime call or fixed CLI, even by an agent whose runtime still
- * had a handler for it. The restore test, `backup.verify` at level `restore`,
- * and the other backup operations stay admitted. The host operator's
- * `openmapx backup restore` is the only restore.
+ * had a handler for it. The same holds for a verification, a restore test and
+ * a delete, which only the host operator runs. Creating a backup stays
+ * admitted. The host operator's `openmapx backup restore` is the only restore.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -103,15 +103,9 @@ async function serve(): Promise<Served> {
     // A handler an earlier agent had; admission must never reach it.
     "backup.restore": handler({ backupId: "weekly" }),
     "backup.create": handler({ backupId: "weekly-next" }),
+    // Handlers an earlier agent had; admission must never reach them either.
     "backup.delete": handler({ backupId: "weekly" }),
-    "backup.verify": vi.fn(async (operation: { level: string }) =>
-      operation.level === "restore"
-        ? {
-            integrity: { at, ok: true },
-            restoreTest: { at, ok: true, durationMs: 7, skipped: null },
-          }
-        : { integrity: { at, ok: true } },
-    ),
+    "backup.verify": handler({ integrity: { at, ok: true } }),
   };
   const app = await buildControlTestServer({
     tokens: TOKENS,
@@ -231,26 +225,16 @@ describe("a backup restore at the agent's admission", () => {
         "createStopRunning",
         { kind: "backup.create", backupId: "weekly", serviceIds: ["postgis"], stopRunning: true },
       ],
-      [
-        "verifyLeaveStopped",
-        {
-          kind: "backup.verify",
-          backupId: "weekly",
-          level: "restore",
-          manifestWithoutExpirySha256: "a".repeat(64),
-          leaveStopped: true,
-        },
-      ],
     ] as const) {
       await expectNoSuchOperation(served, await served.submit(operation, name), operation, name);
     }
   });
 
-  it("still admits the API's restore test, integrity check, create and delete", async () => {
+  it("refuses a verification, a restore test and a delete, which only the host runs", async () => {
     const served = await serve();
-    const kept = [
+    for (const [name, operation] of [
       [
-        "keptRestoreTest",
+        "formerRestoreTest",
         {
           kind: "backup.verify",
           backupId: "weekly",
@@ -258,28 +242,24 @@ describe("a backup restore at the agent's admission", () => {
           manifestWithoutExpirySha256: "a".repeat(64),
         },
       ],
-      ["keptIntegrity", { kind: "backup.verify", backupId: "weekly", level: "integrity" }],
-      ["keptCreate", { kind: "backup.create", backupId: "weekly-next" }],
-      ["keptDelete", { kind: "backup.delete", backupId: "weekly" }],
-    ] as const;
-    for (const [name, operation] of kept) {
-      const response = await served.submit(operation, name);
-      expect(response.statusCode, response.body).toBe(202);
+      ["formerIntegrity", { kind: "backup.verify", backupId: "weekly", level: "integrity" }],
+      ["formerDelete", { kind: "backup.delete", backupId: "weekly" }],
+    ] as const) {
+      await expectNoSuchOperation(served, await served.submit(operation, name), operation, name);
     }
+  });
+
+  it("still admits the API's create, and refuses data-manager's", async () => {
+    const served = await serve();
+    const operation = { kind: "backup.create", backupId: "weekly-next" } as const;
+    const response = await served.submit(operation, "keptCreate");
+    expect(response.statusCode, response.body).toBe(202);
     await vi.waitFor(() => {
-      expect(served.runtime["backup.verify"]).toHaveBeenCalledTimes(2);
       expect(served.runtime["backup.create"]).toHaveBeenCalledTimes(1);
-      expect(served.runtime["backup.delete"]).toHaveBeenCalledTimes(1);
     });
-    expect(served.runtime["backup.verify"]).toHaveBeenCalledWith(
-      expect.objectContaining({ level: "restore", manifestWithoutExpirySha256: "a".repeat(64) }),
-      expect.anything(),
-    );
     expect(served.runtime["backup.restore"]).not.toHaveBeenCalled();
-    for (const [name, operation] of kept) {
-      const refused = await served.submit(operation, `dm${name}`, { role: "data-manager" });
-      expect(refused.statusCode, refused.body).toBe(403);
-      expect(refused.json().error?.class).toBe("authorization");
-    }
+    const refused = await served.submit(operation, "dmkeptCreate", { role: "data-manager" });
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json().error?.class).toBe("authorization");
   });
 });

@@ -873,9 +873,8 @@ describe("admin system routes", () => {
     it.each([
       ["backup.schedule.run", "/admin/system/diagnostics"],
       ["backup.schedule.run", "/admin/system/updates/check"],
-      ["backup.operation.run", "/admin/system/diagnostics"],
-      ["backup.operation.run", "/admin/system/updates/check"],
-      ["backup.verify.run", "/admin/system/updates/check"],
+      ["backup.copy.run", "/admin/system/diagnostics"],
+      ["backup.copy.run", "/admin/system/updates/check"],
     ])("admits %s's neighbour %s, which only reads", async (activeType, url) => {
       activeJob(activeType);
       const response = await app.inject({ method: "POST", url });

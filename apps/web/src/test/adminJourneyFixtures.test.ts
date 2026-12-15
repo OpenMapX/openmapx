@@ -141,10 +141,7 @@ describe("admin journey fixtures", () => {
     expect(status("unencrypted").encryption).toBe("off");
     expect(status("verify-passed").lastRestoreTest).toMatchObject({ ok: true, skipped: null });
     expect(status("verify-failed").lastRestoreTest).toMatchObject({ ok: false, skipped: null });
-    expect(status("verify-running")).toMatchObject({
-      verifying: true,
-      verification: { level: "restore", status: "running" },
-    });
+    expect(status("verify-running")).toMatchObject({ verifying: true, slotHolder: null });
     expect(status("verify-off").verifyWeekly).toBe(false);
     expect(status("normal").verifyWeekly).toBe(true);
     expect(status("recipients-unusable").encryption).toBe("unsupported");
@@ -182,11 +179,6 @@ describe("admin journey fixtures", () => {
       (backup) => backup.name === failedTest.backup,
     );
     expect(tested?.checks.restoreTest).toMatchObject({ at: failedTest.at, ok: false });
-    // A running test names a backup the list shows.
-    const running = status("verify-running").verification as { name: string };
-    expect(fixtures["/api/admin/services/backups"].backups.map((backup) => backup.name)).toContain(
-      running.name,
-    );
     // A backup the list marks as copied is among the target's copies.
     const offhost = backupStates.offhost["/api/admin/services/backups"];
     const copies = new Set(offhost.target.copies.map((copy) => copy.name));

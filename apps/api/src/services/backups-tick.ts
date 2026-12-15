@@ -1,9 +1,7 @@
 /** Off-host copies and backup attention. The host takes daily backups, keeps the local count and tests restores. */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import { type AdminJobType, BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
+import type { AdminJobType } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
-import { and, eq, sql } from "drizzle-orm";
-import { adminJob } from "../db/admin-job-schema";
 import { ActiveMaintenanceConflict } from "./active-maintenance-conflict";
 import {
   type AttentionRaiseOutcome,
@@ -14,7 +12,6 @@ import {
 import {
   BACKUP_ATTENTION_KEYS,
   type BackupAttentionInput,
-  type BackupAttentionOperation,
   evaluateBackupAttention,
 } from "./backup-attention";
 import { backupExportEncryption } from "./backup-export";
@@ -22,7 +19,6 @@ import type { BackupInventory } from "./backup-inventory";
 import {
   readActiveJobs,
   readFailedCopyCount,
-  readLatestRunWhere,
   readRecentCopyRuns,
   readRecentScheduledRuns,
   readStaleFallbackSince,
@@ -75,11 +71,6 @@ export interface BackupsTickDeps {
   staleFallbackSince(): Promise<string | null>;
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
-  /**
-   * The most recent finished or parked run of each operation: `create` and `delete` from
-   * `backup.operation.run` by `payload.operation`, `prune` from `backup.prune`.
-   */
-  latestOperationRuns(): Promise<BackupAttentionInput["operationRuns"]>;
   /** `jobRunner.enqueue`. */
   enqueue(
     type: AdminJobType,
@@ -116,21 +107,6 @@ export function backupsTickDeps(): BackupsTickDeps {
     installedAt: readBackupScheduleOrigin,
     staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
-    latestOperationRuns: async () => {
-      const ofOperation = (operation: string) =>
-        readLatestRunWhere(
-          and(
-            eq(adminJob.type, "backup.operation.run"),
-            sql`${adminJob.payload}->>'operation' = ${operation}`,
-          ),
-        );
-      const [create, del, prune] = await Promise.all([
-        ofOperation("create"),
-        ofOperation("delete"),
-        readLatestRunWhere(eq(adminJob.type, "backup.prune")),
-      ]);
-      return { create, delete: del, prune } satisfies Record<BackupAttentionOperation, unknown>;
-    },
     enqueue: (type, payload, createdBy) => jobRunner.enqueue(type, payload, createdBy),
     raiseAttention: (input) => raiseAttention(input),
     resolveAttention: (key) => resolveAttention(key),
@@ -179,21 +155,16 @@ function newestCopyable(
 }
 
 /**
- * What holds a copy back: another copy or a verification (one of them runs at
- * a time), or a configuration handoff, which would cut the copy's stream.
+ * What holds a copy back: another copy (one runs at a time), or a
+ * configuration handoff, which would cut the copy's stream.
  */
 function holdsCopyBack(job: TickJob): boolean {
-  return isLongBackupJob(job) || job.type === "platform.apply";
-}
-
-/** A copy or a verification, which reads its backup for hours under a read claim. */
-function isLongBackupJob(job: TickJob): boolean {
-  return (BACKUP_LONG_JOB_TYPES as readonly string[]).includes(job.type);
+  return job.type === "backup.copy.run" || job.type === "platform.apply";
 }
 
 /**
  * The copy step: the newest instance backup without a matching copy
- * on the target is copied, unless a copy or verification, an update or a
+ * on the target is copied, unless a copy, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
  * restart, an update, a handoff or a deletion cut short do not
  * count; the next day's backup is copied once two failed.
@@ -303,16 +274,14 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   try {
-    const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns, copyKeys] =
-      await Promise.all([
-        deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
-        deps.latestOperationRuns(),
-        // Old job history alone cannot tell us when scheduling resumed.
-        scheduleObserved ? deps.staleFallbackSince() : null,
-        deps.recentCopyRuns(COPY_RUNS_READ),
-        deps.targetRuns(),
-        deps.raisedCopyFailureKeys(),
-      ]);
+    const [scheduledRuns, staleFallbackSince, copyRuns, targetRuns, copyKeys] = await Promise.all([
+      deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
+      // Old job history alone cannot tell us when scheduling resumed.
+      scheduleObserved ? deps.staleFallbackSince() : null,
+      deps.recentCopyRuns(COPY_RUNS_READ),
+      deps.targetRuns(),
+      deps.raisedCopyFailureKeys(),
+    ]);
     const targetRun = targetRuns.find((run) => run.targetId === targetId);
     const { raise, resolve } = evaluateBackupAttention({
       now,
@@ -326,7 +295,6 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
         jobId: run.id,
       })),
       staleFallbackSince,
-      operationRuns,
       copyRuns,
       targetRun: targetRun
         ? {

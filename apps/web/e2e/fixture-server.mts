@@ -443,7 +443,7 @@ function mergeFixture(base: unknown, overrides: unknown): unknown {
  * `recipients-unusable` (unsupported host keys), `no-target`,
  * `verify-passed` (the last weekly restore test passed, with the agent's
  * note), `verify-failed` (the newest backup's restore test failed),
- * `verify-running` (a restore test of the newest backup runs) or
+ * `verify-running` (a restore test runs on the host) or
  * `verify-off` (the weekly restore test is switched off), each a set of
  * answers in `admin-backup-states.json` merged over the admin fixtures.
  * Unset, the admin fixtures answer as they are, which is the `normal` state.

@@ -53,7 +53,7 @@ Open **Admin → Overview → Needs attention** or the bell. Follow the link on 
 
 **Acknowledge** mutes notifications and removes an item from the badge. A continuing condition stays under **Acknowledged** until a check confirms recovery. For a notice about an event, such as a failed job, acknowledging dismisses that occurrence.
 
-The API checks services, storage, jobs, integrations and certificates every minute. A service that stays unhealthy for three readings or restarts for two needs investigation. If disk space is low, inspect both free bytes and inodes on **System → Health**. Data, backups, state and Docker can share a filesystem. [Preview expired backups](./backup-and-restore.md#scheduled-backups) before deleting anything. Keep the keys, erasure journal and recovery state.
+The API checks services, storage, jobs, integrations and certificates every minute. A service that stays unhealthy for three readings or restarts for two needs investigation. If disk space is low, inspect both free bytes and inodes on **System → Health**. Data, backups, state and Docker can share a filesystem. Run `openmapx backup list --json` on the host to [check backup expiry dates](./backup-and-restore.md#scheduled-backups) before deleting anything. Keep the keys, erasure journal and recovery state.
 
 ### Watchdog
 

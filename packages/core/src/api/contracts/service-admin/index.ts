@@ -1,7 +1,3 @@
-import { backupMaintenanceAdminOperations } from "./backup-maintenance";
-
-export * from "./backup-maintenance";
-
 import { auditAdminOperations } from "./audit";
 import { cacheAdminOperations } from "./cache";
 import { coverageAdminOperations } from "./coverage";
@@ -52,11 +48,8 @@ import {
   adminBackupDownloadHeadersSchema,
   adminBackupDownloadRedirectHeadersSchema,
   adminBackupStatusSchema,
-  adminServiceBackupCreateSchema,
-  adminServiceBackupDeleteSchema,
   adminServiceBackupParamsSchema,
   adminServiceBackupsSchema,
-  adminServiceBackupVerifySchema,
   adminServiceDataQuerySchema,
   adminServiceDataSchema,
   adminServiceSelectionSchema,
@@ -107,7 +100,6 @@ export * from "./workflows";
 
 /** Complete service/workflow family. Authentication metadata never grants access. */
 export const serviceAdminOperations = {
-  ...backupMaintenanceAdminOperations,
   ...cacheAdminOperations,
   ...providerHealthAdminOperations,
   ...settingsAdminOperations,
@@ -328,36 +320,6 @@ export const serviceAdminOperations = {
       503: adminJson(httpErrorSchema),
     },
   },
-  createAdminServiceBackup: {
-    method: "POST",
-    path: "/api/admin/services/backups",
-    auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema,
-      body: adminServiceBackupCreateSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(httpErrorSchema),
-    },
-  },
-  deleteAdminServiceBackup: {
-    method: "DELETE",
-    path: "/api/admin/services/backups/:name",
-    auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema,
-      params: adminServiceBackupParamsSchema,
-      body: adminServiceBackupDeleteSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(httpErrorSchema),
-      404: adminJson(httpErrorSchema),
-    },
-  },
   copyAdminServiceBackup: {
     method: "POST",
     path: "/api/admin/services/backups/:name/copy",
@@ -374,20 +336,16 @@ export const serviceAdminOperations = {
       409: adminJson(httpErrorSchema),
     },
   },
-  verifyAdminServiceBackup: {
-    method: "POST",
-    path: "/api/admin/services/backups/:name/verify",
+  deleteAdminServiceBackupCopy: {
+    method: "DELETE",
+    path: "/api/admin/services/backups/:name/copy",
     auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema,
-      params: adminServiceBackupParamsSchema,
-      body: adminServiceBackupVerifySchema,
-    },
+    request: { params: adminServiceBackupParamsSchema },
     responses: {
       ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      404: adminJson(httpErrorSchema),
+      200: adminJson(adminServiceOkSchema),
       409: adminJson(httpErrorSchema),
+      502: adminJson(httpErrorSchema),
     },
   },
   downloadAdminServiceBackup: {

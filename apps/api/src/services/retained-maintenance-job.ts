@@ -20,7 +20,6 @@ import { requireBulkServiceAction } from "./service-batch-action";
 // added to the finite retainedMaintenanceJob handler-replay routing list.
 export type RetainedMaintenanceJobType = Extract<
   AdminJobType,
-  | "backup.prune"
   | "compose.render"
   | "artifact.validate"
   | "artifact.import"
@@ -31,9 +30,7 @@ export type RetainedMaintenanceJobType = Extract<
   | "service.core.restart"
   | "service.apply"
   | "service.batch.run"
-  | "backup.operation.run"
   | "backup.copy.run"
-  | "backup.verify.run"
 >;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {

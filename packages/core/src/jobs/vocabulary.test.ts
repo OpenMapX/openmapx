@@ -13,23 +13,15 @@ import {
 describe("administrative job vocabulary", () => {
   it("lists only administrative job types", () => {
     expect(JOB_TYPES_WITH_OWN_ATTENTION).toEqual(
-      expect.arrayContaining(["system.update", "backup.operation.run", "backup.prune"]),
+      expect.arrayContaining(["system.update", "backup.schedule.run", "backup.copy.run"]),
     );
     for (const type of JOB_TYPES_WITH_OWN_ATTENTION) {
       expect(ADMIN_JOB_TYPES, type).toContain(type);
     }
   });
 
-  it("lists the five backup job types", () => {
-    expect(BACKUP_JOB_TYPES).toEqual(
-      expect.arrayContaining([
-        "backup.operation.run",
-        "backup.prune",
-        "backup.schedule.run",
-        "backup.copy.run",
-        "backup.verify.run",
-      ]),
-    );
+  it("lists the two backup job types", () => {
+    expect(BACKUP_JOB_TYPES).toEqual(["backup.schedule.run", "backup.copy.run"]);
     for (const type of BACKUP_JOB_TYPES) expect(ADMIN_JOB_TYPES).toContain(type);
   });
 
@@ -66,8 +58,8 @@ describe("administrative job vocabulary", () => {
     expect(HOST_MUTATING_JOB_TYPES).not.toContain("backup.schedule.run");
   });
 
-  it("counts only the scheduled backup as holding the backup store, and a copy and a verification as the long jobs", () => {
+  it("counts only the scheduled backup as holding the backup store, and a copy as the long job", () => {
     expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run"]);
-    expect(BACKUP_LONG_JOB_TYPES).toEqual(["backup.copy.run", "backup.verify.run"]);
+    expect(BACKUP_LONG_JOB_TYPES).toEqual(["backup.copy.run"]);
   });
 });

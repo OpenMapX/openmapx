@@ -4,8 +4,6 @@ import { generateDocument } from "../document";
 
 // Independent approved inventory: dropping a registry entry must fail too.
 const inventory = [
-  ["previewAdminBackupPrune", "POST", "/services/backups/prune/preview"],
-  ["pruneAdminServiceBackups", "POST", "/services/backups/prune"],
   ["listAdminCacheNamespaces", "GET", "/cache"],
   ["clearAdminCache", "POST", "/cache/clear"],
   ["listAdminProviderHealth", "GET", "/providers"],
@@ -57,10 +55,8 @@ const inventory = [
   ["getAdminServiceSelection", "GET", "/services/selection"],
   ["listAdminServiceBackups", "GET", "/services/backups"],
   ["getAdminBackupStatus", "GET", "/services/backups/status"],
-  ["createAdminServiceBackup", "POST", "/services/backups"],
-  ["deleteAdminServiceBackup", "DELETE", "/services/backups/{name}"],
   ["copyAdminServiceBackup", "POST", "/services/backups/{name}/copy"],
-  ["verifyAdminServiceBackup", "POST", "/services/backups/{name}/verify"],
+  ["deleteAdminServiceBackupCopy", "DELETE", "/services/backups/{name}/copy"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/{name}/download"],
   ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/{jobId}/report"],
   ["getAdminDeployment", "GET", "/deployment"],
@@ -74,7 +70,7 @@ const inventory = [
   ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 67 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 63 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
@@ -82,7 +78,7 @@ it("collects exactly 67 actual service producers with complete statuses, media, 
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
     expect(document.paths["/api/admin/services/backups/{name}/restore"]).toBeUndefined();
-    expect(tagged).toHaveLength(67);
+    expect(tagged).toHaveLength(63);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];
@@ -192,7 +188,15 @@ it("collects exactly 67 actual service producers with complete statuses, media, 
     });
     for (const path of ["/compose/up", "/compose/down", "/services/images/pull"])
       expect(document.paths[`/api/admin${path}`]).toBeUndefined();
-    expect(document.paths["/api/admin/services/backups"].post.requestBody.required).toBe(false);
+    // The host creates, deletes, verifies and prunes local backups.
+    expect(document.paths["/api/admin/services/backups"]).not.toHaveProperty("post");
+    for (const path of [
+      "/services/backups/{name}",
+      "/services/backups/{name}/verify",
+      "/services/backups/prune",
+      "/services/backups/prune/preview",
+    ])
+      expect(document.paths[`/api/admin${path}`]).toBeUndefined();
     expect(document.paths["/api/admin/services/selection"]).not.toHaveProperty("put");
   } finally {
     network.mockRestore();

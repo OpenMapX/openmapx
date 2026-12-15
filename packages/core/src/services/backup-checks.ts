@@ -97,8 +97,6 @@ export interface BackupCheckRecord {
    * deleting a tested backup does not make it look untested this week.
    */
   restoreTests: RestoreTestResult[];
-  /** A manual test outside local health, kept for the agent to finish its job. */
-  lastExcludedRestoreTest?: RestoreTestResult;
 }
 
 const timestamp = z.iso.datetime().max(64);
@@ -242,8 +240,6 @@ function parse(raw: unknown): BackupCheckRecord {
     }
   record.lastPrune = pruneOf(raw.lastPrune);
   record.restoreTests = restoreTestsOf(raw.restoreTests);
-  const excluded = restoreTestOf(raw.lastExcludedRestoreTest);
-  if (excluded) record.lastExcludedRestoreTest = excluded;
   return record;
 }
 
@@ -349,9 +345,7 @@ function serialize(record: BackupCheckRecord, keep: Set<string>): string {
     return test;
   };
   const restoreTests = record.restoreTests.slice(0, BACKUP_RESTORE_TESTS_MAX).map(checkedTest);
-  const lastExcludedRestoreTest =
-    record.lastExcludedRestoreTest && checkedTest(record.lastExcludedRestoreTest);
-  const text = `${JSON.stringify({ version: 1, backups, lastPrune, restoreTests, lastExcludedRestoreTest }, null, 2)}\n`;
+  const text = `${JSON.stringify({ version: 1, backups, lastPrune, restoreTests }, null, 2)}\n`;
   if (Buffer.byteLength(text, "utf8") > BACKUP_CHECKS_MAX_BYTES)
     throw Error(`The backup check record would exceed ${BACKUP_CHECKS_MAX_BYTES} bytes`);
   return text;

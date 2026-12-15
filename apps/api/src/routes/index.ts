@@ -3,7 +3,6 @@ import { adminRoute } from "./admin";
 import { adminAccountsRoute } from "./admin-accounts";
 import { adminActivityRoute } from "./admin-activity";
 import { adminArtifactTransfersRoute } from "./admin-artifact-transfers";
-import { adminBackupMaintenanceRoute } from "./admin-backup-maintenance";
 import { adminBackupTransferRoute } from "./admin-backup-transfer";
 import { adminCacheRoute } from "./admin-cache";
 import { registerCapabilityBindingRoutes } from "./admin-capability-bindings";
@@ -148,7 +147,6 @@ export async function registerCoreRoutes(
   await server.register(adminProviderHealthRoute, { prefix: "/api" });
   await server.register(adminProviderOrderRoute, { prefix: "/api" });
   await server.register(adminSafeModeRoute, { prefix: "/api" });
-  await server.register(adminBackupMaintenanceRoute, { prefix: "/api" });
   await server.register(adminBackupTransferRoute, { prefix: "/api" });
   await server.register(adminSystemRoute, { prefix: "/api" });
   await server.register(attributionRoute, { prefix: "/api" });

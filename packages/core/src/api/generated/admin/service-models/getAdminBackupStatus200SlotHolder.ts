@@ -6,8 +6,6 @@ import type { GetAdminBackupStatus200SlotHolderType } from "./getAdminBackupStat
 export type GetAdminBackupStatus200SlotHolder = {
   jobId: string;
   type: GetAdminBackupStatus200SlotHolderType;
-  /** @nullable */
-  operation: string | null;
   status: GetAdminBackupStatus200SlotHolderStatus;
   startedAt: string | null;
 } | null;

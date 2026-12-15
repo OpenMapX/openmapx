@@ -1763,9 +1763,9 @@
         "actorId": "admin-ada",
         "targetId": "backup-2026-11-18",
         "targetType": "backup",
-        "action": "backup.create",
+        "action": "backup.copy",
         "details": {
-          "services": 6
+          "target": "backup-target-s3"
         },
         "ipAddress": "192.0.2.10",
         "userAgent": "Mozilla/5.0",
@@ -2510,7 +2510,6 @@
     "lastFailedAt": null,
     "lastRun": {
       "jobId": "aaaaaaaa-0000-4000-8000-000000000101",
-      "type": "backup.schedule.run",
       "outcome": "succeeded",
       "at": "2026-11-19T04:51:00.000Z"
     },
@@ -2536,7 +2535,6 @@
       "message": null,
       "reason": null
     },
-    "verification": null,
     "count": 3,
     "totalBytes": 35701916672,
     "inventoryAvailable": true,

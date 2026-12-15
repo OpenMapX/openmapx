@@ -23,8 +23,8 @@
 #      target (restore-rehearsal-s3.ts); then two launchers compete to take
 #      scheduled backup S, followed by its encrypted copy and the host's weekly
 #      restore test against the real PostGIS image.
-#   4. User B is erased, then the manual backup M is taken and copied, so M's
-#      erasure journal holds the erasure S does not.
+#   4. User B is erased, then the host takes the manual backup M and the
+#      instance copies it, so M's erasure journal holds the erasure S does not.
 #   5. Release R2 (R1 with one more label) is published and its launcher
 #      printed. The old instance, its directory and every image it ran are
 #      removed, except the image R2's launcher runs; image pulls are logged
@@ -899,20 +899,18 @@ rehearsal_scheduled_backup() {
 
 rehearsal_manual_backup() {
   step "Erase user B"
-  local count job copy
+  local count copy
   sign_in_user "$user_b_email" "$user_b_password" "$work/user-b.cookie-header" ||
     fail "user B could not sign in again"
   api_ok "$work/user-b.cookie-header" POST /api/auth/delete-user "{\"password\":\"$user_b_password\"}"
   count="$(platform_sql <<<"SELECT count(*) FROM public.\"user\" WHERE email = '$user_b_email'")"
   [[ "$count" == 0 ]] || fail "user B still exists after the erasure"
 
-  step "Take the manual backup M with an off-host copy"
-  api_ok "$admin_header" POST /api/admin/services/backups '{"copyOffHost":true}'
-  job="$(json_get 'j.jobId')" || fail "the backup returned no job"
-  wait_for_job "$job" 1800
-  manual_backup="$(job_result "$job" 'r.backupId')" || fail "the manual backup has no name"
+  step "Take the manual backup M on the host and wait for its off-host copy"
+  manual_backup="rehearsal-manual"
+  logged manual-backup openmapx backup create --name "$manual_backup" || fail "the manual backup failed"
   echo "Manual backup: $manual_backup"
-  copy="$(job_result "$job" 'r.copyJobId')" || copy="$(wait_for_new_job backup.copy.run "$manual_backup" 900)"
+  copy="$(wait_for_new_job backup.copy.run "$manual_backup" 900)"
   wait_for_job "$copy" 1800
 }
 

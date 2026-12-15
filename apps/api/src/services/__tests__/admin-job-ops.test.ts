@@ -97,7 +97,7 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
           operationKey: key,
           ...(id ? { operationId: id } : {}),
           phase: id ? "observing" : "admitting",
-          operation: kind === "backup.delete" ? { kind, backupId: "nightly" } : undefined,
+          operation: kind === "backup.create" ? { kind, backupId: "nightly" } : undefined,
           cursor: 0,
           events: 0,
           bytes: 0,
@@ -259,7 +259,7 @@ describe("administrative job operations broker", () => {
   });
 
   it("retains the original attempted body before a lost admission and restart", async () => {
-    const operation = { kind: "backup.delete", backupId: "original" } as const;
+    const operation = { kind: "backup.create", backupId: "original" } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -282,7 +282,7 @@ describe("administrative job operations broker", () => {
       events: vi.fn(),
       cancel: vi.fn(),
     };
-    await executeAdminJobOperation(ctx, operation, "admin-job.backup.delete", {
+    await executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
       client: client as never,
       operationKey,
       pollIntervalMs: 1,
@@ -326,7 +326,7 @@ describe("administrative job operations broker", () => {
       executeAdminJobOperation(
         restarted,
         { ...operation, backupId: "newer-desired-state" },
-        "admin-job.backup.delete",
+        "admin-job.backup.create",
         {
           client: client as never,
           operationKey,
@@ -335,7 +335,7 @@ describe("administrative job operations broker", () => {
       ),
     ).resolves.toEqual({ backupId: "original" });
     expect(
-      client.execute.mock.calls.filter(([operation]) => operation.kind === "backup.delete"),
+      client.execute.mock.calls.filter(([operation]) => operation.kind === "backup.create"),
     ).toHaveLength(1);
     expect(client.lookup.mock.calls.at(-1)?.[0]).toEqual(operation);
     expect(restarted.protocol).toMatchObject({
@@ -407,7 +407,7 @@ describe("administrative job operations broker", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "backup.delete", operationId);
+    seedProjection(ctx, operationKey, "backup.create", operationId);
     if (phase)
       ctx.protocol = {
         ...ctx.protocol,
@@ -418,7 +418,7 @@ describe("administrative job operations broker", () => {
       ...identity,
       operationId,
       operationKey,
-      kind: "backup.delete",
+      kind: "backup.create",
       resourceId: "nightly",
       state: "failed",
       errorClass: "recovery_required",
@@ -441,8 +441,8 @@ describe("administrative job operations broker", () => {
     };
     const observed = executeAdminJobOperation(
       ctx,
-      { kind: "backup.delete", backupId: "nightly" },
-      "admin-job.backup.delete",
+      { kind: "backup.create", backupId: "nightly" },
+      "admin-job.backup.create",
       { client: client as never, operationKey, pollIntervalMs: 1 },
     );
     if (candidate) {
@@ -545,8 +545,8 @@ describe("administrative job operations broker", () => {
 
   it("mirrors bounded durable agent events without cancelling a running operation", async () => {
     const ctx = context();
-    const operation: Extract<OpsOperation, { kind: "backup.delete" }> = {
-      kind: "backup.delete",
+    const operation: Extract<OpsOperation, { kind: "backup.create" }> = {
+      kind: "backup.create",
       backupId: "nightly",
     };
     const operationKey = "opk1_abcdefghijklmnop";
@@ -586,7 +586,7 @@ describe("administrative job operations broker", () => {
     };
 
     await expect(
-      executeAdminJobOperation(ctx, operation, "admin-job.backup.delete", {
+      executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
         client: client as never,
         operationKey,
         pollIntervalMs: 1,
@@ -619,7 +619,7 @@ describe("administrative job operations broker", () => {
   });
 
   it("reconstructs admission and resumes after the persisted cursor without duplicate logs", async () => {
-    const operation = { kind: "backup.delete", backupId: "nightly" } as const;
+    const operation = { kind: "backup.create", backupId: "nightly" } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -680,7 +680,7 @@ describe("administrative job operations broker", () => {
       events,
       cancel: vi.fn(),
     };
-    await executeAdminJobOperation(ctx, operation, "admin-job.backup.delete", {
+    await executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
       client: client as never,
       operationKey,
       pollIntervalMs: 1,
@@ -1000,8 +1000,8 @@ it("refuses admission when the write-ahead checkpoint fails", async () => {
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "backup.delete", backupId: "nightly" },
-      "admin-job.backup.delete",
+      { kind: "backup.create", backupId: "nightly" },
+      "admin-job.backup.create",
       { client: { execute } as never },
     ),
   ).rejects.toThrow("CAS lost");
@@ -1068,7 +1068,7 @@ it("validates a resumed operation identity before reading its event stream", asy
       truncated: false,
       operations: {
         [operationKey]: {
-          kind: "backup.delete",
+          kind: "backup.create",
           operationKey,
           operationId,
           phase: "observing",
@@ -1086,7 +1086,7 @@ it("validates a resumed operation identity before reading its event stream", asy
     cancel: vi.fn(),
     lookup: vi.fn(),
     status: vi.fn().mockResolvedValue({
-      kind: "backup.delete",
+      kind: "backup.create",
       operationId,
       operationKey: "opk1_foreignOperation12",
       state: "succeeded",
@@ -1104,8 +1104,8 @@ it("validates a resumed operation identity before reading its event stream", asy
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "backup.delete", backupId: "nightly" },
-      "admin-job.backup.delete",
+      { kind: "backup.create", backupId: "nightly" },
+      "admin-job.backup.create",
       { client: client as never, operationKey },
     ),
   ).rejects.toMatchObject({ reason: "invalid_identity" });
@@ -1202,8 +1202,8 @@ it.each([false, true])(
     try {
       const initial = await executeAdminJobOperation(
         first,
-        { kind: "backup.delete", backupId: "original" },
-        "admin-job.backup.delete",
+        { kind: "backup.create", backupId: "original" },
+        "admin-job.backup.create",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       ).catch((error) => error);
       expect(initial, JSON.stringify(responses)).toMatchObject({ name: "OpsObservationPending" });
@@ -1215,7 +1215,7 @@ it.each([false, true])(
       if (admitted.parent?.issuer !== "api") throw Error("Missing exact API parent");
       expect(admitted.parent?.apiJobId).toBe(first.jobId);
       expect(admitted.parent?.apiOwnerVersion).toBe(3);
-      expect(admitted.operation).toEqual({ kind: "backup.delete", backupId: "original" });
+      expect(admitted.operation).toEqual({ kind: "backup.create", backupId: "original" });
       await app.close();
       const reloaded = await openOpsJobJournal(path);
       app = buildOpsAgentServer({
@@ -1241,8 +1241,8 @@ it.each([false, true])(
       restarted.execution = { owner: "5c0c9623-252c-41b6-8f99-41915ad38b12", version: 4 };
       const observation = executeAdminJobOperation(
         restarted,
-        { kind: "backup.delete", backupId: "newer-state" },
-        "admin-job.backup.delete",
+        { kind: "backup.create", backupId: "newer-state" },
+        "admin-job.backup.create",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       );
       if (failed)
@@ -1256,7 +1256,7 @@ it.each([false, true])(
       vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
       vi.stubGlobal("fetch", fetcher);
       const reconciled = context();
-      reconciled.jobType = "backup.operation.run";
+      reconciled.jobType = "data.operation.run";
       reconciled.observationOnly = true;
       reconciled.payload = { name: "newer-state" };
       reconciled.checkpointResult = durable;
@@ -1337,10 +1337,10 @@ it("does not read or cancel an attempted child belonging to another API job", as
       truncated: false,
       operations: {
         [key]: {
-          kind: "backup.delete",
+          kind: "backup.create",
           operationKey: key,
           operationId: "job1_foreignAttempt1234",
-          operation: { kind: "backup.delete", backupId: "nightly" },
+          operation: { kind: "backup.create", backupId: "nightly" },
           phase: "observing",
           cursor: 0,
           events: 0,
@@ -1356,7 +1356,7 @@ it("does not read or cancel an attempted child belonging to another API job", as
             parentDeadlineAt: 2000000000000,
             childOperationKey: key,
             childOperationFingerprint: opsOperationFingerprint({
-              kind: "backup.delete",
+              kind: "backup.create",
               backupId: "nightly",
             }),
             requestedDeadlineAt: 2000000000000,
@@ -1375,8 +1375,8 @@ it("does not read or cancel an attempted child belonging to another API job", as
   };
   await executeAdminJobOperation(
     ctx,
-    { kind: "backup.delete", backupId: "nightly" },
-    "admin-job.backup.delete",
+    { kind: "backup.create", backupId: "nightly" },
+    "admin-job.backup.create",
     { client: client as never, operationKey: key },
   ).catch(() => undefined);
   expect(client.status).not.toHaveBeenCalled();
@@ -1410,12 +1410,12 @@ it.each(["log", "checkpoint", "output"])(
       };
     const key = "opk1_displacedObserver1";
     const id = "job1_displacedObserver1";
-    seedProjection(ctx, key, "backup.delete");
+    seedProjection(ctx, key, "backup.create");
     const client = {
       execute: vi.fn().mockResolvedValue({
         execution: "async",
         ...identity,
-        kind: "backup.delete",
+        kind: "backup.create",
         operationKey: key,
         operationId: id,
         state: "queued",
@@ -1424,7 +1424,7 @@ it.each(["log", "checkpoint", "output"])(
         await resume.promise;
         return {
           ...identity,
-          kind: "backup.delete",
+          kind: "backup.create",
           operationId: id,
           operationKey: key,
           state: "succeeded",
@@ -1442,7 +1442,7 @@ it.each(["log", "checkpoint", "output"])(
       cancel: vi.fn(),
       lookup: vi.fn().mockResolvedValue({
         ...identity,
-        kind: "backup.delete",
+        kind: "backup.create",
         operationId: id,
         operationKey: key,
         state: "queued",
@@ -1450,8 +1450,8 @@ it.each(["log", "checkpoint", "output"])(
     };
     const result = executeAdminJobOperation(
       ctx,
-      { kind: "backup.delete", backupId: "nightly" },
-      "admin-job.backup.delete",
+      { kind: "backup.create", backupId: "nightly" },
+      "admin-job.backup.create",
       { client: client as never, operationKey: key },
     );
     const outcome = result.then(
@@ -1624,27 +1624,27 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
 
   it("sends no other operation the job reserved before the abort", async () => {
     const ctx = abortedContext();
-    const client = agentClient("backup.delete");
+    const client = agentClient("backup.create");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "backup.delete", backupId: "nightly" },
-        "admin-job.backup.delete",
+        { kind: "backup.create", backupId: "nightly" },
+        "admin-job.backup.create",
         { client: client as never, pollIntervalMs: 1 },
       ),
     ).rejects.toBeDefined();
     expect(client.execute).not.toHaveBeenCalled();
   });
 
-  /** A `backup.delete` the job reserved but never sent, and its requested deadline. */
+  /** A `backup.create` the job reserved but never sent, and its requested deadline. */
   async function unsent() {
     const ctx = abortedContext();
-    const client = agentClient("backup.delete");
+    const client = agentClient("backup.create");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "backup.delete", backupId: "nightly" },
-        "admin-job.backup.delete",
+        { kind: "backup.create", backupId: "nightly" },
+        "admin-job.backup.create",
         { client: client as never, pollIntervalMs: 1 },
       ),
     ).rejects.toBeDefined();
@@ -1709,7 +1709,7 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     const { ctx, client, reserved, deadlineAt } = await unsent();
     const late = {
       ...identity,
-      kind: "backup.delete" as const,
+      kind: "backup.create" as const,
       operationKey: reserved.operationKey,
       operationId: "job1_admittedLate00000001",
     };
@@ -2009,7 +2009,7 @@ describe("resumed single-effect backup jobs", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "backup.delete", operationId);
+    seedProjection(ctx, operationKey, "backup.create", operationId);
     ctx.observationOnly = true;
     ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
     const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({
@@ -2017,7 +2017,7 @@ describe("resumed single-effect backup jobs", () => {
         ...identity,
         operationKey,
         operationId,
-        kind: "backup.delete",
+        kind: "backup.create",
         state: "failed",
         errorClass: "runtime",
       }),
@@ -2025,7 +2025,7 @@ describe("resumed single-effect backup jobs", () => {
     } as never);
     try {
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
-      expect(ctx.log).toHaveBeenCalledWith("backup.delete failed after job settlement (runtime).");
+      expect(ctx.log).toHaveBeenCalledWith("backup.create failed after job settlement (runtime).");
     } finally {
       client.mockRestore();
     }
@@ -2034,7 +2034,7 @@ describe("resumed single-effect backup jobs", () => {
   it("keeps the handler outcome when the closer recorded a late failure", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
-      const ctx = resumed("backup.operation.run", null);
+      const ctx = resumed("data.operation.run", null);
       ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
     } finally {
@@ -2042,11 +2042,11 @@ describe("resumed single-effect backup jobs", () => {
     }
   });
 
-  it("returns the retained result of a resumed backup.operation.run with one backup.create entry", async () => {
+  it("returns the retained result of a resumed single-effect job with one entry", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
       await expect(
-        resumeAdminJobObservation(resumed("backup.operation.run", { backupId: "s1" })),
+        resumeAdminJobObservation(resumed("data.operation.run", { backupId: "s1" })),
       ).resolves.toMatchObject({ backupId: "s1" });
     } finally {
       vi.unstubAllEnvs();

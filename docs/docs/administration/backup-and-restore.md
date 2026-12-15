@@ -5,7 +5,7 @@ description: Verify a backup, protect an off-host copy, restore selected service
 
 # Back up and restore
 
-As a full administrator, open **Admin → System → Backups**. On the host, run `openmapx backup` from the instance directory as its owner. Both use `infra/docker/backups/`. The panel needs the operations agent to list the store. For [daily backups](#scheduled-backups), set up a timer on the host.
+On the host, run `openmapx backup` from the instance directory as its owner to create, verify, delete and prune backups. As a full administrator, open **Admin → System → Backups** for their status, off-host copies and downloads. Both use `infra/docker/backups/`. The panel needs the operations agent to list the store. For [daily backups](#scheduled-backups), set up a timer on the host.
 
 - [Create and test an instance backup](#creating-a-backup) before making changes.
 - [Keep an encrypted copy off the host](#off-host-copies-and-encryption) and store its decryption key separately.
@@ -24,7 +24,7 @@ Databases stay online during a dump. Services with archived volumes stop and res
 
 An open update blocks new backups, including a backup that was waiting for the store. Run `openmapx update status` and follow the [update recovery steps](../install/upgrading.md#when-an-update-did-not-complete) if the update was interrupted. Retry the backup once the update has ended.
 
-Choose **Create Backup** and follow the job in **Activity**. Alternatively, run the following host commands. Replace `weekly` with a unique name and use it throughout this guide. Omitting `--name` uses a timestamp.
+Run the following host commands. Replace `weekly` with a unique name and use it throughout this guide. Omitting `--name` uses a timestamp.
 
 ```bash
 openmapx backup create --name weekly
@@ -36,7 +36,7 @@ Look for `instance` scope, the expected release and a successful integrity check
 
 ### Test the database
 
-Use **Test restore now** on an instance backup, or run the following command.
+Run the following host command on an instance backup.
 
 ```bash
 openmapx backup verify weekly --restore-test
@@ -48,7 +48,7 @@ The test loads the OpenMapX database into an isolated temporary PostGIS containe
 
 With `BACKUPS_VERIFY_WEEKLY` on, the [host timer](#set-up-the-host-timer) tests the newest local instance backup once in each week, starting Monday 00:00 UTC. It skips imports from another instance and backups that failed verification. A passed, failed or skipped test settles the week, as does a test you start yourself. A test that stops before it records a result is tried once more that week.
 
-The timer starts no test during an open update, a restore, an off-host copy or another verification. With systemd, the next check waits for a running test, so a daily backup that comes due meanwhile starts after the test ends. Check **Checks** and **Needs attention** in **System → Backups** for the result, and the timer's log for the cause of a test that stopped.
+The timer starts no test during an open update, a restore, an off-host copy or another restore test. With systemd, the next check waits for a running test, so a daily backup that comes due meanwhile starts after the test ends. Check **Checks** and **Needs attention** in **System → Backups** for the result, and the timer's log for the cause of a test that stopped.
 
 ### What gets backed up
 
@@ -159,7 +159,7 @@ The host records one attempt per scheduled time. After an interruption, let the 
 
 The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
 
-The host timer deletes local backups beyond these counts on each check. It leaves imports from another instance, backups that failed verification and entries it cannot read. It waits while Admin creates or deletes a backup, installs or removes an extension or applies configuration, and skips a backup that an off-host copy or verification is reading. A deletion that fails is logged and tried again on the next check. A download in progress of a backup beyond the count can fail when a check removes that backup. Start the download again from a newer backup. Without the timer, only the age limit removes local backups.
+The host timer deletes local backups beyond these counts on each check. It leaves imports from another instance, backups that failed verification and entries it cannot read. It waits while Admin installs or removes an extension or applies configuration, and skips a backup that an off-host copy is reading. A deletion that fails is logged and tried again on the next check. A download in progress of a backup beyond the count can fail when a check removes that backup. Start the download again from a newer backup. Without the timer, only the age limit removes local backups.
 
 The age limit applies to manual backups and off-host copies too. Only the host operator can change it. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
 
@@ -173,7 +173,7 @@ From the instance directory, run `openmapx compose up` to apply the change to th
 
 If the command stops before the operations agent restarts, backups the agent creates can still use the previous limit. Finish applying the change and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
 
-To inspect the impact, use **Preview expired backups**. Confirm only after checking the list. A changed policy or inventory requires a fresh preview. **Delete** permanently removes the selected copy from this host, the target or both. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
+To inspect the impact, run `openmapx backup list --json` on the host and check the expiry dates. Then run `openmapx backup prune` to delete the expired backups on this host. `openmapx backup delete <name>` permanently removes one local backup. In **System → Backups → Off-host copies**, **Delete** permanently removes a copy from the target. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 
 ### Listing and inspecting backups
 
@@ -188,7 +188,7 @@ Use `openmapx backup list --json` for inventory. Investigate **Needs attention**
 
 A live `openmapx backup restore` and a restore test share the `restore-test` lock. If either command stops unexpectedly, its helpers can keep writing. Check them even if OpenMapX has already reclaimed the lock.
 
-1. Run `openmapx control status` on the host. Look for `backup-restore` or `backup-restore-test`, the process ID and the time it took the lock. If a container ID is shown, the process ID belongs to that container. Check the command in that container with `docker top CONTAINER_ID`. The same process ID on the host can belong to another command. For a test started in Admin, also check **Activity**.
+1. Run `openmapx control status` on the host. Look for `backup-restore` or `backup-restore-test`, the process ID and the time it took the lock. If a container ID is shown, the process ID belongs to that container. Check the command in that container with `docker top CONTAINER_ID`. The same process ID on the host can belong to another command.
 2. Check each affected database container, including `postgis` for the OpenMapX database. Use `docker top CONTAINER_ID` to look for `pg_restore` and `psql` processes. List volume restore helpers with `docker ps --filter label=openmapx.backup-restore` and restore tests with `docker ps --filter label=openmapx.backup-verify`. Use `docker inspect CONTAINER_ID` to match their mounts to the affected backup or volume.
 3. Wait for the holder and its helpers to finish. If you cannot confirm they have stopped, leave any lock and lease in place. Keep services stopped if a live restore was interrupted. Only after confirming they have stopped, run `openmapx control clear --lock restore-test` if the lock remains. This removes the lock. It cannot stop a restore, undo changes or release a separate service lease.
 4. After an interrupted live restore, [check each target](#restoring) and [resolve any operation with an unknown outcome](../install/upgrading.md#operations-whose-outcome-is-unknown) before retrying or restarting services. Keep the API and Data Manager stopped if [erasure replay is pending](#if-erasure-replay-stops).

@@ -84,9 +84,6 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
     ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 60_000);
   }
   if (ctx.jobType === "service.batch.run") return opsExecutionBudget("services.buildAll").processMs;
-  // The backup's own root, after the job's backup listing and its other steps.
-  if (ctx.jobType === "backup.operation.run")
-    return opsExecutionBudget("backup.create").processMs + 5 * 60_000;
   return opsExecutionBudget(kind).processMs;
 }
 export interface ApiPreparedRoot {

@@ -21,7 +21,6 @@
       "slotHolder": {
         "jobId": "aaaaaaaa-0000-4000-8000-000000000102",
         "type": "backup.schedule.run",
-        "operation": null,
         "status": "running",
         "startedAt": "2026-11-20T04:23:04.000Z"
       },
@@ -101,7 +100,6 @@
       "lastInstanceBackupAt": "2026-11-16T04:23:00.000Z",
       "lastRun": {
         "jobId": "aaaaaaaa-0000-4000-8000-000000000101",
-        "type": "backup.schedule.run",
         "outcome": "succeeded",
         "at": "2026-11-16T04:51:00.000Z"
       },
@@ -116,7 +114,6 @@
       "lastFailedAt": "2026-11-20T04:31:00.000Z",
       "lastRun": {
         "jobId": "aaaaaaaa-0000-4000-8000-000000000103",
-        "type": "backup.schedule.run",
         "outcome": "failed",
         "at": "2026-11-20T04:31:00.000Z"
       },
@@ -202,7 +199,6 @@
       "slotHolder": {
         "jobId": "aaaaaaaa-0000-4000-8000-000000000102",
         "type": "backup.schedule.run",
-        "operation": null,
         "status": "running",
         "startedAt": "2026-11-20T04:23:04.000Z"
       }
@@ -513,7 +509,6 @@
         "message": "Free space on the Docker filesystem could not be measured",
         "reason": null
       },
-      "verification": null,
       "verifying": false
     }
   },
@@ -621,23 +616,7 @@
     }
   },
   "verify-running": {
-    "/api/admin/services/backups/status": {
-      "verifying": true,
-      "slotHolder": {
-        "jobId": "aaaaaaaa-0000-4000-8000-000000000103",
-        "type": "backup.verify.run",
-        "operation": null,
-        "status": "running",
-        "startedAt": "2026-11-20T06:00:04.000Z"
-      },
-      "verification": {
-        "jobId": "aaaaaaaa-0000-4000-8000-000000000103",
-        "name": "backup-2026-11-19T04-23-00",
-        "level": "restore",
-        "status": "running",
-        "startedAt": "2026-11-20T06:00:04.000Z"
-      }
-    }
+    "/api/admin/services/backups/status": { "verifying": true }
   },
   "verify-off": {
     "/api/admin/services/backups/status": { "verifyWeekly": false },

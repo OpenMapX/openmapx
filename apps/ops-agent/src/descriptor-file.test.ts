@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   fstatSync,
@@ -18,7 +17,6 @@ import { itemAt } from "@openmapx/core/item-at";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type DescriptorReadOptions,
-  hashDescriptorAnchoredFileAsync,
   listDescriptorAnchoredDirectory,
   readDescriptorAnchoredUtf8 as readProductionDescriptorAnchoredUtf8,
 } from "./descriptor-file";
@@ -96,117 +94,8 @@ function readDescriptorAnchoredUtf8(
   });
 }
 
-/** The asynchronous hash, through `/dev/fd`-like anchors outside Linux. */
-function hashTestFile(
-  root: string,
-  components: readonly string[],
-  options: Parameters<typeof hashDescriptorAnchoredFileAsync>[2],
-) {
-  if (process.platform === "linux")
-    return hashDescriptorAnchoredFileAsync(root, components, options);
-  const anchor = mkdtempSync(join(tmpdir(), "openmapx-test-hash-anchor-"));
-  roots.push(anchor);
-  const targets = components.map((_component, index) =>
-    join(root, ...components.slice(0, index + 1)),
-  );
-  targets.unshift(root);
-  let opened = 0;
-  const original = options.hooks?.descriptorOpened;
-  return hashDescriptorAnchoredFileAsync(root, components, {
-    ...options,
-    descriptorAnchorRoot: anchor,
-    hooks: {
-      ...options.hooks,
-      descriptorOpened: (descriptor) => {
-        symlinkSync(itemAt(targets, opened), join(anchor, String(descriptor)));
-        opened += 1;
-        original?.(descriptor);
-      },
-    },
-  });
-}
-
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-describe("descriptor-anchored asynchronous hashing", () => {
-  const sha256 = (contents: Buffer | string) => createHash("sha256").update(contents).digest("hex");
-
-  it("hashes a file of several chunks with the size and digest checks of the reader", async () => {
-    const contents = Buffer.alloc(3 * 1024 * 1024 + 7, 7);
-    const { root, file } = fixture();
-    writeFileSync(file, contents, { mode: 0o600 });
-    const components = ["one", "two", "value.json"];
-    await expect(
-      hashTestFile(root, components, {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        expectedBytes: contents.byteLength,
-        expectedSha256: sha256(contents),
-      }),
-    ).resolves.toEqual({ sizeBytes: contents.byteLength, sha256: sha256(contents) });
-    await expect(
-      hashTestFile(root, components, {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        expectedSha256: sha256("other"),
-      }),
-    ).rejects.toThrow("Trusted file hash rejected");
-    await expect(
-      hashTestFile(root, components, {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        expectedBytes: 1,
-      }),
-    ).rejects.toThrow("Trusted file hash rejected");
-    await expect(
-      hashTestFile(root, components, {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        hooks: { afterRead: () => writeFileSync(file, contents, { mode: 0o600, flag: "a" }) },
-      }),
-    ).rejects.toThrow("Trusted file hash rejected");
-  });
-
-  it("lets other work run between its chunks", async () => {
-    const { root, file } = fixture();
-    writeFileSync(file, Buffer.alloc(4 * 1024 * 1024), { mode: 0o600 });
-    const order: string[] = [];
-    setImmediate(() => order.push("other work"));
-    await hashTestFile(root, ["one", "two", "value.json"], {
-      maximumBytes: Number.MAX_SAFE_INTEGER,
-    });
-    order.push("hashed");
-    expect(order).toEqual(["other work", "hashed"]);
-  });
-
-  it("ends mid-hash with the signal's reason and closes every descriptor", async () => {
-    const { root, file } = fixture();
-    writeFileSync(file, Buffer.alloc(4 * 1024 * 1024), { mode: 0o600 });
-    const controller = new AbortController();
-    const reason = new Error("cancelled");
-    const seen: number[] = [];
-    let chunks = 0;
-    await expect(
-      hashTestFile(root, ["one", "two", "value.json"], {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        signal: controller.signal,
-        hooks: {
-          descriptorOpened: (descriptor) => seen.push(descriptor),
-          afterRead: () => {
-            chunks += 1;
-            controller.abort(reason);
-          },
-        },
-      }),
-    ).rejects.toBe(reason);
-    expect(chunks).toBe(1);
-    expect(seen).toHaveLength(4);
-    for (const descriptor of seen) expect(() => fstatSync(descriptor)).toThrow();
-    await expect(
-      hashTestFile(root, ["one", "two", "value.json"], {
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        signal: controller.signal,
-      }),
-    ).rejects.toBe(reason);
-  });
 });
 
 describe("descriptor-anchored bounded reads", () => {

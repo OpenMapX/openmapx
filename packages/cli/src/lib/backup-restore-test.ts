@@ -309,8 +309,7 @@ async function recordRestoreTest(
         skipped: result.skipped,
       },
     };
-    if (excludeFromHealth) record.lastExcludedRestoreTest = result;
-    else record.restoreTests.unshift(result);
+    if (!excludeFromHealth) record.restoreTests.unshift(result);
   });
 }
 

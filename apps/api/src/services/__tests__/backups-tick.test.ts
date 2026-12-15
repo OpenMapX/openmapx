@@ -65,7 +65,6 @@ let state: {
   jobs: StoredJob[];
   installedAt: Date | null | Error;
   staleFallbackSince: string | null;
-  operationRuns: Awaited<ReturnType<BackupsTickDeps["latestOperationRuns"]>>;
   enqueueCalls: Array<[AdminJobType, Record<string, unknown>, string | null]>;
   attention: Array<["raise", AttentionInput] | ["resolve", string]>;
   nextId: number;
@@ -196,7 +195,6 @@ const deps: BackupsTickDeps = {
       )
       .reverse()
       .slice(0, limit),
-  latestOperationRuns: async () => state.operationRuns,
   enqueue: async (type, payload, createdBy) => {
     state.enqueueCalls.push([type, payload, createdBy]);
     // A yield, so concurrent ticks interleave as they would around the insert.
@@ -258,7 +256,6 @@ beforeEach(() => {
     jobs: [],
     installedAt: new Date("2026-01-01T00:00:00Z"),
     staleFallbackSince: null,
-    operationRuns: { create: null, delete: null, prune: null },
     enqueueCalls: [],
     attention: [],
     nextId: 0,
@@ -385,22 +382,12 @@ describe("runBackupsTick", () => {
         finishedAt: "2026-12-20T04:30:00.000Z",
       },
     ]);
-    state.operationRuns = {
-      create: { failed: false, at: "2026-12-19T10:00:00.000Z" },
-      delete: { failed: true, at: "2026-12-19T10:00:00.000Z" },
-      prune: null,
-    };
     await runBackupsTick(deps, signal);
-    expect(raisedKeys().sort()).toEqual([
-      "backup-failed:scheduled",
-      "backup-operation-failed:delete",
-      "backup-stale",
-    ]);
+    expect(raisedKeys().sort()).toEqual(["backup-failed:scheduled", "backup-stale"]);
     const scheduled = state.attention.find(
       (call) => call[0] === "raise" && call[1].key === "backup-failed:scheduled",
     );
     expect(scheduled?.[1]).toMatchObject({ severity: "critical", source: "backups" });
-    expect(state.attention).toContainEqual(["resolve", "backup-operation-failed:create"]);
   });
 });
 
@@ -570,8 +557,8 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 
-  it.each(["backup.copy.run", "backup.verify.run"])("waits while a %s is active", async (type) => {
-    jobs([{ type, status: "running", payload: { name: "scheduled-09" } }]);
+  it("waits while a copy is active", async () => {
+    jobs([{ type: "backup.copy.run", status: "running", payload: { name: "scheduled-09" } }]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
@@ -757,58 +744,6 @@ describe("runBackupsTick, restore test attention", () => {
         occurrenceRef: MONDAY_W49,
       }),
     ]);
-  });
-});
-
-describe("backupsTickDeps().latestOperationRuns", () => {
-  const rendered = (condition: unknown) => new PgDialect().sqlToQuery(condition as SQL);
-  const row = (id: string, status: AdminJobStatus, recoveryRequired = false) => ({
-    id,
-    type: "backup.operation.run",
-    status,
-    payload: {},
-    finishedAt: status === "running" ? null : new Date("2026-12-09T05:00:00.000Z"),
-    createdAt: new Date("2026-12-09T04:00:00.000Z"),
-    recoveryRequired,
-  });
-
-  beforeEach(() => {
-    query.wheres = [];
-    query.rows = [];
-  });
-
-  it("reads create and delete from backup.operation.run by operation, and prune from backup.prune", async () => {
-    query.rows = [[row("job-create", "failed")], [row("job-delete", "running", true)], []];
-    const runs = await backupsTickDeps().latestOperationRuns();
-    expect(runs).toEqual({
-      create: { failed: true, at: "2026-12-09T05:00:00.000Z", jobId: "job-create" },
-      delete: { failed: true, at: "2026-12-09T04:00:00.000Z", jobId: "job-delete" },
-      prune: null,
-    });
-    expect(query.wheres).toHaveLength(3);
-    const [create, del, prune] = query.wheres.map(rendered);
-    for (const [source, operation] of [
-      [create, "create"],
-      [del, "delete"],
-    ] as const) {
-      expect(source?.sql).toContain(`"admin_job"."type" = $1`);
-      expect(source?.sql).toContain(`"admin_job"."payload"->>'operation' = $2`);
-      expect(source?.params.slice(0, 2)).toEqual(["backup.operation.run", operation]);
-      expect(source?.sql).toContain("recovery_required");
-    }
-    expect(prune?.sql).toContain(`"admin_job"."type" = $1`);
-    expect(prune?.sql).not.toContain("'operation'");
-    expect(prune?.params[0]).toBe("backup.prune");
-    expect(prune?.sql).toContain("recovery_required");
-  });
-
-  it("reads a finished backup.prune job as the prune run", async () => {
-    query.rows = [[], [], [{ ...row("job-prune", "failed"), type: "backup.prune" }]];
-    expect((await backupsTickDeps().latestOperationRuns()).prune).toEqual({
-      failed: true,
-      at: "2026-12-09T05:00:00.000Z",
-      jobId: "job-prune",
-    });
   });
 });
 

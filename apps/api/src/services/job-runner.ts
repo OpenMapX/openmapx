@@ -191,7 +191,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.enable",
   "extension.disable",
   "extension.purge",
-  "backup.operation.run",
   "data.operation.run",
   "service.batch.run",
   "service.start",
@@ -200,7 +199,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "service.core.restart",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
-  "backup.prune",
   "artifact.validate",
   "artifact.import",
   "artifact.export",
@@ -216,7 +214,6 @@ export const RESTART_FAILS_ADMIN_JOB_TYPES = [
   "integration.reload",
   "system.diagnostics.collect",
   "backup.copy.run",
-  "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 
 export { INTERRUPTED_BY_RESTART_ERROR };
@@ -235,21 +232,6 @@ function interruptibleJobs() {
   return and(
     adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
     inArray(adminJob.type, [...RESTART_FAILS_ADMIN_JOB_TYPES]),
-  );
-}
-
-/**
- * A backup delete recovered after a restart without a recorded agent
- * operation: it was cut in its target step, or before it asked the agent for
- * anything. No agent effect has started and deleting the target's copy again
- * is harmless, so it ends as interrupted instead of waiting for recovery,
- * which would hold back scheduled backups and updates.
- */
-function restartCutBackupDelete(type: string, payload: unknown, ctx: JobContext): boolean {
-  return (
-    type === "backup.operation.run" &&
-    (payload as { operation?: unknown } | null)?.operation === "delete" &&
-    Object.keys(readProjection(ctx.protocol, ctx.checkpointResult).operations).length === 0
   );
 }
 
@@ -1419,10 +1401,7 @@ class AdminJobRunner {
     if (!observe) this.announce(jobId, "running", { startedAt: new Date().toISOString() });
     const startedAtMs = Date.now();
     const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
-      if (
-        (RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type) ||
-        (observe && restartCutBackupDelete(type, executionPayload, ctx))
-      ) {
+      if ((RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type)) {
         processLogger.info(
           {
             component: "job-runner",

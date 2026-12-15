@@ -16,7 +16,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { AdminBackupStatus, AdminServiceBackups } from "@openmapx/core/api-contracts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -24,8 +24,7 @@ import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
-import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
+import { serviceAdminQueries, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
 import { useAdminToast } from "../shared/AdminToast";
@@ -192,11 +191,9 @@ export function BackupTargetSection({
   const tCommon = useTranslations("common");
   const format = useAdminFormat();
   const { client, apiUrl } = useActivityClient();
-  const register = useServiceJobRegistration();
+  const queryClient = useQueryClient();
   const showToast = useAdminToast();
-  // Each copy keeps its key while the dialog is open, so asking again after a
-  // partial failure returns the deletes already queued instead of new ones.
-  const [doomed, setDoomed] = useState<Array<{ copy: TargetCopy; key: string }> | null>(null);
+  const [doomed, setDoomed] = useState<TargetCopy[] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const owner = useAdminMutationOwner(client, String(generation));
@@ -205,35 +202,29 @@ export function BackupTargetSection({
 
   const deleteMutation = useMutation({
     retry: false,
-    mutationFn: async (selection: Array<{ copy: TargetCopy; key: string }>) => {
+    mutationFn: async (selection: TargetCopy[]) => {
       const execution = owner;
-      let queued = 0;
+      let deleted = 0;
       try {
-        for (const { copy, key } of selection) {
-          const result = await serviceOrThrow(
-            sdk.deleteAdminServiceBackup(
-              copy.name,
-              { "idempotency-key": key },
-              { locations: ["target"] },
-              { client },
-            ),
-          );
-          register({ client, apiUrl, jobId: result.jobId, effect: { kind: "backups" } });
-          queued += 1;
+        for (const copy of selection) {
+          await serviceOrThrow(sdk.deleteAdminServiceBackupCopy(copy.name, { client }));
+          deleted += 1;
         }
         if (execution.active) {
-          showToast(t("backupsPage.target.deleteQueued", { count: queued }));
+          showToast(t("backupsPage.target.deleted", { count: deleted }));
           setDoomed(null);
         }
       } catch (error) {
         if (execution.active) {
           const message = adminErrorText(error, t("backupsPage.target.deleteFailed"));
-          setDeleteError(
-            t("backupsPage.target.deletePartlyQueued", { count: queued, error: message }),
-          );
+          setDeleteError(t("backupsPage.target.deletedPartly", { count: deleted, error: message }));
           showToast(message, "error");
         }
         throw error;
+      } finally {
+        const queries = serviceAdminQueries(client, apiUrl);
+        void queryClient.invalidateQueries({ queryKey: queries.backups().queryKey });
+        void queryClient.invalidateQueries({ queryKey: queries.backupStatus().queryKey });
       }
     },
   });
@@ -241,7 +232,7 @@ export function BackupTargetSection({
     deleteMutation.reset();
     setDeleteError(null);
     setGeneration((value) => value + 1);
-    setDoomed(selection.map((copy) => ({ copy, key: crypto.randomUUID() })));
+    setDoomed(selection);
   };
 
   if (!status) return null;
@@ -384,7 +375,7 @@ export function BackupTargetSection({
           <Typography variant="body2">
             {doomed?.length === 1
               ? t.rich("backupsPage.target.deleteOne", {
-                  name: doomed[0]?.copy.name ?? "",
+                  name: doomed[0]?.name ?? "",
                   label: target?.label ?? "",
                   strong: (chunks) => <strong>{chunks}</strong>,
                 })
@@ -409,7 +400,7 @@ export function BackupTargetSection({
             disabled={deleteMutation.isPending || !doomed}
             onClick={() => doomed && deleteMutation.mutate(doomed)}
           >
-            {deleteMutation.isPending ? t("queueing") : t("delete")}
+            {t("delete")}
           </Button>
         </DialogActions>
       </Dialog>

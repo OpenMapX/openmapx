@@ -16,8 +16,6 @@ const actions = Object.fromEntries(
 );
 const at = "2026-10-21T10:00:00.000Z";
 const inventory = [
-  ["previewAdminBackupPrune", "POST", "/services/backups/prune/preview"],
-  ["pruneAdminServiceBackups", "POST", "/services/backups/prune"],
   ["listAdminCacheNamespaces", "GET", "/cache"],
   ["clearAdminCache", "POST", "/cache/clear"],
   ["listAdminProviderHealth", "GET", "/providers"],
@@ -69,10 +67,8 @@ const inventory = [
   ["getAdminServiceSelection", "GET", "/services/selection"],
   ["listAdminServiceBackups", "GET", "/services/backups"],
   ["getAdminBackupStatus", "GET", "/services/backups/status"],
-  ["createAdminServiceBackup", "POST", "/services/backups"],
-  ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
   ["copyAdminServiceBackup", "POST", "/services/backups/:name/copy"],
-  ["verifyAdminServiceBackup", "POST", "/services/backups/:name/verify"],
+  ["deleteAdminServiceBackupCopy", "DELETE", "/services/backups/:name/copy"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
   ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/:jobId/report"],
   ["getAdminDeployment", "GET", "/deployment"],
@@ -601,25 +597,7 @@ describe("canonical complete service administration contracts", () => {
       }).success,
     ).toBe(false);
     const ops = contracts.serviceAdminOperations;
-    for (const body of [
-      undefined,
-      {},
-      { locations: ["target"] },
-      { locations: ["local", "target"] },
-    ])
-      expect(ops.deleteAdminServiceBackup.request.body.safeParse(body).success).toBe(true);
-    for (const body of [
-      { locations: [] },
-      { locations: ["local", "local"] },
-      { locations: ["elsewhere"] },
-      { locations: "target" },
-    ])
-      expect(ops.deleteAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     expect(ops.copyAdminServiceBackup.request.body.safeParse({ force: true }).success).toBe(false);
-    for (const level of ["integrity", "restore"])
-      expect(ops.verifyAdminServiceBackup.request.body.safeParse({ level }).success).toBe(true);
-    for (const body of [undefined, {}, { level: "deep" }, { level: "restore", force: true }])
-      expect(ops.verifyAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     expect(
       contracts.adminServiceBackupsSchema.safeParse({
         ...backups,
@@ -667,8 +645,6 @@ describe("canonical complete service administration contracts", () => {
     ])
       expect(ops.runAdminServicesBulkAction.request.body.safeParse(body).success).toBe(false);
     for (const id of [
-      "createAdminServiceBackup",
-      "deleteAdminServiceBackup",
       "copyAdminServiceBackup",
       "checkAdminServices",
       "deleteAdminServiceCredential",
@@ -678,22 +654,17 @@ describe("canonical complete service administration contracts", () => {
       expect(ops[id].request.body.safeParse(null).success).toBe(false);
       expect(ops[id].request.body.safeParse({ unexpected: true }).success).toBe(false);
     }
-    expect(ops).not.toHaveProperty("restoreAdminServiceBackup");
-    // Blank optional text retains the producer's auto-name/default-region intent.
-    expect(ops.createAdminServiceBackup.request.body.parse({ name: "   " })).toEqual({ name: "" });
-    expect(
-      ops.createAdminServiceBackup.request.body.parse({ scope: { serviceIds: ["postgis"] } }),
-    ).toEqual({ scope: { serviceIds: ["postgis"] } });
-    for (const body of [
-      { scope: { serviceIds: [] } },
-      { scope: {} },
-      { purpose: "pre-update" },
-      { copyOffHost: "yes" },
+    // The host restores, creates, deletes, verifies and prunes backups.
+    for (const removed of [
+      "restoreAdminServiceBackup",
+      "createAdminServiceBackup",
+      "deleteAdminServiceBackup",
+      "verifyAdminServiceBackup",
+      "previewAdminBackupPrune",
+      "pruneAdminServiceBackups",
     ])
-      expect(ops.createAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
-    expect(ops.createAdminServiceBackup.request.body.parse({ copyOffHost: true })).toEqual({
-      copyOffHost: true,
-    });
+      expect(ops).not.toHaveProperty(removed);
+    expect(ops.deleteAdminServiceBackupCopy.request).not.toHaveProperty("body");
     expect(
       ops.runAdminServicesBulkAction.request.body.parse({
         action: "build",

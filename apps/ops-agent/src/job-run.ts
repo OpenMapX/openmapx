@@ -35,7 +35,6 @@ import {
   beginsEffectAtDispatch,
   completesAfterCancel,
   LEASED_KINDS,
-  refusesBeforeEffectOnError,
 } from "./settlement";
 
 export type OpsAuditResult =
@@ -399,20 +398,7 @@ export function createJobRunner(options: {
           await beforeEffect(job, authority, claim);
           if (beginsEffectAtDispatch(job.operation)) await beginControlEffect(authority);
         }
-        try {
-          return await options.dispatchJob(job, contextFor(job, controller.signal, claim));
-        } catch (error) {
-          if (authority && refusesBeforeEffectOnError(job.operation)) {
-            try {
-              // The nominal producer checks the original started cell and all
-              // children. A begun stage cannot be relabeled as unissued.
-              await retainConfigurationPreEffectRefusal(authority);
-            } catch {
-              // Existing begun/unknown evidence remains fenced.
-            }
-          }
-          throw error;
-        }
+        return await options.dispatchJob(job, contextFor(job, controller.signal, claim));
       })
       .then(
         async (rawResult) => {

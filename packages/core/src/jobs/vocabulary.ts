@@ -74,10 +74,7 @@ export const ADMIN_JOB_TYPES = [
   "artifact.import",
   "artifact.validate",
   "backup.copy.run",
-  "backup.operation.run",
-  "backup.prune",
   "backup.schedule.run",
-  "backup.verify.run",
   "compose.render",
   "configuration.apply",
   "configuration.migration.apply",
@@ -121,30 +118,24 @@ export const BACKUP_MAINTENANCE_JOB_TYPES = [
 
 /**
  * The job types that hold the host's backup-store lock for their
- * whole run, which may be hours: a manual backup operation queued behind one
- * would wait a minute for the lock and fail busy, so it is refused up front.
+ * whole run, which may be hours: the backup before an extension update queued
+ * behind one would wait a minute for the lock and fail busy, so it is refused
+ * up front.
  */
 export const BACKUP_STORE_JOB_TYPES = [
   "backup.schedule.run",
 ] as const satisfies readonly AdminJobType[];
 
 /**
- * The long backup jobs that only read the store, a copy and a verification,
- * admitted one at a time. Neither holds the store lock, so backups are
- * created beside them.
+ * The long backup job that only reads the store, a copy, admitted one at a
+ * time. It does not hold the store lock, so backups are created beside it.
  */
-export const BACKUP_LONG_JOB_TYPES = [
-  "backup.copy.run",
-  "backup.verify.run",
-] as const satisfies readonly AdminJobType[];
+export const BACKUP_LONG_JOB_TYPES = ["backup.copy.run"] as const satisfies readonly AdminJobType[];
 
-/** Administrative job types for backup operations and maintenance. */
+/** Administrative job types for backups: the host's scheduled run and an off-host copy. */
 export const BACKUP_JOB_TYPES = [
-  "backup.operation.run",
-  "backup.prune",
   "backup.schedule.run",
   "backup.copy.run",
-  "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 export type BackupJobType = (typeof BACKUP_JOB_TYPES)[number];
 

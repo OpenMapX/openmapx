@@ -137,21 +137,16 @@ describe("job runner restart initialization", () => {
     const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
       "../job-runner"
     );
-    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toEqual(
-      expect.arrayContaining(["backup.copy.run", "backup.verify.run"]),
-    );
+    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("backup.copy.run");
     expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toEqual(
       expect.arrayContaining(["backup.schedule.run"]),
     );
     expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toEqual(
       expect.arrayContaining(["backup.copy.run"]),
     );
-    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toEqual(
-      expect.arrayContaining(["backup.verify.run"]),
-    );
   });
 
-  it("fails interrupted copies and verifications instead of parking them", async () => {
+  it("fails interrupted copies instead of parking them", async () => {
     await jobRunner.initialize();
     const params = (index: number) => {
       const condition = dbMock.conditions[index];
@@ -163,9 +158,7 @@ describe("job runner restart initialization", () => {
     const transport = dbMock.updates.findIndex((values) =>
       sqlText(values.result).includes("'transport'"),
     );
-    expect(params(failing)).toEqual(
-      expect.arrayContaining(["backup.copy.run", "backup.verify.run"]),
-    );
+    expect(params(failing)).toContain("backup.copy.run");
     expect(params(failing)).not.toContain("backup.schedule.run");
     expect(params(transport)).not.toContain("backup.schedule.run");
     expect(params(transport)).not.toEqual(expect.arrayContaining(["backup.copy.run"]));

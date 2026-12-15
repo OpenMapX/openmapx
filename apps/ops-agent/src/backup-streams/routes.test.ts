@@ -15,17 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptStream } from "../../../../packages/core/src/services/backup-encryption";
 import { testExecution } from "../__fixtures__/execution";
 import { createAdministrativeRuntime } from "../administrative-runtime";
-import {
-  BACKUP_DELETE_CLAIM_WAIT_MS,
-  BACKUP_STREAM_UNREAD_TTL_MS,
-  BackupClaims,
-} from "../backup-claims";
-import {
-  createUnavailableRuntime,
-  dispatchOpsOperation,
-  type OpsExecutionFailure,
-  OpsNotWiredError,
-} from "../runtime";
+import { BACKUP_STREAM_UNREAD_TTL_MS, BackupClaims } from "../backup-claims";
+import { createUnavailableRuntime, dispatchOpsOperation, OpsNotWiredError } from "../runtime";
 import { registerBackupStreamRoutes } from "./routes";
 import { BackupStreams } from "./store";
 
@@ -149,7 +140,6 @@ beforeEach(async () => {
   runtime = createUnavailableRuntime();
   createAdministrativeRuntime(runtime, {
     rootDir,
-    backupClaims: claims,
     backupStreams: streams,
     runFixedCli: vi.fn(),
   });
@@ -395,14 +385,13 @@ describe("backup export stream", () => {
       const run = vi.fn();
       createAdministrativeRuntime(heldRuntime, {
         rootDir,
-        backupClaims: claims,
         backupStreams: store,
         runFixedCli: run,
       });
       return { streams: store, runtime: heldRuntime, run, reached, proceed };
     }
 
-    it("holds its claim from the start, so a delete during it is refused as busy", async () => {
+    it("holds its claim from the start", async () => {
       const held = heldStreams();
       const opening = dispatchOpsOperation(
         held.runtime,
@@ -411,22 +400,8 @@ describe("backup export stream", () => {
       );
       await held.reached;
       expect(claims.isClaimed("b1")).toBe(true);
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      const deleted = dispatchOpsOperation(
-        held.runtime,
-        { kind: "backup.delete", backupId: "b1" },
-        {
-          ...context(),
-          claim: { ...context().claim, operation: { kind: "backup.delete" } as never },
-        },
-      ).catch((error: unknown) => error);
       held.proceed();
       const opened = await opening;
-      await vi.advanceTimersByTimeAsync(BACKUP_DELETE_CLAIM_WAIT_MS + 1);
-      const failure = await deleted;
-      vi.useRealTimers();
-      expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
-      expect(held.run).not.toHaveBeenCalled();
       expect(opened.encrypted).toBe(true);
       expect(held.streams.size).toBe(1);
     });

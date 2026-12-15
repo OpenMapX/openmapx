@@ -79,39 +79,3 @@ export const BACKUP_PRUNE_MAX_PROBLEMS = 16;
 export const backupTimestampSchema = z.iso
   .datetime()
   .refine((value) => /^[^.]*(?:\.\d{1,3})?Z$/.test(value), "At most millisecond precision");
-
-const digest = z.string().regex(/^[a-f0-9]{64}$/),
-  id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
-  count = z.number().int().nonnegative().safe();
-export const backupPruneProofSchema = z.strictObject({
-  inventoryDigest: digest,
-  policyRevision: digest,
-  previewedAt: backupTimestampSchema,
-  expiresAt: backupTimestampSchema,
-  authenticator: digest,
-});
-export const backupPrunePreviewSchema = z.strictObject({
-  proof: backupPruneProofSchema,
-  cutoff: backupTimestampSchema,
-  retentionDays: z.number().int().min(1).max(36500),
-  policySource: z.literal("host"),
-  candidates: z
-    .array(
-      z.strictObject({
-        backupId: id,
-        createdAt: backupTimestampSchema,
-        expiresAt: backupTimestampSchema,
-        totalBytes: count,
-        corrupt: z.boolean(),
-      }),
-    )
-    .max(BACKUP_INVENTORY_MAX_ENTRIES),
-  retainedCount: count,
-  corruptBackups: z.array(id).max(BACKUP_INVENTORY_MAX_ENTRIES),
-});
-export const backupPruneResultSchema = z.strictObject({
-  deleted: z.array(id).max(BACKUP_INVENTORY_MAX_ENTRIES),
-  retainedCount: count,
-  inventoryDigest: digest,
-});
-export type BackupPruneProof = z.infer<typeof backupPruneProofSchema>;
