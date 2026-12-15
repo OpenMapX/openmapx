@@ -1,0 +1,338 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:12:13.044Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:relation/1543125",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Japan",
+      "coordinates": [139.7638947, 35.6768601],
+      "type": "region",
+      "rawCategory": "place/province",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/10195946484",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Josef-Schregel-Straße 2, Duren, Germany",
+      "coordinates": [6.4831917, 50.8054505],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2149761647",
+      "label": "Tōkyō",
+      "sublabel": "Tōkyō, 9 1, Tokyo, Japan",
+      "coordinates": [139.766706, 35.6812546],
+      "type": "poi",
+      "rawCategory": "railway/station",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1026982113",
+      "label": "Tokyo Sushi",
+      "sublabel": "Tokyo Sushi, Pontstraße 117, Aachen, Germany",
+      "coordinates": [6.0802034, 50.7800279],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/10948686037",
+      "label": "Tokyo Sushi 2 Go",
+      "sublabel": "Tokyo Sushi 2 Go, Vaalser Straße 320, Aachen, Germany",
+      "coordinates": [6.0529018, 50.769158],
+      "type": "poi",
+      "rawCategory": "amenity/fast_food",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3589537656",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, JR東京駅;1番線, Tokyo, Japan",
+      "coordinates": [139.7662304, 35.6813234],
+      "type": "poi",
+      "rawCategory": "railway/stop",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/4795156922",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Kampstraße 39, Dortmund, Germany",
+      "coordinates": [7.4629748, 51.5154031],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/386221597",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Trierer Straße 45, Merzig, Germany",
+      "coordinates": [6.6360843, 49.4446125],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2653648521",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Kolenstraat, Hilversum, Netherlands",
+      "coordinates": [5.1701519, 52.2229966],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/5796375059",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Rue Tholozé 5, Valenciennes, France",
+      "coordinates": [3.5192697, 50.3615506],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/4376409151",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Hauptstraße 27, Bielefeld, Germany",
+      "coordinates": [8.5158674, 51.9868546],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2517989313",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Rue Jean Mermoz, Vandœuvre-lès-Nancy, France",
+      "coordinates": [6.1867884, 48.6552069],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2378854843",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Rue Dupouy, Dunkirk, France",
+      "coordinates": [2.3782151, 51.0342605],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [
+    {
+      "id": "oa:RJTT",
+      "ids": {
+        "oa": "RJTT",
+        "iata": "HND",
+        "icao": "RJTT"
+      },
+      "label": "Tokyo Haneda International Airport",
+      "sublabel": "Tokyo, JP",
+      "coordinates": [139.786958, 35.549678],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Haneda International Airport",
+        "normalized": "tokyo haneda international airport"
+      },
+      "importance": 0.9,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-0394",
+      "ids": {
+        "oa": "JP-0394"
+      },
+      "label": "Tokyo Flying Club Airstrip",
+      "sublabel": "Konosu, JP",
+      "coordinates": [139.50088, 36.03546],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Flying Club Airstrip",
+        "normalized": "tokyo flying club airstrip"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-0095",
+      "ids": {
+        "oa": "JP-0095"
+      },
+      "label": "Tokyo Flight Park Moriya Airstrip",
+      "sublabel": "Moriya, JP",
+      "coordinates": [139.974189, 35.929944],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Flight Park Moriya Airstrip",
+        "normalized": "tokyo flight park moriya airstrip"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-1406",
+      "ids": {
+        "oa": "JP-1406"
+      },
+      "label": "Tokyo Detention House Helipad",
+      "sublabel": "Katsushika, Tokyo, JP",
+      "coordinates": [139.81765, 35.758652],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Detention House Helipad",
+        "normalized": "tokyo detention house helipad"
+      },
+      "importance": 0.1,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-2475",
+      "ids": {
+        "oa": "JP-2475"
+      },
+      "label": "Tokyo Dome Hotel Helipad",
+      "sublabel": "Bunkyo, Tokyo, JP",
+      "coordinates": [139.75328, 35.70372],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Dome Hotel Helipad",
+        "normalized": "tokyo dome hotel helipad"
+      },
+      "importance": 0.1,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-0220",
+      "ids": {
+        "oa": "JP-0220"
+      },
+      "label": "Tokyo Building TOKIA Helipad",
+      "sublabel": "Chiyoda, Tokyo, JP",
+      "coordinates": [139.76483, 35.67849],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Building TOKIA Helipad",
+        "normalized": "tokyo building tokia helipad"
+      },
+      "importance": 0.1,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-0583",
+      "ids": {
+        "oa": "JP-0583"
+      },
+      "label": "Tokyo Baycourt Club Hotel & Spa Resort Helipad",
+      "sublabel": "Koto, Tokyo, JP",
+      "coordinates": [139.786802, 35.628942],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Baycourt Club Hotel & Spa Resort Helipad",
+        "normalized": "tokyo baycourt club hotel spa resort helipad"
+      },
+      "importance": 0.1,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:JP-0523",
+      "ids": {
+        "oa": "JP-0523"
+      },
+      "label": "Tokyo Big Sight Helipad",
+      "sublabel": "Koto, Tokyo, JP",
+      "coordinates": [139.794073, 35.629766],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Tokyo Big Sight Helipad",
+        "normalized": "tokyo big sight helipad"
+      },
+      "importance": 0.1,
+      "provider": "knowledge-ourairports"
+    }
+  ],
+  "brands": [
+    {
+      "qid": "Q113486193",
+      "name": "tokyobike",
+      "description": "bicycle company",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "tokyobike",
+      "presence": "here"
+    },
+    {
+      "qid": "Q11524392",
+      "name": "Tokyo Bay Shinkin Bank",
+      "description": "Japanese bank based in Ichikawa City",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Tokyo Bay Shinkin Bank",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q110236926",
+      "name": "Tokyo-City",
+      "description": "Russian restaurant chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Tokyo-City",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q28407839",
+      "name": "Tokyo Smoke",
+      "description": "Canadian recreational cannabis retailer",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Tokyo Smoke",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q7814003",
+      "name": "Tokyo Tokyo",
+      "description": "Philippine restaurant chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Tokyo Tokyo",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q4887996",
+      "name": "Benihana",
+      "description": "Japanese steakhouse based in the United States",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "benihana of tokyo",
+      "presence": "elsewhere"
+    }
+  ],
+  "presets": []
+}

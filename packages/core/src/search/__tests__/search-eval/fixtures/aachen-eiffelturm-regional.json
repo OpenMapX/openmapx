@@ -1,0 +1,38 @@
+{
+  "capture": {
+    "synthetic": true,
+    "note": "Synthetic, not recorded: models a geocoder chain whose index covers only Germany (for example a self-hosted Photon with a Germany extract). Rows are plausible local fuzzy matches with invented IDs; no request was made."
+  },
+  "autocomplete": [
+    {
+      "id": "synthetic:eifelstrasse-aachen",
+      "label": "Eifelstraße",
+      "sublabel": "Eifelstraße, Aachen, Deutschland",
+      "coordinates": [6.1021, 50.7663],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "synthetic:eiffelturm-modell",
+      "label": "Eiffelturm",
+      "sublabel": "Eiffelturm, Freizeitpark, Deutschland",
+      "coordinates": [7.4386, 51.5136],
+      "type": "poi",
+      "rawCategory": "tourism/attraction",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "synthetic:eifel-region",
+      "label": "Eifel",
+      "sublabel": "Eifel, Rheinland-Pfalz, Deutschland",
+      "coordinates": [6.75, 50.35],
+      "type": "region",
+      "rawCategory": "place/region",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

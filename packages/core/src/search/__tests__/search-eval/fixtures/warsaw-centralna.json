@@ -1,0 +1,49 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:01:33.931Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/9814916146",
+      "label": "Warszawa Centralna",
+      "sublabel": "Warszawa Centralna, 54, Aleje Jerozolimskie, Żelazna Brama, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-024, Polska",
+      "coordinates": [21.00316, 52.2288207],
+      "type": "region",
+      "rawCategory": "railway/station",
+      "importance": 0.44643167394590155,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/367491792",
+      "label": "Warszawa Centralna",
+      "sublabel": "Warszawa Centralna, 54, Aleje Jerozolimskie, Żelazna Brama, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-024, Polska",
+      "coordinates": [21.0031725, 52.2288322],
+      "type": "region",
+      "rawCategory": "building/train_station",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3086058244",
+      "label": "Warszawa Centralna",
+      "sublabel": "Warszawa Centralna, 54, Aleje Jerozolimskie, Żelazna Brama, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-024, Polska",
+      "coordinates": [21.0030612, 52.2288207],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

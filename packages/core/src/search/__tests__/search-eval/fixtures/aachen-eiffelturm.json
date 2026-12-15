@@ -1,0 +1,29 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:13:50.743Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/5013364",
+      "label": "Eiffelturm",
+      "sublabel": "Eiffelturm, 5, Avenue Anatole France, Quartier du Gros-Caillou, Paris 7e Arrondissement, Paris, Île-de-France, Metropolitanes Frankreich, 75007, Frankreich",
+      "coordinates": [2.2945006, 48.8582599],
+      "type": "region",
+      "rawCategory": "man_made/tower",
+      "importance": 0.6205937724353116,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

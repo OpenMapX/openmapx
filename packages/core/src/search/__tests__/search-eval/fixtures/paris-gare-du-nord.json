@@ -1,0 +1,109 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T16:59:32.630Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/5364676905",
+      "label": "Gare du Nord",
+      "sublabel": "Gare du Nord, Rue du Faubourg Saint-Denis, Paris, France",
+      "coordinates": [2.3572124, 48.8795666],
+      "type": "poi",
+      "rawCategory": "railway/station",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/585984962",
+      "label": "Gare du Nord USFRT",
+      "sublabel": "Gare du Nord USFRT, Boulevard de Denain, Paris, France",
+      "coordinates": [2.3543883, 48.8792095],
+      "type": "poi",
+      "rawCategory": "railway/platform",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9550005354",
+      "label": "Gare du Nord",
+      "sublabel": "Gare du Nord, Boulevard de Denain, Paris, France",
+      "coordinates": [2.3543596, 48.8790234],
+      "type": "street",
+      "rawCategory": "highway/bus_stop",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9547823885",
+      "label": "Gare du Nord",
+      "sublabel": "Gare du Nord, Rue du Faubourg Saint-Denis, Paris, France",
+      "coordinates": [2.3577407, 48.8812806],
+      "type": "poi",
+      "rawCategory": "railway/train_station_entrance",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9547823886",
+      "label": "Gare du Nord",
+      "sublabel": "Gare du Nord, Rue du Faubourg Saint-Denis, Paris, France",
+      "coordinates": [2.3577582, 48.8813147],
+      "type": "poi",
+      "rawCategory": "railway/train_station_entrance",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/6795916697",
+      "label": "Gare du Nord - Denain",
+      "sublabel": "Gare du Nord - Denain, Boulevard de Denain, Paris, France",
+      "coordinates": [2.3544902, 48.8795828],
+      "type": "poi",
+      "rawCategory": "amenity/bicycle_rental",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/145016898",
+      "label": "Gare du Nord",
+      "sublabel": "Gare du Nord, Rue du Progrès, Schaerbeek, Belgique",
+      "coordinates": [4.3600896, 50.8603818],
+      "type": "poi",
+      "rawCategory": "railway/station",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/6795916696",
+      "label": "Gare du Nord - Place de Valenciennes",
+      "sublabel": "Gare du Nord - Place de Valenciennes, Boulevard de Denain, Paris, France",
+      "coordinates": [2.354235, 48.8791079],
+      "type": "poi",
+      "rawCategory": "amenity/bicycle_rental",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2043864963",
+      "label": "Gare du Nord - Dunkerque",
+      "sublabel": "Gare du Nord - Dunkerque, Rue de Dunkerque, Paris, France",
+      "coordinates": [2.3552862, 48.879927],
+      "type": "street",
+      "rawCategory": "highway/bus_stop",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/588798748",
+      "label": "Gare du Nord (Métro ligne 5)",
+      "sublabel": "Gare du Nord (Métro ligne 5), Voie d'accès vélostation Gare du Nord, Paris, France",
+      "coordinates": [2.3574655, 48.8802037],
+      "type": "poi",
+      "rawCategory": "railway/platform",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

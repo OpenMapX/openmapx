@@ -53,6 +53,7 @@
     "bench-air-quality": "pnpm -C scripts exec tsx bench-air-quality.ts",
     "discovery-eval": "pnpm -C scripts exec tsx discovery-eval/run.ts",
     "search-eval:record": "pnpm -C scripts exec tsx record-search-eval.mts",
+    "search-eval:measure": "vitest run --project web apps/web/src/components/search/__tests__/searchQuerySet.test.tsx",
     "check-toolchain-pins": "pnpm -C scripts exec tsx check-toolchain-pins.ts",
     "pin:gbfs-catalog": "pnpm -C scripts exec tsx pin-gbfs-catalog.ts",
     "pin:transport-apis": "pnpm -C scripts exec tsx pin-transport-apis.ts",

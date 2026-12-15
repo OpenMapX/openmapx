@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:12:48.672Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/759436136",
+      "label": "東京駅(改札外)",
+      "sublabel": "東京駅(改札外), 丸の内一丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.7648493, 35.6816426],
+      "type": "street",
+      "rawCategory": "highway/footway",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/1488633144",
+      "label": "東京駅",
+      "sublabel": "東京駅, 丸の内一丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.7660671, 35.6823144],
+      "type": "street",
+      "rawCategory": "highway/footway",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/661610691",
+      "label": "東京駅(改札外)",
+      "sublabel": "東京駅(改札外), 丸の内二丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.7643803, 35.681733],
+      "type": "street",
+      "rawCategory": "highway/footway",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/1356614990",
+      "label": "東京駅(改札外);丸の内中央口",
+      "sublabel": "東京駅(改札外);丸の内中央口, 丸の内一丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.7661171, 35.6815615],
+      "type": "street",
+      "rawCategory": "highway/footway",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/1356614986",
+      "label": "東京駅(改札外);エレベーター1;地下1階",
+      "sublabel": "東京駅(改札外);エレベーター1;地下1階, 丸の内一丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.765151, 35.6804409],
+      "type": "street",
+      "rawCategory": "highway/footway",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/1358968607",
+      "label": "東京駅;M10出入口",
+      "sublabel": "東京駅;M10出入口, 丸の内一丁目, 丸の内, 千代田区, 東京, 100-0005, 日本",
+      "coordinates": [139.765247, 35.6830099],
+      "type": "street",
+      "rawCategory": "highway/steps",
+      "importance": 0.04008593499656671,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

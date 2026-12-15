@@ -4,7 +4,6 @@ import type { BrandSuggestResponse } from "../../../types/brand";
 import { CATEGORY_DEFINITIONS } from "../../../types/category";
 import type { AutocompleteResult } from "../../../types/geocoding";
 import type { ChipTranslation, PresetMatch } from "../../../types/presetMatch";
-import { haversineDistance } from "../../../utils/coordinates";
 import {
   brandSuggestionRows,
   type EnterAction,
@@ -14,7 +13,8 @@ import {
   presetSuggestionRows,
   rankAutocompleteRows,
 } from "../../suggestionRanking";
-import { EVAL_CASES, type EvalCase, type Expectation } from "./cases";
+import { EVAL_CASES, type EvalCase } from "./cases";
+import { expectationsHold, matchesExpectation, rankOf } from "./score";
 
 interface CaseFixture {
   autocomplete: AutocompleteResult[];
@@ -54,24 +54,6 @@ function rankCase(evalCase: EvalCase): AutocompleteResult[] {
   );
 }
 
-function matches(row: AutocompleteResult, expectation: Expectation, evalCase: EvalCase): boolean {
-  if (expectation.id && row.id !== expectation.id) return false;
-  if (expectation.type && row.type !== expectation.type) return false;
-  if (expectation.label && !new RegExp(expectation.label, "iu").test(row.label)) return false;
-  if (expectation.nearKm !== undefined) {
-    if (!row.coordinates) return false;
-    const metres = haversineDistance(row.coordinates, expectation.near ?? evalCase.center);
-    if (metres > expectation.nearKm * 1000) return false;
-  }
-  return true;
-}
-
-/** 1-based rank of the first row meeting the expectation, or null. */
-function rankOf(rows: AutocompleteResult[], expectation: Expectation, evalCase: EvalCase) {
-  const index = rows.findIndex((row) => matches(row, expectation, evalCase));
-  return index === -1 ? null : index + 1;
-}
-
 function describeRows(rows: AutocompleteResult[]): string {
   return rows
     .slice(0, 5)
@@ -88,10 +70,15 @@ function enterAsExpected(action: EnterAction, evalCase: EvalCase): boolean {
   const wanted = evalCase.enter;
   if (wanted === undefined) return true;
   if (wanted === "search" || wanted === "choose") return action.kind === wanted;
-  return action.kind === "open" && matches(action.row, { within: 1, ...wanted.open }, evalCase);
+  return action.kind === "open" && matchesExpectation(action.row, wanted.open, evalCase);
 }
 
-const results = EVAL_CASES.map((evalCase) => {
+// Saved, labelled and recent rows are built by the web search box, so the
+// cases that need them are scored by its query-set runner
+// (apps/web/src/components/search/__tests__/searchQuerySet.test.tsx).
+const RANKING_CASES = EVAL_CASES.filter((evalCase) => evalCase.local === undefined);
+
+const results = RANKING_CASES.map((evalCase) => {
   const rows = rankCase(evalCase);
   const ranks = evalCase.expect.map((expectation) => rankOf(rows, expectation, evalCase));
   const action = enterAction(rows, {
@@ -99,11 +86,7 @@ const results = EVAL_CASES.map((evalCase) => {
     proximity: evalCase.center,
     zoom: evalCase.zoom,
   });
-  const passed =
-    evalCase.expect.every((expectation, i) => {
-      const rank = ranks[i];
-      return rank !== null && rank !== undefined && rank <= expectation.within;
-    }) && enterAsExpected(action, evalCase);
+  const passed = expectationsHold(rows, evalCase) && enterAsExpected(action, evalCase);
   return { evalCase, rows, ranks, action, passed };
 });
 

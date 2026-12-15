@@ -1,0 +1,497 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:08:25.794Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:relation/21229221",
+      "label": "Oma",
+      "sublabel": "Oma, Russland",
+      "coordinates": [46.4948017, 66.6432267],
+      "type": "region",
+      "rawCategory": "place/village",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1308655609",
+      "label": "Oma",
+      "sublabel": "Oma, Indonesien",
+      "coordinates": [128.4319178, -3.6284134],
+      "type": "region",
+      "rawCategory": "place/village",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:relation/4107185",
+      "label": "大間町",
+      "sublabel": "大間町, Japan",
+      "coordinates": [140.9048407, 41.5226631],
+      "type": "region",
+      "rawCategory": "place/town",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13432371668",
+      "label": "Oma's Frit",
+      "sublabel": "Oma's Frit, Pauwengraaf 76-80, Maasmechelen, Belgien",
+      "coordinates": [5.6935525, 50.9886806],
+      "type": "poi",
+      "rawCategory": "amenity/fast_food",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/8383580507",
+      "label": "大間",
+      "sublabel": "大間, 吾井郷下分線, Susaki, Japan",
+      "coordinates": [133.2875919, 33.4068342],
+      "type": "poi",
+      "rawCategory": "railway/station",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/265009653",
+      "label": "大間",
+      "sublabel": "大間, 吾井郷下分線, Susaki, Japan",
+      "coordinates": [133.2876531, 33.4068217],
+      "type": "poi",
+      "rawCategory": "railway/stop",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1144504757",
+      "label": "Oma",
+      "sublabel": "Oma, Korte Leidsedwarsstraat, Amsterdam, Niederlande",
+      "coordinates": [4.8851836, 52.3630587],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oma",
+        "normalized": "oma"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1670155821",
+      "label": "Oma",
+      "sublabel": "Oma, Rue Albert Thomas, Paris, Frankreich",
+      "coordinates": [2.3635411, 48.8693445],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oma",
+        "normalized": "oma"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1642394309",
+      "label": "Oma",
+      "sublabel": "Oma, Walderlebnispfad Eidechsengrund, Langelsheim, Deutschland",
+      "coordinates": [10.217827, 51.9801343],
+      "type": "region",
+      "rawCategory": "natural/tree",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oma",
+        "normalized": "oma"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/12477919501",
+      "label": "OMA",
+      "sublabel": "OMA, Bedale Street 2-4, London, Vereinigtes Königreich",
+      "coordinates": [-0.0900773, 51.5053404],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "searchMatch": {
+        "kind": "name",
+        "value": "OMA",
+        "normalized": "oma"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/14274600264",
+      "label": "Oma",
+      "sublabel": "Oma, Quai des Antilles, Le Havre, Frankreich",
+      "coordinates": [0.1261619, 49.488549],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oma",
+        "normalized": "oma"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3043982157",
+      "label": "Omar-al-Faroukmoskee",
+      "sublabel": "Omar-al-Faroukmoskee, Tiberdreef, Utrecht, Niederlande",
+      "coordinates": [5.1236074, 52.1109354],
+      "type": "poi",
+      "rawCategory": "amenity/place_of_worship",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omar-al-Faroukmoskee",
+        "normalized": "omar al faroukmoskee"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:relation/19921488",
+      "label": "Omal",
+      "sublabel": "Omal, Geer, Belgien",
+      "coordinates": [5.1989677, 50.6553422],
+      "type": "region",
+      "rawCategory": "place/village",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omal",
+        "normalized": "omal"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9674900394",
+      "label": "Omagener Hohle",
+      "sublabel": "Omagener Hohle, Bedburg, Deutschland",
+      "coordinates": [6.5389629, 51.0132006],
+      "type": "region",
+      "rawCategory": "place/locality",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omagener Hohle",
+        "normalized": "omagener hohle"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9674900398",
+      "label": "Omagen",
+      "sublabel": "Omagen, Bedburg, Deutschland",
+      "coordinates": [6.5462068, 51.0163248],
+      "type": "region",
+      "rawCategory": "place/locality",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omagen",
+        "normalized": "omagen"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/177546826",
+      "label": "Omal Dépôt TEC",
+      "sublabel": "Omal Dépôt TEC, Rue de Ligney 30, Geer, Belgien",
+      "coordinates": [5.1914157, 50.6517285],
+      "type": "region",
+      "rawCategory": "landuse/industrial",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omal Dépôt TEC",
+        "normalized": "omal depot tec"
+      },
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [
+    {
+      "id": "oa:KOMA",
+      "ids": {
+        "oa": "KOMA",
+        "iata": "OMA",
+        "icao": "KOMA"
+      },
+      "label": "Eppley Airfield",
+      "sublabel": "Omaha, US",
+      "coordinates": [-95.894096, 41.3032],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "authoritative_code",
+        "value": "OMA",
+        "normalized": "oma",
+        "namespace": "iata"
+      },
+      "importance": 0.9,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:FR-0567",
+      "ids": {
+        "oa": "FR-0567"
+      },
+      "label": "Omaha Beach Airfield",
+      "sublabel": "Colleville-sur-Mer, Calvados, FR",
+      "coordinates": [-0.843067, 49.353231],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omaha Beach Airfield",
+        "normalized": "omaha beach airfield"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:ULJM",
+      "ids": {
+        "oa": "ULJM"
+      },
+      "label": "Oma Airfield",
+      "sublabel": "Oma, RU",
+      "coordinates": [46.507648, 66.652481],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oma Airfield",
+        "normalized": "oma airfield"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:OM-0009",
+      "ids": {
+        "oa": "OM-0009"
+      },
+      "label": "Oman Flying Club Airport",
+      "sublabel": "Al Jafnayn, OM",
+      "coordinates": [58.24631, 23.50882],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Oman Flying Club Airport",
+        "normalized": "oman flying club airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:KOMK",
+      "ids": {
+        "oa": "KOMK",
+        "iata": "OMK",
+        "icao": "KOMK"
+      },
+      "label": "Omak Airport",
+      "sublabel": "Omak, US",
+      "coordinates": [-119.517997742, 48.4644012451],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omak Airport",
+        "normalized": "omak airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:NA-0156",
+      "ids": {
+        "oa": "NA-0156"
+      },
+      "label": "Omaha Landing Site",
+      "sublabel": "NA",
+      "coordinates": [16.5261173248291, -21.13195037841797],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omaha Landing Site",
+        "normalized": "omaha landing site"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:NZOF",
+      "ids": {
+        "oa": "NZOF"
+      },
+      "label": "Omaha Flats Airport",
+      "sublabel": "NZ",
+      "coordinates": [174.75894, -36.346792],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omaha Flats Airport",
+        "normalized": "omaha flats airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:NZOM",
+      "ids": {
+        "oa": "NZOM"
+      },
+      "label": "Omaka Blenheim Airport",
+      "sublabel": "Blenheim, NZ",
+      "coordinates": [173.921997, -41.540001],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Omaka Blenheim Airport",
+        "normalized": "omaka blenheim airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    }
+  ],
+  "brands": [
+    {
+      "qid": "Q108929487",
+      "name": "Café OMA",
+      "description": "Colombian coffee shop & café",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "oma",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q105473521",
+      "name": "Oman Post",
+      "description": "post office of Oman",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Oman Post",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q6818793",
+      "name": "Omar Effendi",
+      "description": "Egyptian chain of government-owned department stores",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Omar Effendi",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q7089458",
+      "name": "Omaha Steaks",
+      "description": "steak company in the United States",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Omaha Steaks",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q5453412",
+      "name": "First National Bank of Omaha",
+      "description": "American bank based in Omaha, Nebraska, United States",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "First National Bank of Omaha",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q17108173",
+      "name": "Mutual of Omaha",
+      "description": "health insurance company",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Mutual of Omaha",
+      "presence": "elsewhere"
+    }
+  ],
+  "presets": [
+    {
+      "id": "amenity/parcel_locker",
+      "name": "Paketautomat",
+      "tags": {
+        "amenity": "parcel_locker"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Paketautomat"
+    },
+    {
+      "id": "amenity/photo_booth",
+      "name": "Fotoautomat",
+      "tags": {
+        "amenity": "photo_booth"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Fotoautomat"
+    },
+    {
+      "id": "amenity/vending_machine/bicycle_tube",
+      "name": "Fahrradschlauchautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "bicycle_tube"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Fahrradschlauchautomat"
+    },
+    {
+      "id": "amenity/vending_machine/bottle_return",
+      "name": "Leergutautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "bottle_return"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Leergutautomat"
+    },
+    {
+      "id": "amenity/vending_machine/bread",
+      "name": "Brotverkaufsautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "bread"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Brotverkaufsautomat"
+    },
+    {
+      "id": "amenity/vending_machine/cigarettes",
+      "name": "Zigarettenautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "cigarettes"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Zigarettenautomat"
+    },
+    {
+      "id": "amenity/vending_machine/coffee",
+      "name": "Kaffeeautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "coffee"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Kaffeeautomat"
+    },
+    {
+      "id": "amenity/vending_machine/condoms",
+      "name": "Kondomautomat",
+      "tags": {
+        "amenity": "vending_machine",
+        "vending": "condoms"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Kondomautomat"
+    }
+  ]
+}

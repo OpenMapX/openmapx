@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T16:40:21.697Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/4328837",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Sol, Centro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.7008369, 40.4174641],
+      "type": "street",
+      "rawCategory": "highway/pedestrian",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/37352456",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Recoletos, Salamanca, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6906227, 40.4197879],
+      "type": "street",
+      "rawCategory": "highway/primary",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/43407376",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Recoletos, Salamanca, Madrid, Comunidad de Madrid, 28009, España",
+      "coordinates": [-3.683753, 40.4211878],
+      "type": "street",
+      "rawCategory": "highway/primary",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/243990688",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Barrio de las Letras, Cortes, Centro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6962575, 40.4188537],
+      "type": "street",
+      "rawCategory": "highway/tertiary",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/43759849",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Jerónimos, Retiro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6924662, 40.419355],
+      "type": "street",
+      "rawCategory": "highway/primary",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/43759788",
+      "label": "Calle de Alcalá",
+      "sublabel": "Calle de Alcalá, Barrio de las Letras, Cortes, Centro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6986704, 40.4181099],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "importance": 0.053419141680018274,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

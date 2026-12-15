@@ -1,0 +1,69 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:00:11.029Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/5299219122",
+      "label": "Atocha",
+      "sublabel": "Atocha, Paseo de la Infanta Isabel, Jerónimos, Retiro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6885928, 40.4069495],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.4827215694149717,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/5299314576",
+      "label": "Atocha",
+      "sublabel": "Atocha, Paseo de la Infanta Isabel, Jerónimos, Retiro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6886008, 40.4069749],
+      "type": "region",
+      "rawCategory": "railway/station",
+      "importance": 0.4827215694149717,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:relation/9241616",
+      "label": "Atocha",
+      "sublabel": "Atocha, Arganzuela, Madrid, Comunidad de Madrid, España",
+      "coordinates": [-3.6821763, 40.4002598],
+      "type": "region",
+      "rawCategory": "place/quarter",
+      "importance": 0.41191683235927684,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/255246391",
+      "label": "Atocha-Cercanías",
+      "sublabel": "Atocha-Cercanías, Avenida de la Ciudad de Barcelona, Pacífico, Retiro, Madrid, Comunidad de Madrid, 28007, España",
+      "coordinates": [-3.6878589, 40.4051406],
+      "type": "region",
+      "rawCategory": "building/train_station",
+      "importance": 0.4073897729372878,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/5299314577",
+      "label": "Estación del Arte",
+      "sublabel": "Estación del Arte, Paseo de la Infanta Isabel, Jerónimos, Retiro, Madrid, Comunidad de Madrid, 28014, España",
+      "coordinates": [-3.6914748, 40.4088389],
+      "type": "region",
+      "rawCategory": "railway/station",
+      "importance": 0.4101932977803121,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

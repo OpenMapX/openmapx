@@ -1,0 +1,69 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T16:56:44.268Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/49305153",
+      "label": "Via del Corso",
+      "sublabel": "Via del Corso, Colonna, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.4799324, 41.9021739],
+      "type": "street",
+      "rawCategory": "highway/unclassified",
+      "importance": 0.4712166608722043,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/108565606",
+      "label": "Via del Corso",
+      "sublabel": "Via del Corso, Pigna, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.4815927, 41.8981247],
+      "type": "street",
+      "rawCategory": "highway/unclassified",
+      "importance": 0.053422295719844325,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/188728063",
+      "label": "Via del Corso",
+      "sublabel": "Via del Corso, Colonna, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.4793568, 41.9035205],
+      "type": "street",
+      "rawCategory": "highway/pedestrian",
+      "importance": 0.053422295719844325,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/203960983",
+      "label": "Via del Corso",
+      "sublabel": "Via del Corso, Campo Marzio, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.478267, 41.9061318],
+      "type": "street",
+      "rawCategory": "highway/living_street",
+      "importance": 0.053422295719844325,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/366692687",
+      "label": "Via del Corso",
+      "sublabel": "Via del Corso, Trevi, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.480974, 41.8997554],
+      "type": "street",
+      "rawCategory": "highway/unclassified",
+      "importance": 0.053422295719844325,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

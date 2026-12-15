@@ -1,0 +1,118 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:14:00.928Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/337938603",
+      "label": "zuhause",
+      "sublabel": "zuhause, Sandkaulstraße 111, Aachen, Deutschland",
+      "coordinates": [6.0877814, 50.7810697],
+      "type": "poi",
+      "rawCategory": "amenity/pub",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/11365829013",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Hauptstraße 47, Bergheim, Deutschland",
+      "coordinates": [6.6394328, 50.9532096],
+      "type": "poi",
+      "rawCategory": "amenity/social_facility",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/10926715112",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Hauptstraße 38, Bergheim, Deutschland",
+      "coordinates": [6.6396072, 50.9537031],
+      "type": "poi",
+      "rawCategory": "amenity/social_facility",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/909354044",
+      "label": "Zuhause Drive",
+      "sublabel": "Zuhause Drive, Austin, Vereinigte Staaten von Amerika",
+      "coordinates": [-97.6422081, 30.4118024],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/412529124",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, via carlo giancaspro 2a, Bari Santo Spirito, Italien",
+      "coordinates": [16.7426362, 41.165671],
+      "type": "address",
+      "rawCategory": "building/shed",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/262202823",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Wachtstraße 29, Mannheim, Deutschland",
+      "coordinates": [8.4777332, 49.5266243],
+      "type": "address",
+      "rawCategory": "building/yes",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13358153501",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Bodelschwinghstraße 2, Amberg, Deutschland",
+      "coordinates": [11.8493825, 49.4293917],
+      "type": "poi",
+      "rawCategory": "historic/wayside_cross",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/14114097412",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Brookkoppel, Neversdorf, Deutschland",
+      "coordinates": [10.289602, 53.8609274],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/495951891",
+      "label": "ZUHAUSE",
+      "sublabel": "ZUHAUSE, Brühl, Chemnitz, Deutschland",
+      "coordinates": [12.9256985, 50.8441172],
+      "type": "poi",
+      "rawCategory": "tourism/artwork",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/625536685",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Rosa-Luxemburg-Straße 42B, Wittstock/Dosse, Deutschland",
+      "coordinates": [12.4890789, 53.1514436],
+      "type": "poi",
+      "rawCategory": "amenity/nursing_home",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9253499009",
+      "label": "Zuhause",
+      "sublabel": "Zuhause, Werbellinstraße, Berlin, Deutschland",
+      "coordinates": [13.4320893, 52.4794108],
+      "type": "poi",
+      "rawCategory": "shop/kiosk",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

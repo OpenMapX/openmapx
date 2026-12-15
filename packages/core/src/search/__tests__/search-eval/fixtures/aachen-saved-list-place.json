@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:10:49.312Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/625920457",
+      "label": "Wolkenlos",
+      "sublabel": "Wolkenlos, Seeschlösschenbrücke, Timmendorfer Strand, Kreis Ostholstein, Schleswig-Holstein, 23669, Deutschland",
+      "coordinates": [10.7934243, 53.9957945],
+      "type": "poi",
+      "rawCategory": "leisure/outdoor_seating",
+      "importance": 0.000053651483939833944,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/11733469757",
+      "label": "Wolkenlos",
+      "sublabel": "Wolkenlos, Seeschlösschenbrücke, Timmendorfer Strand, Kreis Ostholstein, Schleswig-Holstein, 23669, Deutschland",
+      "coordinates": [10.7935466, 53.9957068],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "importance": 0.000053651483939833944,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/611305398",
+      "label": "Wolkenlos",
+      "sublabel": "Wolkenlos, 13, Strandpark, Großenbrode, Oldenburg-Land, Kreis Ostholstein, Schleswig-Holstein, 23775, Deutschland",
+      "coordinates": [11.092052, 54.361759],
+      "type": "region",
+      "rawCategory": "building/apartments",
+      "importance": 0.000051463340199847675,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/858692911",
+      "label": "Wolkenlos",
+      "sublabel": "Wolkenlos, 12, Ostseeallee, Kühlungsborn, Landkreis Rostock, Mecklenburg-Vorpommern, 18225, Deutschland",
+      "coordinates": [11.7534199, 54.1530324],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "importance": 0.000045001144426596745,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3470885376",
+      "label": "Sonnenstudio Wolkenlos",
+      "sublabel": "Sonnenstudio Wolkenlos, Zähringer Straße, Hunsrück, Seckenheim, Suebenheim, Mannheim, Baden-Württemberg, 68239, Deutschland",
+      "coordinates": [8.5571982, 49.4676585],
+      "type": "poi",
+      "rawCategory": "shop/beauty",
+      "importance": 0.00006682459754325196,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/1742654697",
+      "label": "Sonnenstudio Wolkenlos",
+      "sublabel": "Sonnenstudio Wolkenlos, 14, Goerdelerplatz, Nord-Hemshof, Ludwigshafen-Nördliche Innenstadt, Ludwigshafen am Rhein, Rheinland-Pfalz, 67063, Deutschland",
+      "coordinates": [8.4328701, 49.4889786],
+      "type": "poi",
+      "rawCategory": "leisure/tanning_salon",
+      "importance": 0.00006601434348053738,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

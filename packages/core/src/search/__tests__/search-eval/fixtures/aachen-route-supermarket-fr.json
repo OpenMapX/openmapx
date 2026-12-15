@@ -1,0 +1,136 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:16:28.959Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/2888660480",
+      "label": "Supermarché Star",
+      "sublabel": "Supermarché Star, Avenue de la Liberté 46, Differdange, Luxembourg",
+      "coordinates": [5.8900803, 49.5250883],
+      "type": "poi",
+      "rawCategory": "shop/convenience",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/10984879199",
+      "label": "Promenade régionale de la Dhuis : itinéraire au fil de l'eau",
+      "sublabel": "Promenade régionale de la Dhuis : itinéraire au fil de l'eau, Promenade de la Dhuis, Thorigny-sur-Marne, France",
+      "coordinates": [2.7106784, 48.8958489],
+      "type": "poi",
+      "rawCategory": "information/board",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13943132503",
+      "label": "Étape de l'itinéraire \"Escapade à Saint-Valery\"",
+      "sublabel": "Étape de l'itinéraire \"Escapade à Saint-Valery\", Quai Amiral Courbet, Saint-Valery-sur-Somme, France",
+      "coordinates": [1.6334938, 50.1883339],
+      "type": "poi",
+      "rawCategory": "office/yes",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/74215450",
+      "label": "Auchan Supermarché",
+      "sublabel": "Auchan Supermarché, Rue de La Fontaine, Aulnoye-Aymeries, France",
+      "coordinates": [3.8229429, 50.2045289],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/229210028",
+      "label": "Itinéraire Cyclable et Piétonnier Moder-est",
+      "sublabel": "Itinéraire Cyclable et Piétonnier Moder-est, Oberhoffen-sur-Moder, France",
+      "coordinates": [7.8500237, 48.7864236],
+      "type": "street",
+      "rawCategory": "highway/cycleway",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/11070982817",
+      "label": "Supermarché Assima",
+      "sublabel": "Supermarché Assima, Rue Kéramis, La Louvière, Belgique",
+      "coordinates": [4.1841993, 50.4766413],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13013544893",
+      "label": "VRP Supermarché",
+      "sublabel": "VRP Supermarché, Place Parvis des Droits de l'Homme 2, Vigneux-sur-Seine, France",
+      "coordinates": [2.4135868, 48.7028173],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9028772733",
+      "label": "Auchan Supermarché",
+      "sublabel": "Auchan Supermarché, Rue de l'Ambassadeur, Éragny-sur-Oise, France",
+      "coordinates": [2.1041765, 49.0092647],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/625077145",
+      "label": "Auchan Supermarché",
+      "sublabel": "Auchan Supermarché, Rue Hoche 107, Ivry-sur-Seine, France",
+      "coordinates": [2.3719085, 48.8119031],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/1350357237",
+      "label": "Auchan Supermarché",
+      "sublabel": "Auchan Supermarché, Rue de la Petite Saussaie, Vitry-sur-Seine, France",
+      "coordinates": [2.3910631, 48.7852207],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/2435687392",
+      "label": "Coccinelle Supermarché",
+      "sublabel": "Coccinelle Supermarché, Rue Lénine, Ivry-sur-Seine, France",
+      "coordinates": [2.3962351, 48.8170406],
+      "type": "poi",
+      "rawCategory": "shop/convenience",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3204283855",
+      "label": "Mathu Supermarché",
+      "sublabel": "Mathu Supermarché, Rue Sainte-Geneviève, Vitry-sur-Seine, France",
+      "coordinates": [2.3992973, 48.7979088],
+      "type": "poi",
+      "rawCategory": "shop/convenience",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/6183143453",
+      "label": "Auchan Supermarché",
+      "sublabel": "Auchan Supermarché, Rue du Pont, Triel-sur-Seine, France",
+      "coordinates": [2.0029768, 48.9800715],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}
