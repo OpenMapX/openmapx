@@ -279,8 +279,5 @@ describe("reviewed ops foundation contract", () => {
     await expect(
       authorizeOpsResources({ kind: "service.restart", serviceId: "ops-agent" }, policy),
     ).resolves.toBe(false);
-    await expect(
-      authorizeOpsResources({ kind: "motis.primary.promote", preparedRunId: "run_20260823" }, {}),
-    ).resolves.toBe(false);
   });
 });

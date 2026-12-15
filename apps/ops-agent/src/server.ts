@@ -2,15 +2,9 @@ import { randomBytes as nodeRandomBytes } from "node:crypto";
 import {
   beginControlEffect,
   type ControlInstallation,
-  inspectControlAdmission,
   keepExecutionRowsIn,
   type LeaseStore,
-  restoreAdmittedControlExecution,
-  retainControlEffectReceipt,
-  settleArtifactTargetLeaseChild,
   startControlPrune,
-  verifyControlEffectSettlement,
-  verifyRetainedArtifactTargetSettlement,
 } from "@openmapx/core/build-artifacts";
 import {
   executionFingerprint,
@@ -45,14 +39,13 @@ import {
 import { BACKUP_STREAM_SOCKET_IDLE_MS, type BackupClaims } from "./backup-claims";
 import { registerBackupStreamRoutes } from "./backup-streams/routes";
 import type { BackupStreams } from "./backup-streams/store";
-import { readCommittedCatalogApproval } from "./catalog-approval-runtime";
 import {
   type DawarichSubjectExportRouteOptions,
   registerDawarichSubjectExportRoute,
 } from "./dawarich-subject-export";
 import { registerOpsIngressRateLimit } from "./ingress-rate-limit";
 import { createJobRunner, type OpsAuditResult } from "./job-run";
-import { DEFAULT_JOB_ENTRIES, executionFor, type JobRecord, JobTable } from "./job-table";
+import { DEFAULT_JOB_ENTRIES, type JobRecord, JobTable } from "./job-table";
 import type { OpsJobJournal } from "./journal";
 import { pendingHandoffs } from "./maintenance";
 import { createMaintenanceRuntime } from "./maintenance-runtime";
@@ -328,22 +321,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     // Entries past their retention go before any record is restored, so a
     // record the control prune removed is never looked up for them.
     await table.prune(now().getTime());
-    let changed = false;
-    for (const job of table.byId.values()) {
-      if (job.leaseChild) {
-        try {
-          if (!options.controlInstallation) throw Error("Control trust unavailable");
-          changed = (await rejoinBorrowedChild(options.controlInstallation, job)) || changed;
-        } catch {
-          job.state = "failed";
-          job.errorClass = "recovery_required";
-          job.result = undefined;
-          table.stickyRecoveryRequired.add(job.operationId);
-          changed = true;
-        }
-      }
-    }
-    if (changed) await table.persist();
     // A maintenance stopped with an attempted step needs recovery; one whose
     // helper runs is watched. Nothing is started again.
     if (maintenanceRuntime) {
@@ -394,63 +371,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
       await prune.ready;
     }
   });
-
-  /** A data-manager child the agent ran under a borrowed lease: verify a settled
-   * one, or adopt it again and settle its lease child. True when its row changed. */
-  const rejoinBorrowedChild = async (
-    installation: ControlInstallation,
-    job: JobRecord,
-  ): Promise<boolean> => {
-    if (!job.leaseChild) return false;
-    const execution = executionFor(job);
-    if (job.state === "succeeded") {
-      await verifyRetainedArtifactTargetSettlement(installation, job.leaseChild, execution);
-      return false;
-    }
-    const admission = inspectControlAdmission(installation, {
-      leaseChild: job.leaseChild,
-      transportPrincipal: "data-manager",
-      kind: job.operation.kind,
-      operation: job.operation,
-      operationKey: job.operationKey,
-      operationFingerprint: execution.operationFingerprint,
-      requestedDeadlineAt: execution.deadlineAt,
-    });
-    const lease = await admission.adopt(execution);
-    const authority = await restoreAdmittedControlExecution(installation, execution);
-    table.leases.set(job.operationId, lease);
-    table.authorities.set(job.operationId, authority);
-    let changed = false;
-    if (job.operation.kind === "transitousLock.approve") {
-      const published = await readCommittedCatalogApproval(
-        runtime,
-        authority,
-        lease,
-        job.operation,
-      );
-      if (published) {
-        await retainControlEffectReceipt(authority, {
-          outcome: "committed",
-          publication: "committed",
-          receipt: { kind: "ops-result", result: published.result },
-        });
-        await table.restoreOutcome(job, {
-          state: "succeeded",
-          result: published.result,
-          errorClass: undefined,
-          failureResult: undefined,
-          terminalAt: published.terminalAt,
-          updatedAt: new Date(published.terminalAt).toISOString(),
-        });
-        changed = true;
-      }
-    }
-    await settleArtifactTargetLeaseChild(
-      lease,
-      await verifyControlEffectSettlement(installation, execution),
-    );
-    return changed;
-  };
 
   app.post(
     "/v1/operations",

@@ -12,11 +12,14 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   aliasSlot,
+  awaitMotisSlot,
   commitMotisSlotActivation,
   ensureMotisSlotLayout,
-  flipMotisSlotAliases,
+  inactiveSlot,
+  MotisServingFailed,
+  MotisServingTimeout,
   readMotisSlotState,
-  reconcileMotisSlotLayout,
+  requestMotisSlot,
 } from "../../src/jobs/transitous/slot-state.js";
 
 let root: string | undefined;
@@ -46,32 +49,35 @@ describe("MOTIS two-slot state", () => {
     );
     expect(() => readMotisSlotState(dataDir)).toThrow(/size limit/);
   });
-  it("migrates primary/staging directories into A/B aliases without reimport", () => {
-    root = mkdtempSync(join(tmpdir(), "openmapx-motis-slots-migrate-"));
-    mkdirSync(join(root, "motis", "live"), { recursive: true });
-    mkdirSync(join(root, "motis", "staging"), { recursive: true });
-    writeFileSync(join(root, "motis", "live", "active.txt"), "active");
-    writeFileSync(join(root, "motis", "staging", "candidate.txt"), "candidate");
-
-    const layout = ensureMotisSlotLayout(root);
-
+  it("opens a fresh layout with live on slot A and no staging alias", () => {
+    const layout = fixture();
     expect(aliasSlot(layout, "live")).toBe("A");
-    expect(aliasSlot(layout, "staging")).toBe("B");
-    expect(readFileSync(join(layout.slots.A, "active.txt"), "utf-8")).toBe("active");
-    expect(readFileSync(join(layout.slots.B, "candidate.txt"), "utf-8")).toBe("candidate");
+    expect(aliasSlot(layout, "staging")).toBeNull();
+    expect(inactiveSlot(layout)).toBe("B");
   });
 
-  it("atomically flips aliases and persists the proven epoch", () => {
+  it("refuses a plain directory where an alias belongs", () => {
+    root = mkdtempSync(join(tmpdir(), "openmapx-motis-slots-directory-"));
+    mkdirSync(join(root, "motis", "live"), { recursive: true });
+    expect(() => ensureMotisSlotLayout(root as string)).toThrow(/must be a slot alias/);
+  });
+
+  it("writes the request before the alias and persists the proven epoch", () => {
     const layout = fixture();
-    flipMotisSlotAliases(layout, "B");
+    requestMotisSlot(layout, "live", "B", "swap-1");
+    expect(readFileSync(join(layout.root, "restart-live.request"), "utf-8")).toBe("swap-1\n");
     expect(aliasSlot(layout, "live")).toBe("B");
-    expect(aliasSlot(layout, "staging")).toBe("A");
+    requestMotisSlot(layout, "staging", "A", "start-1");
+    requestMotisSlot(layout, "staging", null, "stop-1");
+    expect(aliasSlot(layout, "staging")).toBeNull();
+    requestMotisSlot(layout, "live", undefined, "restart-1");
+    expect(aliasSlot(layout, "live")).toBe("B");
+    expect(() => requestMotisSlot(layout, "live", "A", "../escape")).toThrow(/Invalid/);
 
     const record = commitMotisSlotActivation(layout, {
       activeSlot: "B",
       datasetEpoch: "epoch-2",
       manifestHash: "hash-2",
-      imageDigest: "sha256:image",
       activatedAt: "2026-07-15T12:00:00Z",
     });
     expect(record).toMatchObject({
@@ -82,14 +88,45 @@ describe("MOTIS two-slot state", () => {
     expect(existsSync(layout.statePath)).toBe(true);
   });
 
-  it("reconciles a crash-after-flip to the last recorded healthy slot", () => {
+  it("recovers a crash after the flip to the last recorded healthy slot and stops staging", () => {
     const layout = fixture();
-    flipMotisSlotAliases(layout, "B");
-    expect(aliasSlot(layout, "live")).toBe("B");
+    requestMotisSlot(layout, "live", "B", "swap-1");
+    requestMotisSlot(layout, "staging", "A", "start-1");
+    const reopened = ensureMotisSlotLayout(dirname(layout.root));
+    expect(aliasSlot(reopened, "live")).toBe("A");
+    expect(aliasSlot(reopened, "staging")).toBeNull();
+  });
 
-    reconcileMotisSlotLayout(layout);
-
-    expect(aliasSlot(layout, "live")).toBe("A");
-    expect(aliasSlot(layout, "staging")).toBe("B");
+  it("counts only a wrapper report naming the request and the slot", async () => {
+    const layout = fixture();
+    const report = (state: Record<string, string>) =>
+      writeFileSync(
+        join(layout.root, "serving-live.json"),
+        JSON.stringify({ version: 1, role: "live", at: "2026-07-15T12:00:00Z", ...state }),
+      );
+    const wait = (until: "acted" | "serving", deadline = Date.now() + 1000) =>
+      awaitMotisSlot(layout, "live", "B", { request: "swap-1", until, deadline, pollMs: 5 });
+    // An earlier request on the same slot, then this request on the old slot.
+    report({ slot: "B", request: "swap-0", phase: "serving" });
+    await expect(wait("serving", Date.now())).rejects.toBeInstanceOf(MotisServingTimeout);
+    report({ slot: "A", request: "swap-1", phase: "serving" });
+    await expect(wait("serving", Date.now())).rejects.toBeInstanceOf(MotisServingTimeout);
+    report({ slot: "B", request: "swap-1", phase: "importing" });
+    expect((await wait("acted")).phase).toBe("importing");
+    await expect(wait("serving", Date.now())).rejects.toBeInstanceOf(MotisServingTimeout);
+    report({ slot: "B", request: "swap-1", phase: "failed" });
+    await expect(wait("serving")).rejects.toBeInstanceOf(MotisServingFailed);
+    report({ slot: "B", request: "swap-1", phase: "serving" });
+    expect((await wait("serving")).phase).toBe("serving");
+    report({ slot: "", request: "stop-1", phase: "waiting" });
+    expect(
+      (
+        await awaitMotisSlot(layout, "live", null, {
+          request: "stop-1",
+          until: "acted",
+          deadline: Date.now(),
+        })
+      ).slot,
+    ).toBe("");
   });
 });

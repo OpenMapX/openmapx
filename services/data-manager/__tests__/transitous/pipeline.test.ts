@@ -1,50 +1,22 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCatalogPinSet } from "@openmapx/core/catalog-pins";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildJobContext, runTransitousPipeline } from "../../src/jobs/transitous/pipeline.js";
 import type { StageName, StageResult } from "../../src/jobs/transitous/types.js";
 import { StateStore } from "../../src/state.js";
+import { useCatalogPins } from "../helpers/catalog-pins.js";
 import { writeFixtureGtfsArchive } from "../helpers/gtfs-fixture.js";
 
-// Preparation fails closed without a pinned catalog commit. The lock is
-// agent-owned now, so the pin is supplied through the typed operation.
-const PINNED_LOCK = {
-  ref: `main@${"a".repeat(40)}`,
-  submodules: {},
-  lockedAt: "2026-04-20T12:00:00.000Z",
-  lockedBy: "test",
-};
-vi.mock("../../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string }) => {
-    if (operation.kind === "catalogPins.inspect") {
-      const pins = createCatalogPinSet(PINNED_LOCK, {
-        schemaVersion: 1,
-        source: "mobilitydata-gbfs",
-        commit: "b".repeat(40),
-        url: `https://raw.githubusercontent.com/MobilityData/gbfs/${"b".repeat(40)}/systems.csv`,
-        sha256: "c".repeat(64),
-        lockedAt: PINNED_LOCK.lockedAt,
-        lockedBy: "fixture",
-      });
-      return { active: pins, catalogRevisionId: pins.generationId };
-    }
-    if (operation.kind === "transitousLock.inspect") {
-      return { active: PINNED_LOCK, proposed: null };
-    }
-    if (operation.kind === "gbfsCatalogLock.inspect") {
-      return {
-        commit: "b".repeat(40),
-        url: "https://example.test/catalog.csv",
-        sha256: "c".repeat(64),
-        lockedAt: "2026-04-20T12:00:00.000Z",
-        lockedBy: "test",
-      };
-    }
-    return { changed: true };
-  }),
-}));
+// Preparation fails closed without a pinned catalog commit; the store holds one.
+let pinStore: Awaited<ReturnType<typeof useCatalogPins>> | undefined;
+beforeEach(async () => {
+  pinStore = await useCatalogPins();
+});
+afterEach(() => {
+  pinStore?.release();
+  pinStore = undefined;
+});
 
 let tmp: string | undefined;
 

@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstatSync } from "node:fs";
+import { lstatSync, readlinkSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
-import { listCatalogProposals } from "@openmapx/core/catalog-pins";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import {
   type MotisConfigExpectations,
@@ -48,20 +46,6 @@ function safeLstat(path: string) {
 function isDirectory(path: string): boolean {
   const stat = safeLstat(path);
   return stat?.isDirectory() === true && stat.isSymbolicLink() === false;
-}
-
-/** Whether the agent holds a Transitous pin proposal; unreadable state reads as none. */
-function transitousProposalPending(infraDir: string): boolean {
-  const installation = openControlInstallation({
-    infraDir,
-    role: "ops-agent",
-    serviceIds: [],
-  });
-  try {
-    return listCatalogProposals({ rootDir: join(infraDir, "../.."), installation }).total > 0;
-  } finally {
-    closeControlInstallation(installation);
-  }
 }
 
 /**
@@ -269,8 +253,19 @@ function inspectCapability(anchor: string, path: string): MobilityCapabilitySnap
   };
 }
 
-async function inspectMotis(infraDir: string, dataRoot: string): Promise<MotisInventory> {
-  const motisDir = join(dataRoot, "motis", "live");
+/** The slot the `live` alias names; the anchored reads below never follow a link. */
+function liveMotisDirectory(dataRoot: string): string {
+  try {
+    const target = readlinkSync(join(dataRoot, "motis", "live"));
+    if (target === "slots/A" || target === "slots/B") return join(dataRoot, "motis", target);
+  } catch {
+    /* Not an alias: read the directory itself. */
+  }
+  return join(dataRoot, "motis", "live");
+}
+
+async function inspectMotis(dataRoot: string): Promise<MotisInventory> {
+  const motisDir = liveMotisDirectory(dataRoot);
   const feedProxyDir = join(dataRoot, "motis-feed-proxy");
   const configPath = join(motisDir, "config.yml");
   const licensePath = join(motisDir, "license.json");
@@ -353,13 +348,8 @@ async function inspectMotis(infraDir: string, dataRoot: string): Promise<MotisIn
       capacity.freeDiskBytes >= 0
         ? capacity.freeDiskBytes
         : null,
-    pinProposalPending: (() => {
-      try {
-        return transitousProposalPending(infraDir);
-      } catch {
-        return false;
-      }
-    })(),
+    // Catalog proposals belong to Data Manager; the agent no longer reads them.
+    pinProposalPending: false,
     crowdsourceState: "disabled-pending-review" as const,
     gbfsCatalog: inspectGbfsCatalog(dataRoot, motisDir),
   };
@@ -460,6 +450,6 @@ export async function inspectDataInventory(
   return {
     osm,
     builds: inspectPreparedInventory(dataRoot, osm),
-    motisTransitous: await inspectMotis(infraDir, dataRoot),
+    motisTransitous: await inspectMotis(dataRoot),
   };
 }

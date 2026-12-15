@@ -72,7 +72,6 @@ const KIND_ONLY_LOCAL_KINDS = LOCAL_DATA_EXECUTION_KINDS.filter(
 const reserved: Record<string, string[]> = {
   "traffic-maintenance": ["valhalla.traffic.maintain", "valhalla.traffic.refreshWaysToEdges"],
   "traffic-predicted": ["valhalla.traffic.maintain"],
-  "transit-proposal": ["transitousLock.propose"],
 };
 function deferred<T = void>() {
   let resolve!: (value: T) => void;

@@ -22,6 +22,7 @@ import * as motisHealthStage from "./motis-health.js";
 import * as motisImportStage from "./motis-import.js";
 import { type MotisOperationsPolicy, resolveOperationsProfile } from "./operations-profile.js";
 import { getOperatorFeedRelayStore, type OperatorFeedRelayStore } from "./operator-feed-relay.js";
+import { stopTransitStaging } from "./owned-ops.js";
 import * as preflightStage from "./preflight.js";
 import * as prepareStage from "./prepare.js";
 import * as promoteStage from "./promote.js";
@@ -30,7 +31,7 @@ import {
   createDefaultTransitousScriptRunner,
   type TransitousScriptRunner,
 } from "./script-runner.js";
-import { ensureMotisSlotLayout } from "./slot-state.js";
+import { ensureMotisSlotLayout, inactiveSlot } from "./slot-state.js";
 import type {
   CommandRunner,
   JobContext,
@@ -119,10 +120,10 @@ export interface RunPipelineResult {
  * - If a critical stage returns `status: "failed"`, the
  *   underlying Error is rethrown after the catalog is reset. Soft-stop stages
  *   record their error in the result list and the pipeline continues.
- * - `motis-import` / `motis-health` / `promote` exec against the staging MOTIS
- *   container and only swap data dirs after smoke probes pass. They return
- *   `"skipped"` when the staging dir / config / container isn't available
- *   (typical for unit tests and dev environments).
+ * - `motis-import` / `motis-health` / `promote` drive the staging and primary
+ *   MOTIS through their slot aliases and only point `live` at the candidate
+ *   after smoke probes pass. They return `"skipped"` when the inactive slot
+ *   holds no candidate (typical for unit tests and dev environments).
  * - The final status aggregates as: `"failed"` if any non-skipped stage failed;
  *   `"partially_succeeded"` if any stage returned it; `"succeeded"` otherwise.
  */
@@ -166,6 +167,20 @@ export async function runTransitousPipeline(
       }
     }
   } finally {
+    if (hardStopError && ctx.state.stagingRequest) {
+      // Staging may still serve the refused candidate; nothing may run on the
+      // inactive slot once this run ends.
+      try {
+        await stopTransitStaging(ctx);
+      } catch (error) {
+        ctx.logger.error(
+          `transitous-pipeline: stopping staging failed: ${(error as Error).message}`,
+        );
+        hardStopError = new Error(
+          `${hardStopError.message}; stopping staging also failed: ${(error as Error).message}`,
+        );
+      }
+    }
     if (hardStopError) {
       try {
         await proxyTransactionStage.rollbackProxyTransaction(ctx);
@@ -271,8 +286,7 @@ export function buildJobContext(opts: BuildJobContextOptions): JobContext {
       // The mandatory pipeline preflight remains the enforcement boundary.
       allowEmptyRegional: true,
     });
-  const slotLayout =
-    process.env.MOTIS_TWO_SLOT === "true" ? ensureMotisSlotLayout(opts.dataDir) : undefined;
+  const slotLayout = ensureMotisSlotLayout(opts.dataDir);
   return {
     executionContext: opts.executionContext,
     reviewedCatalog: opts.reviewedCatalog,
@@ -281,8 +295,8 @@ export function buildJobContext(opts: BuildJobContextOptions): JobContext {
     catalogDir,
     downloadsDir,
     outDir,
-    motisStagingDataDir: join(opts.dataDir, "motis", "staging"),
-    motisDataDir: join(opts.dataDir, "motis", "live"),
+    motisStagingDataDir: slotLayout.slots[inactiveSlot(slotLayout)],
+    motisDataDir: slotLayout.liveAlias,
     countries,
     source,
     operationsPolicy,

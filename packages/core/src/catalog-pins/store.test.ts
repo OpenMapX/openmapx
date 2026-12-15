@@ -1,54 +1,34 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, readSync: vi.fn(actual.readSync), renameSync: vi.fn(actual.renameSync) };
+  return { ...actual, renameSync: vi.fn(actual.renameSync) };
 });
 
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { heldTargets } from "../build-artifacts/__fixtures__/held-targets";
-import type { ControlInstallation } from "../build-artifacts/control-records";
-import { retainAdmittedControlExecution } from "../build-artifacts/execution-record";
 import {
   closeControlInstallation,
   openControlInstallation,
   provisionControlDirectories,
 } from "../build-artifacts/private-records";
-import {
-  type ArtifactTargetLease,
-  acquireArtifactTargetLease,
-  closeArtifactTargetLeaseHandle,
-} from "../build-artifacts/target-lease";
-import { createControlRootOperationKey } from "../ops/control-root-key";
-import { executionFingerprint } from "../ops/execution-identity";
-import { opsOperationFingerprint } from "../ops/fingerprint";
+import { initializeManagedCatalogPins } from "./bootstrap";
 import { createCatalogPinSet } from "./generation";
-import { retainCatalogProposal } from "./proposals";
+import { listCatalogProposals, readCatalogProposal, retainCatalogProposal } from "./proposals";
 import {
-  initializeCatalogPinSet,
+  initializeCatalogPins,
+  preflightCatalogPinInitialization,
   publishCatalogPinSet,
-  readCatalogPinCommit,
   readCatalogPinSet,
+  readCatalogPins,
 } from "./store";
-import type { CatalogPinCommitIdentity } from "./types";
 
 const nativeFs = await vi.importActual<typeof import("node:fs")>("node:fs");
-let root: string, docker: string, installation: ControlInstallation, lease: ArtifactTargetLease;
-let leaseAcquired = false;
+let root: string, docker: string, pinsDir: string;
 const transitous = {
   ref: `main@${"a".repeat(40)}`,
   submodules: { "transitland-atlas": "b".repeat(40) },
@@ -64,366 +44,138 @@ const gbfs = {
   lockedAt: transitous.lockedAt,
   lockedBy: "fixture",
 };
-function legacy() {
-  writeFileSync(
-    join(docker, "transitous.lock.json"),
-    JSON.stringify({ $schema: "legacy", ...transitous }),
-    { mode: 0o644 },
-  );
-  writeFileSync(
-    join(docker, "gbfs-catalog.lock.json"),
-    JSON.stringify({ $schema: "legacy", ...gbfs }),
-    { mode: 0o644 },
-  );
-}
-function identity(): CatalogPinCommitIdentity {
-  return {
-    commitId: randomUUID(),
-    execution: lease.owner,
-    proposalId: randomUUID(),
-    validationId: randomUUID(),
-    diffDigest: "e".repeat(64),
-  };
-}
-beforeEach(async () => {
-  leaseAcquired = false;
-  // These storage tests use logical time; filesystem load must not expire
-  // their fixture authority. Wall-clock deadlines are tested with the leases.
-  const now = Date.now();
-  vi.spyOn(Date, "now").mockReturnValue(now);
+const first = createCatalogPinSet(transitous, gbfs);
+const second = createCatalogPinSet({ ...transitous, comment: "second" }, gbfs);
+const proposal = (base: string | null) => ({
+  proposalId: randomUUID(),
+  baseGenerationId: base,
+  pins: second,
+  diffDigest: "e".repeat(64),
+  sourcePolicyRevision: "f".repeat(64),
+});
+beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omx-catalog-pair-"));
   docker = join(root, "infra/docker");
   mkdirSync(join(docker, "data"), { recursive: true, mode: 0o700 });
-  await provisionControlDirectories(docker);
-  installation = openControlInstallation({
-    infraDir: docker,
-    role: "ops-agent",
-    serviceIds: ["motis"],
-  });
-  const operation = { kind: "service.build" as const, serviceId: "motis" },
-    hash = opsOperationFingerprint(operation),
-    admittedAt = Date.now(),
-    deadlineAt = admittedAt + 60000;
-  const authority = await retainAdmittedControlExecution(installation, {
-    execution: {
-      executor: "ops-agent",
-      principal: "api",
-      executionId: `job1_${randomUUID().replaceAll("-", "")}`,
-      operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
-      deadlineAt,
-      operationFingerprint: hash,
-      fingerprint: executionFingerprint({
-        kind: operation.kind,
-        operationFingerprint: hash,
-        deadlineAt,
-      }),
-    },
-    kind: operation.kind,
-    operation,
-    admittedAt,
-    requestedDeadlineAt: deadlineAt,
-    serviceIds: ["motis"],
-  });
-  lease = await acquireArtifactTargetLease({
-    serviceIds: ["motis"],
-    owner: authority,
-  });
-  leaseAcquired = true;
+  pinsDir = join(docker, "catalog-pins");
 });
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(fs.renameSync).mockImplementation(nativeFs.renameSync);
-  vi.mocked(fs.readSync).mockImplementation(nativeFs.readSync);
-  if (leaseAcquired) closeArtifactTargetLeaseHandle(lease);
-  closeControlInstallation(installation);
   rmSync(root, { recursive: true, force: true });
 });
-it("does not accept a recovery selection from the agent", async () => {
-  const restored = createCatalogPinSet(transitous, gbfs);
-  await expect(initializeCatalogPinSet({ rootDir: root, lease, restored })).rejects.toThrow(
-    /host CLI/,
-  );
+
+it("reads no selection from a missing or empty store", async () => {
+  expect(readCatalogPins(pinsDir)).toBeNull();
+  mkdirSync(pinsDir, { mode: 0o700 });
   expect(readCatalogPinSet(root)).toBeNull();
 });
-it("imports both exact legacy pins once, ignoring later compatibility-file changes", async () => {
-  legacy();
-  expect(readCatalogPinSet(root)).toBeNull();
-  const first = await initializeCatalogPinSet({ rootDir: root, lease });
-  expect(first).toEqual(createCatalogPinSet(transitous, gbfs));
-  const ptr = readFileSync(join(docker, "catalog-pins/current.json"));
-  writeFileSync(join(docker, "gbfs-catalog.lock.json"), "corrupt", { mode: 0o644 });
-  expect(await initializeCatalogPinSet({ rootDir: root, lease })).toEqual(first);
+it("selects a pair once and keeps an existing selection", async () => {
+  expect(await initializeCatalogPins(pinsDir, first)).toEqual(first);
+  const pointer = readFileSync(join(pinsDir, "current.json"));
+  expect(await initializeCatalogPins(pinsDir, second)).toEqual(first);
+  expect(readFileSync(join(pinsDir, "current.json"))).toEqual(pointer);
   expect(readCatalogPinSet(root)).toEqual(first);
-  expect(readFileSync(join(docker, "catalog-pins/current.json"))).toEqual(ptr);
 });
-it("refuses an unsafe mounted infra directory for pair reads and proposal writes", async () => {
-  legacy();
-  const pins = await initializeCatalogPinSet({ rootDir: root, lease });
-  if (!pins) throw Error("missing fixture pair");
-  chmodSync(docker, 0o775);
-  try {
-    expect(() => readCatalogPinSet(root)).toThrow(/Directory authority/);
-    await expect(
-      retainCatalogProposal({
-        rootDir: root,
-        installation,
-        proposal: {
-          proposalId: randomUUID(),
-          baseGenerationId: pins.generationId,
-          pins,
-          diffDigest: "e".repeat(64),
-          sourcePolicyRevision: "f".repeat(64),
-        },
-      }),
-    ).rejects.toThrow(/Directory authority/);
-  } finally {
-    chmodSync(docker, 0o755);
-  }
-});
-it("refuses a proposal in another checkout with this installation's data root", async () => {
-  const other = mkdtempSync(join(tmpdir(), "omx-catalog-proposal-foreign-"));
-  try {
-    mkdirSync(join(other, "infra/docker/data"), { recursive: true, mode: 0o700 });
-    await expect(
-      retainCatalogProposal({
-        rootDir: other,
-        installation,
-        proposal: {
-          proposalId: randomUUID(),
-          baseGenerationId: null,
-          pins: createCatalogPinSet(transitous, gbfs),
-          diffDigest: "e".repeat(64),
-          sourcePolicyRevision: "f".repeat(64),
-        },
-      }),
-    ).rejects.toThrow(/Foreign catalog proposal root/);
-    expect(existsSync(join(other, "infra/docker/catalog-pins/proposals"))).toBe(false);
-  } finally {
-    rmSync(other, { recursive: true, force: true });
-  }
-});
-it("does not initialize from missing or malformed halves", async () => {
-  expect(await initializeCatalogPinSet({ rootDir: root, lease })).toBeNull();
-  legacy();
-  fs.unlinkSync(join(docker, "gbfs-catalog.lock.json"));
-  await expect(initializeCatalogPinSet({ rootDir: root, lease })).rejects.toThrow(/Both/);
-  for (const patch of [
-    { sha256: "bad" },
-    { commit: "abcd" },
-    { url: "https://example.test/mutable" },
-    { lockedAt: "yesterday" },
-  ]) {
-    writeFileSync(join(docker, "gbfs-catalog.lock.json"), JSON.stringify({ ...gbfs, ...patch }), {
-      mode: 0o644,
-    });
-    await expect(initializeCatalogPinSet({ rootDir: root, lease })).rejects.toThrow();
-  }
-  expect(existsSync(join(docker, "catalog-pins/current.json"))).toBe(false);
-});
-it("refuses symlinked locks and replacements between descriptor checks", async () => {
-  legacy();
-  renameSync(join(docker, "transitous.lock.json"), join(docker, "saved.json"));
-  symlinkSync("saved.json", join(docker, "transitous.lock.json"));
-  await expect(initializeCatalogPinSet({ rootDir: root, lease })).rejects.toThrow();
-  fs.unlinkSync(join(docker, "transitous.lock.json"));
-  renameSync(join(docker, "saved.json"), join(docker, "transitous.lock.json"));
-  const read = vi.mocked(fs.readSync).getMockImplementation();
-  assert.isDefined(read);
-  let seen = 0;
-  const target = fs.statSync(join(docker, "transitous.lock.json"));
-  vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof read>) => {
-    const result = Reflect.apply(read, fs, args);
-    if (fs.fstatSync(args[0]).ino === target.ino && seen++ === 0) {
-      const path = join(docker, "transitous.lock.json");
-      renameSync(path, `${path}.old`);
-      writeFileSync(path, JSON.stringify(transitous), { mode: 0o644 });
-    }
-    return result;
-  }) as typeof read);
-  await expect(initializeCatalogPinSet({ rootDir: root, lease })).rejects.toThrow(/changed/);
-  expect(existsSync(join(docker, "catalog-pins/current.json"))).toBe(false);
-});
-it("uses an attempt-bound CAS and retains its receipt after a later pointer change", async () => {
-  legacy();
-  const old = await initializeCatalogPinSet({ rootDir: root, lease });
-  if (!old) throw Error("missing fixture pair");
-  const next = createCatalogPinSet({ ...transitous, ref: `main@${"f".repeat(40)}` }, gbfs),
-    commit = identity();
+it("publishes only over the expected generation", async () => {
+  await initializeCatalogPins(pinsDir, first);
+  await expect(
+    publishCatalogPinSet({ pinsDir, pins: second, expectedGenerationId: null }),
+  ).rejects.toThrow(/changed/);
   const receipt = await publishCatalogPinSet({
-    rootDir: root,
-    lease,
-    pins: next,
-    expectedGenerationId: old.generationId,
-    commit,
+    pinsDir,
+    pins: second,
+    expectedGenerationId: first.generationId,
   });
-  expect(receipt.phase).toBe("committed");
-  expect(readCatalogPinSet(root)).toEqual(next);
-  expect(await readCatalogPinCommit({ rootDir: root, commit })).toEqual(receipt);
-  expect(
-    await publishCatalogPinSet({
-      rootDir: root,
-      lease,
-      pins: next,
-      expectedGenerationId: old.generationId,
-      commit,
-    }),
-  ).toEqual(receipt);
+  expect(receipt.generationId).toBe(second.generationId);
+  expect(readCatalogPins(pinsDir)).toEqual(second);
+});
+it("keeps the previous selection when the commit check or the pointer rename refuses", async () => {
+  await initializeCatalogPins(pinsDir, first);
   await expect(
     publishCatalogPinSet({
-      rootDir: root,
-      lease,
-      pins: old,
-      expectedGenerationId: next.generationId,
-      commit,
+      pinsDir,
+      pins: second,
+      expectedGenerationId: first.generationId,
+      beforeCommit: async () => {
+        throw Error("lease lost");
+      },
     }),
-  ).rejects.toThrow(/intent conflict/);
-  const pointerPath = join(docker, "catalog-pins/current.json"),
-    pointer = JSON.parse(readFileSync(pointerPath, "utf8"));
-  writeFileSync(pointerPath, JSON.stringify({ ...pointer, commitId: randomUUID() }), {
-    mode: 0o600,
-  });
-  expect(await readCatalogPinCommit({ rootDir: root, commit })).toEqual(receipt);
-});
-it("recovers rename-before-receipt loss from the exact marker without rewriting the pointer", async () => {
-  legacy();
-  const old = await initializeCatalogPinSet({ rootDir: root, lease });
-  if (!old) throw Error("missing fixture pair");
-  const next = createCatalogPinSet({ ...transitous, comment: "reviewed" }, gbfs),
-    commit = identity();
-  const rename = nativeFs.renameSync;
-  let committed = false;
-  vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
-    if (String(to).endsWith("/current.json")) {
-      rename(from, to);
-      committed = true;
-      return;
-    }
-    if (
-      committed &&
-      fs.statSync(dirname(String(to))).ino ===
-        fs.statSync(join(docker, "state/ops-agent/control/catalog-commits")).ino
-    )
-      throw Error("receipt rename lost");
-    rename(from, to);
-  });
-  await expect(
-    publishCatalogPinSet({
-      rootDir: root,
-      lease,
-      pins: next,
-      expectedGenerationId: old.generationId,
-      commit,
-    }),
-  ).rejects.toThrow(/lost/);
-  vi.restoreAllMocks();
-  vi.mocked(fs.renameSync).mockImplementation(nativeFs.renameSync);
-  const pointerBytes = readFileSync(join(docker, "catalog-pins/current.json")),
-    receipt = await readCatalogPinCommit({ rootDir: root, commit });
-  expect(receipt?.phase).toBe("committed");
-  expect(
-    await publishCatalogPinSet({
-      rootDir: root,
-      lease,
-      pins: next,
-      expectedGenerationId: old.generationId,
-      commit,
-    }),
-  ).toEqual(receipt);
-  expect(readFileSync(join(docker, "catalog-pins/current.json"))).toEqual(pointerBytes);
-});
-it("never falls back to legacy files when a selected generation is corrupt", async () => {
-  legacy();
-  const pins = await initializeCatalogPinSet({ rootDir: root, lease });
-  if (!pins) throw Error("missing fixture pair");
-  writeFileSync(join(docker, `catalog-pins/generations/${pins.generationId}.json`), "{}", {
-    mode: 0o644,
-  });
-  expect(() => readCatalogPinSet(root)).toThrow();
-});
-it("bootstraps an actual local initialization root and releases its MOTIS ownership", async () => {
-  const other = mkdtempSync(join(tmpdir(), "omx-catalog-startup-")),
-    infra = join(other, "infra/docker");
-  mkdirSync(join(infra, "data"), { recursive: true, mode: 0o700 });
-  await provisionControlDirectories(infra);
-  const local = openControlInstallation({
-    infraDir: infra,
-    role: "ops-agent",
-    serviceIds: ["motis"],
-  });
-  try {
-    writeFileSync(join(infra, "transitous.lock.json"), JSON.stringify(transitous), { mode: 0o644 });
-    writeFileSync(join(infra, "gbfs-catalog.lock.json"), JSON.stringify(gbfs), { mode: 0o644 });
-    const { initializeManagedCatalogPins } = await import("./bootstrap");
-    const pins = await initializeManagedCatalogPins({ rootDir: other, installation: local });
-    expect(pins).toEqual(createCatalogPinSet(transitous, gbfs));
-    expect(heldTargets(infra).includes("motis")).toBe(false);
-    expect(await initializeManagedCatalogPins({ rootDir: other, installation: local })).toEqual(
-      pins,
-    );
-  } finally {
-    closeControlInstallation(local);
-    rmSync(other, { recursive: true, force: true });
-  }
-});
-it("retains a conclusive noncommit when the live pointer rename fails before publication", async () => {
-  legacy();
-  const old = await initializeCatalogPinSet({ rootDir: root, lease });
-  if (!old) throw Error("missing fixture pair");
-  const pair = createCatalogPinSet({ ...transitous, comment: "rename refused" }, gbfs),
-    commit = identity();
+  ).rejects.toThrow(/lease lost/);
+  expect(readCatalogPins(pinsDir)).toEqual(first);
   vi.mocked(fs.renameSync).mockImplementation((from, to) => {
     if (String(to).endsWith("/current.json")) throw Error("pointer rename refused");
     nativeFs.renameSync(from, to);
   });
   await expect(
-    publishCatalogPinSet({
-      rootDir: root,
-      lease,
-      pins: pair,
-      expectedGenerationId: old.generationId,
-      commit,
-    }),
+    publishCatalogPinSet({ pinsDir, pins: second, expectedGenerationId: first.generationId }),
   ).rejects.toThrow(/refused/);
-  vi.mocked(fs.renameSync).mockImplementation(nativeFs.renameSync);
-  expect((await readCatalogPinCommit({ rootDir: root, commit }))?.phase).toBe("not_committed");
-  expect(readCatalogPinSet(root)).toEqual(old);
-  expect(existsSync(join(docker, "catalog-pins/pending.json"))).toBe(false);
+  expect(readCatalogPins(pinsDir)).toEqual(first);
+  expect(nativeFs.readdirSync(pinsDir).filter((name) => name.startsWith(".write-"))).toEqual([]);
 });
-it("does not acquire a startup target root for a malformed legacy pair", async () => {
-  const other = mkdtempSync(join(tmpdir(), "omx-catalog-invalid-")),
-    infra = join(other, "infra/docker");
-  mkdirSync(join(infra, "data"), { recursive: true, mode: 0o700 });
-  await provisionControlDirectories(infra);
-  const local = openControlInstallation({
-    infraDir: infra,
-    role: "ops-agent",
+it("refuses a changed immutable generation and an unsafe store", async () => {
+  await initializeCatalogPins(pinsDir, first);
+  writeFileSync(join(pinsDir, "generations", `${second.generationId}.json`), "{}", {
+    mode: 0o600,
+  });
+  await expect(
+    publishCatalogPinSet({ pinsDir, pins: second, expectedGenerationId: first.generationId }),
+  ).rejects.toThrow();
+  chmodSync(pinsDir, 0o755);
+  expect(() => readCatalogPins(pinsDir)).toThrow(/Directory authority/);
+});
+it("retains proposals immutably against the current base", async () => {
+  await initializeCatalogPins(pinsDir, first);
+  expect(() => retainCatalogProposal({ pinsDir, proposal: proposal(null) })).toThrow(
+    /base changed/,
+  );
+  const input = proposal(first.generationId);
+  const retained = retainCatalogProposal({ pinsDir, proposal: input });
+  expect(retainCatalogProposal({ pinsDir, proposal: input })).toEqual(retained);
+  expect(() =>
+    retainCatalogProposal({ pinsDir, proposal: { ...input, diffDigest: "1".repeat(64) } }),
+  ).toThrow(/Immutable/);
+  expect(readCatalogProposal({ pinsDir, proposalId: input.proposalId })).toEqual(retained);
+  expect(readCatalogProposal({ pinsDir, proposalId: randomUUID() })).toBeNull();
+  expect(listCatalogProposals({ pinsDir }).proposals.map((entry) => entry.proposalId)).toEqual([
+    input.proposalId,
+  ]);
+});
+it("reports a checkout's tracked lock files and refuses an incomplete pair", () => {
+  expect(preflightCatalogPinInitialization(root)).toBe(false);
+  writeFileSync(join(docker, "transitous.lock.json"), JSON.stringify(transitous), { mode: 0o644 });
+  expect(() => preflightCatalogPinInitialization(root)).toThrow(/Both legacy/);
+  writeFileSync(join(docker, "gbfs-catalog.lock.json"), JSON.stringify(gbfs), { mode: 0o644 });
+  expect(preflightCatalogPinInitialization(root)).toBe(true);
+});
+it("selects a recovery kit's pair as the host CLI and releases its MOTIS lease", async () => {
+  await provisionControlDirectories(docker);
+  const cli = openControlInstallation({
+    infraDir: docker,
+    role: "host-cli",
     serviceIds: ["motis"],
   });
   try {
-    writeFileSync(join(infra, "transitous.lock.json"), JSON.stringify(transitous), { mode: 0o644 });
-    writeFileSync(join(infra, "gbfs-catalog.lock.json"), "invalid", { mode: 0o644 });
-    const { initializeManagedCatalogPins } = await import("./bootstrap");
-    await expect(
-      initializeManagedCatalogPins({ rootDir: other, installation: local }),
-    ).rejects.toThrow();
-    expect(heldTargets(infra).includes("motis")).toBe(false);
+    expect(
+      await initializeManagedCatalogPins({ rootDir: root, installation: cli, restored: first }),
+    ).toEqual(first);
+    expect(heldTargets(docker).includes("motis")).toBe(false);
+    expect(
+      await initializeManagedCatalogPins({ rootDir: root, installation: cli, restored: second }),
+    ).toEqual(first);
   } finally {
-    closeControlInstallation(local);
-    rmSync(other, { recursive: true, force: true });
+    closeControlInstallation(cli);
   }
-});
-it("refuses to initialize another checkout with this checkout's MOTIS lease", async () => {
-  const other = mkdtempSync(join(tmpdir(), "omx-catalog-foreign-"));
+  const manager = openControlInstallation({
+    infraDir: docker,
+    role: "data-manager",
+    serviceIds: ["motis"],
+  });
   try {
-    const dir = join(other, "infra/docker");
-    mkdirSync(join(dir, "data"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(dir, "transitous.lock.json"), JSON.stringify(transitous), { mode: 0o644 });
-    writeFileSync(join(dir, "gbfs-catalog.lock.json"), JSON.stringify(gbfs), { mode: 0o644 });
-    await expect(initializeCatalogPinSet({ rootDir: other, lease })).rejects.toThrow(
-      /root|foreign|checkout/i,
-    );
-    expect(existsSync(join(dir, "catalog-pins/current.json"))).toBe(false);
+    await expect(
+      initializeManagedCatalogPins({ rootDir: root, installation: manager, restored: first }),
+    ).rejects.toThrow(/host CLI/);
   } finally {
-    rmSync(other, { recursive: true, force: true });
+    closeControlInstallation(manager);
   }
 });

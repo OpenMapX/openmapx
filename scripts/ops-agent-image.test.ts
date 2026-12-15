@@ -30,7 +30,6 @@ import {
   configurationHandoffRunArgs,
   inspectAgentContainer,
 } from "../apps/ops-agent/src/configuration-handoff";
-import { readCatalogPinSet } from "../packages/core/src/catalog-pins";
 
 /**
  * The operations agent's own image with the mounts its manifest declares, at
@@ -38,7 +37,7 @@ import { readCatalogPinSet } from "../packages/core/src/catalog-pins";
  *
  * - `infra/docker`, read-only: `.env` (through the directory, so an editor's
  *   atomic save is seen) and the overrides;
- * - `infra/docker/{state,data,secrets,backups,catalog-pins}`, read-write;
+ * - `infra/docker/{state,data,secrets,backups}`, read-write;
  * - nothing else of the checkout. The checkout itself is gone from the host
  *   too, apart from those, so what the agent would read from it is absent,
  *   not empty.
@@ -58,7 +57,7 @@ const roots: string[] = [];
 const containers: string[] = [];
 const OVERRIDE_MARK = "# openmapx-ci: an operator's override";
 
-const RUNTIME_DIRECTORIES = ["state", "data", "secrets", "backups", "catalog-pins"] as const;
+const RUNTIME_DIRECTORIES = ["state", "data", "secrets", "backups"] as const;
 /** The stack's network, which `docker compose up` of the generation creates. */
 const COMPOSE_NETWORK = `${services.STACK_PROJECT}_openmapx`;
 
@@ -197,10 +196,6 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
         id,
         logs,
         client: new OpsClient({ baseUrl, tokenFile }),
-        dataManagerClient: new OpsClient({
-          baseUrl,
-          tokenFile: join(infra, "secrets", "ops-agent-data-manager-token"),
-        }),
         token: readFileSync(tokenFile, "utf8").trim(),
         exec: (...args: string[]) =>
           run("docker", ["exec", id, ...args], { maxBuffer: 16 * 1024 * 1024 }).catch(
@@ -378,12 +373,6 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
     it("with only infra/docker and its runtime directories: starts, commits with an override, checks, renders, and reports its handoffs", async () => {
       const root = await host();
       const infra = join(root, "infra", "docker");
-      // Its first start pairs the catalog pins from infra/docker's lock files.
-      const first = await startAgent(root);
-      await first.stop();
-      const pins = readCatalogPinSet(root);
-      if (!pins) throw new Error("Expected the initialized managed catalog pair");
-
       const shipped = readFileSync(join(ROOT, "services/traefik/config/dynamic/middlewares.yml"));
       const override = join(infra, "overrides/services/traefik/config/dynamic/middlewares.yml");
       mkdirSync(dirname(override), { recursive: true, mode: 0o755 });
@@ -402,38 +391,12 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       expect(listing.stdout.split("\n").filter(Boolean)).toEqual([
         "infra",
         "docker",
-        ...[".env", "backups", "catalog-pins", "data", "overrides", "secrets", "state"],
+        ...[".env", "backups", "data", "overrides", "secrets", "state"],
       ]);
       for (const absent of ["services", "packages", "apps", "integrations", ".git"]) {
         const probe = await agent.exec("test", "-e", join(root, absent));
         expect(probe, absent).toMatchObject({ failed: 1 });
       }
-
-      // Docker owns the unmounted ancestors. Catalog reads and signed
-      // proposals use the actual trusted infra/docker mount.
-      await expect(operate(agent, { kind: "catalogPins.inspect" })).resolves.toEqual({
-        active: pins,
-        catalogRevisionId: pins.generationId,
-      });
-      const proposalId = randomUUID();
-      await expect(
-        agent.dataManagerClient.execute({
-          kind: "transitousLock.propose",
-          proposalId,
-          baseGenerationId: pins.generationId,
-          pins,
-          diffDigest: "a".repeat(64),
-          sourcePolicyRevision: "b".repeat(64),
-        }),
-      ).resolves.toMatchObject({
-        execution: "sync",
-        value: { proposalId, proposed: true, catalogRevisionId: pins.generationId },
-      });
-      await expect(
-        agent.dataManagerClient.execute({ kind: "transitousLock.inspect", proposalId }),
-      ).resolves.toMatchObject({
-        value: { active: pins.transitous, proposal: { proposalId, pins } },
-      });
 
       // A configuration change through the admin panel's path, with the
       // override in place of the release's file.

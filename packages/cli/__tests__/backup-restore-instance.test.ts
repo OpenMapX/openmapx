@@ -1234,11 +1234,6 @@ function writeTransitInputs(source: string) {
     version: 1,
     generationId: selectedPair.generationId,
     commitId: randomUUID(),
-    operationKey: createControlRootOperationKey({
-      notAfter: Date.now() + 60_000,
-      nonce: randomBytes(16),
-    }),
-    fingerprint: "e".repeat(64),
     committedAt: stamp,
   });
 }

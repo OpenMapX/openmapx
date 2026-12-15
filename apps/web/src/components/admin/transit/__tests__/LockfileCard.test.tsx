@@ -98,7 +98,6 @@ function review(selected: boolean) {
           slot: "B",
           epoch: validationId,
           manifestHash: "e".repeat(64),
-          imageDigest: "sha256:test",
           expiresAt: "2026-10-30T00:00:00Z",
         }
       : null,

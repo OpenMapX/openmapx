@@ -10,31 +10,20 @@ import {
   provisionControlDirectories,
 } from "@openmapx/core/build-artifacts";
 import {
-  initializeManagedCatalogPins,
+  catalogPinsDirectory,
+  createCatalogPinSet,
+  decodeLegacyPin,
+  gbfsPinSchema,
+  initializeCatalogPins,
   pinnedTransitousCommit,
   readCatalogPinSet,
+  transitousPinSchema,
 } from "@openmapx/core/catalog-pins";
-import { createControlRootOperationKey, OpsClient } from "@openmapx/core/ops";
-import {
-  feedState,
-  job,
-  jobStage,
-  offlinePackageArtifactReference,
-  offlinePackageJob,
-  offlinePackageJobOwner,
-} from "@openmapx/db-schema";
+import { createControlRootOperationKey } from "@openmapx/core/ops";
 import { inspectPinnedFeedCredentialKeys } from "@openmapx/transitous-core";
-import { drizzle } from "drizzle-orm/postgres-js";
 import Fastify from "fastify";
 import { afterAll, assert, beforeAll, expect, it, vi } from "vitest";
 import { createMigratedPostgresFixture } from "../../../../apps/api/src/test/postgres-fixture";
-import {
-  createRegistryResourcePolicy,
-  denyAllTrustedOpsData,
-} from "../../../../apps/ops-agent/src/policy";
-import { createUnavailableRuntime } from "../../../../apps/ops-agent/src/runtime";
-import { buildOpsAgentServer } from "../../../../apps/ops-agent/src/server";
-import { createTransitousLockRuntime } from "../../../../apps/ops-agent/src/transitous-lock-runtime";
 import { registerApi } from "../../src/api";
 import { registerAuth } from "../../src/auth";
 import { installDataMutationAdmission } from "../../src/jobs/execution/admission";
@@ -47,7 +36,6 @@ import { createPostgresDataExecutionStore } from "../../src/jobs/execution/store
 import { createCatalogReviewService } from "../../src/jobs/transitous/catalog-review";
 import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile";
 import { createSingleFlightController } from "../../src/jobs/transitous/single-flight";
-import { resetOpsClient } from "../../src/ops-client";
 import { StateStore } from "../../src/state";
 
 const state = vi.hoisted(() => ({
@@ -80,22 +68,18 @@ vi.mock("@openmapx/core/http/safe-download", async (original) => ({
 const enabled = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1";
 const actor = { trigger: "cli" as const };
 let root = "",
-  agent: ReturnType<typeof buildOpsAgentServer>,
-  agentInstallation: ReturnType<typeof openControlInstallation>,
   dmInstallation: ReturnType<typeof openControlInstallation>;
 beforeAll(async () => {
   if (enabled) state.fixture = await createMigratedPostgresFixture();
 }, 90000);
 afterAll(async () => {
-  resetOpsClient();
-  await agent?.close();
+  delete process.env.CATALOG_PINS_DIR;
   if (dmInstallation) closeControlInstallation(dmInstallation);
-  if (agentInstallation) closeControlInstallation(agentInstallation);
   if (root) rmSync(root, { recursive: true, force: true });
   if (state.fixture) await state.fixture.stop();
 });
 it.skipIf(!enabled)(
-  "resolves a real-Git GBFS-only proposal through actual agent HTTP and retains exact replay",
+  "resolves a real-Git GBFS-only proposal into the pin store and retains exact replay",
   async () => {
     root = mkdtempSync(join(tmpdir(), "omx-catalog-review-"));
     const infra = join(root, "infra/docker"),
@@ -150,18 +134,12 @@ it.skipIf(!enabled)(
     git(root, ["clone", "--bare", catalog, remote]);
     git(catalog, ["remote", "add", "origin", remote]);
     await provisionControlDirectories(infra);
-    agentInstallation = openControlInstallation({
-      infraDir: infra,
-      role: "ops-agent",
-      serviceIds: ["data-manager", "motis", "motis-staging", "motis-feed-proxy"],
-    });
     dmInstallation = openControlInstallation({
       infraDir: infra,
       role: "data-manager",
       serviceIds: ["data-manager", "motis", "motis-staging", "motis-feed-proxy"],
     });
-    writeFileSync(
-      join(infra, "transitous.lock.json"),
+    const transitousLock = Buffer.from(
       JSON.stringify({
         ref: `main@${sha}`,
         submodules: { "transitland-atlas": atlasSha },
@@ -169,8 +147,7 @@ it.skipIf(!enabled)(
         lockedBy: "fixture",
       }),
     );
-    writeFileSync(
-      join(infra, "gbfs-catalog.lock.json"),
+    const gbfsLock = Buffer.from(
       JSON.stringify({
         schemaVersion: 1,
         source: "mobilitydata-gbfs",
@@ -181,23 +158,16 @@ it.skipIf(!enabled)(
         lockedBy: "fixture",
       }),
     );
-    await initializeManagedCatalogPins({ rootDir: root, installation: agentInstallation });
-    const originalPins = readCatalogPinSet(root),
-      token = "t".repeat(43),
-      tokenFile = join(root, "dm-token");
-    writeFileSync(tokenFile, token, { mode: 0o600 });
-    assert.exists(originalPins);
-    agent = buildOpsAgentServer({
-      tokens: { api: "a".repeat(43), "data-manager": token },
-      runtime: createTransitousLockRuntime(createUnavailableRuntime(), { rootDir: root }),
-      resourcePolicy: createRegistryResourcePolicy({
-        serviceIds: ["motis"],
-        trustedData: denyAllTrustedOpsData,
-      }),
-    });
-    resetOpsClient(
-      new OpsClient({ baseUrl: await agent.listen({ host: "127.0.0.1", port: 0 }), tokenFile }),
+    process.env.CATALOG_PINS_DIR = catalogPinsDirectory(infra);
+    await initializeCatalogPins(
+      catalogPinsDirectory(infra),
+      createCatalogPinSet(
+        decodeLegacyPin(transitousLock, transitousPinSchema),
+        decodeLegacyPin(gbfsLock, gbfsPinSchema),
+      ),
     );
+    const originalPins = readCatalogPinSet(root);
+    assert.exists(originalPins);
     const fence = createDataConfigurationMaintenance(state.fixture.sql, dmInstallation);
     await fence.startup();
     installDataMutationAdmission(fence);
@@ -349,8 +319,9 @@ it.skipIf(!enabled)(
       executionReceiver: receiver,
     });
     const headers = { authorization: `Bearer ${serviceToken}` };
-    const oldTwoSlot = process.env.MOTIS_TWO_SLOT;
-    process.env.MOTIS_TWO_SLOT = "false";
+    // Without the paired GBFS compiler, validation refuses before any effect.
+    const oldGbfs = process.env.MOTIS_GBFS_CATALOG_ENABLED;
+    delete process.env.MOTIS_GBFS_CATALOG_ENABLED;
     try {
       const read = await api.inject({
         method: "GET",
@@ -397,8 +368,7 @@ it.skipIf(!enabled)(
       expect(readCatalogPinSet(root)).toEqual(originalPins);
       expect(await receiver.lookup(key)).toMatchObject({ id, status: "failed" });
     } finally {
-      if (oldTwoSlot === undefined) delete process.env.MOTIS_TWO_SLOT;
-      else process.env.MOTIS_TWO_SLOT = oldTwoSlot;
+      if (oldGbfs !== undefined) process.env.MOTIS_GBFS_CATALOG_ENABLED = oldGbfs;
       await api.close();
       await runtime.close();
       await proposalRuntime.close();

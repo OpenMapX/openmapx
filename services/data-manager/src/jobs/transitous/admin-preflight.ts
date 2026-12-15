@@ -1,12 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, statfsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { parseCatalogPinSet } from "@openmapx/core/catalog-pins";
+import { readCatalogPins } from "@openmapx/core/catalog-pins";
 import type { TransitSourceRow } from "@openmapx/core/data-manager-contracts";
 import { canonicalJson } from "@openmapx/core/ops";
-import { runOpsOperation } from "../../ops-client.js";
 import { listTransitSources, transitSourceRevision } from "../../transit-sources.js";
-import { countryOfRegion, resolveTransitOverlayPath, sourceIdForFailure } from "./internal.js";
+import {
+  catalogPinsDir,
+  countryOfRegion,
+  resolveTransitOverlayPath,
+  sourceIdForFailure,
+} from "./internal.js";
 import { type MotisOperationsPolicy, transitAllowedCountries } from "./operations-profile.js";
 import { runMotisPreflight } from "./preflight.js";
 
@@ -49,11 +53,9 @@ export async function collectTransitPreflight(
   const catalogDir = join(options.dataDir, ".transitous-catalog"),
     overlayPath = resolveTransitOverlayPath(options.dataDir);
   const revision = transitSourceRevision({ catalogDir, overlayPath });
-  const pins = await runOpsOperation({ kind: "catalogPins.inspect" });
-  if (!pins.active) throw fail("Paired catalog pins are unavailable", 503);
-  const generation = parseCatalogPinSet(pins.active).generationId;
-  if (pins.catalogRevisionId !== generation)
-    throw fail("Paired catalog revision is unavailable", 503);
+  const pins = readCatalogPins(catalogPinsDir());
+  if (!pins) throw fail("Paired catalog pins are unavailable", 503);
+  const generation = pins.generationId;
   const sources: TransitSourceRow[] = [];
   for (const country of selected) {
     for (let offset = 0; ; offset += 500) {
@@ -118,9 +120,8 @@ export async function collectTransitPreflight(
       license: s.license,
     })),
   });
-  const after = await runOpsOperation({ kind: "catalogPins.inspect" });
   if (
-    after.catalogRevisionId !== generation ||
+    readCatalogPins(catalogPinsDir())?.generationId !== generation ||
     transitSourceRevision({ catalogDir, overlayPath }) !== revision
   )
     throw fail("Transit sources or catalog pins changed; refresh preflight");

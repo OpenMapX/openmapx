@@ -20,18 +20,9 @@ export {
 export { retainedDataDatabaseTimestamp } from "./data-database-time";
 export * from "./data-evidence";
 export {
-  assertDataTransitCandidateForExecution,
-  assertOwnedDataTransitCandidate,
-  inspectDataTransitCandidate,
-  markFeedProxyReloadAttempted,
-  retainOwnedDataTransitCandidate,
-} from "./data-execution-candidate";
-export {
   type ContainedDataExecution,
   createDataExecutionControlJournal,
   type DataExecutionControlJournal,
-  dataChildRecord,
-  dataExecutionChildren,
   dataExecutionHoldsLease,
   dataTerminalReceiptDigest,
 } from "./data-execution-journal";
@@ -81,7 +72,6 @@ export {
   type VerifiedControlPeer,
   verifiedRetainedControlParent,
   verifyControlEffectSettlement,
-  verifyControlPeer,
   verifyFixedCliControlPeer,
   verifyLocalArtifactTargetRootRelease,
   verifyLocalControlPeer,
@@ -99,12 +89,6 @@ export {
   journalExecutionSchema,
   type OwningExecutionRows,
 } from "./execution-rows";
-export {
-  commitFeedProxyValidationFailure,
-  feedProxyValidationCompletionDigest,
-  inspectFeedProxyValidationFailure,
-  reserveFeedProxyValidation,
-} from "./feed-proxy-validation";
 export { AnchoredDirectory } from "./filesystem";
 export {
   assertFixedConfigurationMaintenancePlan,
@@ -158,7 +142,7 @@ export {
   readCandidateManifest,
   verifyCandidateManifest,
 } from "./motis-candidate";
-export { inspectControlAdmission, inspectDataExecutionAdmission } from "./peer-admission";
+export { inspectDataExecutionAdmission } from "./peer-admission";
 export * from "./prepared-evidence";
 export {
   agentStoreLeases,

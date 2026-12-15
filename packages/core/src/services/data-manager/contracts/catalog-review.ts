@@ -56,6 +56,26 @@ export const catalogReviewSnapshotSchema = z.strictObject({
   validationEligible: z.boolean(),
   blocker: z.string().max(2048).nullable(),
 });
+export const transitCredentialsQuerySchema = z.object({ proposalId: z.uuid().optional() });
+const credentialKeys = (max: number) => z.array(z.string().min(1).max(1024)).max(max);
+/**
+ * The feed credentials Data Manager reads, against the keys the selected pins
+ * (or a proposal's) require. Values never leave Data Manager.
+ */
+export const transitCredentialsSchema = z.strictObject({
+  catalogRevisionId: z.string().regex(/^[a-f0-9]{64}$/),
+  requiredKeys: credentialKeys(1000),
+  owner: z.enum(["vault", "file", "environment", "unset"]),
+  editable: z.boolean(),
+  reason: z.string().max(512).nullable(),
+  configuredKeys: credentialKeys(10000),
+  retainedKeys: credentialKeys(10000),
+  /** A digest naming the host-owned file's bytes, when the host owns one. */
+  hostCredentialsRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
+});
 /** The upstream catalog branch a proposal tracks when none is named. */
 export const DEFAULT_CATALOG_BRANCH = "main";
 export const catalogProposalCreateSchema = z.strictObject({

@@ -47,17 +47,10 @@ const ordinaryInputs = [
   regional("search-index-build"),
   z.strictObject({ kind: z.literal("notable-places-build") }),
 ] as const;
-const maintenance = z.discriminatedUnion("action", [
-  z.strictObject({ kind: z.literal("transit-maintenance"), action: z.literal("restart-primary") }),
-  z.strictObject({
-    kind: z.literal("transit-maintenance"),
-    action: z.literal("reload-feed-proxy"),
-    candidateId: z
-      .string()
-      .max(128)
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
-  }),
-]);
+const maintenance = z.strictObject({
+  kind: z.literal("transit-maintenance"),
+  action: z.enum(["restart-primary", "reload-feed-proxy"]),
+});
 /** Work data-manager runs in its own process. The three traffic kinds are short
  * and periodic: they hold no agent lease and run beside other executions. The
  * others are exclusive like every durable kind. */

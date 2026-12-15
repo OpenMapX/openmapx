@@ -382,7 +382,6 @@ export function catalogCompilerSettings(
   env: Record<string, string | undefined>,
 ): Record<string, string> {
   const defaults = {
-    MOTIS_TWO_SLOT: "false",
     MOTIS_GBFS_CATALOG_ENABLED: "false",
     MOTIS_GBFS_CATALOG_MAX_ADDITIONS: "50",
     MOTIS_GBFS_CATALOG_TIMEOUT_MS: "5000",

@@ -19,6 +19,7 @@
     "environment": {
       "HOME": "/tmp",
       "DATA_DIR": "/data",
+      "CATALOG_PINS_DIR": "/var/lib/openmapx/catalog-pins",
       "PORT": "4000",
       "HOST": "0.0.0.0",
       "LOG_LEVEL": "${LOG_LEVEL:-}",
@@ -51,8 +52,6 @@
       "MOTIS_FILE_DESCRIPTOR_LIMIT": "${MOTIS_FILE_DESCRIPTOR_LIMIT:-65536}",
       "MOTIS_BUILD_TIMEOUT_HOURS": "${MOTIS_BUILD_TIMEOUT_HOURS:-12}",
       "MOTIS_FREE_DISK_BYTES": "${MOTIS_FREE_DISK_BYTES:-}",
-      "MOTIS_TWO_SLOT": "${MOTIS_TWO_SLOT:-false}",
-      "MOTIS_IMAGE_DIGEST": "${MOTIS_IMAGE_DIGEST:-}",
       "MOTIS_PROMOTE_RESTART_TIMEOUT_MS": "${MOTIS_PROMOTE_RESTART_TIMEOUT_MS:-}",
       "MOTIS_PROMOTE_RESTART_POLL_INTERVAL_MS": "${MOTIS_PROMOTE_RESTART_POLL_INTERVAL_MS:-}",
       "TRANSITOUS_ARTIFACT_BASE_URL": "${TRANSITOUS_ARTIFACT_BASE_URL:-}",
@@ -232,6 +231,11 @@
     {
       "source": "@infra:state/leases",
       "target": "/var/lib/openmapx/leases",
+      "readOnly": false
+    },
+    {
+      "source": "@infra:catalog-pins",
+      "target": "/var/lib/openmapx/catalog-pins",
       "readOnly": false
     }
   ],

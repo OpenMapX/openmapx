@@ -313,7 +313,6 @@ describe.skipIf(
           admittedAt: record.status.admittedAt,
           requestedDeadlineAt: record.requestedDeadlineAt,
           parent: undefined,
-          reservations: record.reservations,
         }),
       );
       await dm.journal.begin(authority);

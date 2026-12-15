@@ -3,10 +3,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { canonicalJson } from "../ops/canonical-json";
-import {
-  pairedPinApprovalInputSchema,
-  pairedPinApprovalResultSchema,
-} from "../ops/catalog-pin-approval";
 import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
 import {
   type DataExecutionResult,
@@ -29,7 +25,6 @@ import { DataExecutionPartialResult } from "./data-execution-outcome";
 import {
   beginControlEffect,
   type ControlAdmissionInput,
-  cancelControlExecution,
   type ExecutionHandle,
   executionReceipt,
   executionSettled,
@@ -41,17 +36,10 @@ import {
   type DataJobRowsDatabase,
   dataJobExecutionRows,
   dataJobRowColumns,
-  type ExecutionProgress,
   executionProgressSchema,
 } from "./execution-rows";
 import { installationState, readPrivateRecord, writePrivateRecord } from "./private-records";
-import {
-  assertRetainedCatalogActivationChildrenSettled,
-  inspectArtifactTargetLeaseChildSettlement,
-  inspectRetainedOwnedArtifactTargetChildSettlement,
-  restoreArtifactTargetLeaseForSettlement,
-  type TargetLeaseAuthority,
-} from "./target-lease";
+import { restoreArtifactTargetLeaseForSettlement, type TargetLeaseAuthority } from "./target-lease";
 
 const completionBrand = Symbol("contained-data-worker");
 export type ContainedDataExecution = Readonly<{ [completionBrand]: true }>;
@@ -61,7 +49,6 @@ const completions = new WeakMap<
     authority: ExecutionHandle;
     workerId: string;
     publication: "not_started" | "committed" | "unknown";
-    childrenDigest?: string;
     result?: DataExecutionResult;
     error?: unknown;
     partial?: boolean;
@@ -74,13 +61,8 @@ const workerSchema = z
     version: z.literal(1),
     workerId: z.uuid(),
     containedAt: z.number().int().positive().safe(),
-    outcome: z.enum(["returned", "partial", "failed", "catalog-activation-committed"]),
+    outcome: z.enum(["returned", "partial", "failed"]),
     publication: z.enum(["not_started", "committed", "unknown"]),
-    childrenDigest: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-    proxyRecovery: z.enum(["not_required", "settled", "pending"]).optional(),
     result: dataExecutionResultSchema.optional(),
   })
   .refine((value) => (value.outcome !== "failed") === (value.result !== undefined));
@@ -106,10 +88,7 @@ const rowSchema = z.object({
     .unknown()
     .transform((value) => (value === null ? null : retainedDataDatabaseTimestamp(value))),
   ownership_version: z.number().int(),
-  execution_ref: z.object({
-    execution: executionRefSchema,
-    childReservations: z.array(z.record(z.string(), z.unknown())).max(32),
-  }),
+  execution_ref: z.object({ execution: executionRefSchema }),
   execution_completion: workerSchema.nullable(),
 });
 const mutableSchema = z.strictObject({
@@ -119,127 +98,6 @@ const mutableSchema = z.strictObject({
   publication: z.enum(["not_started", "committed", "unknown"]),
   result: z.unknown().optional(),
 });
-const childSchema = z
-  .object({
-    state: z.string(),
-    execution: executionRefSchema.optional(),
-    settlement: z
-      .object({
-        outcome: z.enum(["contained", "committed", "failed_without_effect"]),
-        terminalReceiptDigest: z.string().regex(/^[a-f0-9]{64}$/),
-      })
-      .optional(),
-  })
-  .passthrough();
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-/** Data-manager's own record of a child it took up, kept on the child's cell. */
-const dataChildRecordSchema = z.strictObject({
-  /** The backup a proxy restore puts back, recorded before any live file changes. */
-  proxyRecovery: z.strictObject({ version: z.literal(1), backupDigest: digest }).optional(),
-  /** When data-manager asked the agent to cancel the child. */
-  cancellationRequestedAt: z.iso.datetime({ offset: true }).nullable(),
-  /** How data-manager last observed the child's agent operation. */
-  observed: z
-    .discriminatedUnion("state", [
-      z.strictObject({
-        state: z.literal("observing"),
-        publication: z.enum(["not_started", "committed", "unknown"]),
-      }),
-      z.strictObject({
-        state: z.literal("terminal"),
-        agentState: z.enum(["succeeded", "failed", "timed_out"]),
-        result: z.unknown().optional(),
-        publication: z.enum(["not_started", "committed"]),
-        settlement: z.strictObject({
-          outcome: z.enum(["contained", "committed", "failed_without_effect"]),
-          terminalReceiptDigest: digest,
-        }),
-      }),
-    ])
-    .nullable(),
-});
-/**
- * Data-manager's children as its execution row records them: each child it
- * took up is its reserved body, its cell's binding and grant, and
- * data-manager's own record of it on that cell. A cell nobody took up is no
- * child. `reserved` are the reserved bodies of the job row.
- */
-export function dataExecutionChildren(
-  reserved: readonly Record<string, unknown>[],
-  progress: ExecutionProgress | null,
-): Record<string, unknown>[] {
-  return (progress?.children ?? []).flatMap((cell) => {
-    if (!cell.owner && !cell.binding && !cell.delegation) return [];
-    const body = reserved.find((entry) => entry.ordinal === cell.ordinal);
-    if (!body) throw Error("Child is absent from the original reservations");
-    const {
-      state: _state,
-      publication: _publication,
-      cancellationRequestedAt: _at,
-      ...rest
-    } = body;
-    const record = dataChildRecordSchema.parse(
-      cell.owner ?? { cancellationRequestedAt: null, observed: null },
-    );
-    const base = {
-      ...rest,
-      cancellationRequestedAt: record.cancellationRequestedAt,
-      ...(record.proxyRecovery ? { proxyRecovery: record.proxyRecovery } : {}),
-    };
-    if (!cell.binding) return [{ ...base, state: "reserved", publication: "not_started" }];
-    const bound = {
-      ...base,
-      execution: cell.binding.child.execution,
-      requestedDeadlineAt: cell.binding.requestedDeadlineAt,
-      bindingDigest: controlDigest(cell.binding),
-      candidateDigest: cell.evidence ? controlDigest(cell.evidence) : null,
-    };
-    if (!cell.delegation) return [{ ...bound, state: "bound", publication: "not_started" }];
-    const attempted = {
-      ...bound,
-      childKey: cell.delegation.childKey,
-      leaseId: cell.delegation.leaseId,
-    };
-    if (!record.observed) return [{ ...attempted, state: "attempted", publication: "unknown" }];
-    return [{ ...attempted, acceptedId: rest.proposedId, ...record.observed }];
-  });
-}
-/**
- * What data-manager keeps on a child's cell for `child`, a child as
- * `dataExecutionChildren` composes it: everything its reserved body, binding
- * and grant do not already say.
- */
-export function dataChildRecord(child: {
-  state: string;
-  cancellationRequestedAt: string | null;
-  proxyRecovery?: unknown;
-  publication?: unknown;
-  agentState?: unknown;
-  result?: unknown;
-  settlement?: unknown;
-}): Record<string, unknown> {
-  const { state, publication, agentState, result, settlement } = child;
-  return dataChildRecordSchema.parse({
-    ...(child.proxyRecovery ? { proxyRecovery: child.proxyRecovery } : {}),
-    cancellationRequestedAt: child.cancellationRequestedAt,
-    observed:
-      state === "observing"
-        ? { state, publication }
-        : state === "terminal"
-          ? {
-              state,
-              agentState,
-              ...(result === undefined ? {} : { result }),
-              publication,
-              settlement,
-            }
-          : null,
-  });
-}
-/** The children a job row records, as `dataExecutionChildren` composes them. */
-function rowChildren(row: z.infer<typeof rowSchema>): Record<string, unknown>[] {
-  return dataExecutionChildren(row.execution_ref.childReservations, row.execution_progress);
-}
 export const dataTerminalReceiptDigest = (status: DataExecutionStatus) =>
   controlDigest({ version: 1, status: dataExecutionStatusSchema.parse(status) });
 function statusOf(raw: unknown) {
@@ -302,198 +160,6 @@ export function createDataExecutionControlJournal(
     );
     if (written.length !== 1) throw Error("Original worker completion exists");
   }
-  /** The proxy restore owes its recovery once a restore child is reserved on
-   * the row, which records the backup it restores. */
-  async function assertOwnedProxyRecoverySettled(
-    execution: ExecutionRef,
-  ): Promise<"not_required" | "settled"> {
-    const value = await load(execution),
-      authority = await restoreAdmittedControlExecution(installation, execution),
-      s = authority;
-    const restore = s.reservations.find((slot) => slot.phase === "proxy-restore");
-    const children = rowChildren(value.row).map((raw) =>
-      z
-        .object({
-          phase: z.string(),
-          ordinal: z.number(),
-          operationKey: z.string(),
-          operationFingerprint: z.string(),
-          serviceIds: z.array(z.string()),
-          parentExecution: executionRefSchema,
-          operation: z.unknown(),
-          state: z.string(),
-          execution: executionRefSchema.optional(),
-          agentState: z.enum(["succeeded", "failed", "timed_out"]).optional(),
-          result: z.unknown().optional(),
-          proxyRecovery: z.object({ version: z.literal(1), backupDigest: z.string() }).optional(),
-        })
-        .passthrough()
-        .parse(raw),
-    );
-    let required = children.some((child) => child.phase === "proxy-restore");
-    {
-      for (const child of children.filter((child) =>
-        ["proxy-stage", "proxy-commit", "proxy-restore"].includes(child.phase),
-      )) {
-        const slot = s.reservations.find(
-          (slot) => slot.phase === child.phase && slot.ordinal === child.ordinal,
-        );
-        if (
-          !slot ||
-          slot.execution.operationKey !== child.operationKey ||
-          slot.operationFingerprint !== child.operationFingerprint ||
-          controlDigest(child.operation) !== slot.operationFingerprint ||
-          controlDigest(child.parentExecution) !== controlDigest(execution) ||
-          controlDigest(child.serviceIds) !== controlDigest(slot.serviceIds)
-        )
-          throw Error("Original proxy phase changed");
-        if (child.state !== "terminal" || !child.execution) continue;
-        const shared = await inspectRetainedOwnedArtifactTargetChildSettlement(
-          authority,
-          child.execution,
-        );
-        if (
-          restore &&
-          child.phase !== "proxy-restore" &&
-          child.agentState === "failed" &&
-          shared?.outcome === "contained" &&
-          shared.publication === "not_started"
-        )
-          required = true;
-      }
-      if (!required) return "not_required";
-      const child = children.find(
-        (child) => child.phase === "proxy-restore" && child.ordinal === restore?.ordinal,
-      );
-      if (
-        !restore ||
-        !child ||
-        child.state !== "terminal" ||
-        !child.execution ||
-        !child.proxyRecovery ||
-        child.execution.executionId !== restore.execution.executionId ||
-        child.execution.operationKey !== restore.execution.operationKey
-      )
-        throw Error("Original proxy restore obligation remains pending");
-      const shared = await inspectRetainedOwnedArtifactTargetChildSettlement(
-        authority,
-        child.execution,
-      );
-      const result = z
-        .strictObject({ candidateId: z.string(), reloaded: z.literal(true) })
-        .parse(child.result);
-      const operation = z
-        .strictObject({ kind: z.literal("feedProxy.validateAndReload"), candidateId: z.string() })
-        .parse(child.operation);
-      if (
-        child.agentState !== "succeeded" ||
-        shared?.outcome !== "committed" ||
-        shared.publication !== "committed" ||
-        result.candidateId !== operation.candidateId ||
-        controlDigest({ kind: "ops-result", result }) !== shared.terminalReceiptDigest
-      )
-        throw Error("Original successful proxy restore is not proved");
-      return "settled";
-    }
-  }
-  /** Only the final fixed paired leaf can close a killed activation worker.
-   * Its untrusted result is accepted solely by the exact recorded physical receipt.
-   * No phase is dispatched and no public status alone proves completion. */
-  async function catalogActivationCompletion(authority: ExecutionHandle) {
-    const state = authority,
-      value = await load(state.execution);
-    const input = dataExecutionInputSchema.parse(value.row.execution_input);
-    if (
-      state.kind !== "catalog.activate" ||
-      input.kind !== "catalog.activate" ||
-      !input.acknowledgeLicenseChanges ||
-      controlDigest(input) !== state.execution.operationFingerprint
-    )
-      throw Error("Original reviewed catalog activation required");
-    await assertRetainedCatalogActivationChildrenSettled(authority);
-    const children = rowChildren(value.row).map((raw) =>
-      z
-        .object({
-          phase: z.string(),
-          ordinal: z.number(),
-          state: z.literal("terminal"),
-          operationKey: z.string(),
-          operationFingerprint: z.string(),
-          parentExecution: executionRefSchema,
-          execution: executionRefSchema,
-          operation: z.unknown(),
-          result: z.unknown().optional(),
-        })
-        .passthrough()
-        .parse(raw),
-    );
-    for (const child of children) {
-      const slot = state.reservations.find(
-        (slot) => slot.phase === child.phase && slot.ordinal === child.ordinal,
-      );
-      if (
-        !slot ||
-        slot.execution.operationKey !== child.operationKey ||
-        slot.operationFingerprint !== child.operationFingerprint ||
-        controlDigest(child.operation) !== child.operationFingerprint ||
-        controlDigest(child.parentExecution) !== controlDigest(state.execution) ||
-        !(await inspectRetainedOwnedArtifactTargetChildSettlement(authority, child.execution))
-      )
-        throw Error("Original settled activation child required");
-    }
-    const matches = children.filter(
-      (child) => child.phase === "paired-pin-commit" && child.ordinal === 0,
-    );
-    const [child] = matches;
-    if (matches.length !== 1 || !child) throw Error("Original paired approval required");
-    const operation = pairedPinApprovalInputSchema.parse(child.operation),
-      result = pairedPinApprovalResultSchema.parse(child.result);
-    const physical = await inspectRetainedOwnedArtifactTargetChildSettlement(
-      authority,
-      child.execution,
-    );
-    if (
-      !physical ||
-      physical.outcome !== "committed" ||
-      physical.publication !== "committed" ||
-      physical.terminalReceiptDigest !== controlDigest({ kind: "ops-result", result }) ||
-      operation.proposalId !== input.proposalId ||
-      operation.validationId !== input.validationId ||
-      operation.diffDigest !== input.diffDigest ||
-      operation.expectedGenerationId !== input.expectedGenerationId ||
-      !operation.acknowledgeLicenseChanges ||
-      result.proposalId !== input.proposalId ||
-      result.validationId !== input.validationId ||
-      result.previousGenerationId !== input.expectedGenerationId
-    )
-      throw Error("Actual committed paired approval evidence required");
-    const recovery = await assertOwnedProxyRecoverySettled(state.execution),
-      stamp = Date.parse(result.committedAt),
-      digest = controlDigest({
-        execution: state.execution,
-        approval: child.execution,
-        receipt: physical.terminalReceiptDigest,
-      });
-    if (stamp < value.status.admittedAt || stamp > Date.now())
-      throw Error("Original catalog commit time changed");
-    return workerSchema.parse({
-      version: 1,
-      workerId: `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`,
-      containedAt: stamp,
-      outcome: "catalog-activation-committed",
-      publication: "committed",
-      childrenDigest: controlDigest(rowChildren(value.row)),
-      proxyRecovery: recovery,
-      result: {
-        kind: "catalog.activate",
-        proposalId: input.proposalId,
-        validationId: input.validationId,
-        outcome: "activated",
-        generationId: result.generationId,
-        reason: null,
-      },
-    });
-  }
   /** The terminal the execution committed, as its settlement records it. */
   async function settledTerminal(s: ExecutionHandle) {
     const receipt = (await executionSettled(s)) ? await executionReceipt(s) : undefined;
@@ -505,45 +171,6 @@ export function createDataExecutionControlJournal(
     /** The execution row columns a new job row is inserted with. */
     newExecutionRow(input: ControlAdmissionInput) {
       return dataJobRowColumns(newControlExecutionRow(installation, input));
-    },
-    assertOwnedProxyRecoverySettled,
-    /** Repair only an unproved proxy root's public finality. Its original
-     * identity, local write evidence, child receipts and physical lease stay. */
-    async fenceUnsettledProxyRecovery(execution: ExecutionRef): Promise<void> {
-      try {
-        await assertOwnedProxyRecoverySettled(execution);
-        return;
-      } catch {
-        /* Below requires the original retained proxy plan and current row. */
-      }
-      const s = await restoreAdmittedControlExecution(installation, execution),
-        value = await load(execution);
-      if (
-        !s.reservations.some((slot) => slot.phase === "proxy-restore") ||
-        !rowChildren(value.row).some((raw) =>
-          z.object({ phase: z.string() }).parse(raw).phase.startsWith("proxy-"),
-        )
-      )
-        throw Error("Original proxy recovery root required");
-      const status = {
-        ...value.status,
-        status: value.status.cancellationRequestedAt ? "cancel_pending" : "interrupted",
-        publication: "unknown",
-      };
-      const rows = await database.unsafe(
-        "UPDATE data_manager.job SET status=$1,execution_state=$2::text::jsonb,finished_at=NULL,ownership_version=ownership_version+1 WHERE id=$3::uuid AND operation_key=$4 AND ownership_version=$5 RETURNING id",
-        [
-          status.status,
-          canonicalJson({
-            ...mutableSchema.parse(value.row.execution_state),
-            publication: "unknown",
-          }),
-          execution.executionId,
-          execution.operationKey,
-          value.row.ownership_version,
-        ],
-      );
-      if (rows.length !== 1) throw Error("Proxy recovery finality repair CAS lost");
     },
     pendingRunnerAttempts(state: ExecutionHandle) {
       if (
@@ -677,38 +304,23 @@ export function createDataExecutionControlJournal(
       }
       const value = await load(authority.execution),
         workerId = randomUUID();
-      let recovery: "not_required" | "settled" | "pending";
-      try {
-        recovery = await assertOwnedProxyRecoverySettled(authority.execution);
-      } catch {
-        recovery = "pending";
-      }
-      const childrenDigest = controlDigest(rowChildren(value.row)),
-        publication =
-          remotePending || recovery === "pending"
-            ? "unknown"
-            : result
-              ? "committed"
-              : value.status.publication;
+      const publication = remotePending
+        ? "unknown"
+        : result
+          ? "committed"
+          : value.status.publication;
       if (remotePending) {
         result = undefined;
         error = Error("Remote runner containment remains unknown");
       }
-      const proof =
-        state.kind === "catalog.activate" &&
-        result?.kind === "catalog.activate" &&
-        result.outcome === "activated"
-          ? await catalogActivationCompletion(authority)
-          : workerSchema.parse({
-              version: 1,
-              workerId,
-              containedAt: Date.now(),
-              outcome: result ? (partial ? "partial" : "returned") : "failed",
-              publication,
-              childrenDigest,
-              proxyRecovery: recovery,
-              ...(result ? { result } : {}),
-            });
+      const proof = workerSchema.parse({
+        version: 1,
+        workerId,
+        containedAt: Date.now(),
+        outcome: result ? (partial ? "partial" : "returned") : "failed",
+        publication,
+        ...(result ? { result } : {}),
+      });
       // Only the live producer, after awaiting the actual dispatcher promise,
       // creates this immutable completion. Recovery only reads it back.
       await recordCompletion(state.execution, proof);
@@ -717,7 +329,6 @@ export function createDataExecutionControlJournal(
         authority,
         workerId: proof.workerId,
         publication,
-        childrenDigest,
         partial,
         result,
         error,
@@ -725,43 +336,17 @@ export function createDataExecutionControlJournal(
       });
       return { completion, result, error, partial, publication };
     },
-    async repairCommittedCatalogActivation(execution: ExecutionRef): Promise<void> {
-      const authority = await restoreAdmittedControlExecution(installation, execution);
-      if (authority.kind !== "catalog.activate")
-        throw Error("Original catalog activation owner required");
-      // This closes all future issuance under the original owner, even when its
-      // deadline passed. Every already-issued physical child must be settled.
-      await cancelControlExecution(authority);
-      const proof = await catalogActivationCompletion(authority),
-        retained = (await load(execution)).row.execution_completion;
-      if (retained) {
-        if (canonicalJson(retained) !== canonicalJson(proof))
-          throw Error("Original worker completion already differs");
-        return;
-      }
-      await recordCompletion(execution, proof);
-    },
     /** The completion a worker recorded, or null when it recorded none. */
     async restoreCompletion(execution: ExecutionRef) {
       const value = await load(execution),
         authority = await restoreAdmittedControlExecution(installation, execution),
         proof = value.row.execution_completion;
       if (!proof) return null;
-      if (proof.outcome === "catalog-activation-committed") {
-        if (canonicalJson(proof) !== canonicalJson(await catalogActivationCompletion(authority)))
-          throw Error("Original final approval completion changed");
-      }
       if (
         proof.containedAt < value.status.admittedAt ||
         (proof.result && proof.result.kind !== value.status.kind)
       )
         throw Error("Original contained worker identity changed");
-      if (
-        (proof.childrenDigest && proof.childrenDigest !== controlDigest(rowChildren(value.row))) ||
-        (!proof.childrenDigest && rowChildren(value.row).length > 0)
-      )
-        throw Error("Original worker child snapshot changed");
-      await assertOwnedProxyRecoverySettled(execution);
       const lease = dataExecutionHoldsLease(
           dataExecutionInputSchema.parse(value.row.execution_input),
         )
@@ -774,7 +359,6 @@ export function createDataExecutionControlJournal(
         workerId: proof.workerId,
         partial: proof.outcome === "partial",
         publication: proof.publication,
-        childrenDigest: proof.childrenDigest,
         result: proof.result,
         error,
         lease,
@@ -805,8 +389,6 @@ export function createDataExecutionControlJournal(
         containedAt: Date.now(),
         outcome: "failed",
         publication,
-        childrenDigest: controlDigest(rowChildren(value.row)),
-        proxyRecovery: "not_required",
       });
       await recordCompletion(execution, proof);
       const lease = dataExecutionHoldsLease(
@@ -819,7 +401,6 @@ export function createDataExecutionControlJournal(
         authority,
         workerId: proof.workerId,
         publication,
-        childrenDigest: proof.childrenDigest,
         error: Error("Data worker ended with its process"),
         lease,
       });
@@ -836,12 +417,6 @@ export function createDataExecutionControlJournal(
         s = authority,
         value = await load(authority.execution),
         terminal = dataExecutionStatusSchema.parse(status);
-      await assertOwnedProxyRecoverySettled(authority.execution);
-      if (
-        owned.childrenDigest !== undefined &&
-        owned.childrenDigest !== controlDigest(rowChildren(value.row))
-      )
-        throw Error("Contained worker/current child union changed");
       if (
         owned.publication === "unknown" ||
         terminal.publication !== owned.publication ||
@@ -872,32 +447,13 @@ export function createDataExecutionControlJournal(
         throw Error("Terminal status differs from actual dispatcher outcome");
       if (terminal.status === "succeeded" && owned.error !== undefined)
         throw Error("Failed dispatcher cannot succeed");
-      const children = rowChildren(value.row).map((raw) => childSchema.parse(raw));
-      for (const child of children) {
-        if (child.state !== "terminal" || !child.execution || !child.settlement || !owned.lease)
-          throw Error("Unsettled data descendant");
-        const proof = await inspectArtifactTargetLeaseChildSettlement(owned.lease, child.execution);
-        if (
-          !proof ||
-          controlDigest(proof) !==
-            controlDigest({
-              identity: child.execution,
-              ...child.settlement,
-              publication: child.publication,
-            })
-        )
-          throw Error("Original shared child settlement changed");
-      }
-      const childrenDigest = controlDigest(children),
-        digest = dataTerminalReceiptDigest(terminal);
+      const digest = dataTerminalReceiptDigest(terminal);
       // The settlement records the terminal before the job row commits it; a
       // repeat after a crash in between commits the same terminal at its first time.
       const prior = await settledTerminal(s);
       if (
         prior &&
-        (dataTerminalReceiptDigest(prior.status) !== digest ||
-          prior.workerId !== owned.workerId ||
-          prior.childrenDigest !== childrenDigest)
+        (dataTerminalReceiptDigest(prior.status) !== digest || prior.workerId !== owned.workerId)
       )
         throw Error("Original data terminal tuple is immutable");
       const original = prior?.terminalAt ?? terminalAt;
@@ -908,17 +464,14 @@ export function createDataExecutionControlJournal(
           kind: "data-execution",
           status: terminal,
           workerId: owned.workerId,
-          childrenDigest,
           terminalAt: original,
         },
       });
       return original;
     },
     /** Checks that the job row committed the terminal its settlement records,
-     * at its time, with every child terminal, before the execution's own lease
-     * is released. */
+     * at its time, before the execution's own lease is released. */
     async verifyContainedTerminal(execution: ExecutionRef) {
-      await assertOwnedProxyRecoverySettled(execution);
       const value = await load(execution),
         terminal = await settledTerminal(
           await restoreAdmittedControlExecution(installation, execution),
@@ -927,9 +480,7 @@ export function createDataExecutionControlJournal(
         !terminal ||
         !isDataExecutionTerminal(value.status) ||
         value.row.finished_at?.getTime() !== terminal.terminalAt ||
-        dataTerminalReceiptDigest(value.status) !== dataTerminalReceiptDigest(terminal.status) ||
-        controlDigest(rowChildren(value.row)) !== terminal.childrenDigest ||
-        rowChildren(value.row).some((raw) => childSchema.parse(raw).state !== "terminal")
+        dataTerminalReceiptDigest(value.status) !== dataTerminalReceiptDigest(terminal.status)
       )
         throw Error("Data journal terminal containment is not proved");
     },

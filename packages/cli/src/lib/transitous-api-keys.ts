@@ -16,6 +16,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import {
+  catalogPinsDirectory,
   pinnedAtlasCommit,
   pinnedTransitousCommit,
   readCatalogPinSet,
@@ -284,24 +285,12 @@ export async function generateTransitousApiKeys(
       "Active paired catalog pins are required; initialize the instance before generating credentials",
     );
   const activeGenerationId = pins.generationId;
+  const pinsDir = catalogPinsDirectory(paths.infraDir);
   if (options.proposalId) {
-    const reader = control.openControlInstallation({
-      infraDir: paths.infraDir,
-      role: "host-cli",
-      serviceIds: ["motis"],
-    });
-    try {
-      const proposal = readCatalogProposal({
-        rootDir: paths.root,
-        installation: reader,
-        proposalId: options.proposalId,
-      });
-      if (!proposal || proposal.baseGenerationId !== activeGenerationId)
-        throw Error("Proposal is missing or based on different active pins");
-      pins = proposal.pins;
-    } finally {
-      control.closeControlInstallation(reader);
-    }
+    const proposal = readCatalogProposal({ pinsDir, proposalId: options.proposalId });
+    if (!proposal || proposal.baseGenerationId !== activeGenerationId)
+      throw Error("Proposal is missing or based on different active pins");
+    pins = proposal.pins;
   }
   const sha = pinnedTransitousCommit(pins.transitous),
     atlas = pinnedAtlasCommit(pins.transitous);
@@ -378,8 +367,8 @@ export async function generateTransitousApiKeys(
     if (
       readCatalogPinSet(paths.root)?.generationId !== activeGenerationId ||
       (options.proposalId &&
-        readCatalogProposal({ rootDir: paths.root, installation, proposalId: options.proposalId })
-          ?.pins.generationId !== pins.generationId)
+        readCatalogProposal({ pinsDir, proposalId: options.proposalId })?.pins.generationId !==
+          pins.generationId)
     )
       throw Error("Catalog pins changed; inspect the new pin before retrying");
     if (existingSnapshot(outputPath)?.identity !== before?.identity)

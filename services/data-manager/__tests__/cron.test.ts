@@ -9,31 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // real `postgres-js` pool there is no server in the unit env, so the query
 // never resolves and the test hangs to the 15s timeout. Mock the db module to
 // a chainable thenable that resolves immediately — no query ever executes.
-// The catalog lock is agent-owned. This models the agent's slot behaviour so
-// the cron's proposal retention can be asserted without a repo mount.
-const lockSlots: {
-  active: Record<string, unknown> | null;
-  proposed: Record<string, unknown> | null;
-} = { active: null, proposed: null };
 vi.mock("../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: Record<string, unknown>) => {
-    switch (operation.kind) {
-      case "transitousLock.inspect":
-        return { active: lockSlots.active, proposed: lockSlots.proposed };
-      case "transitousLock.propose":
-        lockSlots.proposed = {
-          ref: operation.ref,
-          submodules: operation.submodules,
-          lockedAt: "2026-05-01T00:00:00.000Z",
-          lockedBy: operation.lockedBy,
-        };
-        return { ref: operation.ref, proposed: true };
-      case "transitousLock.approve":
-        throw new Error("Paired approval requires the validation-bound activation runtime");
-      default:
-        return { changed: true };
-    }
-  }),
+  runOpsOperation: vi.fn(async () => ({ changed: true })),
 }));
 
 vi.mock("../src/db/index.js", () => {
@@ -516,24 +493,7 @@ describe("setupCron", () => {
   });
 
   describe("auto-bump cron", () => {
-    const ACTIVE = "a".repeat(40);
-    const ATLAS_OLD = "b".repeat(40);
-    function seedLocks(): void {
-      lockSlots.active = {
-        ref: `main@${ACTIVE}`,
-        submodules: { "transitland-atlas": ATLAS_OLD },
-        lockedAt: "2026-05-01T00:00:00.000Z",
-        lockedBy: "seed",
-      };
-      lockSlots.proposed = null;
-    }
-
-    const activeLock = () =>
-      lockSlots.active as { ref: string; submodules: Record<string, string> };
-    const proposalExists = () => lockSlots.proposed !== null;
-
     it("is opt-in — an unset schedule leaves the cron disabled", () => {
-      seedLocks();
       const handles = setupCron({
         dataDir,
         countries: [],
@@ -549,7 +509,6 @@ describe("setupCron", () => {
     });
 
     it("delegates proposal creation to the installed paired resolver without invoking host operations", async () => {
-      seedLocks();
       const resolveCatalogProposal = vi.fn(async () => ({
         proposalId: "00000000-0000-4000-8000-000000000001",
       })) as unknown as NonNullable<CronSetupOptions["catalogReview"]>["resolveCatalogProposal"];
@@ -571,7 +530,6 @@ describe("setupCron", () => {
         await handles.runAutoBumpNow();
         expect(resolveCatalogProposal).toHaveBeenCalledOnce();
         expect(runOpsOperation).not.toHaveBeenCalled();
-        expect(activeLock().ref).toBe(`main@${ACTIVE}`);
       } finally {
         handles.stop();
       }
@@ -608,7 +566,6 @@ describe("setupCron", () => {
       }
     });
     it("refuses scheduled proposals when the installed paired resolver is unavailable", async () => {
-      seedLocks();
       const handles = setupCron({
         dataDir,
         countries: [],
@@ -622,7 +579,6 @@ describe("setupCron", () => {
       });
       try {
         await expect(handles.runAutoBumpNow()).rejects.toThrow(/paired catalog resolver/i);
-        expect(proposalExists()).toBe(false);
       } finally {
         handles.stop();
       }

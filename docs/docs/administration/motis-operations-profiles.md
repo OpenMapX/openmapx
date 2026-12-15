@@ -29,13 +29,13 @@ The experimental minimums of 64 GB RAM, 8 CPUs and 500 GB free disk only allow t
 
 ## Two-slot activation and recovery
 
-Set `MOTIS_TWO_SLOT=true` before the first sync for this workflow. The default is off. A first two-slot sync initializes `infra/docker/data/motis/slots/`. Enabling this mode on an existing installation moves the live directory into the active slot.
+MOTIS keeps two dataset slots under `infra/docker/data/motis/slots/`. The `live` alias names the slot the `motis` service serves. While a candidate is tested, the `staging` alias names the other slot for `motis-staging`. The first sync creates the layout. Data Manager switches slots itself; neither MOTIS container is recreated.
 
-1. Sync builds and tests the inactive slot. Keep both services available to Data Manager. A build can take considerable time.
-2. Promotion briefly stops both processes, switches slots and recreates the serving container. Data Manager tests the normal query URL before recording the new active slot.
+1. Sync builds the candidate in the inactive slot. `motis-staging` imports it, and Data Manager tests it. Keep both services running. A build can take considerable time.
+2. Promotion stops `motis-staging`, then points `live` at the candidate. `motis` stops its old server before it imports and serves the new slot, so two servers never run at once. Data Manager waits until `motis` reports the new slot, then tests the normal query URL before recording the new active slot.
 3. Check **Activity** and compare requested and active sources with `openmapx data source list`. Look up a known stop and departure for its local service day and plan a journey. Reopen route details after promotion because pattern identifiers depend on the dataset.
 
-If a candidate fails validation, the previous timetable stays active. A failed activation attempts to return to the last healthy slot. If a stop, restart or switch has an unknown outcome, pause promotion, inspect the original job and [check host operations](../install/upgrading.md#operations-whose-outcome-is-unknown). Avoid manually moving directories or repeating the request. Confirm slot identity, feed proxy and query results before retrying.
+If a candidate fails validation, the previous timetable stays active. A candidate that does not serve or fails its tests is rolled back: `live` names the previous slot again. If Data Manager stops during a switch, it points `live` back at the recorded slot and stops staging when it starts again. Each MOTIS container records the slot it serves in `infra/docker/data/motis/serving-live.json` or `serving-staging.json`; `openmapx services logs motis` shows its restarts. If an outcome is unknown, inspect the original job and [check host operations](../install/upgrading.md#operations-whose-outcome-is-unknown). Avoid manually moving directories or aliases or repeating the request. Confirm slot identity, feed proxy and query results before retrying.
 
 [Ordinary backups](./backup-and-restore.md) exclude the compiled timetable. If you need a separate recovery copy, preserve slot state, manifests, capability results, configuration, attribution, licenses, lockfiles and any associated databases. Rehearse activation and rollback on a separate host.
 
@@ -43,10 +43,10 @@ If a candidate fails validation, the previous timetable stays active. A failed a
 
 `openmapx transitous bump` proposes an immutable Transitous/Atlas and GBFS catalog pair. It leaves the active pair unchanged.
 
-1. Enable and apply `MOTIS_TWO_SLOT=true` and `MOTIS_GBFS_CATALOG_ENABLED=true`. Initialize the two-slot layout with a successful sync.
+1. Enable and apply `MOTIS_GBFS_CATALOG_ENABLED=true`. Initialize the slot layout with a successful sync.
 2. Review sources, countries, URLs, attribution and licenses under **Data → Transit → Catalog**. Resolve unknown rights. [Configure required keys](../install/preparing-data.md#transit-schedule-sources) for the proposed pair.
 3. Choose **Validate inactive slot**. Allow storage for the archived inactive generation. The check runs functional queries against the candidate, then restores the current proxy and stops staging.
-4. Review the exact changes and choose **Activate validated pair** within 24 hours. Changes to credentials, countries, policy, overlay, image or dataset can require a new validation. Follow the same job after a disconnect.
+4. Review the exact changes and choose **Activate validated pair** within 24 hours. Data Manager selects the pair only after the candidate serves. Changes to credentials, countries, policy, overlay or dataset can require a new validation. Follow the same job after a disconnect.
 
 ## Transit reachability
 

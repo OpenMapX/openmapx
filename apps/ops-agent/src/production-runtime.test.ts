@@ -1017,10 +1017,7 @@ describe("assembled production service authority", () => {
   it("keeps production data-source wiring and recovery order in the actual entry point", () => {
     const entry = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
     expect(entry).toContain("createProductionOpsRuntime({");
-    expect(entry).toMatch(
-      /createDataTransitTrustedOpsDataSource\(\s*controlStartup\.installation,/,
-    );
-    expect(entry).toContain("configurationPayloadSource,");
+    expect(entry).toContain("trustedData: configurationPayloadSource,");
     const recovery = entry.indexOf("await communityRepositories.recover()");
     expect(recovery).toBeGreaterThanOrEqual(0);
     expect(recovery).toBeLessThan(entry.indexOf("const controlStartup ="));
@@ -1115,7 +1112,6 @@ it("uses Compose for an unverified enabled community service", async () => {
   expect(host.calls.at(-1)?.slice(-3)).toEqual(["rm", "-sf", start.serviceId]);
 });
 
-const drain = () => new Promise<void>((resolve) => setImmediate(resolve));
 it.runIf(installedCompose)(
   "executes assembled retained-generation cleanup after real Compose path qualification",
   async () => {

@@ -23,7 +23,6 @@ import type { DataExecutionContext } from "./runtime.js";
 export const RESERVED_AGENT_OPERATION_KINDS = [
   "valhalla.traffic.maintain",
   "valhalla.traffic.refreshWaysToEdges",
-  "transitousLock.propose",
 ] as const;
 type ReservedKind = (typeof RESERVED_AGENT_OPERATION_KINDS)[number];
 export function isReservedAgentOperation(kind: string): kind is ReservedKind {
@@ -71,9 +70,7 @@ export function reserveAgentOperations(
       ? ["valhalla.traffic.maintain", "valhalla.traffic.refreshWaysToEdges"]
       : input.kind === "traffic-predicted"
         ? ["valhalla.traffic.maintain"]
-        : input.kind === "transit-proposal"
-          ? ["transitousLock.propose"]
-          : [];
+        : [];
   return kinds.map((kind) => ({
     state: "reserved",
     kind,

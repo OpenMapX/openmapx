@@ -4,7 +4,6 @@ import {
   loadControlStartup,
   openLeaseStore,
 } from "@openmapx/core/build-artifacts";
-import { initializeManagedCatalogPins } from "@openmapx/core/catalog-pins";
 import { readOpsTokenFile } from "@openmapx/core/ops";
 import { repoPaths, services } from "@openmapx/core/server";
 import {
@@ -18,10 +17,7 @@ import { startOpsAgentServer } from "./bootstrap";
 import { CommunityRepositoryStore } from "./community-repositories";
 import { loadOpsAgentConfig } from "./config";
 import { configurationCandidateSource } from "./configuration-candidate-source";
-import {
-  configurationPayloadSource,
-  createDataTransitTrustedOpsDataSource,
-} from "./data-transit-resource-source";
+import { configurationPayloadSource } from "./configuration-payload-source";
 import {
   createDockerDawarichCollector,
   createDockerDawarichRuntimeInspector,
@@ -192,18 +188,6 @@ async function main(): Promise<void> {
       ],
     });
     if (controlStartup.reason) console.error(controlStartup.reason);
-    if (controlStartup.installation) {
-      try {
-        await initializeManagedCatalogPins({
-          rootDir: config.rootDir,
-          installation: controlStartup.installation,
-        });
-      } catch {
-        console.error(
-          "Paired catalog initialization unavailable; preserve original ownership and reconcile before transit operations",
-        );
-      }
-    }
     await initializeTrustedConfigurationRuntime(paths.infraDir);
     const authorityLoader = createTrustedConfigurationAuthorityLoader({
       ...authorityOptions,
@@ -305,10 +289,7 @@ async function main(): Promise<void> {
             );
             return trusted ?? bootstrapEnabledServiceIds;
           },
-          trustedData: createDataTransitTrustedOpsDataSource(
-            controlStartup.installation,
-            configurationPayloadSource,
-          ),
+          trustedData: configurationPayloadSource,
           resourceAuthority: {
             allowBackup: (kind, backupId) => inspectBackupAuthority(config.rootDir, kind, backupId),
             allowRegion: (_kind, regionId) =>

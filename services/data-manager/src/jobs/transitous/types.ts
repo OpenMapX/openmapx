@@ -101,6 +101,8 @@ export interface JobState {
   /** When non-zero some fetches succeeded but others did not. */
   partialSuccess?: boolean;
   proxyTransaction?: ProxyTransactionState;
+  /** The request the staging container was started with; motis-health waits for it. */
+  stagingRequest?: string;
   /** The catalog lock prepare enforced; the capability snapshot records it. */
   transitousLock?: TransitousLock;
   catalogPins?: CatalogPinSet;
@@ -137,15 +139,12 @@ export interface JobContext {
   /** `<dataDir>/gtfs` — also the Transitous build output (`out/` symlinks here). */
   outDir: string;
   /**
-   * `<dataDir>/motis/staging` — the dir the `motis-staging` container bind-mounts
-   * (plain bind, pipeline-owned). assemble-staging populates it from `outDir`;
-   * the container imports in place; promote renames it over {@link motisDataDir}.
+   * The inactive slot, `<dataDir>/motis/slots/<A|B>`: assemble-staging builds
+   * the candidate here, the `motis-staging` container imports and serves it
+   * while the `staging` alias names it, and promote points `live` at it.
    */
   motisStagingDataDir: string;
-  /**
-   * `<dataDir>/motis/live` — the dir the primary `motis` container bind-mounts
-   * (plain bind, pipeline-owned). promote's atomic-swap target.
-   */
+  /** `<dataDir>/motis/live`, the alias of the active slot the primary serves. */
   motisDataDir: string;
   /** `TRANSITOUS_COUNTRIES` filter, lowercased + deduplicated. */
   countries: string[];
@@ -153,7 +152,7 @@ export interface JobContext {
   source: TransitSource;
   /** Explicit deployment policy; empty regional scope is never interpreted as planet. */
   operationsPolicy: MotisOperationsPolicy;
-  slotLayout?: MotisSlotLayout;
+  slotLayout: MotisSlotLayout;
   /** Mirror-mode: base URL of Transitous's published artifacts. */
   artifactBaseUrl?: string;
   /** Mirror-mode: per-archive downloader (default curlAtomicWithResult); injected by tests. */

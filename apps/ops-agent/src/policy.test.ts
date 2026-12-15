@@ -538,45 +538,6 @@ describe("operation-specific authority policy", () => {
     }
   });
 
-  it("resolves prepared runs and trusted revisions through authoritative predicates", async () => {
-    const sourceOperation = { kind: "motis.primary.promote", preparedRunId: "prepared_1" } as const;
-    const claimer = createRegistryResourceClaimer({
-      serviceIds: ["motis"],
-      trustedData: {
-        claim: async (operation) =>
-          "preparedRunId" in operation && operation.preparedRunId === "prepared_1"
-            ? {
-                revisionId: "trusted-revision-1",
-                values: { preparedPathId: "prepared_1" },
-              }
-            : null,
-      },
-    });
-    const claim = await claimer.claim(
-      sourceOperation,
-      "f".repeat(64),
-      new AbortController().signal,
-    );
-    (sourceOperation as { preparedRunId: string }).preparedRunId = "mutated";
-    expect(claim).toEqual({
-      operation: { kind: "motis.primary.promote", preparedRunId: "prepared_1" },
-      fingerprint: "f".repeat(64),
-      source: "trusted-data",
-      capability: {
-        revisionId: "trusted-revision-1",
-        values: { preparedPathId: "prepared_1" },
-      },
-    });
-    expect(Object.isFrozen(claim?.operation)).toBe(true);
-    await expect(
-      claimer.claim(
-        { kind: "motis.primary.promote", preparedRunId: "syntactic_only" },
-        "e".repeat(64),
-        new AbortController().signal,
-      ),
-    ).resolves.toBeNull();
-  });
-
   it("reapplies registry and never-manage constraints after a trusted complete-operation claim", async () => {
     let sourceCalls = 0;
     const claimer = createRegistryResourceClaimer({
@@ -620,7 +581,7 @@ describe("operation-specific authority policy", () => {
     expect(sourceCalls).toBe(0);
   });
 
-  it("routes extension catalog inspection through the exact trusted model", async () => {
+  it("routes a configuration apply through the exact trusted model", async () => {
     const claimedKinds: string[] = [];
     const claimer = createRegistryResourceClaimer({
       serviceIds: [],
@@ -634,12 +595,19 @@ describe("operation-specific authority policy", () => {
     const signal = new AbortController().signal;
     await expect(
       claimer.claim(
-        { kind: "feedProxy.validateAndReload", candidateId: "candidate_1" },
+        {
+          expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
+          coordinatorMode: "require-running" as const,
+          expectedCurrentRevisionId: null,
+          kind: "stack.render",
+          revisionId: `cfg1_${"r".repeat(43)}`,
+          payloadDigest: "d".repeat(64),
+        },
         "a".repeat(64),
         signal,
       ),
     ).resolves.not.toBeNull();
-    expect(claimedKinds).toEqual(["feedProxy.validateAndReload"]);
+    expect(claimedKinds).toEqual(["stack.render"]);
   });
 
   it("does not start a trusted read when admission aborts during registry preflight", async () => {
@@ -655,7 +623,14 @@ describe("operation-specific authority policy", () => {
     });
     const controller = new AbortController();
     const result = claimer.claim(
-      { kind: "feedProxy.validateAndReload", candidateId: "candidate_1" },
+      {
+        expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
+        coordinatorMode: "require-running" as const,
+        expectedCurrentRevisionId: null,
+        kind: "stack.render",
+        revisionId: `cfg1_${"r".repeat(43)}`,
+        payloadDigest: "d".repeat(64),
+      },
       "c".repeat(64),
       controller.signal,
     );

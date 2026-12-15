@@ -37,7 +37,6 @@ TRANSITOUS_COUNTRIES=de
 TRANSIT_SOURCE=build
 MOTIS_REGION=europe/germany
 MOTIS_OSM_REGION=europe-germany.osm.pbf
-MOTIS_TWO_SLOT=true
 MOTIS_SLOT_MEMORY=16g
 MOTIS_SLOT_MEMORY_GB=16
 MOTIS_SLOT_CPU=4
@@ -46,7 +45,7 @@ TRANSITOUS_SYNC_CRON=disabled
 
 `TRANSIT_SOURCE=build` downloads feeds from their origins. Review access conditions and permitted destinations first. `MOTIS_REGION` identifies the region for street routing. `MOTIS_OSM_REGION` is the filename the capacity check looks for.
 
-`MOTIS_TWO_SLOT` defaults to false. With two slots, a replacement can build while the current timetable serves requests. Budget for both. `MOTIS_SLOT_MEMORY` limits each container and `MOTIS_SLOT_MEMORY_GB` reports capacity to preflight. Use the same amount in both. Leave scheduled sync disabled until the first manual run succeeds.
+MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. `MOTIS_SLOT_MEMORY` limits each container and `MOTIS_SLOT_MEMORY_GB` reports capacity to preflight. Use the same amount in both. Leave scheduled sync disabled until the first manual run succeeds.
 
 ### Prepare data and credentials
 
@@ -114,7 +113,7 @@ Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `o
 
 `TRANSIT_SOURCE=mirror` uses prepared Transitous artifacts. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
 
-`openmapx transitous show` displays the current pins. `openmapx transitous bump` and the optional `TRANSITOUS_AUTO_BUMP_CRON` create proposals only. Review changes under **Data → Transit → Catalog**, validate the inactive slot and approve the exact pair before activating it.
+Data Manager selects the pins its release ships when the store is still empty. `openmapx transitous show` displays the current pins. `openmapx transitous bump` and the optional `TRANSITOUS_AUTO_BUMP_CRON` create proposals only. Review changes under **Data → Transit → Catalog**, validate the inactive slot and approve the exact pair before activating it.
 
 ## Run OpenTripPlanner {/* #self-hosting-opentripplanner */}
 

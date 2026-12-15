@@ -1,16 +1,21 @@
 /**
  * End-to-end Transitous pipeline against real `motis` + `motis-staging` Docker
  * containers, seeded with three tiny GTFS feeds (DE/CH/AT). Drives all 14 stages
- * so the previously-stubbed `assemble-staging`, `motis-import`, `motis-health`,
- * and `promote` paths actually exec MOTIS and observe the atomic swap — then
- * asserts the PRIMARY serves the promoted data (the real production goal).
+ * so `assemble-staging`, `motis-import`, `motis-health` and `promote` actually
+ * run MOTIS and swap slots, then asserts the PRIMARY serves the promoted data
+ * (the real production goal).
  *
- * This exercises the real production layout: both containers bind-mount
- * pipeline-owned plain dirs (`data/motis/live`, `data/motis/staging`); the
- * pipeline assembles staging from the build output (`out/`), imports it in the
- * staging container, then atomically renames staging → live and restarts the
- * primary against it. There is no producer/hardlink indirection and no
- * `OPENMAPX_E9_STAGING_DIR` stub mirror — `assemble-staging` is the real thing.
+ * This exercises the production layout: both containers mount `data/motis` and
+ * run the real wrapper (services/motis/scripts/openmapx-serve.sh) on the slot
+ * their alias names. The pipeline builds the candidate in the inactive slot
+ * (`data/motis/slots/<A|B>`), points the `staging` alias at it to import and
+ * probe it, stops staging, then points `live` at it; each wrapper stops its
+ * old server before it starts the next one and reports in
+ * `serving-<role>.json`. The feed proxy runs its real entrypoint, which
+ * validates and reloads on `data/motis-feed-proxy/control/reload.request`.
+ * Catalog pins come from a pin store seeded in the test's tmp dir
+ * (`CATALOG_PINS_DIR`). Nothing here talks to an operations agent, and the
+ * test never restarts or stops a container itself.
  *
  * Gating semantics:
  *   - Default (`OPENMAPX_E9_LIVE_MOTIS` unset): the whole suite is skipped
@@ -23,7 +28,7 @@
  *     prerequisite. The required workflow pre-pulls both images, so a missing
  *     image there is a hard failure rather than a skip.
  *
- * Container lifecycle is owned by the test: each run starts with both containers
+ * Container lifecycle is owned by the test: each run starts with the containers
  * forcibly down, brings them up via a compose file generated into the test's tmp
  * dir, runs the pipeline, then tears everything down in `afterAll`. No reliance
  * on the operator's `infra/docker/data` tree.
@@ -37,6 +42,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -60,111 +66,52 @@ import {
   checkMotisReachabilityDestinations,
   getMotisReachabilitySeeds,
 } from "@integrations/transit-motis/reachability";
+import { createCatalogPinSet, initializeCatalogPins } from "@openmapx/core/catalog-pins";
 import { transitousRunnerArgv } from "@openmapx/core/transitous-runner";
 import { TRANSIT_WALK_PROFILE } from "@openmapx/mobility-core/transit-reachability";
 import { execa } from "execa";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readCandidateManifest } from "../../src/jobs/transitous/candidate.js";
+import { stopTransitStaging } from "../../src/jobs/transitous/owned-ops.js";
 import { buildJobContext, runTransitousPipeline } from "../../src/jobs/transitous/pipeline.js";
 import { run as runPromote } from "../../src/jobs/transitous/promote.js";
+import { readMotisServing, readMotisSlotState } from "../../src/jobs/transitous/slot-state.js";
 import { TRANSIT_SOURCE_MANIFEST_FILENAME } from "../../src/jobs/transitous/source-manifest.js";
 import type { CommandRunner, StageName } from "../../src/jobs/transitous/types.js";
 import { StateStore } from "../../src/state.js";
+import { owned } from "../helpers/owned-transit-unit.js";
 import { buildTinyGtfsFeeds } from "./fixtures/build-tiny-gtfs.js";
 
-const fixtureOpsState = vi.hoisted(() => {
-  const registryCommit = "1".repeat(40);
-  return {
-    transitousLock: {
-      ref: `main@${"a".repeat(40)}`,
-      submodules: {},
-      lockedAt: "2026-07-15T00:00:00.000Z",
-      lockedBy: "e9-fixture",
-    },
-    gbfsLock: {
-      schemaVersion: 1 as const,
-      source: "mobilitydata-gbfs" as const,
-      commit: registryCommit,
-      url: `https://raw.githubusercontent.com/MobilityData/gbfs/${registryCommit}/systems.csv`,
-      sha256: "0".repeat(64),
-      lockedAt: "2026-07-15T00:00:00.000Z",
-      lockedBy: "e9-fixture",
-    },
-  };
-});
-
-// The pipeline's agent phases need a durable data execution in production. This
-// canary drives the stages directly, so it uses the same stage collaborator as
-// the stage unit tests: each phase becomes the typed operation the agent runs
-// for it, which the fake agent below executes against the fixture containers.
-// Durable ownership itself is covered by the Postgres-backed execution suites.
-vi.mock("../../src/jobs/transitous/owned-ops.js", async () => {
-  const original = await vi.importActual<typeof import("../../src/jobs/transitous/owned-ops.js")>(
-    "../../src/jobs/transitous/owned-ops.js",
-  );
-  return { ...original, ...(await import("../helpers/owned-transit-unit.js")) };
-});
-
-// Production routes host mutations through the private operations agent. This
-// isolated canary deliberately owns its four disposable containers, so model
-// the same typed boundary while executing those narrowly-scoped effects against
-// the fixture containers. The paired catalog pins are returned the way the agent
-// returns them; no production guard is bypassed.
-vi.mock("../../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(
-    async (operation: { kind: string; candidateId?: string; preparedRunId?: string }) => {
-      const { execa: run } = await import("execa");
-      switch (operation.kind) {
-        case "catalogPins.inspect": {
-          const { createCatalogPinSet } = await import("@openmapx/core/catalog-pins");
-          const active = createCatalogPinSet(
-            fixtureOpsState.transitousLock,
-            fixtureOpsState.gbfsLock,
-          );
-          return { active, catalogRevisionId: active.generationId };
-        }
-        case "motis.staging.restart":
-          await run("docker", ["restart", "motis-staging"], { stdio: "pipe" });
-          return { changed: true };
-        case "motis.staging.stop":
-          return stopFixtureMotis("motis-staging");
-        case "motis.primary.stop":
-          return stopFixtureMotis("motis");
-        case "motis.primary.restart":
-          await run("docker", ["restart", "motis"], { stdio: "pipe" });
-          return { changed: true };
-        case "motis.primary.promote":
-          await run("docker", ["restart", "motis"], { stdio: "pipe" });
-          return { activeRunId: operation.preparedRunId };
-        case "feedProxy.validateAndReload":
-          await run("docker", ["exec", "motis-feed-proxy", "nginx", "-t"], { stdio: "pipe" });
-          await run("docker", ["exec", "motis-feed-proxy", "nginx", "-s", "reload"], {
-            stdio: "pipe",
-          });
-          return { candidateId: operation.candidateId, reloaded: true };
-        default:
-          throw new Error(`Unexpected E9 ops operation: ${operation.kind}`);
-      }
-    },
-  ),
-}));
-
-// Mirrors the agent's confirmed stop: report whether the container was running
-// and that it is stopped afterwards.
-async function stopFixtureMotis(name: string): Promise<{ changed: boolean; state: "stopped" }> {
-  const { execa: run } = await import("execa");
-  const inspect = async () =>
-    (
-      await run("docker", ["inspect", "-f", "{{.State.Running}}", name], { stdio: "pipe" })
-    ).stdout.trim();
-  if ((await inspect()) !== "true") return { changed: false, state: "stopped" };
-  await run("docker", ["stop", name], { stdio: "pipe" });
-  if ((await inspect()) === "true") throw new Error(`${name} remains running after stop`);
-  return { changed: true, state: "stopped" };
-}
+const registryCommit = "1".repeat(40);
+const fixturePins = {
+  transitousLock: {
+    ref: `main@${"a".repeat(40)}`,
+    submodules: {},
+    lockedAt: "2026-07-15T00:00:00.000Z",
+    lockedBy: "e9-fixture",
+  },
+  gbfsLock: {
+    schemaVersion: 1 as const,
+    source: "mobilitydata-gbfs" as const,
+    commit: registryCommit,
+    url: `https://raw.githubusercontent.com/MobilityData/gbfs/${registryCommit}/systems.csv`,
+    sha256: "0".repeat(64),
+    lockedAt: "2026-07-15T00:00:00.000Z",
+    lockedBy: "e9-fixture",
+  },
+};
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STUB_SCRIPTS_DIR = resolve(HERE, "fixtures", "stub-catalog-scripts");
+const REPO = resolve(HERE, "..", "..", "..", "..");
+const MOTIS_WRAPPER = join(REPO, "services", "motis", "scripts", "openmapx-serve.sh");
+const FEED_PROXY_ENTRYPOINT = join(
+  REPO,
+  "services",
+  "motis-feed-proxy",
+  "scripts",
+  "openmapx-entrypoint.sh",
+);
 
 const LIVE = process.env.OPENMAPX_E9_LIVE_MOTIS === "true";
 const describeLive = LIVE ? describe : describe.skip;
@@ -172,10 +119,10 @@ const describeLive = LIVE ? describe : describe.skip;
 const MOTIS_IMAGE = "ghcr.io/motis-project/motis:2.11.4";
 const STAGING_SERVICE = "motis-staging";
 const STAGING_PORT = 8082;
-// The promote stage restarts the primary `motis` container (`docker restart
-// motis`) and polls it at MOTIS_URL (default localhost:8081) after the atomic
-// swap. The canary runs a primary alongside staging so that path is exercised
-// for real, ending in a direct HTTP probe of the promoted timetable.
+// The promote stage points the primary's `live` alias at the candidate and
+// polls it at MOTIS_URL (default localhost:8081). The canary runs a primary
+// alongside staging so that path is exercised for real, ending in a direct
+// HTTP probe of the promoted timetable.
 const PRIMARY_SERVICE = "motis";
 const PRIMARY_PORT = 8081;
 const { motisLocalInstance, motisLocalReachabilityInstance } = createTransitMotisInstances({
@@ -195,10 +142,10 @@ import { BERLIN_TINY_OSM_PBF_BASE64 } from "./fixtures/tiny-osm";
 // performs a second successful promotion, so a tight budget would flake on a
 // correct-but-slow cold-cache runner. This is a sanity cap, not a perf SLA.
 const LIVE_SCENARIO_BUDGET_MS = 12 * 60_000;
-// Both containers pin `container_name` (motis / motis-staging) to mirror the
-// generated production compose so the pipeline's bare-name `docker restart`
-// resolves. This suite must therefore not run concurrently with itself — the
-// fixed names would collide. CI serialises it via the workflow concurrency group.
+// The containers pin `container_name` (motis / motis-staging / ...) to mirror
+// the generated production compose. This suite must therefore not run
+// concurrently with itself — the fixed names would collide. CI serialises it
+// via the workflow concurrency group.
 
 const ORDERED_STAGES: StageName[] = [
   "prepare",
@@ -237,25 +184,27 @@ async function dockerDaemonReachable(): Promise<boolean> {
 
 /**
  * One MOTIS compose service mirroring the production manifests: pinned
- * `container_name` (the pipeline addresses it by bare name via the docker CLI),
- * the invoking user's uid:gid, a plain writable bind-mount of a pipeline-owned
- * dir, and a wait-for-config command so the container doesn't crash-loop on an
- * empty dir before the pipeline assembles/promotes one — exactly the manifests'
- * command.
+ * `container_name`, the invoking user's uid:gid, `data/motis` mounted
+ * writable, and the real wrapper serving the slot the role's alias names.
  */
-function motisService(name: string, hostPort: number, hostDataDir: string): string[] {
+function motisService(
+  name: string,
+  role: "live" | "staging",
+  hostPort: number,
+  hostMotisDir: string,
+): string[] {
   return [
     `  ${name}:`,
     `    image: ${MOTIS_IMAGE}`,
     `    container_name: ${name}`,
     `    user: "${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}"`,
-    "    working_dir: /motis-data",
-    '    entrypoint: ["/bin/sh", "-c"]',
-    '    command: ["until [ -f /motis-data/config.yml ]; do sleep 2; done; /motis import && /motis server || { echo failed; while true; do sleep 3600; done; }"]',
+    '    entrypoint: ["/bin/sh", "/opt/openmapx/openmapx-serve.sh"]',
+    `    command: ["${role}"]`,
     "    ports:",
     `      - "127.0.0.1:${hostPort}:8080"`,
     "    volumes:",
-    `      - ${hostDataDir}:/motis-data`,
+    `      - ${hostMotisDir}:/motis-data`,
+    `      - ${MOTIS_WRAPPER}:/opt/openmapx/openmapx-serve.sh:ro`,
     "    extra_hosts:",
     '      - "rt.triptix.tech:127.0.0.1"',
     '    restart: "no"',
@@ -263,29 +212,30 @@ function motisService(name: string, hostPort: number, hostDataDir: string): stri
 }
 
 /**
- * Compose file with both the primary and staging MOTIS services, each bind-
- * mounting its pipeline-owned dir (`data/motis/live`, `data/motis/staging`).
+ * Compose file with the primary and staging MOTIS services, both mounting
+ * `data/motis`, the feed proxy with its entrypoint and control directory, and
+ * the GBFS fixture server.
  */
-function writeStagingCompose(
-  dataDir: string,
-  stagingDataDir: string,
-  motisDataDir: string,
-  gbfsFixtureDir: string,
-): string {
+function writeStagingCompose(dataDir: string, gbfsFixtureDir: string): string {
   const composeFile = join(dataDir, "docker-compose.yml");
+  const motisDir = join(dataDir, "motis");
   const yaml = [
     "services:",
-    ...motisService(STAGING_SERVICE, STAGING_PORT, stagingDataDir),
-    ...motisService(PRIMARY_SERVICE, PRIMARY_PORT, motisDataDir),
+    ...motisService(STAGING_SERVICE, "staging", STAGING_PORT, motisDir),
+    ...motisService(PRIMARY_SERVICE, "live", PRIMARY_PORT, motisDir),
     `  ${FEED_PROXY_SERVICE}:`,
     "    image: nginx:1.31.8-alpine",
     `    container_name: ${FEED_PROXY_SERVICE}`,
+    '    entrypoint: ["/bin/sh", "/opt/openmapx/openmapx-entrypoint.sh"]',
+    '    command: ["nginx", "-g", "daemon off;"]',
     // MOTIS configs reach the proxy by its project-unique name, as in production.
     "    networks:",
     "      default:",
     `        aliases: [openmapx-${FEED_PROXY_SERVICE}]`,
     "    volumes:",
     `      - ${join(dataDir, "motis-feed-proxy", "conf")}:/etc/nginx/conf.d`,
+    `      - ${join(dataDir, "motis-feed-proxy", "control")}:/control`,
+    `      - ${FEED_PROXY_ENTRYPOINT}:/opt/openmapx/openmapx-entrypoint.sh:ro`,
     "    extra_hosts:",
     '      - "rt.triptix.tech:127.0.0.1"',
     '    restart: "no"',
@@ -506,14 +456,25 @@ async function failureDiagnostics(
   } catch (err) {
     lines.push(`(could not fetch ${service} logs: ${(err as Error).message})`);
   }
-  // Container-side view of the mount MOTIS imports from. On an import failure the
-  // container entrypoint drops into a keep-alive sleep (see motisService), so
+  // Container-side view of the slot MOTIS imports from. After a failed import
+  // the wrapper holds until its alias or request changes (see motisService), so
   // `exec` still works — this shows the archive sizes MOTIS itself sees, which
-  // reveals a hardlink/bind-mount that resolved to an empty or unreadable file.
+  // reveals a bind-mount that resolved to an empty or unreadable file.
   try {
-    const view = await execa("docker", ["exec", service, "sh", "-c", "ls -la /motis-data"], {
-      reject: false,
-    });
+    const role = service === PRIMARY_SERVICE ? "live" : "staging";
+    const view = await execa(
+      "docker",
+      [
+        "exec",
+        service,
+        "sh",
+        "-c",
+        `cat /motis-data/serving-${role}.json; ls -la /motis-data /motis-data/${role}/`,
+      ],
+      {
+        reject: false,
+      },
+    );
     if (view.stdout) lines.push(`--- ${service}:/motis-data (container view) ---`, view.stdout);
     if (view.exitCode !== 0 && view.stderr)
       lines.push(`--- ${service} exec stderr ---`, view.stderr);
@@ -586,8 +547,8 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
   let dataDir: string | undefined;
   let imageAvailable = false;
   let daemonAvailable = false;
-  let stagingDataDir: string | undefined;
   let motisDataDir: string | undefined;
+  const previousPinsDir = process.env.CATALOG_PINS_DIR;
   let gbfsFixtureDir: string | undefined;
   let gbfsBaseUrl = "";
   let gbfsRegistryCsv = "";
@@ -627,18 +588,18 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     tmp = mkdtempSync(join(tmpdir(), "openmapx-e9-live-"));
     dataDir = join(tmp, `data-${process.pid}`);
     mkdirSync(dataDir, { recursive: true });
-    // Pipeline-owned plain bind dirs, pre-created (host-owned) so docker doesn't
-    // create them as root on first `up`. This mirrors the deploy step's
-    // pre-create of writable `@infra:data/...` bind dirs.
-    stagingDataDir = join(dataDir, "motis", "staging");
+    // Writable bind dirs, pre-created (host-owned) so docker doesn't create them
+    // as root on first `up`. This mirrors the deploy step's pre-create of
+    // writable `@infra:data/...` bind dirs. The slot layout itself (slots, the
+    // `live` alias) is opened by the pipeline's job context.
     motisDataDir = join(dataDir, "motis", "live");
-    mkdirSync(stagingDataDir, { recursive: true });
-    mkdirSync(motisDataDir, { recursive: true });
+    mkdirSync(join(dataDir, "motis"), { recursive: true });
     mkdirSync(join(dataDir, "motis-feed-proxy", "conf"), { recursive: true });
+    mkdirSync(join(dataDir, "motis-feed-proxy", "control"), { recursive: true });
     // MOTIS imports IN PLACE: it writes the compiled timetable (`data/tt.bin`, …)
-    // into the mounted dir. As in production, both containers run as the user
-    // that owns these dirs (see motisService), so the dirs keep their default
-    // mode; the candidate manifest refuses a group- or world-writable staging dir.
+    // into the slot. As in production, both containers run as the user that
+    // owns these dirs (see motisService), so the dirs keep their default mode;
+    // the candidate manifest refuses a group- or world-writable slot.
 
     // Build the tiny GTFS fixtures into a sibling dir so the catalog's
     // file:// urls can reference them without leaking host-specific paths
@@ -715,14 +676,21 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       )}\n`,
     );
 
-    // The agent pins the registry by commit and hash; the GBFS compiler refuses
-    // a download whose hash differs from the pin.
+    // The pins pin the registry by commit and hash; the GBFS compiler refuses a
+    // download whose hash differs from the pin. Data Manager reads the selected
+    // pins from its pin store, seeded here as on a fresh instance.
     gbfsRegistryCsv =
       `Country Code,Name,Location,System ID,URL,Auto-Discovery URL,Supported Versions,Authentication Info URL\n` +
       `DE,OpenMapX E9 Rentals,Berlin,openmapx-e9-rentals,https://openmapx.example.test/e9,${gbfsBaseUrl}/gbfs.json,2.3,\n`;
-    fixtureOpsState.gbfsLock.sha256 = createHash("sha256").update(gbfsRegistryCsv).digest("hex");
+    fixturePins.gbfsLock.sha256 = createHash("sha256").update(gbfsRegistryCsv).digest("hex");
+    const pinsDir = join(tmp, "catalog-pins");
+    await initializeCatalogPins(
+      pinsDir,
+      createCatalogPinSet(fixturePins.transitousLock, fixturePins.gbfsLock),
+    );
+    process.env.CATALOG_PINS_DIR = pinsDir;
 
-    composeFile = writeStagingCompose(dataDir, stagingDataDir, motisDataDir, gbfsFixtureDir);
+    composeFile = writeStagingCompose(dataDir, gbfsFixtureDir);
     // Clean slate. `compose down` only reaps containers in THIS run's project; a
     // crashed earlier run can leave pinned `motis`/`motis-staging` containers
     // under a different project that would collide with our `up`. Force-remove
@@ -733,11 +701,11 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       { stdio: "pipe" },
     ).catch(() => {});
     await composeDown(composeFile, dataDir);
-    // Bring BOTH containers up. They block in their wait-for-config loop (empty
-    // dirs) until the pipeline assembles staging (motis-import restarts staging)
-    // and promote swaps staging → live (then restarts the primary). The pipeline
-    // only ever `docker restart`s these, never creates them — creation is the
-    // deploy step's job, mirrored here.
+    // Bring the containers up. Each MOTIS wrapper waits until its alias names a
+    // slot with a config: motis-import points `staging` at the candidate, and
+    // promote stops staging and points `live` at it. The pipeline never creates,
+    // restarts or stops a container — creation is the deploy step's job,
+    // mirrored here.
     await execa("docker", ["compose", "-f", composeFile, "up", "-d"], {
       cwd: dataDir,
       stdio: "pipe",
@@ -745,7 +713,9 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
   }, 90_000);
 
   afterAll(async () => {
-    if (tmp && stagingDataDir) await writeCiDiagnostics(tmp, stagingDataDir);
+    if (previousPinsDir === undefined) delete process.env.CATALOG_PINS_DIR;
+    else process.env.CATALOG_PINS_DIR = previousPinsDir;
+    if (tmp && dataDir) await writeCiDiagnostics(tmp, join(dataDir, "motis"));
     if (composeFile && dataDir) await composeDown(composeFile, dataDir);
     if (tmp && process.env.GITHUB_ACTIONS !== "true") {
       try {
@@ -765,7 +735,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
         testCtx.skip();
         return;
       }
-      if (!dataDir || !stagingDataDir || !motisDataDir || !composeFile || !gbfsFixtureDir || !tmp) {
+      if (!dataDir || !motisDataDir || !composeFile || !gbfsFixtureDir || !tmp) {
         throw new Error("test setup did not complete");
       }
       const fixtureDataDir = dataDir;
@@ -784,23 +754,25 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       };
 
       const makeContext = () =>
-        buildJobContext({
-          dataDir: fixtureDataDir,
-          store: new StateStore(fixtureDataDir),
-          countries: ["de", "ch", "at"],
-          feedsOverlayPath: join(fixtureDataDir, "feeds-overlay.json"),
-          runner,
-          // Exercise the same closed typed argv mapping as the private runner,
-          // but execute the fixture's harmless Python scripts in-process. The
-          // test checkout contains only these four purpose-built stubs.
-          runScript: async (run) => {
-            await execa("python3", transitousRunnerArgv(run), {
-              cwd: fixtureCatalogDir,
-              stdio: "pipe",
-            });
-          },
-          now: () => new Date().toISOString(),
-        });
+        owned(
+          buildJobContext({
+            dataDir: fixtureDataDir,
+            store: new StateStore(fixtureDataDir),
+            countries: ["de", "ch", "at"],
+            feedsOverlayPath: join(fixtureDataDir, "feeds-overlay.json"),
+            runner,
+            // Exercise the same closed typed argv mapping as the private runner,
+            // but execute the fixture's harmless Python scripts in-process. The
+            // test checkout contains only these four purpose-built stubs.
+            runScript: async (run) => {
+              await execa("python3", transitousRunnerArgv(run), {
+                cwd: fixtureCatalogDir,
+                stdio: "pipe",
+              });
+            },
+            now: () => new Date().toISOString(),
+          }),
+        );
       const runFixturePipeline = async (
         ctx: ReturnType<typeof makeContext>,
         options?: Parameters<typeof runTransitousPipeline>[1],
@@ -851,14 +823,14 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
 
       const started = Date.now();
       const firstCtx = makeContext();
+      const firstSlotDir = firstCtx.motisStagingDataDir;
       const { results } = await runFixturePipeline(firstCtx);
 
       expect(results.map((r) => r.stage)).toEqual(ORDERED_STAGES);
       const byStage = Object.fromEntries(results.map((r) => [r.stage, r]));
 
-      // assemble-staging populated the staging mount from the build output (no
-      // OPENMAPX_E9_STAGING_DIR stub mirror), so the previously-stubbed stages
-      // now actually run. Assert "succeeded" (not "skipped") with container logs
+      // assemble-staging populated the inactive slot from the build output, so
+      // the MOTIS stages actually run. Assert "succeeded" (not "skipped") with container logs
       // folded into the message so the real MOTIS error surfaces inline on failure.
       expect(
         ["succeeded", "partially_succeeded"].includes(byStage["assemble-staging"]?.status ?? ""),
@@ -867,7 +839,7 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       for (const stage of ["stage-proxy", "motis-import", "motis-health"] as const) {
         if (byStage[stage]?.status !== "succeeded") {
           const diag = await failureDiagnostics(stage, STAGING_SERVICE, byStage[stage]?.message);
-          expect(byStage[stage]?.status, `${diag}\n${stagingDirReport(stagingDataDir)}`).toBe(
+          expect(byStage[stage]?.status, `${diag}\n${stagingDirReport(firstSlotDir)}`).toBe(
             "succeeded",
           );
         }
@@ -877,13 +849,23 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
         expect(byStage.promote?.status, diag).toBe("succeeded");
       }
 
-      // The atomic swap happened on disk: live holds the imported timetable,
-      // staging was recreated empty for the next cycle.
+      // The swap happened: `live` names the imported slot, the slot record
+      // holds it, and staging was stopped before the primary started on it, so
+      // only one server runs on the dataset.
+      expect(realpathSync(motisDataDir)).toBe(realpathSync(firstSlotDir));
       expect(
         existsSync(join(motisDataDir, "data", "tt.bin")),
         "live data/tt.bin after promote",
       ).toBe(true);
-      expect(existsSync(stagingDataDir)).toBe(true);
+      expect(readMotisSlotState(fixtureDataDir)?.datasetEpoch).toBe(firstCtx.jobId);
+      expect(readMotisServing(firstCtx.slotLayout, "staging")).toMatchObject({
+        slot: "",
+        phase: "waiting",
+      });
+      expect(readMotisServing(firstCtx.slotLayout, "live")).toMatchObject({
+        slot: firstSlotDir.split("/").at(-1),
+        phase: "serving",
+      });
 
       // The immutable active source manifest contains every tiny GTFS source
       // that was selected, acquired, imported, and promoted with this epoch.
@@ -1066,10 +1048,12 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       );
       expect(routesAtHbf.map((route) => route.id)).toContain(firstPattern?.id);
 
-      // Build and import a second candidate, then corrupt one hashed artifact
-      // before promotion. The promotion must fail closed without changing the
-      // live epoch or immutable source manifest.
+      // Build and import a second candidate in the other slot, then corrupt one
+      // hashed artifact before promotion. The promotion must fail closed
+      // without changing the live slot, epoch or immutable source manifest.
       const failedCtx = makeContext();
+      const stagingDataDir = failedCtx.motisStagingDataDir;
+      expect(realpathSync(stagingDataDir)).not.toBe(realpathSync(firstSlotDir));
       const failedBuild = await runFixturePipeline(failedCtx, { stopAt: "motis-health" });
       expect(failedBuild.results.at(-1)).toMatchObject({
         stage: "motis-health",
@@ -1087,8 +1071,12 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       expect(failedPromotion.status).toBe("failed");
       expect(failedPromotion.message).toMatch(/Candidate artifact hash mismatch/);
       expect(readCandidateManifest(motisDataDir).epoch).toBe(firstCandidate.epoch);
+      expect(realpathSync(motisDataDir)).toBe(realpathSync(firstSlotDir));
       expect(readFileSync(liveSourceManifestPath, "utf-8")).toBe(firstSourceManifestText);
       expect(await probeOk(primaryUrl, Date.now() + 10_000)).toBe(true);
+      // The refused candidate never reached the primary; staging, which still
+      // serves it, is stopped before the next build reuses its slot.
+      await stopTransitStaging(failedCtx);
 
       // A later healthy candidate is promoted with a fresh epoch. IDs minted
       // from the first epoch are rejected before route-details is queried.

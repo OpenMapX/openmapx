@@ -3,28 +3,21 @@ import { join } from "node:path";
 import { verifyCandidateManifestAsync } from "./candidate.js";
 import { IMPORT_MARKER_FILE } from "./internal.js";
 import { STAGING_CONTAINER as STAGING_CONTAINER_NAME } from "./motis-containers.js";
-import { assertTransitForward, preserveTransitPending, runTransitOwnedPhase } from "./owned-ops.js";
+import { assertTransitForward, preserveTransitPending, serveTransitSlot } from "./owned-ops.js";
+import { inactiveSlot } from "./slot-state.js";
 import type { StageFn, StageResult } from "./types.js";
 
 /**
- * Trigger a fresh MOTIS import of the just-generated staging config.
+ * Start a fresh MOTIS import of the candidate in the inactive slot.
  *
- * The staging container's command waits for `config.yml` then runs
- * `/motis import && /motis server` (see the motis-staging manifest), so the
- * import is owned by the container's own lifecycle: a `docker restart` re-runs it
- * against the freshly-assembled staging dir, then serves. We deliberately do NOT
- * also `docker exec /motis import` — that would race the entrypoint's import,
- * writing the same `data/` directory from two processes at once. The container is
- * brought up by the deploy step (it's in the rendered stack), so `docker restart`
- * also covers the stopped / waiting-for-config cases without needing to create it.
+ * Pointing the `staging` alias at the slot, with a new request id, makes the
+ * staging container's wrapper stop whatever it ran, then run
+ * `/motis import && /motis server` there (services/motis/scripts/
+ * openmapx-serve.sh). Nothing else writes the slot's `data/` meanwhile.
  *
- * Import *completion* is verified by the downstream motis-health stage (which
- * polls the staging server until it serves), so this stage returns as soon as
- * the (re)start is issued. On a failure to (re)start the container the stage
- * returns `status: "failed"` with a short message so operators can diagnose.
- *
- * Neither data-manager nor the API holds the Docker socket: the restart is a
- * typed operation that the operations agent performs.
+ * This stage returns once the wrapper reports that it started the import for
+ * this request; the motis-health stage waits until it serves. When the
+ * wrapper does not confirm, the stage fails with a short message.
  */
 export const run: StageFn = async (ctx) => {
   const startedAt = ctx.now();
@@ -58,14 +51,11 @@ export const run: StageFn = async (ctx) => {
     }
     const manifest = await verifyCandidateManifestAsync(ctx.motisStagingDataDir, ctx.abortSignal);
 
-    // Recreate the staging container against the newly selected inactive slot.
-    // Docker resolves a bind source once at container creation: a restart would
-    // retain an old slot after a previous promotion changed the staging alias.
-    // The agent uses the existing rendered service and --no-deps so this cannot
-    // start the control plane or dependency containers.
     try {
-      // Restarting a container is host authority; the agent owns the name.
-      await runTransitOwnedPhase(ctx, "restart-staging");
+      const started = await serveTransitSlot(ctx, "staging", inactiveSlot(ctx.slotLayout), {
+        until: "acted",
+      });
+      ctx.state.stagingRequest = started.request;
     } catch (error) {
       preserveTransitPending(ctx, error);
       const err = error as Error;
@@ -75,11 +65,11 @@ export const run: StageFn = async (ctx) => {
         startedAt,
         finishedAt: ctx.now(),
         durationMs: Date.now() - start,
-        message: `failed to (re)start ${STAGING_CONTAINER_NAME} (is it in the service selection and is the stack up?): ${err.message}`,
+        message: `${STAGING_CONTAINER_NAME} did not start the import (is it in the service selection and running?): ${err.message}`,
         error: { message: err.message, stack: err.stack },
       } satisfies StageResult;
     }
-    const action = "restarted" as const;
+    const action = "started" as const;
 
     const durationMs = Date.now() - start;
     const finishedAt = ctx.now();
@@ -113,7 +103,7 @@ export const run: StageFn = async (ctx) => {
       startedAt,
       finishedAt,
       durationMs,
-      message: `${STAGING_CONTAINER_NAME} ${action}; import runs via the container entrypoint`,
+      message: `${STAGING_CONTAINER_NAME} started the import of slot ${inactiveSlot(ctx.slotLayout)}`,
       artifacts: {
         action,
         container: STAGING_CONTAINER_NAME,

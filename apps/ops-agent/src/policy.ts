@@ -115,8 +115,6 @@ export function createRegistryResourcePolicy(options: {
       );
     },
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
-    allowPreparedRun: () => false,
-    allowCandidate: () => false,
     allowRegion: options.resourceAuthority?.allowRegion ?? (() => false),
     allowCountry: options.resourceAuthority?.allowCountry ?? (() => false),
     allowDataType: options.resourceAuthority?.allowDataType ?? (() => false),
@@ -127,8 +125,6 @@ export function createRegistryResourcePolicy(options: {
 
 function requiresTrustedSource(operation: OpsOperation): boolean {
   switch (operation.kind) {
-    case "motis.primary.promote":
-    case "feedProxy.validateAndReload":
     case "stack.render":
     case "serviceSelection.apply":
     case "serviceConfig.apply":
@@ -156,10 +152,6 @@ function claimedResourcePolicy(
       (operation.kind === "backup.create" || operation.kind === "backup.export.open") &&
       kind === operation.kind &&
       id === operation.backupId,
-    allowPreparedRun: (id) =>
-      operation.kind === "motis.primary.promote" && id === operation.preparedRunId,
-    allowCandidate: (id) =>
-      operation.kind === "feedProxy.validateAndReload" && id === operation.candidateId,
     allowRegion: (kind, id) =>
       "regionId" in operation &&
       operation.regionId !== undefined &&
@@ -182,8 +174,6 @@ function registryPreflightPolicy(ordinary: OpsResourcePolicy): OpsResourcePolicy
   return {
     ...ordinary,
     allowBackup: () => true,
-    allowPreparedRun: () => true,
-    allowCandidate: () => true,
     allowRegion: () => true,
     allowDataType: () => true,
     allowCatalogRevision: () => true,

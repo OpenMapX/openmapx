@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createCatalogPinSet } from "@openmapx/core/catalog-pins";
 import type { SafeDownloadOptions } from "@openmapx/core/http/safe-download";
 import { transitousRunnerArgv } from "@openmapx/core/transitous-runner";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperatorFeedRelayStore } from "../../src/jobs/transitous/operator-feed-relay.js";
 import {
   buildJobContext,
@@ -13,32 +12,17 @@ import {
   stagesFor,
 } from "../../src/jobs/transitous/pipeline.js";
 import { StateStore } from "../../src/state.js";
+import { useCatalogPins } from "../helpers/catalog-pins.js";
 
-// Preparation fails closed without a pinned catalog commit. The lock is
-// agent-owned now, so the pin is supplied through the typed operation.
-const PINNED_LOCK = {
-  ref: `main@${"a".repeat(40)}`,
-  submodules: {},
-  lockedAt: "2026-04-20T12:00:00.000Z",
-  lockedBy: "test",
-};
-vi.mock("../../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string }) => {
-    if (operation.kind === "catalogPins.inspect") {
-      const active = createCatalogPinSet(PINNED_LOCK, {
-        schemaVersion: 1,
-        source: "mobilitydata-gbfs",
-        commit: "b".repeat(40),
-        url: `https://raw.githubusercontent.com/MobilityData/gbfs/${"b".repeat(40)}/systems.csv`,
-        sha256: "c".repeat(64),
-        lockedAt: "2026-04-20T12:00:00.000Z",
-        lockedBy: "test",
-      });
-      return { active, catalogRevisionId: active.generationId };
-    }
-    return { changed: true };
-  }),
-}));
+// Preparation fails closed without a pinned catalog commit; the store holds one.
+let pinStore: Awaited<ReturnType<typeof useCatalogPins>> | undefined;
+beforeEach(async () => {
+  pinStore = await useCatalogPins();
+});
+afterEach(() => {
+  pinStore?.release();
+  pinStore = undefined;
+});
 
 let tmp: string | undefined;
 

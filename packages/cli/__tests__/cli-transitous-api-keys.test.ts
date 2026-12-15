@@ -13,16 +13,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import {
-  closeControlInstallation,
-  openControlInstallation,
-  provisionControlDirectories,
-} from "@openmapx/core/build-artifacts";
-import {
+  catalogPinsDirectory,
   createCatalogPinSet,
-  initializeManagedCatalogPins,
+  decodeLegacyPin,
+  gbfsPinSchema,
+  initializeCatalogPins,
   readCatalogPinSet,
   retainCatalogProposal,
+  transitousPinSchema,
 } from "@openmapx/core/catalog-pins";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -240,16 +240,14 @@ it("uses actual active pin A while upstream is B and preserves unrelated credent
     }),
   );
   await provisionControlDirectories(infra);
-  const installation = openControlInstallation({
-    infraDir: infra,
-    role: "host-cli",
-    serviceIds: ["motis"],
-  });
-  try {
-    await initializeManagedCatalogPins({ rootDir: tmp, installation });
-  } finally {
-    closeControlInstallation(installation);
-  }
+  // Data Manager selects the pair; this test selects the same lock files'.
+  await initializeCatalogPins(
+    catalogPinsDirectory(infra),
+    createCatalogPinSet(
+      decodeLegacyPin(readFileSync(join(infra, "transitous.lock.json")), transitousPinSchema),
+      decodeLegacyPin(readFileSync(join(infra, "gbfs-catalog.lock.json")), gbfsPinSchema),
+    ),
+  );
   writeFileSync(
     join(upstream, "feeds/de.json"),
     JSON.stringify({ sources: [{ name: "UpstreamB", "transitland-atlas-id": "atlas-auth-1" }] }),
@@ -288,11 +286,6 @@ it("uses actual active pin A while upstream is B and preserves unrelated credent
   await expect(generateTransitousApiKeys(options)).resolves.toMatchObject({ droppedCount: 0 });
   const proposedSha = git(upstream, ["rev-parse", "HEAD"]);
   git(cache, ["fetch", "origin", proposedSha]);
-  const agent = openControlInstallation({
-    infraDir: infra,
-    role: "ops-agent",
-    serviceIds: ["motis"],
-  });
   const proposalId = "00000000-0000-4000-8000-000000000003";
   const active = readCatalogPinSet(tmp);
   assert.exists(active);
@@ -300,21 +293,16 @@ it("uses actual active pin A while upstream is B and preserves unrelated credent
     { ...active.transitous, ref: `main@${proposedSha}` },
     active.gbfs,
   );
-  try {
-    await retainCatalogProposal({
-      rootDir: tmp,
-      installation: agent,
-      proposal: {
-        proposalId,
-        baseGenerationId: active.generationId,
-        pins,
-        diffDigest: "e".repeat(64),
-        sourcePolicyRevision: "f".repeat(64),
-      },
-    });
-  } finally {
-    closeControlInstallation(agent);
-  }
+  retainCatalogProposal({
+    pinsDir: catalogPinsDirectory(infra),
+    proposal: {
+      proposalId,
+      baseGenerationId: active.generationId,
+      pins,
+      diffDigest: "e".repeat(64),
+      sourcePolicyRevision: "f".repeat(64),
+    },
+  });
   await expect(generateTransitousApiKeys({ ...options, proposalId })).resolves.toMatchObject({
     catalogRevisionId: pins.generationId,
     droppedCount: 0,

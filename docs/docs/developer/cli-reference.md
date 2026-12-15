@@ -284,7 +284,7 @@ For a [fresh-host recovery](../administration/backup-and-restore.md#rebuild-on-a
 
 ## `transitous`
 
-Manage the paired [Transitous](https://github.com/public-transport/transitous), Transitland Atlas and MobilityData GBFS catalog pins used by the data-manager. The managed pair is selected atomically under `infra/docker/catalog-pins/`.
+Manage the paired [Transitous](https://github.com/public-transport/transitous), Transitland Atlas and MobilityData GBFS catalog pins used by the data-manager. The managed pair is selected atomically under `infra/docker/catalog-pins/`. Data Manager is the only writer while the instance runs: it selects the release's pair in an empty store, keeps proposals there and selects an activated pair.
 
 | Command           | Description                                                                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

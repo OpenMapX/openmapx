@@ -9,14 +9,18 @@ import {
 } from "@openmapx/core/build-artifacts";
 import {
   type CatalogProposal,
+  type CatalogRuntimeInputs,
   catalogProposalInputSchema,
-  catalogProposalSchema,
   createCatalogPinSet,
+  listCatalogProposals,
   parseCatalogPinSet,
   pinnedAtlasCommit,
   pinnedTransitousCommit,
+  readCatalogPins,
+  readCatalogProposal,
   readCatalogValidation,
   readCurrentCatalogValidation,
+  retainCatalogProposal,
   sameCatalogRuntimeInputs,
   scopeCatalogRuntimeInputs,
 } from "@openmapx/core/catalog-pins";
@@ -42,7 +46,6 @@ import {
   sameInode,
 } from "../../../../../packages/core/src/build-artifacts/filesystem";
 import { installationState } from "../../../../../packages/core/src/build-artifacts/private-records";
-import { runOpsOperation } from "../../ops-client.js";
 import type { DataJobActor } from "../execution/api.js";
 import { runLocalDataExecution } from "../execution/local.js";
 import type { DataExecutionStore } from "../execution/store.js";
@@ -53,7 +56,8 @@ import {
   lockFromCandidate,
   resolveCatalogBumpCandidate,
 } from "./catalog-bump.js";
-import { resolveTransitOverlayPath } from "./internal.js";
+import { inspectCatalogRuntimeInputs } from "./catalog-inputs.js";
+import { catalogPinsDir, resolveTransitOverlayPath } from "./internal.js";
 import { type MotisOperationsPolicy, transitAllowedCountries } from "./operations-profile.js";
 import { readMotisSlotState } from "./slot-state.js";
 
@@ -150,11 +154,9 @@ export function createCatalogReviewService(options: {
       throw error;
     }
   }
-  async function readProposal(proposalId: string): Promise<CatalogProposal> {
-    const result = await runOpsOperation({ kind: "transitousLock.inspect", proposalId, offset: 0 });
-    const proposal = catalogProposalSchema.parse(result.proposal);
-    if (proposal.proposalId !== proposalId) throw Error("Catalog proposal identity changed");
-    parseCatalogPinSet(proposal.pins);
+  function readProposal(proposalId: string): CatalogProposal {
+    const proposal = readCatalogProposal({ pinsDir: catalogPinsDir(), proposalId });
+    if (!proposal) throw Error("Catalog proposal is unavailable");
     return proposal;
   }
   async function resolveCatalogProposal(input: {
@@ -173,10 +175,8 @@ export function createCatalogReviewService(options: {
         if (resolution && resolution.branch !== branch)
           throw Error("Original catalog branch changed");
         if (!resolution) {
-          const active = await runOpsOperation(
-              { kind: "catalogPins.inspect" },
-              { signal: input.signal },
-            ),
+          const selected = readCatalogPins(catalogPinsDir()),
+            active = { active: selected, catalogRevisionId: selected?.generationId ?? null },
             snapshot = sourceSnapshot();
           const catalogDir = join(options.dataDir, ".transitous-catalog");
           const candidate = await resolveCatalogBumpCandidate({ catalogDir, branch });
@@ -290,10 +290,8 @@ export function createCatalogReviewService(options: {
             dir.write("resolution.json", envelope, true);
           });
         }
-        await runOpsOperation(
-          { kind: "transitousLock.propose", ...resolution.proposal },
-          { signal: input.signal },
-        );
+        input.signal?.throwIfAborted();
+        retainCatalogProposal({ pinsDir: catalogPinsDir(), proposal: resolution.proposal });
         return readProposal(proposalId);
       },
       input.actor,
@@ -316,19 +314,31 @@ export function createCatalogReviewService(options: {
     diffOffset?: number;
     validationId?: string;
   }) {
-    const [host, active] = await Promise.all([
-      runOpsOperation({
-        kind: "transitousLock.inspect",
-        ...(query.proposalId ? { proposalId: query.proposalId } : {}),
-        offset: query.offset ?? 0,
-      }),
-      runOpsOperation({ kind: "catalogPins.inspect" }),
-    ]);
-    const proposal = host.proposal ?? null,
+    const pinsDir = catalogPinsDir(),
+      pins = readCatalogPins(pinsDir),
+      active = { active: pins, catalogRevisionId: pins?.generationId ?? null },
+      page = listCatalogProposals({ pinsDir, offset: query.offset ?? 0 }),
+      proposal = query.proposalId
+        ? readCatalogProposal({ pinsDir, proposalId: query.proposalId })
+        : null,
       diff = proposal ? reviewPage(proposal.proposalId, query.diffOffset ?? 0) : null;
+    let validationInputs: CatalogRuntimeInputs | null = null,
+      blocker: string | null = null;
+    if (proposal)
+      try {
+        if (process.env.MOTIS_GBFS_CATALOG_ENABLED !== "true")
+          throw Error("Enable the paired GBFS compiler before validation");
+        validationInputs = await inspectCatalogRuntimeInputs({
+          dataDir: options.dataDir,
+          policy: options.operationsPolicy,
+          pins: proposal.pins,
+        });
+      } catch {
+        blocker =
+          "Catalog validation needs the paired GBFS compiler, readable feed credentials and the pinned catalog cache. Check the Data Manager settings and its log.";
+      }
     let validation: import("@openmapx/core/catalog-pins").CatalogValidation | null = null,
-      validationEligible = false,
-      blocker = host.validationBlocker ?? null;
+      validationEligible = false;
     if (proposal && query.validationId) {
       try {
         const retained = readCatalogValidation(
@@ -354,10 +364,10 @@ export function createCatalogReviewService(options: {
             Date.now() >= Date.parse(validation.expiresAt) ||
             controlDigest(proposal) !== retained.proposalDigest ||
             proposal.baseGenerationId !== active.catalogRevisionId ||
-            !host.validationInputs ||
+            !validationInputs ||
             !sameCatalogRuntimeInputs(
               retained.runtimeInputs,
-              scopeCatalogRuntimeInputs(host.validationInputs, validation.countries),
+              scopeCatalogRuntimeInputs(validationInputs, validation.countries),
             ) ||
             !slots ||
             slots.activeSlot === validation.slot
@@ -386,12 +396,12 @@ export function createCatalogReviewService(options: {
     return {
       ...active,
       allowedCountries: transitAllowedCountries(options.operationsPolicy),
-      page: host.page ?? { proposals: [], total: 0, offset: query.offset ?? 0, nextOffset: null },
+      page,
       proposal,
       diff,
       validation,
       execution: null,
-      validationInputs: host.validationInputs ?? null,
+      validationInputs,
       validationEligible,
       blocker,
     };

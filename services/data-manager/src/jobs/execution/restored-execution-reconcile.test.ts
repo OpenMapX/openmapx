@@ -21,8 +21,7 @@ function closedByRestore(status: "failed" | "succeeded") {
     requestedDeadlineAt: null,
     parent: null,
     version: 4,
-    children: [],
-    reservations: [],
+    agentOperations: [],
     finishedAt: 1,
   };
 }
@@ -34,18 +33,15 @@ describe("reconciling an execution closed by a restore", () => {
       const checkpoint = vi.fn();
       const finalize = vi.fn();
       const dispatch = vi.fn();
-      const fence = vi.fn().mockResolvedValue(undefined);
+      const verify = vi.fn().mockRejectedValue(new Error("no evidence"));
       const store = {
-        controlJournal: {
-          verifyContainedTerminal: vi.fn().mockRejectedValue(new Error("no evidence")),
-          fenceUnsettledProxyRecovery: fence,
-        },
+        controlJournal: { verifyContainedTerminal: verify },
         listUnsettled: async () => [closedByRestore(status)],
         checkpoint,
         finalize,
       } as unknown as DataExecutionStore;
       await createDataExecutionRuntime({ store, dispatch }).reconcile();
-      expect(fence).toHaveBeenCalledOnce();
+      expect(verify).toHaveBeenCalledOnce();
       expect(checkpoint).not.toHaveBeenCalled();
       expect(finalize).not.toHaveBeenCalled();
       expect(dispatch).not.toHaveBeenCalled();

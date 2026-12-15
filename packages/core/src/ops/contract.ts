@@ -12,13 +12,6 @@ import {
   MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
 import { MAX_DATABASE_ROLE_SCHEMAS } from "@openmapx/extension-contracts/service";
-import {
-  catalogProposalInputSchema,
-  catalogProposalSchema,
-  catalogProposalSummarySchema,
-} from "../catalog-pins/proposal-schemas";
-import { catalogRuntimeInputsSchema } from "../catalog-pins/review-schemas";
-import { catalogPinSetSchema } from "../catalog-pins/schemas";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
 import { backupRecipientsSchema } from "../services/backup-recipients";
@@ -97,10 +90,6 @@ export {
 } from "./release-holds";
 
 import z from "zod/v4";
-import {
-  pairedPinApprovalInputSchema,
-  pairedPinApprovalResultSchema,
-} from "./catalog-pin-approval";
 import {
   configurationMaintenanceApplySchema,
   configurationMaintenanceInspectSchema,
@@ -214,24 +203,11 @@ export const OPS_OPERATION_KINDS = [
   "data.overtureConflate",
   "data.searchIndexBuild",
   "data.notablePlacesBuild",
-  "motis.staging.restart",
-  "motis.staging.stop",
-  "motis.primary.restart",
-  "motis.primary.stop",
-  "motis.primary.promote",
-  "feedProxy.validateAndReload",
   "valhalla.traffic.disable",
   "valhalla.traffic.inspect",
   "valhalla.traffic.maintain",
   "valhalla.traffic.refreshWaysToEdges",
   "postgis.capacity.inspect",
-  "catalogPins.inspect",
-  "transitCredentials.inspect",
-  "transitousLock.inspect",
-  "transitousLock.propose",
-  "transitousLock.approve",
-  "gbfsCatalogLock.inspect",
-  "transitousPin.inspect",
 ] as const;
 
 export type OpsOperationKind = (typeof OPS_OPERATION_KINDS)[number];
@@ -353,25 +329,11 @@ export const OPS_KIND_POLICIES = {
   "data.overtureConflate": asyncEffect("api", 24 * 3600_000),
   "data.searchIndexBuild": asyncEffect("api", 24 * 3600_000),
   "data.notablePlacesBuild": asyncEffect("api", 24 * 3600_000),
-  "motis.staging.restart": asyncEffect("data-manager", 2 * 60_000),
-  "motis.staging.stop": asyncEffect("data-manager", 2 * 60_000),
-  "motis.primary.restart": asyncEffect("data-manager", 2 * 60_000),
-  "motis.primary.stop": asyncEffect("data-manager", 2 * 60_000),
-  "motis.primary.promote": asyncEffect("data-manager", 10 * 60_000),
-  "feedProxy.validateAndReload": asyncEffect("data-manager", 2 * 60_000),
   "valhalla.traffic.disable": sync("data-manager", 20_000),
   "valhalla.traffic.inspect": sync("data-manager", 30_000),
   "valhalla.traffic.maintain": asyncEffect("data-manager", 30 * 60_000),
   "valhalla.traffic.refreshWaysToEdges": asyncEffect("data-manager", 30 * 60_000),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
-  "transitCredentials.inspect": sync("api", 120_000, 768 * 1024),
-  "catalogPins.inspect": sync("api", 30_000, 768 * 1024),
-  "transitousLock.inspect": sync("data-manager", 30_000, 768 * 1024),
-  "transitousLock.propose": sync("data-manager", 30_000),
-  "transitousLock.approve": asyncEffect("data-manager", 120_000, 4096),
-  "gbfsCatalogLock.inspect": sync("data-manager", 30_000),
-  // Read-only, for the admin panel: the pins, never a proposal or a change.
-  "transitousPin.inspect": sync("api", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
 /** Read streams/diagnostics do not acquire control-root authority or a retention dependency. */
@@ -406,19 +368,6 @@ const requestIdSchema = z.string().regex(/^ops1_[A-Za-z0-9_-]{16,64}$/);
 const operationKeySchema = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
 const operationIdSchema = z.string().regex(/^job1_[A-Za-z0-9_-]{16,64}$/);
 const timestampSchema = z.string().datetime({ offset: true });
-
-// `<branch>@<40-hex commit>`. An abbreviated SHA is ambiguous and a symbolic
-// ref is mutable, so neither identifies exactly one reviewed commit.
-const transitousRefSchema = z
-  .string()
-  .min(3)
-  .max(256)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*@[0-9a-f]{40}$/);
-const transitousSubmodulesSchema = z.record(
-  z.string().min(1).max(256),
-  z.string().regex(/^[0-9a-f]{40}$/),
-);
-const actorLabelSchema = z.string().min(1).max(128);
 
 // Community service repositories. The ops-agent owns their checkouts in its
 // community store, as `<repository>`, where the repository id is the first 16
@@ -474,13 +423,6 @@ export const integrationSourceSchema = z.discriminatedUnion("kind", [
 const integrationFileSchema = z.strictObject({
   path: z.string().min(1).max(1_024),
   sha256: sha256Schema,
-});
-const transitousLockRecordSchema = z.strictObject({
-  ref: transitousRefSchema,
-  submodules: transitousSubmodulesSchema,
-  lockedAt: timestampSchema,
-  lockedBy: actorLabelSchema,
-  comment: z.string().max(512).optional(),
 });
 
 const kindOnly = <T extends OpsOperationKind>(kind: T) => z.strictObject({ kind: z.literal(kind) });
@@ -733,12 +675,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("data.searchIndexBuild"), regionId: regionIdSchema }),
   kindOnly("data.notablePlacesBuild"),
-  kindOnly("motis.staging.restart"),
-  kindOnly("motis.staging.stop"),
-  kindOnly("motis.primary.restart"),
-  kindOnly("motis.primary.stop"),
-  z.strictObject({ kind: z.literal("motis.primary.promote"), preparedRunId: stableIdSchema }),
-  z.strictObject({ kind: z.literal("feedProxy.validateAndReload"), candidateId: stableIdSchema }),
   kindOnly("valhalla.traffic.disable"),
   kindOnly("valhalla.traffic.inspect"),
   z.strictObject({
@@ -748,26 +684,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   kindOnly("valhalla.traffic.refreshWaysToEdges"),
   kindOnly("postgis.capacity.inspect"),
-  // The catalog lock lives under the repository's `infra/docker/`, which only
-  // the operations agent may write. Callers name a pinned ref, never a path.
-  kindOnly("catalogPins.inspect"),
-  z.strictObject({
-    kind: z.literal("transitCredentials.inspect"),
-    proposalId: z.uuid().optional(),
-    catalogRevisionId: z.string().regex(/^[a-f0-9]{64}$/),
-  }),
-  z.strictObject({
-    kind: z.literal("transitousLock.inspect"),
-    proposalId: z.uuid().optional(),
-    offset: z.number().int().min(0).max(4096).optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("transitousLock.propose"),
-    ...catalogProposalInputSchema.shape,
-  }),
-  pairedPinApprovalInputSchema,
-  kindOnly("gbfsCatalogLock.inspect"),
-  kindOnly("transitousPin.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
 export type TrustedConfigurationApplyOperation = Extract<
@@ -796,18 +712,13 @@ const opsRequestSchema = z.strictObject({
   execution: z
     .strictObject({ requestedDeadlineAt: z.number().int().nonnegative().safe() })
     .optional(),
-  /** A data-manager child: its row in the agent's lease store. */
-  leaseChild: z.strictObject({ leaseId: z.uuid(), childKey: z.uuid() }).optional(),
 });
 export type OpsRequest = z.infer<typeof opsRequestSchema>;
 
 export function authorizeOpsOperation(role: OpsRole, kind: OpsOperationKind): boolean {
   // Decode retained historical records, but never admit a new remote file writer.
   if (kind === "data.generateApiKeys") return false;
-  return (
-    OPS_KIND_POLICIES[kind].role === role ||
-    (role === "data-manager" && kind === "catalogPins.inspect")
-  );
+  return OPS_KIND_POLICIES[kind].role === role;
 }
 
 export type OpsErrorClass =
@@ -908,8 +819,6 @@ export interface OpsResourcePolicy {
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
-  allowPreparedRun?: (preparedRunId: string) => PolicyResult;
-  allowCandidate?: (candidateId: string) => PolicyResult;
   allowRegion?: (kind: OpsOperationKind, regionId: string) => PolicyResult;
   allowCountry?: (kind: "data.update", countryCode: string) => PolicyResult;
   allowDataType?: (dataTypeId: string) => PolicyResult;
@@ -950,10 +859,6 @@ export async function authorizeOpsResources(
       );
     case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
-    case "motis.primary.promote":
-      return allowed(policy.allowPreparedRun?.(operation.preparedRunId));
-    case "feedProxy.validateAndReload":
-      return allowed(policy.allowCandidate?.(operation.candidateId));
     case "stack.render":
     case "serviceSelection.apply":
     case "serviceConfig.apply":
@@ -998,10 +903,6 @@ export async function authorizeOpsResources(
 }
 
 const changed = z.strictObject({ changed: z.boolean() });
-const confirmedMotisStop = z.strictObject({
-  changed: z.boolean(),
-  state: z.enum(["stopped", "absent"]),
-});
 const completed = z.strictObject({ completed: z.literal(true) });
 const inspection = z.strictObject({ state: z.enum(["ready", "not_ready", "unknown"]) });
 const serviceRuntimeState = z.enum([
@@ -1770,15 +1671,6 @@ export const OPS_RESULT_SCHEMAS = {
   "data.overtureConflate": data,
   "data.searchIndexBuild": data,
   "data.notablePlacesBuild": data,
-  "motis.staging.restart": changed,
-  "motis.staging.stop": confirmedMotisStop,
-  "motis.primary.restart": changed,
-  "motis.primary.stop": confirmedMotisStop,
-  "motis.primary.promote": z.strictObject({ activeRunId: stableIdSchema }),
-  "feedProxy.validateAndReload": z.strictObject({
-    candidateId: stableIdSchema,
-    reloaded: z.literal(true),
-  }),
   "valhalla.traffic.disable": changed,
   "valhalla.traffic.inspect": inspection,
   "valhalla.traffic.maintain": z.union([
@@ -1793,74 +1685,6 @@ export const OPS_RESULT_SCHEMAS = {
   ]),
   "valhalla.traffic.refreshWaysToEdges": changed,
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
-  "transitCredentials.inspect": z.strictObject({
-    consumedCredentialsRevision: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .nullable()
-      .optional(),
-    catalogRevisionId: z.string().regex(/^[a-f0-9]{64}$/),
-    requiredKeys: z.array(z.string().min(1).max(1024)).max(1000),
-    hostCredentialsRevision: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .nullable(),
-    owner: z.enum(["vault", "file", "environment", "unset"]),
-    editable: z.boolean(),
-    reason: z.string().max(512).nullable(),
-    configuredKeys: z.array(z.string().min(1).max(1024)).max(10000),
-    retainedKeys: z.array(z.string().min(1).max(1024)).max(10000),
-    appliedCredentialsRevision: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .nullable(),
-  }),
-  "catalogPins.inspect": z
-    .strictObject({
-      active: catalogPinSetSchema.nullable(),
-      catalogRevisionId: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .nullable(),
-    })
-    .refine(
-      (value) => value.catalogRevisionId === (value.active?.generationId ?? null),
-      "Catalog pair/revision mismatch",
-    ),
-  "transitousLock.inspect": z.strictObject({
-    active: transitousLockRecordSchema.nullable(),
-    proposed: transitousLockRecordSchema.nullable(),
-    proposal: catalogProposalSchema.nullable().optional(),
-    validationInputs: catalogRuntimeInputsSchema.optional(),
-    validationBlocker: z.string().max(1024).optional(),
-    page: z
-      .strictObject({
-        proposals: z.array(catalogProposalSummarySchema).max(100),
-        total: z.number().int().min(0).max(4096),
-        offset: z.number().int().min(0).max(4096),
-        nextOffset: z.number().int().min(0).max(4096).nullable(),
-      })
-      .optional(),
-  }),
-  "transitousLock.propose": z.strictObject({
-    proposalId: z.uuid(),
-    catalogRevisionId: z.string().regex(/^[a-f0-9]{64}$/),
-    proposed: z.literal(true),
-  }),
-  "transitousLock.approve": pairedPinApprovalResultSchema,
-  "transitousPin.inspect": z.strictObject({
-    /** The pin the release ships. */
-    release: transitousLockRecordSchema,
-    /** The pin in effect: the release's, or one approved over it. */
-    active: transitousLockRecordSchema,
-  }),
-  "gbfsCatalogLock.inspect": z.strictObject({
-    commit: z.string().regex(/^[0-9a-f]{40}$/),
-    url: z.string().min(1).max(2_048),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    lockedAt: timestampSchema,
-    lockedBy: actorLabelSchema,
-  }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 
 export type OpsResultFor<K extends OpsOperationKind> = z.infer<(typeof OPS_RESULT_SCHEMAS)[K]>;
@@ -2309,7 +2133,6 @@ export function redactedOpsError(
 export function opsResourceId(operation: OpsOperation): string {
   if ("serviceId" in operation) return operation.serviceId;
   if ("backupId" in operation && operation.backupId) return operation.backupId;
-  if ("preparedRunId" in operation) return operation.preparedRunId;
   if ("candidateId" in operation && operation.candidateId) return operation.candidateId;
   if ("repository" in operation) return operation.repository;
   if ("extensionId" in operation && operation.extensionId) return operation.extensionId;

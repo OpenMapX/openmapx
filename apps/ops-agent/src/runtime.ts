@@ -56,12 +56,6 @@ export interface OpsExecutionContext {
   readonly artifactLease?: BorrowedArtifactTargetLease;
   readonly ownedTargetLease?: ArtifactTargetLease;
   readonly controlAuthority?: ExecutionHandle;
-  commitFeedProxyValidationFailure?(input: {
-    candidateDigest: string;
-    validationExitCode: number;
-    completionDigest: string;
-  }): Promise<void>;
-  markFeedProxyReloadAttempted?(): Promise<void>;
   signal: AbortSignal;
   emitLog(stream: "stdout" | "stderr", message: string): void;
   claim: OpsTrustedClaim;

@@ -108,14 +108,9 @@ assert_proxy_access`,
     expect(install).toMatch(
       /openmapx init \.[\s\S]*seed_operator_inputs[\s\S]*openmapx compose up[\s\S]*assert_operator_inputs/,
     );
-    // The agent must acquire the MOTIS lease before it serves health checks.
-    expect(install.slice(0, install.indexOf("assert_operator_inputs"))).not.toContain(
-      "openmapx services start",
-    );
     expect(script.match(/^ {2}seed_operator_inputs$/gm)).toHaveLength(1);
-    expect(install).toMatch(
-      /assert_operator_inputs[^\n]*\n[^\n]*rm -- [^\n]*transitous\.lock\.json[^\n]*gbfs-catalog\.lock\.json/,
-    );
+    // Data Manager selects the release's pins itself; no lock file is seeded.
+    expect(install).not.toMatch(/transitous\.lock\.json|gbfs-catalog\.lock\.json/);
     expect(script).toMatch(
       /--stop-after-swap[\s\S]*record_interrupted_inputs[\s\S]*restored_compose up[\s\S]*--resume --yes/,
     );
@@ -131,12 +126,7 @@ assert_proxy_access`,
     "different-id",
     "transitous",
     "gbfs",
-    "old-operation",
     "old-commit",
-    "pending",
-    "dangling-pending",
-    "receipt",
-    "execution",
     "invalid-pointer",
     "rewritten",
     "overlay",
@@ -167,18 +157,22 @@ sudo() {
   install "\${args[@]}"
 }
 running_service_container() { echo "$1"; }
+# Data Manager's mounts, as paths of the instance's infra/docker.
 docker() {
   if [[ "$*" == "exec data-manager cat /data/overrides/feeds-overlay.json" ]]; then
     cat "$instance_dir/infra/docker/data/overrides/feeds-overlay.json"
   else
-    [[ "$1 $2 $3" == "exec -i --workdir" && "$4" == "$instance_dir/infra/docker" && "$5 $6" == "ops-agent node" ]] || exit 12
-    (cd "$4" && shift 5 && "$@")
+    [[ "$1 $2 $3 $4" == "exec -i data-manager node" ]] || exit 12
+    shift 4
+    local script="$2"
+    shift 2
+    script="$(printf '%s' "$script" | sed -e "s|/var/lib/openmapx/catalog-pins|$instance_dir/infra/docker/catalog-pins|g" -e "s|\\"/data/|\\"$instance_dir/infra/docker/data/|g")"
+    node -e "$script" "$@"
   fi
 }
 seed_operator_inputs
 for lock in transitous.lock.json gbfs-catalog.lock.json; do
-  cmp "$root/infra/docker/$lock" "$old_dir/infra/docker/$lock"
-  [[ ! -e "$new_dir/infra/docker/$lock" ]] || exit 13
+  [[ ! -e "$old_dir/infra/docker/$lock" && ! -e "$new_dir/infra/docker/$lock" ]] || exit 13
 done
 select_pair() {
   local pins="$instance_dir/infra/docker/catalog-pins"
@@ -190,12 +184,11 @@ const pair = ${JSON.stringify(pair)};
 if (mode === "different-id") pair.generationId = "a".repeat(64);
 if (mode === "transitous" || mode === "gbfs") pair[mode].lockedBy = "changed";
 const pointer = {
-  version: 1, generationId: pair.generationId, fingerprint: "b".repeat(64),
+  version: 1, generationId: pair.generationId,
   committedAt: "2026-10-30T00:19:48.555Z",
-  operationKey: "opk1_" + (mode === "old-operation" ? "old" : host).repeat(8),
   commitId: host === "old" || mode === "old-commit" ? "05719707-2a6e-4250-bf76-27a790e7913e" : "fcf252c5-5e1e-49fb-96b6-b7987ff68a3c"
 };
-if (mode === "invalid-pointer") delete pointer.fingerprint;
+if (mode === "invalid-pointer") pointer.operationKey = "opk1_" + "a".repeat(32);
 fs.writeFileSync(dir + "/current.json", JSON.stringify(pointer));
 fs.writeFileSync(dir + "/generations/" + pair.generationId + ".json", JSON.stringify(pair));
 JS
@@ -210,10 +203,6 @@ cp "$old_dir/infra/docker/data/overrides/feeds-overlay.json" "$dest/data/overrid
 echo "check restored"
 record_interrupted_inputs
 case "$mode" in
-  pending) echo '{}' >"$dest/catalog-pins/pending.json" ;;
-  dangling-pending) ln -s missing "$dest/catalog-pins/pending.json" ;;
-  receipt) dir="$dest/state/ops-agent/control/catalog-commits"; mkdir -p "$dir"; echo '{}' >"$dir/initialization-$old_catalog_operation.json" ;;
-  execution) dir="$dest/state/ops-agent/control/executions"; mkdir -p "$dir"; echo '{}' >"$dir/$old_catalog_operation.json" ;;
   rewritten) echo >>"$dest/catalog-pins/current.json" ;;
   overlay) echo '{}' >"$dest/data/overrides/feeds-overlay.json" ;;
   linked-overlay) ln "$dest/data/overrides/feeds-overlay.json" "$dest/extra-copy.json" ;;

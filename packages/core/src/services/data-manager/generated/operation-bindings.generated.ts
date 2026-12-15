@@ -242,6 +242,13 @@ export async function inspectDataConfigurationFenceRequest<T>(
 ): Promise<T> {
   return inspectDataConfigurationFenceBound<T>(url, options);
 }
+const inspectTransitCredentialsBound = bindDataManagerOperation("inspectTransitCredentials");
+export async function inspectTransitCredentialsRequest<T>(
+  url: string,
+  options?: DataManagerRequestOptions,
+): Promise<T> {
+  return inspectTransitCredentialsBound<T>(url, options);
+}
 const inspectTransitSyncPreflightBound = bindDataManagerOperation("inspectTransitSyncPreflight");
 export async function inspectTransitSyncPreflightRequest<T>(
   url: string,
