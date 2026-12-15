@@ -51,9 +51,12 @@ for (let round = 0; round < input.rounds; round++) {
       },
     });
     await leases.release({ leaseId: lease.leaseId });
+    // Leave the target free for a moment so the other process gets turns too.
+    await new Promise((resolve) => setTimeout(resolve, 5));
   } catch (error) {
     if (!(error instanceof TargetBusyError)) throw error;
     refusedBy.push(error.holder.owner.executor);
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
 }
 process.stdout.write(JSON.stringify({ won, refusedBy }));
