@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -134,9 +135,7 @@ describe.skipIf(
     resetOpsClient();
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
-  async function harness(
-    options: { infraDir?: string; fence?: boolean; leases?: control.LeaseBackend } = {},
-  ) {
+  async function harness(options: { infraDir?: string; fence?: boolean } = {}) {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Owned PostgreSQL required");
     const sql = postgres(url, { max: 6 });
@@ -147,7 +146,6 @@ describe.skipIf(
         infraDir: root,
         role: "data-manager",
         serviceIds: ["data-manager"],
-        ...(options.leases ? { leases: options.leases } : {}),
       }),
       journal = control.createDataExecutionControlJournal(installation, sql),
       fence = options.fence ? createDataConfigurationMaintenance(sql, installation) : undefined;
@@ -415,9 +413,7 @@ describe.skipIf(
   /** A checkout whose applied generation names a plan with work, and
    * data-manager's `/link` on the durable runtime, both over one data
    * directory. Requests can be sent as the host CLI or the agent. */
-  async function linkFixture(
-    options: { fence?: boolean; entries?: HardlinkEntry[]; leases?: control.LeaseBackend } = {},
-  ) {
+  async function linkFixture(options: { fence?: boolean; entries?: HardlinkEntry[] } = {}) {
     const repo = mkdtempSync(join(tmpdir(), "omx-link-checkout-")),
       infra = join(repo, "infra", "docker"),
       data = join(infra, "data"),
@@ -431,7 +427,7 @@ describe.skipIf(
     symlinkSync(`generations/${revisionId}`, join(infra, services.CURRENT_CONFIGURATION));
     // Removed last, after the harness has closed the installation inside it.
     cleanups.push(async () => rmSync(repo, { recursive: true, force: true }));
-    const h = await harness({ infraDir: infra, fence: options.fence, leases: options.leases }),
+    const h = await harness({ infraDir: infra, fence: options.fence }),
       runtime = h.runtime();
     const entries = options.entries ?? [
       {
@@ -650,16 +646,17 @@ describe.skipIf(
     await leases.giveBack(agents);
   }, 60_000);
 
-  it("refuses without effect a lease the agent cannot be asked about", async () => {
-    const unreachable = control.remoteLeaseBackend(async () => {
-      throw new OpsClientError("timeout");
-    });
-    const { h, data, send } = await linkFixture({ fence: true, leases: unreachable });
+  it("refuses without effect a lease it cannot read from the store", async () => {
+    const { h, data, send } = await linkFixture({ fence: true });
     const leases = senderLeases(h.root);
     const held = await leases.take("host-cli", ["data-manager"]);
+    const file = join(control.leaseStoreDirectory(h.root), control.LEASE_STORE_FILE),
+      stored = readFileSync(file, "utf8");
+    writeFileSync(file, "{");
     await expect(send("host-cli", held.leaseId)).rejects.toMatchObject({ reason: "unavailable" });
     expect(await linkRows(h)).toEqual([]);
     expect(() => statSync(join(data, "valhalla", "osm-pbf", "planet.osm.pbf"))).toThrow();
+    writeFileSync(file, stored);
     await leases.giveBack(held);
   }, 60_000);
 

@@ -181,7 +181,7 @@ describe("Docker ignore policies, whatever builds them", () => {
   const complete = [...REQUIRED_DOCKERIGNORE_RULES, ...RETAINED_RULES, "scratch/"];
   it.each([
     "infra/docker/overrides/services/traefik/config/dynamic/auth.yml",
-    "infra/docker/state/ops-agent/leases.json",
+    "infra/docker/state/leases/leases.json",
     "infra/docker/backups/nightly/archive.tar",
     "infra/docker/backups/custom/part-*",
     "**/state/**/private.*",

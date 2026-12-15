@@ -1419,7 +1419,7 @@ exit "$CODE"
       return withFakes({
         files: {
           [`${updateDir}/attempt-1.json`]: JSON.stringify(attemptRecord),
-          "state/ops-agent/leases.json": JSON.stringify({
+          "state/leases/leases.json": JSON.stringify({
             version: 1,
             leases: input.leases ?? [lease()],
           }),
@@ -1516,7 +1516,7 @@ exit "$CODE"
           ...(input.third
             ? { [`${updateDir}/attempt-3.json`]: JSON.stringify(secondAttempt) }
             : {}),
-          "state/ops-agent/leases.json": JSON.stringify({ version: 1, leases: input.leases ?? [] }),
+          "state/leases/leases.json": JSON.stringify({ version: 1, leases: input.leases ?? [] }),
           "state/ops-agent/control-audit.jsonl": lines(input.audit ?? [startEntry]),
         },
         env: {

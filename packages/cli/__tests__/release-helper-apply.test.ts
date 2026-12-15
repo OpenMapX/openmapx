@@ -1076,12 +1076,15 @@ it("fails the soak and rolls back when a replaced service restarts", async () =>
 it("writes no agent state file in a form the previous release cannot read before it commits", async () => {
   installed();
   docker.unhealthyAfterRecreate("web");
-  const agentState = join(infraDir, "state", "ops-agent");
-  const before = filesUnder(agentState);
-  expect(before).toContain(LEASE_STORE_FILE);
+  // The agent's state and the lease store beside it.
+  const state = join(infraDir, "state");
+  const before = ["ops-agent", "leases"].flatMap((directory) =>
+    filesUnder(join(state, directory)).map((file) => join(directory, file)),
+  );
+  expect(before).toContain(join("leases", LEASE_STORE_FILE));
   await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
   for (const file of before)
-    expect(() => parseWithPreviousReleaseSchema(join(agentState, file))).not.toThrow();
+    expect(() => parseWithPreviousReleaseSchema(join(state, file))).not.toThrow();
   expect(() => coreServices.readGenerationRelease(infraDir, G0)).not.toThrow();
 });
 

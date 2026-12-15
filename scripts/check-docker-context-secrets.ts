@@ -44,7 +44,7 @@ const REQUIRED_DOCKERIGNORE_RULES = [
 
 const PRIVATE_PATHS = [
   "infra/docker/overrides/services/traefik/config/dynamic/auth.yml",
-  "infra/docker/state/ops-agent/leases.json",
+  "infra/docker/state/leases/leases.json",
   "infra/docker/backups/nightly/archive.tar",
   "infra/docker/.maintenance/status.json",
   "infra/docker/.runtime-recovery/journal.json",

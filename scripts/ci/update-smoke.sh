@@ -1263,7 +1263,7 @@ assert_killed_apply_held() {
   fi
   attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
-  leases="$(state_cat ops-agent/leases.json)" || fail "the lease store cannot be read"
+  leases="$(state_cat leases/leases.json)" || fail "the lease store cannot be read"
   killed_operation_key="$(ATTEMPT="$attempt" LEASES="$leases" node -e '
     const attempt = JSON.parse(process.env.ATTEMPT);
     const { leases } = JSON.parse(process.env.LEASES);
@@ -1306,7 +1306,7 @@ finish_killed_apply() {
     fail "the finish of $id recorded no second attempt"
   ! state_cat "ops-agent/release-updates/$id/attempt-3.json" >/dev/null 2>&1 ||
     fail "the finish of $id recorded more than one attempt"
-  leases="$(state_cat ops-agent/leases.json)" || fail "the lease store cannot be read"
+  leases="$(state_cat leases/leases.json)" || fail "the lease store cannot be read"
   audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
   FIRST="$first" SECOND="$second" LEASES="$leases" AUDIT="$audit" ID="$id" HELPER="$candidate" \
     OBSERVED="$work/launchers-finish-$name" node -e '

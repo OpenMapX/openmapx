@@ -30,8 +30,14 @@ const API_SERVICE = "api";
 const AGENT_INTEGRATION_STORE = `${AGENT_STATE}/ops-agent/custom-integrations`;
 /** The agent's records of those integrations, which the API reads, read-only, to verify them. */
 const AGENT_INTEGRATION_RECORDS = `${AGENT_STATE}/ops-agent/integrations`;
-/** Data-manager's own private control records, which only it mounts. */
-const DATA_MANAGER_PRIVATE_STATE = `${AGENT_STATE}/data-manager/control`;
+/**
+ * What only data-manager mounts: its own private control records, and the
+ * lease directory it shares with the host.
+ */
+const DATA_MANAGER_STATE = new Set([
+  `${AGENT_STATE}/data-manager/control`,
+  `${AGENT_STATE}/leases`,
+]);
 /** Traefik reads, read-only, its dynamic directory and its static file in the applied generation. */
 const AGENT_TRAEFIK_FILES = new Set([
   `${AGENT_STATE}/ops-agent/traefik/dynamic`,
@@ -367,7 +373,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           ) &&
           !(serviceId === "traefik" && AGENT_TRAEFIK_FILES.has(path) && readOnly) &&
           !(serviceId === WEB_SERVICE && path === UPDATE_STATUS_STATE && readOnly) &&
-          !(serviceId === "data-manager" && path === DATA_MANAGER_PRIVATE_STATE)
+          !(serviceId === "data-manager" && DATA_MANAGER_STATE.has(path))
         ) {
           violations.push({
             file: relative(root, manifestPath),

@@ -228,6 +228,11 @@
       "source": "@infra:state/data-manager/control",
       "target": "/var/lib/openmapx/control",
       "readOnly": false
+    },
+    {
+      "source": "@infra:state/leases",
+      "target": "/var/lib/openmapx/leases",
+      "readOnly": false
     }
   ],
   "exposure": {

@@ -56,7 +56,6 @@ import { releaseRootHeld } from "./host-release-admission";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { JOURNAL_EXECUTION_VERSION, type OpsJobJournal } from "./journal";
-import { LeaseRefused, runLeaseOperation } from "./lease-operations";
 import { createMaintenance, maintenanceCapacityReached, pendingHandoffs } from "./maintenance";
 import type { MaintenanceRuntime } from "./maintenance-runtime";
 import { planConfigurationMaintenance } from "./maintenance-source";
@@ -391,34 +390,6 @@ export function createAdmission(options: {
       const nowMs = now().getTime();
       const timing = validateTiming(parsed.issuedAt, parsed.expiresAt, nowMs);
       options.replay.accept(parsed.requestId, timing.expiresAtMs, nowMs);
-      if (
-        operation.kind === "lease.acquire" ||
-        operation.kind === "lease.read" ||
-        operation.kind === "lease.update"
-      ) {
-        if (!options.controlInstallation || !options.leaseStore)
-          throw new RequestGuardError("recovery_required", 409);
-        let value: unknown;
-        try {
-          value = await runLeaseOperation(
-            options.controlInstallation,
-            options.leaseStore,
-            role,
-            operation,
-          );
-        } catch (error) {
-          if (error instanceof LeaseRefused) throw new RequestGuardError("authorization", 403);
-          if (error instanceof TargetBusyError) throw new RequestGuardError("busy", 409);
-          // A busy store lock or a file system error may come after the store
-          // was written; only a lease rule refusal certainly wrote nothing.
-          if (error instanceof services.LockBusyError || (error as { code?: unknown }).code)
-            throw new RequestGuardError("runtime", 500);
-          throw new RequestGuardError("conflict", 409);
-        }
-        return reply
-          .code(200)
-          .send(opsSuccess(parsed.requestId, { execution: "sync", kind, value }));
-      }
       const policy = OPS_KIND_POLICIES[operation.kind];
       const operationFingerprint = opsOperationFingerprint(operation);
       // Data-manager's image is pulled on the host, never by the agent.

@@ -2,7 +2,6 @@ import { join } from "node:path";
 import {
   leaseStoreDirectory,
   loadControlStartup,
-  localLeaseBackend,
   openLeaseStore,
 } from "@openmapx/core/build-artifacts";
 import { initializeManagedCatalogPins } from "@openmapx/core/catalog-pins";
@@ -181,8 +180,8 @@ async function main(): Promise<void> {
       services.prepareAgentStateDirectories(paths.infraDir);
       services.prepareAnonymousRegistry(paths.infraDir);
     });
-    // Every lease lives in the agent's own state; the agent applies its rules
-    // to its own operations and on behalf of data-manager and the host CLI.
+    // Every lease lives in one store, which the agent, the host CLI and
+    // data-manager each open.
     const leaseStore = openLeaseStore({
       directory: leaseStoreDirectory(paths.infraDir),
       purpose: "ops-agent",
@@ -196,7 +195,6 @@ async function main(): Promise<void> {
         ...[...builtInServices, ...communityServices].map((s) => s.manifest.id),
         ...startRetiredIds,
       ],
-      leases: localLeaseBackend(leaseStore),
     });
     if (controlStartup.reason) console.error(controlStartup.reason);
     if (controlStartup.installation) {

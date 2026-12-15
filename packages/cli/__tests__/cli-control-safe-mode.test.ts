@@ -80,7 +80,7 @@ const store = () =>
   control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" });
 
 const auditLog = () =>
-  readFileSync(join(control.leaseStoreDirectory(infraDir), "control-audit.jsonl"), "utf8")
+  readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));

@@ -407,21 +407,28 @@ describe("Gate C — host authority", () => {
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
   // biome-ignore-start lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
-  it("lets data-manager mount only its own private records under the state directory", () => {
+  it("lets data-manager mount only its own private records and the lease directory under the state directory", () => {
     withManifests(
       {
         "data-manager": {
           bindMounts: [
             { source: "@infra:state/data-manager/control", target: "/var/lib/openmapx/control" },
+            { source: "@infra:state/leases", target: "/var/lib/openmapx/leases" },
+            { source: "@infra:state/leases/..", target: "/mnt/state" },
           ],
         },
         api: {
-          bindMounts: [{ source: "@infra:state/data-manager/control", target: "/mnt/records" }],
+          bindMounts: [
+            { source: "@infra:state/data-manager/control", target: "/mnt/records" },
+            { source: "@infra:state/leases", target: "/mnt/leases" },
+          ],
         },
       },
       (details) =>
-        expect(details).toEqual([
+        expect(details.sort()).toEqual([
           'service "api" mounts the operations agent\'s state (@infra:state/data-manager/control)',
+          'service "api" mounts the operations agent\'s state (@infra:state/leases)',
+          'service "data-manager" mounts the operations agent\'s state (@infra:state/leases/..)',
         ]),
     );
   });

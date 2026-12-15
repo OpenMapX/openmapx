@@ -26,8 +26,8 @@ import { fsyncDirectory } from "../release-files";
  * updates; the backup-store lock is held for a whole backup.
  *
  * Holders run in different PID namespaces: the agent and its fixed CLI in the
- * agent's container, the configuration helper in its own container and the
- * host CLI on the host. A lock is reclaimed only when its holder is provably
+ * agent's container, the configuration helper and Data Manager in their own
+ * containers and the host CLI on the host. A lock is reclaimed only when its holder is provably
  * gone: the machine booted since, or the holder shares this PID namespace and
  * its process has ended, or the container it ran in is no longer running.
  * Anything else is refused with the holder named, for `openmapx control clear`.
