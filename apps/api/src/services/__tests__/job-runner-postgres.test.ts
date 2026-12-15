@@ -164,6 +164,20 @@ describe.skipIf(
     expect(wake).toHaveBeenCalledTimes(1);
   });
 
+  it("wakes the API worker for any job a serve-only API process queued", async () => {
+    const wake = vi.spyOn(jobRunner, "wake");
+    // A request to a serve-only process, whose own runner never pumps.
+    const job = await seed("integration.reload", {}, "queued");
+    await jobRunner.reconcile();
+    expect(wake).toHaveBeenCalledTimes(1);
+    expect((await row(job.id)).status).toBe("queued");
+    // A host's receipt of its own work is never claimed, so it wakes nothing.
+    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, job.id));
+    await seed("backup.schedule.run", {}, "queued");
+    await jobRunner.reconcile();
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
   const jobsMarked = async (marker: string) => {
     const found = await state.db
       .select()

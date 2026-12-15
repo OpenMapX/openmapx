@@ -43,6 +43,7 @@ import {
   snapshotPlaceResolvers,
 } from "@openmapx/place-ids";
 import type { FastifyInstance } from "fastify";
+import { apiRunsBackgroundWork } from "./background-work";
 import { extensionSql, integrationSql } from "./db";
 import { applyExtensionMigrations, schemaAheadAttentionKey } from "./extension-migrations";
 import { assertBundleImports } from "./integration-bundle-imports";
@@ -1305,7 +1306,11 @@ let scheduler: IntegrationScheduler | null = null;
 
 /** The scheduler of every integration's tasks, created on first use. */
 function integrationScheduler(): IntegrationScheduler {
-  scheduler ??= createIntegrationScheduler({ runs: createTaskRunStore(), log: hostLog });
+  scheduler ??= createIntegrationScheduler({
+    runs: createTaskRunStore(),
+    log: hostLog,
+    runTasks: apiRunsBackgroundWork(),
+  });
   return scheduler;
 }
 

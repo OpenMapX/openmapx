@@ -307,6 +307,8 @@ export const activityAdminOperations = {
       ...common,
       200: adminStream("text/event-stream"),
       404: adminJson(httpErrorSchema),
+      // A serve-only API process does not run jobs, so it has no live events; poll the job.
+      503: adminJson(httpErrorSchema),
     },
   },
 } as const satisfies Record<string, AdminOperation>;
