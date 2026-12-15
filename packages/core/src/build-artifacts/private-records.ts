@@ -15,6 +15,8 @@ import {
 } from "./execution-rows";
 import { AnchoredDirectory, identity } from "./filesystem";
 import {
+  DATA_MANAGER_CONTAINER_LEASE_DIRECTORY,
+  dataManagerLeaseBackend,
   type LeaseBackend,
   leaseStoreDirectory,
   localLeaseBackend,
@@ -30,12 +32,17 @@ export function controlPrivateRoot(infraDir: string, role: ControlIssuer): strin
 }
 /** Data-manager's private records, as its container mounts them. */
 export const DATA_MANAGER_CONTAINER_PRIVATE_ROOT = "/var/lib/openmapx/control";
-/** Creates each role's private record directory; render and host commands call it. */
+/**
+ * Creates each role's private record directory and the lease directory, as
+ * the host user and before Docker could create a mount source as root; render
+ * and host commands call it.
+ */
 export function provisionControlDirectories(infraDir: string): void {
   const infra = new AnchoredDirectory(infraDir);
   try {
     const state = infra.directory("state", true);
     try {
+      state.directory("leases", true, true).close();
       for (const role of CONTROL_ROLES) {
         const roleRoot = state.directory(role, true);
         try {
@@ -56,7 +63,7 @@ const installations = new WeakMap<object, InstallationState>();
 export function registerControlInstallation(state: InstallationState): void {
   installations.set(state.installation, state);
 }
-/** The agent's own lease store, as its processes and the host CLI see it. */
+/** The lease store, as the host CLI and the agent's processes see it. */
 export function agentStoreLeases(infraDir: string, role: ControlIssuer): LeaseBackend {
   return localLeaseBackend(
     openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: role }),
@@ -78,8 +85,6 @@ export function openControlInstallation(options: {
   role: ControlIssuer;
   serviceIds?: readonly string[];
   container?: boolean;
-  /** Data-manager and the host CLI pass the agent's routes; others use its store. */
-  leases?: LeaseBackend;
 }): ControlInstallation {
   if (options.serviceIds?.length) targetSchema.parse([...new Set(options.serviceIds)].sort());
   const container = options.container === true && options.role === "data-manager";
@@ -107,12 +112,27 @@ export function openControlInstallation(options: {
       data.close();
     }
     const installation = Object.freeze({ role: options.role }) as ControlInstallation;
+    const registeredTargets = new Set(options.serviceIds ?? []);
+    // Data-manager opens the same store under the limits of its role; its
+    // registered services are fixed at startup.
+    const leases =
+      options.role === "data-manager"
+        ? dataManagerLeaseBackend(
+            openLeaseStore({
+              directory: container
+                ? DATA_MANAGER_CONTAINER_LEASE_DIRECTORY
+                : leaseStoreDirectory(options.infraDir),
+              purpose: options.role,
+            }),
+            () => registeredTargets,
+          )
+        : agentStoreLeases(options.infraDir, options.role);
     installations.set(installation, {
       installation,
       privateRoot,
       dataRoot,
-      registeredTargets: new Set(options.serviceIds ?? []),
-      leases: options.leases ?? agentStoreLeases(options.infraDir, options.role),
+      registeredTargets,
+      leases,
       rows: roleExecutionRows(options.role, options.infraDir, privateRoot),
     });
     privateRoot = undefined;

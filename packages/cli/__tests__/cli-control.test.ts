@@ -86,7 +86,7 @@ async function held(ownerKind = "service.stop") {
   return execution;
 }
 const auditLog = () =>
-  readFileSync(join(control.leaseStoreDirectory(infraDir), "control-audit.jsonl"), "utf8")
+  readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -126,7 +126,7 @@ describe("openmapx control", () => {
     expect(text).toContain("service.restart opk1_unknown (recovery_required)");
     expect(text).not.toContain("opk1_finished");
     writeFileSync(
-      join(control.leaseStoreDirectory(infraDir), "control-audit.jsonl"),
+      join(infraDir, "state/ops-agent/control-audit.jsonl"),
       `${JSON.stringify({ action: "resolve", operationKey: "opk1_unknown", as: "failed" })}\n`,
     );
     printed = [];

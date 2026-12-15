@@ -30,11 +30,8 @@ import {
   isDataExecutionTerminal,
   LOCAL_DATA_EXECUTION_KINDS,
 } from "@openmapx/core/data-manager-contracts";
-import {
-  type ExecutionRef,
-  OpsClientError,
-  type VerifiedParentExecution,
-} from "@openmapx/core/ops";
+import type { ExecutionRef, VerifiedParentExecution } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import type postgres from "postgres";
 import { jobChildLogger } from "../../logger.js";
 import { opsClient } from "../../ops-client.js";
@@ -140,10 +137,6 @@ async function releaseOwnLease(
   if (held) await releaseArtifactTargetLease(held);
   await store.recordReleased(execution.executionId);
 }
-/** Agent answers that refuse a lease acquisition before it records anything. */
-const PRE_EFFECT_REFUSALS = new Set(["authorization", "validation", "busy", "conflict"]);
-/** Repeats of a lost acquisition: 250 ms doubling to 8 s, about 32 s in all. */
-const ACQUIRE_RETRIES = 8;
 export function createDataExecutionRuntime(deps: {
   store: DataExecutionStore;
   dispatch(input: DataExecutionInput, context: DataExecutionContext): Promise<DataExecutionResult>;
@@ -371,27 +364,18 @@ export function createDataExecutionRuntime(deps: {
     );
     // A hardlink application sent with a lease id runs under its sender's
     // lease, and a short traffic run under none. Other executions claim their
-    // targets first: a held target, or an agent that cannot answer, ends the
-    // execution as failed before any effect, with its publication unchanged.
-    // A timeout or transport failure may come after the agent recorded the lease,
-    // so the same acquisition, which returns an existing lease, is repeated for
-    // about 30 seconds, long enough for the agent to restart.
+    // targets first: a held target, or a lease store whose lock stays busy,
+    // ends the execution as failed before any effect, with its publication
+    // unchanged.
     let lease: ArtifactTargetLease | undefined;
     let refusal: unknown;
-    for (let attempt = 0; leased && !lease && !refusal; attempt += 1)
+    if (leased)
       try {
         lease = await acquireArtifactTargetLease({ serviceIds: targets, owner: authority });
       } catch (error) {
-        if (!(error instanceof TargetBusyError || error instanceof OpsClientError)) throw error;
-        const delayMs = Math.min(250 * 2 ** attempt, 8000);
-        if (
-          error instanceof TargetBusyError ||
-          PRE_EFFECT_REFUSALS.has(error.errorClass) ||
-          attempt >= ACQUIRE_RETRIES ||
-          now() + delayMs >= record.status.deadlineAt
-        )
-          refusal = error;
-        else await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (!(error instanceof TargetBusyError || error instanceof services.LockBusyError))
+          throw error;
+        refusal = error;
       }
     await owner.begin(authority);
     const controller = new AbortController();

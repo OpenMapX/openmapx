@@ -239,7 +239,6 @@ const DOTTED_IDENTIFIERS = new Set([
   "configuration.candidate.read",
   "data.link",
   "data.operation.run",
-  "lease.read",
   "service.batch.run",
   "service.build",
 ]);

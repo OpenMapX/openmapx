@@ -16,7 +16,6 @@ import {
 import {
   canonicalJson,
   createControlRootOperationKey,
-  OpsClientError,
   opsExecutionBudget,
 } from "@openmapx/core/ops";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
@@ -33,14 +32,10 @@ import type { DataExecutionRuntime } from "./runtime.js";
 import { DataExecutionConflict, dataExecutionInputFingerprint } from "./store.js";
 import { retainDataPublication } from "./worker-scope.js";
 
-/** Whether a refusal before any work came from another holder rather than an
- * agent that did not answer. */
+/** Whether a refusal before any work came from another holder rather than a
+ * lease store that could not be written. */
 function refusedBusy(error: unknown): boolean {
-  return (
-    error instanceof TargetBusyError ||
-    (error instanceof OpsClientError &&
-      (error.errorClass === "busy" || error.errorClass === "conflict"))
-  );
+  return error instanceof TargetBusyError;
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -229,7 +224,7 @@ export function createDataExecutionReceiver(deps: {
                 `Data execution ${status.id} ended ${final?.status ?? "unobserved"}`,
             ),
             // Refused before it ran: busy when another holder has data-manager,
-            // unavailable when the agent did not answer the lease request.
+            // unavailable when the lease store could not be written.
             { statusCode: refusal === undefined || refusedBusy(refusal) ? 409 : 503 },
           );
         return outcome.value;

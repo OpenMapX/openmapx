@@ -1098,7 +1098,7 @@ rehearsal_restore_instance() {
     console.log(state.lease.leaseId);
   ' "$new_dir/infra/docker/state/restore-instance.json")" || fail "the progress file names no lease"
   # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
-  sudo -n cat "$new_dir/infra/docker/state/ops-agent/leases.json" | LEASE="$lease" node -e '
+  sudo -n cat "$new_dir/infra/docker/state/leases/leases.json" | LEASE="$lease" node -e '
     const { leases } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
     const lease = leases.find((entry) => entry.leaseId === process.env.LEASE);
     if (!lease) process.exit(1);

@@ -139,12 +139,6 @@ export {
   linkGeneration,
   readGenerationHardlinkPlan,
 } from "./generation-link";
-export {
-  type LeaseOperation,
-  type LeaseSender,
-  opsClientLeaseSender,
-  remoteLeaseBackend,
-} from "./lease-remote";
 export * from "./lease-store";
 export {
   type ControlChildPhase,

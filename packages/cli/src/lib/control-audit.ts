@@ -1,11 +1,12 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { leaseStoreDirectory } from "@openmapx/core/build-artifacts";
 import { log } from "./output";
 
-/** The host operator's audit file, in the agent's state beside its lease store. */
+const auditDirectory = (infraDir: string) => join(infraDir, "state", "ops-agent");
+
+/** The host operator's audit file, in the agent's state. */
 export function controlAuditPath(infraDir: string): string {
-  return join(leaseStoreDirectory(infraDir), "control-audit.jsonl");
+  return join(auditDirectory(infraDir), "control-audit.jsonl");
 }
 
 /**
@@ -16,7 +17,7 @@ export function controlAuditPath(infraDir: string): string {
 export function appendControlAudit(infraDir: string, entry: Record<string, unknown>): void {
   const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
   // Safe mode may be the first control command on an installation.
-  mkdirSync(leaseStoreDirectory(infraDir), { recursive: true, mode: 0o700 });
+  mkdirSync(auditDirectory(infraDir), { recursive: true, mode: 0o700 });
   const fd = openSync(controlAuditPath(infraDir), "a", 0o600);
   try {
     writeSync(fd, `${line}\n`);

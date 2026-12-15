@@ -2036,7 +2036,7 @@ export class CrashHost {
 
   /** The leases the agent's lease store holds, with their owner and targets. */
   heldLeases(): HeldLease[] {
-    const file = join(this.infraDir, "state", "ops-agent", "leases.json");
+    const file = join(this.infraDir, "state", "leases", "leases.json");
     if (!existsSync(file)) return [];
     const store = JSON.parse(readFileSync(file, "utf8")) as {
       leases?: Array<{

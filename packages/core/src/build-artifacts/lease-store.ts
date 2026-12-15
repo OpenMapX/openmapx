@@ -14,6 +14,7 @@ import {
   type LeaseRecord,
   type LeaseSettlement,
   leaseChildIntentSchema,
+  leaseRecordSchema,
   leaseSettlementSchema,
   leaseStoreRecordSchema,
   leaseTargetsSchema,
@@ -31,11 +32,12 @@ import { assertOwnDirectory } from "../services/configuration-ownership";
 import { type ContainerRunning, withRecoverableLock } from "../services/recoverable-lock";
 
 /**
- * Target leases, in the operations agent's own state directory, which no other
- * service mounts. Every writer that changes containers claims its targets here
- * first: the agent for its own operations and on behalf of data-manager, the
- * configuration helper while the agent is replaced, the agent's fixed CLI
- * children, and the host CLI, which writes the file itself.
+ * Target leases, in their own state directory, `infra/docker/state/leases`.
+ * Every writer that changes containers or the data they serve claims its
+ * targets here first: the host CLI, the agent and its helpers, and
+ * data-manager, which mounts this directory and nothing else of the host's
+ * state. Each opens the file itself; data-manager only through
+ * {@link dataManagerLeaseBackend}.
  *
  * The file is replaced atomically under a recoverable lock, held only for the
  * read and write, never across a Docker effect. A lease names its owner and
@@ -178,7 +180,7 @@ function readStore(path: string): StoreFile {
 }
 
 export function openLeaseStore(options: {
-  /** The agent's state directory, `infra/docker/state/ops-agent`. */
+  /** The lease directory, {@link leaseStoreDirectory}. */
   directory: string;
   purpose: string;
   containerRunning?: ContainerRunning;
@@ -191,7 +193,7 @@ export function openLeaseStore(options: {
     update<T>(change: (leases: StoredLeaseRecord[]) => T): Promise<T> {
       const run = queue.then(() => {
         mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-        // Another user, such as a CLI run with sudo, would leave a store the agent cannot read.
+        // Another user, such as a CLI run with sudo, would leave a store the services cannot read.
         assertOwnDirectory(options.directory);
         return withRecoverableLock(
           lock,
@@ -222,9 +224,11 @@ export function openLeaseStore(options: {
   };
 }
 
+/** The lease directory on the host. Data-manager mounts it at {@link DATA_MANAGER_CONTAINER_LEASE_DIRECTORY}. */
 export function leaseStoreDirectory(infraDir: string): string {
-  return join(infraDir, "state", "ops-agent");
+  return join(infraDir, "state", "leases");
 }
+export const DATA_MANAGER_CONTAINER_LEASE_DIRECTORY = "/var/lib/openmapx/leases";
 
 /**
  * Latest owner deadline of any non-settled lease naming each target service. A
@@ -441,9 +445,8 @@ export const controlChildReservationSchema: z.ZodType<ControlChildReservation> =
 );
 
 /**
- * The lease calls every role makes. The agent, its fixed CLI children, its
- * configuration helper and the host CLI use the store directly; data-manager
- * asks the agent, which applies the same rules on its behalf.
+ * The lease calls every role makes, each on the store itself. Data-manager's
+ * are limited to its own leases ({@link dataManagerLeaseBackend}).
  */
 export interface LeaseBackend {
   acquire(input: {
@@ -699,7 +702,7 @@ export const leaseRules = {
   },
 };
 
-/** The agent's own lease backend over its store. */
+/** The lease backend of the host CLI, the agent and its helpers over the store. */
 export function localLeaseBackend(
   store: LeaseStore,
   now: () => number = Date.now,
@@ -715,6 +718,102 @@ export function localLeaseBackend(
     settle: (input) => store.update((leases) => leaseRules.settle(leases, input)),
     cancel: (input) => store.update((leases) => leaseRules.cancel(leases, input)),
     release: (input) => store.update((leases) => leaseRules.release(leases, input)),
+  };
+}
+
+export class LeaseRefused extends Error {
+  constructor() {
+    super("Lease operation is not permitted");
+  }
+}
+
+/**
+ * Data-manager's leases. It opens the same store as the host, with the limits
+ * of its role: it takes leases only for its own executions, on the services
+ * it is registered for, and never of a release or maintenance kind; it
+ * changes only leases it owns, and sees those and any lease on data-manager
+ * itself. It reads no other lease and adopts no child. Every lease it
+ * returns passes the strict schema, so a record a later release wrote fails
+ * closed.
+ */
+export function dataManagerLeaseBackend(
+  store: LeaseStore,
+  registeredTargets: () => Iterable<string>,
+  now: () => number = Date.now,
+): LeaseBackend {
+  const role = "data-manager";
+  const sent = (lease: StoredLeaseRecord) => leaseRecordSchema.parse(lease) as StoredLeaseRecord;
+  const owned = (lease: StoredLeaseRecord | undefined) =>
+    lease && lease.owner.executor === role ? lease : undefined;
+  /** The caller's own lease, or undefined; `required` refuses anything else. */
+  const change = <T>(
+    leaseId: string,
+    required: boolean,
+    run: (leases: StoredLeaseRecord[], current: StoredLeaseRecord) => T,
+  ) =>
+    store.update((leases) => {
+      const current = owned(leases.find((value) => value.leaseId === leaseId));
+      if (current) return run(leases, current);
+      if (required) throw new LeaseRefused();
+      return undefined;
+    });
+  return {
+    async acquire(input) {
+      const registered = new Set(registeredTargets());
+      if (
+        input.owner.executor !== role ||
+        input.ownerKind === "release.apply" ||
+        (RELEASE_ROOT_KINDS as readonly string[]).includes(input.ownerKind) ||
+        input.targets.some((target) => !registered.has(target))
+      )
+        throw new LeaseRefused();
+      return sent(await store.update((leases) => leaseRules.acquire(leases, input, now())));
+    },
+    async read(leaseId) {
+      // Another holder's lease on data-manager is shown, never changed, so
+      // data-manager can check the lease a hardlink plan's sender names.
+      const lease = store.get(leaseId);
+      const shown = owned(lease) ?? (lease?.targets.includes(role) ? lease : undefined);
+      return shown ? sent(shown) : undefined;
+    },
+    async delegate(input) {
+      const child = input.child;
+      const lease = await change(input.leaseId, true, (leases, current) => {
+        // The store's rules check the edge itself; data-manager issues only
+        // the agent's own operations, directly under its own execution.
+        if (
+          child.parentKey !== null ||
+          child.recipient !== "ops-agent" ||
+          canonicalJson(child.parent) !== canonicalJson(current.owner) ||
+          !(childPhaseKinds as Record<string, readonly string[]>)[child.phase]?.includes(
+            child.kind,
+          ) ||
+          child.execution.deadlineAt > current.owner.deadlineAt
+        )
+          throw new LeaseRefused();
+        return leaseRules.delegate(leases, { leaseId: current.leaseId, child }, now());
+      });
+      return sent(lease as StoredLeaseRecord);
+    },
+    async settle(input) {
+      // Data-manager's children are the agent's own operations, which settle themselves.
+      if (input.key !== null) throw new LeaseRefused();
+      const lease = await change(input.leaseId, true, (leases, current) =>
+        leaseRules.settle(leases, { ...input, leaseId: current.leaseId }),
+      );
+      return sent(lease as StoredLeaseRecord);
+    },
+    async cancel(input) {
+      const lease = await change(input.leaseId, false, (leases, current) =>
+        leaseRules.cancel(leases, { leaseId: current.leaseId, key: input.key }),
+      );
+      return lease ? sent(lease) : undefined;
+    },
+    async release(input) {
+      await change(input.leaseId, false, (leases, current) =>
+        leaseRules.release(leases, { leaseId: current.leaseId }),
+      );
+    },
   };
 }
 

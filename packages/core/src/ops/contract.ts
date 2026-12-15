@@ -78,7 +78,6 @@ import {
 import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
-import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
 import {
   RELEASE_MAINTENANCE_BUDGET_MS,
   releaseProgressStatusSchema,
@@ -249,9 +248,6 @@ export const OPS_OPERATION_KINDS = [
   "transitousLock.approve",
   "gbfsCatalogLock.inspect",
   "transitousPin.inspect",
-  "lease.acquire",
-  "lease.read",
-  "lease.update",
 ] as const;
 
 export type OpsOperationKind = (typeof OPS_OPERATION_KINDS)[number];
@@ -406,9 +402,6 @@ export const OPS_KIND_POLICIES = {
   // Read-only, for the admin panel: the pins, never a proposal or a change.
   "transitousPin.inspect": sync("api", 30_000),
   // Data-manager claims targets through the agent.
-  "lease.acquire": sync("data-manager", 15_000, 256 * 1024),
-  "lease.read": sync("data-manager", 15_000, 256 * 1024),
-  "lease.update": sync("data-manager", 15_000, 256 * 1024),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
 /** Read streams/diagnostics do not acquire control-root authority or a retention dependency. */
@@ -806,7 +799,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   pairedPinApprovalInputSchema,
   kindOnly("gbfsCatalogLock.inspect"),
   kindOnly("transitousPin.inspect"),
-  ...leaseOperationSchemas,
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
 export type TrustedConfigurationApplyOperation = Extract<
@@ -1901,7 +1893,6 @@ export const OPS_RESULT_SCHEMAS = {
     lockedAt: timestampSchema,
     lockedBy: actorLabelSchema,
   }),
-  ...leaseResultSchemas,
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 
 export type OpsResultFor<K extends OpsOperationKind> = z.infer<(typeof OPS_RESULT_SCHEMAS)[K]>;

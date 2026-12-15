@@ -17,6 +17,8 @@ Use this guide when changing service operations in the API, CLI, operations agen
 | Data-manager         | Job records and `data_manager.configuration_fence` | Whether data preparation can proceed during maintenance        |
 | Update helper        | Handoff and progress records                       | Which recreation steps completed while replacing the agent     |
 
+Target leases are one shared record in `infra/docker/state/leases`. The host CLI, the agent and data-manager each open it and claim their targets before changing a service or the data it serves. Data-manager mounts only this directory. It takes leases for its own data jobs on the services it prepares data for, never a release or maintenance lease, and changes only leases it owns.
+
 Keep Docker operations and registry credentials in the agent. Authenticate requests by role and bind each operation to its permitted resources. Derive the target set from the actual effects, including dependencies and helper processes. A child's key, deadline, body and target grant must agree with the parent's record.
 
 ## Agent operations
