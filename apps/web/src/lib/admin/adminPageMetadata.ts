@@ -17,7 +17,6 @@ export type AdminPageTitle =
   | "userDetail"
   | "data"
   | "osm"
-  | "transfers"
   | "transit"
   | "operations"
   | "search"

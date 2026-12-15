@@ -224,7 +224,7 @@ it.each([false, true])(
           previewFingerprint: "a".repeat(64),
           expectedCurrentRevisionId: null,
         },
-        operationFingerprint = ops.opsOperationFingerprint(operation),
+        operationFingerprint = control.controlDigest(operation),
         execution = {
           executor: "host-cli" as const,
           principal: "host-cli" as const,

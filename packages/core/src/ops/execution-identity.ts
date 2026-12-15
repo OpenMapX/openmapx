@@ -47,7 +47,6 @@ export const OPS_SETTLEMENT_MS = 30_000 as const;
 const futureBudgets: Readonly<Record<string, number>> = {
   "artifactTransfer.import": 72 * 3600_000,
   "artifactTransfer.export": 72 * 3600_000,
-  "artifactTransfer.validate": 72 * 3600_000,
   "catalog.validate": 72 * 3600_000,
   "catalog.activate": 3600_000,
   "data.overturePull": 24 * 3600_000,
@@ -90,11 +89,7 @@ export function opsExecutionBudget(kind: string): { processMs: number; settlemen
   return { processMs, settlementMs: OPS_SETTLEMENT_MS };
 }
 export function opsExecutionMaximumMs(kind: string): number {
-  return [
-    "artifactTransfer.import",
-    "artifactTransfer.export",
-    "artifactTransfer.validate",
-  ].includes(kind)
+  return ["artifactTransfer.import", "artifactTransfer.export"].includes(kind)
     ? OPS_MAX_EXECUTION_MS
     : opsExecutionBudget(kind).processMs;
 }

@@ -131,22 +131,6 @@ const emptyInventory = {
   instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
 };
 
-const transferIdentity = {
-  executionId: "job1_abcdefghijklmnop",
-  operationKey: "opk1_abcdefghijklmnop",
-  fingerprint: "a".repeat(64),
-  executionDeadlineAt: "2026-10-29T00:00:00.000Z",
-};
-const transferClaim = {
-  claimId: "91a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-  stageId: "81a78b3e-208b-4ba4-9ddf-870fbdf1da22",
-  ownerId: "admin",
-  purpose: "prepared-artifact" as const,
-  use: "validate-build" as const,
-  identity: transferIdentity,
-  sha256: "a".repeat(64),
-  bytes: 4,
-};
 const candidatePayload = {
   domain: "maps.example.test",
   serviceConfigs: [],
@@ -168,77 +152,6 @@ const preparedCandidate = prepareConfigurationCandidate({
   }),
 });
 const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
-  "artifactTransfer.capabilities": { kind: "artifactTransfer.capabilities", ownerId: "admin" },
-  "artifactTransfer.export": {
-    kind: "artifactTransfer.export",
-    serviceId: "osrm",
-    ownerId: "admin",
-    expectedArtifactFingerprint: "a".repeat(64),
-  },
-  "artifactTransfer.previewImport": {
-    kind: "artifactTransfer.previewImport",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-  },
-  "artifactTransfer.import": {
-    kind: "artifactTransfer.import",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-    expectedSha256: "a".repeat(64),
-    previewFingerprint: "b".repeat(64),
-    expectedCurrentRevisionId: null,
-  },
-  "artifactTransfer.validate": {
-    kind: "artifactTransfer.validate",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-    purpose: "prepared-artifact",
-  },
-  "artifactTransfer.create": {
-    kind: "artifactTransfer.create",
-    ownerId: "admin",
-    purpose: "prepared-artifact",
-    direction: "upload",
-    operationKey: "opk1_abcdefghijklmnop",
-    declaredBytes: 4,
-  },
-  "artifactTransfer.list": {
-    kind: "artifactTransfer.list",
-    ownerId: "admin",
-    limit: 50,
-    offset: 0,
-  },
-  "artifactTransfer.inspect": {
-    kind: "artifactTransfer.inspect",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-    purpose: "prepared-artifact",
-  },
-  "artifactTransfer.delete": {
-    kind: "artifactTransfer.delete",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-  },
-  "artifactTransfer.claim": {
-    kind: "artifactTransfer.claim",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-    purpose: "prepared-artifact",
-    use: "validate-build",
-    identity: transferIdentity,
-    expectedSha256: "a".repeat(64),
-  },
-  "artifactTransfer.inspectClaim": {
-    kind: "artifactTransfer.inspectClaim",
-    stageId: transferClaim.stageId,
-    ownerId: "admin",
-    identity: transferIdentity,
-  },
-  "artifactTransfer.settle": {
-    kind: "artifactTransfer.settle",
-    claim: transferClaim,
-    settlement: { outcome: "unknown", receiptId: "retained" },
-  },
   "docker.status": { kind: "docker.status" },
   "stack.status": { kind: "stack.status" },
   "services.inspect": { kind: "services.inspect" },

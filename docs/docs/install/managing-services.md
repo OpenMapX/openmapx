@@ -125,4 +125,4 @@ Use `pg_stat_activity` to distinguish `openmapx-api`, `openmapx-api-integrations
 
 ## Move prepared data between instances
 
-Use **Data → Prepared transfers** or [export and import a build](./preparing-data.md#building-on-another-host). Keep consumers stopped through publication and linking. An upload or validation alone does not publish the data.
+[Export and import a build](./preparing-data.md#building-on-another-host) on the hosts. Keep consumers stopped through publication and linking.

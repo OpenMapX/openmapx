@@ -1181,10 +1181,9 @@ describe("registerBodyReadDeadline", () => {
 
   async function listening(ms = DEADLINE_MS) {
     const app = Fastify();
-    registerBodyReadDeadline(app, { ms, exemptRoutePrefixes: ["/transfers"] });
+    registerBodyReadDeadline(app, { ms });
     app.post("/limited", { bodyLimit: 10 }, async () => ({ ok: true }));
     app.post("/stalled", async () => ({ ok: true }));
-    app.post("/transfers/content", async () => ({ ok: true }));
     // Outlast the deadline without a body to read, as an administrator
     // operation waiting on a job or a log stream does.
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1237,21 +1236,6 @@ describe("registerBodyReadDeadline", () => {
       const elapsed = await closedAt;
       expect(elapsed).toBeGreaterThanOrEqual(DEADLINE_MS - 20);
       expect(elapsed).toBeLessThan(DEADLINE_MS + 1500);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("leaves the routes it exempts to read as slowly as they need", async () => {
-    const { app, port } = await listening();
-    try {
-      const { socket, closedAt } = stall(port, "/transfers/content");
-      const state = await Promise.race([
-        closedAt.then(() => "closed"),
-        new Promise((resolve) => setTimeout(() => resolve("open"), DEADLINE_MS * 4)),
-      ]);
-      expect(state).toBe("open");
-      socket.destroy();
     } finally {
       await app.close();
     }

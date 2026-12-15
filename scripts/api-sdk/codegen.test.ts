@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, copyAdminServiceBackup } from "./service-admin.generated";
+      import { streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, copyAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -144,17 +144,12 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
           response.data.manifest.provides?.forEach(entry => { const capability: string = typeof entry === "string" ? entry : entry.capability; });
         }
       });
-      uploadAdminArtifactTransferContent("stage",new Blob([new Uint8Array([0,255])]),{client:undefined});
-      // @ts-expect-error Uploads accept opaque Blob bodies, not JSON.
-      uploadAdminArtifactTransferContent("stage",{body:"invalid"});
-      downloadAdminArtifactTransferContent("stage",{onByteChunk:async(chunk,signal)=>{for(const value of chunk){const byte:number=value;}signal.throwIfAborted();}}).then(response=>{if(response.status===200){const data:undefined=response.data;}});
-      // @ts-expect-error Byte downloads require an explicit owned consumer.
-      downloadAdminArtifactTransferContent("stage");
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001",{onByteChunk:async(chunk,signal)=>{for(const value of chunk){const byte:number=value;}signal.throwIfAborted();}});
       // @ts-expect-error Signal alone cannot consume a byte response.
-      downloadAdminArtifactTransferContent("stage",{signal:new AbortController().signal});
-      const native:Promise<{url:string;ownership:"browser"}>=getDownloadAdminArtifactTransferContentTarget("stage",{headers:{}});
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001",{signal:new AbortController().signal});
+      const native:Promise<{url:string;ownership:"browser"}>=getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{}});
       // @ts-expect-error Native navigation cannot send custom headers.
-      getDownloadAdminArtifactTransferContentTarget("stage",{headers:{Authorization:"x"}});
+      getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{Authorization:"x"}});
       const logHeaders = {"idempotency-key": "synthetic-intent-0001"};
       streamAdminServiceLogs("id", logHeaders, undefined, {onTextChunk: async (chunk) => { const text: string = chunk; }, timeoutMs: 100}).then(response => {
         if (response.status === 200) { const data: undefined = response.data; }

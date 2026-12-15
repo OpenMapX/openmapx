@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   ADVANCED_OPERATION_IDS,
   adminDataOperationHref,
@@ -22,7 +22,6 @@ import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { useActivityClient } from "../activity/activityQueries";
 import { DataOperationLauncher } from "../operations/DataOperationLauncher";
 import { AmbientPlacesMaintenance } from "../services/AmbientPlacesMaintenance";
-import { ArtifactTransfersSection } from "../services/ArtifactTransfersSection";
 import { DataInventorySection } from "../services/DataInventorySection";
 import { NotablePlacesMaintenance } from "../services/NotablePlacesMaintenance";
 import { OsmExtractDetails } from "../services/OsmExtractDetails";
@@ -32,7 +31,7 @@ import { useAdminNavigationAccess } from "../shared/AdminNavigationContext";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { HostedDataTopics } from "../shared/HostedDataTopics";
 
-export type DataTopic = "overview" | "osm" | "overture" | "search" | "transfers" | "operations";
+export type DataTopic = "overview" | "osm" | "overture" | "search" | "operations";
 export function DataWorkspace({ topic = "overview" }: { topic?: DataTopic }) {
   const { apiUrl } = useActivityClient();
   const t = useTranslations("adminNavigation");
@@ -78,11 +77,11 @@ export function DataWorkspace({ topic = "overview" }: { topic?: DataTopic }) {
           </div>
         </>
       )}
-      {topic === "transfers" && <ArtifactTransfersSection apiUrl={apiUrl} />}
       {topic === "operations" && <DataOperationLauncher operationIds={ADVANCED_OPERATION_IDS} />}
     </Stack>
   );
 }
+const code = (chunks: ReactNode) => <code style={{ whiteSpace: "nowrap" }}>{chunks}</code>;
 function DataDirectory() {
   const ta = useTranslations("adminShared");
   const tCommon = useTranslations("common");
@@ -142,6 +141,9 @@ function DataDirectory() {
             </ListItemButton>
           ))}
       </Paper>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {t.rich("hostDataTransfer", { code })}
+      </Typography>
     </Stack>
   );
 }

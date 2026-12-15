@@ -79,44 +79,16 @@ Use **Credentials** to review required and unused keys. A blank input preserves 
 
 ## Building on another host
 
-Use matching releases and runtime images. Stop all consumers on both hosts. In **Data → Prepared transfers**, upload a trusted bundle, validate, review the targets and explicitly confirm import. For the CLI, build and export on the larger host.
+Move prepared data between instances with host commands. Use matching releases and runtime images and stop all consumers on both hosts. Build and export on the larger host.
 
 ```bash
 openmapx services build osrm --region europe/monaco
 openmapx data export osrm monaco.tar
 ```
 
-Transfer `monaco.tar` to the serving instance directory. With Data Manager running and consumers stopped, run `openmapx data import monaco.tar`. Check the original job before starting OSRM. Import validates contents, checksums and runtime compatibility. It uses the current configuration without pulling images or starting consumers. If publication succeeded but linking failed or is uncertain, keep consumers stopped until the original operation is resolved.
+Transfer `monaco.tar` to the serving instance directory. With Data Manager running and consumers stopped, run `openmapx data import monaco.tar`. Check the original job before starting OSRM. Import validates contents, checksums and runtime compatibility. It uses the current configuration without pulling images or starting consumers. Plan space on the data filesystem for both the old and the new outputs. If publication succeeded but linking failed or is uncertain, keep consumers stopped until the original operation is resolved.
 
 Bundles support the four build targets above. For MOTIS, run transit sync on the serving host. A dataset promoted by transit sync has no portable build record. An imported MOTIS bundle needs matching catalog pins, destination credentials, stopped slots and fresh local health checks. Valhalla, Nominatim, Overpass and regol have no bundle workflow.
-
-### Transfer limits and storage
-
-Plan same-filesystem staging space for old and new outputs. Default limits are 1 TiB uploaded, 2 TiB expanded, 10,000 entries and 4 TiB in retained stages. Two transfers may run at once, one per administrator. Admission reserves the upload plus 1 GiB and requires known free space. Protect long uploads from proxy buffering and short timeouts. Streams can run for up to 72 hours with a five-minute idle limit.
-
-<details>
-<summary>Limit transfers on a smaller server</summary>
-
-Set `infra/docker/artifact-transfer-policy.json` for the operations agent. Invalid policies or insufficient agent memory disable transfers. The following example permits a single 16 GiB upload.
-
-```json
-{
-  "artifactTransfer": {
-    "maxUploadBytes": 17179869184,
-    "maxExpandedBytes": 34359738368,
-    "maxEntryBytes": 34359738368,
-    "maxStageBytes": 68719476736,
-    "maxEntries": 10000,
-    "maxManifestBytes": 8388608,
-    "maxConcurrentTransfers": 1,
-    "maxConcurrentTransfersPerPrincipal": 1,
-    "maxConcurrentArchiveJobs": 1,
-    "memoryBudgetBytes": 268435456
-  }
-}
-```
-
-</details>
 
 ## Cleaning up
 

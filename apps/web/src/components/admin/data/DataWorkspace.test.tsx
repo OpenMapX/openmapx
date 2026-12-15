@@ -59,15 +59,7 @@ it("uses only the aggregate read for the directory and links every owned domain"
   );
   await screen.findByText(/7 extracts/);
   expect(reads).toEqual(["aggregate"]);
-  for (const topic of [
-    "osm",
-    "overture",
-    "search",
-    "transit",
-    "coverage",
-    "transfers",
-    "operations",
-  ])
+  for (const topic of ["osm", "overture", "search", "transit", "coverage", "operations"])
     expect(document.querySelector(`a[href="/admin/data/${topic}"]`)).not.toBeNull();
   expect(screen.queryByText("Overture family")).toBeNull();
 });

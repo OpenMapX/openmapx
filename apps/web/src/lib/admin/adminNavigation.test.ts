@@ -60,7 +60,6 @@ it("registers the final Data topics and assigns one active workspace", () => {
     "/admin/data/search",
     "/admin/data/transit",
     "/admin/data/coverage",
-    "/admin/data/transfers",
     "/admin/data/operations",
   ]);
   for (const path of ["/admin/system/services/api", "/admin/system/deployment"])

@@ -15,10 +15,6 @@ import {
   loadConfiguredResourceAuthority,
   runScheduledBackupRetention,
 } from "./administrative-runtime";
-import { installPreparedImportRuntime } from "./artifact-transfer/import-runtime";
-import { loadArtifactTransferPolicy } from "./artifact-transfer/policy";
-import { installArtifactTransferRuntime } from "./artifact-transfer/runtime";
-import { ArtifactTransferStore, artifactTransferPrivateRoot } from "./artifact-transfer/store";
 import { startOpsAgentServer } from "./bootstrap";
 import { CommunityRepositoryStore } from "./community-repositories";
 import { loadOpsAgentConfig } from "./config";
@@ -36,7 +32,6 @@ import { recoverInterruptedTrafficMaintenance, runContainedProcess } from "./doc
 import { dockerHostPathProbe } from "./extension-resources-runtime";
 import { IntegrationStore } from "./integration-store";
 import { openOpsJobJournal } from "./journal";
-import { pendingHandoffs } from "./maintenance";
 import { createProductionRegistryResourceClaimer } from "./policy";
 import {
   createProductionOpsRuntime,
@@ -250,28 +245,6 @@ async function main(): Promise<void> {
       leases: leaseStore,
       ...(controlStartup.installation ? { controlInstallation: controlStartup.installation } : {}),
     });
-    const transferPolicy = loadArtifactTransferPolicy();
-    const artifactTransfers =
-      "policy" in transferPolicy && controlStartup.installation
-        ? new ArtifactTransferStore({
-            dataRoot: join(paths.infraDir, "data", ".openmapx-transfers"),
-            privateRoot: artifactTransferPrivateRoot(paths.infraDir),
-            policy: transferPolicy.policy,
-            admissionsOpen: () =>
-              !controlStartup.installation ||
-              pendingHandoffs(controlStartup.installation).size === 0,
-          })
-        : undefined;
-    if (artifactTransfers) {
-      installArtifactTransferRuntime(runtime, artifactTransfers);
-      installPreparedImportRuntime(runtime, artifactTransfers, {
-        rootDir: config.rootDir,
-        infraDir: paths.infraDir,
-        stack: paths,
-        ownedServices: productionOwnedServices(runtime),
-        loadAuthority: authorityLoader,
-      });
-    } else if ("reason" in transferPolicy) console.error(transferPolicy.reason);
     const releaseEffects = productionReleaseEffects(runtime);
     const backupReads = productionBackupReads(runtime);
     // A prune that found the store busy runs again an hour later, until it runs.
@@ -352,7 +325,6 @@ async function main(): Promise<void> {
         journal,
         controlInstallation: controlStartup.installation,
         runtime,
-        artifactTransfers,
         backupClaims: backupReads.claims,
         ...(backupReads.streams ? { backupStreams: backupReads.streams } : {}),
         audit: (event) => process.stdout.write(`${JSON.stringify(event)}\n`),

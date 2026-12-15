@@ -42,10 +42,6 @@ import {
   supportedPeer,
   validRequestId,
 } from "./admission";
-import { createImportRecovery } from "./artifact-transfer/import-recovery";
-import { registerArtifactTransferLifecycle } from "./artifact-transfer/lifecycle";
-import { registerArtifactTransferRoutes } from "./artifact-transfer/routes";
-import type { ArtifactTransferStore } from "./artifact-transfer/store";
 import { BACKUP_STREAM_SOCKET_IDLE_MS, type BackupClaims } from "./backup-claims";
 import { registerBackupStreamRoutes } from "./backup-streams/routes";
 import type { BackupStreams } from "./backup-streams/store";
@@ -90,7 +86,6 @@ export interface OpsAuditEvent {
 }
 
 export interface BuildOpsAgentServerOptions {
-  artifactTransfers?: ArtifactTransferStore;
   /** The agent's read claims on backups; a prepared update ends them. */
   backupClaims?: BackupClaims;
   /** Backup streams `backup.export.open` opened, served on their own route. */
@@ -136,24 +131,16 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   });
   registerOpsIngressRateLimit(app);
   app.addHook("onRequest", async (request, reply) => {
-    const config = request.routeOptions.config as {
-      artifactTransferBytes?: boolean;
-      backupStreamBytes?: boolean;
-    };
+    const config = request.routeOptions.config as { backupStreamBytes?: boolean };
     const backupStream = config.backupStreamBytes === true;
-    const streaming = config.artifactTransferBytes === true || backupStream;
     // Fastify's injected transport has a minimal socket. Real connections keep
     // their idle timeout; admission also retains its independent destroy timer.
     // A backup stream's reader may read nothing while it uploads one buffered
-    // part over a slow uplink, longer than an artifact stream's idle limit.
+    // part over a slow uplink.
     request.raw.socket.setTimeout?.(
-      backupStream
-        ? BACKUP_STREAM_SOCKET_IDLE_MS
-        : streaming
-          ? 5 * 60_000
-          : DEFAULT_ADMISSION_TIMEOUT_MS,
+      backupStream ? BACKUP_STREAM_SOCKET_IDLE_MS : DEFAULT_ADMISSION_TIMEOUT_MS,
     );
-    if (streaming) return;
+    if (backupStream) return;
     const timer = setTimeout(() => request.raw.destroy(), DEFAULT_ADMISSION_TIMEOUT_MS);
     timer.unref?.();
     const clear = () => {
@@ -170,14 +157,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     registerDawarichSubjectExportRoute(app, {
       ...options.dawarichExport,
       apiToken: options.tokens.api,
-    });
-  }
-  if (options.artifactTransfers) {
-    registerArtifactTransferRoutes(app, {
-      store: options.artifactTransfers,
-      apiToken: options.tokens.api,
-      admissionsOpen: () =>
-        !options.controlInstallation || pendingHandoffs(options.controlInstallation).size === 0,
     });
   }
   if (options.backupStreams)
@@ -212,7 +191,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   const settlement = createTerminalSettlement({
     runtime,
     installation: options.controlInstallation,
-    artifactTransfers: options.artifactTransfers,
   });
   const maxJobEntries = Math.min(options.maxJobEntries ?? DEFAULT_JOB_ENTRIES, DEFAULT_JOB_ENTRIES);
   const table = new JobTable({
@@ -226,7 +204,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   // The agent's operations keep their execution rows on their journal rows.
   if (options.controlInstallation)
     keepExecutionRowsIn(options.controlInstallation, table.executionRows());
-  const activeStreams = () => options.artifactTransfers?.activeStreams ?? 0;
   /** Aborts as the agent closes: a release helper's observation and data links run until then. */
   const maintenanceLifetime = new AbortController();
   /** The configuration maintenance runs its steps through the same claim and
@@ -239,7 +216,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         ...(backupClaims ? { backupClaims } : {}),
         lifetime: maintenanceLifetime.signal,
         ...(options.now ? { now: options.now } : {}),
-        otherActiveOperations: () => otherActiveOperations(table, activeStreams),
+        otherActiveOperations: () => otherActiveOperations(table),
         async runStepOperation(operation, context, payload) {
           const fingerprint = opsOperationFingerprint(operation);
           const claimed = await resourceClaimer.claim(operation, fingerprint, context.signal, {
@@ -307,21 +284,9 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     reportedFailures: settlement.reportedFailures,
     classify,
     literalProductionRuntime,
-    activeStreams,
     audit,
     now,
   });
-  const imports = options.controlInstallation
-    ? createImportRecovery({
-        table,
-        runner,
-        runtime,
-        installation: options.controlInstallation,
-        artifactTransfers: options.artifactTransfers,
-        resourceClaimer,
-        now,
-      })
-    : undefined;
   let stopControlPrune: (() => Promise<void>) | undefined;
   let maintenanceCheck: ReturnType<typeof setInterval> | undefined;
   app.addHook("preClose", async () => {
@@ -360,15 +325,11 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   // No replay during restart. Rejoin the retained admissions and own-effect
   // records; absent containment evidence keeps its fence.
   app.addHook("onReady", async () => {
-    await options.artifactTransfers
-      ?.reconcileTransferStages({ signal: AbortSignal.timeout(30000) })
-      .catch(() => undefined);
     // Entries past their retention go before any record is restored, so a
     // record the control prune removed is never looked up for them.
     await table.prune(now().getTime());
     let changed = false;
     for (const job of table.byId.values()) {
-      await imports?.reconcile(job);
       if (job.leaseChild) {
         try {
           if (!options.controlInstallation) throw Error("Control trust unavailable");
@@ -382,7 +343,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         }
       }
     }
-    for (const job of table.byId.values()) await imports?.reconcileReleased(job);
     if (changed) await table.persist();
     // A maintenance stopped with an attempted step needs recovery; one whose
     // helper runs is watched. Nothing is started again.
@@ -632,10 +592,8 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
       return reply.code(404).send(redactedOpsError(requestId, "not_found"));
     if (request.headers["x-ops-operation-fingerprint"] !== job.fingerprint)
       return reply.code(409).send(redactedOpsError(requestId, "conflict"));
-    if (job.terminalAt !== undefined) {
-      await imports?.cancelTerminal(job);
+    if (job.terminalAt !== undefined)
       return reply.code(200).send(opsSuccess(requestId, table.status(job)));
-    }
     const controller = table.activeControllers.get(operationId);
     if (!controller) {
       return reply.code(409).send(redactedOpsError(requestId, "conflict"));
@@ -693,6 +651,5 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     }
     return reply.code(200).send(opsSuccess(requestId, table.events(job, after, limit)));
   });
-  if (options.artifactTransfers) registerArtifactTransferLifecycle(app, options.artifactTransfers);
   return app;
 }

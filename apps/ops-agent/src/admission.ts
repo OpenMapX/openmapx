@@ -4,7 +4,6 @@ import {
   acquireArtifactTargetLease,
   assertControlStorageAvailable,
   assertFreshControlRoot,
-  buildArtifactSpec,
   type ControlInstallation,
   controlRegisteredServiceIds,
   inspectControlAdmission,
@@ -45,11 +44,6 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { ArtifactTransferError } from "./artifact-transfer/errors";
-import {
-  prepareArtifactImportAdmission,
-  retainArtifactImportPlan,
-} from "./artifact-transfer/import-runtime";
 import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import { prepareDataUpdateAdmission, resolveDataDefaultRegion } from "./data-workflow-runtime";
 import { releaseRootHeld } from "./host-release-admission";
@@ -123,19 +117,14 @@ export const OPERATION_ID_PATTERN = /^job1_[A-Za-z0-9_-]{16,64}$/;
 /**
  * The operations a helper that may replace the agent waits for: every queued
  * or running job of the admission table except a maintenance's own apply and
- * settle, and every open byte stream. The helper launches once it is zero.
+ * settle. The helper launches once it is zero.
  */
-export function otherActiveOperations(
-  table: Pick<JobTable, "count">,
-  activeStreams: () => number,
-): number {
-  return (
-    table.count(
-      (job) =>
-        job.operation.kind !== "configurationMaintenance.apply" &&
-        job.operation.kind !== "configurationMaintenance.settle" &&
-        configurationHandoffBlocksReplacement(job.operation.kind, job.state),
-    ) + activeStreams()
+export function otherActiveOperations(table: Pick<JobTable, "count">): number {
+  return table.count(
+    (job) =>
+      job.operation.kind !== "configurationMaintenance.apply" &&
+      job.operation.kind !== "configurationMaintenance.settle" &&
+      configurationHandoffBlocksReplacement(job.operation.kind, job.state),
   );
 }
 
@@ -280,18 +269,6 @@ export function immutableSnapshot<T>(value: T): T {
 }
 
 export function classify(error: unknown): { errorClass: OpsErrorClass; statusCode: number } {
-  if (error instanceof ArtifactTransferError)
-    return {
-      errorClass:
-        error.statusCode === 404
-          ? "not_found"
-          : error.statusCode === 503
-            ? "runtime"
-            : error.statusCode === 429
-              ? "busy"
-              : "conflict",
-      statusCode: error.statusCode,
-    };
   if (error instanceof OpsContractError) {
     return {
       errorClass: error.errorClass,
@@ -697,12 +674,6 @@ export function createAdmission(options: {
             eventBytes: 0,
             eventsTruncated: false,
           };
-          // Prepared compatibility checks are read-only and precede durable
-          // root admission. A stale preview creates no uncertain host owner.
-          const preparedArtifactImport =
-            job.operation.kind === "artifactTransfer.import"
-              ? await prepareArtifactImportAdmission(runtime, job.operation)
-              : undefined;
           // The target lease is the one admission: a held target refuses the
           // operation as busy before anything is recorded. Its targets, and a
           // maintenance plan, are read first. Planning only reads, so a
@@ -742,19 +713,12 @@ export function createAdmission(options: {
                 );
               targets =
                 maintenanceAdmission?.plan.serviceIds ??
-                (operation.kind === "artifactTransfer.export"
-                  ? [
-                      ...new Set([
-                        operation.serviceId,
-                        ...buildArtifactSpec(operation.serviceId).consumers,
-                      ]),
-                    ]
-                  : "serviceId" in operation &&
-                      !["service.start", "service.recreate", "service.recreateIsolated"].includes(
-                        operation.kind,
-                      )
-                    ? [operation.serviceId]
-                    : controlRegisteredServiceIds(options.controlInstallation));
+                ("serviceId" in operation &&
+                !["service.start", "service.recreate", "service.recreateIsolated"].includes(
+                  operation.kind,
+                )
+                  ? [operation.serviceId]
+                  : controlRegisteredServiceIds(options.controlInstallation));
             } catch (error) {
               planningRefusal = error instanceof OpsExecutionFailure ? error.errorClass : "runtime";
             }
@@ -845,8 +809,6 @@ export function createAdmission(options: {
               });
               if (fixedDataPlan) retainFixedSingleDataPlan(authority, fixedDataPlan);
               if (dataUpdatePlan) retainDataUpdatePlan(authority, dataUpdatePlan);
-              if (preparedArtifactImport)
-                retainArtifactImportPlan(authority, preparedArtifactImport);
               table.authorities.set(job.operationId, authority);
               if (LEASED_KINDS.has(job.operation.kind)) {
                 const lease = await acquireArtifactTargetLease({

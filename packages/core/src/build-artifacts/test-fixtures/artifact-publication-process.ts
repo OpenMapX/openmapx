@@ -4,11 +4,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import {
-  createControlRootOperationKey,
-  executionFingerprint,
-  opsOperationFingerprint,
-} from "../../ops/index";
+import { createControlRootOperationKey, executionFingerprint } from "../../ops/index";
 import { DEFAULT_ARTIFACT_ARCHIVE_LIMITS, validateBuildBundle, writeBuildBundle } from "../archive";
 import { acquireArtifactTargetLease } from "../target-lease";
 import * as control from "./control";
@@ -84,7 +80,7 @@ const admittedAt = Date.now(),
     previewFingerprint: "a".repeat(64),
     expectedCurrentRevisionId: null,
   },
-  operationFingerprint = opsOperationFingerprint(operation),
+  operationFingerprint = control.controlDigest(operation),
   execution = {
     executor: "host-cli" as const,
     principal: "host-cli" as const,

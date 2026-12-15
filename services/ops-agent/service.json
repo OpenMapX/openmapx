@@ -35,8 +35,7 @@
       "OPS_AGENT_DATA_MANAGER_TOKEN_FILE": "/run/secrets/ops-agent-data-manager-token",
       "DATA_MANAGER_URL": "${DATA_MANAGER_URL:-http://openmapx-data-manager:4000}",
       "DATA_MANAGER_TOKEN_FILE": "/run/secrets/data-manager-ops-agent-token",
-      "RETENTION_BACKUP_DAYS": "${RETENTION_BACKUP_DAYS:-30}",
-      "OPENMAPX_ARTIFACT_TRANSFER_POLICY_FILE": "/run/openmapx/artifact-transfer-policy.json"
+      "RETENTION_BACKUP_DAYS": "${RETENTION_BACKUP_DAYS:-30}"
     },
     "capDrop": ["ALL"],
     "memory": "1g",
@@ -106,12 +105,6 @@
       "source": "${OPENMAPX_DOCKER_CONFIG_DIR:-/root/.docker}",
       "target": "/home/node/.docker",
       "readOnly": true
-    },
-    {
-      "source": "@infra:artifact-transfer-policy.json",
-      "target": "/run/openmapx/artifact-transfer-policy.json",
-      "readOnly": true,
-      "optional": true
     }
   ],
   "ui": {

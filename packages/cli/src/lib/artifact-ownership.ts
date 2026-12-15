@@ -1,23 +1,27 @@
 /** Standalone host-CLI roots for the two fixed artifact operations. */
 import { randomBytes, randomUUID } from "node:crypto";
 import * as control from "@openmapx/core/build-artifacts";
-import type { ArtifactPublicationResult, OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+import type {
+  ArtifactExportOperation,
+  ArtifactImportOperation,
+  ArtifactPublicationResult,
+} from "@openmapx/core/ops";
 import {
+  artifactExportOperationSchema,
+  artifactImportOperationSchema,
   createControlRootOperationKey,
   executionFingerprint,
   opsExecutionBudget,
-  opsOperationFingerprint,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { cliControlContext, pruneHostControlRecords } from "./control-context";
 import { cliAcquisitionOptions, cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
 
-type ArtifactOperation = Extract<
-  OpsOperation,
-  { kind: "artifactTransfer.import" | "artifactTransfer.export" }
->;
-export async function openCliArtifactOwner(operation: ArtifactOperation, rootDir?: string) {
+export async function openCliArtifactOwner(
+  operation: ArtifactImportOperation | ArtifactExportOperation,
+  rootDir?: string,
+) {
   if (cliControlContext())
     throw Error("Artifact transfers require their standalone original host owner");
   const paths = repoPaths(rootDir),
@@ -41,7 +45,11 @@ export async function openCliArtifactOwner(operation: ArtifactOperation, rootDir
         cliProcessOptions(opsExecutionBudget(operation.kind).processMs).timeout ??
         opsExecutionBudget(operation.kind).processMs,
       deadlineAt = admittedAt + budget,
-      operationFingerprint = opsOperationFingerprint(operation),
+      operationFingerprint = control.controlDigest(
+        operation.kind === "artifactTransfer.import"
+          ? artifactImportOperationSchema.parse(operation)
+          : artifactExportOperationSchema.parse(operation),
+      ),
       execution = {
         executor: "host-cli" as const,
         principal: "host-cli" as const,
@@ -114,7 +122,7 @@ export async function settleCliReadOnlyExport(owner: CliArtifactOwner) {
 export type CliArtifactOwner = Awaited<ReturnType<typeof openCliArtifactOwner>>;
 export async function settleCliArtifactOwner(
   owner: CliArtifactOwner,
-  result: ArtifactPublicationResult | OpsResultFor<"artifactTransfer.export">,
+  result: ArtifactPublicationResult,
 ) {
   const notCommitted = "outcome" in result && result.outcome === "not_committed";
   await control.retainControlEffectReceipt(owner.authority, {

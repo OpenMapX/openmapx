@@ -41,18 +41,6 @@
   ],
   "typedEffectRoles": {
     "api": [
-      "artifactTransfer.capabilities",
-      "artifactTransfer.claim",
-      "artifactTransfer.create",
-      "artifactTransfer.delete",
-      "artifactTransfer.export",
-      "artifactTransfer.import",
-      "artifactTransfer.inspect",
-      "artifactTransfer.inspectClaim",
-      "artifactTransfer.list",
-      "artifactTransfer.previewImport",
-      "artifactTransfer.settle",
-      "artifactTransfer.validate",
       "backup.create",
       "backup.export.open",
       "backup.list",
@@ -479,30 +467,6 @@
       "typedKinds": ["data.generateApiKeys"]
     },
     {
-      "id": "api.artifact-validation",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-artifact-validation.ts#handlePreparedArtifactValidationJob"
-      ],
-      "typedKinds": ["artifactTransfer.validate"]
-    },
-    {
-      "id": "api.artifact-transfers",
-      "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/artifact-transfers.ts#AdminArtifactTransfers"],
-      "typedKinds": [
-        "artifactTransfer.create",
-        "artifactTransfer.list",
-        "artifactTransfer.inspect",
-        "artifactTransfer.delete",
-        "artifactTransfer.claim",
-        "artifactTransfer.inspectClaim",
-        "artifactTransfer.settle",
-        "artifactTransfer.previewImport",
-        "artifactTransfer.capabilities"
-      ]
-    },
-    {
       "id": "api.backup-export",
       "callSiteIds": [],
       "semanticSources": [
@@ -511,23 +475,6 @@
         "apps/ops-agent/src/backup-streams/store.ts#BackupStreams"
       ],
       "typedKinds": ["backup.export.open"]
-    },
-    {
-      "id": "api.artifact-publication",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-artifact-validation.ts#handlePreparedArtifactImportJob"
-      ],
-      "typedKinds": ["artifactTransfer.import"]
-    },
-    {
-      "id": "api.artifact-export",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/admin-artifact-validation.ts#handlePreparedArtifactExportJob",
-        "apps/ops-agent/src/artifact-transfer/export-runtime.ts#installPreparedExportRuntime"
-      ],
-      "typedKinds": ["artifactTransfer.export"]
     },
     {
       "id": "api.storage-status",

@@ -42,7 +42,6 @@ import {
   JobStepAllocationConflict,
   readAdminJobProtocol,
 } from "./admin-job-state";
-import { readArtifactPurposeObservation } from "./artifact-purpose-observation";
 import type { JobContext } from "./job-runner";
 import {
   type ApiOpsClient,
@@ -128,25 +127,6 @@ export async function checkpointTerminalCopy(
     !opsKindRequiresControlAuthority(projected.kind)
   )
     return;
-  const canonical = status ?? projected.receiptDelivery?.terminalReceipt;
-  if (
-    canonical &&
-    canonical.state !== "succeeded" &&
-    ["artifactTransfer.import", "artifactTransfer.validate"].includes(projected.kind)
-  ) {
-    if (
-      !projected.operationId ||
-      !projected.fingerprint ||
-      !projected.deadlineAt ||
-      !readArtifactPurposeObservation(context.checkpointResult, projected.operation, {
-        executionId: projected.operationId,
-        operationKey: projected.operationKey,
-        fingerprint: projected.fingerprint,
-        executionDeadlineAt: new Date(projected.deadlineAt).toISOString(),
-      })
-    )
-      throw new JobObservationPending("recovery_required");
-  }
   if (projected.receiptDelivery) return;
   if (!status || !context.execution) throw new JobObservationPending("recovery_required");
   const { diagnostics: _diagnostics, ...safe } = parseOpsJobStatus(status);

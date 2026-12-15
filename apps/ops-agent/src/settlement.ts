@@ -12,7 +12,6 @@ import {
   verifyControlEffectSettlement,
   verifyLocalArtifactTargetRootRelease,
 } from "@openmapx/core/build-artifacts";
-import { retainUnstartedArtifactImport } from "@openmapx/core/build-artifacts/publication";
 import {
   canonicalJson,
   isTrustedConfigurationApplyOperation,
@@ -20,7 +19,6 @@ import {
   type OpsOperationKind,
 } from "@openmapx/core/ops";
 import { inspectConfigurationGenerationNonCommit } from "../../../packages/core/src/build-artifacts/execution-record";
-import type { ArtifactTransferStore } from "./artifact-transfer/store";
 import { readCommittedCatalogApproval } from "./catalog-approval-runtime";
 import type {
   JobHandles,
@@ -40,8 +38,6 @@ import type { OpsExecutionContext, OpsRuntime } from "./runtime";
  */
 export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",
-  "artifactTransfer.import",
-  "artifactTransfer.export",
   "stack.stop",
   "coreService.restart",
   "service.start",
@@ -63,15 +59,12 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
 type KindVerdict =
   /** The kind's producer recorded the terminal record itself. */
   | { type: "own" }
-  /** Nothing started: the root is released without a receipt. */
-  | { type: "unstarted" }
   /** The kind's receipt replaces the generic one. */
   | { type: "receipt"; record: Parameters<typeof retainControlEffectReceipt>[1] };
 
 interface SettlementDeps {
   runtime: OpsRuntime;
   installation: ControlInstallation;
-  artifactTransfers: ArtifactTransferStore | undefined;
 }
 
 /** What one operation kind adds to running and settling a root. */
@@ -101,10 +94,6 @@ interface KindSettlement {
   /** The maintenance record, or the observer of the attempt the operation
    * launched, settles and releases the root lease, not the operation. */
   keepsRootLease?: true;
-  /** A released root reconciles the kind's prepared files. */
-  reconcilesAfterRelease?: true;
-  /** The result an unstarted root ends with instead of its failure. */
-  unstartedResult?: unknown;
   /** Its success replaces the evidence its failure would keep. */
   dropsFailureResultOnSuccess?: true;
 }
@@ -131,54 +120,6 @@ const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
   "configurationMaintenance.prepare": {
     keepsRootLease: true,
     verdict: ({ committed }) => (committed ? undefined : { type: "own" }),
-  },
-  "artifactTransfer.import": {
-    // This fixed publisher begins only after validation, destination
-    // materialization and compatibility checks, immediately before its
-    // journaled managed-directory transaction.
-    beginsOwnEffect: always,
-    completesAfterCancel: (job, result) =>
-      job.role === "api" && (result as { outcome?: string }).outcome === "committed",
-    verdict: async ({ state, updates, authority, committed }) => {
-      if (state === "failed") {
-        try {
-          await retainUnstartedArtifactImport(authority);
-          return { type: "unstarted" };
-        } catch {
-          return undefined; /* Attempted publication remains fenced. */
-        }
-      }
-      return committed && (updates.result as { outcome?: string })?.outcome === "not_committed"
-        ? {
-            type: "receipt",
-            record: {
-              outcome: "contained",
-              publication: "not_started",
-              receipt: { kind: "ops-result", result: updates.result },
-            },
-          }
-        : undefined;
-    },
-    reconcilesAfterRelease: true,
-    unstartedResult: { outcome: "not_committed", reason: "failed", cleanupFailed: false },
-  },
-  "artifactTransfer.validate": {
-    // The fixed runtime's validated result is own-effect evidence; a failure
-    // is contained here, or stays unknown.
-    observe: async (_job, state, { authority }, deps) => {
-      if (state !== "failed" || !authority || !deps.artifactTransfers) return undefined;
-      try {
-        const contained = await deps.artifactTransfers.containPreparedValidation(authority);
-        await retainControlEffectReceipt(authority, {
-          outcome: "committed",
-          publication: "committed",
-          receipt: { kind: "ops-result", result: contained },
-        });
-        return { verdict: { type: "own" } };
-      } catch {
-        return undefined; /* Uncontained extraction remains unknown. */
-      }
-    },
   },
   "feedProxy.validateAndReload": {
     completesAfterCancel: onlyFor("data-manager"),
@@ -294,7 +235,6 @@ export function completesAfterCancel(job: JobRecord, result: unknown): boolean {
 export function createTerminalSettlement(options: {
   runtime: OpsRuntime;
   installation: ControlInstallation | undefined;
-  artifactTransfers: ArtifactTransferStore | undefined;
 }): TerminalSettlement<Observation> & { reportedFailures: Set<string> } {
   const reportedFailures = new Set<string>();
   const deps = (): SettlementDeps => {
@@ -302,7 +242,6 @@ export function createTerminalSettlement(options: {
     return {
       runtime: options.runtime,
       installation: options.installation,
-      artifactTransfers: options.artifactTransfers,
     };
   };
   return {
@@ -323,8 +262,8 @@ export function createTerminalSettlement(options: {
       const { authority, lease } = handles;
       if (!authority) throw Error("Original execution authority missing");
       const resolved = deps();
-      let state = observation?.outcome?.state ?? requested;
-      let updates = observation?.outcome
+      const state = observation?.outcome?.state ?? requested;
+      const updates = observation?.outcome
         ? { ...requestedUpdates, ...observation.outcome.updates }
         : requestedUpdates;
       const updatedAt = observation?.outcome?.updatedAt;
@@ -335,11 +274,11 @@ export function createTerminalSettlement(options: {
       const verdict =
         observation?.verdict ??
         (await entry?.verdict?.({ job, state, updates, authority, committed, deps: resolved }));
-      let unstartedConfiguration = false;
+      let unstarted = false;
       if (state === "failed") {
         try {
           await inspectConfigurationPreEffectRefusal(authority);
-          unstartedConfiguration = true;
+          unstarted = true;
         } catch {
           /* Only the actual fixed pre-effect source qualifies. */
         }
@@ -347,7 +286,6 @@ export function createTerminalSettlement(options: {
       // A command that failed by its own report releases its targets with a
       // failed result; a crash, timeout or lost daemon stays unknown.
       const reportedFailure = state === "failed" && reportedFailures.delete(job.operationId);
-      const unstarted = unstartedConfiguration || verdict?.type === "unstarted";
       if (!unstarted && verdict?.type !== "own")
         await retainControlEffectReceipt(
           authority,
@@ -372,26 +310,9 @@ export function createTerminalSettlement(options: {
           lease,
           await verifyControlEffectSettlement(resolved.installation, authority.execution),
         );
-        if (lease.mode === "owner" && (committed || reportedFailure)) {
+        if (lease.mode === "owner" && (committed || reportedFailure))
           await releaseArtifactTargetLease(lease);
-          if (entry?.reconcilesAfterRelease) {
-            try {
-              await resolved.artifactTransfers?.reconcileReleasedPreparedImport(authority);
-            } catch {
-              /* Keep unexplained purpose state pinned. */
-            }
-          }
-        }
         if (lease.mode === "owner" && unstarted) releaseUnstartedRoot = true;
-      }
-      if (releaseUnstartedRoot && entry?.unstartedResult !== undefined) {
-        state = "succeeded";
-        updates = {
-          ...updates,
-          result: entry.unstartedResult,
-          errorClass: undefined,
-          failureResult: undefined,
-        };
       }
       return {
         state,
@@ -402,8 +323,6 @@ export function createTerminalSettlement(options: {
               async beforeWrite() {
                 await releaseArtifactTargetLease(lease);
                 await verifyLocalArtifactTargetRootRelease(authority);
-                if (entry?.reconcilesAfterRelease)
-                  await resolved.artifactTransfers?.reconcileReleasedPreparedImport(authority);
               },
             }
           : {}),

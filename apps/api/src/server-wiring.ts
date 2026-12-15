@@ -143,8 +143,7 @@ export function registerControlledRequestLogging(
  * socket and the memory buffered for its body. That covers a request the server
  * has already answered without reading its body, such as a rejected credential:
  * the rest of the body is discarded, but only the deadline ends a sender that
- * never finishes it. Routes under an exempt path prefix are not timed (large
- * streamed uploads, bounded by their own transfer limits).
+ * never finishes it.
  *
  * A request with no body, or whose body has arrived, is never cut, however long
  * its response takes: an event stream or a job wait outlasts the deadline.
@@ -152,10 +151,7 @@ export function registerControlledRequestLogging(
  * This is deliberately not Fastify's `requestTimeout`: that bounds the whole
  * request and would cut a long, healthy upload or stream.
  */
-export function registerBodyReadDeadline(
-  server: FastifyInstance,
-  options: { ms: number; exemptRoutePrefixes: string[] },
-): void {
+export function registerBodyReadDeadline(server: FastifyInstance, options: { ms: number }): void {
   // No deadline outlives the server, whatever state its request was left in.
   const armed = new Set<ReturnType<typeof setTimeout>>();
   server.addHook("onClose", (_instance, done) => {
@@ -164,20 +160,8 @@ export function registerBodyReadDeadline(
     done();
   });
 
-  const exempt = (url: string): boolean => {
-    const query = url.indexOf("?");
-    const path = query === -1 ? url : url.slice(0, query);
-    return options.exemptRoutePrefixes.some(
-      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-    );
-  };
-
   server.addHook("onRequest", (request, reply, done) => {
     const raw = request.raw;
-    if (exempt(request.url)) {
-      done();
-      return;
-    }
     // Node dispatches the request once the headers are in, so whether a body is
     // still outstanding can only be known when the deadline expires.
     const timer = setTimeout(() => {

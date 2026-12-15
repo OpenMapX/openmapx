@@ -127,6 +127,13 @@
       "when": 1797288968360,
       "tag": "0017_retire_admin_backup_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797314683557,
+      "tag": "0018_retire_artifact_transfer_jobs",
+      "breakpoints": true
     }
   ]
 }

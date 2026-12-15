@@ -153,23 +153,21 @@ describe("administration EventSource targets", () => {
 
 describe("administration native download targets", () => {
   it("generated native targets validate UUID params and refuse unsupported headers without fetch", async () => {
-    const { getDownloadAdminArtifactTransferContentTarget } = await import(
+    const { getDownloadAdminDiagnosticsReportTarget } = await import(
       "./generated/admin/service-admin.generated"
     );
     vi.stubGlobal("window", { location: { origin: "https://app.example" } });
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const client = createApiClient({ baseUrl: "https://app.example", credentials: "include" });
-    const stageId = "91a78b3e-208b-4ba4-9ddf-870fbdf1da22";
-    expect(await getDownloadAdminArtifactTransferContentTarget(stageId, { client })).toEqual({
-      url: `https://app.example/api/admin/artifact-transfers/${stageId}/content`,
+    const jobId = "91a78b3e-208b-4ba4-9ddf-870fbdf1da22";
+    expect(await getDownloadAdminDiagnosticsReportTarget(jobId, { client })).toEqual({
+      url: `https://app.example/api/admin/system/diagnostics/${jobId}/report`,
       ownership: "browser",
     });
+    await expect(getDownloadAdminDiagnosticsReportTarget("invalid", { client })).rejects.toThrow();
     await expect(
-      getDownloadAdminArtifactTransferContentTarget("invalid", { client }),
-    ).rejects.toThrow();
-    await expect(
-      getDownloadAdminArtifactTransferContentTarget(stageId, {
+      getDownloadAdminDiagnosticsReportTarget(jobId, {
         client,
         headers: { Authorization: "not-supported" } as never,
       }),

@@ -52,7 +52,6 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   destination("search", "/admin/data/search", "data", true),
   destination("transit", "/admin/data/transit", "data"),
   destination("coverage", "/admin/data/coverage", "data"),
-  destination("transfers", "/admin/data/transfers", "data", true),
   destination("operations", "/admin/data/operations", "data", true),
   destination("users", "/admin/users", "users"),
   destination("privacy", "/admin/privacy", "privacy"),
