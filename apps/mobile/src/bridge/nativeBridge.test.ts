@@ -4,6 +4,8 @@ import {
   MOBILE_PROTOCOL_MIN,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { IntakeController } from "../intake/IntakeController";
+import type { NativeIntakePort } from "../intake/nativeIntakeModule";
 import { ChannelRegistry } from "./channel";
 import {
   MAX_QUEUED_OUTBOUND,
@@ -501,6 +503,67 @@ describe("NativeBridge.send", () => {
     });
   });
 
+  it("drops a reply whose document was replaced", async () => {
+    const { bridge, registry, injected, nonce } = await handshaken();
+    const next = registry.beginDocumentLoad(NOW);
+    await bridge.receive({ url: `${WEB_ORIGIN}/`, data: hello(next.nonce) });
+
+    expect(
+      bridge.send(
+        "auth.result",
+        { requestId: "auth-1", status: "cancelled" },
+        { forMessageId: "auth-command", channelNonce: nonce },
+      ),
+    ).toBe("dropped");
+    expect(injected.map((script) => decodePayload(script).type)).toEqual([
+      "native.hello",
+      "native.hello",
+    ]);
+  });
+
+  it("does not queue a reply for a document that has not handshaken in its place", async () => {
+    const { bridge, registry, nonce } = await handshaken();
+    registry.beginDocumentLoad(NOW);
+
+    expect(
+      bridge.send(
+        "location.result",
+        { requestId: "location-1", status: "timeout" },
+        { forMessageId: "location-command", channelNonce: nonce },
+      ),
+    ).toBe("dropped");
+    expect(bridge.queuedCount).toBe(0);
+  });
+
+  it("delivers a reply to the document that is still current", async () => {
+    const { bridge, injected, nonce } = await handshaken();
+
+    expect(
+      bridge.send(
+        "location.result",
+        { requestId: "location-1", status: "timeout" },
+        { forMessageId: "location-command", channelNonce: nonce },
+      ),
+    ).toBe("sent");
+    expect(decodePayload(injected[1])).toMatchObject({
+      type: "location.result",
+      channelNonce: nonce,
+      payload: { forMessageId: "location-command" },
+    });
+  });
+
+  it("delivers an event native starts itself to whichever document is current", async () => {
+    const { bridge, registry, injected } = await handshaken();
+    const next = registry.beginDocumentLoad(NOW);
+    await bridge.receive({ url: `${WEB_ORIGIN}/`, data: hello(next.nonce) });
+
+    expect(bridge.send("intake.changed", { pendingCount: 1 })).toBe("sent");
+    expect(decodePayload(injected[2])).toMatchObject({
+      type: "intake.changed",
+      channelNonce: next.nonce,
+    });
+  });
+
   it("refuses a payload that does not match the protocol", async () => {
     const { bridge, injected } = await handshaken();
 
@@ -658,6 +721,44 @@ describe("intake over the current protocol", () => {
     });
     expect(result).toEqual({ status: "handled", type: "intake.list" });
     expect(dispatched).toHaveLength(1);
+  });
+
+  it("drops an intake reply once its document is replaced", async () => {
+    let release: (items: []) => void = () => {};
+    const context = harness({
+      dispatch: (message) => intake.dispatch(message),
+    });
+    const intake = new IntakeController({
+      port: {
+        available: async () => true,
+        list: () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        read: jest.fn(),
+        complete: jest.fn(),
+        listen: () => () => undefined,
+      } as NativeIntakePort,
+      currentNonce: () => context.registry.current()?.nonce,
+      send: (type, payload, options) => context.bridge.send(type, payload, options),
+      canApply: async () => true,
+      scheme: "openmapx",
+    });
+    const first = context.registry.beginDocumentLoad(NOW);
+    await context.bridge.receive({ url: WEB_ORIGIN, data: hello(first.nonce) });
+    const listing = context.bridge.receive({
+      url: WEB_ORIGIN,
+      data: command(first.nonce, { type: "intake.list" }),
+    });
+    const next = context.registry.beginDocumentLoad(NOW);
+    await context.bridge.receive({ url: WEB_ORIGIN, data: hello(next.nonce) });
+    release([]);
+    await listing;
+
+    expect(context.injected.map((script) => decodePayload(script).type)).toEqual([
+      "native.hello",
+      "native.hello",
+    ]);
   });
 
   it("advertises intake and car destinations in the hello", async () => {

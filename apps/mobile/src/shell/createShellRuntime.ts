@@ -113,7 +113,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
         shell.bridge.send(
           "voice.availability",
           { available: voice.isAvailable() },
-          { forMessageId: message.messageId },
+          { forMessageId: message.messageId, channelNonce: message.channelNonce },
         );
         return;
       }
@@ -121,11 +121,11 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
         // The microphone starts only after a touch the shell itself saw
         // (see userIntentGate), never on the page's word alone.
         if (!voiceIntent.admit()) {
-          shell.bridge.send("voice.event", {
-            requestId: message.payload.requestId,
-            state: "error",
-            error: "generic",
-          });
+          shell.bridge.send(
+            "voice.event",
+            { requestId: message.payload.requestId, state: "error", error: "generic" },
+            { channelNonce: message.channelNonce },
+          );
           return;
         }
         void voice.start(message.payload.requestId, message.payload.locale);

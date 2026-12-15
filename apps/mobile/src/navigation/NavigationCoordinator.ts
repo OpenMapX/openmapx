@@ -56,6 +56,8 @@ export interface SendStamp {
   sessionId?: string;
   revision?: number;
   forMessageId?: string;
+  /** The document a reply answers; the bridge drops it once that document is gone. */
+  channelNonce?: string;
 }
 
 export interface BridgePort {
@@ -156,6 +158,13 @@ function scheduleWithTimer(callback: () => void, delayMs: number): () => void {
   return () => clearTimeout(timer);
 }
 
+/**
+ * The channel of commands native issues itself, such as the car's start and
+ * stop. No page sent them, so their answer is news for whichever page is open
+ * rather than a reply bound to one document.
+ */
+export const NATIVE_CHANNEL = "car-native";
+
 /** A refusal; the bridge adds the id of the command it answers. */
 function errorResponse(code: string): CommandResponse {
   return { type: "native.error", payload: { code } };
@@ -249,7 +258,7 @@ export class NavigationCoordinator {
       const base = {
         protocolVersion: MOBILE_PROTOCOL_MAX,
         messageId: `car-start-${this.deps.newSessionId()}`,
-        channelNonce: "car-native",
+        channelNonce: NATIVE_CHANNEL,
         sentAtMs: now,
       };
       if (current && !this.isTerminal(current)) {
@@ -286,7 +295,7 @@ export class NavigationCoordinator {
         context(),
         valid,
       );
-      this.reply(response, base.messageId);
+      this.reply(response, base.messageId, base.channelNonce);
       return response;
     });
   }
@@ -307,7 +316,7 @@ export class NavigationCoordinator {
           // Retry only cleanup, never the command or its other effects.
           await this.recoverTerminalAck(response.sessionId).catch(() => undefined);
         }
-        this.reply(response, command.messageId);
+        this.reply(response, command.messageId, command.channelNonce);
         return response;
       }
     }
@@ -328,20 +337,27 @@ export class NavigationCoordinator {
         now,
       );
     }
-    if (response) this.reply(response, command.messageId);
+    if (response) this.reply(response, command.messageId, command.channelNonce);
     return response;
   }
 
-  private reply(response: CommandResponse, forMessageId: string): void {
+  /**
+   * Answers a command. `channelNonce` names the document that sent it, so an
+   * answer, cached or fresh, that completes after a reload is dropped rather
+   * than delivered to the next page. A command native issued itself is
+   * answered to whichever page is open.
+   */
+  private reply(response: CommandResponse, forMessageId: string, channelNonce: string): void {
+    const stamp = { forMessageId, ...(channelNonce === NATIVE_CHANNEL ? {} : { channelNonce }) };
     const outcome = sendResponse(
       (type, payload, options) => this.deps.bridge.send(type, payload, options),
       response,
-      { forMessageId },
+      stamp,
     );
     // A reply that fails its schema never leaves; the page would otherwise wait
     // out its deadline for an answer that was refused here.
     if (outcome === "invalid" && response.type !== "native.error") {
-      this.deps.bridge.send("native.error", { code: "internal-error" }, { forMessageId });
+      this.deps.bridge.send("native.error", { code: "internal-error" }, stamp);
     }
   }
 

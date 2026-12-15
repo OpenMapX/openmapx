@@ -11,19 +11,26 @@ interface Dependencies {
   send<T extends NativeToWebType>(
     type: T,
     payload: NativeToWebPayload<T>,
-    options: { forMessageId: string },
+    options: { forMessageId: string; channelNonce: string },
   ): unknown;
   canApply(): Promise<boolean>;
   scheme: string;
 }
-/** The bridge has already authenticated commands. Every async reply is fenced to its document. */
+/**
+ * The bridge has already authenticated commands. Every reply names the document
+ * that asked, and the bridge drops it once that document is gone; the inbox is
+ * only changed while it is still current.
+ */
 export class IntakeController {
   constructor(private readonly deps: Dependencies) {}
   async dispatch(message: WebToNativeMessage): Promise<void> {
     const current = () => this.deps.currentNonce() === message.channelNonce;
     if (!current()) return;
     const reply = <T extends NativeToWebType>(type: T, payload: NativeToWebPayload<T>) => {
-      if (current()) this.deps.send(type, payload, { forMessageId: message.messageId });
+      this.deps.send(type, payload, {
+        forMessageId: message.messageId,
+        channelNonce: message.channelNonce,
+      });
     };
     try {
       switch (message.type) {

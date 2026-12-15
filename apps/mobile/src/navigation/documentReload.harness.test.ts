@@ -1,0 +1,341 @@
+import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
+import type { SystemAuthResult } from "../auth/SystemAuthSession";
+import { ChannelRegistry } from "../bridge/channel";
+import { NativeBridge, type ShellDescription } from "../bridge/nativeBridge";
+import { CarSessionAdapter } from "../car/CarSessionAdapter";
+import type { ForegroundFixResult } from "../location/ForegroundLocationService";
+import { createAuxiliaryCommandHandler } from "../shell/auxiliaryCommands";
+import { SessionRepository } from "../storage/SessionRepository";
+import {
+  type ForegroundHarness,
+  groundStartPackage,
+  startForegroundHarness,
+} from "./testing/foregroundHarness";
+
+/**
+ * A reply belongs to the document whose command it answers. A sign-in in the
+ * system browser or a location prompt can outlast that document, and a reload
+ * in the meantime must not hand the code, the verifier or the position to the
+ * page that replaced it.
+ *
+ * The shipped foreground composition runs behind the real bridge here, so what
+ * a document receives is what the bridge actually injects into it.
+ */
+
+const WEB_ORIGIN = "https://openmapx.test";
+
+const SHELL: ShellDescription = {
+  shellVersion: "1.0.0",
+  shellBuild: "1",
+  platform: "ios",
+  capabilities: {
+    groundNavigation: true,
+    transitNavigation: true,
+    backgroundLocation: true,
+    localNotifications: true,
+    speech: true,
+  },
+  permission: "background",
+  locationDriver: "expo",
+  activeSession: null,
+};
+
+interface Delivered {
+  type: string;
+  channelNonce: string;
+  payload: Record<string, unknown>;
+}
+
+/** Undoes the outbound script's base64 literal to read the message a page received. */
+function decode(script: string): Delivered {
+  const encoded = script.match(/atob\("([A-Za-z0-9+/=]*)"\)/)?.[1];
+  if (!encoded) throw new Error("not an outbound bridge script");
+  return JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as Delivered;
+}
+
+/** A platform call that waits until the test answers it. */
+function held<T>() {
+  let answer: (value: T) => void = () => {};
+  let asked = false;
+  return {
+    call: () => {
+      asked = true;
+      return new Promise<T>((resolve) => {
+        answer = resolve;
+      });
+    },
+    asked: () => asked,
+    answer: (value: T) => answer(value),
+  };
+}
+
+let harness: ForegroundHarness;
+afterEach(async () => {
+  await harness?.shutdown();
+});
+
+async function composeBehindBridge(
+  auxiliary: Parameters<typeof createAuxiliaryCommandHandler>[0] = {
+    locate: async () => ({ status: "unavailable" }),
+    openSettings: async () => "unavailable",
+    signIn: async () => ({ status: "unsupported" }),
+  },
+) {
+  let seed = 0;
+  const registry = new ChannelRegistry((byteLength) => {
+    seed += 1;
+    return new Uint8Array(byteLength).fill(seed);
+  });
+  const delivered: Delivered[] = [];
+  let counter = 0;
+  let bridge: NativeBridge | undefined;
+  harness = await startForegroundHarness({
+    auxiliary: createAuxiliaryCommandHandler(auxiliary),
+    send: (type, payload, stamp) => bridge?.send(type, payload, stamp) ?? "dropped",
+  });
+  const { navigation, phone } = harness;
+  const live = new NativeBridge({
+    webOrigin: WEB_ORIGIN,
+    registry,
+    now: phone.clock.now,
+    nextMessageId: () => {
+      counter += 1;
+      return `native-${counter}`;
+    },
+    inject: (script) => delivered.push(decode(script)),
+    dispatch: (message) => navigation.dispatch(message),
+    describeShell: () => SHELL,
+  });
+  bridge = live;
+
+  const post = (nonce: string, type: string, messageId: string, payload: unknown, extra = {}) =>
+    live.receive({
+      url: `${WEB_ORIGIN}/`,
+      data: JSON.stringify({
+        protocolVersion: MOBILE_PROTOCOL_MAX,
+        type,
+        messageId,
+        channelNonce: nonce,
+        sentAtMs: phone.clock.now(),
+        payload,
+        ...extra,
+      }),
+    });
+
+  /** A top-level load: a new document with its own nonce, handshaken. */
+  const load = async (): Promise<string> => {
+    const { nonce } = registry.beginDocumentLoad(phone.clock.now());
+    live.discardQueue();
+    await post(nonce, "web.hello", "hello", {
+      webBuildId: "web-build-1",
+      minProtocolVersion: MOBILE_PROTOCOL_MIN,
+      maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+    });
+    return nonce;
+  };
+
+  /** What one document received, apart from its handshake reply. */
+  const receivedBy = (nonce: string) =>
+    delivered.filter((m) => m.channelNonce === nonce && m.type !== "native.hello");
+
+  return { post, load, receivedBy };
+}
+
+/** Lets the work a command started reach its first real wait. */
+async function turns(count = 5): Promise<void> {
+  for (let turn = 0; turn < count; turn += 1) await new Promise((r) => setImmediate(r));
+}
+
+describe("a reload while a sign-in is open", () => {
+  const completed: SystemAuthResult = {
+    status: "ok",
+    callbackCode: "c".repeat(43),
+    state: "s".repeat(22),
+    codeVerifier: "v".repeat(43),
+  };
+
+  it("never hands the sign-in result to the next document", async () => {
+    const signIn = held<SystemAuthResult>();
+    const page = await composeBehindBridge({
+      locate: async () => ({ status: "unavailable" }),
+      openSettings: async () => "unavailable",
+      signIn: signIn.call,
+    });
+    const first = await page.load();
+
+    const answered = page.post(first, "auth.open", "auth-1", {
+      requestId: "sign-in-1",
+      purpose: "sign-in",
+    });
+    await turns();
+    expect(signIn.asked()).toBe(true);
+    const second = await page.load();
+    signIn.answer(completed);
+    await answered;
+
+    // The reply was built for the first document and refused at the bridge.
+    expect(harness.sent).toContainEqual(
+      expect.objectContaining({ type: "auth.result", channelNonce: first }),
+    );
+    expect(page.receivedBy(second)).toEqual([]);
+    expect(page.receivedBy(first)).toEqual([]);
+  });
+
+  it("delivers the result to the document that is still open", async () => {
+    const signIn = held<SystemAuthResult>();
+    const page = await composeBehindBridge({
+      locate: async () => ({ status: "unavailable" }),
+      openSettings: async () => "unavailable",
+      signIn: signIn.call,
+    });
+    const document = await page.load();
+
+    const answered = page.post(document, "auth.open", "auth-1", {
+      requestId: "sign-in-1",
+      purpose: "sign-in",
+    });
+    await turns();
+    signIn.answer(completed);
+    await answered;
+
+    expect(page.receivedBy(document)).toEqual([
+      expect.objectContaining({
+        type: "auth.result",
+        payload: expect.objectContaining({
+          requestId: "sign-in-1",
+          status: "ok",
+          codeVerifier: completed.status === "ok" ? completed.codeVerifier : "",
+          forMessageId: "auth-1",
+        }),
+      }),
+    ]);
+  });
+});
+
+describe("a reload while a location fix is pending", () => {
+  const fix: ForegroundFixResult = {
+    status: "ok",
+    fix: {
+      coords: [13.4, 52.5],
+      accuracy: 5,
+      timestampMs: 1_700_000_100_000,
+    } as Extract<ForegroundFixResult, { status: "ok" }>["fix"],
+  };
+  const request = { requestId: "fix-1", accuracy: "precise", timeoutMs: 30_000, maxAgeMs: 0 };
+
+  it("never hands the position to the next document", async () => {
+    const locate = held<ForegroundFixResult>();
+    const page = await composeBehindBridge({
+      locate: locate.call,
+      openSettings: async () => "unavailable",
+      signIn: async () => ({ status: "unsupported" }),
+    });
+    const first = await page.load();
+
+    const answered = page.post(first, "location.request", "loc-1", request);
+    await turns();
+    expect(locate.asked()).toBe(true);
+    const second = await page.load();
+    locate.answer(fix);
+    await answered;
+
+    expect(harness.sent).toContainEqual(
+      expect.objectContaining({ type: "location.result", channelNonce: first }),
+    );
+    expect(page.receivedBy(second)).toEqual([]);
+  });
+
+  it("delivers the position to the document that is still open", async () => {
+    const locate = held<ForegroundFixResult>();
+    const page = await composeBehindBridge({
+      locate: locate.call,
+      openSettings: async () => "unavailable",
+      signIn: async () => ({ status: "unsupported" }),
+    });
+    const document = await page.load();
+
+    const answered = page.post(document, "location.request", "loc-1", request);
+    await turns();
+    locate.answer(fix);
+    await answered;
+
+    expect(page.receivedBy(document)).toEqual([
+      expect.objectContaining({
+        type: "location.result",
+        payload: expect.objectContaining({
+          requestId: "fix-1",
+          status: "ok",
+          forMessageId: "loc-1",
+        }),
+      }),
+    ]);
+  });
+});
+
+describe("a remembered answer", () => {
+  it("is replayed only to the document that asked, and dropped once it is gone", async () => {
+    const page = await composeBehindBridge();
+    const first = await page.load();
+    const prepare = { startPackage: groundStartPackage() };
+
+    await page.post(first, "session.prepare", "prepare-1", prepare);
+    const prepared = page.receivedBy(first).find((m) => m.type === "session.prepared");
+    expect(prepared?.payload.forMessageId).toBe("prepare-1");
+    const { sessionId, revision } = prepared?.payload as { sessionId: string; revision: number };
+
+    // A start waiting on the location disclosure holds the coordinator's
+    // queue, so the repeated prepare is answered from the command table only
+    // after the next reload.
+    harness.phone.location.permission = "not-determined";
+    let answerDisclosure: (answer: "dismiss") => void = () => {};
+    harness.phone.permissionScreens.showDisclosure = () =>
+      new Promise((resolve) => {
+        answerDisclosure = resolve;
+      });
+    const second = await page.load();
+    const starting = page.post(second, "session.start", "start-1", {}, { sessionId, revision });
+    await turns();
+    const replaying = page.post(second, "session.prepare", "prepare-1", prepare);
+    await turns();
+    const third = await page.load();
+    answerDisclosure("dismiss");
+    await Promise.all([starting, replaying]);
+    await harness.settle();
+
+    const replays = harness.sent.filter(
+      (m) => m.type === "session.prepared" && m.forMessageId === "prepare-1",
+    );
+    expect(replays).toEqual([
+      expect.objectContaining({ channelNonce: first }),
+      expect.objectContaining({ channelNonce: second }),
+    ]);
+    // Snapshots and other news still reach the open document; answers do not.
+    const answers = (nonce: string) =>
+      page.receivedBy(nonce).filter((m) => m.payload.forMessageId !== undefined);
+    expect(answers(second)).toEqual([]);
+    expect(answers(third)).toEqual([]);
+  });
+});
+
+describe("a command native issues itself", () => {
+  it("tells whichever page is open when the car ends the trip", async () => {
+    const page = await composeBehindBridge();
+    const first = await page.load();
+    const prepared = await page.post(first, "session.prepare", "prepare-1", {
+      startPackage: groundStartPackage(),
+    });
+    expect(prepared).toEqual({ status: "handled", type: "session.prepare" });
+    const second = await page.load();
+
+    await new CarSessionAdapter(
+      harness.navigation.coordinator,
+      new SessionRepository(harness.phone.storage.file),
+      harness.phone.clock.now,
+    ).stop();
+    await harness.settle();
+
+    expect(page.receivedBy(second)).toContainEqual(
+      expect.objectContaining({ type: "session.stopped" }),
+    );
+  });
+});
