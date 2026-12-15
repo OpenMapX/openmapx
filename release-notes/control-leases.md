@@ -5,11 +5,10 @@ impacts: [breaking, migration, operator-action]
 ## What changes
 
 Every claim a writer makes on a service before changing its containers now
-lives in one file in the operations agent's own state,
-`infra/docker/state/ops-agent/leases.json`. Data Manager asks the agent for its
-claims over HTTP; the host CLI, the agent's fixed CLI children and the
-configuration helper write the file under its lock. The shared lease directory
-on `/data` is gone.
+lives in one file, `infra/docker/state/leases/leases.json`. The host CLI, the
+operations agent, its fixed CLI children, the configuration helper and Data
+Manager write the file under its lock. The shared lease directory on `/data` is
+gone.
 
 Stop, restart, start, recreate, update, remove, `compose down`, and backup
 create and restore all take a claim first, from the admin panel and from the
