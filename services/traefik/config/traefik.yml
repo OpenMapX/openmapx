@@ -20,7 +20,7 @@ entryPoints:
 
   websecure:
     address: ":443"
-    # Static entrypoint limits cover streamed artifact transfers. Ordinary API
+    # Static entrypoint limits cover streamed backup downloads. Ordinary API
     # parsers/body limits remain independently bounded in the application.
     transport:
       respondingTimeouts:
