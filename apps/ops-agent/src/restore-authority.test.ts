@@ -100,8 +100,8 @@ async function serve(): Promise<Served> {
   const runtime: Record<string, ReturnType<typeof vi.fn>> = {
     // A handler an earlier agent had; admission must never reach it.
     "backup.restore": handler({ backupId: "weekly" }),
-    "backup.create": handler({ backupId: "weekly-next" }),
     // Handlers an earlier agent had; admission must never reach them either.
+    "backup.create": handler({ backupId: "weekly-next" }),
     "backup.delete": handler({ backupId: "weekly" }),
     "backup.verify": handler({ integrity: { at, ok: true } }),
   };
@@ -216,21 +216,10 @@ describe("a backup restore at the agent's admission", () => {
     },
   );
 
-  it("refuses a restore's fields smuggled into another backup operation", async () => {
+  it("refuses a create, a verification, a restore test and a delete, which only the host runs", async () => {
     const served = await serve();
     for (const [name, operation] of [
-      [
-        "createStopRunning",
-        { kind: "backup.create", backupId: "weekly", serviceIds: ["postgis"], stopRunning: true },
-      ],
-    ] as const) {
-      await expectNoSuchOperation(served, await served.submit(operation, name), operation, name);
-    }
-  });
-
-  it("refuses a verification, a restore test and a delete, which only the host runs", async () => {
-    const served = await serve();
-    for (const [name, operation] of [
+      ["formerCreate", { kind: "backup.create", backupId: "weekly-next" }],
       [
         "formerRestoreTest",
         {
@@ -245,19 +234,5 @@ describe("a backup restore at the agent's admission", () => {
     ] as const) {
       await expectNoSuchOperation(served, await served.submit(operation, name), operation, name);
     }
-  });
-
-  it("still admits the API's create, and refuses data-manager's", async () => {
-    const served = await serve();
-    const operation = { kind: "backup.create", backupId: "weekly-next" } as const;
-    const response = await served.submit(operation, "keptCreate");
-    expect(response.statusCode, response.body).toBe(202);
-    await vi.waitFor(() => {
-      expect(served.runtime["backup.create"]).toHaveBeenCalledTimes(1);
-    });
-    expect(served.runtime["backup.restore"]).not.toHaveBeenCalled();
-    const refused = await served.submit(operation, "dmkeptCreate", { role: "data-manager" });
-    expect(refused.statusCode, refused.body).toBe(403);
-    expect(refused.json().error?.class).toBe("authorization");
   });
 });

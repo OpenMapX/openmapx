@@ -42,7 +42,6 @@
   ],
   "typedEffectRoles": {
     "api": [
-      "backup.create",
       "backup.export.open",
       "backup.list",
       "communityServices.inspect",
@@ -130,7 +129,6 @@
     "serviceSelection.apply",
     "serviceConfig.apply",
     "vault.apply",
-    "backup.create",
     "backup.export.open",
     "data.generateApiKeys"
   ],
@@ -197,8 +195,8 @@
     {
       "id": "api.admin-cli.backup",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/extension-installer.ts#installExtension"],
-      "typedKinds": ["backup.create", "backup.list"]
+      "semanticSources": ["apps/api/src/services/backup-inventory.ts#readBackupInventoryPages"],
+      "typedKinds": ["backup.list"]
     },
     {
       "id": "api.admin-cli.bulk-service",

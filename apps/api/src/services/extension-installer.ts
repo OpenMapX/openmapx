@@ -16,7 +16,7 @@ import { dockerComposeAction } from "../utils/docker-compose";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
-import { executeAdminJobOperation, hasRetainedAdminJobOperation } from "./admin-job-ops";
+import { hasRetainedAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { renderAndPersistCompose, serviceStart } from "./admin-ops";
 import {
@@ -38,6 +38,7 @@ import {
   settleServiceRepository,
 } from "./community-repositories";
 import { assertExtensionActivated } from "./extension-activation";
+import { releaseHeldBack } from "./extension-compatibility";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import {
   ExtensionDatabaseRefusedError,
@@ -183,22 +184,6 @@ function isPending(error: unknown): boolean {
     error instanceof OpsObservationPending ||
     error instanceof JobOwnershipLost
   );
-}
-
-/**
- * The extension's services a backup before its update covers, in the order
- * given: those enabled whose manifest flags a volume for backup, as the
- * backup's own service discovery selects them.
- */
-function extensionBackupServiceIds(enabledServiceIds: readonly string[]): string[] {
-  const registry = getServiceRegistry();
-  return enabledServiceIds.filter((id) => {
-    const service = registry.get(id);
-    return (
-      service?.enabled === true &&
-      (service.manifest.volumes ?? []).some((volume) => volume.backup === true)
-    );
-  });
 }
 
 function committedEnabledServiceIds(value: unknown): string[] | null {
@@ -780,44 +765,6 @@ async function installExtensionNow(
       });
     }
 
-    // The update's safety net, before anything changes: the database and the
-    // volumes the extension's enabled services flag for backup. The job holds
-    // no lease on those services here: each agent operation leases a service
-    // only until it settles, and every step so far has only read, so the
-    // create can stop them under leases of its own.
-    if (installedBefore && opts.backup !== false) {
-      step = "backup";
-      await extensionStep(workflow, "backup", { backupId: ctx.jobId }, async () => {
-        try {
-          await executeAdminJobOperation(
-            ctx,
-            {
-              kind: "backup.create",
-              backupId: `pre-extension-update-${ctx.jobId}`,
-              scope: {
-                serviceIds: [
-                  coreServices.CORE_SERVICE_ID.postgis,
-                  ...extensionBackupServiceIds(ledger.previouslyEnabledServiceIds),
-                ],
-              },
-              labels: {
-                [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
-                [coreServices.BACKUP_RESERVED_LABELS.job]: ctx.jobId,
-                [coreServices.BACKUP_RESERVED_LABELS.extension]: manifest.id,
-              },
-            },
-            "extension.update.backup",
-          );
-        } catch (error) {
-          if (isPending(error)) throw error;
-          throw new ExtensionPreflightError(
-            "The backup before the update failed; nothing was changed",
-          );
-        }
-        return null;
-      });
-    }
-
     // Settings first: generated values exist once, before any service could
     // start with them, and a resumed job finds the same ones.
     // Before its commit point a job only inserts rows and holds back every
@@ -1228,7 +1175,9 @@ async function installExtensionNow(
     // committed extension rows behind.
     await ctx.setProgress(100).catch(() => {});
     // An update is how an extension this release could not run comes back, so
-    // the notice that it could not goes with the committed record.
+    // the notice that it could not goes with the committed record, and its
+    // code is no longer held back.
+    releaseHeldBack(manifest.id);
     await resolveAttention(`extension-incompatible:${manifest.id}`).catch((error) =>
       ctx
         .log(`The incompatibility notice could not be cleared: ${safeDiagnostic(error)}`, "stderr")
@@ -2154,7 +2103,6 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
       actorId: payload.actorId,
       confirmation: payload.confirmation,
       settings: payload.settings,
-      backup: payload.backup,
     });
   } catch (error) {
     resumeLater = isPending(error) || ctx.signal.aborted;

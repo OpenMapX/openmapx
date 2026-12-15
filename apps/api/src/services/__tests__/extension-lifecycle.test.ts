@@ -137,6 +137,7 @@ vi.mock("../extension-compatibility", () => ({
     state.order.push("extensionRequirements");
     return requirements.get(id) ?? [];
   }),
+  releaseHeldBack: vi.fn(),
 }));
 vi.mock("../extension-data-removal", () => ({
   removeExtensionData: vi.fn(async () => {
@@ -252,6 +253,7 @@ import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import { resolveAttention } from "../attention";
 import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import { readCommunityServices } from "../community-repositories";
+import { releaseHeldBack } from "../extension-compatibility";
 import { removeExtensionData } from "../extension-data-removal";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { recoverBeforeExtensionChange } from "../extension-installer";
@@ -1063,6 +1065,7 @@ describe("enableExtension", () => {
   it("clears the notice that this release could not run the extension once it is enabled", async () => {
     await enableExtension(ctx, { id: "maps", actorId: "u1" });
     expect(resolveAttention).toHaveBeenCalledWith("extension-incompatible:maps");
+    expect(releaseHeldBack).toHaveBeenCalledWith("maps");
     expect(state.order.indexOf("resolveAttention")).toBeGreaterThan(
       state.order.indexOf("setExtensionEnabled"),
     );

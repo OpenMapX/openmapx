@@ -83,7 +83,7 @@ openmapx services restart api
 
 On **Installed**, open **Settings** to edit extension-managed values. The individual service and integration forms identify settings owned by the extension. Update the bundle as a unit.
 
-Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. The command requests a pre-update backup covering the OpenMapX database and backup-enabled service volumes. [Preserve host recovery state separately](./backup-and-restore.md).
+Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it queues the update, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. If the backup fails, nothing is queued. [Preserve host recovery state separately](./backup-and-restore.md).
 
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
@@ -91,13 +91,17 @@ If the publisher removed a component, uninstall before installing the replacemen
 
 ### Disabling and enabling
 
-Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. OpenMapX retries incomplete disables at startup and every five minutes.
+Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
 
 Admin refuses to start, restart or apply changes to a disabled extension’s services, even when they remain selected. This includes starting another service that depends on them. You can still stop a running service from Admin.
 
 Host commands such as `openmapx compose up` can start selected services again. Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
 
 Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
+
+### Extensions this version cannot run {/* #extensions-this-version-cannot-run */}
+
+At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 

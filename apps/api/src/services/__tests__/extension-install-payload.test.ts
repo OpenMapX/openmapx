@@ -30,7 +30,6 @@ const base = {
     { key: "instanceId", value: "maps.example.org" },
     { key: "relayToken", sealed: { ciphertext: "Y2lw", iv: "aXY=", tag: "dGFn", keyVersion: 1 } },
   ],
-  backup: false,
 };
 
 describe("normalizeExtensionInstallPayload", () => {
@@ -84,20 +83,16 @@ describe("normalizeExtensionInstallPayload", () => {
     ).not.toHaveProperty("confirmation");
   });
 
-  it("keeps confirmation, settings and a boolean backup, and no longer knows hostPortConfirmation", () => {
+  it("keeps confirmation and settings, and knows neither hostPortConfirmation nor a backup choice", () => {
     const normalized = normalizeExtensionInstallPayload({
       ...base,
       hostPortConfirmation: "d".repeat(64),
-    });
-    expect(normalized).toMatchObject({
-      confirmation: "c".repeat(64),
-      settings: base.settings,
       backup: false,
     });
+    expect(normalized).toMatchObject({ confirmation: "c".repeat(64), settings: base.settings });
     expect(normalized).not.toHaveProperty("hostPortConfirmation");
-    expect(normalizeExtensionInstallPayload({ ...base, backup: "no" })).not.toHaveProperty(
-      "backup",
-    );
+    // The host CLI backs up before it asks for an update.
+    expect(normalized).not.toHaveProperty("backup");
   });
 
   it("drops a setting that carries both a value and a sealed value", () => {

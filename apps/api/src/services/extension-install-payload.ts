@@ -17,8 +17,6 @@ export interface ExtensionInstallPayload extends Record<string, unknown> {
   /** The fingerprint of the review the administrator confirmed. */
   confirmation?: string;
   settings?: ExtensionInstallSetting[];
-  /** Absent means true for an update: back up before the update changes anything. */
-  backup?: boolean;
 }
 
 export class InvalidExtensionInstallPayloadError extends Error {
@@ -130,7 +128,6 @@ export function normalizeExtensionInstallPayload(
         ? { confirmation: payload.confirmation }
         : {}),
       ...(settings && settings.length > 0 ? { settings } : {}),
-      ...(typeof payload.backup === "boolean" ? { backup: payload.backup } : {}),
     };
   } catch {
     throw new InvalidExtensionInstallPayloadError();

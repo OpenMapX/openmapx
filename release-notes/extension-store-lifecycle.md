@@ -68,9 +68,10 @@ extension, only after you turn **Show pre-releases** on for it.
 **Upgrading with an extension the new release cannot run.** The update check
 lists the installed extensions the checked release cannot run. For a channel
 build, which publishes no protocol numbers, it reports their compatibility as
-unknown. The update is not blocked. Afterwards the new release disables those
-extensions and lists each under attention; nothing is deleted. Update or
-uninstall them. If `OPENMAPX_ENABLED_SERVICES` in `infra/docker/.env` names a
+unknown. The update is not blocked. Afterwards the new release leaves the code
+of those extensions unloaded and lists each under attention; their services
+keep running and nothing is deleted. Disable them with `openmapx ext disable
+<id>` on the host, then update or uninstall them. If `OPENMAPX_ENABLED_SERVICES` in `infra/docker/.env` names a
 service the new release cannot run, every configuration change is refused
 until you remove it from the variable and run `pnpm openmapx compose up`; an
 attention item says so.

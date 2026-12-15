@@ -154,7 +154,12 @@ vi.mock("./services/attention-notifications", async (importOriginal) => ({
 }));
 vi.mock("./services/extension-compatibility", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./services/extension-compatibility")>()),
-  startExtensionReconciliation: hooks.record("startExtensionReconciliation", () => {}),
+  // A serve-only process holds incompatible code back in itself, without attention items.
+  startExtensionReconciliation: (options?: { attention?: boolean }) => {
+    hooks.calls.push(
+      options?.attention === false ? "holdBackIncompatibleCode" : "startExtensionReconciliation",
+    );
+  },
 }));
 
 /** What only the process that runs the background work starts. */
@@ -310,6 +315,7 @@ describeDatabase("the background work of createApp() and start()", () => {
 
     it("starts what serving reads and serves health checks", async () => {
       for (const hook of SERVING_HOOKS) expect(hooks.calls).toContain(hook);
+      expect(hooks.calls.includes("holdBackIncompatibleCode")).toBe(!background);
       expect(app.server.server.listening).toBe(true);
       const health = await app.server.inject({ method: "GET", url: "/health" });
       expect(health.statusCode).toBe(200);

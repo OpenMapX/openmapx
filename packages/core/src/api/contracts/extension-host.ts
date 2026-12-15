@@ -34,12 +34,7 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("update"),
-    target: z.strictObject({
-      id: componentIdSchema,
-      confirmation,
-      settings,
-      backup: z.boolean().optional(),
-    }),
+    target: z.strictObject({ id: componentIdSchema, confirmation, settings }),
   }),
 ]);
 
@@ -61,7 +56,6 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
       "incompatible",
       "update-open",
       "already-enabled",
-      "already-disabled",
       "erasures-pending",
       "not-retained",
       "recovery",

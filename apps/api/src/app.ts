@@ -115,6 +115,7 @@ import {
 import { pruneDeclaredRetention } from "./services/declared-retention";
 import { compactErasureJournalToBackupRetention } from "./services/erasure-journal-retention";
 import {
+  heldBackIncompatibility,
   startExtensionReconciliation,
   stopExtensionReconciliation,
 } from "./services/extension-compatibility";
@@ -447,9 +448,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
     join(runtimeRootDir, "infra", "docker", "state", "ops-agent", "custom-integrations");
   // Which installed integrations this release leaves out: those of a disabled
-  // extension, and those whose declared protocols it cannot run.
+  // extension, those whose declared protocols it cannot run, and those of an
+  // enabled extension the compatibility check found it cannot run.
   setDisabledExtensionResolver(disabledIntegrationIds);
-  setCompatibilityResolver(integrationIncompatibility);
+  setCompatibilityResolver(
+    (manifest, activatingExtensionId) =>
+      integrationIncompatibility(manifest) ??
+      heldBackIncompatibility(manifest.id, activatingExtensionId),
+  );
   const installedTrust = installedIntegrationTrust(
     process.env,
     join(runtimeRootDir, "infra", "docker"),
@@ -732,7 +738,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         });
     }
 
-    if (!background) return;
+    if (!background) {
+      // It loads integrations too, so it holds back the code of extensions
+      // this release cannot run; the normal process writes the attention items.
+      startExtensionReconciliation({ attention: false });
+      return;
+    }
     // Only complete a checkpointed self-update after the replacement API is
     // genuinely listening, migrations succeeded, and Docker confirms that this
     // process is running the exact image pulled by the update job.
@@ -746,9 +757,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     registerOperationsSweep();
     registerAttentionNotifications();
     startPeriodicTasks();
-    // Extensions this release cannot run are disabled once no system update is
-    // active. An update completes through the job observation pass started
-    // above, so right after an upgrade that is the run five minutes later.
+    // The code of extensions this release cannot run is left out once no
+    // system update is active. An update completes through the job observation
+    // pass started above, so right after an upgrade that is the run five
+    // minutes later.
     startExtensionReconciliation();
     // The stored copy of the revocation feed, applied once at start: a restart
     // makes no request.

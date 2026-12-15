@@ -16,7 +16,7 @@ describe("the host's extension commands", () => {
     { action: "preview", target: { manifestUrl } },
     { action: "install", target: { manifestUrl, confirmation, settings: { limit: "4" } } },
     { action: "install", target: { id, confirmation } },
-    { action: "update", target: { id, confirmation, backup: false } },
+    { action: "update", target: { id, confirmation, settings: { limit: "4" } } },
   ])("accepts a complete $action command", (request) => {
     expect(hostExtensionRequestSchema.parse(request)).toEqual(request);
   });
@@ -40,6 +40,8 @@ describe("the host's extension commands", () => {
     { action: "update", target: { id } },
     { action: "update", target: { id, confirmation: "pending" } },
     { action: "update", target: { id, confirmation, manifestUrl } },
+    // The host CLI backs up before it asks; the update takes no backup choice.
+    { action: "update", target: { id, confirmation, backup: false } },
     { action: "update", target: { id, confirmation, settings: { key: "x".repeat(16_385) } } },
   ])("refuses an ambiguous or unauthorized $action command", (request) => {
     expect(hostExtensionRequestSchema.safeParse(request).success).toBe(false);

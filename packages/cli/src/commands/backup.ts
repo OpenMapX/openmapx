@@ -22,7 +22,7 @@ import type { ExecutionRef } from "@openmapx/core/ops";
 import { fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
 import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
-import { type Command, Option } from "commander";
+import type { Command } from "commander";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
@@ -900,6 +900,52 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   }
 }
 
+/** The enabled services of the extension that flag a volume for backup, in registry order. */
+export function extensionBackupServiceIds(
+  enabled: ReadonlyArray<{
+    manifest: { id: string; volumes?: ReadonlyArray<{ backup?: boolean }> };
+    extension?: { id: string };
+  }>,
+  extensionId: string,
+): string[] {
+  return enabled
+    .filter(
+      (service) =>
+        service.extension?.id === extensionId &&
+        (service.manifest.volumes ?? []).some((volume) => volume.backup === true),
+    )
+    .map((service) => service.manifest.id);
+}
+
+/**
+ * The backup before an extension update, under the store lock: the platform
+ * database and the volumes the extension's enabled services flag for backup.
+ * Its purpose label keeps it apart from routine backups, and its extension
+ * label lets the retention keep the newest one of each extension.
+ */
+export async function createPreExtensionUpdateBackup(
+  extensionId: string,
+  opts: { rootDir?: string } = {},
+): Promise<CreateBackupResult> {
+  const { root, infraDir } = repoPaths(opts.rootDir);
+  const registry = new ServiceRegistry({ rootDir: root });
+  await registry.load();
+  applyServiceSelection(registry, { rootDir: root });
+  const extensionServiceIds = extensionBackupServiceIds(registry.enabled(), extensionId);
+  mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+  return coreServices.withBackupStoreLock(infraDir, () =>
+    createBackup({
+      ...(opts.rootDir === undefined ? {} : { rootDir: opts.rootDir }),
+      name: `pre-extension-update-${extensionId}-${defaultBackupName()}`,
+      serviceIds: [CORE_SERVICE_ID.postgis, ...extensionServiceIds],
+      labels: {
+        [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
+        [coreServices.BACKUP_RESERVED_LABELS.extension]: extensionId,
+      },
+    }),
+  );
+}
+
 // ─── List ──────────────────────────────────────────────────────────────────
 
 export interface ListedBackup {
@@ -1276,14 +1322,15 @@ export function deleteBackup(opts: DeleteBackupOptions): void {
 
 /**
  * Whether the operations agent runs this command inside its own hold of the
- * store lock. Only the agent's fixed CLI runner sets the flag, and only then;
+ * store lock, as its scheduled prune does. Only the agent's fixed CLI runner
+ * sets the flag, and only then;
  * a host run never counts as held, whatever it inherited. The flag is removed
  * once read, so no process the command starts inherits it.
  *
  * The flag counts only inside the agent's image. An agent run from source
  * (`pnpm dev` in `apps/ops-agent`) runs this CLI under tsx, where it is
  * ignored: the command then waits a minute for the lock its own agent holds
- * and fails busy, so such an agent cannot create, delete or prune backups.
+ * and fails busy, so such an agent cannot prune backups.
  * The bundled agent of a deployment is unaffected. No agent restores a
  * backup: `backup restore` refuses inside the agent.
  */
@@ -1420,34 +1467,12 @@ export function registerBackupCommands(program: Command): void {
     .description("Create a new backup of all backup-enabled service volumes")
     .option("--name <name>", "Backup name (default: ISO timestamp)")
     .option("--services <ids...>", "Restrict backup to a subset of service ids")
-    .addOption(new Option("--labels-json <json>", "JSON object of backup labels").hideHelp())
-    .action(async (options: { name?: string; services?: string[]; labelsJson?: string }) => {
+    .action(async (options: { name?: string; services?: string[] }) => {
       try {
-        let labels: Record<string, string> | undefined;
-        if (options.labelsJson !== undefined) {
-          if (!runsInAgent() || !process.env.OPENMAPX_CONTROL_EXECUTION) {
-            throw new Error("Labels are set by the operations agent");
-          }
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(options.labelsJson);
-          } catch {
-            throw new Error("Invalid --labels-json: expected a JSON object");
-          }
-          const validated = backupLabelsSchema.safeParse(parsed);
-          if (!validated.success) {
-            throw new Error("Invalid --labels-json: expected a map of backup labels");
-          }
-          labels = validated.data;
-        }
         // The backup leases each service itself while it has it stopped. The
         // store lock also covers the room check and the closing prune.
         await withStoreLock(() =>
-          createBackup({
-            name: options.name,
-            serviceIds: options.services,
-            labels,
-          }),
+          createBackup({ name: options.name, serviceIds: options.services }),
         );
       } catch (err) {
         log.err((err as Error).message);

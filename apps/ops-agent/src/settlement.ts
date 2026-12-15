@@ -30,8 +30,7 @@ import type { OpsRuntime } from "./runtime";
 /**
  * Operations that change containers claim their targets in the lease store
  * before any effect. Pulls, builds, execs and probes leave running containers
- * alone and claim nothing. A backup's create leases each service itself while
- * it stops it.
+ * alone and claim nothing.
  */
 export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",

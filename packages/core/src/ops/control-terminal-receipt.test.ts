@@ -6,10 +6,10 @@ const status: OpsJobStatus = {
   version: 1,
   operationId: "job1_abcdefghijklmnop",
   operationKey: "opk1_abcdefghijklmnop",
-  kind: "backup.create",
+  kind: "release.resolve",
   resourceId: "daily",
   state: "succeeded",
-  result: { backupId: "daily" },
+  result: { releaseId: "daily" },
   admittedAt: 1,
   deadlineAt: 60001,
   fingerprint: "a".repeat(64),
@@ -20,7 +20,7 @@ it("binds exact safe terminal evidence while excluding observation-only timestam
   expect(controlTerminalReceiptDigest({ ...status, updatedAt: "2026-10-26T00:00:00.000Z" })).toBe(
     controlTerminalReceiptDigest(status),
   );
-  expect(controlTerminalReceiptDigest({ ...status, result: { backupId: "different" } })).not.toBe(
+  expect(controlTerminalReceiptDigest({ ...status, result: { releaseId: "different" } })).not.toBe(
     controlTerminalReceiptDigest(status),
   );
   expect(() =>
@@ -30,10 +30,10 @@ it("binds exact safe terminal evidence while excluding observation-only timestam
   expect(
     controlTerminalReceiptDigest({
       ...status,
-      result: { backupId: "daily", unexpected: "secret" },
+      result: { releaseId: "daily", unexpected: "secret" },
     }),
   ).toBe(controlTerminalReceiptDigest(status));
-  expect(() => controlTerminalReceiptDigest({ ...status, result: { backupId: 7 } })).toThrow();
+  expect(() => controlTerminalReceiptDigest({ ...status, result: { releaseId: 7 } })).toThrow();
   expect(() =>
     controlTerminalReceiptDigest({ ...status, version: 2 } as unknown as OpsJobStatus),
   ).toThrow();

@@ -338,22 +338,6 @@ describe("backup read claims", () => {
     });
   }
 
-  it("leaves claims alone while it creates a backup", async () => {
-    const rootDir = temporaryRoot();
-    const claims = new BackupClaims();
-    const cancel = vi.fn();
-    claims.claim("b1", cancel);
-    const runtime = createUnavailableRuntime();
-    createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "backup.create", backupId: "b2" },
-      context("backup.create"),
-    );
-    expect(cancel).not.toHaveBeenCalled();
-    expect(claims.isClaimed("b1")).toBe(true);
-  });
-
   it("has no restore: a forged one cancels no claim and runs no fixed CLI", async () => {
     const rootDir = temporaryRoot();
     writeManifest(rootDir, "b1", {
@@ -422,89 +406,13 @@ describe("backup read claims", () => {
 });
 
 describe("administrative backup runtime", () => {
-  it("maps typed backup effects to exact fixed CLI argv without a path or general runner", async () => {
-    const rootDir = temporaryRoot();
-    const calls: string[][] = [];
+  it("has no create: only the host CLI creates backups", () => {
     const runtime = createUnavailableRuntime();
     createAdministrativeRuntime(runtime, {
-      rootDir,
-      runFixedCli: async (args, options) => {
-        calls.push([...args]);
-        options.emitLog("stdout", "bounded progress");
-      },
+      rootDir: temporaryRoot(),
+      runFixedCli: async () => undefined,
     });
-
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "backup.create", backupId: "nightly-20260823" },
-      context("backup.create"),
-    );
-
-    expect(calls).toEqual([["backup", "create", "--name", "nightly-20260823"]]);
-  });
-
-  it("says it holds the store lock only for calls made under the agent's store lock", async () => {
-    const rootDir = temporaryRoot();
-    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
-    const calls: Array<{ command: string; locked: boolean; storeLockHeld?: true }> = [];
-    const runtime = createUnavailableRuntime();
-    createAdministrativeRuntime(runtime, {
-      rootDir,
-      runFixedCli: async (args, options) => {
-        calls.push({
-          command: args.slice(0, 2).join(" "),
-          locked: existsSync(lock),
-          storeLockHeld: options.storeLockHeld,
-        });
-      },
-    });
-
-    await dispatchOpsOperation(
-      runtime,
-      { kind: "backup.create", backupId: "b2" },
-      context("backup.create"),
-    );
-    await dispatchOpsOperation(runtime, { kind: "data.link" }, context("data.link"));
-
-    expect(calls).toEqual([
-      { command: "backup create", locked: true, storeLockHeld: true },
-      { command: "data link", locked: false, storeLockHeld: undefined },
-    ]);
-  });
-
-  it("passes scope and labels to the fixed CLI", async () => {
-    const rootDir = temporaryRoot();
-    const fixedCli = vi.fn(async () => {});
-    const runtime = createUnavailableRuntime();
-    createAdministrativeRuntime(runtime, {
-      rootDir,
-      runFixedCli: fixedCli,
-    });
-
-    await dispatchOpsOperation(
-      runtime,
-      {
-        kind: "backup.create",
-        backupId: "pre-update-1",
-        scope: { serviceIds: ["postgis"] },
-        labels: { "openmapx.purpose": "pre-update" },
-      },
-      context("backup.create"),
-    );
-
-    expect(fixedCli).toHaveBeenCalledWith(
-      [
-        "backup",
-        "create",
-        "--name",
-        "pre-update-1",
-        "--services",
-        "postgis",
-        "--labels-json",
-        '{"openmapx.purpose":"pre-update"}',
-      ],
-      expect.anything(),
-    );
+    expect(Object.hasOwn(runtime, "backup.create")).toBe(false);
   });
 
   it.runIf(process.platform === "linux")(
@@ -648,7 +556,7 @@ describe("administrative backup runtime", () => {
   );
 
   it.runIf(process.platform === "linux")(
-    "authorizes create only for an absent ID and an export only for a valid present ID",
+    "authorizes an export only for a valid present ID",
     async () => {
       const rootDir = temporaryRoot();
       const backup = join(rootDir, "infra", "docker", "backups", "present");
@@ -659,10 +567,6 @@ describe("administrative backup runtime", () => {
         { mode: 0o600 },
       );
 
-      await expect(inspectBackupAuthority(rootDir, "backup.create", "fresh")).resolves.toBe(true);
-      await expect(inspectBackupAuthority(rootDir, "backup.create", "present")).resolves.toBe(
-        false,
-      );
       await expect(inspectBackupAuthority(rootDir, "backup.export.open", "present")).resolves.toBe(
         true,
       );
@@ -864,8 +768,6 @@ describe("administrative backup runtime", () => {
           warningCount: 0,
           importLeftovers: [],
         });
-        await expect(inspectBackupAuthority(rootDir, "backup.create", "b3")).resolves.toBe(true);
-        await expect(inspectBackupAuthority(rootDir, "backup.create", "b1")).resolves.toBe(false);
         await expect(inspectBackupAuthority(rootDir, "backup.export.open", "b1")).resolves.toBe(
           true,
         );
@@ -1010,7 +912,7 @@ describe("administrative backup runtime", () => {
     });
 
     it("lists a link or file with a backup's name as unsafe and counts other strays", async () => {
-      const { rootDir, backupsRoot, list } = await store();
+      const { backupsRoot, list } = await store();
       writeFileSync(join(backupsRoot, "notes.txt"), "not a backup", { mode: 0o600 });
       writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
       const { symlinkSync } = await import("node:fs");
@@ -1030,9 +932,6 @@ describe("administrative backup runtime", () => {
       });
       expect(result.backups[0]?.corrupt).toBeUndefined();
       expect(parseOpsResult("backup.list", result)).toEqual(result);
-      // An unsafe entry still holds its name against a new backup.
-      for (const name of ["notes.txt", "b1-link", "dangling"])
-        await expect(inspectBackupAuthority(rootDir, "backup.create", name)).resolves.toBe(false);
     });
 
     it("omits a backup deleted between listing names and reading its manifest", async () => {

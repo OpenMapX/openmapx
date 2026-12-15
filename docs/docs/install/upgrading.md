@@ -34,9 +34,9 @@ The API checks about once a day. **System → Updates** shows recent results and
 
 ### Extensions a new release cannot run
 
-Named releases report incompatible extensions before you apply. A development build can show compatibility as unknown. Incompatibility does not block the application update. OpenMapX disables incompatible extensions, removes their service containers and keeps their data, configuration and repositories.
+Named releases report incompatible extensions before you apply. A development build can show compatibility as unknown. Incompatibility does not block the application update. After the update, the API leaves the integrations of an incompatible extension unloaded and raises a critical item under **Needs attention**. Its services keep running and its data, configuration and repositories stay.
 
-Review **Extensions → Installed** after updating. Install a compatible version or uninstall the extension. A rollback can still leave it disabled. If `OPENMAPX_ENABLED_SERVICES` includes a disabled service, remove the ID or return control to the saved selection, then run `openmapx compose up` to recreate the operations agent.
+Review **Extensions → Installed** after updating. Run `openmapx ext disable <id>` on the host, then install a compatible version or uninstall the extension. See [extensions this version cannot run](../administration/community-extensions.md#extensions-this-version-cannot-run). If `OPENMAPX_ENABLED_SERVICES` includes a disabled service, remove the ID or return control to the saved selection, then run `openmapx compose up` to recreate the operations agent.
 
 ## 2. Apply the release
 

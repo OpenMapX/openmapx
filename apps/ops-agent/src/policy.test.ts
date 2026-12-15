@@ -160,10 +160,7 @@ describe("operation-specific authority policy", () => {
       resourceAuthority: {
         allowBackup: async (kind, backupId) => {
           backupClaims.push(`${kind}:${backupId}`);
-          return (
-            (kind === "backup.create" && backupId === "fresh") ||
-            (kind !== "backup.create" && backupId === "present")
-          );
+          return backupId === "present";
         },
       },
       trustedData: {
@@ -175,19 +172,12 @@ describe("operation-specific authority policy", () => {
     });
     const signal = new AbortController().signal;
     await expect(
-      claimer.claim({ kind: "backup.create", backupId: "fresh" }, "a".repeat(64), signal),
-    ).resolves.not.toBeNull();
-    await expect(
       claimer.claim({ kind: "backup.export.open", backupId: "present" }, "b".repeat(64), signal),
     ).resolves.not.toBeNull();
     await expect(
       claimer.claim({ kind: "backup.export.open", backupId: "fresh" }, "c".repeat(64), signal),
     ).resolves.toBeNull();
-    expect(backupClaims).toEqual([
-      "backup.create:fresh",
-      "backup.export.open:present",
-      "backup.export.open:fresh",
-    ]);
+    expect(backupClaims).toEqual(["backup.export.open:present", "backup.export.open:fresh"]);
     expect(trustedClaims).toEqual([]);
   });
 
@@ -264,34 +254,6 @@ describe("operation-specific authority policy", () => {
         "e".repeat(64),
         signal,
       ),
-    ).resolves.toBeNull();
-    expect(trustedClaims).toEqual([]);
-  });
-
-  it("uses agent-owned backup authority without a caller snapshot", async () => {
-    const trustedClaims: string[] = [];
-    const claimer = createRegistryResourceClaimer({
-      serviceIds: [],
-      resourceAuthority: {
-        allowBackup: (_kind, backupId) => backupId === "pre-update-job-1",
-      },
-      trustedData: {
-        claim: async (operation) => {
-          trustedClaims.push(operation.kind);
-          return null;
-        },
-      },
-    });
-    const signal = new AbortController().signal;
-    await expect(
-      claimer.claim(
-        { kind: "backup.create", backupId: "pre-update-job-1" },
-        "r".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim({ kind: "backup.create", backupId: "other" }, "s".repeat(64), signal),
     ).resolves.toBeNull();
     expect(trustedClaims).toEqual([]);
   });
@@ -559,11 +521,6 @@ describe("operation-specific authority policy", () => {
         serviceId: "ops-agent",
         revisionId: "revision_1",
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      },
-      {
-        kind: "backup.create",
-        backupId: "backup_1",
-        scope: { serviceIds: ["worker", "traefik"] },
       },
       {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",

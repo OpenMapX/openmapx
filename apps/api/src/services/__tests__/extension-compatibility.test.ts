@@ -34,8 +34,7 @@ const readCommunityServices = vi.hoisted(() => vi.fn());
 const activeExtensionJobIds = vi.hoisted(() => vi.fn());
 const raiseAttention = vi.hoisted(() => vi.fn());
 const resolveAttention = vi.hoisted(() => vi.fn());
-const enqueue = vi.hoisted(() => vi.fn());
-const findActive = vi.hoisted(() => vi.fn());
+const reloadIntegrations = vi.hoisted(() => vi.fn());
 const readReleaseStatus = vi.hoisted(() => vi.fn());
 vi.mock("../release-status", () => ({ readReleaseStatus }));
 vi.mock("../extension-state", () => ({
@@ -55,9 +54,9 @@ vi.mock("../../integration-host", () => ({
     const manifest = loadedIntegrations.get(id);
     return manifest ? { manifest, loadState: "loaded" } : undefined;
   },
+  reloadIntegrations,
 }));
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
-vi.mock("../job-runner", () => ({ jobRunner: { enqueue, findActive } }));
 const inspect = vi.hoisted(() => vi.fn());
 vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
@@ -101,6 +100,7 @@ const {
   extensionManifestIncompatibilities,
   extensionRequirements,
   findIncompatibleExtensions,
+  heldBackIncompatibility,
   installedExtensionRequirements,
   reconcileExtensionState,
   startExtensionReconciliation,
@@ -124,8 +124,7 @@ function resetState(): void {
     activeExtensionJobIds,
     raiseAttention,
     resolveAttention,
-    enqueue,
-    findActive,
+    reloadIntegrations,
     readReleaseStatus,
   ])
     mock.mockReset();
@@ -134,7 +133,7 @@ function resetState(): void {
   activeExtensionJobIds.mockResolvedValue(new Set<string>());
   raiseAttention.mockResolvedValue("inserted");
   resolveAttention.mockResolvedValue(undefined);
-  enqueue.mockResolvedValue("job-1");
+  reloadIntegrations.mockResolvedValue({});
 }
 resetState();
 
@@ -414,66 +413,73 @@ describe("integrationIncompatibility", () => {
 
 describe("reconcileExtensionState", () => {
   beforeEach(resetState);
-  afterEach(() => {
+  afterEach(async () => {
     stopExtensionReconciliation();
     vi.useRealTimers();
+    // With nothing installed, a run forgets what the test held back.
+    resetState();
+    await reconcileExtensionState();
   });
 
-  it("disables an enabled incompatible extension and says why", async () => {
+  it("holds back an enabled incompatible extension's code, names the host command and changes nothing else", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
     requirements("maps", [
       { kind: "integration", id: "overlay", platform: "1.0", webPlatform: "9.0" },
     ]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: ["maps"],
-      resumed: [],
+      heldBack: ["maps"],
+      unfinished: [],
       retry: false,
     });
     expect(raiseAttention).toHaveBeenCalledWith({
       key: "extension-incompatible:maps",
       code: "extension-incompatible",
       params: { name: "Maps" },
-      severity: "warning",
+      severity: "critical",
       source: "extensions",
-      title: "Maps is disabled: this OpenMapX version cannot run it",
+      title: "Maps cannot run on this OpenMapX version",
       detail:
-        "integration overlay needs webPlatform 9.0; this release provides 1.0. Update the extension or uninstall it.",
+        'integration overlay needs webPlatform 9.0; this release provides 1.0. Its code is not loaded; its services keep running. On the host, run "openmapx ext disable maps", then update or uninstall it.',
       action: { label: "Open extensions", href: "/admin/extensions" },
     });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, reason: "incompatible" },
-      null,
-    );
+    expect(heldBackIncompatibility("overlay")).toMatchObject({
+      reason: "webPlatform",
+      required: "9.0",
+    });
+    // A job activating the extension, such as its update, is never held back.
+    expect(heldBackIncompatibility("overlay", "maps")).toBeNull();
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
-  it("disables two incompatible extensions in one run", async () => {
+  it("holds back the integrations of an extension whose own manifest or service this release cannot run", async () => {
     installed([
       { id: "maps", name: "Maps", enabled: true },
       { id: "wx", name: "Weather", enabled: true },
     ]);
-    requirements("maps", [{ kind: "integration", id: "overlay", platform: "9.0" }]);
-    requirements("wx", [{ kind: "service", id: "wx-radar", platform: "9.0" }]);
+    requirements("maps", [
+      { kind: "extension", id: "maps", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
+    ]);
+    requirements("wx", [
+      { kind: "service", id: "wx-radar", platform: "9.0" },
+      { kind: "integration", id: "radar-layer", platform: "1.0" },
+    ]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: ["maps", "wx"],
-      resumed: [],
+      heldBack: ["maps", "wx"],
+      unfinished: [],
       retry: false,
     });
-    expect(enqueue).toHaveBeenCalledTimes(2);
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, reason: "incompatible" },
-      null,
-    );
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "wx", actorId: null, reason: "incompatible" },
-      null,
-    );
+    expect(heldBackIncompatibility("overlay")).toMatchObject({ kind: "extension", id: "maps" });
+    expect(heldBackIncompatibility("radar-layer")).toMatchObject({
+      kind: "service",
+      id: "wx-radar",
+    });
     expect(raiseAttention.mock.calls.map(([input]) => input.key)).toEqual([
       "extension-incompatible:maps",
       "extension-incompatible:wx",
     ]);
+    // One reload unloads both.
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
   it("raises one item for an extension however many of its components are incompatible", async () => {
@@ -484,12 +490,11 @@ describe("reconcileExtensionState", () => {
     ]);
     incompatibleServices([{ serviceId: "maps-retired", extensionId: "maps", hasContainer: true }]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: ["maps"],
-      resumed: [],
+      heldBack: ["maps"],
+      unfinished: [],
       retry: false,
     });
     expect(raiseAttention).toHaveBeenCalledTimes(1);
-    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("words the extension's own requirement without a component", async () => {
@@ -499,42 +504,33 @@ describe("reconcileExtensionState", () => {
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
         detail:
-          "The extension needs platform 9.0; this release provides 1.0. Update the extension or uninstall it.",
+          'The extension needs platform 9.0; this release provides 1.0. Its code is not loaded; its services keep running. On the host, run "openmapx ext disable maps", then update or uninstall it.',
       }),
     );
+    // Nothing of it is loaded, so nothing is reloaded.
+    expect(reloadIntegrations).not.toHaveBeenCalled();
   });
 
-  it("says a component this release's rules refuse is not accepted", async () => {
+  it("warns of a disabled extension this release cannot run, which a component the rules refuse is not accepted", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     incompatibleServices([
       { serviceId: "maps-tiles", extensionId: "maps", hasContainer: false, reason: "rules" },
     ]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
+      heldBack: [],
+      unfinished: [],
       retry: false,
     });
+    expect(raiseAttention).toHaveBeenCalledTimes(1);
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
+        severity: "warning",
         detail:
-          "service maps-tiles is not accepted by this release. Update the extension or uninstall it.",
+          "service maps-tiles is not accepted by this release. It is disabled. Update the extension or uninstall it.",
       }),
     );
-    // Already disabled, with nothing selected and no container left: there is
-    // nothing for a job to do, so none is queued on every run.
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it("can disable an incompatible extension while the administrator checks for updates", async () => {
-    installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-    findActive.mockResolvedValue({ id: "job-0", type: "system.update", status: "running" });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({
-      disabled: ["maps"],
-      retry: false,
-    });
-    expect(readReleaseStatus).toHaveBeenCalled();
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    // Nothing is selected and no container is left: the teardown finished.
+    expect(resolveAttention).toHaveBeenCalledWith("extension-disable-unfinished:maps");
   });
 
   it("waits while release.status reports an open update", async () => {
@@ -547,7 +543,7 @@ describe("reconcileExtensionState", () => {
     });
     await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
     expect(readCommunityServices).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).not.toHaveBeenCalled();
   });
 
   it("waits while the agent does not report whether an update is open", async () => {
@@ -555,95 +551,118 @@ describe("reconcileExtensionState", () => {
     requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
     readReleaseStatus.mockResolvedValue({ unavailable: true });
     await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).not.toHaveBeenCalled();
   });
 
-  it("does not disable while an install of the same extension is active", async () => {
+  it("leaves an extension a job is changing to that job", async () => {
     installed([
       { id: "maps", name: "Maps", enabled: true },
       { id: "wx", name: "Weather", enabled: true },
     ]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    requirements("maps", [
+      { kind: "extension", id: "maps", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
+    ]);
     requirements("wx", [{ kind: "extension", id: "wx", platform: "9.0" }]);
     activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: ["wx"],
-      resumed: [],
+      heldBack: ["wx"],
+      unfinished: [],
       retry: false,
     });
-    expect(enqueue).not.toHaveBeenCalledWith(
-      "extension.disable",
-      expect.objectContaining({ id: "maps" }),
-      null,
-    );
+    expect(heldBackIncompatibility("overlay")).toBeNull();
     expect(raiseAttention.mock.calls.map(([input]) => input.key)).toEqual([
       "extension-incompatible:wx",
     ]);
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-incompatible:maps");
   });
 
-  it("raises its item but queues no second disable while the revocation check's disable is queued", async () => {
+  it("loads the code again and clears the item once the extension is compatible again", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-      options?.types?.includes("extension.disable") ? new Set(["maps"]) : new Set(),
-    );
-    await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
-      retry: false,
-    });
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(raiseAttention.mock.calls.map(([input]) => input.key)).toEqual([
-      "extension-incompatible:maps",
+    requirements("maps", [
+      { kind: "extension", id: "maps", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
     ]);
-  });
-
-  it("clears the item once the extension is compatible again", async () => {
-    installed([{ id: "maps", name: "Maps", enabled: false }]);
-    requirements("maps", [{ kind: "service", id: "maps-tiles", platform: "1.0" }]);
+    await reconcileExtensionState();
+    expect(heldBackIncompatibility("overlay")).not.toBeNull();
+    requirements("maps", [{ kind: "extension", id: "maps", platform: "1.0" }]);
+    loadedIntegrations.delete("overlay");
+    reloadIntegrations.mockClear();
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
+      heldBack: [],
+      unfinished: [],
       retry: false,
     });
+    expect(heldBackIncompatibility("overlay")).toBeNull();
     expect(resolveAttention).toHaveBeenCalledWith("extension-incompatible:maps");
-    expect(raiseAttention).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalledWith(
-      "extension.enable",
-      expect.anything(),
-      expect.anything(),
-    );
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
-  it("finishes a disable that only got as far as the flag", async () => {
+  it("keeps the code held back while the service observation that found the problem is unavailable", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [
+      { kind: "service", id: "maps-tiles", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
+    ]);
+    await reconcileExtensionState();
+    readCommunityServices.mockRejectedValue(new Error("unreachable"));
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      heldBack: [],
+      unfinished: [],
+      retry: true,
+    });
+    expect(heldBackIncompatibility("overlay")).not.toBeNull();
+    expect(resolveAttention).not.toHaveBeenCalledWith("extension-incompatible:maps");
+  });
+
+  it("forgets what it held back of an extension that is no longer installed", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [
+      { kind: "extension", id: "maps", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
+    ]);
+    await reconcileExtensionState();
+    manifests.splice(0, manifests.length);
+    records.clear();
+    await reconcileExtensionState();
+    expect(heldBackIncompatibility("overlay")).toBeNull();
+  });
+
+  it("names the host command that finishes a disable that only got as far as the flag", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     selectionRoots(["api", "maps-tiles"]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: ["maps"],
+      heldBack: [],
+      unfinished: ["maps"],
       retry: false,
     });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
-      null,
-    );
-  });
-
-  it("skips a retry when enable is admitted during assessment", async () => {
-    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
-    selectionRoots(["maps-tiles"]);
-    resolveAttention.mockImplementation(async (key: string) => {
-      if (key === "extension-incompatible:maps")
-        activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    expect(raiseAttention).toHaveBeenCalledWith({
+      key: "extension-disable-unfinished:maps",
+      code: "extension-disable-unfinished",
+      params: { name: "Maps" },
+      severity: "critical",
+      source: "extensions",
+      title: "Disabling Maps has not finished",
+      detail:
+        'Its services are still selected or running. On the host, run "openmapx ext disable maps" to finish disabling it.',
+      action: { label: "Open extensions", href: "/admin/extensions" },
     });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
-    expect(enqueue).not.toHaveBeenCalled();
+    selectionRoots(["api"]);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: [] });
+    expect(resolveAttention).toHaveBeenCalledWith("extension-disable-unfinished:maps");
   });
 
-  it("resumes a deselected service only while its owned container remains", async () => {
+  it("keeps the teardown item while it cannot see the containers", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    inspect.mockResolvedValueOnce({ ok: false });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({
+      unfinished: [],
+      retry: true,
+    });
+    expect(resolveAttention).not.toHaveBeenCalledWith("extension-disable-unfinished:maps");
+  });
+
+  it("finishes a disable only while its owned container remains", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     inspect.mockResolvedValueOnce({
       ok: true,
@@ -651,12 +670,11 @@ describe("reconcileExtensionState", () => {
         services: [{ serviceId: "maps-tiles", state: "running", containerId: "a".repeat(64) }],
       },
     });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: ["maps"] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: [] });
   });
 
-  it("names the blocking root but retries only when an indirect service has a container", async () => {
+  it("names the blocking root of a disabled dependency", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     selectionRoots(["api", "consumer"]);
     selection.dependencies = ["maps-tiles"];
@@ -665,143 +683,112 @@ describe("reconcileExtensionState", () => {
       result: { services: [{ serviceId: "maps-tiles", containerId: "a".repeat(64) }] },
     };
     inspect.mockResolvedValueOnce(running);
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-    for (const activeType of ["extension.disable", "extension.enable"]) {
-      activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-        options?.types?.includes(activeType) ? new Set(["maps"]) : new Set(),
-      );
-      inspect.mockResolvedValueOnce(running);
-      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
-      expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
-    }
-    activeExtensionJobIds.mockResolvedValue(new Set());
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
-    expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: ["maps"] });
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
         code: "extension-selection-dependency",
         detail: expect.stringMatching(/consumer.*maps-tiles/),
       }),
     );
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
     inspect.mockResolvedValueOnce(running);
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-    selectionRoots(["api", "consumer", "maps-tiles"], "env");
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: [] });
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
+    activeExtensionJobIds.mockResolvedValue(new Set());
     selection.dependencies = [];
     await reconcileExtensionState();
     expect(resolveAttention).toHaveBeenCalledWith("extension-selection-dependency");
   });
 
-  it("resumes a disabled extension whose previous integration generation is still live", async () => {
+  it("unloads the code of a disabled extension that is still loaded", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false }]);
     requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
-    await reconcileExtensionState();
-    activeExtensionJobIds.mockResolvedValue(new Set());
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: [] });
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
     loadedIntegrations.clear();
     await reconcileExtensionState();
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
-  it("resumes a disabled extension a critical advisory covers as the administrator's, without a remote reason", async () => {
-    const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
-    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
-    const rec = records.get("maps");
-    if (rec) (rec as { installedVersion?: string }).installedVersion = "1.2.0";
+  it("asks to be run again when the integrations cannot be reloaded", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [{ kind: "integration", id: "overlay", platform: "9.0" }]);
+    reloadIntegrations.mockRejectedValueOnce(new Error("setup failed"));
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      heldBack: ["maps"],
+      unfinished: [],
+      retry: true,
+    });
+  });
+
+  it("never holds back an enabled extension because a critical advisory covers it", async () => {
+    const advisory = { reason: "credential theft" };
+    installed([{ id: "maps", name: "Maps", enabled: true, services: ["maps-tiles"] }]);
+    requirements("maps", [{ kind: "integration", id: "overlay", platform: "1.0" }]);
     selectionRoots(["api", "maps-tiles"]);
     feedCritical.push(["maps", advisory]);
     vi.mocked(readRevocations).mockClear();
-    for (const unverified of [false, true]) {
-      feedState.unverified = unverified;
-      enqueue.mockClear();
-      await expect(reconcileExtensionState()).resolves.toEqual({
-        disabled: [],
-        resumed: ["maps"],
-        retry: false,
-      });
-      expect(enqueue).toHaveBeenCalledWith(
-        "extension.disable",
-        { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
-        null,
-      );
-    }
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      heldBack: [],
+      unfinished: [],
+      retry: false,
+    });
+    expect(heldBackIncompatibility("overlay")).toBeNull();
+    expect(reloadIntegrations).not.toHaveBeenCalled();
     expect(readRevocations).not.toHaveBeenCalled();
   });
 
-  it("never disables an enabled extension because a critical advisory covers it", async () => {
-    const advisory = { reason: "credential theft" };
-    installed([{ id: "maps", name: "Maps", enabled: true, services: ["maps-tiles"] }]);
-    selectionRoots(["api", "maps-tiles"]);
-    feedCritical.push(["maps", advisory]);
-    await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
-      retry: false,
-    });
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it("finishes a disable whose retired service still has a container", async () => {
+  it("finishes nothing itself when a retired service of a disabled extension still has a container", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
     selectionRoots(["api"]);
     incompatibleServices([{ serviceId: "maps-tiles", extensionId: "maps", hasContainer: true }]);
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-    expect(enqueue).toHaveBeenCalledWith(
-      "extension.disable",
-      { id: "maps", actorId: null, resumeOnly: true, reason: "incompatible" },
-      null,
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: ["maps"] });
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-disable-unfinished:maps" }),
     );
   });
-
-  it.each(["inventory", "selection"])(
-    "resumes live integrations while %s is unavailable",
-    async (failure) => {
-      installed([{ id: "maps", name: "Maps", enabled: false }]);
-      requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
-      if (failure === "inventory")
-        readCommunityServices.mockRejectedValueOnce(new Error("offline"));
-      else
-        vi.mocked((await import("../admin-cli")).getServiceSelectionSummary).mockRejectedValueOnce(
-          new Error("offline"),
-        );
-      await expect(reconcileExtensionState()).resolves.toMatchObject({
-        resumed: ["maps"],
-        retry: true,
-      });
-      loadedIntegrations.clear();
-      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [], retry: false });
-      expect(enqueue).toHaveBeenCalledTimes(1);
-    },
-  );
 
   it("asks to be run again when the agent cannot be asked", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
     requirements("maps", [{ kind: "service", id: "maps-tiles", platform: "9.0" }]);
     readCommunityServices.mockRejectedValue(new Error("unreachable"));
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
+      heldBack: [],
+      unfinished: [],
       retry: true,
     });
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).not.toHaveBeenCalled();
   });
 
-  it("keeps going past one extension it cannot queue a job for, and asks to be run again", async () => {
+  it("keeps going past one extension whose item it cannot write, and asks to be run again", async () => {
     installed([
       { id: "maps", name: "Maps", enabled: true },
       { id: "wx", name: "Weather", enabled: true },
     ]);
     requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
     requirements("wx", [{ kind: "extension", id: "wx", platform: "9.0" }]);
-    enqueue.mockRejectedValueOnce(new Error("database gone"));
+    raiseAttention.mockRejectedValueOnce(new Error("database gone"));
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: ["wx"],
-      resumed: [],
+      heldBack: ["maps", "wx"],
+      unfinished: [],
       retry: true,
     });
+    expect(raiseAttention).toHaveBeenCalledTimes(2);
+  });
+
+  it("only holds code back in a process that writes no attention items", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    selectionRoots(["maps-tiles"]);
+    installed([{ id: "wx", name: "Weather", enabled: true }]);
+    requirements("wx", [
+      { kind: "extension", id: "wx", platform: "9.0" },
+      { kind: "integration", id: "radar-layer", platform: "1.0" },
+    ]);
+    startExtensionReconciliation({ attention: false });
+    await vi.waitFor(() => expect(reloadIntegrations).toHaveBeenCalledTimes(1));
+    expect(heldBackIncompatibility("radar-layer")).toMatchObject({ kind: "extension", id: "wx" });
+    expect(raiseAttention).not.toHaveBeenCalled();
+    expect(resolveAttention).not.toHaveBeenCalled();
   });
 
   it("answers a run that starts while another is under way with that run", async () => {
@@ -812,7 +799,7 @@ describe("reconcileExtensionState", () => {
       reconcileExtensionState(),
     ]);
     expect(second).toEqual(first);
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(raiseAttention).toHaveBeenCalledTimes(1);
   });
 
   it("tells the operator which retired services to remove from the environment selection", async () => {
@@ -848,7 +835,7 @@ describe("reconcileExtensionState", () => {
       for (const offline of [false, true, true, false]) {
         if (offline) readCommunityServices.mockRejectedValueOnce(new Error("offline"));
         await expect(reconcileExtensionState()).resolves.toMatchObject({
-          resumed: [],
+          unfinished: [],
           retry: true,
         });
         expect(raiseAttention).toHaveBeenCalledWith(
@@ -858,7 +845,6 @@ describe("reconcileExtensionState", () => {
         );
         raiseAttention.mockClear();
       }
-      expect(enqueue).not.toHaveBeenCalled();
       if (kind === "retired") {
         community.incompatible = [];
         incompatibleServices([
@@ -870,12 +856,11 @@ describe("reconcileExtensionState", () => {
           ok: true,
           result: { services: [{ serviceId: "maps-tiles", containerId: "a".repeat(64) }] },
         });
-      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
-      expect(enqueue).toHaveBeenCalledTimes(1);
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: ["maps"] });
     },
   );
 
-  it("checks the environment selection again while it names a retired service, without queuing disables that cannot finish", async () => {
+  it("checks the environment selection again while it names a retired service", async () => {
     installed([
       { id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] },
       { id: "wx", name: "Weather", enabled: false, services: ["wx-radar"] },
@@ -886,17 +871,16 @@ describe("reconcileExtensionState", () => {
       { serviceId: "wx-radar", extensionId: "wx", hasContainer: false },
     ]);
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
+      heldBack: [],
+      unfinished: [],
       retry: true,
     });
-    expect(enqueue).not.toHaveBeenCalled();
 
     selectionRoots(["api"], "env");
     raiseAttention.mockClear();
     await expect(reconcileExtensionState()).resolves.toEqual({
-      disabled: [],
-      resumed: [],
+      heldBack: [],
+      unfinished: [],
       retry: false,
     });
     expect(resolveAttention).toHaveBeenCalledWith("extension-selection-retired");

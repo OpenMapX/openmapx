@@ -25,7 +25,6 @@ export class HostExtensionError extends Error {}
 const REFUSALS = {
   invalid: "The extension request is invalid.",
   "already-enabled": "This extension is already enabled.",
-  "already-disabled": "This extension is already disabled.",
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it with --keep-data.",
   "not-retained": "There is no retained data to purge for this extension.",

@@ -58,7 +58,6 @@ describe("reviewed ops foundation contract", () => {
     const extendedBudgets: Record<string, number> = {
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
-      "backup.create": 12 * 3600_000,
       "service.build": 12 * 3600_000,
       "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,

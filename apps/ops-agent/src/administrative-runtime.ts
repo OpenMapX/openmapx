@@ -81,7 +81,6 @@ const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
 
-type BackupKind = "backup.create" | "backup.export.open";
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -596,17 +595,13 @@ function inspectBackupInventory(
 
 export async function inspectBackupAuthority(
   rootDir: string,
-  kind: BackupKind,
+  kind: "backup.export.open",
   backupId: string,
 ): Promise<boolean> {
   try {
     assertBackupId(backupId);
-    const root = backupRoot(rootDir);
-    const rootStats = strictDirectory(root);
-    if (!rootStats) return kind === "backup.create";
-    const present = listBackupStore(rootDir).names.includes(backupId);
-    if (kind === "backup.create") return !present && storeEntryAbsent(rootDir, backupId);
-    if (!present) return false;
+    if (!strictDirectory(backupRoot(rootDir))) return false;
+    if (!listBackupStore(rootDir).names.includes(backupId)) return false;
     // An export reads the backup, so its manifest must parse.
     parseManifest(rootDir, backupId);
     return kind === "backup.export.open";
@@ -1350,30 +1345,6 @@ export function createAdministrativeRuntime(
   };
   runtime["backup.list"] = async (operation) =>
     inspectBackupInventory(options.rootDir, operation, await restoreTestLockHeld(options.rootDir));
-  runtime["backup.create"] = async (operation, context) => {
-    await withBackupStoreLock(options.rootDir, () =>
-      runFixedCli(
-        [
-          "backup",
-          "create",
-          "--name",
-          operation.backupId,
-          ...(operation.scope?.serviceIds.length
-            ? ["--services", ...operation.scope.serviceIds]
-            : []),
-          ...(operation.labels && Object.keys(operation.labels).length > 0
-            ? ["--labels-json", JSON.stringify(operation.labels)]
-            : []),
-        ],
-        {
-          ...context,
-          operationKind: context.claim.operation.kind,
-          storeLockHeld: true,
-        },
-      ),
-    );
-    return { backupId: operation.backupId };
-  };
   runtime["backup.export.open"] = async (operation) => {
     const streams = options.backupStreams;
     if (!streams) throw new OpsNotWiredError();

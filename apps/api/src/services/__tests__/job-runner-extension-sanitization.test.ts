@@ -173,7 +173,7 @@ describe("extension job durable boundaries", () => {
         return [
           operationKey,
           {
-            kind: "backup.create",
+            kind: "extensionNetworks.remove",
             operationKey,
             operationId: `job1_key${suffix}`,
             phase: "observing",

@@ -34,6 +34,7 @@ import {
 } from "../lib/extension-host";
 import { refuseInAgent } from "../lib/host-only";
 import { log, table } from "../lib/output";
+import { createPreExtensionUpdateBackup } from "./backup";
 import { disableExtensionOffline } from "./extensions-offline";
 
 type SettingsOptions = { set?: string[]; setFile?: string[] };
@@ -303,7 +304,7 @@ export function registerExtCommands(program: Command): void {
   ext
     .command("update <id>")
     .description(
-      "Check a fresh review of the same id against --confirmation, then queue an installed extension's update to the catalog's current version, backed up first",
+      "Check a fresh review of the same id against --confirmation, back up the database and the extension's volumes on this host, then queue the installed extension's update to the catalog's current version",
     )
     .requiredOption(
       "--confirmation <fingerprint>",
@@ -315,7 +316,18 @@ export function registerExtCommands(program: Command): void {
       refuseInAgent("ext update");
       await runHostExtensionAction(async () => {
         const reviewed = await reviewedChange({ id }, opts);
-        const jobId = queuedJobId(await updateHostExtension({ id, ...reviewed, backup: true }));
+        // The update's safety net, before it is asked for: a failed backup
+        // leaves the installed version untouched.
+        let backup: string;
+        try {
+          backup = (await createPreExtensionUpdateBackup(id)).name;
+        } catch {
+          throw new HostExtensionError(
+            "The backup before the update failed, so the update was not asked for. Nothing was changed.",
+          );
+        }
+        log.ok(`Created the backup ${backup} before the update.`);
+        const jobId = queuedJobId(await updateHostExtension({ id, ...reviewed }));
         printQueuedJob("Update", jobId);
       }, hostRefusal);
     });

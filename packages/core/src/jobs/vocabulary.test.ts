@@ -5,7 +5,6 @@ import {
   BACKUP_JOB_TYPES,
   BACKUP_LONG_JOB_TYPES,
   BACKUP_MAINTENANCE_JOB_TYPES,
-  BACKUP_STORE_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
   SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "./vocabulary";
@@ -58,8 +57,7 @@ describe("administrative job vocabulary", () => {
     expect(HOST_MUTATING_JOB_TYPES).not.toContain("backup.schedule.run");
   });
 
-  it("counts only the scheduled backup as holding the backup store, and a copy as the long job", () => {
-    expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run"]);
+  it("counts a copy as the long backup job", () => {
     expect(BACKUP_LONG_JOB_TYPES).toEqual(["backup.copy.run"]);
   });
 });

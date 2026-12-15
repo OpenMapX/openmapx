@@ -26,7 +26,7 @@ import {
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
 import { assertExtensionActivated } from "./extension-activation";
-import { extensionRequirements } from "./extension-compatibility";
+import { extensionRequirements, releaseHeldBack } from "./extension-compatibility";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { removeExtensionData } from "./extension-data-removal";
 import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
@@ -494,7 +494,9 @@ async function enableExtensionNow(
 
   await applyChangedCapabilityConsumers(ctx, before, snapshot.name);
   // The job only gets here when this release can run the extension, so the
-  // notice that it could not is over. The enabled state is committed already.
+  // notice that it could not is over and its code is not held back. The
+  // enabled state is committed already.
+  releaseHeldBack(id);
   await resolveAttention(`extension-incompatible:${id}`).catch((error) =>
     ctx
       .log(`The incompatibility notice could not be cleared: ${(error as Error).message}`, "stderr")

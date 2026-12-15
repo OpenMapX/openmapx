@@ -114,16 +114,6 @@ export const BACKUP_MAINTENANCE_JOB_TYPES = [
 ] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
 
 /**
- * The job types that hold the host's backup-store lock for their
- * whole run, which may be hours: the backup before an extension update queued
- * behind one would wait a minute for the lock and fail busy, so it is refused
- * up front.
- */
-export const BACKUP_STORE_JOB_TYPES = [
-  "backup.schedule.run",
-] as const satisfies readonly AdminJobType[];
-
-/**
  * The long backup job that only reads the store, a copy, admitted one at a
  * time. It does not hold the store lock, so backups are created beside it.
  */
