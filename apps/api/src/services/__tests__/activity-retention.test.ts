@@ -45,7 +45,6 @@ describe("pruneAuditLog / pruneCompletedJobs retention guard", () => {
   it("keeps jobs referenced by encrypted migration stages", async () => {
     dbMock.queueDelete([]);
     dbMock.queueDelete([]);
-    dbMock.queueDelete([]);
     await pruneCompletedJobs(7);
     const where = dbMock.db.delete.mock.results.at(-1)?.value.where;
     const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
@@ -90,10 +89,7 @@ describe("pruneAuditLog / pruneCompletedJobs retention guard", () => {
     });
 
     it("deletes rows and computes the cutoff for a positive day count", async () => {
-      if (fn === pruneCompletedJobs) {
-        dbMock.queueDelete([]);
-        dbMock.queueDelete([]);
-      }
+      if (fn === pruneCompletedJobs) dbMock.queueDelete([]);
       dbMock.queueDelete([{ id: "a" }, { id: "b" }]);
       const result = await fn(happyDays);
       expect(result).toBe(2);
