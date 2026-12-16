@@ -44,16 +44,13 @@ vi.mock("@/hooks/useServices", async (importOriginal) => ({
   useServiceConfig: () => ({ data: undefined }),
 }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
-vi.mock("./ManagedDawarichSetup", () => ({
-  ManagedDawarichSetup: () => <section>Managed Dawarich provisioning</section>,
-}));
 vi.mock("./ServiceCredentials", () => ({ ServiceCredentials: () => null }));
 vi.mock("./ServiceLogsPanel", () => ({
   ServiceLogsPanel: () => <div>Inline service logs</div>,
 }));
 
 describe("ServiceDetail managed Dawarich setup", () => {
-  it("shows the provisioning card only on the Dawarich app service", async () => {
+  it("shows host setup instructions only on the Dawarich app service", async () => {
     const { ServiceDetail } = await import("./ServiceDetail");
     const markup = (id: string) =>
       renderToStaticMarkup(
@@ -62,9 +59,13 @@ describe("ServiceDetail managed Dawarich setup", () => {
         </QueryClientProvider>,
       );
 
-    expect(markup("dawarich-app")).toContain("Managed Dawarich provisioning");
+    expect(markup("dawarich-app")).toContain(
+      "openmapx services update dawarich-app dawarich-sidekiq",
+    );
 
-    expect(markup("dawarich-redis")).not.toContain("Managed Dawarich provisioning");
+    expect(markup("dawarich-redis")).not.toContain(
+      "openmapx services update dawarich-app dawarich-sidekiq",
+    );
   });
 });
 

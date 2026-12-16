@@ -46,11 +46,18 @@ function ServiceCredentialsView({ serviceId }: { serviceId: string }) {
     );
   }
 
+  const targets =
+    serviceId === "dawarich-app" || serviceId === "dawarich-sidekiq"
+      ? "dawarich-app dawarich-sidekiq"
+      : serviceId;
   return (
     <Stack spacing={2} sx={{ overflowWrap: "anywhere" }}>
       {credentials.some((cred) => !isExtensionManaged(undefined, cred.ownership)) && (
         <Alert severity="info" variant="outlined">
-          {t.rich("credentialsOnHost", { serviceId, code: (chunks) => <code>{chunks}</code> })}
+          {t.rich("credentialsOnHost", {
+            serviceId: targets,
+            code: (chunks) => <code>{chunks}</code>,
+          })}
         </Alert>
       )}
       {credentials.map((cred) => (

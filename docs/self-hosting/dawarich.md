@@ -69,7 +69,7 @@ and seeds, then starts Puma. Worker startup follows the healthy app. Health
 probes alone do not establish a successful OIDC flow, working API key, import,
 or backup restore.
 
-OpenMapX connects to the managed API only at `http://openmapx-dawarich-app:3000`. User links use the public HTTPS origin. Managed availability requires the selected services to be running with the current configuration, a matching sign-in client and reachable app health. The API caches the non-user health check for at most 15 seconds. Disabling the service preserves connections.
+OpenMapX connects to the managed API only at `http://openmapx-dawarich-app:3000`. User links use the public HTTPS origin. Managed availability requires all four services to be selected, running and healthy, a matching sign-in client and reachable app health. The API caches the non-user health check for at most 15 seconds. Disabling the service preserves connections.
 
 ## Aggregate monitoring
 

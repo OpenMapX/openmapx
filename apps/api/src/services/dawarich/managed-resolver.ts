@@ -1,3 +1,4 @@
+import type { AdminServices } from "@openmapx/core/api-contracts";
 import { envString } from "@openmapx/core/server-env";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
@@ -46,7 +47,9 @@ interface RuntimeState {
 
 export interface ManagedDawarichResolverDependencies {
   getRuntimeState(): RuntimeState;
-  bundleCurrent(): Promise<boolean>;
+  getServices(): Promise<
+    Pick<AdminServices["services"][number], "id" | "enabled" | "status" | "health">[]
+  >;
   getConfig(serviceId: string): Promise<Record<string, unknown>>;
   getOAuthAuthority(): Promise<ManagedOAuthAuthoritySnapshot>;
   fetchHealth(url: string, init: RequestInit): Promise<Pick<Response, "ok">>;
@@ -187,7 +190,7 @@ export class ManagedDawarichServiceResolver implements ManagedDawarichResolver {
     if (
       !config ||
       !authorityReady(config, await this.dependencies.getOAuthAuthority()) ||
-      !(await this.dependencies.bundleCurrent())
+      !bundleHealthy(await this.dependencies.getServices())
     ) {
       return {
         internalBaseUrl: runtime.internalBaseUrl,
@@ -313,6 +316,16 @@ async function readOAuthAuthority(): Promise<ManagedOAuthAuthoritySnapshot> {
   };
 }
 
+function bundleHealthy(
+  services: Awaited<ReturnType<ManagedDawarichResolverDependencies["getServices"]>>,
+) {
+  return BUNDLE_SERVICE_IDS.every((id) =>
+    services.some(
+      (s) => s.id === id && s.enabled && s.status === "running" && s.health === "healthy",
+    ),
+  );
+}
+
 function runtimeState(): RuntimeState {
   try {
     const registry = getServiceRegistry();
@@ -331,14 +344,7 @@ function runtimeState(): RuntimeState {
 
 const defaultDependencies: ManagedDawarichResolverDependencies = {
   getRuntimeState: runtimeState,
-  async bundleCurrent() {
-    // The host checks matching mounted secrets before rendering. Verify both
-    // consumers and their dependencies against that render before connecting.
-    const { services } = await readServiceInventory();
-    return BUNDLE_SERVICE_IDS.every((id) =>
-      services.some((s) => s.id === id && s.status === "running" && s.drift === "current"),
-    );
-  },
+  getServices: async () => (await readServiceInventory()).services,
   getConfig: readConfig,
   getOAuthAuthority: readOAuthAuthority,
   fetchHealth: (url, init) => fetch(url, init),

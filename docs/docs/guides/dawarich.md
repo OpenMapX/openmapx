@@ -51,7 +51,7 @@ curl -fsS -b session.cookies -H "Origin: $origin" --json @client.json \
 
 ### Configure and start the services
 
-Copy `client_id` and the one-time `client_secret` from the protected response to the matching variables below in `infra/docker/.env`. Generate independent random values for the database password and Rails secret, for example with a password manager using 32 and 64 random bytes respectively, encoded as hex. Replace every placeholder. Repeat each value exactly where shown.
+Run `chmod 600 infra/docker/.env` from the instance directory before adding secrets. Copy `client_id` and the one-time `client_secret` from the protected response to the matching variables below in `infra/docker/.env`. Generate independent random values for the database password and Rails secret, for example with a password manager using 32 and 64 random bytes respectively, encoded as hex. Replace every placeholder. Repeat each value exactly where shown.
 
 ```dotenv
 SERVICE_DAWARICH_APP_OIDC_CLIENT_ID=<client-id>
@@ -104,7 +104,7 @@ curl -fsS -b session.cookies -H "Origin: $origin" --json @rotate.json \
   "$origin/api/auth/oauth2/client/rotate-secret" -o rotated.json
 ```
 
-Set both `OIDC_CLIENT_SECRET` variables above to the returned `client_secret` and run `openmapx services start dawarich-app dawarich-sidekiq`. Test sign-in again, update the protected recovery copy, delete the temporary files and sign out. If interrupted, apply the new secret to both services. If the response was lost, rotate again with the same client ID.
+Set both `OIDC_CLIENT_SECRET` variables above to the returned `client_secret` and run `openmapx services update dawarich-app dawarich-sidekiq` to recreate both containers with the new secret. Test sign-in again, update the protected recovery copy, delete the temporary files and sign out. If interrupted, apply the new secret to both services. If the response was lost, rotate again with the same client ID.
 
 For database or Rails credential conflicts, stop the whole bundle and recover the matching secrets together. Independent credential edits can leave the app, worker and database unable to communicate. Do not generate replacements for missing encryption keys.
 

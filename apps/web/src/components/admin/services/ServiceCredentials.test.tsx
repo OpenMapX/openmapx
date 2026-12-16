@@ -33,7 +33,9 @@ import { ServiceCredentials } from "./ServiceCredentials";
 it("names only operator-owned variables and provides no secret input", () => {
   render(<ServiceCredentials serviceId="dawarich-app" />);
   expect(screen.getByText("SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET")).toBeInTheDocument();
-  expect(screen.getByText("openmapx services start dawarich-app")).toBeInTheDocument();
+  expect(
+    screen.getByText("openmapx services update dawarich-app dawarich-sidekiq"),
+  ).toBeInTheDocument();
   expect(screen.queryByText("SERVICE_DAWARICH_APP_TOKEN")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();

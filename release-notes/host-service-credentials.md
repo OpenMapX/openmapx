@@ -16,4 +16,4 @@ Operators and scripts that configured service secrets, managed Dawarich or trans
 
 Install beta from scratch with an empty database and new instance storage. There is no upgrade or migration path from pre-beta, including through backup and restore.
 
-Keep the instance files private. Set [service credentials](https://docs.openmapx.org/install/managing-services/) in `infra/docker/.env` and run `openmapx services start <id>`. Use `openmapx data generate-api-keys` and fill in `infra/docker/secrets/transitous-api-keys/api-keys.json` for restricted feeds. Follow the [Dawarich guide](https://docs.openmapx.org/guides/dawarich/) to register the client, set matching secrets and verify sign-in.
+Run `chmod 600 infra/docker/.env` before adding service secrets. Set [service credentials](https://docs.openmapx.org/install/managing-services/) in `infra/docker/.env` and run `openmapx services update <id>`. Use `openmapx data generate-api-keys` and fill in `infra/docker/secrets/transitous-api-keys/api-keys.json` for restricted feeds. Follow the [Dawarich guide](https://docs.openmapx.org/guides/dawarich/) to register the client, set matching secrets and verify sign-in.

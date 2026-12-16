@@ -71,7 +71,14 @@ function createHarness(
     }),
   );
   const dependencies: ManagedDawarichResolverDependencies = {
-    bundleCurrent: async () => true,
+    getServices: async () =>
+      ["dawarich-app", "dawarich-sidekiq", "dawarich-postgis", "dawarich-redis"].map((id) => ({
+        id,
+        enabled: true,
+        status: "running" as const,
+        health: "healthy" as const,
+        drift: null,
+      })),
     getRuntimeState: () => ({
       installed: options.installed ?? true,
       selected: options.selected ?? true,
@@ -195,9 +202,17 @@ describe("ManagedDawarichServiceResolver", () => {
     expect(harness.fetchHealth).not.toHaveBeenCalled();
   });
 
-  it("does not offer a stale, stopped or unverified bundle", async () => {
+  it.each([
+    null,
+    { enabled: false },
+    { status: "not-running" },
+    { health: "unhealthy" },
+    { health: "unknown" },
+  ] as const)("fails closed for a missing or unavailable bundle member (%j)", async (change) => {
     const harness = createHarness();
-    harness.dependencies.bundleCurrent = async () => false;
+    const [app, ...others] = await harness.dependencies.getServices();
+    harness.dependencies.getServices = async () =>
+      change ? [{ ...app, ...change }, ...others] : others;
     await expect(
       new ManagedDawarichServiceResolver(harness.dependencies).resolve(),
     ).resolves.toMatchObject({ provisioned: false, healthy: false });
