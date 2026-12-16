@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { parseCatalogPinSet } from "@openmapx/core/catalog-pins";
+import { readCatalogPins } from "@openmapx/core/catalog-pins";
 import { ensureCatalog, parseRefShaPair, type TransitousLock } from "@openmapx/transitous-core";
-import { runOpsOperation } from "../../ops-client.js";
 import { selectedCatalogPins } from "./catalog-selection.js";
 
 import {
+  catalogPinsDir,
   DEFAULT_TRANSITOUS_REPO_URL,
   ensureTransitousWorkdirs,
   readGitHeadSha,
@@ -28,14 +28,9 @@ export const run: StageFn = async (ctx) => {
     if (ctx.reviewedCatalog) {
       ctx.state.catalogPins = await selectedCatalogPins(ctx);
     } else {
-      const pins = await runOpsOperation({ kind: "catalogPins.inspect" });
-      if (!pins.active || pins.catalogRevisionId !== pins.active.generationId)
-        throw Error("Paired catalog pins are unavailable");
-      try {
-        ctx.state.catalogPins = parseCatalogPinSet(pins.active);
-      } catch {
-        throw Error("Paired catalog pin response is invalid");
-      }
+      const pins = readCatalogPins(catalogPinsDir());
+      if (!pins) throw Error("Paired catalog pins are unavailable");
+      ctx.state.catalogPins = pins;
     }
     mkdirSync(ctx.dataDir, { recursive: true });
 

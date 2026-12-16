@@ -3,6 +3,7 @@ import { verifyCandidateManifestAsync } from "./candidate.js";
 import { runFunctionalProbes, writeCapabilitySnapshot } from "./functional-probes.js";
 import { healthUrl } from "./motis-endpoints.js";
 import { parseIntEnv, pollUntilHealthy } from "./motis-probe.js";
+import { awaitMotisSlot, inactiveSlot } from "./slot-state.js";
 import type { StageFn, StageResult } from "./types.js";
 
 const DEFAULT_STAGING_URL = "http://localhost:8082";
@@ -13,7 +14,12 @@ const DEFAULT_STAGING_URL = "http://localhost:8082";
 const DEFAULT_IMPORT_TIMEOUT_MS = 60 * 60_000;
 const FUNCTIONAL_BUDGET_MS = 60_000;
 
-/** Poll staging liveness, then apply the exact same typed capability gate used after activation. */
+/**
+ * Wait until the staging wrapper serves the candidate slot for the request
+ * motis-import made, then poll staging liveness and apply the exact same typed
+ * capability gate used after activation. Health counts only once the serving
+ * file names the candidate: a server of an earlier dataset never passes.
+ */
 export const run: StageFn = async (ctx) => {
   const startedAt = ctx.now();
   const start = Date.now();
@@ -40,6 +46,14 @@ export const run: StageFn = async (ctx) => {
     const baseUrl = process.env.MOTIS_STAGING_URL ?? DEFAULT_STAGING_URL;
     const importDeadline =
       Date.now() + parseIntEnv("MOTIS_IMPORT_TIMEOUT_MS", DEFAULT_IMPORT_TIMEOUT_MS);
+    const request = ctx.state.stagingRequest;
+    if (!request) return finish("failed", "motis-staging was not started for this candidate");
+    await awaitMotisSlot(ctx.slotLayout, "staging", inactiveSlot(ctx.slotLayout), {
+      request,
+      until: "serving",
+      deadline: importDeadline,
+      signal: ctx.abortSignal,
+    });
     const liveness = await pollUntilHealthy(healthUrl(baseUrl), importDeadline, {
       intervalMs: 2_000,
     });

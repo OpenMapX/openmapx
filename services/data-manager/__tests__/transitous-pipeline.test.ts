@@ -1,38 +1,22 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCatalogPinSet } from "@openmapx/core/catalog-pins";
 import type { TransitousRunnerScript } from "@openmapx/core/transitous-runner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildJobContext, runTransitousPipeline } from "../src/jobs/transitous/index.js";
 import { StateStore } from "../src/state.js";
+import { useCatalogPins } from "./helpers/catalog-pins.js";
 import { writeFixtureGtfsArchive } from "./helpers/gtfs-fixture.js";
 
-// Preparation fails closed without a pinned catalog commit. The lock is
-// agent-owned now, so the pin is supplied through the typed operation.
-const PINNED_LOCK = {
-  ref: `main@${"a".repeat(40)}`,
-  submodules: {},
-  lockedAt: "2026-04-20T12:00:00.000Z",
-  lockedBy: "test",
-};
-vi.mock("../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string }) => {
-    if (operation.kind === "catalogPins.inspect") {
-      const active = createCatalogPinSet(PINNED_LOCK, {
-        schemaVersion: 1,
-        source: "mobilitydata-gbfs",
-        commit: "b".repeat(40),
-        url: `https://raw.githubusercontent.com/MobilityData/gbfs/${"b".repeat(40)}/systems.csv`,
-        sha256: "c".repeat(64),
-        lockedAt: "2026-04-20T12:00:00.000Z",
-        lockedBy: "test",
-      });
-      return { active, catalogRevisionId: active.generationId };
-    }
-    return { changed: true };
-  }),
-}));
+// Preparation fails closed without a pinned catalog commit; the store holds one.
+let pinStore: Awaited<ReturnType<typeof useCatalogPins>> | undefined;
+beforeEach(async () => {
+  pinStore = await useCatalogPins();
+});
+afterEach(() => {
+  pinStore?.release();
+  pinStore = undefined;
+});
 
 let tmp: string | undefined;
 

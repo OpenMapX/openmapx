@@ -1,25 +1,8 @@
-vi.mock("../../src/jobs/transitous/owned-ops.js", async () => {
-  const original = await vi.importActual<typeof import("../../src/jobs/transitous/owned-ops.js")>(
-    "../../src/jobs/transitous/owned-ops.js",
-  );
-  return { ...original, ...(await import("../helpers/owned-transit-unit.js")) };
-});
-
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-// nginx validate+reload is one typed agent operation now; a failure of either
-// half surfaces as a rejected operation.
-const opsBehaviour: { fail: boolean } = { fail: false };
-vi.mock("../../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string; candidateId?: string }) => {
-    if (opsBehaviour.fail) throw new Error("feed proxy validate/reload failed");
-    return { candidateId: operation.candidateId, reloaded: true };
-  }),
-}));
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   CANDIDATE_PROXY_DIRNAME,
@@ -29,17 +12,21 @@ import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
 import { rollbackProxyTransaction, run } from "../../src/jobs/transitous/proxy-transaction.js";
 import { TRANSIT_SOURCE_MANIFEST_FILENAME } from "../../src/jobs/transitous/source-manifest.js";
 import { StateStore } from "../../src/state.js";
+import { owned, startSimulatedFeedProxy } from "../helpers/owned-transit-unit.js";
 
 let tmp: string | undefined;
+let proxy: ReturnType<typeof startSimulatedFeedProxy> | undefined;
 afterEach(() => {
+  proxy?.stop();
+  proxy = undefined;
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   tmp = undefined;
-  opsBehaviour.fail = false;
 });
 
 function setup(candidateVars: Record<string, unknown>, currentVars: Record<string, unknown>) {
   tmp = mkdtempSync(join(tmpdir(), "openmapx-proxy-transaction-"));
-  const staging = join(tmp, "motis", "staging");
+  // The inactive slot of a fresh layout.
+  const staging = join(tmp, "motis", "slots", "B");
   mkdirSync(join(staging, CANDIDATE_PROXY_DIRNAME, "conf"), { mode: 0o700, recursive: true });
   writeFileSync(join(staging, "config.yml"), "timetable:\n  datasets:\n    demo: {}\n", {
     mode: 0o600,
@@ -69,14 +56,17 @@ function setup(candidateVars: Record<string, unknown>, currentVars: Record<strin
   return { staging, active };
 }
 
-function ctx(dataDir: string, failAt?: "test" | "reload") {
-  opsBehaviour.fail = failAt !== undefined;
-  return buildJobContext({
-    dataDir,
-    store: new StateStore(dataDir),
-    runner: async () => undefined,
-    now: () => "2026-01-01T00:00:00Z",
-  });
+/** A context whose feed proxy accepts every configuration, or only `valid` ones. */
+function ctx(dataDir: string, valid?: (config: string) => boolean) {
+  proxy = startSimulatedFeedProxy(dataDir, valid);
+  return owned(
+    buildJobContext({
+      dataDir,
+      store: new StateStore(dataDir),
+      runner: async () => undefined,
+      now: () => "2026-01-01T00:00:00Z",
+    }),
+  );
 }
 
 function dataDir(): string {
@@ -118,13 +108,9 @@ describe("feed proxy transaction", () => {
     );
     const mountedPath = join(tmp, "motis-feed-proxy", "motis-feed-proxy-config", "default.conf");
     expect(readFileSync(mountedPath, "utf-8")).toBe("old bytes\n");
-    const context = buildJobContext({
-      dataDir: tmp,
-      store: new StateStore(tmp),
-      runner: async () => {},
-      now: () => "2026-01-01T00:00:00Z",
-    });
+    const context = ctx(tmp);
     expect((await run(context)).status).toBe("succeeded");
+    expect(proxy?.handled.map((entry) => entry.outcome)).toEqual(["reloaded"]);
 
     const producerPath = join(fx.active, "conf", "default.conf");
     // The container-mounted copy matches the freshly written producer config…
@@ -135,9 +121,12 @@ describe("feed proxy transaction", () => {
 
   it("restores exact previous files when nginx validation fails", async () => {
     const fx = setup({ next: { url: "https://next.example/feed" } }, {});
-    const result = await run(ctx(dataDir(), "test"));
+    // nginx -t accepts only the previous configuration.
+    const result = await run(ctx(dataDir(), (config) => config === "old bytes\n"));
     expect(result.status).toBe("failed");
+    expect(result.message).toMatch(/did not reload: invalid/);
     expect(readFileSync(join(fx.active, "conf", "default.conf"), "utf-8")).toBe("old bytes\n");
+    expect(proxy?.handled.map((entry) => entry.outcome)).toEqual(["invalid", "reloaded"]);
   });
 
   it("takes the candidate value when a route's upstream changed (rotated key/URL)", async () => {

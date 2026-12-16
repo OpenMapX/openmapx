@@ -320,6 +320,18 @@ import type {
   InspectDataConfigurationFence500,
   InspectDataConfigurationFence503,
   InspectDataConfigurationFenceParams,
+  InspectTransitCredentials200,
+  InspectTransitCredentials400,
+  InspectTransitCredentials401,
+  InspectTransitCredentials403,
+  InspectTransitCredentials404,
+  InspectTransitCredentials409,
+  InspectTransitCredentials413,
+  InspectTransitCredentials415,
+  InspectTransitCredentials429,
+  InspectTransitCredentials500,
+  InspectTransitCredentials503,
+  InspectTransitCredentialsParams,
   InspectTransitSyncPreflight200,
   InspectTransitSyncPreflight400,
   InspectTransitSyncPreflight401,
@@ -539,6 +551,7 @@ import {
   headOfflinePackageArchiveRequest,
   inspectCatalogReviewRequest,
   inspectDataConfigurationFenceRequest,
+  inspectTransitCredentialsRequest,
   inspectTransitSyncPreflightRequest,
   linkRequest,
   lookupDataExecutionRequest,
@@ -5140,6 +5153,112 @@ export const inspectCatalogReview = async (
 ): Promise<inspectCatalogReviewResponse> => {
   return inspectCatalogReviewRequest<inspectCatalogReviewResponse>(
     getInspectCatalogReviewUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export type inspectTransitCredentialsResponse200 = {
+  data: InspectTransitCredentials200;
+  status: 200;
+};
+
+export type inspectTransitCredentialsResponse400 = {
+  data: InspectTransitCredentials400;
+  status: 400;
+};
+
+export type inspectTransitCredentialsResponse401 = {
+  data: InspectTransitCredentials401;
+  status: 401;
+};
+
+export type inspectTransitCredentialsResponse403 = {
+  data: InspectTransitCredentials403;
+  status: 403;
+};
+
+export type inspectTransitCredentialsResponse404 = {
+  data: InspectTransitCredentials404;
+  status: 404;
+};
+
+export type inspectTransitCredentialsResponse409 = {
+  data: InspectTransitCredentials409;
+  status: 409;
+};
+
+export type inspectTransitCredentialsResponse413 = {
+  data: InspectTransitCredentials413;
+  status: 413;
+};
+
+export type inspectTransitCredentialsResponse415 = {
+  data: InspectTransitCredentials415;
+  status: 415;
+};
+
+export type inspectTransitCredentialsResponse429 = {
+  data: InspectTransitCredentials429;
+  status: 429;
+};
+
+export type inspectTransitCredentialsResponse500 = {
+  data: InspectTransitCredentials500;
+  status: 500;
+};
+
+export type inspectTransitCredentialsResponse503 = {
+  data: InspectTransitCredentials503;
+  status: 503;
+};
+
+export type inspectTransitCredentialsResponseSuccess = inspectTransitCredentialsResponse200 & {
+  headers: Headers;
+};
+export type inspectTransitCredentialsResponseError = (
+  | inspectTransitCredentialsResponse400
+  | inspectTransitCredentialsResponse401
+  | inspectTransitCredentialsResponse403
+  | inspectTransitCredentialsResponse404
+  | inspectTransitCredentialsResponse409
+  | inspectTransitCredentialsResponse413
+  | inspectTransitCredentialsResponse415
+  | inspectTransitCredentialsResponse429
+  | inspectTransitCredentialsResponse500
+  | inspectTransitCredentialsResponse503
+) & {
+  headers: Headers;
+};
+
+export type inspectTransitCredentialsResponse =
+  | inspectTransitCredentialsResponseSuccess
+  | inspectTransitCredentialsResponseError;
+
+export const getInspectTransitCredentialsUrl = (params?: InspectTransitCredentialsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/transit/credentials?${stringifiedParams}`
+    : `/transit/credentials`;
+};
+
+export const inspectTransitCredentials = async (
+  params?: InspectTransitCredentialsParams,
+  options?: Parameters<typeof inspectTransitCredentialsRequest>[1],
+): Promise<inspectTransitCredentialsResponse> => {
+  return inspectTransitCredentialsRequest<inspectTransitCredentialsResponse>(
+    getInspectTransitCredentialsUrl(params),
     {
       ...options,
       method: "GET",

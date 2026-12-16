@@ -6,7 +6,6 @@ import {
   assertFreshControlRoot,
   type ControlInstallation,
   controlRegisteredServiceIds,
-  inspectControlAdmission,
   isFixedSingleDataCommand,
   type LeaseStore,
   localLeaseBackend,
@@ -93,10 +92,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "data.inspect",
   "valhalla.traffic.inspect",
   "postgis.capacity.inspect",
-  "catalogPins.inspect",
-  "transitCredentials.inspect",
-  "transitousLock.inspect",
-  "gbfsCatalogLock.inspect",
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
 ]);
@@ -356,7 +351,7 @@ export function createAdmission(options: {
       const requestLimit =
         parsed.operation.kind === "configuration.candidate.retain"
           ? CANDIDATE_BODY_LIMIT
-          : parsed.operation.kind === "transitousLock.propose" || parsed.payload
+          : parsed.payload
             ? 772 * 1024
             : (options.bodyLimit ?? DEFAULT_BODY_LIMIT);
       if (Buffer.byteLength(JSON.stringify(request.body), "utf8") > requestLimit)
@@ -372,36 +367,12 @@ export function createAdmission(options: {
       // Data-manager's image is pulled on the host, never by the agent.
       if (operation.kind === "service.pull" && operation.serviceId === "data-manager")
         throw new OpsExecutionFailure("configuration_prerequisite", {});
-      let controlAdmission: ReturnType<typeof inspectControlAdmission> | undefined;
       const parentHeader = request.headers["x-openmapx-parent-execution"];
-      // A lease child never carries the header; its parent comes from its lease below.
-      let parent = apiJobParent(parentHeader, role, {
+      const parent = apiJobParent(parentHeader, role, {
         operationKey: parsed.operationKey,
         operationFingerprint,
         requestedDeadlineAt: parsed.execution?.requestedDeadlineAt,
       });
-      // Approval is exclusively a borrowed activation leaf. Installing its
-      // future validation runtime must never enable a bearer-only root path.
-      if (operation.kind === "transitousLock.approve" && parsed.leaseChild === undefined)
-        throw new RequestGuardError("authorization", 403);
-      if (parsed.leaseChild !== undefined) {
-        if (!options.controlInstallation || role !== "data-manager" || parentHeader !== undefined)
-          throw new RequestGuardError("authorization", 403);
-        try {
-          controlAdmission = inspectControlAdmission(options.controlInstallation, {
-            leaseChild: parsed.leaseChild,
-            transportPrincipal: "data-manager",
-            kind,
-            operation,
-            operationKey: parsed.operationKey,
-            operationFingerprint,
-            requestedDeadlineAt: parsed.execution?.requestedDeadlineAt,
-          });
-          parent = controlAdmission.parent;
-        } catch {
-          throw new RequestGuardError("authorization", 403);
-        }
-      }
       // Maintenance steps run inside the agent's own apply; the API never sends one.
       if (
         (isTrustedConfigurationApplyOperation(operation) ||
@@ -488,7 +459,7 @@ export function createAdmission(options: {
         throw new RequestGuardError("busy", 409);
       if (options.releaseRecovery?.ready === false && !RELEASE_RECOVERY_READ_KINDS.has(kind))
         throw new RequestGuardError("recovery_required", 409);
-      if (opsKindRequiresControlAuthority(operation.kind) && !controlAdmission) {
+      if (opsKindRequiresControlAuthority(operation.kind)) {
         if (!options.controlInstallation) throw new RequestGuardError("recovery_required", 409);
         try {
           const key = parseControlRootOperationKey(parsed.operationKey);
@@ -605,9 +576,7 @@ export function createAdmission(options: {
             }
           if (normalized.deadlineAt <= now().getTime()) throw new RequestGuardError("timeout", 504);
           const timestamp = new Date(normalized.admittedAt).toISOString();
-          let operationId: string | undefined = controlAdmission?.execution.executionId;
-          if (operationId && table.hasOperationId(operationId))
-            throw new RequestGuardError("conflict", 409);
+          let operationId: string | undefined;
           try {
             for (let attempt = 0; !operationId && attempt < MAX_JOB_ID_ATTEMPTS; attempt += 1) {
               const candidate = `job1_${Buffer.from(options.randomBytes(18)).toString("base64url")}`;
@@ -621,7 +590,6 @@ export function createAdmission(options: {
           }
           if (!operationId) throw new RequestGuardError("busy", 429);
           const job: JobRecord = {
-            ...(parsed.leaseChild ? { leaseChild: parsed.leaseChild } : {}),
             role,
             operation,
             operationId,
@@ -650,8 +618,7 @@ export function createAdmission(options: {
           // maintenance plan, are read first. Planning only reads, so a
           // refusal there ends the recorded job failed with that refusal, and
           // nothing waits for an operator.
-          const rootAdmission =
-            !controlAdmission && opsKindRequiresControlAuthority(operation.kind);
+          const rootAdmission = opsKindRequiresControlAuthority(operation.kind);
           let planningRefusal: OpsErrorClass | undefined;
           let admissionFailure: { error: unknown } | undefined;
           let maintenanceAdmission:
@@ -803,38 +770,6 @@ export function createAdmission(options: {
               }
               table.forceRecoveryRequired(job);
               await table.persist();
-              throw error;
-            }
-          }
-          if (controlAdmission && parsed.leaseChild) {
-            try {
-              if (!options.controlInstallation)
-                throw Error("Missing durable control admission context");
-              const lease = await controlAdmission.adopt(executionFor(job));
-              const authority = await retainAdmittedControlExecution(options.controlInstallation, {
-                execution: executionFor(job),
-                kind: job.operation.kind,
-                operation: job.operation,
-                admittedAt: job.admittedAt,
-                requestedDeadlineAt: job.requestedDeadlineAt,
-                parent: job.parent,
-                leaseChild: parsed.leaseChild,
-                serviceIds: lease.serviceIds,
-              });
-              table.leases.set(job.operationId, lease);
-              table.authorities.set(job.operationId, authority);
-            } catch (error) {
-              // The receiver may already have adopted. This identity remains
-              // observable as recovery-required and is never dispatched again.
-              table.forceRecoveryRequired(job);
-              try {
-                await table.persist();
-              } catch (persistence) {
-                throw new AggregateError(
-                  [error, persistence],
-                  "Control adoption requires reconciliation",
-                );
-              }
               throw error;
             }
           }

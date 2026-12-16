@@ -36,8 +36,7 @@ Every installation that runs MOTIS, and anyone whose scripts call
 
 ## Required action
 
-Seed and refresh MOTIS with a transit sync instead of a MOTIS build. Set
-`MOTIS_TWO_SLOT=true` before the first sync of a new installation. Remove
+Seed and refresh MOTIS with a transit sync instead of a MOTIS build. Remove
 `services build motis` from scripts and the `transitous-tools` image from
 mirrors or pull lists. Nothing is converted: install from empty state, without
 a release manifest, generation or cached image list that names six images.

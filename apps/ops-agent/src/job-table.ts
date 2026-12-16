@@ -633,7 +633,6 @@ function persisted(job: JobRecord): PersistedOpsJob {
   return {
     // Known fields follow, so this release's values always win.
     ...job.laterFields,
-    ...(job.leaseChild ? { leaseChild: job.leaseChild } : {}),
     executionVersion: JOURNAL_EXECUTION_VERSION,
     requestVersion: job.requestVersion,
     admittedAt: job.admittedAt,

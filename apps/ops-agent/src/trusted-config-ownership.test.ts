@@ -26,7 +26,7 @@ import type { JobContext } from "../../api/src/services/job-runner";
 import { installConfigurationRuntimeFixture as installTrustedConfigurationRuntime } from "./__fixtures__/configuration-runtime";
 import { configurationSource } from "./__fixtures__/configuration-source";
 import { testExecution } from "./__fixtures__/execution";
-import { configurationPayloadSource } from "./data-transit-resource-source";
+import { configurationPayloadSource } from "./configuration-payload-source";
 import type { PersistedOpsJob } from "./journal";
 import { createRegistryResourceClaimer } from "./policy";
 import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";

@@ -226,14 +226,13 @@ it("invalidates review policy when compiler flags or failure tolerance change", 
   const before = catalogReviewInputDigests(
     {},
     null,
-    catalogCompilerSettings({ MOTIS_TWO_SLOT: "true", MOTIS_GBFS_CATALOG_ENABLED: "true" }),
+    catalogCompilerSettings({ MOTIS_GBFS_CATALOG_ENABLED: "true" }),
   );
   expect(
     catalogReviewInputDigests(
       {},
       null,
       catalogCompilerSettings({
-        MOTIS_TWO_SLOT: "true",
         MOTIS_GBFS_CATALOG_ENABLED: "true",
         MOTIS_GBFS_CATALOG_MAX_FAILURE_RATIO: "0.9",
       }),
@@ -243,7 +242,7 @@ it("invalidates review policy when compiler flags or failure tolerance change", 
     catalogReviewInputDigests(
       {},
       null,
-      catalogCompilerSettings({ MOTIS_TWO_SLOT: "false", MOTIS_GBFS_CATALOG_ENABLED: "true" }),
+      catalogCompilerSettings({ MOTIS_GBFS_CATALOG_ENABLED: "false" }),
     ).sourcePolicyRevision,
   ).not.toBe(before.sourcePolicyRevision);
 });

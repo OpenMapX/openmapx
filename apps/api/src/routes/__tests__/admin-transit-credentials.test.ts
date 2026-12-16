@@ -29,13 +29,17 @@ vi.mock("../../services/transit-credential-authorization", () => ({
 vi.mock("../../services/job-runner", () => ({
   jobRunner: { applyImmediateTransitCredentials: mocks.apply },
 }));
-vi.mock("../../services/ops-client", () => ({
-  createApiOpsClient: () => ({}),
-  createDurableOpsKey: () => `opk1_${"a".repeat(32)}`,
-  executeAndWait: async (_client: unknown, operation: { kind: string }) =>
-    operation.kind === "transitousLock.inspect"
-      ? { proposal: { proposalId: mocks.proposalId, pins: { generationId: "e".repeat(64) } } }
-      : { catalogRevisionId: "a".repeat(64) },
+vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/data-manager-sdk")>()),
+  inspectCatalogReview: async (query: { proposalId?: string }) => ({
+    status: 200,
+    data: query.proposalId
+      ? {
+          catalogRevisionId: "a".repeat(64),
+          proposal: { proposalId: mocks.proposalId, pins: { generationId: "e".repeat(64) } },
+        }
+      : { catalogRevisionId: "a".repeat(64), proposal: null },
+  }),
 }));
 
 import { ADMIN_REAUTH_COOKIE_NAME } from "../../account/admin-reauthentication";

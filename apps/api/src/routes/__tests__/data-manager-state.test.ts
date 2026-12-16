@@ -43,11 +43,9 @@ const fakeDb = vi.hoisted(() => ({
   orderings: [] as unknown[][],
 }));
 
-// The pin is the agent's; /state reads it through the api role's read-only
-// operation, as the agent authorizes it: any other kind is refused, as
-// transitousLock.inspect is for the api role.
-vi.mock("../../services/ops-client.js", async () => {
-  const { authorizeOpsOperation } = await import("@openmapx/core/ops");
+// The pins in effect are Data Manager's; /state reads them through its
+// catalog review route.
+vi.mock("@openmapx/core/data-manager-sdk", async (original) => {
   const pin = {
     ref: "main@abc123def456",
     submodules: { "transitland-atlas": "deadbeef" },
@@ -55,15 +53,11 @@ vi.mock("../../services/ops-client.js", async () => {
     lockedBy: "tester",
   };
   return {
-    createApiOpsClient: vi.fn(() => ({}) as never),
-    createDurableOpsKey: vi.fn(() => "opk1_datamanagerstatefixture0000"),
-    executeAndWait: vi.fn(async (_client: unknown, operation: { kind: string }) => {
-      if (!authorizeOpsOperation("api", operation.kind as never)) {
-        throw new Error(`${operation.kind} is not permitted for the api role`);
-      }
-      if (operation.kind !== "transitousPin.inspect") throw new Error("unexpected operation");
-      return { release: { ...pin, ref: "main@release0000000" }, active: pin };
-    }),
+    ...(await original<typeof import("@openmapx/core/data-manager-sdk")>()),
+    inspectCatalogReview: vi.fn(async () => ({
+      status: 200,
+      data: { active: { transitous: pin }, catalogRevisionId: "a".repeat(64) },
+    })),
   };
 });
 

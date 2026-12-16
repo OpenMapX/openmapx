@@ -17,8 +17,7 @@ import { createDataExecutionRuntime } from "../runtime.js";
 import { createPostgresDataExecutionStore } from "../store.js";
 import { openCancellableSql } from "../worker-scope.js";
 
-// Host mode uses the production maintenance dispatcher. Python mode isolates
-// the actual owned script producer, so SIGKILL lands during its remote process.
+// Python mode isolates the actual owned script producer, so SIGKILL lands during its remote process.
 // Admission, PostgreSQL, retained authority and HTTP cancellation are real.
 const lines = createInterface({ input: process.stdin });
 const messages = lines[Symbol.asyncIterator]();
@@ -27,7 +26,7 @@ if (initial.done) throw Error("Missing fixture startup");
 const { root, token, mode, replacement } = JSON.parse(initial.value) as {
   root: string;
   token: string;
-  mode: "agent" | "python" | "python-union";
+  mode: "python" | "python-union";
   replacement: boolean;
 };
 const installation = control.openControlInstallation({
@@ -61,7 +60,6 @@ const runtime = createDataExecutionRuntime({
     dispatches++;
     send({ type: "dispatch", dispatches, id: context.execution.executionId });
     if (replacement) throw Error("Recovery must never redispatch");
-    if (mode === "agent") return dispatcher.dispatch(input, context);
     if (input.kind !== "transit-sync") throw Error("Fixture selects transit only");
     if (mode === "python-union") {
       // The real feed loop proceeds after an unresolved script failure. Keep

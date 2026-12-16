@@ -96,7 +96,7 @@
       "OPS_AGENT_TOKEN_FILE": "/run/secrets/ops-agent-api-token",
       "DATA_MANAGER_URL": "${DATA_MANAGER_URL:-http://openmapx-data-manager:4000}",
       "DATA_MANAGER_TOKEN_FILE": "/run/secrets/data-manager-api-token",
-      "MOTIS_LICENSE_FILE": "/var/lib/openmapx/motis-live/license.json",
+      "MOTIS_LICENSE_FILE": "/var/lib/openmapx/motis/live/license.json",
       "OSRM_URL": "${OSRM_URL:-https://router.project-osrm.org}",
       "VALHALLA_URL": "${VALHALLA_URL:-https://api.stadiamaps.com}",
       "VALHALLA_API_KEY": "${VALHALLA_API_KEY:-}",
@@ -209,8 +209,8 @@
   },
   "bindMounts": [
     {
-      "source": "@infra:data/motis/live",
-      "target": "/var/lib/openmapx/motis-live",
+      "source": "@infra:data/motis",
+      "target": "/var/lib/openmapx/motis",
       "readOnly": true
     },
     {

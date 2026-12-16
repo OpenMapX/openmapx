@@ -2,8 +2,11 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditEntry } from "@openmapx/core/api-contracts";
+import * as dm from "@openmapx/core/data-manager-sdk";
 import { itemAt } from "@openmapx/core/item-at";
 import { canonicalJson } from "@openmapx/core/ops";
+import { envString } from "@openmapx/core/server-env";
+import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import {
   type FeedCredentialChange,
   parseFeedCredentialMapJson,
@@ -66,22 +69,21 @@ export function withTransitCredentialProofContext<T>(
 ) {
   return proofContexts.run(context, run);
 }
-async function inspect(
-  catalogRevisionId: string,
-  identity: string,
-  signal?: AbortSignal,
-  proposalId?: string,
-) {
-  return executeAndWait(
-    createApiOpsClient(),
-    {
-      kind: "transitCredentials.inspect",
-      catalogRevisionId,
-      ...(proposalId ? { proposalId } : {}),
-    },
-    createDurableOpsKey("transit.credentials.inspect", identity),
-    { signal },
+/** What Data Manager reads of the feed credentials, for the pins `catalogRevisionId` names. */
+async function inspect(catalogRevisionId: string, signal?: AbortSignal, proposalId?: string) {
+  signal?.throwIfAborted();
+  const host = dm.unwrapDataManagerResponse(
+    await dm.inspectTransitCredentials(proposalId ? { proposalId } : {}, {
+      transport: dm.createDataManagerTransport({
+        baseUrl: envString("DATA_MANAGER_URL", "http://localhost:4000"),
+        authToken: readDataManagerToken(),
+        requestTimeoutMs: 120_000,
+        maxJsonBytes: 1024 * 1024,
+      }),
+    }),
   );
+  if (host.catalogRevisionId !== catalogRevisionId) throw new TransitCredentialConflict();
+  return host;
 }
 function rowFrom(read: { serviceSecretRows: readonly (typeof serviceSecret.$inferSelect)[] }) {
   return read.serviceSecretRows.find((row) => row.serviceId === SERVICE && row.key === KEY);
@@ -96,12 +98,7 @@ export async function inspectFeedCredentials(input: {
   proposalId?: string;
   signal?: AbortSignal;
 }) {
-  const host = await inspect(
-    input.catalogRevisionId,
-    `read:${input.catalogRevisionId}`,
-    input.signal,
-    input.proposalId,
-  );
+  const host = await inspect(input.catalogRevisionId, input.signal, input.proposalId);
   const current = await executeAndWait(
     createApiOpsClient(),
     { kind: "configuration.inspect" },
@@ -129,8 +126,10 @@ export async function inspectFeedCredentials(input: {
       owner: host.owner === "unset" && row ? ("vault" as const) : host.owner,
       editable: host.editable,
       reason: host.reason,
-      appliedCredentialsRevision: host.appliedCredentialsRevision,
-      pendingApplication: Boolean(row) && host.appliedCredentialsRevision !== revision,
+      // Data Manager reads the credentials it consumes, not the revision the
+      // host last applied, so a pending application is not reported.
+      appliedCredentialsRevision: null,
+      pendingApplication: false,
       entries: keys.map((key) => ({
         key,
         required: host.requiredKeys.includes(key),
@@ -154,12 +153,7 @@ interface ChangeInput {
   signal?: AbortSignal;
 }
 async function validateInput(input: ChangeInput) {
-  const host = await inspect(
-    input.catalogRevisionId,
-    input.operationKey,
-    input.signal,
-    input.proposalId,
-  );
+  const host = await inspect(input.catalogRevisionId, input.signal, input.proposalId);
   if (!host.editable) throw new TransitCredentialConflict("TRANSIT_CREDENTIALS_HOST_OWNED");
   return withAdministrativeConfigurationRead({}, async (read) => {
     const row = rowFrom(read),
@@ -393,7 +387,6 @@ export function transitCredentialParticipation(
       throw new TransitCredentialConflict();
     const current = await inspect(
       patch.catalogRevisionId,
-      writer.operationKey,
       administrativeConfigurationState(writer).job.signal,
       state.input.proposalId,
     );

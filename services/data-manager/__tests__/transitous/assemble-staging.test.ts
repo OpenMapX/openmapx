@@ -146,8 +146,9 @@ function setupFixture(opts: FixtureOptions): {
 
   const dataDir = tmp;
   const outDir = join(dataDir, "gtfs");
-  const stagingDir = join(dataDir, "motis", "staging");
-  const liveDir = join(dataDir, "motis", "live");
+  // A fresh slot layout serves slot A and builds the candidate in slot B.
+  const stagingDir = join(dataDir, "motis", "slots", "B");
+  const liveDir = join(dataDir, "motis", "slots", "A");
 
   mkdirSync(outDir, { mode: 0o700, recursive: true });
   mkdirSync(liveDir, { mode: 0o700, recursive: true });

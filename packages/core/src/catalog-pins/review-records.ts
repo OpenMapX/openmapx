@@ -2,7 +2,6 @@
 import type { ControlInstallation } from "../build-artifacts/control-records";
 import { installationState } from "../build-artifacts/private-records";
 import {
-  readCatalogActivationFile,
   readCatalogValidationFile,
   readCurrentCatalogValidationFile,
   withCatalogProposalDataDirectory,
@@ -26,14 +25,6 @@ export function readCatalogValidation(
 ) {
   return readCatalogValidationFile(source(installation), proposalId, validationId);
 }
-export function readCatalogActivation(
-  installation: ControlInstallation,
-  proposalId: string,
-  executionId: string,
-) {
-  return readCatalogActivationFile(source(installation), proposalId, executionId);
-}
-
 export function readCurrentCatalogValidation(installation: ControlInstallation) {
   return readCurrentCatalogValidationFile(source(installation));
 }

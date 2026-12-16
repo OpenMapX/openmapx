@@ -35,7 +35,7 @@ export const CONTROL_PRUNE_AFTER_MS = 72 * 3600_000;
 /** A root key's expiry is at most seven days after its admission, and every child inherits its root's. */
 const MAX_KEY_LIFETIME_MS = 7 * 24 * 3600_000;
 /** Namespaces swept by name. The execution row goes last; `configuration-maintenance` goes with its preparation. */
-const NAMESPACES = ["observations", "spawns", "spawn-started", "catalog-commits"] as const;
+const NAMESPACES = ["observations", "spawns", "spawn-started"] as const;
 const MAX_ENTRIES = 65536;
 const operationIdsSchema = z
   .object({ maintenanceId: z.uuid().optional(), handoffId: z.uuid().optional() })

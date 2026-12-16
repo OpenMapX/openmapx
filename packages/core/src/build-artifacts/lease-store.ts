@@ -312,15 +312,6 @@ export type ControlChildPhase =
   | "data-clean"
   | "data-workflow"
   | "data-finalization"
-  | "stop-primary"
-  | "stop-staging"
-  | "restart-staging"
-  | "promote-primary"
-  | "recover-primary"
-  | "proxy-stage"
-  | "proxy-commit"
-  | "proxy-restore"
-  | "paired-pin-commit"
   | "configuration-fence"
   | "configuration-commit"
   | "maintenance-hardlinks"
@@ -352,15 +343,6 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "data.searchIndexBuild",
     "data.notablePlacesBuild",
   ],
-  "stop-primary": ["motis.primary.stop"],
-  "stop-staging": ["motis.staging.stop"],
-  "restart-staging": ["motis.staging.restart"],
-  "promote-primary": ["motis.primary.promote"],
-  "recover-primary": ["motis.primary.restart"],
-  "proxy-stage": ["feedProxy.validateAndReload"],
-  "proxy-commit": ["feedProxy.validateAndReload"],
-  "proxy-restore": ["feedProxy.validateAndReload"],
-  "paired-pin-commit": ["transitousLock.approve"],
   "configuration-fence": ["configuration-maintenance.prepare"],
   "configuration-commit": [
     "stack.render",
@@ -776,27 +758,11 @@ export function dataManagerLeaseBackend(
       const shown = owned(lease) ?? (lease?.targets.includes(role) ? lease : undefined);
       return shown ? sent(shown) : undefined;
     },
-    async delegate(input) {
-      const child = input.child;
-      const lease = await change(input.leaseId, true, (leases, current) => {
-        // The store's rules check the edge itself; data-manager issues only
-        // the agent's own operations, directly under its own execution.
-        if (
-          child.parentKey !== null ||
-          child.recipient !== "ops-agent" ||
-          canonicalJson(child.parent) !== canonicalJson(current.owner) ||
-          !(childPhaseKinds as Record<string, readonly string[]>)[child.phase]?.includes(
-            child.kind,
-          ) ||
-          child.execution.deadlineAt > current.owner.deadlineAt
-        )
-          throw new LeaseRefused();
-        return leaseRules.delegate(leases, { leaseId: current.leaseId, child }, now());
-      });
-      return sent(lease as StoredLeaseRecord);
+    async delegate() {
+      // Data-manager runs its work itself and issues no children.
+      throw new LeaseRefused();
     },
     async settle(input) {
-      // Data-manager's children are the agent's own operations, which settle themselves.
       if (input.key !== null) throw new LeaseRefused();
       const lease = await change(input.leaseId, true, (leases, current) =>
         leaseRules.settle(leases, { ...input, leaseId: current.leaseId }),
@@ -839,34 +805,6 @@ export function verifyFiniteControlEdge(
     )
       return [];
     throw Error("Unauthorized finite control edge");
-  }
-  if (role === "data-manager") {
-    if (kind === "catalog.validate") {
-      if (
-        recipient !== "ops-agent" ||
-        !["stop-staging", "restart-staging", "proxy-stage", "proxy-restore"].includes(phase)
-      )
-        throw Error("Unauthorized catalog validation child edge");
-      return [];
-    }
-    if (
-      !["transit-sync", "catalog.activate", "transit-maintenance"].includes(kind) ||
-      recipient !== "ops-agent" ||
-      ![
-        "stop-primary",
-        "stop-staging",
-        "restart-staging",
-        "promote-primary",
-        "recover-primary",
-        "proxy-stage",
-        "proxy-commit",
-        "proxy-restore",
-        "paired-pin-commit",
-      ].includes(phase) ||
-      (phase === "paired-pin-commit" && kind !== "catalog.activate")
-    )
-      throw Error("Unauthorized data-manager child edge");
-    return [];
   }
   if (
     role === "ops-agent" &&

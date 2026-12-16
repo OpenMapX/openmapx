@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { executionRefSchema } from "../ops/execution-ref";
 export const MAX_CATALOG_PIN_BYTES = 512 * 1024;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const stamp = z.iso.datetime({ offset: true });
@@ -35,27 +34,10 @@ export const catalogPinSetSchema = z.strictObject({
   transitous: transitousPinSchema,
   gbfs: gbfsPinSchema,
 });
-export const catalogPinCommitIdentitySchema = z.strictObject({
-  commitId: z.uuid(),
-  execution: executionRefSchema,
-  proposalId: z.uuid(),
-  validationId: z.uuid(),
-  diffDigest: digest,
-});
-export const catalogPinCommitReceiptSchema = z.strictObject({
-  version: z.literal(1),
-  identity: catalogPinCommitIdentitySchema,
-  previousGenerationId: digest.nullable(),
-  generationId: digest,
-  phase: z.enum(["prepared", "committed", "not_committed", "unknown"]),
-  committedAt: stamp.nullable(),
-});
 export const catalogPinPointerSchema = z.strictObject({
   version: z.literal(1),
   generationId: digest,
   commitId: z.uuid(),
-  operationKey: executionRefSchema.shape.operationKey,
-  fingerprint: digest,
   committedAt: stamp,
 });
 export function decodeLegacyPin<T>(bytes: Buffer, schema: z.ZodType<T>): T {

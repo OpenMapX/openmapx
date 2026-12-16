@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
-import { createCatalogPinSet } from "../catalog-pins/generation";
 import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
@@ -399,15 +398,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     regionId: "europe/germany",
   },
   "data.notablePlacesBuild": { kind: "data.notablePlacesBuild" },
-  "motis.staging.restart": { kind: "motis.staging.restart" },
-  "motis.staging.stop": { kind: "motis.staging.stop" },
-  "motis.primary.restart": { kind: "motis.primary.restart" },
-  "motis.primary.stop": { kind: "motis.primary.stop" },
-  "motis.primary.promote": { kind: "motis.primary.promote", preparedRunId: "run_20260823" },
-  "feedProxy.validateAndReload": {
-    kind: "feedProxy.validateAndReload",
-    candidateId: "candidate_20260823",
-  },
   "valhalla.traffic.disable": { kind: "valhalla.traffic.disable" },
   "valhalla.traffic.inspect": { kind: "valhalla.traffic.inspect" },
   "valhalla.traffic.maintain": {
@@ -416,46 +406,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "valhalla.traffic.refreshWaysToEdges": { kind: "valhalla.traffic.refreshWaysToEdges" },
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
-  "catalogPins.inspect": { kind: "catalogPins.inspect" },
-  "transitCredentials.inspect": {
-    kind: "transitCredentials.inspect",
-    catalogRevisionId: "a".repeat(64),
-  },
-  "transitousLock.inspect": { kind: "transitousLock.inspect" },
-  "transitousLock.propose": {
-    kind: "transitousLock.propose",
-    proposalId: "00000000-0000-4000-8000-000000000001",
-    baseGenerationId: null,
-    pins: createCatalogPinSet(
-      {
-        ref: `main@${"a".repeat(40)}`,
-        submodules: { "transitland-atlas": "b".repeat(40) },
-        lockedAt: issuedAt,
-        lockedBy: "fixture-actor",
-      },
-      {
-        schemaVersion: 1,
-        source: "mobilitydata-gbfs",
-        commit: "c".repeat(40),
-        url: `https://raw.githubusercontent.com/MobilityData/gbfs/${"c".repeat(40)}/systems.csv`,
-        sha256: "d".repeat(64),
-        lockedAt: issuedAt,
-        lockedBy: "fixture-actor",
-      },
-    ),
-    diffDigest: "e".repeat(64),
-    sourcePolicyRevision: "f".repeat(64),
-  },
-  "transitousLock.approve": {
-    kind: "transitousLock.approve",
-    proposalId: "00000000-0000-4000-8000-000000000001",
-    validationId: "00000000-0000-4000-8000-000000000002",
-    expectedGenerationId: null,
-    diffDigest: "a".repeat(64),
-    acknowledgeLicenseChanges: false,
-  },
-  "gbfsCatalogLock.inspect": { kind: "gbfsCatalogLock.inspect" },
-  "transitousPin.inspect": { kind: "transitousPin.inspect" },
 };
 
 describe("ops contract", () => {
@@ -1302,66 +1252,11 @@ describe("ops contract", () => {
     });
   });
 
-  describe.each(["motis.primary.stop", "motis.staging.stop"] as const)(
-    "%s confirmation",
-    (kind) => {
-      it.each([
-        { changed: true, state: "stopped" },
-        { changed: false, state: "stopped" },
-        { changed: false, state: "absent" },
-        { changed: true, state: "absent" },
-      ])("accepts a confirmed result %j", (result) => {
-        expect(parseOpsResult(kind, result)).toEqual(result);
-      });
-
-      it.each([
-        { changed: true },
-        { changed: false, state: "running" },
-        { changed: false, state: "unknown" },
-        { changed: true, state: "stopped", environment: ["SECRET=value"] },
-      ])("rejects legacy or unconfirmed result %j", (result) => {
-        expect(() => parseOpsResult(kind, result)).toThrow();
-      });
-
-      it("keeps stop authority limited to the data-manager", () => {
-        expect(authorizeOpsOperation("data-manager", kind)).toBe(true);
-        expect(authorizeOpsOperation("api", kind)).toBe(false);
-      });
-    },
-  );
-
-  it("gives the api role a read-only view of the Transitous pins, and nothing of the lock", () => {
-    expect(authorizeOpsOperation("api", "transitousPin.inspect")).toBe(true);
-    expect(authorizeOpsOperation("data-manager", "transitousPin.inspect")).toBe(false);
-    for (const kind of [
-      "transitousLock.inspect",
-      "transitousLock.propose",
-      "transitousLock.approve",
-    ] as const) {
-      expect(authorizeOpsOperation("api", kind)).toBe(false);
-    }
-    const pin = {
-      ref: `main@${"a".repeat(40)}`,
-      submodules: { "transitland-atlas": "b".repeat(40) },
-      lockedAt: "2026-10-25T00:00:00.000Z",
-      lockedBy: "dev@example.test",
-    };
-    expect(parseOpsResult("transitousPin.inspect", { release: pin, active: pin })).toEqual({
-      release: pin,
-      active: pin,
-    });
-    expect(() =>
-      parseOpsResult("transitousPin.inspect", { release: pin, active: pin, proposed: pin }),
-    ).toThrow();
-  });
-
   it("authorizes roles from the operation kind without inspecting operation arguments", () => {
-    expect(authorizeOpsOperation("api", "catalogPins.inspect")).toBe(true);
-    expect(authorizeOpsOperation("data-manager", "catalogPins.inspect")).toBe(true);
     expect(authorizeOpsOperation("data-manager", "configuration.inspect")).toBe(false);
     expect(authorizeOpsOperation("api", "service.start")).toBe(true);
-    expect(authorizeOpsOperation("api", "motis.primary.restart")).toBe(false);
-    expect(authorizeOpsOperation("data-manager", "motis.primary.restart")).toBe(true);
+    expect(authorizeOpsOperation("api", "valhalla.traffic.inspect")).toBe(false);
+    expect(authorizeOpsOperation("data-manager", "valhalla.traffic.inspect")).toBe(true);
     expect(authorizeOpsOperation("data-manager", "service.start")).toBe(false);
   });
 
@@ -2312,7 +2207,7 @@ describe("ops contract", () => {
       }
       // Many results are flat (`{ changed }`); the search must still reach the
       // nested objects of the others.
-      expect(withNested).toBeGreaterThan(30);
+      expect(withNested).toBeGreaterThan(25);
     });
 
     it("reads a complete result with later keys as the same result without them", () => {

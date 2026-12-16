@@ -543,50 +543,6 @@ export async function settleIssuedLeaseChild(
   s.seen = await s.backend.settle({ leaseId: s.leaseId, key: child.key, settlement });
   return settlement;
 }
-/** The settlement of an original owned child, read through the owner's lease reference. */
-export async function inspectRetainedOwnedArtifactTargetChildSettlement(
-  authority: ExecutionHandle,
-  execution: ExecutionRef,
-): Promise<ChildSettlement | null> {
-  const lease = restoreArtifactTargetLeaseForSettlement(authority);
-  try {
-    return await inspectArtifactTargetLeaseChildSettlement(lease, execution).catch(
-      (error: unknown) => {
-        if ((error as Error).message === "Target lease is not held") return null;
-        throw error;
-      },
-    );
-  } finally {
-    closeArtifactTargetLeaseHandle(lease);
-  }
-}
-/** Terminal-only check for a recovered catalog activation: every child settled. */
-export async function assertRetainedCatalogActivationChildrenSettled(
-  owner: ExecutionHandle,
-): Promise<void> {
-  const authority = owner;
-  if (owner.kind !== "catalog.activate" || owner.installation.installation.role !== "data-manager")
-    throw Error("Original catalog activation owner required");
-  const lease = await owner.installation.leases.read(executionLeaseId(authority));
-  if (lease && lease.children.some((child) => !settledKnown(child)))
-    throw Error("Catalog child tree remains unsettled");
-}
-
-/** Holder of MOTIS for catalog pins: the agent or the standalone host CLI. */
-export async function catalogPinTargetOwner(lease: TargetLeaseAuthority) {
-  await assertArtifactTargetLeaseForward(lease);
-  const s = stateOf(lease);
-  if (!s.serviceIds.includes("motis"))
-    throw Error("MOTIS target authority required for catalog pins");
-  if (!["ops-agent", "host-cli"].includes(s.installation.installation.role))
-    throw Error("Catalog pins are owned by the agent or standalone host CLI");
-  return {
-    installation: s.installation.installation,
-    execution: s.execution,
-    origin: s.authority?.origin,
-  };
-}
-
 /** The delegation's root lease is still held by its owner. Observation only. */
 export function assertArtifactDelegationRootHeld(
   installation: import("./control-records").ControlInstallation,
@@ -596,26 +552,6 @@ export function assertArtifactDelegationRootHeld(
     lease = localLeases(local.leases)?.readSync(leaseChild.leaseId);
   if (!lease || lease.state === "settled") throw Error("Original owner lease is no longer held");
 }
-/** Read-only terminal evidence of a borrowed child after the agent restarted. */
-export async function verifyRetainedArtifactTargetSettlement(
-  installation: import("./control-records").ControlInstallation,
-  leaseChild: LeaseChildRef,
-  execution: ExecutionRef,
-): Promise<void> {
-  const local = installationState(installation);
-  const lease = localLeases(local.leases)?.readSync(leaseChild.leaseId);
-  const child = lease?.children.find((value) => value.key === leaseChild.childKey);
-  const proof = await verifyControlEffectSettlement(installation, execution);
-  if (
-    lease &&
-    (!child ||
-      !settledKnown(child) ||
-      !sameExecution(child.execution, execution) ||
-      canonicalJson(child.settlement) !== canonicalJson(proof))
-  )
-    throw Error("Terminal child settlement is not proved");
-}
-
 export async function restoreConfigurationMaintenancePhaseIssuer(
   owner: ExecutionHandle,
   phase:

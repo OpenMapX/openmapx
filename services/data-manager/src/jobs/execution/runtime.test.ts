@@ -582,12 +582,10 @@ describe.skipIf(
           })
           .toBe(true);
         await runtime.close();
-        const record = await store.inspect(id);
-        expect(record?.reservations).toHaveLength(8);
-        // The execution's row, on its job row, holds a cell per reservation, and
-        // no row file is written.
+        // The execution's row is on its job row, with no child cells, and no
+        // row file is written.
         const [stored] = await sql`SELECT execution_progress FROM data_manager.job WHERE id=${id}`;
-        expect(stored?.execution_progress?.children).toHaveLength(8);
+        expect(stored?.execution_progress?.children ?? []).toEqual([]);
         expect(requireExists(join(root, "state/data-manager/control/executions"))).toBe(false);
         vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
         if (phase === "startup")
@@ -623,7 +621,6 @@ describe.skipIf(
           created: false,
           record: { status: { id, status: "succeeded" } },
         });
-        expect(repeated.record.children).toEqual([]);
       } finally {
         await stopRetention?.();
         vi.useRealTimers();

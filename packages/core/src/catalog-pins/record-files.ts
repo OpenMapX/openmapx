@@ -1,14 +1,7 @@
 /** Data-only record readers. Callers obtain their source from the installed nominal role. */
-import { dirname } from "node:path";
 import z from "zod/v4";
 import { AnchoredDirectory } from "../build-artifacts/filesystem";
-import { parseCatalogPinSet } from "./generation";
-import { catalogProposalEnvelopePayloadSchema } from "./proposal-schemas";
-import {
-  catalogActivationRecordSchema,
-  catalogValidationRecordSchema,
-  currentCatalogValidationSchema,
-} from "./review-schemas";
+import { catalogValidationRecordSchema, currentCatalogValidationSchema } from "./review-schemas";
 
 type RecordSource = { dataRoot: string };
 export function withCatalogProposalDataDirectory<T>(
@@ -47,40 +40,6 @@ export function readCatalogValidationFile(
   )
     throw Error("Foreign catalog validation");
   return record;
-}
-export function readCatalogActivationFile(
-  source: RecordSource,
-  proposalId: string,
-  executionId: string,
-) {
-  z.uuid().parse(executionId);
-  const record = withCatalogProposalDataDirectory(source, proposalId, (directory) =>
-    catalogActivationRecordSchema.parse(
-      JSON.parse(directory.read(`activation-${executionId}.json`, 64 * 1024).toString("utf8")),
-    ),
-  );
-  if (record.proposalId !== proposalId || record.parent.executionId !== executionId)
-    throw Error("Foreign catalog activation");
-  return record;
-}
-export function readCatalogProposalFile(source: RecordSource, proposalId: string) {
-  z.uuid().parse(proposalId);
-  const infra = new AnchoredDirectory(dirname(source.dataRoot));
-  let pins: AnchoredDirectory | undefined, proposals: AnchoredDirectory | undefined;
-  try {
-    pins = infra.directory("catalog-pins", false, true);
-    proposals = pins.directory("proposals", false, true);
-    const record = catalogProposalEnvelopePayloadSchema.parse(
-      JSON.parse(proposals.read(`${proposalId}.json`, 768 * 1024).toString("utf8")),
-    );
-    if (record.proposal.proposalId !== proposalId) throw Error("Foreign catalog proposal");
-    parseCatalogPinSet(record.proposal.pins);
-    return record.proposal;
-  } finally {
-    proposals?.close();
-    pins?.close();
-    infra.close();
-  }
 }
 export function readCurrentCatalogValidationFile(source: RecordSource) {
   const root = new AnchoredDirectory(source.dataRoot);

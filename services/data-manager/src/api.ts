@@ -7,7 +7,11 @@ import {
   parseOfflinePackageRequest,
   type TrafficApplicationSnapshot,
 } from "@openmapx/core";
-import { pinnedAtlasCommit } from "@openmapx/core/catalog-pins";
+import {
+  pinnedAtlasCommit,
+  readCatalogPins,
+  readCatalogProposal,
+} from "@openmapx/core/catalog-pins";
 import type { PlannedTrafficClosures } from "@openmapx/core/data-manager-contracts";
 import {
   type DataExecutionInput,
@@ -51,7 +55,11 @@ import { createSearchIndexRuntimeState, getSearchIndexStatus } from "./jobs/sear
 import type { BakePredictedResult } from "./jobs/traffic/bake-predicted.js";
 import { createTransitPreflightController } from "./jobs/transitous/admin-preflight.js";
 import { CatalogBumpError } from "./jobs/transitous/catalog-bump.js";
-import { resolveTransitOverlayPath } from "./jobs/transitous/internal.js";
+import {
+  readConsumedTransitCredentials,
+  requiredTransitCredentialKeys,
+} from "./jobs/transitous/catalog-inputs.js";
+import { catalogPinsDir, resolveTransitOverlayPath } from "./jobs/transitous/internal.js";
 import {
   type MotisOperationsPolicy,
   publicOperationsPolicy,
@@ -73,7 +81,6 @@ import {
   type OfflinePackageGenerator,
 } from "./offline-packages/generator.js";
 import { isContentAddressedPackageId } from "./offline-packages/storage.js";
-import { runOpsOperation } from "./ops-client.js";
 import { markCurrentOsmExtract } from "./osm-extract.js";
 import type { DataManagerReadinessSnapshot } from "./readiness.js";
 import { registerDataManagerRoute } from "./route-contract.js";
@@ -1092,13 +1099,40 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     };
   });
 
+  // GET /transit/credentials — which feed credentials the selected pins (or a
+  // proposal's) require and which of them Data Manager can read.
+  registerDataManagerRoute(app, "inspectTransitCredentials", async (req, reply) => {
+    const pinsDir = catalogPinsDir(),
+      active = readCatalogPins(pinsDir),
+      proposal = req.query.proposalId
+        ? readCatalogProposal({ pinsDir, proposalId: req.query.proposalId })
+        : null;
+    const pins = req.query.proposalId
+      ? proposal && proposal.baseGenerationId === (active?.generationId ?? null)
+        ? proposal.pins
+        : null
+      : active;
+    if (!pins) return reply.code(404).send({ error: "Catalog pins are unavailable" });
+    const consumed = readConsumedTransitCredentials();
+    return {
+      catalogRevisionId: pins.generationId,
+      requiredKeys: await requiredTransitCredentialKeys({ dataDir, pins }),
+      owner: consumed.owner,
+      editable: consumed.owner === "vault" || consumed.owner === "unset",
+      reason: consumed.reason,
+      configuredKeys: consumed.configuredKeys,
+      retainedKeys: consumed.retainedKeys,
+      hostCredentialsRevision: consumed.owner === "file" ? consumed.revision : null,
+    };
+  });
+
   // POST /transit/bump — propose a new pin set. It never activates the lock;
   // operators must review diffs/build the inactive slot before approval.
   registerDataManagerRoute(app, "proposeTransitBump", async (req, reply) => {
     if (!opts.catalogReview)
       return reply.code(503).send({ error: "Paired catalog resolver is unavailable" });
     try {
-      const previous = await runOpsOperation({ kind: "catalogPins.inspect" });
+      const previous = readCatalogPins(catalogPinsDir());
       const proposal = await opts.catalogReview.resolveCatalogProposal({
         branch: req.body?.branch?.trim() || DEFAULT_CATALOG_BRANCH,
         proposalId: req.body?.proposalId,
@@ -1111,7 +1145,7 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
         proposalId: proposal.proposalId,
         catalogRevisionId: proposal.pins.generationId,
         ref: proposal.pins.transitous.ref,
-        previousRef: previous.active?.transitous.ref ?? null,
+        previousRef: previous?.transitous.ref ?? null,
         submoduleSha: pinnedAtlasCommit(proposal.pins.transitous),
         lockedAt: proposal.pins.transitous.lockedAt,
         lockedBy: proposal.pins.transitous.lockedBy,

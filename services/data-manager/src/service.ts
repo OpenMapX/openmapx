@@ -5,9 +5,11 @@ import {
   createDataExecutionControlJournal,
   loadControlStartup,
 } from "@openmapx/core/build-artifacts";
+import { createCatalogPinSet, initializeCatalogPins } from "@openmapx/core/catalog-pins";
 import { isDataExecutionTerminal } from "@openmapx/core/data-manager-contracts";
 import { assertNoPendingRestoreReplay } from "@openmapx/core/jobs";
 import { createFatalProcessHandler } from "@openmapx/core/server";
+import { releaseGbfsCatalogPin, releaseTransitousPin } from "@openmapx/transitous-core/pins";
 import Fastify from "fastify";
 import { registerApi } from "./api.js";
 import { registerAuth, resolveCallerTokens } from "./auth.js";
@@ -35,11 +37,13 @@ import { outdatedSearchIndexRegion } from "./jobs/search-index/state.js";
 import { bakePredicted } from "./jobs/traffic/bake-predicted.js";
 import { fetchCoveredWayIds } from "./jobs/traffic/covered-ways.js";
 import { createCatalogReviewService } from "./jobs/transitous/catalog-review.js";
+import { catalogPinsDir } from "./jobs/transitous/internal.js";
 import {
   resolveOperationsProfileFromEnv,
   transitAllowedCountries,
 } from "./jobs/transitous/operations-profile.js";
 import { getSingleFlightController } from "./jobs/transitous/runtime.js";
+import { ensureMotisSlotLayout } from "./jobs/transitous/slot-state.js";
 import { rootLogger } from "./logger.js";
 import { OfflinePackageGenerator } from "./offline-packages/generator.js";
 import { PostgresOfflinePackageAccountingStore } from "./offline-packages/postgres-accounting.js";
@@ -212,6 +216,29 @@ const host = process.env.HOST ?? "127.0.0.1";
 
 // Track cron handles so the SIGTERM hook can stop them cleanly.
 let cronHandles: CronHandles | null = null;
+
+/**
+ * Selects the release's catalog pins while the pin store is empty. When a
+ * transit job of an earlier process did not finish, its MOTIS aliases are
+ * left as it left them: `live` is pointed back at the slot the record names
+ * (the primary's wrapper restarts there if it changed) and staging stops.
+ */
+async function prepareTransitState(): Promise<void> {
+  try {
+    await initializeCatalogPins(
+      catalogPinsDir(),
+      createCatalogPinSet(releaseTransitousPin(), releaseGbfsCatalogPin()),
+    );
+  } catch (err) {
+    app.log.warn({ err }, "The release's catalog pins could not be selected");
+  }
+  const interrupted = (await executionStore.listUnsettled()).some(
+    (record) =>
+      !isDataExecutionTerminal(record.status) &&
+      ["transit-sync", "catalog.validate", "catalog.activate"].includes(record.input.kind),
+  );
+  if (interrupted) ensureMotisSlotLayout(dataDir);
+}
 let notablePlacesSchedule: NotablePlacesSchedule | null = null;
 
 async function start(): Promise<void> {
@@ -242,6 +269,7 @@ async function start(): Promise<void> {
     reconcileJobs: async () => {
       try {
         await configurationFence?.startup();
+        await prepareTransitState();
         await executionRuntime.reconcile();
       } catch (err) {
         app.log.error(

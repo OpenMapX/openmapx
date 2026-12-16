@@ -3,8 +3,6 @@ import {
   assertArtifactTargetLeaseExecution,
   assertArtifactTargetLeaseForward,
   beginControlEffect,
-  commitFeedProxyValidationFailure,
-  markFeedProxyReloadAttempted,
   retainConfigurationPreEffectRefusal,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -30,12 +28,7 @@ import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { assertManagedCliConfigurationPreflight } from "./maintenance-source";
 import { safeProcessDiagnostic } from "./process-output";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import {
-  beforeEffect,
-  beginsEffectAtDispatch,
-  completesAfterCancel,
-  LEASED_KINDS,
-} from "./settlement";
+import { beginsEffectAtDispatch, completesAfterCancel, LEASED_KINDS } from "./settlement";
 
 export type OpsAuditResult =
   | "success"
@@ -167,24 +160,6 @@ export function createJobRunner(options: {
                 job,
                 opsFailureResultSchema.parse({ ...job.progressResult, dataWorkflow }),
               );
-            },
-          }
-        : {}),
-      ...(job.operation.kind === "feedProxy.validateAndReload"
-        ? {
-            async commitFeedProxyValidationFailure(input: {
-              candidateDigest: string;
-              validationExitCode: number;
-              completionDigest: string;
-            }) {
-              const authority = table.authorities.get(job.operationId);
-              if (!authority) throw Error("Original validation authority missing");
-              commitFeedProxyValidationFailure(authority, input);
-            },
-            async markFeedProxyReloadAttempted() {
-              const authority = table.authorities.get(job.operationId);
-              if (!authority) throw Error("Original validation authority missing");
-              await markFeedProxyReloadAttempted(authority);
             },
           }
         : {}),
@@ -394,7 +369,6 @@ export function createJobRunner(options: {
               throw error;
             }
           }
-          await beforeEffect(job, authority, claim);
           if (beginsEffectAtDispatch(job.operation)) await beginControlEffect(authority);
         }
         return await options.dispatchJob(job, contextFor(job, controller.signal, claim));

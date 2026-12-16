@@ -137,7 +137,6 @@ export * from "./getAdminTransitPins200ProposalPinsTransitousSubmodules";
 export * from "./getAdminTransitPins200ProposalState";
 export * from "./getAdminTransitPins200Validation";
 export * from "./getAdminTransitPins200ValidationInputs";
-export * from "./getAdminTransitPins200ValidationInputsStagingState";
 export * from "./getAdminTransitPins400";
 export * from "./getAdminTransitPins401";
 export * from "./getAdminTransitPins403";

@@ -86,8 +86,6 @@ const allowAll: OpsResourcePolicy = {
   allowGlobal: () => true,
   allowService: () => true,
   allowBackup: () => true,
-  allowPreparedRun: () => true,
-  allowCandidate: () => true,
   allowRegion: () => true,
   allowDataType: () => true,
   allowTrustedRevision: () => true,
@@ -151,7 +149,7 @@ describe("ops-agent request boundary", () => {
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "motis.primary.restart", command: "docker" }),
+      payload: envelope({ kind: "valhalla.traffic.disable", command: "docker" }),
     });
     expect(wrongRole.statusCode).toBe(403);
     expect(wrongRole.json().error.class).toBe("authorization");
@@ -795,7 +793,7 @@ describe("retained execution deadlines", () => {
       vi.useRealTimers();
     }
   });
-  it("rejects an unverified parent header and a lease child from the API before effects", async () => {
+  it("rejects an unverified parent header from the API before effects", async () => {
     const dispatch = vi.fn();
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
@@ -812,19 +810,6 @@ describe("retained execution deadlines", () => {
         payload: envelope(operation, "ops1_parentheaderunverified"),
       });
       expect(parent.statusCode).toBe(403);
-      const leaseChild = await app.inject({
-        method: "POST",
-        url: "/v1/operations",
-        headers: auth(apiToken),
-        payload: {
-          ...envelope(operation, "ops1_leasechildfromapitoken"),
-          leaseChild: {
-            leaseId: "123e4567-e89b-42d3-a456-426614174000",
-            childKey: "123e4567-e89b-42d3-a456-426614174001",
-          },
-        },
-      });
-      expect(leaseChild.statusCode).toBe(403);
       expect(dispatch).not.toHaveBeenCalled();
     } finally {
       await app.close();

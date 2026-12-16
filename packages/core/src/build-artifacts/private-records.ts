@@ -185,7 +185,6 @@ export function writePrivateRecord(
         "spawn-started",
         "configuration-maintenance",
         "maintenance",
-        "catalog-commits",
       ].includes(namespace)
     )
       throw Error("Unknown fixed authority namespace");

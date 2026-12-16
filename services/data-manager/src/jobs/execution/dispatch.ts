@@ -1,7 +1,6 @@
-import {
-  DataExecutionPartialResult,
-  retainOwnedDataTransitCandidate,
-} from "@openmapx/core/build-artifacts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DataExecutionPartialResult } from "@openmapx/core/build-artifacts";
 import type {
   DataExecutionInput,
   DataExecutionResult,
@@ -50,11 +49,13 @@ import {
   transitAllowedCountries,
 } from "../transitous/operations-profile.js";
 import { getOperatorFeedRelayStore } from "../transitous/operator-feed-relay.js";
+import { serveTransitSlot } from "../transitous/owned-ops.js";
 import { makePersistingOnStageComplete } from "../transitous/persistence.js";
 import { buildJobContext, runTransitousPipeline } from "../transitous/pipeline.js";
+import { ACTIVE_PROXY_ROOT_DIRNAME, reloadFeedProxy } from "../transitous/proxy-transaction.js";
 import type { SingleFlightController } from "../transitous/single-flight.js";
+import { motisSlotPaths } from "../transitous/slot-state.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
-import { runOwnedDataOpsOperation } from "./ops-children.js";
 import { ownedLease } from "./owned-lease.js";
 import type { DataExecutionContext } from "./runtime.js";
 import { publishOwnedTransitSourceMutation } from "./source-mutation.js";
@@ -427,16 +428,23 @@ export function createDataExecutionDispatcher(deps: {
         return { kind: input.kind, metrics: { processed: result.placeCount } };
       }
       case "transit-maintenance": {
-        const slot = (await context.record()).reservations[0];
-        if (!slot) throw Error("Maintenance child reservation missing");
-        if (input.action === "reload-feed-proxy")
-          await retainOwnedDataTransitCandidate(context.authority, slot);
-        await runOwnedDataOpsOperation(slot.operation, {
-          context,
-          phase: slot.phase,
-          ordinal: slot.ordinal,
-          serviceIds: slot.serviceIds,
-        });
+        const owner = { abortSignal: context.signal, executionContext: context };
+        if (input.action === "restart-primary")
+          // The primary's wrapper restarts on the slot its alias names.
+          await serveTransitSlot(
+            { ...owner, slotLayout: motisSlotPaths(deps.dataDir) },
+            "live",
+            undefined,
+            { until: "acted", budgetMs: 90_000 },
+          );
+        else
+          await reloadFeedProxy(
+            { ...owner, dataDir: deps.dataDir },
+            readFileSync(
+              join(deps.dataDir, ACTIVE_PROXY_ROOT_DIRNAME, "conf", "default.conf"),
+              "utf-8",
+            ),
+          );
         return { kind: input.kind, action: input.action, changed: true };
       }
       default:

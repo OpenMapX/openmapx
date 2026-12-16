@@ -41,7 +41,8 @@ afterEach(() => {
 
 function makeStagingDir(): string {
   tmp = mkdtempSync(join(tmpdir(), "openmapx-motis-health-"));
-  const stagingDir = join(tmp, "motis", "staging");
+  // The inactive slot of a fresh layout.
+  const stagingDir = join(tmp, "motis", "slots", "B");
   mkdirSync(stagingDir, { mode: 0o700, recursive: true });
   writeFileSync(
     join(stagingDir, "config.yml"),
@@ -70,13 +71,27 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+/** A context whose staging container serves the candidate for the request motis-import made. */
 function ctxFor(dataDir: string) {
-  return buildJobContext({
+  const ctx = buildJobContext({
     dataDir,
     store: new StateStore(dataDir),
     runner: async () => {},
     now: () => "2026-05-01T00:00:00.000Z",
   });
+  ctx.state.stagingRequest = "staging-request";
+  writeFileSync(
+    join(dataDir, "motis", "serving-staging.json"),
+    JSON.stringify({
+      version: 1,
+      role: "staging",
+      slot: "B",
+      request: "staging-request",
+      phase: "serving",
+      at: "2026-05-01T00:00:00Z",
+    }),
+  );
+  return ctx;
 }
 
 function successfulBody(url: string): unknown {
@@ -87,17 +102,27 @@ function successfulBody(url: string): unknown {
 }
 
 describe("motis-health stage", () => {
-  it("skips when the staging data dir does not exist", async () => {
-    tmp = mkdtempSync(join(tmpdir(), "openmapx-motis-health-skip-"));
+  it("skips when the inactive slot is empty", async () => {
+    tmp = mkdtempSync(join(tmpdir(), "openmapx-motis-health-empty-"));
+    mkdirSync(join(tmp, "motis"), { recursive: true });
     const result = await motisHealthRun(ctxFor(tmp));
     expect(result.status).toBe("skipped");
   });
 
-  it("skips when the staging data dir is empty", async () => {
-    tmp = mkdtempSync(join(tmpdir(), "openmapx-motis-health-empty-"));
-    mkdirSync(join(tmp, "motis", "staging"), { mode: 0o700, recursive: true });
-    const result = await motisHealthRun(ctxFor(tmp));
-    expect(result.status).toBe("skipped");
+  it("does not count health before staging serves the candidate for this request", async () => {
+    vi.stubEnv("MOTIS_IMPORT_TIMEOUT_MS", "1");
+    const dataDir = makeStagingDir();
+    globalThis.fetch = vi.fn(async (input: unknown) => {
+      const url = typeof input === "string" ? input : (input as Request | URL).toString();
+      return jsonResponse(successfulBody(url));
+    }) as unknown as typeof fetch;
+    const ctx = ctxFor(dataDir);
+    ctx.state.stagingRequest = "a-later-request";
+    const result = await motisHealthRun(ctx);
+    expect(result.status).toBe("failed");
+    expect(result.message).toMatch(/did not confirm slot B/);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 
   it("returns ok after all probes succeed against the staging url", async () => {
@@ -141,7 +166,7 @@ describe("motis-health stage", () => {
 
     expect((await motisHealthRun(ctx)).status).toBe("succeeded");
     const snapshot = JSON.parse(
-      readFileSync(join(dataDir, "motis", "staging", CAPABILITY_SNAPSHOT_FILENAME), "utf-8"),
+      readFileSync(join(dataDir, "motis", "slots", "B", CAPABILITY_SNAPSHOT_FILENAME), "utf-8"),
     ) as { pins: { transitous: string; atlas?: string } };
     expect(snapshot.pins).toMatchObject({ transitous: `main@${"a".repeat(40)}`, atlas });
   });

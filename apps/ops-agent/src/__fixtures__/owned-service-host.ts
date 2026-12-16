@@ -32,7 +32,7 @@ import {
 } from "../production-runtime";
 import { createTrustedConfigurationAuthorityLoader } from "../trusted-configuration-authority";
 import { configurationCandidateSource } from "../configuration-candidate-source";
-import { configurationPayloadSource } from "../data-transit-resource-source";
+import { configurationPayloadSource } from "../configuration-payload-source";
 import { dispatchOpsOperation, type OpsRuntime } from "../runtime";
 import { testExecution } from "./execution";
 import { createDefaultFixedCli } from "../administrative-runtime";

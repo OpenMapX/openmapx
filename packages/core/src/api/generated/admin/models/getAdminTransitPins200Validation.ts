@@ -31,8 +31,6 @@ export type GetAdminTransitPins200Validation =
       epoch: string;
       /** @pattern ^[a-f0-9]{64}$ */
       manifestHash: string;
-      /** @pattern ^sha256:[a-f0-9]{64}$ */
-      imageDigest: string;
       status: "passed";
     }
   | {
@@ -71,8 +69,6 @@ export type GetAdminTransitPins200Validation =
         epoch: string;
         /** @pattern ^[a-f0-9]{64}$ */
         manifestHash: string;
-        /** @pattern ^sha256:[a-f0-9]{64}$ */
-        imageDigest: string;
       };
     }
   | null;

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCatalogPinSet } from "@openmapx/core/catalog-pins";
+import { createCatalogPinSet, publishCatalogPinSet } from "@openmapx/core/catalog-pins";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   createTransitPreflightController,
@@ -10,13 +10,12 @@ import {
   verifyTransitPreflightBinding,
 } from "../../src/jobs/transitous/admin-preflight.js";
 import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile.js";
+import { useCatalogPins } from "../helpers/catalog-pins.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return { ...actual, statfsSync: vi.fn(actual.statfsSync) };
 });
-const pins = vi.hoisted(() => ({ value: null as unknown }));
-vi.mock("../../src/ops-client.js", () => ({ runOpsOperation: async () => pins.value }));
 let root: string;
 const policy = () => resolveOperationsProfile({ countries: ["de", "at"] });
 const makePins = (ref = "a") =>
@@ -37,7 +36,9 @@ const makePins = (ref = "a") =>
       lockedBy: "fixture",
     },
   );
-beforeEach(() => {
+let pinStore: Awaited<ReturnType<typeof useCatalogPins>>;
+beforeEach(async () => {
+  pinStore = await useCatalogPins(makePins());
   root = mkdtempSync(join(tmpdir(), "omx-admin-preflight-"));
   mkdirSync(join(root, ".transitous-catalog/feeds"), { recursive: true });
   writeFileSync(
@@ -48,8 +49,6 @@ beforeEach(() => {
       ],
     }),
   );
-  const active = makePins();
-  pins.value = { active, catalogRevisionId: active.generationId };
   for (const [key, value] of Object.entries({
     MOTIS_SLOT_MEMORY_GB: "16",
     MOTIS_SLOT_CPU: "4",
@@ -64,6 +63,7 @@ beforeEach(() => {
   } as fs.StatsFs);
 });
 afterEach(() => {
+  pinStore.release();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
@@ -106,10 +106,12 @@ it.each(["catalog", "pins", "capacity", "expiry"])(
         join(root, ".transitous-catalog/feeds/de.json"),
         JSON.stringify({ sources: [] }),
       );
-    if (change === "pins") {
-      const active = makePins("d");
-      pins.value = { active, catalogRevisionId: active.generationId };
-    }
+    if (change === "pins")
+      await publishCatalogPinSet({
+        pinsDir: pinStore.pinsDir,
+        pins: makePins("d"),
+        expectedGenerationId: pinStore.pins.generationId,
+      });
     if (change === "capacity")
       vi.mocked(fs.statfsSync).mockReturnValue({ bsize: 4096, bavail: 1, ffree: 1 } as fs.StatsFs);
     if (change === "expiry") vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301000);

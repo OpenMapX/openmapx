@@ -137,7 +137,9 @@ describe.skipIf(!enabled)(
         role: "ops-agent",
         serviceIds: host.loaded.map((service) => service.manifest.id),
       });
-      await installPinnedCredentialCatalog(host.root, installation);
+      await installPinnedCredentialCatalog(host.root);
+      // Data Manager reads the pins at its store and the credentials it consumes.
+      vi.stubEnv("CATALOG_PINS_DIR", join(host.infraDir, "catalog-pins"));
       journal = await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json"));
       agent = buildOpsAgentServer({
         tokens: {
@@ -685,10 +687,8 @@ describe.skipIf(!enabled)(
           result.credentialsRevision,
         );
         const view = await inspectFeedCredentials({ catalogRevisionId: catalog });
-        expect(view).toMatchObject({
-          appliedCredentialsRevision: result.credentialsRevision,
-          pendingApplication: false,
-        });
+        // Data Manager reports what it reads, not the revision the host applied.
+        expect(view).toMatchObject({ appliedCredentialsRevision: null, pendingApplication: false });
         expect(JSON.stringify(view)).not.toContain("synthetic-private-key");
         expect(await jobRunner.applyImmediateTransitCredentials(input)).toEqual(result);
         expect(dm.preparePosts).toBe(2);

@@ -10,11 +10,11 @@ for await (const line of lines) {
   try {
     installation = openControlInstallation({
       infraDir: input.root,
-      role: "data-manager",
+      role: "ops-agent",
       serviceIds: ["motis", "motis-staging"],
     });
     const authority = await restoreAdmittedControlExecution(installation, input.execution);
-    const child = await bindControlChildPhase(authority, { phase: "stop-primary", ordinal: 0 });
+    const child = await bindControlChildPhase(authority, { phase: "build", ordinal: 0 });
     writeSync(1, JSON.stringify({ ok: true, child }) + "\n");
   } catch (error) {
     writeSync(1, JSON.stringify({ ok: false, error: String(error) }) + "\n");

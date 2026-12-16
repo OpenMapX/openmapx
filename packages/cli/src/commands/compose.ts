@@ -315,7 +315,9 @@ export async function renderComposeWithWriter(
   // The agent's stores, owner-only, before the generation mounts one into
   // the API.
   coreServices.prepareAgentStores(paths.infraDir);
-  ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));
+  // Data Manager's catalog pin store, owner-only, before the generation mounts
+  // it. The host's render creates it; the agent neither mounts nor reads it.
+  if (!runsInAgent()) ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));
   const erasureDirectory = join(paths.infraDir, "data", "erasure");
   ensurePlatformPrivateDirectory(erasureDirectory);
   // Safe mode and the boot marker survive a restart of the API here.

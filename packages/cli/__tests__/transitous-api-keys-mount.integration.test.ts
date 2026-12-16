@@ -2,12 +2,15 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import {
-  closeControlInstallation,
-  openControlInstallation,
-  provisionControlDirectories,
-} from "@openmapx/core/build-artifacts";
-import { initializeManagedCatalogPins } from "@openmapx/core/catalog-pins";
+  catalogPinsDirectory,
+  createCatalogPinSet,
+  decodeLegacyPin,
+  gbfsPinSchema,
+  initializeCatalogPins,
+  transitousPinSchema,
+} from "@openmapx/core/catalog-pins";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ensureTransitousApiKeysFile,
@@ -122,17 +125,15 @@ beforeEach(async () => {
     { mode: 0o600 },
   );
   await provisionControlDirectories(infraDir);
-  const installation = openControlInstallation({
-    infraDir,
-    role: "host-cli",
-    serviceIds: ["motis"],
-  });
-  try {
-    const pins = await initializeManagedCatalogPins({ rootDir: tmp, installation });
-    expect(pins?.transitous.submodules["transitland-atlas"]).toBe(atlasSha);
-  } finally {
-    closeControlInstallation(installation);
-  }
+  // Data Manager selects the pair; this fixture selects the same lock files'.
+  const pins = await initializeCatalogPins(
+    catalogPinsDirectory(infraDir),
+    createCatalogPinSet(
+      decodeLegacyPin(readFileSync(join(infraDir, "transitous.lock.json")), transitousPinSchema),
+      decodeLegacyPin(readFileSync(join(infraDir, "gbfs-catalog.lock.json")), gbfsPinSchema),
+    ),
+  );
+  expect(pins.transitous.submodules["transitland-atlas"]).toBe(atlasSha);
 });
 
 afterEach(() => {

@@ -1,9 +1,11 @@
 import { transitCredentialOperations } from "@openmapx/core/api-contracts";
+import * as dm from "@openmapx/core/data-manager-sdk";
+import { envString } from "@openmapx/core/server-env";
+import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import type { FastifyInstance } from "fastify";
 import { AdminReauthenticationError } from "../account/admin-reauthentication";
 import { JobObservationPending } from "../services/admin-job-failure";
 import { jobRunner } from "../services/job-runner";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { bindTransitCredentialAuthorization } from "../services/transit-credential-authorization";
 import { TransitCredentialConflict } from "../services/transit-credential-preview";
 import {
@@ -51,29 +53,32 @@ export async function adminTransitCredentialsRoute(app: FastifyInstance) {
   });
   register(app, "getAdminTransitCredentials", async (request, reply) => {
     try {
+      const review = dm.unwrapDataManagerResponse(
+        await dm.inspectCatalogReview(
+          request.query.proposalId ? { proposalId: request.query.proposalId } : {},
+          {
+            transport: dm.createDataManagerTransport({
+              baseUrl: envString("DATA_MANAGER_URL", "http://localhost:4000"),
+              authToken: readDataManagerToken(),
+              requestTimeoutMs: 120_000,
+              maxJsonBytes: 8 * 1024 * 1024,
+            }),
+          },
+        ),
+      );
       if (request.query.proposalId) {
-        const selected = await executeAndWait(
-          createApiOpsClient(),
-          { kind: "transitousLock.inspect", proposalId: request.query.proposalId, offset: 0 },
-          createDurableOpsKey("transit.credentials.proposal", request.query.proposalId),
-        );
-        if (!selected.proposal)
+        if (!review.proposal)
           return reply.code(404).send({ error: "Catalog proposal is unavailable" });
         return await inspectFeedCredentials({
-          catalogRevisionId: selected.proposal.pins.generationId,
-          proposalId: selected.proposal.proposalId,
+          catalogRevisionId: review.proposal.pins.generationId,
+          proposalId: review.proposal.proposalId,
         });
       }
-      const pair = await executeAndWait(
-        createApiOpsClient(),
-        { kind: "catalogPins.inspect" },
-        createDurableOpsKey("transit.credentials.current", "current"),
-      );
-      if (!pair.catalogRevisionId)
+      if (!review.catalogRevisionId)
         return reply
           .code(503)
           .send({ error: "Select and activate catalog pins before managing feed credentials" });
-      return await inspectFeedCredentials({ catalogRevisionId: pair.catalogRevisionId });
+      return await inspectFeedCredentials({ catalogRevisionId: review.catalogRevisionId });
     } catch (error) {
       const result = failure(error);
       return reply.code(result.status).send({ error: result.error });

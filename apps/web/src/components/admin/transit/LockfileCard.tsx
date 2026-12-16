@@ -436,7 +436,6 @@ function CatalogPinView() {
                     {t("testedSlot", {
                       slot: data.validation.slot,
                       epoch: data.validation.epoch,
-                      imageDigest: data.validation.imageDigest,
                       manifestHash: data.validation.manifestHash,
                     })}
                   </Typography>

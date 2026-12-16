@@ -439,8 +439,6 @@ export class OpsClient {
       operationKey?: string;
       signal?: AbortSignal;
       execution?: { requestedDeadlineAt: number };
-      /** The child row data-manager recorded for this operation in the agent's lease store. */
-      leaseChild?: { leaseId: string; childKey: string };
       parentAssertion?: string;
       /** A configuration apply's payload, which its operation names by digest. */
       payload?: TrustedConfigurationPayload;
@@ -465,7 +463,6 @@ export class OpsClient {
       operation,
       ...(options.payload ? { payload: options.payload } : {}),
       ...(options.execution ? { execution: options.execution } : {}),
-      ...(options.leaseChild ? { leaseChild: options.leaseChild } : {}),
     };
     const timeoutSignal = AbortSignal.timeout(
       opsRequestTimeoutMs(operation.kind, this.configuredRequestTimeoutMs),

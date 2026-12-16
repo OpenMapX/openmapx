@@ -29,6 +29,7 @@
     "services/data-manager/src/jobs/transitous/catalog-bump.ts|runner|1|git|transitous-runner|transitous.catalog-status",
     "services/data-manager/src/jobs/transitous/catalog-bump.ts|runner|2|git|transitous-runner|transitous.catalog-diff",
     "services/data-manager/src/jobs/transitous/catalog-bump.ts|runner|3|git|transitous-runner|transitous.catalog-proposal",
+    "services/data-manager/src/jobs/transitous/catalog-inputs.ts|execa|1|git|transitous-runner|transitous.catalog-diff",
     "services/data-manager/src/jobs/transitous/catalog-review.ts|execa|1|git|transitous-runner|transitous.catalog-diff",
     "services/data-manager/src/jobs/transitous/internal.ts|execa|1|command|transitous-runner|transitous.fixed-runner",
     "services/data-manager/src/jobs/transitous/internal.ts|execa|2|git|transitous-runner|transitous.git-read",
@@ -44,7 +45,6 @@
       "backup.create",
       "backup.export.open",
       "backup.list",
-      "catalogPins.inspect",
       "communityServices.inspect",
       "configuration.hardlinks.apply",
       "configuration.failure.inspect",
@@ -116,22 +116,10 @@
       "stack.stop",
       "system.diagnostics",
       "system.inspect",
-      "transitCredentials.inspect",
-      "transitousPin.inspect",
       "vault.apply"
     ],
     "data-manager": [
-      "feedProxy.validateAndReload",
-      "gbfsCatalogLock.inspect",
-      "motis.primary.promote",
-      "motis.primary.restart",
-      "motis.primary.stop",
-      "motis.staging.restart",
-      "motis.staging.stop",
       "postgis.capacity.inspect",
-      "transitousLock.approve",
-      "transitousLock.inspect",
-      "transitousLock.propose",
       "valhalla.traffic.disable",
       "valhalla.traffic.inspect",
       "valhalla.traffic.maintain",
@@ -144,8 +132,6 @@
     "vault.apply",
     "backup.create",
     "backup.export.open",
-    "motis.primary.promote",
-    "feedProxy.validateAndReload",
     "data.generateApiKeys"
   ],
   "sourceUnions": {
@@ -381,30 +367,11 @@
       "callSiteIds": [],
       "semanticSources": [],
       "typedKinds": [
-        "motis.staging.restart",
-        "motis.staging.stop",
-        "motis.primary.restart",
-        "motis.primary.stop",
-        "motis.primary.promote",
-        "feedProxy.validateAndReload",
         "valhalla.traffic.inspect",
         "valhalla.traffic.maintain",
         "valhalla.traffic.refreshWaysToEdges",
         "postgis.capacity.inspect",
         "valhalla.traffic.disable"
-      ]
-    },
-    {
-      "id": "data-manager.catalog-locks",
-      "callSiteIds": [],
-      "semanticSources": ["packages/transitous-core/src/catalog-pins.ts#parseRefShaPair"],
-      "typedKinds": [
-        "transitousLock.inspect",
-        "transitousLock.propose",
-        "transitousLock.approve",
-        "gbfsCatalogLock.inspect",
-        "catalogPins.inspect",
-        "transitousPin.inspect"
       ]
     },
     {
@@ -435,15 +402,6 @@
         "apps/ops-agent/src/release-launcher.ts#createReleaseMaintenanceAdapters"
       ],
       "typedKinds": ["configurationMaintenance.apply"]
-    },
-    {
-      "id": "api.transit-credentials",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/transit-feed-credential-participant.ts#inspect",
-        "apps/ops-agent/src/transit-credentials-runtime.ts#installTransitCredentialsRuntime"
-      ],
-      "typedKinds": ["transitCredentials.inspect"]
     },
     {
       "id": "ops.retired-feed-credential-generator",
@@ -484,7 +442,6 @@
     "ops-agent|@docker-socket|/var/run/docker.sock|false",
     "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set \u2014 ops-agent renders and applies trusted local stack configuration}/infra/docker|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker|true",
     "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/backups|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/backups|false",
-    "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/catalog-pins|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/catalog-pins|false",
     "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/data|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/data|false",
     "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/secrets|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/secrets|false",
     "ops-agent|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/state|${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/infra/docker/state|false",

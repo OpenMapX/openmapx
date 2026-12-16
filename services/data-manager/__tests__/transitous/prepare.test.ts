@@ -1,46 +1,26 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCatalogPinSet } from "@openmapx/core/catalog-pins";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
 import { run as prepareRun } from "../../src/jobs/transitous/prepare.js";
 import { StateStore } from "../../src/state.js";
+import {
+  FIXTURE_TRANSITOUS_LOCK,
+  fixtureCatalogPins,
+  useCatalogPins,
+} from "../helpers/catalog-pins.js";
 
-// Preparation fails closed without a pinned catalog commit. The lock is
-// agent-owned now, so the pin is supplied through the typed operation.
-const PINNED_LOCK = {
-  ref: `main@${"a".repeat(40)}`,
-  submodules: {},
-  lockedAt: "2026-04-20T12:00:00.000Z",
-  lockedBy: "test",
-};
-vi.mock("../../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string }) => {
-    if (operation.kind === "catalogPins.inspect") {
-      const active = createCatalogPinSet(PINNED_LOCK, {
-        schemaVersion: 1,
-        source: "mobilitydata-gbfs",
-        commit: "b".repeat(40),
-        url: `https://raw.githubusercontent.com/MobilityData/gbfs/${"b".repeat(40)}/systems.csv`,
-        sha256: "c".repeat(64),
-        lockedAt: PINNED_LOCK.lockedAt,
-        lockedBy: "test",
-      });
-      return { active, catalogRevisionId: active.generationId };
-    }
-    if (operation.kind === "gbfsCatalogLock.inspect") {
-      return {
-        commit: "b".repeat(40),
-        url: "https://example.test/catalog.csv",
-        sha256: "c".repeat(64),
-        lockedAt: "2026-04-20T12:00:00.000Z",
-        lockedBy: "test",
-      };
-    }
-    return { changed: true };
-  }),
-}));
+// Preparation fails closed without a pinned catalog commit; the store holds one.
+const PINNED_LOCK = FIXTURE_TRANSITOUS_LOCK;
+let pinStore: Awaited<ReturnType<typeof useCatalogPins>> | undefined;
+beforeEach(async () => {
+  pinStore = await useCatalogPins();
+});
+afterEach(() => {
+  pinStore?.release();
+  pinStore = undefined;
+});
 
 let tmp: string | undefined;
 
@@ -119,10 +99,9 @@ describe("prepare stage", () => {
   });
 
   it.each([
-    ["the agent reports no pinned lock", { active: null } as const],
-    ["the lock cannot be read at all", "throws" as const],
-    ["the pinned ref is malformed", { active: { ref: "main" } } as const],
-    ["the pinned SHA is not 40 hex characters", { active: { ref: "main@abc1234" } } as const],
+    ["the store selects no pins", "empty" as const],
+    ["the store cannot be read", "unsafe" as const],
+    ["the selected pins are malformed", "malformed" as const],
   ])("aborts preparation before upstream execution when %s", async (_name, scenario) => {
     tmp = mkdtempSync(join(tmpdir(), "openmapx-prepare-failclosed-"));
     const dataDir = tmp;
@@ -130,11 +109,28 @@ describe("prepare stage", () => {
     mkdirSync(join(catalogDir, ".git"), { recursive: true });
     mkdirSync(join(catalogDir, "feeds"), { recursive: true });
 
-    const { runOpsOperation } = await import("../../src/ops-client.js");
-    vi.mocked(runOpsOperation).mockImplementationOnce(async () => {
-      if (scenario === "throws") throw new Error("agent unreachable");
-      return scenario as never;
-    });
+    const pinsDir = join(tmp, "pins");
+    mkdirSync(join(pinsDir, "generations"), { recursive: true, mode: 0o700 });
+    if (scenario === "unsafe") chmodSync(pinsDir, 0o755);
+    if (scenario === "malformed") {
+      const generationId = "e".repeat(64);
+      writeFileSync(
+        join(pinsDir, "generations", `${generationId}.json`),
+        JSON.stringify({ ...fixtureCatalogPins(), generationId, transitous: { ref: "main" } }),
+        { mode: 0o600 },
+      );
+      writeFileSync(
+        join(pinsDir, "current.json"),
+        JSON.stringify({
+          version: 1,
+          generationId,
+          commitId: "00000000-0000-4000-8000-000000000001",
+          committedAt: "2026-05-01T00:00:00.000Z",
+        }),
+        { mode: 0o600 },
+      );
+    }
+    process.env.CATALOG_PINS_DIR = pinsDir;
 
     const ran: string[] = [];
     const ctx = buildJobContext({
@@ -151,7 +147,6 @@ describe("prepare stage", () => {
     // Fail closed: an unpinned or unverifiable catalog must never reach the
     // upstream execution step.
     expect(result.status).toBe("failed");
-    expect(String(result.message)).toMatch(/pin|lock|agent/i);
     expect(ran).not.toContain("python3");
   });
 

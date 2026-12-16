@@ -90,7 +90,6 @@
     "services/data-manager/src/jobs/execution/fixed-cli.test.ts",
     "services/data-manager/src/jobs/execution/full-update.test.ts",
     "services/data-manager/src/jobs/execution/runner-cancellation.test.ts",
-    "services/data-manager/src/jobs/execution/ops-children.test.ts",
     "services/data-manager/src/jobs/execution/execution-rows-postgres.test.ts",
     "apps/api/src/services/__tests__/data-configuration-fence-postgres.test.ts",
     "packages/cli/__tests__/host-release-fence-postgres.test.ts",

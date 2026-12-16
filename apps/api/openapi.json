@@ -143735,10 +143735,6 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
-                                "imageDigest": {
-                                  "type": "string",
-                                  "pattern": "^sha256:[a-f0-9]{64}$"
-                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
@@ -143760,7 +143756,6 @@
                                 "slot",
                                 "epoch",
                                 "manifestHash",
-                                "imageDigest",
                                 "status"
                               ],
                               "additionalProperties": false
@@ -143845,17 +143840,12 @@
                                     "manifestHash": {
                                       "type": "string",
                                       "pattern": "^[a-f0-9]{64}$"
-                                    },
-                                    "imageDigest": {
-                                      "type": "string",
-                                      "pattern": "^sha256:[a-f0-9]{64}$"
                                     }
                                   },
                                   "required": [
                                     "slot",
                                     "epoch",
-                                    "manifestHash",
-                                    "imageDigest"
+                                    "manifestHash"
                                   ],
                                   "additionalProperties": false
                                 }
@@ -144847,10 +144837,6 @@
                         {
                           "type": "object",
                           "properties": {
-                            "configurationRevisionId": {
-                              "type": "string",
-                              "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
-                            },
                             "credentialsRevision": {
                               "type": "string",
                               "pattern": "^[a-f0-9]{64}$"
@@ -144862,21 +144848,6 @@
                             "overlayDigest": {
                               "type": "string",
                               "pattern": "^[a-f0-9]{64}$"
-                            },
-                            "imageDigest": {
-                              "type": "string",
-                              "pattern": "^sha256:[a-f0-9]{64}$"
-                            },
-                            "stagingState": {
-                              "type": "string",
-                              "enum": [
-                                "running",
-                                "stopped",
-                                "created",
-                                "restarting",
-                                "paused",
-                                "unknown"
-                              ]
                             },
                             "requiredKeys": {
                               "maxItems": 1000,
@@ -144898,12 +144869,9 @@
                             }
                           },
                           "required": [
-                            "configurationRevisionId",
                             "credentialsRevision",
                             "sourcePolicyRevision",
                             "overlayDigest",
-                            "imageDigest",
-                            "stagingState",
                             "requiredKeys",
                             "configuredKeys"
                           ],

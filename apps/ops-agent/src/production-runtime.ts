@@ -17,8 +17,6 @@ import {
 } from "./administrative-runtime";
 import { BackupClaims } from "./backup-claims";
 import { BackupStreams } from "./backup-streams/store";
-import { installCatalogApprovalRuntime } from "./catalog-approval-runtime";
-import { installCatalogValidationInputsRuntime } from "./catalog-validation-inputs";
 import {
   type CommunityRepositoryStore,
   installCommunityRepositoryRuntime,
@@ -56,8 +54,6 @@ import {
 import { installServicePullRuntime } from "./service-pull-runtime";
 import { installServicesStatsRuntime } from "./services-stats";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
-import { installTransitCredentialsRuntime } from "./transit-credentials-runtime";
-import { createTransitousLockRuntime } from "./transitous-lock-runtime";
 import {
   installTrustedConfigurationRuntime,
   readTrustedEnabledServiceIds,
@@ -75,7 +71,7 @@ export interface ProductionOpsRuntimeOptions {
   docker?: Pick<DockerRuntimeOptions, "execFile" | "followLogs" | "fileExists">;
   runFixedCli?: FixedCliRunner;
   candidateSource?: ConfigurationCandidateSource;
-  /** The API's token, which keys the backup prune proof and the transit credentials revision. */
+  /** The API's token, which keys the backup prune proof. */
   apiToken?: string;
   leases?: Pick<LeaseStore, "list">;
   /** The agent's control installation, whose maintenance records `release.status` reads. */
@@ -376,21 +372,6 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
     ...(options.controlInstallation ? { installation: options.controlInstallation } : {}),
   });
-  createTransitousLockRuntime(runtime, { rootDir: options.rootDir });
-  installTransitCredentialsRuntime(runtime, {
-    rootDir: options.rootDir,
-    sourceToken: options.apiToken,
-    stack: options.stack,
-    ownedServices: owned,
-    execFile: options.docker?.execFile,
-  });
-  installCatalogValidationInputsRuntime(runtime, {
-    rootDir: options.rootDir,
-    stack: options.stack,
-    ownedServices: owned,
-    execFile: options.docker?.execFile,
-  });
-  installCatalogApprovalRuntime(runtime, { rootDir: options.rootDir });
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,

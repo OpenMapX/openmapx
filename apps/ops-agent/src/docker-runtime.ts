@@ -6,7 +6,6 @@ import { StringDecoder } from "node:string_decoder";
 import {
   assertArtifactTargetLeaseForward,
   assertControlExecutionForward,
-  assertDataTransitCandidateForExecution,
 } from "@openmapx/core/build-artifacts";
 import {
   OPS_KIND_POLICIES,
@@ -22,10 +21,6 @@ import {
 } from "@openmapx/core/server";
 import { composeImageNeeds } from "./compose-images";
 import { rememberExtensionMounts } from "./extension-resources-runtime";
-import {
-  createFeedProxyValidationInvocation,
-  parseFeedProxyValidationCompletion,
-} from "./feed-proxy-validation";
 import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
 import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
 import {
@@ -339,12 +334,6 @@ const defaultDataMountOwner = {
 
 const POSTGIS_CONTAINER = services.serviceContainerName(services.CORE_SERVICE_ID.postgis);
 const POSTGIS_DATA_MOUNT = "/var/lib/postgresql";
-const FEED_PROXY_CONTAINER = services.serviceContainerName("motis-feed-proxy");
-/** The containers of the two MOTIS services, by service id. */
-const MOTIS_CONTAINERS = {
-  motis: services.serviceContainerName("motis"),
-  "motis-staging": services.serviceContainerName("motis-staging"),
-} as const;
 // Valhalla's fixed identities. `/custom_files` is the shared OSM producer mount,
 // so the artifacts these commands write are readable by data-manager directly —
 // it never needs to stream a file back out through Docker.
@@ -844,43 +833,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       });
     return { changed: true } as const;
   };
-  const motisState = async (serviceId: keyof typeof MOTIS_CONTAINERS, signal: AbortSignal) => {
-    const name = MOTIS_CONTAINERS[serviceId];
-    const result = await run(
-      [
-        "container",
-        "ls",
-        "-a",
-        "--filter",
-        `name=^/${name}$`,
-        "--format",
-        "{{.Names}}\t{{.State}}",
-      ],
-      signal,
-      5_000,
-    );
-    const rows = result.stdout.trim().split(/\r?\n/).filter(Boolean);
-    if (rows.length === 0) return "absent" as const;
-    if (rows.length !== 1) throw new Error("MOTIS stop confirmation returned multiple containers");
-    const fields = rows[0]?.split("\t");
-    if (fields?.length !== 2 || fields[0] !== name) {
-      throw new Error("MOTIS stop confirmation returned an unexpected container");
-    }
-    if (fields[1] === "running") return "running" as const;
-    if (["created", "exited", "dead"].includes(fields[1] ?? "")) return "stopped" as const;
-    throw new Error("MOTIS container state cannot be confirmed stopped");
-  };
-  const stopMotis = async (
-    serviceId: keyof typeof MOTIS_CONTAINERS,
-    context: OpsExecutionContext,
-  ): Promise<OpsResultFor<"motis.primary.stop">> => {
-    const before = await motisState(serviceId, context.signal);
-    if (before !== "running") return { changed: false, state: before };
-    await changed(["stop", MOTIS_CONTAINERS[serviceId]], context);
-    const after = await motisState(serviceId, context.signal);
-    if (after === "running") throw new Error("MOTIS container remains running after stop");
-    return { changed: true, state: after };
-  };
   const ownedTarget = async (
     serviceId: string,
     context: OpsExecutionContext,
@@ -1290,65 +1242,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     );
     return { availableBytes: parsePosixDfAvailableBytes(result.stdout) };
   };
-  async function assertTransitCandidateEffect(
-    operation: Parameters<typeof assertDataTransitCandidateForExecution>[1],
-    context: OpsExecutionContext,
-  ) {
-    context.signal.throwIfAborted();
-    if (
-      !context.controlAuthority ||
-      !context.artifactLease ||
-      typeof context.claim.capability.values.candidateDigest !== "string"
-    )
-      throw Error("Original owned transit resource claim required");
-    await assertArtifactTargetLeaseForward(context.artifactLease);
-    await assertDataTransitCandidateForExecution(
-      context.controlAuthority,
-      operation,
-      context.claim.capability.values.candidateDigest,
-    );
-  }
-  runtime["feedProxy.validateAndReload"] = async (operation, context) => {
-    await assertTransitCandidateEffect(operation, context);
-    // Validate before reloading: a reload against a bad configuration would
-    // take the proxy down rather than reject the candidate.
-    if (!context.commitFeedProxyValidationFailure || !context.markFeedProxyReloadAttempted)
-      throw Error("Fixed validation producer is unavailable");
-    const candidateDigest = context.claim.capability.values.candidateDigest;
-    if (typeof candidateDigest !== "string") throw Error("Original candidate digest missing");
-    const invocation = createFeedProxyValidationInvocation(),
-      remaining = context.execution.deadlineAt - Date.now();
-    if (remaining <= 0) throw new OpsExecutionFailure("timeout", {});
-    // Unlike streaming mutation output, validation requires the complete bounded
-    // nonce marker from the strict normal-zero contained-process adapter.
-    const completed = await run(
-      ["exec", FEED_PROXY_CONTAINER, ...invocation.args],
-      context.signal,
-      Math.min(30_000, remaining),
-    );
-    context.signal.throwIfAborted();
-    const validation = parseFeedProxyValidationCompletion(
-      completed.stdout,
-      invocation.nonce,
-      context.execution,
-      candidateDigest,
-    );
-    if (validation.output) context.emitLog("stdout", validation.output);
-    if (completed.stderr) context.emitLog("stderr", completed.stderr);
-    if (validation.validationExitCode !== 0) {
-      await context.commitFeedProxyValidationFailure({
-        candidateDigest,
-        validationExitCode: validation.validationExitCode,
-        completionDigest: validation.completionDigest,
-      });
-      throw new OpsExecutionFailure("runtime", {});
-    }
-    await assertTransitCandidateEffect(operation, context);
-    await context.markFeedProxyReloadAttempted();
-    await assertTransitCandidateEffect(operation, context);
-    await changed(["exec", FEED_PROXY_CONTAINER, "nginx", "-s", "reload"], context, 30_000);
-    return { candidateId: operation.candidateId, reloaded: true as const };
-  };
   // Valhalla traffic effects. The whole sequence lives here because each step
   // is host authority; data-manager names the operation and nothing else.
   const valhallaExec = async (args: readonly string[], signal: AbortSignal, timeout?: number) => {
@@ -1655,29 +1548,5 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     return { changed: true };
   };
 
-  runtime["motis.staging.restart"] = (_operation, context) =>
-    changed(
-      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", "motis-staging"],
-      context,
-    );
-  runtime["motis.staging.stop"] = (_operation, context) => stopMotis("motis-staging", context);
-  runtime["motis.primary.restart"] = (_operation, context) =>
-    changed([...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", "motis"], context);
-  runtime["motis.primary.promote"] = async (operation, context) => {
-    await assertTransitCandidateEffect(operation, context);
-    // Recreate rather than restart: Docker resolves a bind-mount symlink when
-    // the container is created, so a plain restart can keep pointing at the old
-    // A/B target. `--no-deps` stops Compose from cascading into the feed proxy
-    // and recreating MOTIS a second time, which would race the caller's
-    // post-swap health probe.
-    await changed(
-      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", "motis"],
-      context,
-      10 * 60_000,
-    );
-    // The caller performed the data swap; the agent reports the run it activated.
-    return { activeRunId: operation.preparedRunId };
-  };
-  runtime["motis.primary.stop"] = (_operation, context) => stopMotis("motis", context);
   return runtime;
 }

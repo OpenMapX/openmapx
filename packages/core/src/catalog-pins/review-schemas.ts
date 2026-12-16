@@ -4,13 +4,11 @@ import { executionRefSchema } from "../ops/execution-ref";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/),
   stamp = z.iso.datetime({ offset: true });
+/** What Data Manager consumed for a validation, compared again before activation. */
 export const catalogRuntimeInputsSchema = z.strictObject({
-  configurationRevisionId: z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
   credentialsRevision: digest,
   sourcePolicyRevision: digest,
   overlayDigest: digest,
-  imageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  stagingState: z.enum(["running", "stopped", "created", "restarting", "paused", "unknown"]),
   requiredKeys: z.array(z.string().min(1).max(1024)).max(1000),
   configuredKeys: z.array(z.string().min(1).max(1024)).max(10000),
 });
@@ -45,7 +43,6 @@ const candidate = {
   slot: z.enum(["A", "B"]),
   epoch: z.uuid(),
   manifestHash: digest,
-  imageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
 };
 export const catalogValidationSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...common, ...candidate, status: z.literal("passed") }),
@@ -70,36 +67,14 @@ export const catalogValidationRecordSchema = z
       record.sourceExecution.executionId === record.validation.validationId,
     "Original validation execution required",
   );
-export const catalogActivationRecordSchema = z.strictObject({
-  version: z.literal(1),
-  parent: executionRefSchema,
-  proposalId: z.uuid(),
-  validationId: z.uuid(),
-  proposalDigest: digest,
-  validationDigest: digest,
-  diffDigest: digest,
-  runtimeInputs: catalogRuntimeInputsSchema,
-  promotion: z.strictObject({
-    execution: executionRefSchema,
-    terminalReceiptDigest: digest,
-    leaseChild: z.strictObject({ leaseId: z.uuid(), childKey: z.uuid() }),
-  }),
-  approval: executionRefSchema,
-});
 export type CatalogValidation = z.infer<typeof catalogValidationSchema>;
 export type CatalogRuntimeInputs = z.infer<typeof catalogRuntimeInputsSchema>;
-/** Staging is intentionally stopped/recreated by validation and activation. All consumed inputs remain fixed. */
+/** Staging is stopped and started by validation and activation. All consumed inputs remain fixed. */
 export function sameCatalogRuntimeInputs(
   before: CatalogRuntimeInputs,
   after: CatalogRuntimeInputs,
 ): boolean {
-  const keys = [
-    "configurationRevisionId",
-    "credentialsRevision",
-    "sourcePolicyRevision",
-    "overlayDigest",
-    "imageDigest",
-  ] as const;
+  const keys = ["credentialsRevision", "sourcePolicyRevision", "overlayDigest"] as const;
   return (
     keys.every((key) => before[key] === after[key]) &&
     JSON.stringify([...before.requiredKeys].sort()) ===

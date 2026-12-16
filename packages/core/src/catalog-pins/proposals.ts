@@ -1,10 +1,8 @@
-/** Immutable agent-retained proposals; retaining one never selects active pins. */
-import { join } from "node:path";
-import { type ControlInstallation, controlDigest } from "../build-artifacts/control-records";
-import { AnchoredDirectory, identity, sameInode } from "../build-artifacts/filesystem";
-import { installationState } from "../build-artifacts/private-records";
+/** Immutable catalog proposals in the pin store; retaining one never selects active pins. */
+
+import { controlDigest } from "../build-artifacts/control-records";
+import type { AnchoredDirectory } from "../build-artifacts/filesystem";
 import { canonicalJson } from "../ops/canonical-json";
-import { withConfigurationGenerationWriter } from "../services/configuration-generation";
 import { parseCatalogPinSet } from "./generation";
 import { pinnedAtlasCommit } from "./pinned-commits";
 import {
@@ -13,128 +11,100 @@ import {
   catalogProposalEnvelopePayloadSchema,
   catalogProposalInputSchema,
 } from "./proposal-schemas";
-import { readCatalogPinSet } from "./store";
+import { readCatalogPins, withCatalogPinsDirectory } from "./store";
 
 export const MAX_CATALOG_PROPOSAL_BYTES = 768 * 1024;
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 function withProposalDirectory<T>(
-  rootDir: string,
-  installation: ControlInstallation,
+  pinsDir: string,
   create: boolean,
   run: (directory: AnchoredDirectory) => T,
 ): T {
-  const state = installationState(installation),
-    opened: AnchoredDirectory[] = [];
-  try {
-    const expected = new AnchoredDirectory(state.dataRoot);
-    opened.push(expected);
-    const actual = new AnchoredDirectory(join(rootDir, "infra/docker/data"));
-    opened.push(actual);
-    if (!sameInode(identity(expected.stat), identity(actual.stat)))
-      throw Error("Foreign catalog proposal root");
-    // The trusted mount is infra/docker; Docker may own its unmounted ancestors.
-    let directory = new AnchoredDirectory(join(rootDir, "infra/docker"));
-    opened.push(directory);
-    for (const name of ["catalog-pins", "proposals"]) {
-      directory = directory.directory(name, create, true);
-      opened.push(directory);
+  return withCatalogPinsDirectory(pinsDir, create, (pins) => {
+    if (!pins)
+      throw Object.assign(Error("Catalog pin store is missing"), { code: "ENOENT" as const });
+    const directory = pins.directory("proposals", create, true);
+    try {
+      return run(directory);
+    } finally {
+      directory.close();
     }
-    return run(directory);
-  } finally {
-    for (const directory of opened.reverse()) directory.close();
-  }
+  });
 }
-function decode(installation: ControlInstallation, bytes: Buffer): CatalogProposal {
-  installationState(installation);
+function decode(bytes: Buffer): CatalogProposal {
   const value = catalogProposalEnvelopePayloadSchema.parse(JSON.parse(bytes.toString("utf8")));
   if (value.proposal.state !== "proposed") throw Error("Foreign catalog proposal");
   parseCatalogPinSet(value.proposal.pins);
   return value.proposal;
 }
 export function readCatalogProposal(input: {
-  rootDir: string;
-  installation: ControlInstallation;
+  pinsDir: string;
   proposalId: string;
 }): CatalogProposal | null {
   const id = catalogProposalInputSchema.shape.proposalId.parse(input.proposalId);
   try {
-    return withProposalDirectory(input.rootDir, input.installation, false, (directory) =>
-      decode(input.installation, directory.read(`${id}.json`, MAX_CATALOG_PROPOSAL_BYTES)),
+    return withProposalDirectory(input.pinsDir, false, (directory) =>
+      decode(directory.read(`${id}.json`, MAX_CATALOG_PROPOSAL_BYTES)),
     );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (missing(error)) return null;
     throw error;
   }
 }
-export async function retainCatalogProposal(input: {
-  rootDir: string;
-  installation: ControlInstallation;
+export function retainCatalogProposal(input: {
+  pinsDir: string;
   proposal: CatalogProposalInput;
   now?: Date;
-  signal?: AbortSignal;
-}): Promise<CatalogProposal> {
-  const state = installationState(input.installation);
-  if (input.installation.role !== "ops-agent" || state.fixedChildId)
-    throw Error("Catalog proposal requires the original operations agent");
+}): CatalogProposal {
   const proposal = catalogProposalInputSchema.parse(input.proposal);
   parseCatalogPinSet(proposal.pins);
   pinnedAtlasCommit(proposal.pins.transitous);
-  return withConfigurationGenerationWriter(
-    join(input.rootDir, "infra/docker"),
-    async () =>
-      withProposalDirectory(input.rootDir, input.installation, true, (directory) => {
-        const name = `${proposal.proposalId}.json`;
-        let existing: CatalogProposal | null = null;
-        try {
-          existing = decode(input.installation, directory.read(name, MAX_CATALOG_PROPOSAL_BYTES));
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-        if (existing) {
-          const { state: _state, createdAt: _time, ...original } = existing;
-          if (controlDigest(original) !== controlDigest(proposal))
-            throw Error("Immutable catalog proposal changed");
-          return existing;
-        }
-        if ((readCatalogPinSet(input.rootDir)?.generationId ?? null) !== proposal.baseGenerationId)
-          throw Error("Catalog proposal base changed");
-        if (directory.listBounded(4096).length >= 4096)
-          throw Error("Catalog proposal capacity reached");
-        const retained: CatalogProposal = {
-          ...proposal,
-          state: "proposed",
-          createdAt: (input.now ?? new Date()).toISOString(),
-        };
-        const bytes = canonicalJson({
-          version: 1,
-          proposal: retained,
-        });
-        if (Buffer.byteLength(bytes, "utf8") > MAX_CATALOG_PROPOSAL_BYTES)
-          throw Error("Catalog proposal exceeds its byte limit");
-        directory.write(name, bytes);
-        return retained;
-      }),
-    input.signal,
-  );
+  return withProposalDirectory(input.pinsDir, true, (directory) => {
+    const name = `${proposal.proposalId}.json`;
+    let existing: CatalogProposal | null = null;
+    try {
+      existing = decode(directory.read(name, MAX_CATALOG_PROPOSAL_BYTES));
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+    if (existing) {
+      const { state: _state, createdAt: _time, ...original } = existing;
+      if (controlDigest(original) !== controlDigest(proposal))
+        throw Error("Immutable catalog proposal changed");
+      return existing;
+    }
+    if ((readCatalogPins(input.pinsDir)?.generationId ?? null) !== proposal.baseGenerationId)
+      throw Error("Catalog proposal base changed");
+    if (directory.listBounded(4096).length >= 4096)
+      throw Error("Catalog proposal capacity reached");
+    const retained: CatalogProposal = {
+      ...proposal,
+      state: "proposed",
+      createdAt: (input.now ?? new Date()).toISOString(),
+    };
+    const bytes = canonicalJson({ version: 1, proposal: retained });
+    if (Buffer.byteLength(bytes, "utf8") > MAX_CATALOG_PROPOSAL_BYTES)
+      throw Error("Catalog proposal exceeds its byte limit");
+    // A temporary write then a rename, so a crash never leaves a torn record.
+    directory.write(name, bytes);
+    return retained;
+  });
 }
 /** Bounded metadata only; selecting a proposal separately re-reads and re-checks it. */
-export function listCatalogProposals(input: {
-  rootDir: string;
-  installation: ControlInstallation;
-  offset?: number;
-}) {
+export function listCatalogProposals(input: { pinsDir: string; offset?: number }) {
   const offset = input.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 4096)
     throw Error("Invalid catalog proposal offset");
   try {
-    return withProposalDirectory(input.rootDir, input.installation, false, (directory) => {
-      const ids = directory.listBounded(4096).sort();
+    return withProposalDirectory(input.pinsDir, false, (directory) => {
+      const ids = directory
+        .listBounded(4096)
+        .filter((name) => !name.startsWith("."))
+        .sort();
       const proposals = ids.slice(offset, offset + 100).map((name) => {
         const id = catalogProposalInputSchema.shape.proposalId.parse(name.replace(/\.json$/, ""));
         if (name !== `${id}.json`) throw Error("Unexpected catalog proposal record");
-        const proposal = decode(
-          input.installation,
-          directory.read(name, MAX_CATALOG_PROPOSAL_BYTES),
-        );
+        const proposal = decode(directory.read(name, MAX_CATALOG_PROPOSAL_BYTES));
         if (proposal.proposalId !== id) throw Error("Catalog proposal filename mismatch");
         const { pins, ...metadata } = proposal;
         const atlasCommit = pinnedAtlasCommit(pins.transitous);
@@ -154,8 +124,7 @@ export function listCatalogProposals(input: {
       };
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return { proposals: [], total: 0, offset, nextOffset: null };
+    if (missing(error)) return { proposals: [], total: 0, offset, nextOffset: null };
     throw error;
   }
 }

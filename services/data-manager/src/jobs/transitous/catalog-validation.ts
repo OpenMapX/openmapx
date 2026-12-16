@@ -1,12 +1,12 @@
-/** The admitted validation root owns the inactive slot through proxy restoration and final stop. */
+/** The validation owns the inactive slot from stopping staging through proxy restoration and the final stop. */
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { controlDigest } from "@openmapx/core/build-artifacts";
 import {
   type CatalogRuntimeInputs,
   type CatalogValidation,
-  catalogRuntimeInputsSchema,
   catalogValidationRecordSchema,
+  readCatalogProposal,
   sameCatalogRuntimeInputs,
   scopeCatalogRuntimeInputs,
   withCatalogProposalDirectory,
@@ -15,25 +15,25 @@ import { canonicalJson } from "@openmapx/core/ops";
 import { catalogCompilerSettings, catalogReviewInputDigests } from "@openmapx/transitous-core";
 import { AnchoredDirectory } from "../../../../../packages/core/src/build-artifacts/filesystem";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
-import { runOpsOperation } from "../../ops-client.js";
 import type { StateStore } from "../../state.js";
 import { dataExecutionDiagnostic } from "../execution/diagnostics.js";
-import { DataOpsObservationPending, runOwnedDataOpsOperation } from "../execution/ops-children.js";
 import { ownedLease } from "../execution/owned-lease.js";
 import type { DataExecutionContext } from "../execution/runtime.js";
 import { DataPublicationUnknown, publishDataChange } from "../execution/worker-scope.js";
 import { readFeedOverlay } from "../transitous-feeds-overlay.js";
 import { CANDIDATE_MANIFEST_FILENAME, verifyCandidateManifestAsync } from "./candidate.js";
+import { inspectCatalogRuntimeInputs } from "./catalog-inputs.js";
 import { retainPreviousHealthyCatalogSlot } from "./catalog-rollback-retention.js";
 import { loadOwnedCatalogSelection, ownedCatalogSelectionEvidence } from "./catalog-selection.js";
 import { publishCatalogValidationCurrent } from "./catalog-validation-current.js";
-import { resolveTransitOverlayPath } from "./internal.js";
+import { catalogPinsDir, resolveTransitOverlayPath } from "./internal.js";
 import { isolateOwnedTransitProducer } from "./isolate-producer.js";
 import type { MotisOperationsPolicy } from "./operations-profile.js";
+import { stopTransitStaging } from "./owned-ops.js";
 import { makePersistingOnStageComplete } from "./persistence.js";
 import { buildJobContext, runTransitousPipeline, stagePolicyFor } from "./pipeline.js";
 import { rollbackProxyTransaction } from "./proxy-transaction.js";
-import { readMotisSlotState } from "./slot-state.js";
+import { motisSlotPaths, readMotisSlotState } from "./slot-state.js";
 
 export function unchangedCatalogRuntimeInputs(
   before: CatalogRuntimeInputs,
@@ -51,17 +51,18 @@ export async function runCatalogValidation(options: {
     record = await context.record();
   if (record.input.kind !== "catalog.validate")
     throw Error("Original catalog validation input required");
-  if (process.env.MOTIS_TWO_SLOT !== "true" || process.env.MOTIS_GBFS_CATALOG_ENABLED !== "true")
-    throw Error("Enable and apply two-slot MOTIS and the paired GBFS compiler before validation");
+  if (process.env.MOTIS_GBFS_CATALOG_ENABLED !== "true")
+    throw Error("Enable and apply the paired GBFS compiler before validation");
   const input = record.input,
-    selection = await loadOwnedCatalogSelection(context, input.proposalId),
+    selection = await loadOwnedCatalogSelection(context, input.proposalId, {
+      dataDir,
+      policy: operationsPolicy,
+    }),
     evidence = await ownedCatalogSelectionEvidence(selection, context);
-  if (!evidence.runtimeInputs)
-    throw Error("Verified catalog runtime inputs required before validation");
   const runtimeInputs = scopeCatalogRuntimeInputs(evidence.runtimeInputs, input.countries);
   if (runtimeInputs.requiredKeys.some((key) => !runtimeInputs.configuredKeys.includes(key)))
     throw Error(
-      "Configure the credentials required by the selected validation countries and enabled sources",
+      "Configure the credentials required by the selected validation countries and enabled sources. Credentials saved under Data → Transit → Credentials count only after their configuration change has been applied to Data Manager; check that apply job.",
     );
   if (Buffer.byteLength(canonicalJson(runtimeInputs), "utf8") > 48 * 1024)
     throw Error("Catalog input evidence exceeds its retained budget");
@@ -79,18 +80,12 @@ export async function runCatalogValidation(options: {
   const initialSlots = readMotisSlotState(dataDir);
   if (!initialSlots) throw Error("Initialize the two-slot MOTIS layout before validation");
   const slot = initialSlots.activeSlot === "A" ? "B" : "A";
-  const child = async (ordinal: number) => {
-    const reserved = record.reservations.find((entry) => entry.ordinal === ordinal);
-    if (!reserved || reserved.operation.kind !== "motis.staging.stop")
-      throw Error("Original validation stop reservation required");
-    await runOwnedDataOpsOperation(reserved.operation, {
-      context,
-      phase: reserved.phase,
-      ordinal,
-      serviceIds: reserved.serviceIds,
-    });
-  };
-  await child(0);
+  // Nothing may serve the inactive slot while this validation reuses it.
+  await stopTransitStaging({
+    abortSignal: context.signal,
+    executionContext: context,
+    slotLayout: motisSlotPaths(dataDir),
+  });
   await publishDataChange(() =>
     publishCatalogValidationCurrent(context.authority, ownedLease(context)),
   );
@@ -144,27 +139,27 @@ export async function runCatalogValidation(options: {
   try {
     await runTransitousPipeline(ctx, { stopAt: "motis-health", requireCompleteStages: true });
   } catch (error) {
-    if (error instanceof DataOpsObservationPending || error instanceof DataPublicationUnknown)
-      throw error;
+    if (error instanceof DataPublicationUnknown) throw error;
     await context.assertForward();
     failure = true;
   }
-  // Restoration is part of validation, not best-effort cleanup. An uncertain
-  // child throws and keeps this root fenced; it cannot publish passing evidence.
+  // Restoration is part of validation, not best-effort cleanup. A failed
+  // restore or stop throws; it cannot publish passing evidence.
   await rollbackProxyTransaction(ctx);
-  await child(4);
+  await stopTransitStaging(ctx);
   await context.assertForward();
-  const fresh = await runOpsOperation(
-    { kind: "transitousLock.inspect", proposalId: input.proposalId, offset: 0 },
-    { signal: context.signal },
-  );
+  const fresh = readCatalogProposal({ pinsDir: catalogPinsDir(), proposalId: input.proposalId });
   if (
-    controlDigest(fresh.proposal) !== controlDigest(evidence.proposal) ||
-    !fresh.validationInputs ||
+    controlDigest(fresh) !== controlDigest(evidence.proposal) ||
     !unchangedCatalogRuntimeInputs(
       runtimeInputs,
       scopeCatalogRuntimeInputs(
-        catalogRuntimeInputsSchema.parse(fresh.validationInputs),
+        await inspectCatalogRuntimeInputs({
+          dataDir,
+          policy: operationsPolicy,
+          pins: evidence.proposal.pins,
+          signal: context.signal,
+        }),
         input.countries,
       ),
     )
@@ -197,7 +192,7 @@ export async function runCatalogValidation(options: {
     const manifest = await verifyCandidateManifestAsync(ctx.motisStagingDataDir, context.signal);
     if (
       manifest.epoch !== context.execution.executionId ||
-      ctx.slotLayout?.record.activeSlot !== initialSlots.activeSlot
+      ctx.slotLayout.record.activeSlot !== initialSlots.activeSlot
     )
       throw Error("Validation candidate identity changed");
     const directory = new AnchoredDirectory(realpathSync(ctx.motisStagingDataDir));
@@ -215,7 +210,6 @@ export async function runCatalogValidation(options: {
       slot,
       epoch: manifest.epoch,
       manifestHash,
-      imageDigest: runtimeInputs.imageDigest,
     };
   }
   const retained = catalogValidationRecordSchema.parse({

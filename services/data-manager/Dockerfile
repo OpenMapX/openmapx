@@ -71,6 +71,9 @@ COPY integrations/poi-overture/manifest.json integrations/poi-overture/manifest.
 # The bundle carries the API migration journal as an asset: at startup the
 # service waits until the database holds the newest migration it names.
 COPY apps/api/src/db/migrations/meta/_journal.json apps/api/src/db/migrations/meta/_journal.json
+# The release's catalog pins, as assets: Data Manager selects them when its
+# pin store is still empty.
+COPY infra/docker/transitous.lock.json infra/docker/gbfs-catalog.lock.json infra/docker/
 COPY scripts/build-runtime-bundles.mjs scripts/module-specifiers.mjs scripts/
 ARG EXPECTED_BUNDLE_DIGEST=
 RUN node scripts/build-runtime-bundles.mjs data-manager --expect "$EXPECTED_BUNDLE_DIGEST"

@@ -72,6 +72,21 @@ export function embeddedBuiltInServiceFiles(): EmbeddedServiceFiles | null {
         url: new URL("../../../../services/martin/config/martin.yaml", import.meta.url),
       },
       {
+        serviceId: "motis-feed-proxy",
+        path: "scripts/openmapx-entrypoint.sh",
+        executable: true,
+        url: new URL(
+          "../../../../services/motis-feed-proxy/scripts/openmapx-entrypoint.sh",
+          import.meta.url,
+        ),
+      },
+      {
+        serviceId: "motis",
+        path: "scripts/openmapx-serve.sh",
+        executable: true,
+        url: new URL("../../../../services/motis/scripts/openmapx-serve.sh", import.meta.url),
+      },
+      {
         serviceId: "otp",
         path: "config/build-config.json",
         executable: false,

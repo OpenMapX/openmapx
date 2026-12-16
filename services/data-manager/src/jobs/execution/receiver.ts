@@ -27,7 +27,6 @@ import {
 import { type DataExecutionReceiver, TransitScopeRejected } from "./api.js";
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 import type { createDataExecutionDispatcher } from "./dispatch.js";
-import { transitChildCandidateId } from "./ops-children.js";
 import type { DataExecutionRuntime } from "./runtime.js";
 import { DataExecutionConflict, dataExecutionInputFingerprint } from "./store.js";
 import { retainDataPublication } from "./worker-scope.js";
@@ -238,14 +237,7 @@ export function createDataExecutionReceiver(deps: {
           notAfter: requestedDeadlineAt,
           nonce: randomBytes(16),
         });
-      const input =
-        action === "restart-primary"
-          ? { kind: "transit-maintenance" as const, action }
-          : {
-              kind: "transit-maintenance" as const,
-              action,
-              candidateId: transitChildCandidateId({ operationKey }, "proxy-commit", 0),
-            };
+      const input = { kind: "transit-maintenance" as const, action };
       return runtime.admit(input, { operationKey, requestedDeadlineAt, ...options });
     },
     inspect: runtime.inspect,

@@ -88,12 +88,9 @@ it("selects only original signed validation bytes, then invalidates before reuse
     const completedAt = new Date().toISOString(),
       d = "a".repeat(64),
       inputs = {
-        configurationRevisionId: `cfg1_${"a".repeat(43)}`,
         credentialsRevision: d,
         sourcePolicyRevision: d,
         overlayDigest: d,
-        imageDigest: `sha256:${d}`,
-        stagingState: "stopped",
         requiredKeys: [],
         configuredKeys: [],
       };
@@ -115,7 +112,6 @@ it("selects only original signed validation bytes, then invalidates before reuse
         slot: "B",
         epoch: f.execution.executionId,
         manifestHash: d,
-        imageDigest: `sha256:${d}`,
         completedAt,
         expiresAt: new Date(Date.parse(completedAt) + 86400000).toISOString(),
       },

@@ -111,7 +111,6 @@ scheduled_backup=""
 manual_backup=""
 marker=""
 volume_marker=""
-old_catalog_operation=""
 old_catalog_commit=""
 smtp_password=""
 admin_header=""
@@ -415,12 +414,10 @@ assert_proxy_rules() {
   echo "Verified HTTP 401 without credentials and authenticated redirect with the operator header"
 }
 
-# Only R1 gets bootstrap locks. Keep the expected selection outside both
-# instances and let the agent create its own managed generation on startup.
+# Data Manager selects the catalogues its release ships at its first start.
+# Keep the expected selection, the checkout's, outside both instances.
 seed_operator_inputs() {
   local dir="$old_dir/infra/docker"
-  sudo -n install -m 0600 -o "$old_user" -g "$old_user" \
-    "$root/infra/docker/transitous.lock.json" "$root/infra/docker/gbfs-catalog.lock.json" "$dir/"
   (cd "$root/scripts" && node --import tsx -e '
     const { readFileSync } = require("node:fs");
     const { createCatalogPinSet, decodeLegacyPin, transitousPinSchema, gbfsPinSchema } = require("@openmapx/core/catalog-pins");
@@ -438,51 +435,41 @@ JSON
   sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$work/feeds-overlay.json" "$dir/data/overrides/"
 }
 
-# Read through the two services as their configured users. The agent binds
-# infra/docker at the host path, while Data Manager sees data at /data.
+# Read through Data Manager as its configured user. It sees data at /data and
+# the catalogue store at /var/lib/openmapx/catalog-pins.
 assert_operator_inputs() {
-  local uid="$1" agent manager selection
-  agent="$(running_service_container ops-agent)"
+  local uid="$1" manager selection
   manager="$(running_service_container data-manager)"
-  [[ -n "$agent" && -n "$manager" ]] || fail "the catalogue or feed reader is not running"
+  [[ -n "$manager" ]] || fail "the catalogue or feed reader is not running"
   docker exec "$manager" cat /data/overrides/feeds-overlay.json | cmp - "$work/feeds-overlay.json" ||
     fail "Data Manager cannot read the original feed overlay"
   # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
-  selection="$(docker exec -i --workdir "$instance_dir/infra/docker" "$agent" node -e '
+  selection="$(docker exec -i "$manager" node -e '
     const fs = require("node:fs");
     const assert = require("node:assert/strict");
-    const [uid, oldOperation, oldCommit] = process.argv.slice(1);
+    const [uid, oldCommit] = process.argv.slice(1);
     assert.equal(process.getuid(), Number(uid));
     const expected = JSON.parse(fs.readFileSync(0));
-    const generation = `catalog-pins/generations/${expected.generationId}.json`;
-    for (const path of ["data/overrides", "data/overrides/feeds-overlay.json", "catalog-pins",
-                        "catalog-pins/current.json", "catalog-pins/generations", generation]) {
+    const pins = "/var/lib/openmapx/catalog-pins";
+    const generation = `${pins}/generations/${expected.generationId}.json`;
+    for (const path of ["/data/overrides", "/data/overrides/feeds-overlay.json", pins,
+                        `${pins}/current.json`, `${pins}/generations`, generation]) {
       const stat = fs.lstatSync(path);
       assert.equal(stat.uid, Number(uid), path);
       assert(stat.isDirectory() || (stat.isFile() && stat.nlink === 1), path);
       assert.equal(stat.mode & 0o777, stat.isDirectory() ? 0o700 : 0o600, path);
     }
-    const pointer = JSON.parse(fs.readFileSync("catalog-pins/current.json"));
+    const pointer = JSON.parse(fs.readFileSync(`${pins}/current.json`));
+    assert.deepEqual(Object.keys(pointer).sort(), ["commitId", "committedAt", "generationId", "version"]);
     assert.equal(pointer.generationId, expected.generationId);
     assert.deepEqual(JSON.parse(fs.readFileSync(generation)), expected);
-    assert.match(pointer.operationKey, /^opk1_[A-Za-z0-9_-]{16,64}$/);
     assert.match(pointer.commitId, /^[0-9a-f-]{36}$/);
-    assert(pointer.operationKey !== oldOperation, "reused the original catalogue operation");
     assert.notEqual(pointer.commitId, oldCommit);
-    const absent = path => assert.equal(fs.lstatSync(path, { throwIfNoEntry: false }), undefined, path);
-    absent("catalog-pins/pending.json");
-    if (oldOperation) {
-      for (const role of ["ops-agent", "host-cli"]) {
-        const control = `state/${role}/control`;
-        absent(`${control}/executions/${oldOperation}.json`);
-        absent(`${control}/catalog-commits/initialization-${oldOperation}.json`);
-      }
-    }
-    console.log(pointer.operationKey, pointer.commitId);
-  ' "$uid" "$old_catalog_operation" "$old_catalog_commit" <"$work/expected-pair.json")" ||
+    console.log(pointer.commitId);
+  ' "$uid" "$old_catalog_commit" <"$work/expected-pair.json")" ||
     fail "the managed catalogue selection or its owner is wrong"
   if [[ "$instance_dir" == "$old_dir" ]]; then
-    read -r old_catalog_operation old_catalog_commit <<<"$selection"
+    old_catalog_commit="$selection"
   else
     cmp "$work/interrupted-pointer.json" "$new_dir/infra/docker/catalog-pins/current.json" ||
       fail "the resumed restore replaced the catalogue pointer"
@@ -525,8 +512,7 @@ rehearsal_install_old_instance() {
   r1_digest="${checked#* }"
   [[ "$r1_digest" =~ ^[a-f0-9]{64}$ ]] || fail "R1 has no manifest digest: $checked"
   logged render openmapx compose render || fail "compose render failed"
-  # The first agent boot selects the seeded catalogues under the MOTIS lease.
-  # A separate services start holds that lease while waiting for agent health.
+  # Data Manager's first start selects the release's catalogues.
   logged up openmapx compose up || fail "compose up failed"
   assert_stack_healthy
   [[ "$(image_id_of api)" == "$(expected_image_id api update-smoke-r1)" ]] ||
@@ -534,9 +520,8 @@ rehearsal_install_old_instance() {
   [[ "$(sudo -n stat -c %u "$old_dir/infra/docker/state")" == "$old_uid" ]] ||
     fail "the old instance's state is not owned by $old_user"
   assert_proxy_rules "$old_uid"
-  step "Check the feed and managed catalogue, then remove the bootstrap locks before backup"
+  step "Check the feed and managed catalogue before backup"
   assert_operator_inputs "$old_uid"
-  sudo -n -u "$old_user" rm -- "$old_dir/infra/docker/transitous.lock.json" "$old_dir/infra/docker/gbfs-catalog.lock.json"
   backup_origin="$(read_backup_origin)" || fail "could not read the backup schedule origin"
   [[ -n "$backup_origin" ]] || fail "missing backup schedule origin before the first account"
   create_admin_session

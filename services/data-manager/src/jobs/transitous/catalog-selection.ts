@@ -3,13 +3,15 @@ import { assertControlExecutionForward, controlDigest } from "@openmapx/core/bui
 import {
   type CatalogProposal,
   type CatalogRuntimeInputs,
-  catalogProposalSchema,
-  catalogRuntimeInputsSchema,
   parseCatalogPinSet,
+  readCatalogPins,
+  readCatalogProposal,
 } from "@openmapx/core/catalog-pins";
-import { runOpsOperation } from "../../ops-client.js";
 import type { DataExecutionContext } from "../execution/runtime.js";
 import { dataExecutionInputFingerprint } from "../execution/store.js";
+import { inspectCatalogRuntimeInputs } from "./catalog-inputs.js";
+import { catalogPinsDir } from "./internal.js";
+import type { MotisOperationsPolicy } from "./operations-profile.js";
 import type { JobContext } from "./types.js";
 
 declare const selectionBrand: unique symbol;
@@ -20,11 +22,12 @@ export type ReviewedCatalogSelection = Readonly<{
 }>;
 const selections = new WeakMap<
   object,
-  { context: DataExecutionContext; proposal: CatalogProposal; runtimeInputs?: CatalogRuntimeInputs }
+  { context: DataExecutionContext; proposal: CatalogProposal; runtimeInputs: CatalogRuntimeInputs }
 >();
 export async function loadOwnedCatalogSelection(
   context: DataExecutionContext,
   proposalId: string,
+  inputs: { dataDir: string; policy: MotisOperationsPolicy },
 ): Promise<ReviewedCatalogSelection> {
   const owner = context.authority,
     record = await context.record();
@@ -38,28 +41,21 @@ export async function loadOwnedCatalogSelection(
     controlDigest(owner.execution) !== controlDigest(context.execution)
   )
     throw Error("Original catalog validation execution required");
-  const [selected, active] = await Promise.all([
-    runOpsOperation(
-      { kind: "transitousLock.inspect", proposalId, offset: 0 },
-      { signal: context.signal },
-    ),
-    runOpsOperation({ kind: "catalogPins.inspect" }, { signal: context.signal }),
-  ]);
-  const proposal = catalogProposalSchema.parse(selected.proposal);
-  parseCatalogPinSet(proposal.pins);
-  if (proposal.proposalId !== proposalId || proposal.baseGenerationId !== active.catalogRevisionId)
+  const pinsDir = catalogPinsDir(),
+    proposal = readCatalogProposal({ pinsDir, proposalId });
+  if (!proposal) throw Error("Catalog proposal is unavailable");
+  if (proposal.baseGenerationId !== (readCatalogPins(pinsDir)?.generationId ?? null))
     throw Error("Catalog proposal base changed");
+  const runtimeInputs = await inspectCatalogRuntimeInputs({
+    ...inputs,
+    pins: proposal.pins,
+    signal: context.signal,
+  });
   const handle = Object.freeze({
     proposalId,
     catalogRevisionId: proposal.pins.generationId,
   }) as ReviewedCatalogSelection;
-  selections.set(handle, {
-    context,
-    proposal,
-    ...(selected.validationInputs
-      ? { runtimeInputs: catalogRuntimeInputsSchema.parse(selected.validationInputs) }
-      : {}),
-  });
+  selections.set(handle, { context, proposal, runtimeInputs });
   return handle;
 }
 export async function selectedCatalogPins(ctx: JobContext) {
@@ -84,6 +80,6 @@ export async function ownedCatalogSelectionEvidence(
   await assertControlExecutionForward(context.authority);
   return {
     proposal: structuredClone(selected.proposal),
-    runtimeInputs: selected.runtimeInputs && structuredClone(selected.runtimeInputs),
+    runtimeInputs: structuredClone(selected.runtimeInputs),
   };
 }

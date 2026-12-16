@@ -6,8 +6,6 @@ import {
   type JournalExecution,
   journalExecutionAdmitSchema,
   journalExecutionSchema,
-  type LeaseChildRef,
-  leaseChildRefSchema,
 } from "@openmapx/core/build-artifacts";
 import {
   canonicalJson,
@@ -60,8 +58,6 @@ const ERROR_CLASSES = new Set<OpsErrorClass>(
 );
 
 export interface PersistedOpsJob {
-  /** A data-manager child: its row in the lease store, under data-manager's lease. */
-  leaseChild?: LeaseChildRef;
   executionVersion: typeof JOURNAL_EXECUTION_VERSION;
   /** The ops protocol version of the release that admitted the operation. */
   requestVersion: number;
@@ -147,7 +143,6 @@ function admissionOf({ progress: _progress, ...admission }: JournalExecution) {
 /** The fields of a row this release writes. */
 const JOURNAL_ROW_KEYS: readonly string[] = [
   "executionVersion",
-  "leaseChild",
   "requestVersion",
   "admittedAt",
   "deadlineAt",
@@ -322,7 +317,6 @@ function parseJob(value: unknown, exact: boolean): PersistedOpsJob {
   ) {
     throw new Error("invalid");
   }
-  if (raw.leaseChild !== undefined) leaseChildRefSchema.parse(raw.leaseChild);
   if (raw.execution !== undefined)
     raw.execution = (exact ? journalExecutionAdmitSchema : journalExecutionSchema).parse(
       raw.execution,

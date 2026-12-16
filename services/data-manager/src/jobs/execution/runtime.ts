@@ -38,8 +38,6 @@ import { opsClient } from "../../ops-client.js";
 import { cancelAndSettleRetainedTransitousScripts } from "../transitous/script-runner.js";
 import { type DataAgentOperation, settleAgentOperations } from "./agent-operations.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
-import { cancelAndSettleOwnedDataOpsChildren, type DataOpsChildAttempt } from "./ops-children.js";
-import { ownedLease } from "./owned-lease.js";
 import {
   type DataExecutionAdmissionOptions,
   type DataExecutionPatch,
@@ -72,7 +70,6 @@ export interface DataExecutionContext {
   readonly dataRoot: string;
   record(): Promise<DataExecutionRecord>;
   checkpoint(patch: DataExecutionProgressPatch): Promise<void>;
-  checkpointChild(attempt: DataOpsChildAttempt): Promise<void>;
   checkpointAgentOperation(entry: DataAgentOperation): Promise<void>;
   write<T>(
     run: (record: DataExecutionRecord) => Promise<{ record: DataExecutionRecord; value: T }>,
@@ -209,13 +206,6 @@ export function createDataExecutionRuntime(deps: {
           return { record: saved, value: undefined };
         });
       },
-      async checkpointChild(child) {
-        await context.write(async (current) => {
-          const saved = await store.checkpointChild(current.status.id, current.version, child);
-          if (!saved) throw new DataExecutionOwnershipLost("Recovery child CAS lost");
-          return { record: saved, value: undefined };
-        });
-      },
       async checkpointAgentOperation(entry) {
         await context.write(async (current) => {
           const saved = await store.checkpointAgentOperation(
@@ -263,7 +253,6 @@ export function createDataExecutionRuntime(deps: {
           };
           await Promise.allSettled([
             cancelOwnership(),
-            cancelAndSettleOwnedDataOpsChildren(context),
             settleAgentOperations(context, true, opsClient),
             cancelAndSettleRetainedTransitousScripts(context),
           ]);
@@ -290,11 +279,7 @@ export function createDataExecutionRuntime(deps: {
         try {
           if (pause) await settleDelay(pause, undefined, { signal: closing.signal });
           context = await observationContext(record);
-          if (
-            (await settleAgentOperations(context, true, opsClient)) !== "settled" ||
-            (await cancelAndSettleOwnedDataOpsChildren(context)) !== "settled"
-          )
-            continue;
+          if ((await settleAgentOperations(context, true, opsClient)) !== "settled") continue;
           const current = await context.record();
           if (isDataExecutionTerminal(current.status)) return;
           // The worker may have changed data once it published or an agent
@@ -359,7 +344,6 @@ export function createDataExecutionRuntime(deps: {
         admittedAt: record.status.admittedAt,
         requestedDeadlineAt: record.requestedDeadlineAt,
         parent,
-        reservations: record.reservations,
       }),
     );
     // A hardlink application sent with a lease id runs under its sender's
@@ -414,13 +398,6 @@ export function createDataExecutionRuntime(deps: {
         await context.write(async (current) => {
           const saved = await store.checkpoint(current.status.id, current.version, patch);
           if (!saved) throw new DataExecutionOwnershipLost("Data execution CAS lost");
-          return { record: saved, value: undefined };
-        });
-      },
-      async checkpointChild(child) {
-        await context.write(async (current) => {
-          const saved = await store.checkpointChild(current.status.id, current.version, child);
-          if (!saved) throw new DataExecutionOwnershipLost("Data child CAS lost");
           return { record: saved, value: undefined };
         });
       },
@@ -524,16 +501,10 @@ export function createDataExecutionRuntime(deps: {
             "settled"
           )
             await settleDelay(1000);
-          for (;;) {
-            if ((await cancelAndSettleOwnedDataOpsChildren(context)) === "settled") return;
-            await context.checkpoint({ publication: "unknown" });
-            await settleDelay(1000);
-          }
         }
         // No statement of the worker outlives it: its connections close
         // before the terminal is written and the lease is released.
         await database?.close();
-        await owner.assertOwnedProxyRecoverySettled(record.execution);
         await context.write(async (current) => {
           const result =
             contained.result === undefined
@@ -568,7 +539,6 @@ export function createDataExecutionRuntime(deps: {
           return { record: saved, value: undefined };
         });
         if (isDataExecutionTerminal(entry.record.status)) {
-          await owner.assertOwnedProxyRecoverySettled(record.execution);
           if (!refusal) await releaseOwnLease(owner, store, record.execution, lease);
         }
       } catch (error) {
@@ -686,7 +656,6 @@ export function createDataExecutionRuntime(deps: {
             }
           } catch {
             /* Original absent proof or released lease grants no new authority. */
-            await owner.fenceUnsettledProxyRecovery(record.execution).catch(() => {});
           }
           continue;
         }
@@ -702,23 +671,12 @@ export function createDataExecutionRuntime(deps: {
               recoverAbandoned(record);
               continue;
             }
-            const missing = Error("Original worker completion missing");
-            if (record.input.kind !== "catalog.activate") throw missing;
-            // Final approval is the fixed graph's last effect. Reconcile only
-            // its original address and authenticated, fully settled child tree.
-            await cancelControlExecution(observation.authority);
-            await cancelArtifactTargetLease(ownedLease(observation));
-            if ((await cancelAndSettleOwnedDataOpsChildren(observation)) !== "settled")
-              throw missing;
-            await owner.repairCommittedCatalogActivation(record.execution);
-            recovered = await owner.restoreCompletion(record.execution);
-            if (!recovered) throw missing;
+            throw Error("Original worker completion missing");
           }
           await cancelControlExecution(recovered.authority);
           if (recovered.lease) await cancelArtifactTargetLease(recovered.lease);
           const context = observation;
           if (
-            (await cancelAndSettleOwnedDataOpsChildren(context)) !== "settled" ||
             (await settleAgentOperations(context, true, opsClient)) !== "settled" ||
             recovered.publication === "unknown"
           )
@@ -740,7 +698,6 @@ export function createDataExecutionRuntime(deps: {
             recovered.completion,
           );
           if (!saved) throw new DataExecutionOwnershipLost("Recovery terminal CAS lost");
-          await owner.assertOwnedProxyRecoverySettled(record.execution);
           await releaseOwnLease(owner, store, record.execution, recovered.lease);
         } catch (error) {
           jobChildLogger({ job: "data-execution-recovery", jobId: record.status.id }).warn(

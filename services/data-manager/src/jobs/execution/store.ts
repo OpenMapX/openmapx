@@ -1,13 +1,9 @@
 import { createHash } from "node:crypto";
 import {
-  assertExecutionRowCapacity,
   type ContainedDataExecution,
   type ControlAdmissionInput,
   type ControlTransportPrincipal,
   type DataExecutionControlJournal,
-  dataChildRecord,
-  dataExecutionChildren,
-  executionProgressSchema,
   retainedDataDatabaseTimestamp,
   type SenderLease,
 } from "@openmapx/core/build-artifacts";
@@ -41,19 +37,6 @@ import {
   dataAgentOperationSchema,
   reserveAgentOperations,
 } from "./agent-operations.js";
-import {
-  type DataOpsChildAttempt,
-  type DataOpsChildReserved,
-  dataChildControlReservation,
-  dataOpsChildAttemptSchema,
-  dataOpsChildReservedSchema,
-  reserveTransitChildOperations,
-  sameDataChildBody,
-} from "./ops-children.js";
-
-const reservationBrand = Symbol("data-child-reservation");
-/** Handed out only by the reservation that took a phase up: its holder may bind and send it. */
-export type FreshDataChildReservation = Readonly<{ [reservationBrand]: true }>;
 
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 export const DATA_ADMISSION_LOCK = DATA_ADVISORY_LOCKS.dataAdmission;
@@ -76,8 +59,6 @@ export interface DataExecutionRecord {
   requestedDeadlineAt: number | null;
   parent: RetainedParentExecution | null;
   version: number;
-  children: DataOpsChildAttempt[];
-  reservations: DataOpsChildReserved[];
   agentOperations: DataAgentOperation[];
   finishedAt: number | null;
 }
@@ -134,7 +115,6 @@ export function dataControlAdmission(value: {
   admittedAt: number;
   requestedDeadlineAt: number | null | undefined;
   parent: RetainedParentExecution | undefined;
-  reservations: readonly (DataOpsChildReserved | DataOpsChildAttempt)[];
 }): ControlAdmissionInput {
   return {
     execution: value.execution,
@@ -146,7 +126,6 @@ export function dataControlAdmission(value: {
       : {}),
     ...(value.parent ? { parent: value.parent } : {}),
     serviceIds: dataExecutionTargetIds(value.input),
-    reservations: value.reservations.map(dataChildControlReservation),
   };
 }
 export interface DataExecutionStore {
@@ -164,24 +143,11 @@ export interface DataExecutionStore {
     expectedVersion: number,
     patch: DataExecutionPatch,
   ): Promise<DataExecutionRecord | null>;
-  checkpointChild(
-    id: string,
-    expectedVersion: number,
-    attempt: DataOpsChildAttempt,
-  ): Promise<DataExecutionRecord | null>;
   checkpointAgentOperation(
     id: string,
     expectedVersion: number,
     entry: DataAgentOperation,
   ): Promise<DataExecutionRecord | null>;
-  reserveChild(
-    id: string,
-    expectedVersion: number,
-    child: DataOpsChildReserved,
-  ): Promise<{
-    record: DataExecutionRecord;
-    continuation: FreshDataChildReservation | null;
-  } | null>;
   requestCancel(identity: DataExecutionIdentity): Promise<DataExecutionRecord | null>;
   /** Records that a finished job released what it held. */
   recordReleased(id: string): Promise<void>;
@@ -230,10 +196,7 @@ function instant(epoch: number | null | undefined): string | null;
 function instant(epoch: number | null | undefined): string | null {
   return epoch == null ? null : new Date(epoch).toISOString();
 }
-const executionRefColumnSchema = z.strictObject({
-  execution: executionRefSchema,
-  childReservations: z.array(dataOpsChildReservedSchema).max(32),
-});
+const executionRefColumnSchema = z.strictObject({ execution: executionRefSchema });
 function decode(row: Row): DataExecutionRecord {
   const input = normalizeDataExecutionInput(row.execution_input);
   const mutable = z
@@ -257,7 +220,7 @@ function decode(row: Row): DataExecutionRecord {
   });
   if (dataExecutionInputFingerprint(input) !== row.operation_fingerprint || row.kind !== input.kind)
     throw Error("Stored execution body mismatch");
-  const { execution, childReservations } = executionRefColumnSchema.parse(row.execution_ref);
+  const { execution } = executionRefColumnSchema.parse(row.execution_ref);
   if (
     execution.executor !== "data-manager" ||
     execution.executionId !== status.id ||
@@ -281,11 +244,6 @@ function decode(row: Row): DataExecutionRecord {
     })
   )
     throw Error("Stored execution fingerprint mismatch");
-  const reservations = childReservations.map((value) => {
-    const parsed = dataOpsChildAttemptSchema.parse(value);
-    if (parsed.state !== "reserved") throw Error("Invalid reserved body");
-    return parsed;
-  });
   return {
     trigger: z.enum(DATA_JOB_TRIGGERS).parse(row.trigger),
     triggeredByUserId: z
@@ -300,22 +258,10 @@ function decode(row: Row): DataExecutionRecord {
       row.requested_deadline_at === null ? null : epochOf(row.requested_deadline_at),
     parent,
     version: z.number().int().nonnegative().safe().parse(row.ownership_version),
-    children: childrenOf(reservations, row.execution_progress),
-    reservations,
     agentOperations: z.array(dataAgentOperationSchema).max(8).parse(row.execution_agent_operations),
     finishedAt:
       row.finished_at === null ? null : retainedDataDatabaseTimestamp(row.finished_at).getTime(),
   };
-}
-/** The children an execution row records: the cells of its progress that data-manager took up. */
-function childrenOf(
-  reservations: readonly DataOpsChildReserved[],
-  progress: unknown,
-): DataOpsChildAttempt[] {
-  return dataExecutionChildren(
-    reservations,
-    progress === null ? null : executionProgressSchema.parse(progress),
-  ).map((child) => dataOpsChildAttemptSchema.parse(child));
 }
 /** The check and job/reservation insertion must share this connection and
  * transaction. A contending admission never waits while retaining targets. */
@@ -377,8 +323,6 @@ export function createPostgresDataExecutionStore(
       agentOperations.some((entry) => entry.state === "attempted")
     )
       throw new DataExecutionConflict("An attempted agent operation retains the execution");
-    if (isDataExecutionTerminal(status) && record.children.some((c) => c.state !== "terminal"))
-      throw new DataExecutionConflict("Unsettled children retain the execution fence");
     const { cancellationRequestedAt, progress, diagnostics, publication, result } = status;
     const finishedAt = isDataExecutionTerminal(status)
       ? (record.finishedAt ?? terminalAt ?? now())
@@ -391,65 +335,6 @@ export function createPostgresDataExecutionStore(
       WHERE id=${status.id} AND ownership_version=${record.version} RETURNING *`;
     return rows[0] ? decode(rows[0]) : null;
   };
-  /**
-   * Records data-manager's own part of `child` on its cell; `record` was read
-   * under the job row's lock in `tx`. The binding and grant are the control
-   * kernel's, so the child must be exactly what the cell then composes.
-   */
-  async function writeCell(
-    tx: postgres.TransactionSql,
-    record: DataExecutionRecord,
-    child: DataOpsChildAttempt,
-  ) {
-    const [row] = await tx<
-      { execution_progress: unknown }[]
-    >`SELECT execution_progress FROM data_manager.job WHERE id=${record.status.id}`;
-    const progress = executionProgressSchema.parse(row?.execution_progress);
-    const cell = progress.children.find((entry) => entry.ordinal === child.ordinal);
-    if (!cell) throw new DataExecutionConflict("Child is absent from original owned reservations");
-    cell.owner = dataChildRecord(child);
-    const composed = childrenOf(record.reservations, progress).find(
-      (entry) => entry.ordinal === child.ordinal,
-    );
-    if (canonicalJson(composed) !== canonicalJson(child))
-      throw new DataExecutionConflict("Child differs from its original body, binding or grant");
-    const serialized = canonicalJson(progress);
-    assertExecutionRowCapacity(serialized);
-    const rows = await tx<
-      Row[]
-    >`UPDATE data_manager.job SET ownership_version=ownership_version+1,execution_progress=${serialized}::text::jsonb
-      WHERE id=${record.status.id} AND ownership_version=${record.version} RETURNING *`;
-    return rows[0] ? decode(rows[0]) : null;
-  }
-  const order: readonly DataOpsChildAttempt["state"][] = [
-    "reserved",
-    "bound",
-    "attempted",
-    "observing",
-    "terminal",
-  ];
-  async function writeChild(
-    tx: postgres.TransactionSql,
-    record: DataExecutionRecord,
-    child: DataOpsChildAttempt,
-  ) {
-    const previous = record.children.find((entry) => entry.operationKey === child.operationKey);
-    if (!previous)
-      throw new DataExecutionConflict("A fresh reserved CAS is required before binding");
-    if (canonicalJson(previous) === canonicalJson(child)) return record;
-    if (isDataExecutionTerminal(record.status))
-      throw new DataExecutionConflict("Terminal execution cannot change children");
-    if (
-      previous.state === "terminal" ||
-      order.indexOf(child.state) < order.indexOf(previous.state) ||
-      canonicalJson(previous.proxyRecovery ?? null) !==
-        canonicalJson(child.proxyRecovery ?? null) ||
-      (previous.cancellationRequestedAt &&
-        previous.cancellationRequestedAt !== child.cancellationRequestedAt)
-    )
-      throw new DataExecutionConflict("Retained child identity/state conflict");
-    return writeCell(tx, record, child);
-  }
   /** Reserved → attempted (never after cancellation or a terminal) → terminal.
    * The attempted body never changes; only its cancellation time is added. */
   function nextAgentOperations(record: DataExecutionRecord, entry: DataAgentOperation) {
@@ -628,8 +513,7 @@ export function createPostgresDataExecutionStore(
           fingerprint: status.fingerprint,
           deadlineAt: status.deadlineAt,
         });
-        const childReservations = reserveTransitChildOperations(execution, input),
-          agentOperations = reserveAgentOperations(input, status.deadlineAt);
+        const agentOperations = reserveAgentOperations(input, status.deadlineAt);
         // The execution row goes in with the job row: no job row exists without one.
         const row = journal.newExecutionRow(
           dataControlAdmission({
@@ -638,7 +522,6 @@ export function createPostgresDataExecutionStore(
             admittedAt: status.admittedAt,
             requestedDeadlineAt: admission.requestedDeadlineAt,
             parent: admission.parent,
-            reservations: childReservations,
           }),
         );
         const rows = await tx<
@@ -648,7 +531,7 @@ export function createPostgresDataExecutionStore(
           execution_admission,execution_progress)
           VALUES(${status.id},${input.kind},'queued',${admission.trigger},${admission.triggeredByUserId ?? null},${idempotencyKey ?? null},${status.operationKey},${operationFingerprint},
           ${status.fingerprint},${instant(status.admittedAt)}::text::timestamptz,${instant(status.deadlineAt)}::text::timestamptz,${instant(admission.requestedDeadlineAt)}::text::timestamptz,
-          ${admission.parent ? canonicalJson(admission.parent) : null}::text::jsonb,${canonicalJson(input)}::text::jsonb,${canonicalJson({ cancellationRequestedAt: null, progress: null, diagnostics: status.diagnostics, publication: status.publication })}::text::jsonb,${canonicalJson({ execution, childReservations })}::text::jsonb,${canonicalJson(agentOperations)}::text::jsonb,
+          ${admission.parent ? canonicalJson(admission.parent) : null}::text::jsonb,${canonicalJson(input)}::text::jsonb,${canonicalJson({ cancellationRequestedAt: null, progress: null, diagnostics: status.diagnostics, publication: status.publication })}::text::jsonb,${canonicalJson({ execution })}::text::jsonb,${canonicalJson(agentOperations)}::text::jsonb,
           ${row.admission}::text::jsonb,${row.progress}::text::jsonb) RETURNING *`;
         if (!rows[0]) throw Error("Execution admission did not return its durable row");
         return { created: true, record: decode(rows[0]) };
@@ -692,14 +575,6 @@ export function createPostgresDataExecutionStore(
         return update(tx, record, { status });
       });
     },
-    async checkpointChild(id, version, value) {
-      const child = dataOpsChildAttemptSchema.parse(value);
-      return sql.begin(async (tx) => {
-        const record = await find(tx, "id", id, true);
-        if (!record || record.version !== version) return null;
-        return writeChild(tx, record, child);
-      });
-    },
     async checkpointAgentOperation(id, version, value) {
       const entry = dataAgentOperationSchema.parse(value);
       return sql.begin(async (tx) => {
@@ -708,35 +583,6 @@ export function createPostgresDataExecutionStore(
         const agentOperations = nextAgentOperations(record, entry);
         return agentOperations ? update(tx, record, { agentOperations }) : record;
       });
-    },
-    async reserveChild(id, version, value) {
-      const child = dataOpsChildAttemptSchema.parse(value);
-      if (child.state !== "reserved") throw new DataExecutionConflict("Reserved body required");
-      const saved = await sql.begin(async (tx) => {
-        const record = await find(tx, "id", id, true);
-        if (!record) return null;
-        const existing = record.children.find((entry) => entry.operationKey === child.operationKey);
-        if (existing) {
-          if (
-            !sameDataChildBody(existing, child) ||
-            canonicalJson(existing.proxyRecovery ?? null) !==
-              canonicalJson(child.proxyRecovery ?? null)
-          )
-            throw new DataExecutionConflict("Reserved child identity conflict");
-          return { record, created: false };
-        }
-        if (record.version !== version) return null;
-        if (record.status.cancellationRequestedAt || isDataExecutionTerminal(record.status))
-          throw new DataExecutionConflict("Canceled execution cannot reserve a phase");
-        const updated = await writeCell(tx, record, child);
-        return updated ? { record: updated, created: true } : null;
-      });
-      if (!saved) return null;
-      if (!saved.created) return { record: saved.record, continuation: null };
-      return {
-        record: saved.record,
-        continuation: Object.freeze({ [reservationBrand]: true as const }),
-      };
     },
     async requestCancel(identity) {
       return sql.begin(async (tx) => {

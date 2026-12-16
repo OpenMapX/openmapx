@@ -60,6 +60,15 @@ export const resetTransitousCatalog = resetCatalog;
 export const IMPORT_MARKER_FILE = ".data-manager-import.ok.json";
 
 export const RAW_BASE = "https://raw.githubusercontent.com/public-transport/transitous/main";
+
+/**
+ * The catalog pin store Data Manager mounts from `infra/docker/catalog-pins`
+ * and is the only writer of: the selected pin pair and the proposals.
+ */
+export const DEFAULT_CATALOG_PINS_DIR = "/var/lib/openmapx/catalog-pins";
+export function catalogPinsDir(): string {
+  return process.env.CATALOG_PINS_DIR || DEFAULT_CATALOG_PINS_DIR;
+}
 export const DEFAULT_TRANSITOUS_API_KEYS_PATH = "/config/transitous/api-keys.json";
 
 /**

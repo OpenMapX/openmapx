@@ -7584,7 +7584,7 @@
     "validationPassed": "Validierung bestanden. Länder: {countries}. Gültig bis {expiresAt}.",
     "validationNoLongerEligible": "Die Validierung ist nicht mehr für die Aktivierung zulässig. Länder: {countries}. Gültig bis {expiresAt}.",
     "wholePlanet": "ganzer Planet",
-    "testedSlot": "Getesteter Slot {slot} · Epoche {epoch} · Image {imageDigest} · Manifest {manifestHash}",
+    "testedSlot": "Getesteter Slot {slot} · Epoche {epoch} · Manifest {manifestHash}",
     "iReviewedThisExactSource": "Ich habe genau diese Unterschiede bei Quellen und Lizenzen geprüft, einschließlich Einträgen mit unbekannter Lizenz.",
     "activateValidatedPair": "Validiertes Paar aktivieren",
     "catalogJobStatus": "Katalogauftrag {jobId}: {statusLabel}",

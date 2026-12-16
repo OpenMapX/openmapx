@@ -501,30 +501,6 @@ export function inspectRemoteDelegation(
 }
 /** The caller a receiver authenticated by its own bearer token. */
 export type ControlTransportPrincipal = "data-manager" | "api" | "ops-agent" | "host-cli";
-/** The agent's receiver for a child data-manager issued in the agent's lease store. */
-export function verifyControlPeer(
-  installation: ControlInstallation,
-  input: {
-    leaseChild: LeaseChildRef;
-    transportPrincipal: ControlTransportPrincipal;
-    execution: ExecutionRef;
-    kind: string;
-  },
-): VerifiedControlPeer {
-  const state = installationState(installation);
-  if (installation.role !== "ops-agent" || input.transportPrincipal !== "data-manager")
-    throw Error("Wrong peer transport principal");
-  const peer = Object.freeze({}) as VerifiedControlPeer;
-  peers.set(peer, {
-    installation: state,
-    role: "data-manager",
-    recipient: "ops-agent",
-    execution: executionRefSchema.parse(input.execution),
-    kind: input.kind,
-    leaseChild: leaseChildRefSchema.parse(input.leaseChild),
-  });
-  return peer;
-}
 /** A maintenance step the agent issued to itself under the maintenance's lease. */
 export function verifyLocalControlPeer(
   installation: ControlInstallation,
@@ -587,7 +563,6 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("data-execution"),
     status: dataExecutionStatusSchema,
     workerId: uuid,
-    childrenDigest: digest,
     /** The finish time the job row commits with this terminal. */
     terminalAt: z.number().int().positive().safe(),
   }),
@@ -601,7 +576,6 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("service-lifecycle-contained-failure"),
     failedReceiptDigest: digest,
   }),
-  z.strictObject({ kind: z.literal("feed-proxy-validation-failure"), commitmentDigest: digest }),
   z.strictObject({ kind: z.literal("configuration-helper-completion"), completionDigest: digest }),
   z.strictObject({
     kind: z.literal("fixed-cli-exit"),
@@ -823,8 +797,6 @@ function receiptSettlement(
       )
         throw Error("Only a leased agent Docker effect reports its own failure");
       return { outcome: "contained", publication: "committed" };
-    case "feed-proxy-validation-failure":
-      return { outcome: "contained", publication: "not_started" };
     case "configuration-fence-not-prepared":
       return { outcome: "failed_without_effect", publication: "not_started" };
     case "not-started":
@@ -855,7 +827,6 @@ function receiptSettlement(
       if (
         !result.outcome ||
         ["applied", "unchanged", "committed"].includes(result.outcome) ||
-        (handle.kind === "transitousLock.approve" && result.outcome === "activated") ||
         (handle.kind === "catalogIntegration.settle" &&
           ["commit", "rollback"].includes(result.outcome)) ||
         (handle.kind === "serviceRepository.settle" &&

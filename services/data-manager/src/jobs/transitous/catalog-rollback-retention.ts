@@ -1,11 +1,11 @@
-/** Preserve the complete inactive healthy generation before validation can reuse it. */
+/** Preserve the complete inactive healthy generation before validation can reuse it. The
+ * caller has stopped staging, so nothing serves the slot while it is copied. */
 import { createHash } from "node:crypto";
 import { mkdirSync, statfsSync } from "node:fs";
 import {
   assertArtifactTargetLeaseForward,
   assertControlExecutionForward,
   controlDigest,
-  inspectArtifactTargetLeaseChildSettlement,
 } from "@openmapx/core/build-artifacts";
 import { canonicalJson } from "@openmapx/core/ops";
 import z from "zod/v4";
@@ -71,18 +71,6 @@ export async function retainPreviousHealthyCatalogSlot(
   if (!state) throw Error("Initialize the two-slot MOTIS layout before catalog validation");
   const inactive = state.activeSlot === "A" ? "B" : "A";
   if (state.previousHealthySlot !== inactive) return;
-  const stop = record.children.find(
-    (child) => child.phase === "stop-staging" && child.ordinal === 0 && child.state === "terminal",
-  );
-  if (
-    !stop ||
-    stop.state !== "terminal" ||
-    (await inspectArtifactTargetLeaseChildSettlement(ownedLease(context), stop.execution))
-      ?.outcome !== "committed"
-  )
-    throw Error(
-      "Stop staging under the original validation reservation before preserving rollback data",
-    );
   const opened: AnchoredDirectory[] = [],
     limits = {
       maximumEntries: 100000,

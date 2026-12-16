@@ -7,7 +7,6 @@ import { and, asc, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { db } from "../db/index.js";
 import { dataManagerFeedState, dataManagerJob, dataManagerJobStage } from "../db/schema.js";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client.js";
 import { actorUserIdOrNull } from "../utils/actor.js";
 import { writeAuditLog } from "../utils/audit-log.js";
 import { systemMaintenanceLimit } from "../utils/rate-limit.js";
@@ -127,18 +126,16 @@ interface LockSummary {
 }
 
 async function readLockSummary(): Promise<LockSummary> {
-  // The pin in effect is the operations agent's to report: the release's, or
-  // one an administrator or the auto-bump approved over it. Reading a copy
-  // baked into this image would report the build's pin, not the live one.
-  // transitousPin.inspect is the api role's read-only view; transitousLock.*
-  // is data-manager's.
+  // The pins in effect are Data Manager's to report: the release's, or a pair
+  // an administrator activated over them. Reading a copy baked into this image
+  // would report the build's pin, not the live one.
   try {
-    const { active } = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "transitousPin.inspect" },
-      createDurableOpsKey("api.transitous-pin.inspect", "read-lock-summary"),
+    const { active } = dm.unwrapDataManagerResponse(
+      await dm.inspectCatalogReview({}, dataManagerOptions()),
     );
-    return { ref: active.ref, lockedAt: active.lockedAt, lockedBy: active.lockedBy };
+    if (!active) return { ref: null, lockedAt: null, lockedBy: null };
+    const { ref, lockedAt, lockedBy } = active.transitous;
+    return { ref, lockedAt, lockedBy };
   } catch {
     return { ref: null, lockedAt: null, lockedBy: null };
   }

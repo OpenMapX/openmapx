@@ -32,7 +32,7 @@ function motisLease(infraDir: string): string | undefined {
     .find((lease) => lease.targets.includes("motis"))?.leaseId;
 }
 
-let recoveryBundleRoot: string, dmBundle: string, agentBundle: string;
+let recoveryBundleRoot: string, dmBundle: string;
 beforeAll(async () => {
   recoveryBundleRoot = mkdtempSync(join(tmpdir(), "omx-dm-crash-bundle-"));
   // Bundled createRequire(import.meta.url) still loads runtime dependencies
@@ -43,17 +43,11 @@ beforeAll(async () => {
     "dir",
   );
   dmBundle = join(recoveryBundleRoot, "dm.mjs");
-  agentBundle = join(recoveryBundleRoot, "agent.mjs");
   for (const [entry, outfile, manifest] of [
     [
       "services/data-manager/src/jobs/execution/test-fixtures/dm-recovery-process.ts",
       dmBundle,
       "services/data-manager/package.json",
-    ],
-    [
-      "apps/ops-agent/src/test-fixtures/data-owned-http-process.ts",
-      agentBundle,
-      "apps/ops-agent/package.json",
     ],
   ] as const)
     await build({
@@ -331,7 +325,7 @@ it
     !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
       process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
   )
-  .each(["agent", "python"] as const)(
+  .each(["python"] as const)(
   "I2 cancels the original live %s effect after a separate-process DM crash without worker completion",
   async (mode) => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
@@ -345,8 +339,7 @@ it
       keyFile = join(root, "runner-key");
     writeFileSync(tokenFile, token, { mode: 0o600 });
     writeFileSync(keyFile, "7".repeat(32), { mode: 0o600 });
-    let agent: ReturnType<typeof processPeer> | undefined,
-      dm: ReturnType<typeof processPeer> | undefined;
+    let dm: ReturnType<typeof processPeer> | undefined;
     let runner: ReturnType<typeof buildTransitousRunnerServer> | undefined;
     let id: string | undefined,
       posts = 0,
@@ -358,11 +351,7 @@ it
       ready = join(catalog, "ready");
     let endpoint = "";
     try {
-      if (mode === "agent") {
-        agent = processPeer(agentBundle, { root, token, loseCancelResponse: true });
-        const peer = await agent.next("ready");
-        endpoint = `http://127.0.0.1:${peer.port}`;
-      } else {
+      {
         mkdirSync(join(catalog, "src"), { recursive: true });
         writeFileSync(
           join(catalog, "src/garbage-collect.py"),
@@ -412,21 +401,7 @@ it
         countries: ["de"],
         idempotencyKey: "fix1-crash-" + randomUUID(),
       };
-      if (mode === "agent") {
-        const controller = new AbortController();
-        const observation = fetch(base + "/transit/restart-motis", {
-          method: "POST",
-          headers: { authorization: headers.authorization },
-          signal: controller.signal,
-        }).catch((error) => error);
-        id = String((await present(dm).next("dispatch")).id);
-        await present(agent).next("effect");
-        // The actual maintenance observer may disconnect while its child lives.
-        controller.abort();
-        await observation;
-        present(agent).send({ type: "probe" });
-        expect((await present(agent).next("probe")).state).toBe("running");
-      } else {
+      {
         const admitted = await fetch(base + "/transit/sync", {
           method: "POST",
           headers,
@@ -451,7 +426,7 @@ it
           ?.execution_completion;
       expect(await completion()).toBeNull();
       base = await start(true);
-      if (mode === "python") {
+      {
         const retry = await fetch(base + "/transit/sync", {
           method: "POST",
           headers,
@@ -463,23 +438,15 @@ it
       const observer = await fetch(base + `/executions/${id}`, { headers });
       expect(observer.status).toBe(200);
       await observer.body?.cancel();
-      if (mode === "python") {
-        expect(cancels).toBe(0);
-        process.kill(-Number(readFileSync(ready, "utf8")), 0);
-      } else {
-        present(agent).send({ type: "probe" });
-        expect((await present(agent).next("probe")).state).toBe("running");
-      }
+      expect(cancels).toBe(0);
+      process.kill(-Number(readFileSync(ready, "utf8")), 0);
       const canceled = await fetch(base + `/executions/${id}/cancel`, {
         method: "POST",
         headers,
         body: JSON.stringify({ operationKey, fingerprint: original.execution_fingerprint }),
       });
       expect(canceled.status, await canceled.text()).toBe(200);
-      if (mode === "agent") {
-        await present(agent).next("aborted");
-        expect((await present(agent).next("cancel-response")).cancels).toBeGreaterThan(0);
-      } else {
+      {
         await expect.poll(() => cancels, { timeout: 8000 }).toBeGreaterThan(0);
         const pid = Number(readFileSync(ready, "utf8"));
         await expect
@@ -520,20 +487,8 @@ it
       expect(await completion()).toBeNull();
       present<Peer>(dm).send({ type: "probe" });
       expect((await present<Peer>(dm).next("probe")).dispatches).toBe(0);
-      if (agent) {
-        agent.send({ type: "probe" });
-        const probe = await agent.next("probe");
-        expect(probe.effects).toBe(1);
-        expect(probe.forward).toBe(false);
-        expect(probe.operationId).toBe(
-          original.execution_ref.childReservations.find(
-            (child: { phase: string }) => child.phase === "recover-primary",
-          )?.proposedId,
-        );
-      }
     } finally {
       if (dm) await dm.kill();
-      if (agent) await agent.kill();
       if (runner) {
         writeFileSync(join(catalog, "release"), "release");
         runner.server.closeAllConnections();

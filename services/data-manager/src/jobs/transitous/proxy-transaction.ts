@@ -1,28 +1,21 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalJson } from "@openmapx/core/ops";
+import { setTimeout as delay } from "node:timers/promises";
 import { appliedHardlinkEntries, applyHardlinkPlan } from "@openmapx/hardlinks";
 import {
   type FeedProxyVars,
   normalizeFeedProxyVars,
   renderFeedProxyNginxConfig,
 } from "@openmapx/motis-feed-proxy-config";
+import z from "zod/v4";
 import { atomicWriteFileSync } from "../../utils/atomic-write.js";
-import type { FreshDataChildReservation } from "../execution/store.js";
 import {
   CANDIDATE_MANIFEST_FILENAME,
   CANDIDATE_PROXY_DIRNAME,
   verifyCandidateManifestAsync,
 } from "./candidate.js";
-import {
-  assertTransitForward,
-  preserveTransitPending,
-  publishTransitChange,
-  reserveTransitProxyRecovery,
-  retainTransitPhaseCandidate,
-  runTransitOwnedPhase,
-} from "./owned-ops.js";
+import { assertTransitForward, preserveTransitPending, publishTransitChange } from "./owned-ops.js";
 import type { JobContext, ProxyTransactionState, StageFn, StageResult } from "./types.js";
 
 export const ACTIVE_PROXY_ROOT_DIRNAME = "motis-feed-proxy";
@@ -90,13 +83,13 @@ const FEED_PROXY_DATA_TYPE = "motis-feed-proxy-config";
  * inode, orphaning the previously-linked copy — so without re-linking here nginx
  * keeps serving the stale config no matter how often we `nginx -s reload`. This
  * repairs the link (linkFileAt rm+relinks on inode mismatch) before every
- * validate/reload. The generated plan lives in the host's configuration
+ * reload request. The generated plan lives in the host's configuration
  * generation, which this container cannot read; the entries come from the
  * data root, where every plan application records them. Best-effort: with no
  * recorded entry (dev/test hosts, or a data root last linked before entries
  * were recorded) it's a no-op.
  */
-function relinkFeedProxyConfig(ctx: JobContext): void {
+function relinkFeedProxyConfig(ctx: Pick<JobContext, "dataDir">): void {
   const entries = appliedHardlinkEntries(ctx.dataDir).filter(
     (entry) => entry.dataType === FEED_PROXY_DATA_TYPE,
   );
@@ -106,33 +99,70 @@ function relinkFeedProxyConfig(ctx: JobContext): void {
   applyHardlinkPlan(entries, { rootDir: ctx.dataDir, prune: false });
 }
 
-async function validateAndReload(
-  ctx: JobContext,
-  phase: "proxy-stage" | "proxy-commit" | "proxy-restore",
-  reservedContinuation?: FreshDataChildReservation,
+/** Where data-manager asks the feed proxy's entrypoint to reload, and reads its answer. */
+const CONTROL_DIRNAME = join(ACTIVE_PROXY_ROOT_DIRNAME, "control");
+const RELOAD_BUDGET_MS = 2 * 60_000;
+const reloadResultSchema = z.object({
+  version: z.literal(1),
+  id: z.string(),
+  digest: z.string(),
+  outcome: z.enum(["reloaded", "invalid", "stale", "reload_failed"]),
+});
+
+/**
+ * Asks the feed proxy to load `config`, the bytes just written to its active
+ * configuration. Its entrypoint (services/motis-feed-proxy/scripts/
+ * openmapx-entrypoint.sh) checks that it sees exactly these bytes, validates
+ * them with `nginx -t` and reloads only when they are valid: nginx keeps
+ * serving the previous configuration otherwise, and this throws.
+ */
+export async function reloadFeedProxy(
+  ctx: Pick<JobContext, "dataDir" | "abortSignal" | "executionContext">,
+  config: string,
 ): Promise<void> {
   await assertTransitForward(ctx);
   await publishTransitChange(ctx, () => relinkFeedProxyConfig(ctx));
-  await retainTransitPhaseCandidate(ctx, phase);
-  await runTransitOwnedPhase(ctx, phase, reservedContinuation);
+  const id = randomUUID().replaceAll("-", ""),
+    digest = createHash("sha256").update(config).digest("hex"),
+    control = join(ctx.dataDir, CONTROL_DIRNAME);
+  await publishTransitChange(ctx, () =>
+    atomicWriteFileSync(join(control, "reload.request"), `${id} ${digest}\n`, {
+      durability: "full",
+      createParentDirectory: true,
+    }),
+  );
+  const deadline = Date.now() + RELOAD_BUDGET_MS;
+  for (;;) {
+    ctx.abortSignal.throwIfAborted();
+    let result: z.infer<typeof reloadResultSchema> | null = null;
+    try {
+      result = reloadResultSchema.parse(
+        JSON.parse(readFileSync(join(control, "reload.result"), "utf-8")),
+      );
+    } catch {
+      /* Not answered yet. */
+    }
+    if (result?.id === id) {
+      if (result.outcome === "reloaded" && result.digest === digest) return;
+      throw new Error(`feed proxy did not reload: ${result.outcome}`);
+    }
+    if (Date.now() >= deadline) throw new Error("feed proxy did not answer the reload request");
+    await delay(500, undefined, { signal: ctx.abortSignal });
+  }
 }
 
+/**
+ * Puts the previous files back and has the proxy load them. With no previous
+ * configuration there is nothing to load: the files are removed and nginx
+ * keeps what it runs until its next start, as before this transaction.
+ */
 async function restoreAndReload(ctx: JobContext, state: ProxyTransactionState): Promise<void> {
-  await assertTransitForward(ctx);
-  const continuation = await reserveTransitProxyRecovery(
-    ctx,
-    createHash("sha256")
-      .update(
-        canonicalJson({ previousConfig: state.previousConfig, previousVars: state.previousVars }),
-      )
-      .digest("hex"),
-  );
   await publishTransitChange(ctx, async () => {
     restore(state.activeConfigPath, state.previousConfig);
     await assertTransitForward(ctx);
     restore(state.activeVarsPath, state.previousVars);
   });
-  await validateAndReload(ctx, "proxy-restore", continuation);
+  if (state.previousConfig.existed) await reloadFeedProxy(ctx, state.previousConfig.text);
   state.phase = "rolled-back";
 }
 
@@ -153,7 +183,7 @@ export async function commitProxyTransaction(ctx: JobContext): Promise<void> {
       await assertTransitForward(ctx);
       writeProxyFile(state.activeVarsPath, state.candidateVars);
     });
-    await validateAndReload(ctx, "proxy-commit");
+    await reloadFeedProxy(ctx, state.candidateConfig);
     state.phase = "committed";
   } catch (error) {
     preserveTransitPending(ctx, error);
@@ -220,7 +250,7 @@ export const run: StageFn = async (ctx) => {
         await assertTransitForward(ctx);
         writeProxyFile(activeVarsPath, unionVars);
       });
-      await validateAndReload(ctx, "proxy-stage");
+      await reloadFeedProxy(ctx, unionConfig);
     } catch (error) {
       preserveTransitPending(ctx, error);
       await restoreAndReload(ctx, state);
