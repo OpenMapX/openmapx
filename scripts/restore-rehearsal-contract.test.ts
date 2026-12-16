@@ -608,8 +608,14 @@ sleep() { [[ "$1" == 60 ]] && echo waited; }
 openmapx() {
   [[ "$*" == "backup run-due" ]] || return 42
   echo run >>"$work/invocations"
-  if [[ "$mode" == one-failed ]]; then mkdir "$work/winner"; return; fi
   [[ "$mode" != failed ]]
+}
+# Which launcher fails is fixed, so the case does not depend on how the two race.
+logged() {
+  local name="$1"
+  shift
+  "$@" || return
+  [[ "$mode" != one-failed || "$name" != daily-second ]]
 }
 platform_sql() {
   local sql
