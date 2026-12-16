@@ -17,10 +17,16 @@ import { useEffect, useRef, useState } from "react";
 import { useMyLocation } from "@/components/command-palette/useMyLocation";
 import { useMap } from "@/integration-api/map/MapContext";
 import { clearAlignAnnouncement, useAlignAnnouncement } from "@/lib/alignAnnouncement";
-import { useMapObstructionInsets } from "@/lib/mapObstructions";
+import { MAP_FOOTER_OBSTRUCTION_ID, useMapFooterBox } from "@/lib/mapFooterCenter";
+import { useMapObstructionExtent, useMapObstructionInsets } from "@/lib/mapObstructions";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
-import { planSheetFollow, sheetFollowSx, useSheetFollowTrack } from "@/lib/sheetFollow";
+import {
+  onSheetFooter,
+  planSheetFollow,
+  sheetFollowSx,
+  useSheetFollowTrack,
+} from "@/lib/sheetFollow";
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AlignToStreetsIcon, gridScreenTilt } from "./AlignToStreetsIcon";
@@ -63,10 +69,15 @@ export function MapControls() {
   // here keeps them in their last reachable position rather than scrolling
   // them off the top of the visible map area.
   const followHeight = useMobilePanelClearance(vh);
+  // On a phone the map credits ride the sheet's top edge, right-aligned under
+  // this stack, so the stack stands on them rather than on the sheet.
+  const footerExtent = useMapObstructionExtent(MAP_FOOTER_OBSTRUCTION_ID);
+  const footerBox = useMapFooterBox();
   const stackRef = useRef<HTMLDivElement>(null);
   const safeAreaRef = useRef<HTMLDivElement>(null);
   const [heights, setHeights] = useState({ column: 0, grid: 0, safeBottom: 0 });
-  const desiredBottom = followHeight > 0 ? followHeight + PANEL_GAP : BASE_BOTTOM;
+  const desiredBottom =
+    followHeight > 0 ? Math.max(followHeight, footerExtent) + PANEL_GAP : BASE_BOTTOM;
   const placement =
     vh > 0 && heights.column > 0
       ? resolveControlPlacement(
@@ -83,7 +94,7 @@ export function MapControls() {
   const followTrack = useSheetFollowTrack();
   const follow = followTrack
     ? planSheetFollow(followTrack, {
-        offset: PANEL_GAP,
+        ...(onSheetFooter(followTrack, footerBox, PANEL_GAP) ?? { offset: PANEL_GAP }),
         max:
           placement.columns === 2
             ? gridCeiling(vh, topInset, heights.grid, heights.safeBottom)

@@ -3,7 +3,9 @@ import { type ComponentType, lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { announceAlign, clearAlignAnnouncement } from "@/lib/alignAnnouncement";
+import { MAP_FOOTER_OBSTRUCTION_ID, publishMapFooterBox } from "@/lib/mapFooterCenter";
 import { publishMapObstruction } from "@/lib/mapObstructions";
+import { publishMobilePanelHeight } from "@/lib/mobilePanelHeight";
 import type { StreetGridAlignment } from "@/lib/streetGrid";
 import { act, createFakeMap, fireEvent, render, resolvedStyle, screen, waitFor } from "@/test";
 
@@ -343,6 +345,63 @@ describe("MapControls sheet following", () => {
       rect.mockRestore();
       follow.track = null;
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
+    }
+  });
+});
+
+describe("MapControls and the map credits on a phone", () => {
+  function stackStyle() {
+    return getComputedStyle(
+      document.querySelector<HTMLElement>("[data-map-controls-columns]") as HTMLElement,
+    );
+  }
+
+  it("stands on the credits while they ride the sheet's top edge", () => {
+    follow.track = { scrollStart: 4, cap: 440, lift: 0, floor: 0 };
+    act(() => publishMapFooterBox({ docked: false, height: 34 }));
+    try {
+      compute.mockReturnValue({ status: "ok", bearing: 30 });
+      render(<MapControls />);
+      expect(stackStyle().bottom).toBe(
+        resolvedStyle("bottom", "calc(46px + var(--omx-safe-bottom))"),
+      );
+    } finally {
+      follow.track = null;
+      act(() => publishMapFooterBox({ docked: false, height: 0 }));
+    }
+  });
+
+  it("stands on the sheet once the credits dock inside it", () => {
+    follow.track = { scrollStart: 4, cap: 440, lift: 0, floor: 0 };
+    act(() => publishMapFooterBox({ docked: true, height: 34 }));
+    try {
+      compute.mockReturnValue({ status: "ok", bearing: 30 });
+      render(<MapControls />);
+      expect(stackStyle().bottom).toBe(
+        resolvedStyle("bottom", "calc(12px + var(--omx-safe-bottom))"),
+      );
+    } finally {
+      follow.track = null;
+      act(() => publishMapFooterBox({ docked: false, height: 0 }));
+    }
+  });
+
+  it("clears the credits above the sheet without scroll-driven following", () => {
+    act(() => {
+      publishMobilePanelHeight("controls-test-sheet", 240);
+      publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", 274);
+    });
+    try {
+      compute.mockReturnValue({ status: "ok", bearing: 30 });
+      render(<MapControls />);
+      expect(stackStyle().bottom).toBe(
+        resolvedStyle("bottom", "calc(286px + var(--omx-safe-bottom))"),
+      );
+    } finally {
+      act(() => {
+        publishMobilePanelHeight("controls-test-sheet", null);
+        publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", null);
+      });
     }
   });
 });

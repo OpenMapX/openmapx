@@ -6,7 +6,11 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Typography from "@mui/material/Typography";
-import { formatMeasurementDistance, type NavigationSessionSnapshot } from "@openmapx/core";
+import {
+  formatMeasurementDistance,
+  type NavigationSessionSnapshot,
+  useNavigationStore,
+} from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import Dialog from "@/components/ui/Dialog";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
@@ -20,8 +24,11 @@ interface Props {
 
 export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, onDiscard }: Props) {
   const t = useTranslations("navigation");
-  const coverageText =
-    coverage.kind === "covered"
+  // Offline map coverage and offline rerouting only matter without a connection.
+  const offline = useNavigationStore((s) => s.connectivity === "offline");
+  const coverageText = !offline
+    ? null
+    : coverage.kind === "covered"
       ? t("offlineCoverageCovered")
       : coverage.kind === "route-line-only"
         ? t("offlineRouteLineOnly")
@@ -32,12 +39,14 @@ export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, on
       <DialogTitle>{t("offlineResumeTitle")}</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body1" sx={{ mb: 1 }}>
-          {snapshot.route.summary ?? t("offlineRouteContinuation")}
+          {snapshot.route.summary ??
+            t(offline ? "offlineRouteContinuation" : "resumeRouteContinuation")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-          {formatMeasurementDistance(snapshot.route.distance, "metric")} · {coverageText}
+          {formatMeasurementDistance(snapshot.route.distance, "metric")}
+          {coverageText && ` · ${coverageText}`}
         </Typography>
-        <Alert severity="info">{t("offlineResumeBody")}</Alert>
+        {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}
       </DialogContent>
       <DialogActions>
         <Button onClick={onDiscard} data-testid="navigation-session-discard">

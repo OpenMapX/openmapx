@@ -5,7 +5,9 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
+import { useMobileSheet, useSheetSentinel } from "@/components/panels/sheet/sheetState";
 import { BRAND } from "@/integration-api/runtime/theme";
 import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 
@@ -72,7 +74,39 @@ export function isInteractiveCardTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** The chosen route's actions: Details, and Start where the mode can be navigated. */
+function RouteActionButtons({
+  onDetails,
+  onStart,
+  startDisabled,
+}: {
+  onDetails: () => void;
+  onStart?: () => void;
+  startDisabled?: boolean;
+}) {
+  const tc = useTranslations("common");
+  // The card selects itself on click; its own buttons must not.
+  const stop = (action: () => void) => (event: MouseEvent) => {
+    event.stopPropagation();
+    action();
+  };
+  return (
+    <>
+      <Button size="small" variant="tonal" onClick={stop(onDetails)}>
+        {tc("details")}
+      </Button>
+      {onStart && <RouteStartButton disabled={startDisabled} onClick={stop(onStart)} />}
+    </>
+  );
+}
+
+/**
+ * The chosen route's actions: Details, and Start where the mode can be navigated.
+ *
+ * In a phone's sheet the row sits below the stops, modes and options, under
+ * the fold at the sheet's opening height. While it is not wholly on screen a
+ * copy is docked at the sheet's visible bottom edge, as the place card docks
+ * its actions, so Start never depends on knowing that the sheet can be dragged.
+ */
 export function RouteCardActions({
   onDetails,
   onStart,
@@ -86,18 +120,43 @@ export function RouteCardActions({
   /** Follows the buttons, e.g. a start error. */
   children?: ReactNode;
 }) {
-  const tc = useTranslations("common");
-  // The card selects itself on click; its own buttons must not.
-  const stop = (action: () => void) => (event: MouseEvent) => {
-    event.stopPropagation();
-    action();
-  };
+  const { inSheet, detent } = useMobileSheet();
+  const chrome = useContext(DetailChromeContext);
+  const { ref, passed } = useSheetSentinel({ whole: true });
+  // A lowered sheet shows the map; the dock would cover what little it keeps.
+  const docked = inSheet && chrome != null && onStart != null && detent !== "peek" && passed;
+  // Read through a ref so the docked copy is rebuilt only when it changes, not
+  // whenever the card hands in fresh handlers.
+  const handlers = useRef({ onDetails, onStart });
+  handlers.current = { onDetails, onStart };
+  const dock = useMemo(
+    () =>
+      docked ? (
+        <Box
+          data-route-actions-docked=""
+          sx={{ px: 2, py: 1, display: "flex", alignItems: "center", gap: 1 }}
+        >
+          <RouteActionButtons
+            onDetails={() => handlers.current.onDetails()}
+            onStart={() => handlers.current.onStart?.()}
+            startDisabled={startDisabled}
+          />
+        </Box>
+      ) : null,
+    [docked, startDisabled],
+  );
+  useEffect(() => {
+    if (!chrome || !dock) return;
+    chrome.setFooter(dock);
+    return () => chrome.setFooter(null);
+  }, [chrome, dock]);
   return (
-    <Box data-route-actions="" sx={{ mt: 1, display: "flex", alignItems: "center", gap: 1 }}>
-      <Button size="small" variant="tonal" onClick={stop(onDetails)}>
-        {tc("details")}
-      </Button>
-      {onStart && <RouteStartButton disabled={startDisabled} onClick={stop(onStart)} />}
+    <Box
+      ref={inSheet ? ref : undefined}
+      data-route-actions=""
+      sx={{ mt: 1, display: "flex", alignItems: "center", gap: 1 }}
+    >
+      <RouteActionButtons onDetails={onDetails} onStart={onStart} startDisabled={startDisabled} />
       {children}
     </Box>
   );
