@@ -1,4 +1,12 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
 import { readMotisSlotState } from "./jobs/transitous/slot-state.js";
@@ -32,11 +40,16 @@ function motisOsmRecord(dataDir: string, datasets: readonly DatasetMetadata[]) {
     const directory = join(dataDir, "motis", "slots", slot.activeSlot);
     const record = currentOsmRecord(directory, datasets);
     if (!record) return;
-    const config = join(directory, "config.yml");
-    const stat = lstatSync(config);
-    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return;
-    const file = readFileSync(config, "utf8").match(/^osm:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1];
-    return file === basename(record.path) ? record : undefined;
+    // Check and read the same open file, without following a link.
+    const fd = openSync(join(directory, "config.yml"), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return;
+      const file = readFileSync(fd, "utf8").match(/^osm:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1];
+      return file === basename(record.path) ? record : undefined;
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     return undefined;
   }
