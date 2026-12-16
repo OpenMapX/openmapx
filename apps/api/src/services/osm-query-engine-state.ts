@@ -1,8 +1,11 @@
+import type { CoveragePolygon } from "@openmapx/core/coverage";
+import type { ListedDataset } from "@openmapx/core/data-manager-contracts";
 import { services } from "@openmapx/core/server";
 import {
   parseOsmQueryEngineSeed,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
+import { fetchDataManagerDatasets } from "./osm-extract";
 import { resolveSettingValues } from "./settings";
 
 let readRegistry:
@@ -65,15 +68,69 @@ export async function loadOsmQuerySettings(): Promise<void> {
 export function recomputeOsmQueryEngineState(): void {
   const registry = readRegistry?.();
   const seed = registry ? registry.engineSeed : parseOsmQueryEngineSeed(process.env);
-  setOsmQueryEngineState(
-    services.osmQueryEngineStateFor(
-      registry?.services ?? [],
-      registry?.appliedIds ?? new Set(seed?.map(({ serviceId }) => serviceId)),
-      {
-        ...settings,
-        selectionVerified: registry?.selectionVerified ?? false,
-      },
-      seed,
-    ),
+  const state = services.osmQueryEngineStateFor(
+    registry?.services ?? [],
+    registry?.appliedIds ?? new Set(seed?.map(({ serviceId }) => serviceId)),
+    {
+      ...settings,
+      selectionVerified: registry?.selectionVerified ?? false,
+    },
+    seed,
   );
+  setOsmQueryEngineState({
+    ...state,
+    engines: state.engines.map((engine) =>
+      extractCoverage && engine.serviceId === "regol-server"
+        ? { ...engine, coverage: extractCoverage }
+        : engine,
+    ),
+  });
+}
+
+/**
+ * The boundary of the extract regol-server reads: data-manager marks the
+ * record of the one PBF in the OSM data directory, which regol-server's link
+ * requires, as `current`. Overpass answers from the database it imported,
+ * which no file identifies, so its coverage stays unknown.
+ */
+let extractCoverage: readonly CoveragePolygon[] | undefined;
+let coverageReadFailed = false;
+
+/**
+ * The boundary of the record data-manager marks as the current extract.
+ * Unknown when none is marked, or when that record has no boundary (planet,
+ * a file not from Geofabrik, or one downloaded before its boundary was
+ * recorded).
+ */
+export function osmExtractCoverage(
+  datasets: readonly ListedDataset[],
+): CoveragePolygon[] | undefined {
+  const current = datasets.filter((dataset) => dataset.type === "osm-pbf" && dataset.current);
+  const boundary = current.length === 1 ? current[0]?.osmBoundary : undefined;
+  return boundary ? [boundary] : undefined;
+}
+
+/**
+ * Read regol-server's extract coverage again. When data-manager cannot be
+ * reached the last coverage stays in place.
+ */
+export async function refreshOsmQueryEngineCoverage(
+  log: { warn(error: unknown, message: string): void },
+  read: () => Promise<readonly ListedDataset[]> = fetchDataManagerDatasets,
+): Promise<void> {
+  let datasets: readonly ListedDataset[];
+  try {
+    datasets = await read();
+  } catch (error) {
+    if (!coverageReadFailed)
+      log.warn(
+        error,
+        "OSM extract coverage could not be read from data-manager. Keeping the last.",
+      );
+    coverageReadFailed = true;
+    return;
+  }
+  coverageReadFailed = false;
+  extractCoverage = osmExtractCoverage(datasets);
+  recomputeOsmQueryEngineState();
 }

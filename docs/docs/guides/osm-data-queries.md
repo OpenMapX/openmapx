@@ -11,7 +11,7 @@ OpenMapX uses OpenStreetMap (OSM) queries for nearby places, transit stops, land
 
 **Admin → Settings → Map → OSM queries → Allow public Overpass API** is **on by default**. Queries can include map bounds, coordinates along a route or search terms. For regular application traffic, [run your own engine](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). Keep OpenStreetMap credits visible.
 
-- With local engines enabled, OpenMapX can fall back to `overpass-api.de` and then `overpass.kumi.systems` if local requests fail.
+- With local engines enabled, OpenMapX can fall back to `overpass-api.de` and then `overpass.kumi.systems` if local requests fail or the [local extract does not cover the area](#coverage-of-the-local-extract).
 - Without local engines, the API uses `OVERPASS_URL` alone. The managed deployment sets this to `https://overpass-api.de` by default. An API running without that variable can try both public servers.
 
 Turn off the switch **before** imports or maintenance if you want to exclude these hosts. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` overrides the panel. Check `OVERPASS_URL` too. When there is no local engine, a different configured host can still receive requests. Without any permitted endpoint the queries become unavailable. Harbour queries require a local engine.
@@ -22,7 +22,19 @@ Turn off the switch **before** imports or maintenance if you want to exclude the
 2. [Overpass](#enabling-overpass) for general queries or regular replication.
 3. Eligible community engines in service ID order.
 
-Selecting a specific built-in engine moves it first while enabled. All integrations share this order. A successful empty answer ends the search, even if another engine covers the area. An unavailable or rate-limited engine can trigger fallback. Check [OpenConditions](#openconditions) separately after changes.
+Selecting a specific built-in engine moves it first while enabled. All integrations share this order. An unavailable or rate-limited engine can trigger fallback. A successful empty answer from an engine that covers the area ends the search. Check [OpenConditions](#openconditions) separately after changes.
+
+### Coverage of the local extract
+
+regol-server answers only from the one extract in `infra/docker/data/osm/`. When Data Manager downloads an extract, it also fetches the region's boundary from Geofabrik, the `.poly` file beside the extract, and records it. Data Manager reports which of its recorded extracts is the file in that directory, and every 10 minutes the API takes that extract's boundary. regol-server then answers only queries whose area lies wholly inside the boundary.
+
+- **Outside the boundary:** the query skips regol-server. It goes to the next enabled engine, or to the public servers if **Allow public Overpass API** is on. With no other permitted engine the query is reported as unavailable, not as an empty result. For example, a Germany extract never answers a query in Tokyo or Prague with an empty list.
+- **Partly outside:** the query goes to the next enabled engine or the public servers first, within the first 30 of its 45 seconds. If none of them may be asked or none answers, including a refused or redirected public request, regol-server answers. Its result is then marked as incomplete internally and not kept in the navigation caches. Features do not show that mark yet.
+
+The engines are asked as before when:
+
+- the request has no area, such as a hiking route fetched by its relation;
+- the boundary is unknown. This applies to Overpass, which answers from the database it imported, and to community engines. It also applies when the directory holds no extract or more than one, to the planet file, a file that is not a Geofabrik region, a boundary Geofabrik could not deliver and an extract downloaded by an earlier OpenMapX version. Run `openmapx data download osm <region>` again to record the boundary. An unchanged extract is not downloaded again.
 
 ## Run regol-server {/* #enabling-regol-server */}
 
@@ -110,7 +122,7 @@ curl -fsS https://maps.example.org/api/integrations/routing/navigation/landmarks
   --data '{"points":[{"lat":52.5203,"lon":13.4051}]}'
 ```
 
-Check for a `candidates` array in the first result and an unset or false `unavailable` flag. A cached or fallback answer can look identical. Check the API logs for `osm query fell back` or the `openmapx_osm_query_fallback_total` metric. A failed engine can be skipped for 60 seconds. Confirm the request reached the intended engine before retiring the old one.
+Check for a `candidates` array in the first result and an unset or false `unavailable` flag. A cached or fallback answer can look identical. Check the API logs for `osm query fell back` or the `openmapx_osm_query_fallback_total` metric. The reasons `outside-coverage` and `partial-coverage` mean the queried area was wholly or partly outside regol-server's extract. A failed engine can be skipped for 60 seconds. Confirm the request reached the intended engine before retiring the old one.
 
 ## OpenConditions
 

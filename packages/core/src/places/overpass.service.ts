@@ -68,8 +68,9 @@ export function overpassOutStatement(): string {
 export async function overpassPoiSearch(
   query: string,
   signal?: AbortSignal,
+  bbox?: BoundingBox,
 ): Promise<PoiSearchOutcome> {
-  const data = await overpassQuery(query, { signal });
+  const data = await overpassQuery(query, { signal, ...(bbox ? { area: bbox } : {}) });
   // Elements cut short by the query's own time or memory limit would pass
   // for every match in the area; a smaller area can be asked instead.
   if (isOverpassRuntimeLimit(data.remark)) throw new OverpassTimeoutError();
@@ -276,7 +277,7 @@ export async function searchByCategory(
 ): Promise<PoiSearchOutcome> {
   // An empty union matches nothing, and regol-server refuses it outright.
   if (filters.length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal);
+  return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal, bbox);
 }
 
 /**
@@ -292,7 +293,7 @@ export async function searchByOsmTags(
 ): Promise<PoiSearchOutcome> {
   // An empty tag-set would match every element in the area; ask nothing.
   if (Object.keys(tags).length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildPresetQuery(tags, bbox), signal);
+  return overpassPoiSearch(buildPresetQuery(tags, bbox), signal, bbox);
 }
 
 /** Escape backslash and double-quote so a literal value can be safely embedded inside `"..."`. */
@@ -333,7 +334,11 @@ export async function searchByCategoryWithAttributes(
   bbox: BoundingBox,
   signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildCategoryWithAttributesQuery(filters, attributes, bbox), signal);
+  return overpassPoiSearch(
+    buildCategoryWithAttributesQuery(filters, attributes, bbox),
+    signal,
+    bbox,
+  );
 }
 
 // POI tag keys a free-text name search is scoped to, so we match named places
@@ -372,5 +377,5 @@ export async function searchByText(
   signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
   if (query.trim().length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildTextQuery(query, bbox), signal);
+  return overpassPoiSearch(buildTextQuery(query, bbox), signal, bbox);
 }

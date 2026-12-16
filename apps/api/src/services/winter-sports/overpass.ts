@@ -261,9 +261,10 @@ export async function fetchWinterSportsFeatures(
   const query = buildWinterSportsQuery(south, west, north, east);
   const areasQuery = buildWinterSportsAreaQuery(south, west, north, east);
 
+  const area = [west, south, east, north] as const;
   const [mainResult, areasResult] = await Promise.allSettled([
-    overpassQuery(query),
-    overpassQuery(areasQuery),
+    overpassQuery(query, { area }),
+    overpassQuery(areasQuery, { area }),
   ]);
 
   if (mainResult.status === "rejected") throw mainResult.reason;

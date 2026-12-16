@@ -1,4 +1,4 @@
-import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
+import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import { envString } from "@openmapx/core/server-env";
@@ -6,7 +6,8 @@ import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 
 const DATA_MANAGER_URL_DEFAULT = "http://localhost:4000";
 const DATA_MANAGER_TIMEOUT_MS = 5_000;
-const DATA_MANAGER_MAX_BYTES = 1024 * 1024;
+// Each extract's record carries its region boundary, up to about 1 MiB for a large country.
+const DATA_MANAGER_MAX_BYTES = 16 * 1024 * 1024;
 
 type OsmInventory = OpsResultFor<"data.inspect">["osm"];
 
@@ -66,19 +67,20 @@ export function osmExtractFor(
   };
 }
 
+/** The datasets data-manager has recorded; throws when it cannot be reached. */
+export async function fetchDataManagerDatasets(): Promise<ListedDataset[]> {
+  const response = await dm.getDatasets({
+    transport: dm.createDataManagerTransport({
+      baseUrl: envString("DATA_MANAGER_URL", DATA_MANAGER_URL_DEFAULT),
+      authToken: readDataManagerToken(),
+      requestTimeoutMs: DATA_MANAGER_TIMEOUT_MS,
+      maxJsonBytes: DATA_MANAGER_MAX_BYTES,
+    }),
+  });
+  return dm.unwrapDataManagerResponse(response).datasets;
+}
+
 /** The datasets data-manager has recorded, or none when it cannot be reached. */
-export async function readDataManagerDatasets(): Promise<DatasetMetadata[]> {
-  try {
-    const response = await dm.getDatasets({
-      transport: dm.createDataManagerTransport({
-        baseUrl: envString("DATA_MANAGER_URL", DATA_MANAGER_URL_DEFAULT),
-        authToken: readDataManagerToken(),
-        requestTimeoutMs: DATA_MANAGER_TIMEOUT_MS,
-        maxJsonBytes: DATA_MANAGER_MAX_BYTES,
-      }),
-    });
-    return dm.unwrapDataManagerResponse(response).datasets;
-  } catch {
-    return [];
-  }
+export async function readDataManagerDatasets(): Promise<ListedDataset[]> {
+  return fetchDataManagerDatasets().catch(() => []);
 }

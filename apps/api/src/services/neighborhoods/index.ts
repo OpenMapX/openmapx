@@ -135,7 +135,9 @@ export async function fetchNeighborhoods(
   east: number,
   lang?: string,
 ): Promise<{ neighborhoods: NeighborhoodCard[] }> {
-  const data = await overpassQuery(buildNeighborhoodsQuery(south, west, north, east));
+  const data = await overpassQuery(buildNeighborhoodsQuery(south, west, north, east), {
+    area: [west, south, east, north],
+  });
   const raw = extractRaw(data.elements as OverpassElement[], data.contributors ?? []);
 
   raw.sort((a, b) => {

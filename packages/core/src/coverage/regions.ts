@@ -1,3 +1,5 @@
+import type { IsochroneGeometry } from "../types/routing";
+import { pointInIsochroneGeometry } from "../utils/pointInPolygon";
 import type { RegionKey, RegionRelation, StreamRegionEvidence, Wgs84Bounds } from "./types";
 
 export interface RegionDescriptor {
@@ -113,6 +115,123 @@ function containsBounds(outer: Wgs84Bounds, inner: Wgs84Bounds): boolean {
   const [, southOuter, , northOuter] = outer;
   const [, southInner, , northInner] = inner;
   return southOuter <= southInner && northOuter >= northInner && containsLongitude(outer, inner);
+}
+
+/**
+ * Where a request asks about: a point `[lon, lat]`, or a box
+ * `[west, south, east, north]`. A polygon or line is asked about by its box.
+ */
+export type CoverageArea = readonly [number, number] | Wgs84Bounds;
+
+/**
+ * Whether a provider's data covers a request's area. `partial` is an area
+ * that only partly overlaps the coverage; `unknown` is a provider without a
+ * known coverage, or an area that is not valid.
+ */
+export type CoverageAnswer = "covered" | "partial" | "not-covered" | "unknown";
+
+/**
+ * A region's boundary: closed outer rings of `[lon, lat]`, with exclusion
+ * rings that cut holes into any of them, as an Osmosis `.poly` holds it.
+ */
+export interface CoveragePolygon {
+  outer: readonly (readonly (readonly [number, number])[])[];
+  exclusions: readonly (readonly (readonly [number, number])[])[];
+}
+
+const polygonGeometries = new WeakMap<CoveragePolygon, IsochroneGeometry>();
+
+/** The boundary as a MultiPolygon for the shared point-in-polygon test. */
+function geometryOf(polygon: CoveragePolygon): IsochroneGeometry {
+  let geometry = polygonGeometries.get(polygon);
+  if (!geometry) {
+    // The shared test only reads the rings.
+    const holes = polygon.exclusions as unknown as number[][][];
+    geometry = {
+      type: "MultiPolygon",
+      coordinates: (polygon.outer as unknown as number[][][]).map((ring) => [ring, ...holes]),
+    } as IsochroneGeometry;
+    polygonGeometries.set(polygon, geometry);
+  }
+  return geometry;
+}
+
+/** One box `[west, south, east, north]` that does not cross the antimeridian. */
+function relateBox(polygon: CoveragePolygon, box: Wgs84Bounds): CoverageAnswer {
+  const [west, south, east, north] = box;
+  const corners: [number, number][] = [
+    [west, south],
+    [east, south],
+    [east, north],
+    [west, north],
+  ];
+  const inside = corners.map((corner) => pointInIsochroneGeometry(corner, geometryOf(polygon)));
+  // The boundary reaches into the box whenever one of its vertices does.
+  const boundaryInBox = [...polygon.outer, ...polygon.exclusions].some((ring) =>
+    ring.some(([lon, lat]) => lon > west && lon < east && lat > south && lat < north),
+  );
+  if (!boundaryInBox && inside.every(Boolean)) return "covered";
+  if (!boundaryInBox && !inside.some(Boolean)) return "not-covered";
+  return "partial";
+}
+
+function relatePolygon(polygon: CoveragePolygon, area: CoverageArea): CoverageAnswer {
+  if (area.length === 2)
+    return pointInIsochroneGeometry([area[0], area[1]], geometryOf(polygon))
+      ? "covered"
+      : "not-covered";
+  const [west, south, east, north] = area;
+  if (west < east) return relateBox(polygon, area);
+  // A box across the antimeridian is two boxes, each just short of the seam
+  // that a boundary split there shares.
+  const seam = 180 - 1e-9;
+  const left = relateBox(polygon, [west, south, seam, north]);
+  const right = relateBox(polygon, [-seam, south, east, north]);
+  return left === right ? left : "partial";
+}
+
+/**
+ * Relate a request's area to a provider's coverage: one or more region
+ * boundaries. The area is covered when one boundary holds all of it, not
+ * covered when it reaches none, and otherwise partial. A box is judged by its
+ * corners and by whether a boundary vertex lies inside it; a boundary edge
+ * that crosses a box without a vertex inside it is not seen.
+ */
+export function relateCoverage(
+  coverage: readonly CoveragePolygon[] | undefined,
+  area: CoverageArea | undefined,
+): CoverageAnswer {
+  if (!coverage?.length || !area) return "unknown";
+  if (area.length === 2) {
+    if (!validLongitude(area[0]) || !validLatitude(area[1])) return "unknown";
+  } else if (!isValidWgs84Bounds(area)) return "unknown";
+  const answers = coverage.map((polygon) => relatePolygon(polygon, area));
+  if (answers.includes("covered")) return "covered";
+  return answers.every((answer) => answer === "not-covered") ? "not-covered" : "partial";
+}
+
+/** The area of a request about several points `[lon, lat]`: their box, or the one point. */
+export function coverageAreaOfPoints(
+  points: readonly (readonly [number, number])[],
+): CoverageArea | undefined {
+  const [first] = points;
+  if (!first) return undefined;
+  let [west, south] = first;
+  let [east, north] = first;
+  for (const [lon, lat] of points) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  if (west === east && south === north) return first;
+  // A box needs extent on both axes: points along one meridian or parallel.
+  const pad = 1e-6;
+  return west === east
+    ? [west - pad, south, east + pad, north]
+    : south === north
+      ? [west, south - pad, east, north + pad]
+      : [west, south, east, north];
 }
 
 export function regionKeyForExtract(id: string): RegionKey {

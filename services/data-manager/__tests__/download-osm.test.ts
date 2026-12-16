@@ -12,6 +12,11 @@ import {
 } from "../src/jobs/download-osm.js";
 import { StateStore } from "../src/state.js";
 
+/** No Geofabrik request from tests: the region has no boundary. */
+const noBoundary = async () => {
+  throw new Error("no boundary in tests");
+};
+
 describe("resolveOsmUrl", () => {
   it("returns Planet URL for 'planet'", () => {
     expect(resolveOsmUrl("planet")).toBe(
@@ -84,6 +89,7 @@ describe("downloadOsm extract time", () => {
     const store = new StateStore(dataDir);
     try {
       await downloadOsm({
+        boundaryImpl: noBoundary,
         region: "europe/monaco",
         dataDir,
         store,
@@ -113,6 +119,7 @@ describe("downloadOsm extract time", () => {
       copyFileSync(STAMPED_PBF, join(dataDir, "osm", "europe-monaco.osm.pbf"));
 
       await downloadOsm({
+        boundaryImpl: noBoundary,
         region: "europe/monaco",
         dataDir,
         store,
@@ -136,6 +143,7 @@ describe("downloadOsm extract time", () => {
     const store = new StateStore(dataDir);
     try {
       await downloadOsm({
+        boundaryImpl: noBoundary,
         region: "europe/monaco",
         dataDir,
         store,
@@ -148,6 +156,62 @@ describe("downloadOsm extract time", () => {
 
       expect(store.getAll()[0]?.osmTimestamp).toBeUndefined();
       expect(store.getAll()[0]?.osmReplicationUrl).toBeUndefined();
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("downloadOsm region boundary", () => {
+  const ring = [
+    [7.4, 43.72],
+    [7.44, 43.72],
+    [7.44, 43.76],
+    [7.4, 43.72],
+  ] as const;
+
+  it("records the region's .poly boundary, also for an extract that is already current", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-boundary-"));
+    const store = new StateStore(dataDir);
+    const boundaryImpl = vi.fn(async () => ({
+      outer: [ring.map(([lon, lat]): [number, number] => [lon, lat])],
+      exclusions: [],
+    }));
+    try {
+      mkdirSync(join(dataDir, "osm"), { mode: 0o755 });
+      copyFileSync(STAMPED_PBF, join(dataDir, "osm", "europe-monaco.osm.pbf"));
+      await downloadOsm({
+        region: "europe/monaco",
+        dataDir,
+        store,
+        verifyChecksum: false,
+        boundaryImpl,
+        downloadImpl: async () => ({ published: false }),
+      });
+      expect(boundaryImpl).toHaveBeenCalledWith("europe/monaco");
+      expect(store.getAll()[0]?.osmBoundary).toEqual({ outer: [ring], exclusions: [] });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("records none, and still records the download, when the boundary cannot be fetched", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-boundary-"));
+    const store = new StateStore(dataDir);
+    try {
+      await downloadOsm({
+        region: "europe/monaco",
+        dataDir,
+        store,
+        verifyChecksum: false,
+        boundaryImpl: noBoundary,
+        downloadImpl: async (_url, targetPath) => {
+          copyFileSync(STAMPED_PBF, targetPath);
+          return { published: true };
+        },
+      });
+      expect(store.getAll()[0]).toMatchObject({ type: "osm-pbf", id: "europe/monaco" });
+      expect(store.getAll()[0]?.osmBoundary).toBeUndefined();
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
@@ -251,6 +315,7 @@ describe("downloadOsm checksum verification", () => {
     try {
       await expect(
         downloadOsm({
+          boundaryImpl: noBoundary,
           region: "europe/monaco",
           dataDir,
           store,
@@ -272,6 +337,7 @@ describe("downloadOsm checksum verification", () => {
     const store = new StateStore(dataDir);
     try {
       const result = await downloadOsm({
+        boundaryImpl: noBoundary,
         region: "europe/monaco",
         dataDir,
         store,
@@ -294,6 +360,7 @@ describe("downloadOsm checksum verification", () => {
     try {
       await expect(
         downloadOsm({
+          boundaryImpl: noBoundary,
           region: "europe/monaco",
           dataDir,
           store,

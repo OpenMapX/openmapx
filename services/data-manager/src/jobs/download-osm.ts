@@ -138,6 +138,11 @@ export interface DownloadOsmOptions {
   ) => Promise<CurlAtomicResult>;
   /** Test seam for the `.md5` sidecar fetch. */
   checksumImpl?: (url: string, signal?: AbortSignal) => Promise<string | null>;
+  /**
+   * The region's boundary, recorded as the extract's coverage. Data jobs pass
+   * the Geofabrik `.poly` fetch Overture clipping uses; without it none is recorded.
+   */
+  boundaryImpl?: (region: string) => Promise<DatasetMetadata["osmBoundary"]>;
 }
 
 export interface DownloadOsmResult {
@@ -155,6 +160,23 @@ function headerFields(
     ...(header.timestamp ? { osmTimestamp: header.timestamp } : {}),
     ...(header.replicationUrl ? { osmReplicationUrl: header.replicationUrl } : {}),
   };
+}
+
+/**
+ * The region's boundary, or nothing when there is none or it cannot be read:
+ * the region's coverage is then unknown, never a failed download.
+ */
+async function boundaryField(
+  region: string,
+  boundaryImpl: DownloadOsmOptions["boundaryImpl"],
+): Promise<Pick<DatasetMetadata, "osmBoundary">> {
+  if (!boundaryImpl) return {};
+  try {
+    const osmBoundary = await boundaryImpl(region);
+    return osmBoundary ? { osmBoundary } : {};
+  } catch {
+    return {};
+  }
 }
 
 export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsmResult> {
@@ -242,6 +264,7 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
     path: targetPath,
     ...(md5 ? { md5 } : {}),
     ...headerFields(tryReadOsmPbfHeader(targetPath)),
+    ...(await boundaryField(opts.region, opts.boundaryImpl)),
   };
   opts.store.upsert(meta);
 

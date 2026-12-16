@@ -1,7 +1,9 @@
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
+import { type CoverageArea, relateCoverage } from "../../coverage/regions";
 import { readBoundedResponseText } from "../../http/fetchJson";
 import { urlCredentialsAsBasicAuth } from "../../http/url-credentials";
 import { USER_AGENT } from "../../http/userAgent";
+import type { BoundingBox } from "../../types/geometry";
 import { getOsmQueryEngineState, type OsmQueryEngineState } from "../../utils/osm-query-state";
 import { resolvePlatformEndpoint } from "../../utils/platform-endpoints";
 import { overpassContributors } from "./contributors";
@@ -57,7 +59,8 @@ export class OverpassTimeoutError extends Error {
 export class OverpassUnavailableError extends Error {
   constructor(
     readonly detail?: string,
-    readonly reason: "outage" | "timeout" | "duplicate" = "outage",
+    /** `outside-coverage`: no engine the operator enabled covers the query's area. */
+    readonly reason: "outage" | "timeout" | "duplicate" | "outside-coverage" = "outage",
   ) {
     super(detail ? `Overpass API unavailable: ${detail}` : "Overpass API unavailable");
     this.name = "OverpassUnavailableError";
@@ -138,6 +141,12 @@ interface OverpassQueryOptions {
   signal?: AbortSignal;
   /** Self-hosted queries only (nautical). */
   localOnly?: boolean;
+  /**
+   * Where the query looks: a point `[lon, lat]` or a box. A self-hosted
+   * engine whose data does not cover it is skipped. Without an area every
+   * engine is asked.
+   */
+  area?: CoverageArea | BoundingBox;
 }
 
 /** A timeout error, from the hop's own deadline or a lower layer's. */
@@ -231,12 +240,20 @@ export function isOverpassRuntimeLimit(remark: string | undefined): boolean {
 /** All attempts share one deadline, including queries using only public hosts. */
 const OVERPASS_CHAIN_DEADLINE_MS = 45_000;
 
+/** What the chain keeps for an engine holding only part of the area, asked last. */
+const LAST_RESORT_RESERVE_MS = 15_000;
+
 /** A place a query can go: a self-hosted engine (by service ID) or a public instance (by host). */
 interface OverpassHop {
   id: string;
   url: string;
   local: boolean;
-  skippedEngines?: string[];
+  skippedEngines?: Array<{
+    id: string;
+    reason: "cooldown" | "outside-coverage" | "partial-coverage";
+  }>;
+  /** An engine covering only part of the area, asked when nothing before it answered. */
+  lastResort?: boolean;
 }
 
 const PUBLIC_HOPS: readonly OverpassHop[] = PUBLIC_OVERPASS_URLS.map((url) => ({
@@ -247,22 +264,41 @@ const PUBLIC_HOPS: readonly OverpassHop[] = PUBLIC_OVERPASS_URLS.map((url) => ({
 
 /**
  * Where a query goes, in order. With self-hosted engines: those not cooling
- * down, then, only when the switch is on and the caller allows it, the
- * public instances not cooling down. When every engine cools down, the query
- * goes straight to the public leg if it may, and otherwise to the first
- * engine only, so a hung engine costs its full wait once a minute, not on
- * every query; with nothing else left, the first engine is tried too.
- * Without engines the resolution is today's: the operator's `OVERPASS_URL`
- * or the public default, and kumi after the default only.
+ * down whose data covers the whole area or may (an engine without known
+ * coverage), then, only when the switch is on and the caller allows it, the
+ * public instances not cooling down, and last the engines covering only part
+ * of the area. An engine covering none of it is never asked. When every
+ * eligible engine cools down, the query goes straight to the public leg if it
+ * may, and otherwise to the first eligible engine only, so a hung engine costs
+ * its full wait once a minute, not on every query; with nothing else left,
+ * that engine is tried too. Without engines the resolution is today's: the
+ * operator's `OVERPASS_URL` or the public default, and kumi after the
+ * default only.
  */
-function overpassChain(state: OsmQueryEngineState, localOnly: boolean): OverpassHop[] {
+function overpassChain(
+  state: OsmQueryEngineState,
+  localOnly: boolean,
+  area: CoverageArea | undefined,
+): OverpassHop[] {
   if (state.engines.length > 0) {
-    const local = state.engines.map(({ serviceId, url }) => ({ id: serviceId, url, local: true }));
+    let skippedEngines: NonNullable<OverpassHop["skippedEngines"]> = [];
+    const local: OverpassHop[] = [];
+    const partial: OverpassHop[] = [];
+    for (const { serviceId, url, coverage } of state.engines) {
+      const relation = relateCoverage(coverage, area);
+      // An engine that cannot hold the area answers it with nothing, and
+      // one that holds only part of it answers only when nothing else does.
+      if (relation === "not-covered")
+        skippedEngines.push({ id: serviceId, reason: "outside-coverage" });
+      else if (relation === "partial") {
+        skippedEngines.push({ id: serviceId, reason: "partial-coverage" });
+        partial.push({ id: serviceId, url, local: true, lastResort: true });
+      } else local.push({ id: serviceId, url, local: true });
+    }
     const hops: OverpassHop[] = [];
-    let skippedEngines: string[] = [];
     for (const hop of local) {
       if (isOsmQueryEngineCoolingDown(hop.id, hop.url)) {
-        skippedEngines.push(hop.id);
+        skippedEngines.push({ id: hop.id, reason: "cooldown" });
       } else {
         hops.push({ ...hop, skippedEngines });
         skippedEngines = [];
@@ -275,10 +311,18 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
         skippedEngines = [];
       }
     }
-    const first = local[0];
+    for (const hop of partial) {
+      if (isOsmQueryEngineCoolingDown(hop.id, hop.url)) {
+        skippedEngines.push({ id: hop.id, reason: "cooldown" });
+      } else {
+        hops.push({ ...hop, skippedEngines: skippedEngines.filter(({ id }) => id !== hop.id) });
+        skippedEngines = [];
+      }
+    }
+    const first = local[0] ?? partial[0];
     if (!hops.length && first) {
-      // All locals are cooling. Only the engine we retry was not skipped.
-      hops.push({ ...first, skippedEngines: skippedEngines.slice(1) });
+      // All eligible locals are cooling. Only the engine we retry was not skipped.
+      hops.push({ ...first, skippedEngines: skippedEngines.filter(({ id }) => id !== first.id) });
     }
     return hops;
   }
@@ -307,10 +351,13 @@ function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReas
 
 /**
  * Execute an Overpass QL query along the engine chain (`overpassChain`) and
- * return the first answer. A hop that is unavailable cools down for 60 s,
- * unless it timed out on a budget the chain deadline had cut short; each
- * move to the next hop is reported. When no hop answers, the last error is
- * thrown, and `localOnly` without engines throws without a request.
+ * return the first answer. An empty answer is final. An engine whose coverage
+ * excludes `options.area` is never asked, and one covering part of it only
+ * when nothing else answers; its answer is then marked `partial`. A hop
+ * that is unavailable cools down for 60 s, unless it timed out on a budget
+ * the chain deadline had cut short; each move to the next hop is reported.
+ * When no hop answers, the last error is thrown, and `localOnly` without
+ * engines throws without a request.
  */
 export async function overpassQuery(
   query: string,
@@ -318,27 +365,52 @@ export async function overpassQuery(
 ): Promise<OverpassResponse> {
   options.signal?.throwIfAborted();
   const initial = getOsmQueryEngineState();
-  const hops = overpassChain(initial, options.localOnly === true);
-  if (hops.length === 0) throw new OverpassUnavailableError();
+  const area = options.area;
+  const hops = overpassChain(
+    initial,
+    options.localOnly === true,
+    area && "west" in area ? [area.west, area.south, area.east, area.north] : area,
+  );
+  if (hops.length === 0) {
+    // Engines are enabled, but none covers the area and nothing else may be
+    // asked: not an empty answer for the area, but none at all.
+    if (initial.engines.length > 0)
+      throw new OverpassUnavailableError(
+        "no enabled OSM query engine covers this area",
+        "outside-coverage",
+      );
+    throw new OverpassUnavailableError();
+  }
   const deadline = Date.now() + OVERPASS_CHAIN_DEADLINE_MS;
+  // The hops before a partly covering engine leave it time to answer.
+  const beforeLastResort = hops.some((hop) => hop.lastResort)
+    ? deadline - LAST_RESORT_RESERVE_MS
+    : deadline;
   // A busy local engine or redirect rules out the public leg for the whole query.
   let localOnlyNow = false;
   let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;
-  for (const [index, hop] of hops.entries()) {
+  for (let index = 0; index < hops.length; ) {
+    const hop = hops[index] as OverpassHop;
     const isPublic = publicOverpassHost(hop.url) !== null;
     if (isPublic && (options.localOnly || !getOsmQueryEngineState().allowPublicOverpass)) {
       throw previous?.error ?? new OverpassUnavailableError();
     }
     if (previous) reportOverpassFallback(previous.id, hop.id, previous.reason);
-    for (const id of hop.skippedEngines ?? []) reportOverpassFallback(id, hop.id, "cooldown");
+    for (const skipped of hop.skippedEngines ?? [])
+      reportOverpassFallback(skipped.id, hop.id, skipped.reason);
     // Reporting calls application code. Recheck after it, with no callbacks or
     // awaits between the decision and dispatch.
     if (isPublic && !getOsmQueryEngineState().allowPublicOverpass) {
       throw previous?.error ?? new OverpassUnavailableError();
     }
-    const budget = Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now());
+    const budget = Math.min(
+      OVERPASS_REQUEST_TIMEOUT_MS,
+      (hop.lastResort ? deadline : beforeLastResort) - Date.now(),
+    );
     try {
-      return await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
+      const answer = await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
+      // The engine holds only part of the area: its answer may miss the rest.
+      return hop.lastResort ? { ...answer, partial: "area" } : answer;
     } catch (error) {
       options.signal?.throwIfAborted();
       if (error instanceof OverpassRedirectError) localOnlyNow = true;
@@ -354,10 +426,23 @@ export async function overpassQuery(
       }
       // Only local Overpass may retry a query refused by regol, exactly once.
       if (previous?.reason === "unsupported-query") throw error;
-      const next = hops[index + 1];
-      const reason = next ? fallbackReason(error, next) : null;
-      if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
+      let nextIndex = index + 1;
+      let next = hops[nextIndex];
+      let reason = next ? fallbackReason(error, next) : null;
+      if (
+        !next ||
+        !reason ||
+        (localOnlyNow && !next.local) ||
+        (!next.lastResort && Date.now() >= beforeLastResort)
+      ) {
+        // An engine holding part of the area is asked whenever nothing before it answered.
+        nextIndex = hops.findIndex((later, at) => at > index && later.lastResort);
+        next = hops[nextIndex];
+        reason = next ? (reason ?? "unavailable") : null;
+      }
+      if (!next || !reason || Date.now() >= deadline) throw error;
       previous = { id: hop.id, reason, error };
+      index = nextIndex;
     }
   }
   throw new OverpassUnavailableError();

@@ -84,7 +84,7 @@ it("lists every integration and core route module importing a query helper", () 
 
 it("keeps nautical on local engines only", () => {
   expect(read(`integrations/${LOCAL_ONLY}/index.ts`)).toMatch(
-    /overpassQuery\(query,\s*\{\s*localOnly:\s*true\s*\}\)/,
+    /overpassQuery\(query,\s*\{\s*localOnly:\s*true(?:,\s*area:\s*\[[^\]]*\])?\s*\}\)/,
   );
 });
 
@@ -115,13 +115,13 @@ it("accounts for every integration declaring the ordered OSM query capability", 
 const disclosure = {
   en: {
     condition:
-      "Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled, covers the whole queried area or can answer.",
     mirror:
       /OpenMapX may switch to Kumi Systems.*operator can also configure this service directly/,
   },
   de: {
     condition:
-      "Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann.",
     mirror:
       /kann OpenMapX auf Kumi Systems ausweichen.*Betreiber kann diesen Dienst auch direkt konfigurieren/,
   },

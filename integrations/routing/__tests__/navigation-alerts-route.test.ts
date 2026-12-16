@@ -67,6 +67,16 @@ describe("GET /navigation/alerts", () => {
     expect(reply.header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
   });
 
+  it("answers but does not cache an answer from an engine holding only part of the box", async () => {
+    overpassQuerySafe.mockResolvedValue({ elements: kaarst.elements, partial: "area" });
+    const { handler, stored } = environment();
+    const reply = createRoutingTestReply();
+    await handler({ query: { bbox: BBOX } }, reply);
+    expect((reply.body as { alerts: unknown[] }).alerts.length).toBeGreaterThan(0);
+    expect(stored).toEqual([{ key: expect.any(String), ttl: 86_400, cached: false }]);
+    expect(reply.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
+
   it("credits the Overpass instance that answered", async () => {
     const credit = [{ sourceId: "openstreetmap", name: "OpenStreetMap contributors" }];
     overpassQuerySafe.mockResolvedValue({ elements: kaarst.elements, contributors: credit });

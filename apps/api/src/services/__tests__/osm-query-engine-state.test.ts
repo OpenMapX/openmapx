@@ -13,7 +13,11 @@ import { afterEach, expect, it, vi } from "vitest";
 const read = vi.hoisted(() => vi.fn());
 vi.mock("../settings", () => ({ resolveSettingValues: read }));
 
-import { loadOsmQuerySettings } from "../osm-query-engine-state";
+import {
+  loadOsmQuerySettings,
+  osmExtractCoverage,
+  refreshOsmQueryEngineCoverage,
+} from "../osm-query-engine-state";
 import { getServiceRegistry, initServiceRegistry } from "../service-registry";
 
 afterEach(() => {
@@ -80,4 +84,69 @@ it("updates the Photon integration probe on apply despite stale activation requi
   expect(probe()).toBe("http://openmapx-photon:2322");
   registry.applyEnabledIds(new Set());
   expect(probe()).toBe("https://geo.test");
+});
+
+type Boundary = { outer: [number, number][][]; exclusions: [number, number][][] };
+const square = (west: number, south: number, east: number, north: number): Boundary => ({
+  outer: [
+    [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+      [west, south],
+    ],
+  ],
+  exclusions: [],
+});
+const GERMANY = square(6, 47.5, 15, 55);
+const FRANCE = square(-5, 42.3, 8.2, 51.1);
+const extract = (region: string, sizeBytes: number, osmBoundary?: Boundary) => ({
+  type: "osm-pbf" as const,
+  id: region,
+  region,
+  sizeBytes,
+  downloadedAt: "2026-12-01T00:00:00.000Z",
+  path: `/data/osm/${region.replace("/", "-")}.osm.pbf`,
+  ...(osmBoundary ? { osmBoundary } : {}),
+});
+const germany = extract("europe/germany", 4_900, GERMANY);
+const france = extract("europe/france", 4_400, FRANCE);
+const current = <T extends object>(dataset: T) => ({ ...dataset, current: true });
+
+it("gives regol-server the boundary of the extract data-manager marks current, and Overpass none", async () => {
+  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  await initServiceRegistry();
+  getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
+  const log = { warn: vi.fn() };
+  const coverage = () =>
+    Object.fromEntries(
+      getOsmQueryEngineState().engines.map((engine) => [engine.serviceId, engine.coverage]),
+    );
+
+  await refreshOsmQueryEngineCoverage(log, async () => [current(germany)]);
+  expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
+
+  // An unreachable data-manager keeps the last coverage, and says so once.
+  const down = async () => Promise.reject(new Error("down"));
+  await refreshOsmQueryEngineCoverage(log, down);
+  await refreshOsmQueryEngineCoverage(log, down);
+  expect(log.warn).toHaveBeenCalledTimes(1);
+  expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
+
+  await refreshOsmQueryEngineCoverage(log, async () => [germany]);
+  expect(coverage()).toEqual({ "regol-server": undefined, overpass: undefined });
+});
+
+it("takes the boundary of the current extract, not of an earlier one data-manager still records", () => {
+  // Germany was downloaded earlier and France replaced it: a Munich query must not count as covered.
+  expect(osmExtractCoverage([germany, current(france)])).toEqual([FRANCE]);
+});
+
+it("knows no extract coverage unless one record with a boundary is marked current", () => {
+  expect(osmExtractCoverage([germany, france])).toBeUndefined();
+  expect(osmExtractCoverage([])).toBeUndefined();
+  expect(osmExtractCoverage([current(extract("europe/germany", 4_900))])).toBeUndefined();
+  expect(osmExtractCoverage([current(germany), current(france)])).toBeUndefined();
 });

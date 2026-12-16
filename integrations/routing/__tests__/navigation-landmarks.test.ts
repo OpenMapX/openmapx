@@ -261,6 +261,20 @@ describe("POST /navigation/landmarks", () => {
     expect(overpassQuerySafe).toHaveBeenCalledTimes(1);
   });
 
+  it("answers but does not cache an answer from an engine holding only part of the area", async () => {
+    overpassQuerySafe.mockResolvedValue({
+      elements: [node(1, { amenity: "fuel", brand: "Aral" })],
+      partial: "area",
+    });
+    const { env, cache } = environment();
+    const reply = createRoutingTestReply();
+    await env.getHandler("/navigation/landmarks")({ body: { points: [POINT] }, query: {} }, reply);
+    expect(reply.body).toEqual({
+      results: [{ candidates: [{ category: "fuel", brand: "Aral", lat: 52.5201, lon: 13.405 }] }],
+    });
+    expect(cache.set).not.toHaveBeenCalled();
+  });
+
   it("a remark answer is unavailable and not cached", async () => {
     overpassQuerySafe.mockResolvedValue({ elements: [], remark: "runtime error: timeout" });
     const { env, cache } = environment();
