@@ -148,7 +148,7 @@ function mount() {
 async function selectProposal() {
   fireEvent.mouseDown(await screen.findByLabelText("Proposal"));
   fireEvent.click(await screen.findByRole("option", { name: /main@proposed/ }));
-  await screen.findByText("openmapx data generate-api-keys");
+  await screen.findByText(`openmapx data generate-api-keys --proposal ${proposalId}`);
 }
 it("creates a paired proposal without announcing an active catalog change", async () => {
   mount();

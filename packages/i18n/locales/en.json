@@ -5961,7 +5961,7 @@
     "disabled": "Disabled",
     "credentialsOnHost": "Set the variables below in <code>infra/docker/.env</code> on the host. Run <code>chmod 600 infra/docker/.env</code> to keep this file private. Run <code>openmapx services update {serviceId}</code> to apply the changes.",
     "dawarichOnHost": "Register the OpenMapX sign-in client and set matching credentials for the app, worker and database on the host. Follow the Dawarich guide for setup and secret rotation. Then run <code>openmapx services update dawarich-app dawarich-sidekiq</code>.",
-    "transitCredentialsOnHost": "On the host, run <code>openmapx data generate-api-keys</code>. Fill in the required keys in <code>infra/docker/secrets/transitous-api-keys/api-keys.json</code> and keep the file private. If you use a custom path, edit that file instead. Then validate the catalog again.",
+    "transitCredentialsOnHost": "On the host, run <code>openmapx data generate-api-keys</code> for the active catalog. For a proposal, run <code>openmapx data generate-api-keys --proposal {id}</code>. Fill in the required keys in <code>infra/docker/secrets/transitous-api-keys/api-keys.json</code> and keep the file private. If you use a custom path, edit that file instead. Then validate the catalog again.",
     "transitFeedCredentials": "Transit feed credentials",
     "vault": "Vault",
     "notConfigured": "Not configured",

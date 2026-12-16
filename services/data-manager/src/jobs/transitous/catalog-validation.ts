@@ -62,7 +62,7 @@ export async function runCatalogValidation(options: {
   const runtimeInputs = scopeCatalogRuntimeInputs(evidence.runtimeInputs, input.countries);
   if (runtimeInputs.requiredKeys.some((key) => !runtimeInputs.configuredKeys.includes(key)))
     throw Error(
-      "Configure the credentials required by the selected validation countries and enabled sources. Run openmapx data generate-api-keys on the host, fill in secrets/transitous-api-keys/api-keys.json, keep the file private (chmod 600) and validate again.",
+      `Configure the credentials required by the selected validation countries and enabled sources. Run openmapx data generate-api-keys --proposal ${input.proposalId} on the host. Fill in infra/docker/secrets/transitous-api-keys/api-keys.json, keep the file private (chmod 600) and validate again.`,
     );
   if (Buffer.byteLength(canonicalJson(runtimeInputs), "utf8") > 48 * 1024)
     throw Error("Catalog input evidence exceeds its retained budget");

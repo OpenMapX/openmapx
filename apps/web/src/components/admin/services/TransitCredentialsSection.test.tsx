@@ -6,6 +6,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithC
 it("directs operators to the host without asking for keys", () => {
   render(<TransitCredentialsSection />);
   expect(screen.getByText("openmapx data generate-api-keys")).toBeInTheDocument();
+  expect(screen.getByText("openmapx data generate-api-keys --proposal <id>")).toBeInTheDocument();
   expect(
     screen.getByText("infra/docker/secrets/transitous-api-keys/api-keys.json"),
   ).toBeInTheDocument();
