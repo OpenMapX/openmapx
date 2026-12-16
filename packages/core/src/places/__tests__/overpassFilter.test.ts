@@ -191,7 +191,7 @@ describe("normalizeFilter", () => {
 });
 
 describe("searchByFilter", () => {
-  it("passes the compiled QL and cancellation signal to Overpass and maps results", async () => {
+  it("passes the compiled QL, its area and cancellation signal to Overpass and maps results", async () => {
     const filter = validateOverpassFilter({
       selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }],
     });
@@ -201,7 +201,7 @@ describe("searchByFilter", () => {
     const { overpassQuery } = await import("../overpass");
     expect(overpassQuery).toHaveBeenLastCalledWith(
       expect.stringContaining('node["amenity"="cafe"](48.85,2.33,48.87,2.37);'),
-      { signal },
+      { signal, area: BBOX },
     );
     expect(vi.mocked(overpassQuery).mock.lastCall?.[1]?.signal).toBe(signal);
     expect(results).toHaveLength(1);

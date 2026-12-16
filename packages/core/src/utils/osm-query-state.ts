@@ -1,7 +1,16 @@
+import type { CoveragePolygon } from "../coverage/regions";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
 export const OSM_QUERY_ENGINES_ENV = "OPENMAPX_OSM_QUERY_ENGINES";
-type OsmQueryEngine = { serviceId: string; url: string };
+type OsmQueryEngine = {
+  serviceId: string;
+  url: string;
+  /**
+   * The region boundaries the engine's data covers, such as its OSM
+   * extract's. Absent when unknown: the engine is then asked about every area.
+   */
+  coverage?: readonly CoveragePolygon[];
+};
 export type OsmQueryEngineState = {
   engines: OsmQueryEngine[];
   /** A render-time seed alone cannot establish that no other engine is enabled. */

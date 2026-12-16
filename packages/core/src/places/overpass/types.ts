@@ -38,6 +38,12 @@ export type OverpassElement = OverpassNode | OverpassWay | OverpassRelation;
 export interface OverpassResponse extends ContributingRecord {
   elements: OverpassElement[];
   remark?: string;
+  /**
+   * `area`: answered by a self-hosted engine whose data covers only part of
+   * the query's area, because no other engine could be asked or answered.
+   * Elements outside its data are missing.
+   */
+  partial?: "area";
 }
 
 export interface LineStringGeometry {

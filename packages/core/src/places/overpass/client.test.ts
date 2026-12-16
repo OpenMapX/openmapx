@@ -1,5 +1,7 @@
 import { createServer, type RequestListener } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GERMANY_OUTLINE } from "../../coverage/__tests__/germany-outline";
+import type { CoveragePolygon } from "../../coverage/regions";
 import { setOsmQueryEngineState } from "../../utils/platform-endpoints";
 import { overpassPoiSearch } from "../overpass.service";
 import {
@@ -527,5 +529,138 @@ describe("the engine chain", () => {
     );
     const { results } = await overpassPoiSearch(QUERY);
     expect(results[0]?.contributors?.map((row) => row.sourceId)).toEqual([sourceId]);
+  });
+});
+
+describe("an engine's coverage", () => {
+  const GERMANY = GERMANY_OUTLINE;
+  const BERLIN = { west: 13.3, south: 52.5, east: 13.5, north: 52.6 };
+  const TOKYO = { west: 139.6, south: 35.6, east: 139.8, north: 35.75 };
+  const tokyoCafe = { type: "node", id: 7, lat: 35.68, lon: 139.76, tags: { name: "Kissa" } };
+
+  function setCoveredEngines(
+    allowPublicOverpass: boolean,
+    coverage: readonly CoveragePolygon[] | undefined,
+    ids: readonly string[] = ["regol-server"],
+  ) {
+    setOsmQueryEngineState({
+      selectionVerified: true,
+      engines: ids.map((serviceId) => ({
+        serviceId,
+        url: serviceId === "regol-server" ? regolUrl : `http://openmapx-${serviceId}:80`,
+        // Only the engine on the extract knows its coverage.
+        ...(coverage && serviceId === "regol-server" ? { coverage } : {}),
+      })),
+      allowPublicOverpass,
+    });
+  }
+
+  it("skips a Germany-only engine for Tokyo and credits the public instance that answered", async () => {
+    setCoveredEngines(true, [GERMANY]);
+    const hops: string[] = [];
+    setOverpassFallbackReporter((from, to, reason) => hops.push(`${from}>${to}:${reason}`));
+    const urls = dispatch((url) =>
+      url === PUBLIC ? Response.json({ elements: [tokyoCafe] }) : answered(),
+    );
+
+    const { results } = await overpassPoiSearch(QUERY, undefined, TOKYO);
+
+    expect(urls).toEqual([PUBLIC]);
+    expect(results.map((result) => result.name)).toEqual(["Kissa"]);
+    expect(results[0]?.contributors?.map((row) => row.sourceId)).toEqual(["overpass"]);
+    expect(hops).toEqual(["regol-server>overpass-api.de:outside-coverage"]);
+  });
+
+  it("follows the extract's boundary: Prague, inside Germany's bounding box, goes to the public instance", async () => {
+    setCoveredEngines(true, [GERMANY]);
+    const urls = dispatch(answered);
+    await overpassQuery(QUERY, { area: [14.42, 50.08] });
+    expect(urls).toEqual([PUBLIC]);
+  });
+
+  it("goes on to the next enabled engine that may cover the area", async () => {
+    setCoveredEngines(false, [GERMANY], ["regol-server", "community"]);
+    const urls = dispatch(answered);
+    await overpassQuery(QUERY, { area: [139.76, 35.68] });
+    expect(urls).toEqual(["http://openmapx-community:80/api/interpreter"]);
+  });
+
+  it("takes an empty answer inside the coverage as final", async () => {
+    setCoveredEngines(true, [GERMANY]);
+    const urls = dispatch(answered);
+    await expect(overpassQuery(QUERY, { area: BERLIN })).resolves.toMatchObject({
+      elements: [],
+    });
+    expect(urls).toEqual([REGOL]);
+  });
+
+  it.each([
+    ["public access is off", false, {}],
+    ["the query is local only", true, { localOnly: true }],
+  ])(
+    "asks no one for an uncovered area when %s, and says it is not covered",
+    async (_, allow, options) => {
+      setCoveredEngines(allow, [GERMANY]);
+      const urls = dispatch(answered);
+      await expect(overpassQuery(QUERY, { ...options, area: TOKYO })).rejects.toMatchObject({
+        name: "OverpassUnavailableError",
+        reason: "outside-coverage",
+      });
+      await expect(overpassQuerySafe(QUERY, null, { ...options, area: TOKYO })).resolves.toBeNull();
+      expect(urls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["the engine's coverage is unknown", undefined, TOKYO],
+    ["the query has no area", [GERMANY], undefined],
+  ] as const)("asks the engine as before when %s", async (_, coverage, area) => {
+    setCoveredEngines(true, coverage);
+    const urls = dispatch(answered);
+    await expect(overpassQuery(QUERY, area ? { area } : {})).resolves.toMatchObject({
+      elements: [],
+    });
+    expect(urls).toEqual([REGOL]);
+  });
+  describe("an area only partly inside the coverage", () => {
+    const BORDER = { ...BERLIN, east: 16 };
+
+    it("goes to the next enabled provider first", async () => {
+      setCoveredEngines(true, [GERMANY]);
+      const hops: string[] = [];
+      setOverpassFallbackReporter((from, to, reason) => hops.push(`${from}>${to}:${reason}`));
+      const urls = dispatch(answered);
+      const answer = await overpassQuery(QUERY, { area: BORDER });
+      expect(urls).toEqual([PUBLIC]);
+      expect(answer.partial).toBeUndefined();
+      expect(hops).toEqual(["regol-server>overpass-api.de:partial-coverage"]);
+    });
+
+    it.each([
+      ["no other provider is enabled", false, () => answered(), [REGOL]],
+      [
+        "the public instances are unavailable",
+        true,
+        (url: string) => (url === REGOL ? answered() : failed(503)),
+        [PUBLIC, KUMI, REGOL],
+      ],
+      [
+        "the public instance fails otherwise",
+        true,
+        (url: string) => (url === REGOL ? answered() : failed(500)),
+        [PUBLIC, REGOL],
+      ],
+    ] as const)(
+      "uses the engine's answer, marked incomplete, when %s",
+      async (_, allow, reply, expected) => {
+        setCoveredEngines(allow, [GERMANY]);
+        const urls = dispatch(reply);
+        await expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
+          elements: [],
+          partial: "area",
+        });
+        expect(urls).toEqual(expected);
+      },
+    );
   });
 });

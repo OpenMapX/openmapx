@@ -228,6 +228,7 @@ export * from "./getDataExecution500";
 export * from "./getDataExecution503";
 export * from "./getDatasets200";
 export * from "./getDatasets200DatasetsItem";
+export * from "./getDatasets200DatasetsItemOsmBoundary";
 export * from "./getDatasets200DatasetsItemType";
 export * from "./getDatasets400";
 export * from "./getDatasets401";

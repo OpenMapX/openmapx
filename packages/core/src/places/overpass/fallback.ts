@@ -34,7 +34,9 @@ export type OverpassFallbackReason =
   | "rate-limited"
   | "unsupported-query"
   | "cooldown"
-  | "redirect";
+  | "redirect"
+  | "outside-coverage"
+  | "partial-coverage";
 type FallbackReporter = (from: string, to: string, reason: OverpassFallbackReason) => void;
 let reporter: FallbackReporter | undefined;
 /** The API installs one that logs and counts each hop; no query text reaches it. */

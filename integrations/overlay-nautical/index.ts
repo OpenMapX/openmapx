@@ -289,7 +289,7 @@ async function fetchHarborFacilities(
   const query = buildHarborFacilitiesQuery(lat, lng);
   let data: OverpassResponse;
   try {
-    data = await overpassQuery(query, { localOnly: true });
+    data = await overpassQuery(query, { localOnly: true, area: [lng, lat] });
   } catch {
     return null;
   }

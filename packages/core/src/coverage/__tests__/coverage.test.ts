@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   assessUsageRights,
+  type CoveragePolygon,
+  coverageAreaOfPoints,
   evaluateCapabilityCandidates,
   evaluateFreshness,
   isValidWgs84Bounds,
+  relateCoverage,
   relateRegions,
   rightsEvidenceSchema,
   streamEvidenceSchema,
 } from "../index";
+import { GERMANY_OUTLINE } from "./germany-outline";
 
 const now = Date.parse("2026-09-10T12:00:00.000Z");
 
@@ -56,6 +60,92 @@ describe("coverage region semantics", () => {
       reason: "unknown",
     });
     expect(relateRegions({ key: "extract:de" }, { keys: ["country:DE"] }).relation).toBe("unknown");
+  });
+});
+
+describe("a request area against a provider's coverage", () => {
+  const germany = GERMANY_OUTLINE;
+  const square = (west: number, south: number, east: number, north: number): [number, number][] => [
+    [west, south],
+    [east, south],
+    [east, north],
+    [west, north],
+    [west, south],
+  ];
+  const fiji: CoveragePolygon = {
+    outer: [square(177, -21, 180, -12), square(-180, -21, -178, -12)],
+    exclusions: [],
+  };
+
+  it("answers covered, partial and not covered for boxes and points", () => {
+    expect(relateCoverage([germany], [13.3, 52.5, 13.5, 52.6])).toBe("covered");
+    expect(relateCoverage([germany], [14.5, 52.5, 15.5, 52.6])).toBe("partial");
+    expect(relateCoverage([germany], [139.6, 35.6, 139.8, 35.75])).toBe("not-covered");
+    expect(relateCoverage([germany], [13.4, 52.5])).toBe("covered");
+    expect(relateCoverage([germany], [139.76, 35.68])).toBe("not-covered");
+  });
+
+  it("follows the boundary, not its bounding box: Prague is not covered by Germany", () => {
+    expect(relateCoverage([germany], [14.42, 50.08])).toBe("not-covered");
+    expect(relateCoverage([germany], [14.3, 50.0, 14.6, 50.15])).toBe("not-covered");
+  });
+
+  it("is partial when the boundary reaches into a box whose corners are all inside", () => {
+    const notch: CoveragePolygon = {
+      outer: [
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+          [5.5, 10],
+          [5, 5],
+          [4.5, 10],
+          [0, 10],
+          [0, 0],
+        ],
+      ],
+      exclusions: [],
+    };
+    expect(relateCoverage([notch], [4, 4, 6, 6])).toBe("partial");
+  });
+
+  it("leaves out what an exclusion ring cuts away", () => {
+    const holed: CoveragePolygon = {
+      outer: [square(0, 0, 10, 10)],
+      exclusions: [square(4, 4, 6, 6)],
+    } as CoveragePolygon;
+    expect(relateCoverage([holed], [5, 5])).toBe("not-covered");
+    expect(relateCoverage([holed], [4.5, 4.5, 5.5, 5.5])).toBe("not-covered");
+    expect(relateCoverage([holed], [1, 1])).toBe("covered");
+  });
+
+  it("covers an area one of several boundaries holds, across the antimeridian too", () => {
+    expect(relateCoverage([germany, fiji], [179.5, -18])).toBe("covered");
+    expect(relateCoverage([fiji], [179, -18.2, -179, -18])).toBe("covered");
+    expect(relateCoverage([fiji], [170, -18])).toBe("not-covered");
+  });
+
+  it("does not know without a coverage, an area, or with an invalid one", () => {
+    expect(relateCoverage(undefined, [13.4, 52.5])).toBe("unknown");
+    expect(relateCoverage([], [13.4, 52.5])).toBe("unknown");
+    expect(relateCoverage([germany], undefined)).toBe("unknown");
+    expect(relateCoverage([germany], [13.4, 95])).toBe("unknown");
+  });
+
+  it("takes the area of several points as their box, or the one point", () => {
+    expect(coverageAreaOfPoints([])).toBeUndefined();
+    expect(coverageAreaOfPoints([[13.4, 52.5]])).toEqual([13.4, 52.5]);
+    expect(
+      coverageAreaOfPoints([
+        [13.4, 52.5],
+        [13.6, 52.4],
+      ]),
+    ).toEqual([13.4, 52.4, 13.6, 52.5]);
+    const meridian = coverageAreaOfPoints([
+      [13.4, 52.5],
+      [13.4, 52.6],
+    ]);
+    expect(relateCoverage([germany], meridian)).toBe("covered");
   });
 });
 

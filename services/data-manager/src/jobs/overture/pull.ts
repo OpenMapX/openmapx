@@ -385,6 +385,20 @@ export async function fetchRegionBoundary(
   };
 }
 
+/**
+ * The region's Geofabrik boundary as an OSM extract's coverage: its rings of
+ * `[lon, lat]`, or nothing for planet, which has no boundary.
+ */
+export async function fetchOsmRegionBoundary(
+  region: string,
+): Promise<{ outer: [number, number][][]; exclusions: [number, number][][] } | undefined> {
+  const boundary = await fetchRegionBoundary(region);
+  if (boundary.kind !== "geofabrik-poly") return undefined;
+  const rings = (list: readonly PolyRing[]) =>
+    list.map((ring) => ring.map(([lon, lat]): [number, number] => [lon, lat]));
+  return { outer: rings(boundary.outer), exclusions: rings(boundary.exclusions) };
+}
+
 function buildRegionPolySql(outerWktPath: string, exclusionsWktPath?: string): string {
   const outerLiteral = duckDbSqlLiteral(outerWktPath);
   if (!exclusionsWktPath) {

@@ -27,7 +27,7 @@ function tagsToModes(tags: Record<string, string>): TransportMode[] {
 export async function getStops(bbox: BBox): Promise<TransitStop[]> {
   const query = buildStopPositionQuery(bbox);
 
-  const data = await overpassQuerySafe(query, null);
+  const data = await overpassQuerySafe(query, null, { area: bbox });
   if (!data) return [];
 
   // Query returns only nodes, safe to cast

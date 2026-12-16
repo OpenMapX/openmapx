@@ -662,7 +662,7 @@ export async function lookupByOsmFilters(
     Boolean(identity.ref || identity.operator || identity.network || identity.brand);
 
   try {
-    const data = await overpassQuery(query);
+    const data = await overpassQuery(query, { area: [lng, lat] });
     if (!data.elements.length) return null;
 
     const candidates = data.elements

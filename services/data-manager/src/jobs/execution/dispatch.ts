@@ -18,7 +18,7 @@ import { createNotablePlacesRuntimeState } from "../notable-places/state.js";
 import { extractOsmPois } from "../overture/extract-osm-pois.js";
 import { ingestOverture } from "../overture/ingest.js";
 import { withOvertureOperationLock } from "../overture/operation-lock.js";
-import { assertValidRegion, pullOverture } from "../overture/pull.js";
+import { assertValidRegion, fetchOsmRegionBoundary, pullOverture } from "../overture/pull.js";
 import {
   getOvertureConflationState,
   rebuildOvertureLinksUnlocked,
@@ -109,6 +109,7 @@ export function createDataExecutionDispatcher(deps: {
           ...common,
           region: input.region,
           store: deps.state,
+          boundaryImpl: fetchOsmRegionBoundary,
           onProgress: (bytes, totalBytes) =>
             emit(context.execution.executionId, { event: "progress", bytes, totalBytes }),
           withPublishLock: (publish) =>

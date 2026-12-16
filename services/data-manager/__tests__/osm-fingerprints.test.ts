@@ -18,6 +18,11 @@ import { type DownloadOsmOptions, downloadOsm } from "../src/jobs/download-osm";
 import { StateStore } from "../src/state";
 import { serve, withLoopbackServer } from "./helpers/loopback-server.js";
 
+/** No Geofabrik request from tests: the region has no boundary. */
+const noBoundary = async () => {
+  throw new Error("no boundary in tests");
+};
+
 /**
  * Downloads with the real atomic `curl` download, from `url` on loopback
  * instead of the region's Geofabrik address.
@@ -32,6 +37,7 @@ it("publishes SHA256 metadata inside the same snapshot publication lock", async 
   try {
     const result = await withLoopbackServer(serve("fixture pbf bytes"), (url) =>
       downloadOsm({
+        boundaryImpl: noBoundary,
         region: "europe/germany",
         dataDir: root,
         store: new StateStore(root),
@@ -82,6 +88,7 @@ it("does not bind a 304 checksum to a replacement inode at publication", async (
         },
         (url) =>
           downloadOsm({
+            boundaryImpl: noBoundary,
             region: "europe/germany",
             dataDir: root,
             store: new StateStore(root),
@@ -114,6 +121,7 @@ it("reports failed sidecar publication without leaving verified evidence", async
     await expect(
       withLoopbackServer(serve("new bytes"), (url) =>
         downloadOsm({
+          boundaryImpl: noBoundary,
           region: "europe/germany",
           dataDir: root,
           store: new StateStore(root),

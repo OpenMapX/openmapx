@@ -14,6 +14,10 @@ export const datasetTypeSchema = z.enum([
   "pelias-placeholder-data",
   "pelias-whosonfirst-data",
 ]);
+const boundaryRing = z
+  .array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]))
+  .min(4)
+  .max(1_000_000);
 export const datasetMetadataSchema = z.strictObject({
   type: datasetTypeSchema,
   id: z.string().min(1),
@@ -28,6 +32,16 @@ export const datasetMetadataSchema = z.strictObject({
   osmTimestamp: z.string().optional(),
   /** The diff feed an OSM PBF's header names as continuing it. */
   osmReplicationUrl: z.string().optional(),
+  /**
+   * The boundary of an OSM extract's region, from Geofabrik's `.poly`: closed
+   * rings of `[lon, lat]`. Exclusion rings cut holes into every outer ring.
+   */
+  osmBoundary: z
+    .strictObject({
+      outer: z.array(boundaryRing).min(1).max(10_000),
+      exclusions: z.array(boundaryRing).max(10_000),
+    })
+    .optional(),
 });
 export const datasetsSchema = z.strictObject({ datasets: z.array(datasetMetadataSchema) });
 export const reloadDatasetsSchema = z.strictObject({ ok: z.literal(true), datasets: countSchema });

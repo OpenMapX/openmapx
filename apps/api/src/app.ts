@@ -144,6 +144,7 @@ import {
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
 import { registerOperationsSweep } from "./services/operations-sweep";
+import { refreshOsmQueryEngineCoverage } from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
@@ -696,6 +697,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // Serving reads what these keep in memory, so every process runs them.
     startAttributionLicenseWatch();
     startIntegrationHealthRefresh();
+
+    // Which areas the self-hosted OSM query engines' extract covers. A
+    // relinked extract is picked up at the next read.
+    const refreshOsmCoverage = () =>
+      void refreshOsmQueryEngineCoverage(server.log).catch((err) =>
+        server.log.warn(err, "OSM extract coverage refresh failed"),
+      );
+    refreshOsmCoverage();
+    intervals.push(setInterval(refreshOsmCoverage, 10 * 60_000).unref());
 
     // Warm the data-use-policy cache now that integrations are loaded, so the
     // synchronous preSerialization hook has the gated set ready before the first

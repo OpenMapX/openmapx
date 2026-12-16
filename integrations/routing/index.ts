@@ -9,6 +9,7 @@ import {
   type RoutingOptions,
   type TravelMode,
 } from "@openmapx/core";
+import { coverageAreaOfPoints } from "@openmapx/core/coverage";
 import {
   type ContributingRecord,
   captureCacheWriter,
@@ -861,7 +862,9 @@ export function setup(ctx: HostIntegrationContext): void {
         NAVIGATION_ALERTS_TTL_SECONDS,
         async (): Promise<NavigationAlertsAnswer> => {
           const writer = await captureCacheWriter(ctx.cache);
-          const data = await overpassQuerySafe(buildNavigationAlertsQuery(bounds), null);
+          const data = await overpassQuerySafe(buildNavigationAlertsQuery(bounds), null, {
+            area: bounds,
+          });
           // Overpass reports a timeout or memory limit hit mid-query with a 200
           // and a `remark`, over elements that may be cut short: no answer.
           if (!data || data.remark) {
@@ -930,6 +933,7 @@ export function setup(ctx: HostIntegrationContext): void {
         const data = await overpassQuerySafe(
           buildJunctionsQuery(missing.map((entry) => entry.point)),
           null,
+          { area: coverageAreaOfPoints(missing.flatMap((entry) => entry.point.trace)) },
         );
         // Overpass reports a timeout or memory limit hit mid-query with a 200
         // and a `remark`, over elements that may be cut short: no answer, and
@@ -984,6 +988,7 @@ export function setup(ctx: HostIntegrationContext): void {
         const data = await overpassQuerySafe(
           buildLandmarksQuery(missing.map((entry) => entry.point)),
           null,
+          { area: coverageAreaOfPoints(missing.map(({ point }) => [point.lon, point.lat])) },
         );
         if (data && !data.remark) {
           const elements = (data.elements ?? []) as OverpassLandmarkElement[];

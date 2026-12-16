@@ -322,7 +322,7 @@ export async function searchByFilter(
   bbox: BoundingBox,
   signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal);
+  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox);
 }
 
 /**
