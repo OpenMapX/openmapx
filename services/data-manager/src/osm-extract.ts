@@ -1,6 +1,7 @@
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
+import { readMotisSlotState } from "./jobs/transitous/slot-state.js";
 
 /**
  * The datasets as listed, with `current` on the `osm-pbf` record of the one
@@ -13,15 +14,38 @@ export function markCurrentOsmExtract(
   dataDir: string,
   datasets: readonly DatasetMetadata[],
 ): ListedDataset[] {
-  const current = currentOsmRecord(dataDir, datasets);
-  return datasets.map((dataset) => (dataset === current ? { ...dataset, current: true } : dataset));
+  const current = currentOsmRecord(join(dataDir, "osm"), datasets);
+  const motis = motisOsmRecord(dataDir, datasets);
+  return datasets.map((dataset) => ({
+    ...dataset,
+    ...(dataset === current && { current: true }),
+    ...(dataset === motis && { motisCurrent: true }),
+  }));
+}
+
+// MOTIS may use a different region or have no street graph. A stray PBF in
+// a transit-only slot is not evidence that the timetable covers that area.
+function motisOsmRecord(dataDir: string, datasets: readonly DatasetMetadata[]) {
+  try {
+    const slot = readMotisSlotState(dataDir);
+    if (!slot) return;
+    const directory = join(dataDir, "motis", "slots", slot.activeSlot);
+    const record = currentOsmRecord(directory, datasets);
+    if (!record) return;
+    const config = join(directory, "config.yml");
+    const stat = lstatSync(config);
+    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return;
+    const file = readFileSync(config, "utf8").match(/^osm:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1];
+    return file === basename(record.path) ? record : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function currentOsmRecord(
-  dataDir: string,
+  directory: string,
   datasets: readonly DatasetMetadata[],
 ): DatasetMetadata | undefined {
-  const directory = join(dataDir, "osm");
   let files: string[];
   try {
     files = readdirSync(directory).filter((name) => name.endsWith(".osm.pbf"));

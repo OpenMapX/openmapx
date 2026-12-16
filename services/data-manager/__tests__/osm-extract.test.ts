@@ -51,6 +51,26 @@ describe("markCurrentOsmExtract", () => {
     expect(currentIds(markCurrentOsmExtract("/nonexistent/openmapx-data", [germany]))).toEqual([]);
   });
 
+  it("uses only the PBF named by the active MOTIS slot, independently of osm/", () => {
+    const dir = dataDir({ "europe-france.osm.pbf": 44 });
+    const slot = join(dir, "motis/slots/B");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(
+      join(dir, "motis/slot-state.json"),
+      JSON.stringify({ schemaVersion: 1, activeSlot: "B" }),
+    );
+    writeFileSync(join(slot, "europe-germany.osm.pbf"), Buffer.alloc(49));
+    const selected = () =>
+      markCurrentOsmExtract(dir, [germany, france])
+        .filter((d) => d.motisCurrent)
+        .map((d) => d.id);
+    expect(selected()).toEqual([]);
+    writeFileSync(join(slot, "config.yml"), "osm: europe-germany.osm.pbf\n");
+    expect(selected()).toEqual([germany.id]);
+    writeFileSync(join(slot, "config.yml"), "osm: planet.osm.pbf\n");
+    expect(selected()).toEqual([]);
+  });
+
   it("leaves the records themselves as they are", () => {
     const dir = dataDir({ "europe-germany.osm.pbf": 49 });
     markCurrentOsmExtract(dir, [germany]);

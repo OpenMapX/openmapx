@@ -8,6 +8,7 @@ import {
   isValidWgs84Bounds,
   relateCoverage,
   relateRegions,
+  relateRouteCoverage,
   rightsEvidenceSchema,
   streamEvidenceSchema,
 } from "../index";
@@ -76,6 +77,38 @@ describe("a request area against a provider's coverage", () => {
     outer: [square(177, -21, 180, -12), square(-180, -21, -178, -12)],
     exclusions: [],
   };
+
+  it("checks each straight leg, including a dateline crossing and a detour around a hole", () => {
+    expect(
+      relateRouteCoverage(
+        [fiji],
+        [
+          [179, -18],
+          [-179, -18],
+        ],
+      ),
+    ).toBe("covered");
+    const coverage = [{ outer: [square(0, 0, 10, 10)], exclusions: [square(4, 4, 4.001, 6)] }];
+    expect(
+      relateRouteCoverage(coverage, [
+        [1, 5],
+        [9, 5],
+      ]),
+    ).toBe("partial");
+    expect(
+      relateRouteCoverage(coverage, [
+        [1, 5],
+        [4, 2],
+        [9, 5],
+      ]),
+    ).toBe("covered");
+    expect(
+      relateRouteCoverage(undefined, [
+        [1, 5],
+        [9, 5],
+      ]),
+    ).toBe("unknown");
+  });
 
   it("answers covered, partial and not covered for boxes and points", () => {
     expect(relateCoverage([germany], [13.3, 52.5, 13.5, 52.6])).toBe("covered");

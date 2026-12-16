@@ -79,6 +79,8 @@ export function recomputeOsmQueryEngineState(): void {
   );
   setOsmQueryEngineState({
     ...state,
+    extractCoverage,
+    motisCoverage,
     engines: state.engines.map((engine) =>
       extractCoverage && engine.serviceId === "regol-server"
         ? { ...engine, coverage: extractCoverage }
@@ -94,6 +96,7 @@ export function recomputeOsmQueryEngineState(): void {
  * which no file identifies, so its coverage stays unknown.
  */
 let extractCoverage: readonly CoveragePolygon[] | undefined;
+let motisCoverage: readonly CoveragePolygon[] | undefined;
 let coverageReadFailed = false;
 
 /**
@@ -104,8 +107,9 @@ let coverageReadFailed = false;
  */
 export function osmExtractCoverage(
   datasets: readonly ListedDataset[],
+  mark: "current" | "motisCurrent" = "current",
 ): CoveragePolygon[] | undefined {
-  const current = datasets.filter((dataset) => dataset.type === "osm-pbf" && dataset.current);
+  const current = datasets.filter((dataset) => dataset.type === "osm-pbf" && dataset[mark]);
   const boundary = current.length === 1 ? current[0]?.osmBoundary : undefined;
   return boundary ? [boundary] : undefined;
 }
@@ -132,5 +136,6 @@ export async function refreshOsmQueryEngineCoverage(
   }
   coverageReadFailed = false;
   extractCoverage = osmExtractCoverage(datasets);
+  motisCoverage = osmExtractCoverage(datasets, "motisCurrent");
   recomputeOsmQueryEngineState();
 }

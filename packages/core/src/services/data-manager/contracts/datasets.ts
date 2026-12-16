@@ -50,6 +50,8 @@ export const datasetMetadataSchema = z.strictObject({
  */
 export const listedDatasetSchema = datasetMetadataSchema.extend({
   current: z.boolean().optional(),
+  /** The PBF matched in the active MOTIS slot, independently of osm/. */
+  motisCurrent: z.boolean().optional(),
 });
 export const datasetsSchema = z.strictObject({ datasets: z.array(listedDatasetSchema) });
 export const reloadDatasetsSchema = z.strictObject({ ok: z.literal(true), datasets: countSchema });
