@@ -32,6 +32,7 @@ import {
 } from "@openmapx/core/ops";
 import type postgres from "postgres";
 import z from "zod/v4";
+import { DATA_MANAGER_CONTROL_SERVICE_IDS } from "../../control-targets.js";
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 export const DATA_ADMISSION_LOCK = DATA_ADVISORY_LOCKS.dataAdmission;
 export class DataExecutionConflict extends Error {
@@ -90,9 +91,11 @@ export function dataExecutionInputFingerprint(value: unknown): string {
     .update(canonicalJson(normalizeDataExecutionInput(value)))
     .digest("hex");
 }
-/** Traffic maintenance leases Valhalla alone. Other jobs target data-manager and for transit work
+/** Link and cleanup lease all data consumers. Traffic maintenance leases Valhalla alone. Other jobs target data-manager and for transit work
  * the primary MOTIS, its staging slot and the feed proxy. */
 export function dataExecutionTargetIds(input: DataExecutionInput): string[] {
+  if (input.kind === "clean-data" || input.kind === "link-current")
+    return [...DATA_MANAGER_CONTROL_SERVICE_IDS].sort();
   if (input.kind === "traffic-maintenance" || input.kind === "traffic-predicted")
     return ["valhalla"];
   return ["transit-sync", "catalog.validate", "catalog.activate"].includes(input.kind)
@@ -260,7 +263,10 @@ export async function withDataAdmissionTransaction<T>(
   const result = await sql.begin(async (tx) => {
     const lock =
       await tx`SELECT pg_try_advisory_xact_lock(${DATA_ADMISSION_LOCK[0]},${DATA_ADMISSION_LOCK[1]}) AS held`;
-    if (lock[0]?.held !== true) throw new DataConfigurationMaintenanceBusy();
+    if (lock[0]?.held !== true)
+      throw Object.assign(new DataConfigurationMaintenanceBusy(), {
+        code: "DATA_ADMISSION_IN_PROGRESS",
+      });
     const guard =
       await tx`SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='prepared' LIMIT 1`;
     if (guard.length) throw new DataConfigurationMaintenanceBusy();
@@ -501,7 +507,30 @@ export function createPostgresDataExecutionStore(
       return row ? decode(row) : null;
     },
     inspect: (id) => find(sql, "id", id),
-    lookup: (key) => find(sql, "operation_key", key),
+    async lookup(key) {
+      const record = await find(sql, "operation_key", key);
+      if (record) return record;
+      try {
+        if (parseControlRootOperationKey(key).notAfter > now()) return null;
+      } catch {
+        // Undated child keys have no independent expiry.
+        return null;
+      }
+      // A pre-expiry admission may still be committing. Read again under the
+      // admission guard. New ordinary admissions check their deadline inside it.
+      return sql.begin(async (tx) => {
+        const lock =
+          await tx`SELECT pg_try_advisory_xact_lock_shared(${DATA_ADMISSION_LOCK[0]},${DATA_ADMISSION_LOCK[1]}) AS held`;
+        if (lock[0]?.held !== true)
+          throw Object.assign(Error("Admission in progress"), { statusCode: 503 });
+        const retained = await find(tx, "operation_key", key);
+        if (retained) return retained;
+        throw Object.assign(Error("Execution key expired without a retained execution"), {
+          statusCode: 404,
+          code: "DATA_EXECUTION_EXPIRED",
+        });
+      });
+    },
     async checkpoint(id, version, value) {
       const patch = validateDataExecutionPatch(value);
       return sql.begin(async (tx) => {

@@ -3,12 +3,12 @@ import { opsOperationFingerprint } from "./fingerprint";
 
 describe("operation fingerprint", () => {
   it("is stable across object key order and JSON-equivalent omitted optionals", () => {
-    const canonical = { kind: "data.update", regionId: "europe/germany" } as const;
+    const canonical = { kind: "backup.list", limit: 5 } as const;
     const reordered = {
-      regionId: "europe/germany",
-      kind: "data.update",
-      countryCodes: undefined,
-    } as typeof canonical & { countryCodes?: undefined };
+      limit: 5,
+      kind: "backup.list",
+      cursor: undefined,
+    } as typeof canonical & { cursor?: undefined };
 
     expect(opsOperationFingerprint(reordered)).toBe(opsOperationFingerprint(canonical));
   });

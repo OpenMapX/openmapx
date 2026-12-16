@@ -5,7 +5,7 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { AdminJobLink } from "../activity/AdminJobLink";
@@ -17,6 +17,7 @@ import { useAdminToast } from "../shared/AdminToast";
 import { AdminOperationCard } from "./AdminOperationCard";
 
 export function DataOperationLauncher({ operationIds }: { operationIds: readonly string[] }) {
+  const locale = useLocale();
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
   const { client, apiUrl } = useActivityClient();
@@ -25,7 +26,20 @@ export function DataOperationLauncher({ operationIds }: { operationIds: readonly
     ...serviceAdminQueries(client, apiUrl).operations(),
     staleTime: 300000,
   });
-  const operations = catalog.data?.operations.filter((op) => operationIds.includes(op.id)) ?? [];
+  const operations =
+    catalog.data?.operations
+      .filter((op) => operationIds.includes(op.id))
+      .map((op) => {
+        if (locale === "en") return op;
+        if (op.id === "update")
+          return { ...op, title: t("refreshSourceData"), description: t("refreshDescription") };
+        if (op.id === "clean" && op.confirmation)
+          return {
+            ...op,
+            confirmation: { title: t("confirmCleanup"), message: t("cleanupWarning") },
+          };
+        return op;
+      }) ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const [lastJob, setLastJob] = useState<string | null>(null);
   useEffect(() => {

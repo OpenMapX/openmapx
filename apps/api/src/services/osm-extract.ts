@@ -1,6 +1,9 @@
-import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
+import type {
+  DataInventory,
+  DatasetMetadata,
+  ListedDataset,
+} from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
-import type { OpsResultFor } from "@openmapx/core/ops";
 import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 
@@ -9,7 +12,7 @@ const DATA_MANAGER_TIMEOUT_MS = 5_000;
 // Each extract's record carries its region boundary, up to about 1 MiB for a large country.
 const DATA_MANAGER_MAX_BYTES = 16 * 1024 * 1024;
 
-type OsmInventory = OpsResultFor<"data.inspect">["osm"];
+type OsmInventory = DataInventory["osm"];
 
 /** How current the OSM extract on disk is, from its own header. */
 export interface OsmExtract {

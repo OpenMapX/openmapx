@@ -86,8 +86,6 @@ const allowAll: OpsResourcePolicy = {
   allowGlobal: () => true,
   allowService: () => true,
   allowBackup: () => true,
-  allowRegion: () => true,
-  allowDataType: () => true,
   allowTrustedRevision: () => true,
 };
 
@@ -351,7 +349,7 @@ describe("ops-agent backup stream route", () => {
         { mode: 0o600 },
       );
       const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
-      writeFileSync(join(rootDir, "infra", "docker", ".env"), "BACKUP_RECIPIENTS=" + recipient, {
+      writeFileSync(join(rootDir, "infra", "docker", ".env"), `BACKUP_RECIPIENTS=${recipient}`, {
         mode: 0o600,
       });
       const claims = new BackupClaims();
@@ -659,7 +657,7 @@ describe("ops-agent lifecycle deadlines", () => {
 });
 
 describe("retained execution deadlines", () => {
-  it("retains original admission across duplicate, extension attempt and old 30 minute limit", async () => {
+  it("retains original admission across duplicate and deadline extension attempt", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date(nowIso));
     let signal: AbortSignal | undefined;
@@ -690,18 +688,18 @@ describe("retained execution deadlines", () => {
         url: "/v1/operations",
         headers: auth(apiToken),
         payload: {
-          ...envelope({ kind: "data.downloadFonts" }),
-          execution: { requestedDeadlineAt: Date.now() + 4 * 3600_000 },
+          ...envelope({ kind: "system.diagnostics" }),
+          execution: { requestedDeadlineAt: Date.now() + 8 * 60_000 },
         },
       });
       const admitted = first.json().result;
-      expect(admitted.deadlineAt).toBe(Date.now() + 4 * 3600_000);
+      expect(admitted.deadlineAt).toBe(Date.now() + 8 * 60_000);
       expect(records.at(-1)?.[0]).toMatchObject({
         admittedAt: Date.now(),
         deadlineAt: admitted.deadlineAt,
         operationFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
       });
-      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(signal?.aborted).toBe(false);
       const duplicate = await app.inject({
         method: "POST",
@@ -709,7 +707,7 @@ describe("retained execution deadlines", () => {
         headers: auth(apiToken),
         payload: {
           ...envelope(
-            { kind: "data.downloadFonts" },
+            { kind: "system.diagnostics" },
             "ops1_duplicateabcdefgh",
             undefined,
             new Date().toISOString(),
@@ -730,7 +728,7 @@ describe("retained execution deadlines", () => {
         headers: auth(apiToken),
         payload: {
           ...envelope(
-            { kind: "data.downloadFonts" },
+            { kind: "system.diagnostics" },
             "ops1_changedabcdefghij",
             undefined,
             new Date().toISOString(),
@@ -769,7 +767,7 @@ describe("retained execution deadlines", () => {
         url: "/v1/operations",
         headers: auth(apiToken),
         payload: {
-          ...envelope({ kind: "data.downloadFonts" }),
+          ...envelope({ kind: "system.diagnostics" }),
           operationKey: key("expiry", Date.now() + 100),
           execution: { requestedDeadlineAt: Date.now() + 100 },
         },
@@ -801,7 +799,7 @@ describe("retained execution deadlines", () => {
       dispatch,
     });
     try {
-      const operation = { kind: "data.downloadFonts" as const };
+      const operation = { kind: "system.diagnostics" as const };
       const parent = await app.inject({
         method: "POST",
         url: "/v1/operations",
@@ -888,7 +886,7 @@ describe("execution identity at the agent boundary", () => {
     const { opsOperationFingerprint } = await import("@openmapx/core/ops");
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date(nowIso));
-    const operation = { kind: "data.downloadFonts" as const };
+    const operation = { kind: "system.diagnostics" as const };
     const operationKey = controlTestKey("opk1_parentBoundChild", Date.now() + 12 * 3600_000);
     const fields = {
       version: 1,
@@ -1055,7 +1053,7 @@ describe("execution identity at the agent boundary", () => {
         method: "POST",
         url: "/v1/operations",
         headers: auth(apiToken),
-        payload: envelope({ kind: "data.downloadFonts" }),
+        payload: envelope({ kind: "system.diagnostics" }),
       });
       const id = response.json().result.operationId;
       const live = (
@@ -1106,12 +1104,12 @@ it("observer abort leaves the admitted backend running until its real completion
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "data.downloadFonts" }),
+      payload: envelope({ kind: "system.diagnostics" }),
     });
     const admission = response.json().result;
     const status = async () =>
       parseOpsJobStatusForKind(
-        "data.downloadFonts",
+        "system.diagnostics",
         (
           await app.inject({
             method: "GET",
@@ -1124,7 +1122,7 @@ it("observer abort leaves the admitted backend running until its real completion
     await expect(
       waitForOpsResult(
         { status, cancel } as unknown as import("../../api/src/services/ops-client").ApiOpsClient,
-        "data.downloadFonts",
+        "system.diagnostics",
         admission,
         {
           signal: observer.signal,
@@ -1136,10 +1134,10 @@ it("observer abort leaves the admitted backend running until its real completion
     ).rejects.toBeInstanceOf(OpsObservationPending);
     expect(backendSignal?.aborted).toBe(false);
     expect(cancel).not.toHaveBeenCalled();
-    finish({ completed: true });
+    finish({ ok: true, checks: [] });
     await vi.waitFor(async () => expect((await status()).state).toBe("succeeded"));
   } finally {
-    finish?.({ completed: true });
+    finish?.({ ok: true, checks: [] });
     await app.close();
   }
 });
@@ -1193,7 +1191,7 @@ it.each([0, 1])(
     ];
     writeFileSync(
       join(root, "cli.mjs"),
-      `for(const frame of ${JSON.stringify(frames)})for(const byte of Buffer.from(frame))process.stdout.write(Buffer.from([byte]));process.exitCode=${exitCode};`,
+      `for(const frame of ${JSON.stringify(frames)})for(const byte of Buffer.from(frame))process.stderr.write(Buffer.from([byte]));process.stdout.write(JSON.stringify({checks:[]}));process.exitCode=${exitCode};`,
       { mode: 0o644 },
     );
     const runtime = createUnavailableRuntime();
@@ -1216,7 +1214,7 @@ it.each([0, 1])(
     });
     try {
       const payload = {
-        ...envelope({ kind: "data.link" }),
+        ...envelope({ kind: "system.diagnostics" }),
         version: 1,
         issuedAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 20000).toISOString(),
@@ -1241,7 +1239,7 @@ it.each([0, 1])(
       ).json().result;
       expect(status.diagnostics.truncated).toBe(true);
       expect(status.diagnostics.tail).toContainEqual({
-        stream: "stdout",
+        stream: "stderr",
         message: "last-diagnostic",
       });
       expect(retained.at(-1)?.[0]?.diagnostics?.truncated).toBe(true);
@@ -1269,7 +1267,7 @@ it.each([0, 1])(
         expect(all).not.toContain(secret);
       if (exitCode !== 0)
         expect(status.failureResult.diagnostics.tail).toContainEqual({
-          stream: "stdout",
+          stream: "stderr",
           message: "last-diagnostic",
         });
     } finally {
@@ -1399,7 +1397,7 @@ it("refuses cancellation without the execution fingerprint", async () => {
         method: "POST",
         url: "/v1/operations",
         headers: auth(apiToken),
-        payload: envelope({ kind: "data.downloadFonts" }),
+        payload: envelope({ kind: "system.diagnostics" }),
       })
     ).json().result;
     const rejected = await app.inject({
@@ -1414,10 +1412,10 @@ it("refuses cancellation without the execution fingerprint", async () => {
       headers: { ...auth(apiToken), "x-ops-operation-fingerprint": admission.fingerprint },
     });
     await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-    finish({ completed: true });
+    finish({ ok: true, checks: [] });
     expect((await cancellation).statusCode).toBe(200);
   } finally {
-    finish?.({ completed: true });
+    finish?.({ ok: true, checks: [] });
     await app.close();
   }
 });

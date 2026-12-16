@@ -26,6 +26,8 @@ import type postgres from "postgres";
 import { requestActor } from "./auth.js";
 import { type CoverageApiOptions, registerCoverageEvidenceRoute } from "./coverage/api.js";
 import type { CoverageSnapshotStore } from "./coverage/snapshot-store.js";
+import { inspectDataInventory } from "./data-inventory.js";
+import { dataOperationDefaults } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import { registerAmbientPlacesApi } from "./jobs/ambient-places/api.js";
 import {
@@ -95,6 +97,8 @@ export interface ApiOptions {
   >;
   executionReceiver?: DataExecutionReceiver;
   dataDir?: string;
+  state?: StateStore;
+  configurationInfraDir?: string;
   operationsPolicy?: MotisOperationsPolicy;
   /**
    * Runs the predicted-traffic bake. Wired in `service.ts` only when a service
@@ -448,7 +452,7 @@ function prepareSourceChange<T>(prepare: () => T): T {
 export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
   registerDataExecutionApi(app, opts.executionReceiver);
   const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? "/data";
-  const store = new StateStore(dataDir);
+  const store = opts.state ?? new StateStore(dataDir);
   const searchIndexSql = opts.searchIndexSql ?? sql;
   registerAmbientPlacesApi(app, searchIndexSql);
   const searchIndexRuntimeState = opts.searchIndexRuntimeState ?? createSearchIndexRuntimeState();
@@ -629,6 +633,12 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     return body;
   });
 
+  registerDataManagerRoute(app, "inspectDataInventory", async (req) =>
+    inspectDataInventory(dataDir, req.query),
+  );
+  registerDataManagerRoute(app, "getDataOperationDefaults", async () =>
+    dataOperationDefaults(transitAllowedCountries(operationsPolicy), opts.configurationInfraDir),
+  );
   registerDataManagerRoute(app, "getDatasets", async () => ({
     datasets: markCurrentOsmExtract(dataDir, store.getAll()),
   }));

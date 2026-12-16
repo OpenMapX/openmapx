@@ -173,6 +173,9 @@ describe("Gate C — host authority", () => {
       ),
     ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
+    expect(services["data-manager"]?.volumes).toContain(
+      "./state/data-manager/applied:/var/lib/openmapx/state/data-manager/applied:ro",
+    );
   });
 
   it("mounts each service's release files from its own store tree, read-only, in a generation", () => {
@@ -302,6 +305,31 @@ describe("Gate C — host authority", () => {
     },
   );
 
+  it.each([
+    ["@infra:state/ops-agent/configuration", true],
+    ["@infra:state/data-manager/applied", false],
+  ] as const)("refuses unsafe Data Manager access to %s", (source, readOnly) => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+    try {
+      const dir = join(root, "services", "data-manager");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "service.json"),
+        JSON.stringify({
+          id: "data-manager",
+          bindMounts: [
+            { source, target: "/var/lib/openmapx/state/data-manager/applied", readOnly },
+          ],
+        }),
+      );
+      expect(findAuthorityViolations(root).map((v) => v.detail)).toContain(
+        `service "data-manager" mounts the operations agent's state (${source})`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses the removed shared admission directory anywhere in code, tests or scripts", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {
@@ -422,7 +450,7 @@ describe("Gate C — host authority", () => {
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
   // biome-ignore-start lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
-  it("lets data-manager mount only its own private records and the lease directory under the state directory", () => {
+  it("lets data-manager mount only its private records, the applied plan and the lease directory under the state directory", () => {
     withManifests(
       {
         "data-manager": {

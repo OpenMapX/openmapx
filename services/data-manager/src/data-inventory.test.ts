@@ -17,11 +17,11 @@ function fixture() {
   return { root, data };
 }
 it("pages every extract with stable IDs and does not call unrecorded bytes verified", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   writeFileSync(join(data, "osm/z.osm.pbf"), "z", { mode: 0o644 });
   writeFileSync(join(data, "osm/a.osm.pbf"), "aa", { mode: 0o644 });
-  const first = await inspectDataInventory(root, { osmLimit: 1, osmOffset: 0 }),
-    second = await inspectDataInventory(root, { osmLimit: 1, osmOffset: 1 });
+  const first = await inspectDataInventory(data, { osmLimit: 1, osmOffset: 0 }),
+    second = await inspectDataInventory(data, { osmLimit: 1, osmOffset: 1 });
   expect(first.osm).toMatchObject({
     total: 2,
     offset: 0,
@@ -33,7 +33,7 @@ it("pages every extract with stable IDs and does not call unrecorded bytes verif
   expect(second.osm.items[0]?.artifactId).not.toBe(first.osm.items[0]?.artifactId);
 });
 it("reports empty prepared directories incomplete and database-backed stores unknown", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   for (const p of [
     "osrm-graph",
     "otp-graph",
@@ -44,7 +44,7 @@ it("reports empty prepared directories incomplete and database-backed stores unk
     "overpass",
   ])
     mkdirSync(join(data, p), { mode: 0o755, recursive: true });
-  const inventory = await inspectDataInventory(root);
+  const inventory = await inspectDataInventory(data);
   for (const target of ["osrm", "otp", "tiles", "motis"])
     expect(inventory.builds.find((x) => x.target === target)).toMatchObject({
       built: false,
@@ -57,7 +57,7 @@ it("reports empty prepared directories incomplete and database-backed stores unk
     });
 });
 it("reports legacy build records as unknown rather than verified readiness", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   mkdirSync(join(data, "otp-graph"), { mode: 0o755 });
   writeFileSync(join(data, "otp-graph/graph.obj"), "graph", { mode: 0o644 });
   mkdirSync(join(data, ".openmapx-builds"), { mode: 0o755 });
@@ -67,29 +67,29 @@ it("reports legacy build records as unknown rather than verified readiness", asy
       schemaVersion: 1,
       service: "otp",
       builtAt: new Date().toISOString(),
-      runtimeImages: { otp: "example.test/otp@sha256:" + "a".repeat(64) },
+      runtimeImages: { otp: `example.test/otp@sha256:${"a".repeat(64)}` },
       toolImages: {},
     }),
     { mode: 0o644 },
   );
-  expect((await inspectDataInventory(root)).builds.find((x) => x.target === "otp")).toMatchObject({
+  expect((await inspectDataInventory(data)).builds.find((x) => x.target === "otp")).toMatchObject({
     readiness: "unknown",
     buildRecordVersion: 1,
     built: false,
   });
 });
 it("surfaces unsafe OSM directories as unavailable, without exposing host paths", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   renameSync(join(data, "osm"), join(data, "saved"));
   writeFileSync(join(data, "osm"), "not a directory", { mode: 0o644 });
-  const result = await inspectDataInventory(root);
+  const result = await inspectDataInventory(data);
   expect(result.osm).toMatchObject({ unavailable: true, items: [] });
-  expect(JSON.stringify(result)).not.toContain(root);
+  expect(JSON.stringify(result)).not.toContain(data);
 });
 it.each(["output", "source"] as const)(
   "invalidates same-size %s replacement without hashing on poll",
   async (changed) => {
-    const { root, data } = fixture();
+    const { data } = fixture();
     const { capturePreparedBuildEvidence, hashDataFile, osmArtifactId } = await import(
       "@openmapx/core/build-artifacts"
     );
@@ -112,7 +112,7 @@ it.each(["output", "source"] as const)(
         builtAt: new Date().toISOString(),
         region: "europe/germany",
         sourcePbf: { name: "europe-germany.osm.pbf", sizeBytes: source.sizeBytes },
-        runtimeImages: { osrm: "example.test/osrm@sha256:" + "a".repeat(64) },
+        runtimeImages: { osrm: `example.test/osrm@sha256:${"a".repeat(64)}` },
         toolImages: {},
         sourceFingerprints: [
           {
@@ -139,7 +139,7 @@ it.each(["output", "source"] as const)(
       mode: 0o644,
     });
     expect(
-      (await inspectDataInventory(root)).builds.find((x) => x.target === "osrm"),
+      (await inspectDataInventory(data)).builds.find((x) => x.target === "osrm"),
     ).toMatchObject({
       built: true,
       readiness: "ready",
@@ -148,22 +148,22 @@ it.each(["output", "source"] as const)(
     });
     const replaced = join(data, changed === "output" ? "osrm-graph/region.osrm" : path),
       bytes = changed === "output" ? "other bytes" : "new bytes";
-    writeFileSync(replaced + ".replacement", bytes, { mode: 0o644 });
-    renameSync(replaced + ".replacement", replaced);
+    writeFileSync(`${replaced}.replacement`, bytes, { mode: 0o644 });
+    renameSync(`${replaced}.replacement`, replaced);
     expect(
-      (await inspectDataInventory(root)).builds.find((x) => x.target === "osrm"),
+      (await inspectDataInventory(data)).builds.find((x) => x.target === "osrm"),
     ).toMatchObject({ built: false, readiness: "stale" });
   },
 );
 it("invalidates a download fingerprint after same-size inode replacement", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   const { fileIdentity, osmArtifactId } = await import("@openmapx/core/build-artifacts");
   const { lstatSync } = await import("node:fs");
   const name = "europe-germany.osm.pbf",
     path = join(data, "osm", name);
   writeFileSync(path, "before", { mode: 0o644 });
   writeFileSync(
-    path + ".openmapx.json",
+    `${path}.openmapx.json`,
     JSON.stringify({
       schemaVersion: 1,
       artifactId: osmArtifactId(name),
@@ -173,27 +173,27 @@ it("invalidates a download fingerprint after same-size inode replacement", async
     }),
     { mode: 0o644 },
   );
-  expect((await inspectDataInventory(root)).osm.items[0]).toMatchObject({
+  expect((await inspectDataInventory(data)).osm.items[0]).toMatchObject({
     fingerprintState: "verified",
     sourceFingerprint: "c".repeat(64),
   });
-  writeFileSync(path + ".replacement", "after!", { mode: 0o644 });
-  renameSync(path + ".replacement", path);
-  expect((await inspectDataInventory(root)).osm.items[0]).toMatchObject({
+  writeFileSync(`${path}.replacement`, "after!", { mode: 0o644 });
+  renameSync(`${path}.replacement`, path);
+  expect((await inspectDataInventory(data)).osm.items[0]).toMatchObject({
     fingerprintState: "stale",
     sourceFingerprint: null,
   });
 });
 it("does not silently truncate extracts at the previous first page", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   for (let i = 0; i < 501; i++)
     writeFileSync(join(data, "osm", `${String(i).padStart(4, "0")}.osm.pbf`), "x", { mode: 0o644 });
-  const page = await inspectDataInventory(root, { osmOffset: 500, osmLimit: 50 });
+  const page = await inspectDataInventory(data, { osmOffset: 500, osmLimit: 50 });
   expect(page.osm).toMatchObject({ total: 501, offset: 500, unavailable: false });
   expect(page.osm.items.map((x) => x.filename)).toEqual(["0500.osm.pbf"]);
 });
 it("checks changed source evidence even outside the displayed OSM page", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   const { capturePreparedBuildEvidence, fileIdentity, osmArtifactId } = await import(
     "@openmapx/core/build-artifacts"
   );
@@ -206,7 +206,7 @@ it("checks changed source evidence even outside the displayed OSM page", async (
     path = join(data, "osm", name);
   writeFileSync(path, "new source", { mode: 0o644 });
   writeFileSync(
-    path + ".openmapx.json",
+    `${path}.openmapx.json`,
     JSON.stringify({
       schemaVersion: 1,
       artifactId: osmArtifactId(name),
@@ -230,7 +230,7 @@ it("checks changed source evidence even outside the displayed OSM page", async (
     },
   });
   writeFileSync(join(data, ".openmapx-builds/otp.json"), JSON.stringify(record), { mode: 0o644 });
-  const inventory = await inspectDataInventory(root);
+  const inventory = await inspectDataInventory(data);
   expect(inventory.osm.items).toHaveLength(50);
   expect(inventory.osm.items.some((item) => item.filename === name)).toBe(false);
   expect(inventory.builds.find((item) => item.target === "otp")).toMatchObject({
@@ -239,7 +239,7 @@ it("checks changed source evidence even outside the displayed OSM page", async (
   });
 });
 it("reports a disappeared listed extract as unavailable, not an empty successful scan", async () => {
-  const { root, data } = fixture(),
+  const { data } = fixture(),
     file = join(data, "osm/vanishing.osm.pbf");
   writeFileSync(file, "bytes", { mode: 0o644 });
   const { AnchoredDirectory } = await import(
@@ -257,16 +257,16 @@ it("reports a disappeared listed extract as unavailable, not an empty successful
     return names;
   });
   try {
-    expect((await inspectDataInventory(root)).osm).toMatchObject({ unavailable: true, items: [] });
+    expect((await inspectDataInventory(data)).osm).toMatchObject({ unavailable: true, items: [] });
   } finally {
     spy.mockRestore();
   }
 });
 it("preserves the legacy top-level extract fallback when managed OSM storage is absent", async () => {
-  const { root, data } = fixture();
+  const { data } = fixture();
   rmSync(join(data, "osm"), { recursive: true });
   writeFileSync(join(data, "legacy-latest.osm.pbf"), "legacy", { mode: 0o644 });
-  expect((await inspectDataInventory(root)).osm).toMatchObject({
+  expect((await inspectDataInventory(data)).osm).toMatchObject({
     unavailable: false,
     total: 1,
     items: [{ filename: "legacy-latest.osm.pbf", fingerprintState: "missing", region: null }],

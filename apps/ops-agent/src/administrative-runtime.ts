@@ -1,23 +1,15 @@
-import { loadConfiguredResourceAuthority } from "./configured-resource-authority";
-import { installDataWorkflowRuntime } from "./data-workflow-runtime";
-
-export { loadConfiguredResourceAuthority } from "./configured-resource-authority";
+export { loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
 
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  bindControlChildPhase,
   closeControlInstallation,
-  consumeControlChildDispatch,
-  fixedCliArguments as coreFixedCliArguments,
-  isFixedSingleDataCommand,
-  issueControlChildPhase,
+  type DescriptorDirectoryEntry,
+  listDescriptorAnchoredDirectory,
   openFixedChildInstallation,
+  readDescriptorAnchoredUtf8,
   readFixedCliSpawnIntent,
-  readFixedSingleDataPlan,
-  retainFixedCliSpawnIntent,
-  verifyControlEffectSettlement,
 } from "@openmapx/core/build-artifacts";
 import {
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
@@ -37,12 +29,6 @@ import { services as coreServices } from "@openmapx/core/server";
 import type { BackupClaims } from "./backup-claims";
 import type { BackupStreams } from "./backup-streams/store";
 import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
-import { inspectDataInventory } from "./data-inventory";
-import {
-  type DescriptorDirectoryEntry,
-  listDescriptorAnchoredDirectory,
-  readDescriptorAnchoredUtf8,
-} from "./descriptor-file";
 import {
   runContainedProcess,
   runContainedProcessWithExit,
@@ -53,7 +39,6 @@ import { createImageInspection } from "./release-images";
 import {
   type OpsExecutionContext,
   OpsExecutionFailure,
-  OpsHostUpdateRequiredError,
   OpsNotWiredError,
   type OpsRuntime,
 } from "./runtime";
@@ -66,16 +51,6 @@ const MAX_CLI_DURATION_MS = 30 * 60_000;
 // nothing.
 const FIXED_CLI_DATA_MANAGER_URL = "http://openmapx-data-manager:4000";
 const BACKUP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const DATA_TYPE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  osm: ["osm-pbf"],
-  "osm-bz2": ["osm-pbf-bz2"],
-  overpass: ["osm-pbf-bz2"],
-  fonts: ["tile-fonts"],
-  mbtiles: ["tile-mbtiles"],
-  tiles: ["tile-mbtiles", "tile-fonts"],
-};
-
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -133,37 +108,6 @@ interface ParsedBackupManifest {
   /** SHA-256 of the exact manifest bytes that were parsed. */
   manifestDigest: string;
   manifestWithoutExpirySha256: string;
-}
-
-interface DataAuthorityService {
-  manifest: {
-    produces?: ReadonlyArray<{ type: string }>;
-    consumes?: ReadonlyArray<{ type: string }>;
-  };
-}
-
-export function inspectRegionAuthority(regionId: string): boolean {
-  return loadConfiguredResourceAuthority().regions.has(regionId);
-}
-
-export function inspectDataTypeAuthority(
-  services: readonly DataAuthorityService[],
-  dataTypeId: string,
-): boolean {
-  if (dataTypeId === "all") return true;
-  if (!DATA_TYPE_ID.test(dataTypeId)) return false;
-  const types = new Set<string>();
-  for (const service of services.slice(0, 256)) {
-    for (const resource of [
-      ...(service.manifest.produces ?? []),
-      ...(service.manifest.consumes ?? []),
-    ]) {
-      if (DATA_TYPE_ID.test(resource.type)) types.add(resource.type);
-    }
-  }
-  if (types.has(dataTypeId)) return true;
-  const targets = DATA_TYPE_ALIASES[dataTypeId];
-  return targets?.some((target) => types.has(target)) ?? false;
 }
 
 /**
@@ -1242,106 +1186,6 @@ export function createAdministrativeRuntime(
     if (!streams) throw new OpsNotWiredError();
     assertBackupId(operation.backupId);
     return streams.open(options.rootDir, operation.backupId);
-  };
-  runtime["data.inspect"] = async (operation) => inspectDataInventory(options.rootDir, operation);
-  async function runMatchingDataCommand(
-    operation: import("@openmapx/core/ops").OpsOperation,
-    context: import("./runtime").OpsExecutionContext,
-  ): Promise<void> {
-    if (!isFixedSingleDataCommand(operation.kind) || !context.controlAuthority)
-      throw new OpsHostUpdateRequiredError();
-    const plan = readFixedSingleDataPlan(context.controlAuthority),
-      bound = await bindControlChildPhase(context.controlAuthority, plan.rootReservation);
-    await retainFixedCliSpawnIntent(context.controlAuthority, {
-      childKey: plan.delegationId,
-      execution: bound.execution,
-      operation,
-      args: coreFixedCliArguments(operation),
-      reservations: plan.cliReservations,
-    });
-    const issued = await issueControlChildPhase(context.controlAuthority, {
-      phase: "data-workflow",
-      ordinal: 0,
-      childKey: plan.delegationId,
-    });
-    await consumeControlChildDispatch(issued.dispatchTicket);
-    const fixedChild = { leaseId: null, childKey: issued.delegation.childKey };
-    await runFixedCli(coreFixedCliArguments(operation), {
-      ...context,
-      execution: bound.execution,
-      child: fixedChild,
-      operationKind: operation.kind,
-    });
-    const child = openFixedChildInstallation({
-      infraDir: join(options.rootDir, "infra/docker"),
-      child: fixedChild,
-    });
-    try {
-      await verifyControlEffectSettlement(child, bound.execution);
-    } finally {
-      closeControlInstallation(child);
-    }
-  }
-  runtime["data.downloadOsm"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, ...(operation.regionId ? { resourceId: operation.regionId } : {}) };
-  };
-  runtime["data.downloadFonts"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true };
-  };
-  // Full Update owns its target-free data phase and one guarded finalization phase.
-  installDataWorkflowRuntime(runtime, { rootDir: options.rootDir, runFixedCli });
-  runtime["data.convertOverpass"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, ...(operation.regionId ? { resourceId: operation.regionId } : {}) };
-  };
-  runtime["data.link"] = async (_operation, context) => {
-    await runFixedCli(["data", "link"], {
-      ...context,
-      operationKind: context.claim.operation.kind,
-    });
-    return { completed: true };
-  };
-  runtime["data.clean"] = async (operation, context) => {
-    await runFixedCli(["data", "clean", operation.dataTypeId], {
-      ...context,
-      operationKind: context.claim.operation.kind,
-    });
-    return { completed: true, resourceId: operation.dataTypeId };
-  };
-  // Historical decoding is retained; remote admission is forbidden. Never run
-  // the host-owned file command from a browser/job, including old pending work.
-  runtime["data.generateApiKeys"] = async () => {
-    throw new OpsNotWiredError();
-  };
-  runtime["data.overtureSync"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.overturePull"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.overtureIngest"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.overtureExtract"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.overtureConflate"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.searchIndexBuild"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true, resourceId: operation.regionId };
-  };
-  runtime["data.notablePlacesBuild"] = async (operation, context) => {
-    await runMatchingDataCommand(operation, context);
-    return { completed: true };
   };
   runtime["system.diagnostics"] = async (_operation, context) => {
     const printed = await runFixedCli(["check", "--json"], {

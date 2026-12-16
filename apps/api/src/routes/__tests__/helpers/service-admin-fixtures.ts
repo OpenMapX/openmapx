@@ -1,5 +1,5 @@
 import type { AdminServiceSelection } from "@openmapx/core/api-contracts";
-import type { OpsResultFor } from "@openmapx/core/ops";
+import type { DataInventory } from "@openmapx/core/data-manager-contracts";
 
 export const serviceSelectionFixture: AdminServiceSelection = {
   source: "file",
@@ -12,7 +12,7 @@ export const serviceSelectionFixture: AdminServiceSelection = {
   envVarValue: null,
   selectionFilePath: "/synthetic/selection.json",
 };
-export const serviceDataFixture: OpsResultFor<"data.inspect"> = {
+export const serviceDataFixture: DataInventory = {
   osm: { items: [], total: 0, limit: 50, offset: 0, unavailable: false },
   builds: [
     {

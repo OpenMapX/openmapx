@@ -18,6 +18,7 @@ import * as d from "./datasets";
 import * as e from "./executions";
 import * as h from "./headers";
 import * as i from "./indexes";
+import * as inv from "./inventory";
 import * as f from "./offline";
 import * as o from "./overture";
 import {
@@ -73,6 +74,7 @@ export const dataManagerOperations = {
     responses: {
       ...serviceErrors,
       202: json(e.dataExecutionStatusSchema),
+      422: json(httpErrorSchema),
       403: json(httpErrorSchema),
       409: json(httpErrorSchema),
       503: json(httpErrorSchema),
@@ -177,6 +179,29 @@ export const dataManagerOperations = {
       ...publicErrors,
       200: json(d.readyStatusSchema),
       503: json(d.unreadyStatusSchema),
+    },
+  },
+  inspectDataInventory: {
+    method: "GET",
+    path: "/datasets/inventory",
+    auth: service,
+    request: { query: inv.dataInspectionQuerySchema },
+    responses: { ...serviceErrors, 200: json(inv.dataInspectionResultSchema) },
+  },
+  getDataOperationDefaults: {
+    method: "GET",
+    path: "/datasets/defaults",
+    auth: service,
+    responses: {
+      ...serviceErrors,
+      200: json(
+        z.strictObject({
+          revisionId: e.dataRevisionSchema.nullable(),
+          region: z.string().max(128).nullable(),
+          countries: z.array(z.string().regex(/^[A-Z]{2,3}$/)).max(256),
+          allowedCountries: z.array(z.string().regex(/^[A-Z]{2,3}$/)).max(64),
+        }),
+      ),
     },
   },
   getDatasets: {

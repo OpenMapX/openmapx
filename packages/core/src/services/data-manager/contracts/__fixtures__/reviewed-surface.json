@@ -36,6 +36,14 @@
       "path": "/datasets"
     },
     {
+      "method": "GET",
+      "path": "/datasets/defaults"
+    },
+    {
+      "method": "GET",
+      "path": "/datasets/inventory"
+    },
+    {
       "method": "POST",
       "path": "/datasets/reload"
     },

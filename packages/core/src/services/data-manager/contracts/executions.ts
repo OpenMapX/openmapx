@@ -20,6 +20,24 @@ export const dataCoordinatorModeSchema = z.enum(["ensure-running", "require-runn
 const regional = <K extends string>(kind: K) =>
   z.strictObject({ kind: z.literal(kind), region: regionSchema });
 const countries = z.array(z.string().regex(/^[A-Za-z]{2,3}$/)).max(256);
+export const cleanupTargetSchema = z.enum([
+  "all",
+  "osm",
+  "osm-bz2",
+  "overpass",
+  "fonts",
+  "mbtiles",
+  "tiles",
+  "osm-pbf",
+  "osm-pbf-bz2",
+  "gtfs",
+  "tile-fonts",
+  "tile-mbtiles",
+  "osrm-graph",
+  "otp-graph",
+  "pelias-placeholder-data",
+  "pelias-whosonfirst-data",
+]);
 const ordinaryInputs = [
   z.strictObject({ kind: z.literal("catalog.validate"), proposalId: z.uuid(), countries }),
   z.strictObject({
@@ -29,6 +47,11 @@ const ordinaryInputs = [
     expectedGenerationId: dataFingerprintSchema.nullable(),
     diffDigest: dataFingerprintSchema,
     acknowledgeLicenseChanges: z.boolean(),
+  }),
+  z.strictObject({ kind: z.literal("link-current"), revisionId: dataRevisionSchema }),
+  z.strictObject({
+    kind: z.literal("clean-data"),
+    target: cleanupTargetSchema,
   }),
   regional("download-osm"),
   z.strictObject({ kind: z.literal("download-fonts") }),
@@ -154,6 +177,8 @@ export const dataExecutionResultSchema = z
       generationId: dataFingerprintSchema.nullable(),
       reason: z.string().max(1024).nullable(),
     }),
+    z.strictObject({ kind: z.literal("link-current"), hardlinks: hardlinkApplySummarySchema }),
+    z.strictObject({ kind: z.literal("clean-data") }),
     regional("download-osm").extend({
       sizeBytes: dataEpochSchema,
       md5: z
@@ -205,6 +230,8 @@ export const dataExecutionStatusSchema = z
     kind: z.enum([
       "catalog.validate",
       "catalog.activate",
+      "link-current",
+      "clean-data",
       "download-osm",
       "download-fonts",
       "convert-overpass",

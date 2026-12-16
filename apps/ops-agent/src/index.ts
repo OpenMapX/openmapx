@@ -9,7 +9,6 @@ import { repoPaths, services } from "@openmapx/core/server";
 import {
   createDefaultFixedCli,
   inspectBackupAuthority,
-  inspectDataTypeAuthority,
   loadConfiguredResourceAuthority,
   runScheduledBackupRetention,
 } from "./administrative-runtime";
@@ -250,13 +249,6 @@ async function main(): Promise<void> {
           trustedData: configurationPayloadSource,
           resourceAuthority: {
             allowBackup: (kind, backupId) => inspectBackupAuthority(config.rootDir, kind, backupId),
-            allowRegion: (_kind, regionId) =>
-              loadConfiguredResourceAuthority().regions.has(regionId),
-            allowCountry: (_kind, countryCode) =>
-              loadConfiguredResourceAuthority().countries.has(countryCode),
-            allowDataType: async (dataTypeId) =>
-              inspectDataTypeAuthority((await authorityLoader()).services, dataTypeId),
-            allowCatalogRevision: () => false,
           },
         }),
         journal,

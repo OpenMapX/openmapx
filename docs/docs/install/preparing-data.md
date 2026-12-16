@@ -46,7 +46,7 @@ Start the service only after the build succeeds. The build prepares a replacemen
 | `pelias`     | `pelias`, `pelias-pip`, `pelias-placeholder`, `elasticsearch` | `pelias/`                         |
 | `tileserver` | `tileserver`                                                  | `tile-mbtiles/`                   |
 
-Use explicit IDs. `openmapx services build-all` and `openmapx data update` can build installed engines outside your selection. A full update also queues transit work asynchronously. Check each outcome in **Activity**.
+Use explicit IDs. `openmapx services build-all` and `openmapx data update` can build installed engines outside your selection. The host update waits for transit sync to finish. Check each outcome in **Activity**.
 
 ### Other engines and formats
 
@@ -113,6 +113,14 @@ When an import or rollback reports that its data was not committed, the served d
 
 Bundles support the four build targets above. For MOTIS, run transit sync on the serving host; it keeps its previous dataset in [its own slots](../administration/motis-operations-profiles.md#two-slot-activation-and-recovery). A dataset promoted by transit sync has no portable build record. An imported MOTIS bundle needs matching catalog pins, destination credentials, stopped slots and fresh local health checks. Valhalla, Nominatim, Overpass and regol have no bundle workflow.
 
+## Refreshing data in Admin
+
+Use **Admin → Data → Operations** to queue work and follow the job in **Activity**. **Refresh source data** downloads the OSM extract, syncs transit, refreshes map glyphs and applies the current hardlink plan. Run `openmapx data update` on the host when you also need to rebuild prepared artifacts and render configuration. Stop the affected consumers before a rebuild.
+
+**Hardlink Sync** uses the configuration last applied on the host. If the selection has changed, apply it on the host first. If the generation changes during a refresh, check the job and the active configuration before retrying the sync. Let a pending cancellation settle before starting another job.
+
 ## Cleaning up
+
+In Admin, **Cleanup Data** deletes files immediately. Stop affected consumers and [verify backups](../administration/backup-and-restore.md) first. Prefer a single target such as `fonts` or `osm`. In Admin, `all` removes known dataset directories and their consumer copies. It leaves transit slots, retained generations, operational records and unrelated files in place. Download or rebuild the data and sync hardlinks before restarting consumers.
 
 `openmapx data clean` deletes files immediately, without a preview or stopping consumers. **Never use `data clean all` for routine maintenance.** It removes the entire data tree, including operational records and the erasure journal. [Verify backups](../administration/backup-and-restore.md), stop affected consumers and target only reproducible data such as `fonts`. Download again, relink and check the service before returning it to use.

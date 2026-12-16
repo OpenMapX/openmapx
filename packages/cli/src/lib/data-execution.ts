@@ -8,6 +8,8 @@ import {
   controlChildOperationKey,
   controlRegisteredServiceIds,
   fixedDataBodyFingerprint,
+  type HostDataCommand,
+  hostDataCommandFingerprint,
   issueControlChildPhase,
   openControlInstallation,
   readCliDataAttempt,
@@ -36,9 +38,7 @@ import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import {
   createControlRootOperationKey,
   normalizeExecutionAdmission,
-  type OpsOperation,
   opsExecutionBudget,
-  opsOperationFingerprint,
 } from "@openmapx/core/ops";
 import {
   cliControlContext,
@@ -171,7 +171,7 @@ export async function executeDurableDataStep(
   await options.checkpointAttempt({ ...attempt, state: "terminal" });
   return terminal;
 }
-function operationFor(input: DataExecutionInput): OpsOperation {
+function operationFor(input: DataExecutionInput): HostDataCommand {
   switch (input.kind) {
     case "download-osm":
       return { kind: "data.downloadOsm", regionId: input.region };
@@ -179,6 +179,12 @@ function operationFor(input: DataExecutionInput): OpsOperation {
       return { kind: "data.downloadFonts" };
     case "convert-overpass":
       return { kind: "data.convertOverpass", regionId: input.region };
+    case "overture-pull":
+      return { kind: "data.overturePull", regionId: input.region };
+    case "overture-ingest":
+      return { kind: "data.overtureIngest", regionId: input.region };
+    case "overture-extract":
+      return { kind: "data.overtureExtract", regionId: input.region };
     case "overture-sync":
       return { kind: "data.overtureSync", regionId: input.region };
     case "overture-conflate":
@@ -226,14 +232,13 @@ export async function runOwnedDataStep(
     throw Error(`Data execution ${result.id} finished ${result.status}`);
   return result;
 }
-/** Host commands use their own dated, retained coordinator. Managed fixed CLI
- * commands reuse their certified root-fixed slot and acquire no target root. */
+/** Host commands retain their own execution and delegate one bounded step to Data Manager. */
 export async function runCliDataStep(
   value: DataExecutionInput,
   transport: DataManagerTransport,
 ): Promise<DataExecutionStatus> {
   const input = normalizeDataExecutionInput(value);
-  if (cliControlContext()) return runOwnedDataStep(input, transport);
+  if (cliControlContext()) throw Error("Host data command required");
   const operation = operationFor(input),
     admittedAt = Date.now(),
     requestedDeadlineAt = admittedAt + opsExecutionBudget(operation.kind).processMs,
@@ -250,7 +255,7 @@ export async function runCliDataStep(
   const normalized = normalizeExecutionAdmission({
       kind: operation.kind,
       operationKey,
-      operationFingerprint: opsOperationFingerprint(operation),
+      operationFingerprint: hostDataCommandFingerprint(operation),
       admittedAt,
       requestedDeadlineAt,
     }),
@@ -259,7 +264,7 @@ export async function runCliDataStep(
       principal: "host-cli" as const,
       executionId: randomUUID(),
       operationKey,
-      operationFingerprint: opsOperationFingerprint(operation),
+      operationFingerprint: hostDataCommandFingerprint(operation),
       fingerprint: normalized.fingerprint,
       deadlineAt: normalized.deadlineAt,
     };

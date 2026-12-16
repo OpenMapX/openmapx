@@ -3,6 +3,7 @@ import {
   type ControlInstallation,
   inspectDataExecutionAdmission,
   inspectSenderLease,
+  loadConfiguredResourceAuthority,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -97,6 +98,18 @@ export function createDataExecutionReceiver(deps: {
         (LOCAL_DATA_EXECUTION_KINDS as readonly string[]).includes(input.kind)
       )
         throw Object.assign(Error("Service-internal data input"), { statusCode: 403 });
+      if (options.transportPrincipal === "api") {
+        const authority = loadConfiguredResourceAuthority();
+        if (
+          ("region" in input && !authority.regions.has(input.region)) ||
+          (input.kind === "transit-sync" &&
+            (input.countries.length === 0 ||
+              input.countries.some((country) => !authority.countries.has(country.toUpperCase()))))
+        )
+          throw Object.assign(Error("Data operation outside the deployment allow-list"), {
+            statusCode: 403,
+          });
+      }
       const verified = inspectDataExecutionAdmission(installation, {
         ...options,
         input,

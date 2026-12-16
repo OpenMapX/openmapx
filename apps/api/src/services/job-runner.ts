@@ -1174,7 +1174,10 @@ class AdminJobRunner {
         retainedImmediate || retainedQueuedCoordinator || retainedMaintenance || retainedExtension,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
-        : retainedQueuedCoordinator || retainedMaintenance || retainedExtension
+        : type === "data.operation.run" ||
+            retainedQueuedCoordinator ||
+            retainedMaintenance ||
+            retainedExtension
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)

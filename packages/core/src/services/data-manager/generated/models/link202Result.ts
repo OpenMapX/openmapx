@@ -23,6 +23,36 @@ export type Link202Result =
       reason: string | null;
     }
   | {
+      kind: "link-current";
+      hardlinks: {
+        applied: boolean;
+        /**
+         * @minimum 0
+         * @maximum 9007199254740991
+         */
+        linked: number;
+        /**
+         * @minimum 0
+         * @maximum 9007199254740991
+         */
+        skipped: number;
+        /**
+         * @minimum 0
+         * @maximum 9007199254740991
+         */
+        pruned: number;
+        /**
+         * @minimum 0
+         * @maximum 9007199254740991
+         */
+        entries: number;
+        via?: "data-manager" | "local" | "none";
+      };
+    }
+  | {
+      kind: "clean-data";
+    }
+  | {
       kind: "download-osm";
       /**
        * @minLength 1

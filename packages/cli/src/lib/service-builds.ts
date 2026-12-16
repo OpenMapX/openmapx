@@ -104,6 +104,7 @@ export class ServiceBuildExecutionError extends Error {
     message: string,
     readonly result: ServiceBuildExecutionResult,
     cause?: unknown,
+    readonly interrupted = false,
   ) {
     super(message, { cause });
     this.name = "ServiceBuildExecutionError";
@@ -379,6 +380,24 @@ export async function planServiceBuilds(
   return planServiceBuildsWithRegistry(registry, getServiceBuildHandlers(opts.handlers), opts);
 }
 
+export class BuildConsumerCheckFailed extends Error {}
+export async function assertBuildConsumersStopped(plannedIds: readonly string[], rootDir?: string) {
+  let running: string[];
+  try {
+    running = await runningComposeServices(consumersBlockingBuild(plannedIds), rootDir);
+  } catch {
+    throw new BuildConsumerCheckFailed(
+      "Refusing to build: could not inspect running services with Docker Compose",
+    );
+  }
+  if (running.length > 0) {
+    throw new BuildConsumerCheckFailed(
+      `Refusing to build: ${running.join(", ")} ${running.length === 1 ? "is" : "are"} running. ` +
+        `Stop first with \`openmapx services stop ${running.join(" ")}\` — live rebuilds ` +
+        `leave the consumer reading stale data until it's restarted.`,
+    );
+  }
+}
 export async function buildServices(
   opts: BuildServicesOptions,
 ): Promise<ServiceBuildExecutionResult> {
@@ -411,14 +430,7 @@ export async function buildServices(
 
   log.info(`Build plan: ${plannedIds.join(", ")}`);
 
-  const running = await runningComposeServices(consumersBlockingBuild(plannedIds));
-  if (running.length > 0) {
-    throw new Error(
-      `Refusing to build: ${running.join(", ")} ${running.length === 1 ? "is" : "are"} running. ` +
-        `Stop first with \`openmapx services stop ${running.join(" ")}\` — live rebuilds ` +
-        `leave the consumer reading stale data until it's restarted.`,
-    );
-  }
+  await assertBuildConsumersStopped(plannedIds, rootDir);
 
   for (const [index, item] of plan.entries()) {
     let attempted = false;
@@ -479,6 +491,7 @@ export async function buildServices(
           "Build execution interrupted",
           result(plannedIds.slice(index + (attempted ? 1 : 0))),
           error,
+          true,
         );
       const failure = {
         id: item.id,

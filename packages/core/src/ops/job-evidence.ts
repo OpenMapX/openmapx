@@ -46,7 +46,6 @@ export type DataWorkflowReceipt = z.infer<typeof dataWorkflowReceiptSchema>;
 export const opsFailureResultSchema = z
   .strictObject({
     serviceBatch: serviceBatchResultSchema.optional(),
-    dataWorkflow: dataWorkflowReceiptSchema.optional(),
     diagnostics: processDiagnosticsSchema.optional(),
     serviceLifecycle: serviceLifecycleFailureEvidenceSchema.optional(),
   })

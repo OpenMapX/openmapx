@@ -1,6 +1,4 @@
 import {
-  type ArtifactTargetLease,
-  assertArtifactTargetLeaseExecution,
   assertArtifactTargetLeaseForward,
   beginControlEffect,
   retainConfigurationPreEffectRefusal,
@@ -8,7 +6,6 @@ import {
 import {
   type ConfigurationApplyResult,
   configurationApplyResultSchema,
-  type DataWorkflowReceipt,
   isTrustedConfigurationApplyOperation,
   OPS_KIND_POLICIES,
   OPS_MAX_EVENT_MESSAGE_BYTES,
@@ -82,14 +79,6 @@ export function createJobRunner(options: {
         configurationHandoffBlocksReplacement(other.operation.kind, other.state),
     );
 
-  const checkpoint = async (job: JobRecord, evidence: OpsFailureResult) => {
-    await table.withAdmissionLock(async () => {
-      job.progressResult = evidence;
-      job.updatedAt = now().toISOString();
-      await table.persist();
-    });
-  };
-
   const emitLog = (job: JobRecord, stream: "stdout" | "stderr", message: string) => {
     const boundedMessage = truncateUtf8(
       safeProcessDiagnostic(message),
@@ -146,22 +135,6 @@ export function createJobRunner(options: {
       artifactLease: lease?.mode === "borrowed" ? lease : undefined,
       ownedTargetLease: lease?.mode === "owner" ? lease : undefined,
       controlAuthority: table.authorities.get(job.operationId),
-      ...(job.operation.kind === "data.update"
-        ? {
-            async ownDataFinalizationLease(lease: ArtifactTargetLease) {
-              if (table.leases.has(job.operationId))
-                throw Error("Original Full Update lease already retained");
-              await assertArtifactTargetLeaseExecution(lease, executionFor(job));
-              table.leases.set(job.operationId, lease);
-            },
-            async checkpointDataWorkflow(dataWorkflow: DataWorkflowReceipt) {
-              await checkpoint(
-                job,
-                opsFailureResultSchema.parse({ ...job.progressResult, dataWorkflow }),
-              );
-            },
-          }
-        : {}),
       otherActiveOperations: () => otherActiveOperations(job.operationId),
       emitLog: (stream, message) => emitLog(job, stream, message),
     };

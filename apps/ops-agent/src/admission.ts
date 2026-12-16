@@ -6,14 +6,10 @@ import {
   assertFreshControlRoot,
   type ControlInstallation,
   controlRegisteredServiceIds,
-  isFixedSingleDataCommand,
   type LeaseStore,
   localLeaseBackend,
-  planFixedSingleDataCommand,
   replaceControlRegisteredServiceIds,
   retainAdmittedControlExecution,
-  retainDataUpdatePlan,
-  retainFixedSingleDataPlan,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -44,7 +40,6 @@ import {
 import { services } from "@openmapx/core/server";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
-import { prepareDataUpdateAdmission, resolveDataDefaultRegion } from "./data-workflow-runtime";
 import { releaseRootHeld } from "./host-release-admission";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
@@ -88,7 +83,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "host.storage.inspect",
   "communityServices.inspect",
   "serviceSelection.inspect",
-  "data.inspect",
   "postgis.capacity.inspect",
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
@@ -710,20 +704,6 @@ export function createAdmission(options: {
               if (admissionFailure) throw admissionFailure.error;
               if (!options.controlInstallation) throw Error("Control trust unavailable");
               const maintenancePlan = maintenanceAdmission?.plan;
-              const fixedDataPlan = isFixedSingleDataCommand(job.operation.kind)
-                ? planFixedSingleDataCommand(
-                    executionFor(job),
-                    job.operation,
-                    targets,
-                    "regionId" in job.operation && job.operation.regionId === undefined
-                      ? resolveDataDefaultRegion(runtime)
-                      : undefined,
-                  )
-                : undefined;
-              const dataUpdatePlan =
-                job.operation.kind === "data.update"
-                  ? prepareDataUpdateAdmission(runtime, executionFor(job), job.operation, targets)
-                  : undefined;
               const authority = await retainAdmittedControlExecution(options.controlInstallation, {
                 execution: executionFor(job),
                 operation: job.operation,
@@ -732,19 +712,8 @@ export function createAdmission(options: {
                 requestedDeadlineAt: job.requestedDeadlineAt,
                 parent: job.parent,
                 serviceIds: targets,
-                ...(fixedDataPlan ? { reservations: [fixedDataPlan.rootReservation] } : {}),
-                ...(dataUpdatePlan
-                  ? {
-                      reservations: [
-                        dataUpdatePlan.dataReservation,
-                        dataUpdatePlan.finalizationReservation,
-                      ],
-                    }
-                  : {}),
                 ...(maintenancePlan ? { reservations: maintenancePlan.reservations } : {}),
               });
-              if (fixedDataPlan) retainFixedSingleDataPlan(authority, fixedDataPlan);
-              if (dataUpdatePlan) retainDataUpdatePlan(authority, dataUpdatePlan);
               table.authorities.set(job.operationId, authority);
               if (LEASED_KINDS.has(job.operation.kind)) {
                 const lease = await acquireArtifactTargetLease({

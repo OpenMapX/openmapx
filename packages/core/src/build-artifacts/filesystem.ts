@@ -68,7 +68,7 @@ export class AnchoredDirectory {
   constructor(
     readonly path: string,
     readonly parent?: AnchoredDirectory,
-    private strict = false,
+    private strict: boolean | "shared-data" = false,
     private allowSystemOwner = false,
   ) {
     if (!isAbsolute(path)) throw Error("Absolute trusted root required");
@@ -102,7 +102,10 @@ export class AnchoredDirectory {
       !path.isDirectory() ||
       (current.uid !== BigInt(process.getuid?.() ?? -1) &&
         !(this.allowSystemOwner && current.uid === 0n)) ||
-      (current.mode & BigInt(this.strict ? 0o077 : 0o022)) !== 0n ||
+      // The service data mount may be 0775. Control records still require private directories.
+      (current.mode &
+        BigInt(this.strict === "shared-data" ? 0o002 : this.strict ? 0o077 : 0o022)) !==
+        0n ||
       !sameInode(identity(this.stat), identity(current)) ||
       !sameInode(identity(current), identity(path))
     )

@@ -155,7 +155,10 @@ export function createDataExecutionRuntime(deps: {
   const closing = new AbortController();
   function requireJournal() {
     if (!journal)
-      throw new DataExecutionRuntimeUnavailable("Durable control prerequisites are unavailable");
+      throw Object.assign(
+        new DataExecutionRuntimeUnavailable("Durable control prerequisites are unavailable"),
+        { code: "DATA_RECEIVER_UNAVAILABLE" },
+      );
     return journal;
   }
   async function observationContext(record: DataExecutionRecord): Promise<DataExecutionContext> {
@@ -596,7 +599,11 @@ export function createDataExecutionRuntime(deps: {
   }
   return {
     async admit(input, options) {
-      if (closed) throw new DataExecutionRuntimeUnavailable("Data execution runtime is closed");
+      if (closed)
+        throw Object.assign(
+          new DataExecutionRuntimeUnavailable("Data execution runtime is closed"),
+          { code: "DATA_RECEIVER_UNAVAILABLE" },
+        );
       requireJournal();
       const { created, record } = await store.admit(input, options);
       if (created)

@@ -35,6 +35,8 @@
       "INTERNAL_API_URL": "${INTERNAL_API_URL:-http://openmapx-api:3001}",
       "MOTIS_URL": "${MOTIS_URL:-http://openmapx-motis:8080}",
       "MOTIS_STAGING_URL": "${MOTIS_STAGING_URL:-http://openmapx-motis-staging:8080}",
+      "OPENMAPX_ALLOWED_REGIONS": "${OPENMAPX_ALLOWED_REGIONS:-europe/germany}",
+      "OPENMAPX_ALLOWED_COUNTRIES": "${OPENMAPX_ALLOWED_COUNTRIES:-DE}",
       "OPENMAPX_REGION": "${OPENMAPX_REGION:-}",
       "OPENMAPTILES_FONTS_URL": "${OPENMAPTILES_FONTS_URL:-}",
       "MOTIS_REGION": "${MOTIS_REGION:-}",
@@ -222,6 +224,11 @@
       "target": "/secrets/transitous-feed-proxy.age",
       "readOnly": true,
       "optional": true
+    },
+    {
+      "source": "@infra:state/data-manager/applied",
+      "target": "/var/lib/openmapx/state/data-manager/applied",
+      "readOnly": true
     },
     {
       "source": "@infra:state/data-manager/control",

@@ -70,7 +70,7 @@ describe("POST /admin/operations/:id/preview", () => {
       ok: true,
       input: { region: "europe/germany", countries: ["DE", "AT"], failFast: true },
       preview: [
-        "Update OSM data and dependent builds for europe/germany",
+        "Refresh OSM, transit and map glyphs and sync hardlinks for europe/germany",
         "Limit transit imports to DE, AT",
         "Stop at the first failing step",
       ],

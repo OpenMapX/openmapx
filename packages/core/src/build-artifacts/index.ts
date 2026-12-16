@@ -10,6 +10,7 @@ export {
   observeConfigurationSources,
   verifyConfigurationSourceWitness,
 } from "./configuration-source-witness";
+export * from "./configured-resource-authority";
 export { type ControlInstallation, controlDigest } from "./control-records";
 export {
   createDataConfigurationFenceStore,
@@ -34,7 +35,13 @@ export {
   retainDataUpdatePlan,
   verifyDataUpdatePrerequisites,
 } from "./data-update";
-export { type DataUpdatePlan, dataUpdatePlanSchema } from "./data-update-records";
+export {
+  type DataUpdatePlan,
+  dataUpdatePlanSchema,
+  type HostDataCommand,
+  hostDataCommandFingerprint,
+} from "./data-update-records";
+export * from "./descriptor-file";
 export {
   assertControlExecutionForward,
   attestParentExecution,
@@ -100,13 +107,8 @@ export {
 export {
   cliDataReservation,
   fixedDataBodyFingerprint,
-  fixedDataCommandInput,
-  isFixedSingleDataCommand,
-  planFixedSingleDataCommand,
   readCliDataAttempt,
-  readFixedSingleDataPlan,
   retainCliDataAttempt,
-  retainFixedSingleDataPlan,
   verifyCliDataTerminal,
 } from "./fixed-data-execution";
 export {

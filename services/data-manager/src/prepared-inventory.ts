@@ -13,10 +13,10 @@ import {
   verifyPreparedMotisManifest,
   withDataDirectory,
 } from "@openmapx/core/build-artifacts";
-import type { OpsResultFor } from "@openmapx/core/ops";
+import type { DataInventory } from "@openmapx/core/data-manager-contracts";
 import { inspectOsmInventory } from "./osm-inventory";
 
-type Build = OpsResultFor<"data.inspect">["builds"][number];
+type Build = DataInventory["builds"][number];
 const targets = {
   valhalla: ["valhalla", null],
   osrm: ["osrm-graph", "osrm"],
@@ -34,10 +34,7 @@ function readRecord(dataRoot: string, name: string, max = 16384) {
     JSON.parse(dir.read(name, max, false).toString("utf8")),
   );
 }
-export function inspectPreparedInventory(
-  dataRoot: string,
-  osm: OpsResultFor<"data.inspect">["osm"],
-): Build[] {
+export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["osm"]): Build[] {
   return Object.entries(targets).map(([target, [path, service]]) => {
     const row: Build = {
       target: target as Build["target"],
@@ -138,7 +135,7 @@ export function inspectPreparedInventory(
       const layout = buildArtifactSpec(service);
       if (
         evidence.files.some(
-          (file) => !layout.dirs.some((dir) => file.path.startsWith(dir + "/")),
+          (file) => !layout.dirs.some((dir) => file.path.startsWith(`${dir}/`)),
         ) ||
         evidence.inputs.some(
           (file) =>

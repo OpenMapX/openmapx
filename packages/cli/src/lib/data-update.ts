@@ -1,6 +1,5 @@
 import { controlChildOperationKey, fixedDataBodyFingerprint } from "@openmapx/core/build-artifacts";
 import {
-  type DataChildAttempt,
   type DataExecutionInput,
   type DataExecutionStatus,
   dataExecutionStatusSchema,
@@ -24,12 +23,9 @@ export interface DataUpdateOptions {
   failFast: boolean;
   execution: ExecutionRef;
   signal?: AbortSignal;
-  stage?: "data" | "finalize";
-  initialReceipt?: DataWorkflowReceipt;
 }
 export interface DataUpdateEffects {
   checkpoint(receipt: DataWorkflowReceipt): Promise<void>;
-  checkpointAttempt(attempt: DataChildAttempt): Promise<void>;
   /** The installed adapter journals original admission intent before its first POST. */
   runDataStep(step: DataStep, input: DataExecutionInput): Promise<DataExecutionStatus>;
   build(options: { region: string; continueOnError: boolean }): Promise<ServiceBatchResult>;
@@ -86,16 +82,14 @@ export async function runDataUpdate(
   options: DataUpdateOptions,
   effects: DataUpdateEffects,
 ): Promise<DataWorkflowReceipt> {
-  const receipt: DataWorkflowReceipt = options.initialReceipt
-    ? dataWorkflowReceiptSchema.parse(options.initialReceipt)
-    : {
-        version: 1,
-        phase: "osm",
-        children: [],
-        completedBuildIds: [],
-        failedBuildIds: [],
-        skippedBuildIds: [],
-      };
+  const receipt: DataWorkflowReceipt = {
+    version: 1,
+    phase: "osm",
+    children: [],
+    completedBuildIds: [],
+    failedBuildIds: [],
+    skippedBuildIds: [],
+  };
   const save = async () => {
     forward(options);
     await effects.checkpoint(dataWorkflowReceiptSchema.parse(receipt));
@@ -107,14 +101,7 @@ export async function runDataUpdate(
       ["transit", { kind: "transit-sync", countries: options.countries }],
       ["fonts", { kind: "download-fonts" }],
     ];
-    if (
-      options.stage === "finalize" &&
-      (receipt.phase !== "build" ||
-        receipt.children.length !== 3 ||
-        receipt.children.some((c) => c.status !== "succeeded"))
-    )
-      throw Error("Full Update data phase is incomplete");
-    for (const [step, raw] of options.stage === "finalize" ? [] : steps) {
+    for (const [step, raw] of steps) {
       receipt.phase = step;
       await save();
       const input = ordinaryDataExecutionInputSchema.parse(normalizeDataExecutionInput(raw));
@@ -145,7 +132,6 @@ export async function runDataUpdate(
     }
     receipt.phase = "build";
     await save();
-    if (options.stage === "data") return dataWorkflowReceiptSchema.parse(receipt);
     const batch = serviceBatchResultSchema.parse(
       await effects.build({ region: options.region, continueOnError: !options.failFast }),
     );

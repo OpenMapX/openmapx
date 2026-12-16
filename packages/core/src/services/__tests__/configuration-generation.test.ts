@@ -297,6 +297,43 @@ describe("configuration generations", () => {
     );
   });
 
+  it("only exposes the applied plan to Data Manager across commits and rollback", async () => {
+    const { infraDir } = checkout();
+    const manager = service("data-manager");
+    manager.manifest.bindMounts = [
+      {
+        source: "@infra:state/data-manager/applied",
+        target: "/var/lib/openmapx/state/data-manager/applied",
+        readOnly: true,
+      },
+    ];
+    const saved = input({
+      selectedRoots: ["alpha", "data-manager"],
+      serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: "synthetic-secret" } }],
+      platform: { version: 1, defaultRegion: { source: "database", value: "europe/monaco" } },
+    });
+    const commit = () =>
+      commitConfigurationGeneration({ infraDir, services: [...services, manager], input: saved });
+    const first = await commit();
+    const current = join(infraDir, CURRENT_CONFIGURATION);
+    const compose = parseYaml(readFileSync(join(current, GENERATED_COMPOSE_FILE), "utf8"));
+    const [volume] = compose.services["data-manager"].volumes;
+    expect(volume).toBe(
+      "../../../data-manager/applied:/var/lib/openmapx/state/data-manager/applied:ro",
+    );
+    const mount = join(current, volume.split(":")[0]);
+    const read = () => JSON.parse(readFileSync(join(mount, "plan.json"), "utf8"));
+    expect(readdirSync(mount)).toEqual(["plan.json"]);
+    expect(
+      readFileSync(join(current, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
+    ).toContain("synthetic-secret");
+    expect(read()).toEqual({ revisionId: first.revisionId, region: "europe/monaco", plan: [] });
+    const second = await commit();
+    expect(read().revisionId).toBe(second.revisionId);
+    await makeGenerationCurrent(infraDir, first.revisionId);
+    expect(read().revisionId).toBe(first.revisionId);
+  });
+
   it("keeps what was saved for services that are not enabled, for a later render", async () => {
     const { infraDir } = checkout();
     const saved = {

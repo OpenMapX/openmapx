@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { inspectDataInventory, unwrapDataManagerResponse } from "@openmapx/core/data-manager-sdk";
 import { services as coreServices } from "@openmapx/core/server";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
 import type { FastifyInstance } from "fastify";
@@ -27,6 +28,7 @@ import {
   targetCopies,
 } from "../services/backup-targets/target-view";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
+import { dataManagerOptions } from "../services/data-manager-options";
 import { hostControlConfigured, isSelfHostedDeployment } from "../services/deployment-mode";
 import {
   createDirectAdminOpsKey,
@@ -34,7 +36,6 @@ import {
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
 import { jobRunner } from "../services/job-runner";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
@@ -375,12 +376,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   // GET /admin/services/data — data inventory (OSM, builds, MOTIS health)
   registerServiceAdminRoute(app, "getAdminServiceData", async (request) => {
     const [inventory, datasets] = await Promise.all([
-      executeAndWait(
-        createApiOpsClient(),
-        { kind: "data.inspect", ...request.query },
-        createDurableOpsKey("admin.data.inspect", JSON.stringify(request.query)),
-        { signal: AbortSignal.timeout(30_000) },
-      ),
+      inspectDataInventory(request.query, dataManagerOptions()).then(unwrapDataManagerResponse),
       readDataManagerDatasets(),
     ]);
     const osmExtract = osmExtractFor(inventory.osm, datasets);

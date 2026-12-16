@@ -15,7 +15,6 @@ import {
   readFixedCliSpawnIntent,
   retainAdmittedControlExecution,
   retainControlEffectReceipt,
-  retainDataUpdatePlan,
   settleArtifactTargetLeaseChild,
   verifiedParentForArtifactDelegation,
   verifiedRetainedControlParent,
@@ -34,8 +33,6 @@ const contexts = new AsyncLocalStorage<{
   authority: ExecutionHandle;
   installation: ControlInstallation;
   lease?: BorrowedArtifactTargetLease;
-  dataWorkflowInitial?: import("@openmapx/core/ops").DataWorkflowReceipt;
-  dataUpdatePlan?: import("@openmapx/core/build-artifacts").DataUpdatePlan;
 }>();
 
 /** Short-lived standalone commands prune their own finished control records.
@@ -112,7 +109,6 @@ export async function withCliControlContext<T>(
       plan: intent.plan,
       ...(intent.reservations ? { reservations: intent.reservations } : {}),
     });
-    if (intent.dataUpdatePlan) retainDataUpdatePlan(authority, intent.dataUpdatePlan);
     await beginFixedCliExecution(installation, execution);
     if (lease) bindBorrowedControlExecution(lease, authority);
     if (lease) await assertArtifactTargetLeaseForward(lease);
@@ -124,10 +120,6 @@ export async function withCliControlContext<T>(
             authority,
             lease,
             installation,
-            ...(intent.dataUpdatePlan ? { dataUpdatePlan: intent.dataUpdatePlan } : {}),
-            ...(intent.dataWorkflowInitial
-              ? { dataWorkflowInitial: intent.dataWorkflowInitial }
-              : {}),
           },
           run,
         );

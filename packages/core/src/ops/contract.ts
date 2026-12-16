@@ -54,7 +54,6 @@ import {
   configurationApplyResultSchema,
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
-import { dataInspectionResultSchema } from "./data-inventory-records";
 import {
   DIAGNOSTIC_CHECK_ID_PATTERN,
   DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
@@ -64,7 +63,6 @@ import {
   diagnosticCheckSchema,
 } from "./diagnostic-checks";
 import { ignoringUnknownKeys } from "./ignore-unknown-keys";
-import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import {
   RELEASE_MAINTENANCE_BUDGET_MS,
@@ -178,21 +176,6 @@ export const OPS_OPERATION_KINDS = [
   "serviceSelection.apply",
   "serviceSelection.inspect",
   "vault.apply",
-  "data.inspect",
-  "data.downloadOsm",
-  "data.downloadFonts",
-  "data.update",
-  "data.convertOverpass",
-  "data.link",
-  "data.clean",
-  "data.generateApiKeys",
-  "data.overtureSync",
-  "data.overturePull",
-  "data.overtureIngest",
-  "data.overtureExtract",
-  "data.overtureConflate",
-  "data.searchIndexBuild",
-  "data.notablePlacesBuild",
   "postgis.capacity.inspect",
 ] as const;
 
@@ -291,21 +274,6 @@ export const OPS_KIND_POLICIES = {
   "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "serviceSelection.inspect": sync("api", 15_000),
   "vault.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "data.inspect": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
-  "data.downloadOsm": asyncEffect("api", 24 * 3600_000),
-  "data.downloadFonts": asyncEffect("api", 24 * 3600_000),
-  "data.update": asyncEffect("api", 24 * 3600_000),
-  "data.convertOverpass": asyncEffect("api", 24 * 3600_000),
-  "data.link": asyncEffect("api", 10 * 60_000),
-  "data.clean": asyncEffect("api", 10 * 60_000),
-  "data.generateApiKeys": asyncEffect("api", 10 * 60_000),
-  "data.overtureSync": asyncEffect("api", 24 * 3600_000),
-  "data.overturePull": asyncEffect("api", 24 * 3600_000),
-  "data.overtureIngest": asyncEffect("api", 24 * 3600_000),
-  "data.overtureExtract": asyncEffect("api", 24 * 3600_000),
-  "data.overtureConflate": asyncEffect("api", 24 * 3600_000),
-  "data.searchIndexBuild": asyncEffect("api", 24 * 3600_000),
-  "data.notablePlacesBuild": asyncEffect("api", 24 * 3600_000),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
@@ -336,7 +304,6 @@ const regionIdSchema = z
   .max(128)
   .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
 const resourceIdSchema = z.union([stableIdSchema, regionIdSchema]);
-const countryCodeSchema = z.string().regex(/^[A-Z]{2,3}$/);
 const requestIdSchema = z.string().regex(/^ops1_[A-Za-z0-9_-]{16,64}$/);
 const operationKeySchema = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
 const operationIdSchema = z.string().regex(/^job1_[A-Za-z0-9_-]{16,64}$/);
@@ -594,34 +561,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   serviceSelectionApplyOperationSchema,
   kindOnly("serviceSelection.inspect"),
   vaultApplyOperationSchema,
-  z.strictObject({
-    kind: z.literal("data.inspect"),
-    osmLimit: z.number().int().min(1).max(500).optional(),
-    osmOffset: z.number().int().min(0).max(1000000).optional(),
-  }),
-  z.strictObject({ kind: z.literal("data.downloadOsm"), regionId: regionIdSchema.optional() }),
-  kindOnly("data.downloadFonts"),
-  z.strictObject({
-    kind: z.literal("data.update"),
-    regionId: regionIdSchema.optional(),
-    countryCodes: z.array(countryCodeSchema).max(64).optional(),
-    failFast: z.boolean().optional(),
-  }),
-  z.strictObject({ kind: z.literal("data.convertOverpass"), regionId: regionIdSchema.optional() }),
-  kindOnly("data.link"),
-  z.strictObject({ kind: z.literal("data.clean"), dataTypeId: stableIdSchema }),
-  z.strictObject({ kind: z.literal("data.generateApiKeys"), catalogRevisionId: stableIdSchema }),
-  z.strictObject({ kind: z.literal("data.overtureSync"), regionId: regionIdSchema }),
-  z.strictObject({ kind: z.literal("data.overturePull"), regionId: regionIdSchema }),
-  z.strictObject({ kind: z.literal("data.overtureIngest"), regionId: regionIdSchema }),
-  z.strictObject({ kind: z.literal("data.overtureExtract"), regionId: regionIdSchema }),
-  z.strictObject({
-    kind: z.literal("data.overtureConflate"),
-    regionId: regionIdSchema,
-    restart: z.boolean().optional(),
-  }),
-  z.strictObject({ kind: z.literal("data.searchIndexBuild"), regionId: regionIdSchema }),
-  kindOnly("data.notablePlacesBuild"),
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
@@ -654,7 +593,6 @@ export type OpsRequest = z.infer<typeof opsRequestSchema>;
 
 export function authorizeOpsOperation(role: OpsRole, kind: OpsOperationKind): boolean {
   // Decode retained historical records, but never admit a new remote file writer.
-  if (kind === "data.generateApiKeys") return false;
   return OPS_KIND_POLICIES[kind].role === role;
 }
 
@@ -752,10 +690,6 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (kind: "backup.export.open", backupId: string) => PolicyResult;
-  allowRegion?: (kind: OpsOperationKind, regionId: string) => PolicyResult;
-  allowCountry?: (kind: "data.update", countryCode: string) => PolicyResult;
-  allowDataType?: (dataTypeId: string) => PolicyResult;
-  allowCatalogRevision?: (kind: "data.generateApiKeys", catalogRevisionId: string) => PolicyResult;
   allowTrustedRevision?: (kind: OpsOperationKind, revisionId: string) => PolicyResult;
 }
 const NEVER_MANAGE = new Set(["ops-agent", "traefik"]);
@@ -783,33 +717,6 @@ export async function authorizeOpsResources(
     case "serviceSelection.apply":
     case "vault.apply":
       return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
-    case "data.downloadOsm":
-    case "data.convertOverpass":
-      return operation.regionId === undefined
-        ? allowed(policy.allowGlobal?.(operation.kind))
-        : allowed(policy.allowRegion?.(operation.kind, operation.regionId));
-    case "data.update": {
-      const regionAllowed =
-        operation.regionId === undefined
-          ? await allowed(policy.allowGlobal?.(operation.kind))
-          : await allowed(policy.allowRegion?.(operation.kind, operation.regionId));
-      if (!regionAllowed) return false;
-      for (const countryCode of operation.countryCodes ?? []) {
-        if (!(await allowed(policy.allowCountry?.(operation.kind, countryCode)))) return false;
-      }
-      return true;
-    }
-    case "data.overtureSync":
-    case "data.overturePull":
-    case "data.overtureIngest":
-    case "data.overtureExtract":
-    case "data.overtureConflate":
-    case "data.searchIndexBuild":
-      return allowed(policy.allowRegion?.(operation.kind, operation.regionId));
-    case "data.clean":
-      return allowed(policy.allowDataType?.(operation.dataTypeId));
-    case "data.generateApiKeys":
-      return allowed(policy.allowCatalogRevision?.(operation.kind, operation.catalogRevisionId));
     default:
       return "serviceId" in operation ? true : allowed(policy.allowGlobal?.(operation.kind));
   }
@@ -976,10 +883,6 @@ export {
 } from "./configuration-result-records";
 
 const revision = configurationApplyResultSchema;
-const data = z.strictObject({
-  completed: z.literal(true),
-  resourceId: resourceIdSchema.optional(),
-});
 const systemCoreServiceId = z.enum(RELEASE_PINNED_SERVICE_IDS);
 const dockerImageId = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const pinnedImageReference = z
@@ -1534,21 +1437,6 @@ export const OPS_RESULT_SCHEMAS = {
     roots: z.array(serviceIdSchema).max(256),
   }),
   "vault.apply": revision,
-  "data.inspect": dataInspectionResultSchema,
-  "data.downloadOsm": data,
-  "data.downloadFonts": data,
-  "data.update": data.extend({ dataWorkflow: dataWorkflowReceiptSchema.optional() }),
-  "data.convertOverpass": data,
-  "data.link": data,
-  "data.clean": data,
-  "data.generateApiKeys": data,
-  "data.overtureSync": data,
-  "data.overturePull": data,
-  "data.overtureIngest": data,
-  "data.overtureExtract": data,
-  "data.overtureConflate": data,
-  "data.searchIndexBuild": data,
-  "data.notablePlacesBuild": data,
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 
@@ -2002,8 +1890,6 @@ export function opsResourceId(operation: OpsOperation): string {
   if ("repository" in operation) return operation.repository;
   if ("extensionId" in operation && operation.extensionId) return operation.extensionId;
   if ("integrationId" in operation) return operation.integrationId;
-  if ("regionId" in operation && operation.regionId) return operation.regionId;
-  if ("dataTypeId" in operation) return operation.dataTypeId;
   if ("revisionId" in operation) return operation.revisionId;
   return operation.kind;
 }

@@ -1161,6 +1161,42 @@ export function readAppliedPlatformConfiguration(
     : platformConfigurationSchema.parse(resolved.platform);
 }
 
+// Mount a directory so atomic file replacements are visible to a running
+// container. Never expose the generation tree, which includes service secrets.
+function appliedDataPlan(infraDir: string) {
+  return join(infraDir, "state/data-manager/applied/plan.json");
+}
+
+// Invalidate before moving the pointer. An interrupted switch must never leave
+// a previous revision usable. Reapplying even the same generation repairs it.
+async function invalidateDataPlan(infraDir: string) {
+  const path = appliedDataPlan(infraDir);
+  if (!existsSync(path)) return;
+  rmSync(path);
+  await syncDirectory(dirname(path));
+}
+
+async function publishDataPlan(infraDir: string, revisionId: string) {
+  const path = appliedDataPlan(infraDir);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const region = resolvePlatformConfiguration({ saved: readAppliedPlatformConfiguration(infraDir) })
+    .values.defaultRegion;
+  const plan = JSON.parse(
+    readOwnGenerationFile(
+      join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATED_HARDLINK_PLAN_FILE),
+      [0o400n, 0o600n],
+    ),
+  );
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeDurable(temporary, JSON.stringify({ revisionId, region, plan }), 0o600);
+    renameSync(temporary, path);
+    await syncDirectory(dirname(path));
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
 export interface GenerationRelease {
   manifest: ReleaseManifest;
   manifestDigest: string;
@@ -2180,6 +2216,7 @@ export async function makeGenerationCurrent(
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const nonce = randomUUID().replaceAll("-", "");
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      await invalidateDataPlan(infraDir);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       try {
         renameSync(pointerTemporary, pointer);
@@ -2190,6 +2227,7 @@ export async function makeGenerationCurrent(
       }
       await syncDirectory(dirname(pointer));
     }
+    await publishDataPlan(infraDir, revisionId);
     if (!parseServiceIdList((options.env ?? process.env)[SERVICE_SELECTION_ENV]))
       writeServiceSelectionFile(infraDir, roots);
     if (dynamic)
@@ -2521,6 +2559,7 @@ async function commitOwnedConfigurationFiles(
     if (currentRevisionId !== revisionId) {
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      await invalidateDataPlan(infraDir);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       renameSync(pointerTemporary, pointer);
       // The rename is the commit point. Record evidence BEFORE any fallible sync/follow-up.
@@ -2541,6 +2580,7 @@ async function commitOwnedConfigurationFiles(
         serviceFileReport: [],
       };
     }
+    await publishDataPlan(infraDir, revisionId);
     committed.serviceFileReport.push(
       ...describeServiceFiles({
         release,

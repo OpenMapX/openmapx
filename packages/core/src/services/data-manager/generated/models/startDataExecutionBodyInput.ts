@@ -24,6 +24,31 @@ export type StartDataExecutionBodyInput =
       acknowledgeLicenseChanges: boolean;
     }
   | {
+      kind: "link-current";
+      /** @pattern ^cfg1_[A-Za-z0-9_-]{43}$ */
+      revisionId: string;
+    }
+  | {
+      kind: "clean-data";
+      target:
+        | "all"
+        | "osm"
+        | "osm-bz2"
+        | "overpass"
+        | "fonts"
+        | "mbtiles"
+        | "tiles"
+        | "osm-pbf"
+        | "osm-pbf-bz2"
+        | "gtfs"
+        | "tile-fonts"
+        | "tile-mbtiles"
+        | "osrm-graph"
+        | "otp-graph"
+        | "pelias-placeholder-data"
+        | "pelias-whosonfirst-data";
+    }
+  | {
       kind: "download-osm";
       /**
        * @minLength 1

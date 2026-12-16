@@ -326,6 +326,9 @@ describe.skipIf(
   );
 
   it("reconciles a direct cancellation before admission but keeps unknown children pending", async () => {
+    jobRunner.register("data.operation.run", async () => {
+      throw Error("Unexpected dispatch");
+    });
     const data = await seed("data.operation.run", {}, "cancel_pending");
     const uncertain = await seed(
       "data.operation.run",
@@ -336,6 +339,110 @@ describe.skipIf(
     expect((await row(data.id)).status).toBe("cancelled");
     expect((await row(uncertain.id)).status).toBe("cancel_pending");
   });
+
+  it.each(["admitted", "missing", "cancel"] as const)(
+    "resumes a direct data job from its private checkpoint (%s)",
+    async (mode) => {
+      const job = await seed();
+      const { handleDataOperationJob } = await import("../admin-job-handlers");
+      jobRunner.register(job.type, handleDataOperationJob);
+      const payload = { operation: "download-fonts", version: 1, input: {} };
+      const before = state.opsClients;
+      const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Lost admission reply"));
+      await runner.executeJob(
+        job.id,
+        job.type,
+        payload,
+        {},
+        job.protocol,
+        new AbortController().signal,
+      );
+      const pending = await row(job.id);
+      expect(pending.status).toBe("running");
+      const { jobCheckpoint } = await import("../admin-job-state");
+      const checkpoint = jobCheckpoint(pending.result, pending.protocol);
+      const [saved] = checkpoint?._dataExecutions as Record<string, unknown>[];
+      expect(saved).toMatchObject({ state: "attempted" });
+      fetch.mockClear();
+      const missing = () =>
+        Response.json(
+          { error: "Execution identity is unknown", code: "DATA_EXECUTION_NOT_FOUND" },
+          { status: 404 },
+        );
+      if (mode === "cancel") {
+        const deadlineAt = Number(saved?.deadlineAt);
+        fetch.mockImplementation(async (url) => {
+          if (!String(url).includes("/executions/by-key/")) throw Error("Unexpected request");
+          return Date.now() >= deadlineAt
+            ? Response.json({ error: "Expired", code: "DATA_EXECUTION_EXPIRED" }, { status: 404 })
+            : missing();
+        });
+        await jobRunner.requestCancellation(job.id);
+        expect((await row(job.id)).status).toBe("cancel_pending");
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(deadlineAt + 1);
+        await jobRunner.reconcile();
+        expect((await row(job.id)).status).toBe("cancelled");
+        const lookup = [
+          expect.stringContaining(String(saved?.operationKey)),
+          expect.objectContaining({ method: "GET" }),
+        ];
+        expect(fetch.mock.calls.filter(([url]) => String(url).includes("/executions"))).toEqual([
+          lookup,
+          lookup,
+        ]);
+        return;
+      }
+      if (mode === "missing") fetch.mockImplementationOnce(async () => missing());
+      fetch.mockImplementationOnce(async () =>
+        Response.json(
+          {
+            operationKey: saved?.operationKey,
+            fingerprint: saved?.fingerprint,
+            kind: "download-fonts",
+            id: randomUUID(),
+            admittedAt: Date.now(),
+            deadlineAt: saved?.deadlineAt,
+            status: "succeeded",
+            publication: "committed",
+            cancellationRequestedAt: null,
+            progress: 1,
+            diagnostics: { tail: [], truncated: false },
+          },
+          { status: mode === "admitted" ? 200 : 202 },
+        ),
+      );
+      await runner.executeJob(
+        job.id,
+        job.type,
+        payload,
+        checkpoint,
+        pending.protocol,
+        new AbortController().signal,
+        true,
+      );
+      expect(fetch).toHaveBeenCalledTimes(mode === "admitted" ? 1 : 2);
+      if (mode === "missing")
+        expect(fetch).toHaveBeenLastCalledWith(
+          expect.stringContaining("/executions"),
+          expect.objectContaining({
+            method: "POST",
+            body: expect.stringContaining(String(saved?.operationKey)),
+          }),
+        );
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining(String(saved?.operationKey)),
+        expect.objectContaining({ method: "GET" }),
+      );
+      expect(await row(job.id)).toMatchObject({
+        status: "succeeded",
+        progress: 100,
+        result: { operation: "download-fonts" },
+      });
+      expect((await row(job.id)).result).not.toHaveProperty("_dataExecutions");
+      expect(state.opsClients).toBe(before);
+    },
+  );
 
   it("only allows queued integration reloads to be canceled", async () => {
     const queued = await seed("integration.reload", {}, "queued");
@@ -859,7 +966,7 @@ describe.skipIf(
     const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
     async function seedObserved(status: "running" | "cancel_pending") {
       const job = await seed(
-        "data.operation.run",
+        "compose.render",
         {
           observation: {
             state: "unknown",

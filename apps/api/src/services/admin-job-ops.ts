@@ -926,10 +926,7 @@ export async function resumeAdminJobObservation(
     return { ...evidence, ...completion.result };
   // Single-effect jobs have a complete retained receipt. Multi-step workflows
   // require the original completion checkpoint; observing a render is not apply.
-  if (
-    ["data.operation.run", "system.diagnostics.collect"].includes(ctx.jobType ?? "") &&
-    entries.length === 1
-  )
+  if (ctx.jobType === "system.diagnostics.collect" && entries.length === 1)
     return { ...evidence, ...((entries[0]?.result as Record<string, unknown>) ?? {}) };
   throw new OpsObservationPending(
     {
@@ -968,7 +965,7 @@ export type AdminJobCancellationOutcome = "canceled" | "completed" | "already_te
 export async function cancelAdminJobOperations(
   result: unknown,
   protocol: unknown,
-  client: ApiOpsClient = createApiOpsClient(),
+  client: ApiOpsClient | undefined = undefined,
   options: CancelAdminJobOperationsOptions = {},
 ): Promise<AdminJobCancellationOutcome> {
   // The runner re-reads the job after claiming it. A concurrent cancellation
@@ -976,12 +973,10 @@ export async function cancelAdminJobOperations(
   const latestProtocol = protocol ?? options.context?.protocol;
   const projection = readProjection(latestProtocol, result);
   const pending = Object.values(projection.operations);
-  const backend = await cancelAdminDataChildren(result, pending, options);
-  // Reconcile every known root even when a backend sibling remains pending.
-  // No agent projection is not proof that no registered backend remains.
-  // Known descendants have been explicitly canceled/observed above; missing
-  // original parent containment still keeps the application pending.
+  if (options.context?.jobType === "data.operation.run")
+    return cancelAdminDataChildren(result, options);
   if (pending.length === 0) return "pending";
+  client ??= createApiOpsClient();
   const sleep =
     options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const pollIntervalMs = options.pollIntervalMs ?? 250;
@@ -996,7 +991,7 @@ export async function cancelAdminJobOperations(
   const canCancel = (operation: ProjectedOperation) =>
     operation.kind !== "configurationMaintenance.settle";
   // Send cancellation before a held sibling can make observation return pending.
-  if (pending.length > 1 || backend !== "none")
+  if (pending.length > 1)
     for (const operation of pending) {
       if (!canCancel(operation)) continue;
       if (operation.phase === "refused" || operation.terminal || options.signal?.aborted) continue;
@@ -1265,15 +1260,6 @@ export async function cancelAdminJobOperations(
           : "already_terminal",
     );
   }
-  const latestBackend = await cancelAdminDataChildren(
-    options.context?.checkpointResult ?? result,
-    pending,
-    options,
-  );
-  if (backend === "pending" || latestBackend === "pending") return "pending";
-  if (backend === "contained" || latestBackend === "contained") outcomes.push("contained");
-  else if (backend === "already_terminal" || latestBackend === "already_terminal")
-    outcomes.push("already_terminal");
   if (outcomes.includes("contained")) return "canceled";
   return outcomes.every((outcome) => outcome === "succeeded") ? "completed" : "already_terminal";
 }

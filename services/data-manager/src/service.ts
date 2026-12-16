@@ -148,6 +148,7 @@ if (controlStartup.installation && configurationFence) {
 }
 
 registerApi(app, {
+  state: dataState,
   catalogReview,
   executionReceiver,
   searchIndexRuntimeState: dispatcher.searchIndexRuntimeState,

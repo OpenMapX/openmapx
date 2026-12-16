@@ -19,7 +19,6 @@ import {
   type OpsJobState,
   type OpsJobStatus,
   type OpsOperation,
-  opsFailureResultSchema,
   opsKindRequiresControlAuthority,
   parseControlRootOperationKey,
 } from "@openmapx/core/ops";
@@ -523,17 +522,8 @@ export class JobTable<Observation = unknown> {
         ({ state, updates, beforeWrite } = settled);
         updatedAt = settled.updatedAt ?? updatedAt;
       }
-      if ((state === "failed" || state === "timed_out") && job.progressResult)
-        updates = {
-          ...updates,
-          failureResult: opsFailureResultSchema.parse({
-            ...job.progressResult,
-            ...updates.failureResult,
-          }),
-        };
       const apply = (entry: JobRecord): JobRecord => {
         Object.assign(entry, updates);
-        if (isTerminalState(state)) delete entry.progressResult;
         entry.updatedAt = updatedAt;
         entry.state = state;
         return entry;
@@ -639,7 +629,6 @@ function persisted(job: JobRecord): PersistedOpsJob {
     parent: job.parent,
     ...(job.diagnostics ? { diagnostics: job.diagnostics } : {}),
     ...(job.failureResult ? { failureResult: job.failureResult } : {}),
-    ...(job.progressResult ? { progressResult: job.progressResult } : {}),
     role: job.role,
     operation: job.operation,
     operationId: job.operationId,

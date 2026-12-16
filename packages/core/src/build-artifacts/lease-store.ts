@@ -308,9 +308,6 @@ export type ControlRecipient = LeaseRecipient;
 export type ControlChildPhase =
   | "lifecycle"
   | "data-link"
-  | "data-clean"
-  | "data-workflow"
-  | "data-finalization"
   | "configuration-fence"
   | "configuration-commit"
   | "maintenance-hardlinks"
@@ -325,22 +322,7 @@ export type ControlChildPhase =
   | "release-helper";
 export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string[]>> = {
   lifecycle: ["service.start"],
-  "data-link": ["data.link", "configuration.hardlinks.apply"],
-  "data-clean": ["data.clean"],
-  "data-finalization": ["data.update"],
-  "data-workflow": [
-    "data.update",
-    "data.downloadOsm",
-    "data.downloadFonts",
-    "data.convertOverpass",
-    "data.overtureSync",
-    "data.overturePull",
-    "data.overtureIngest",
-    "data.overtureExtract",
-    "data.overtureConflate",
-    "data.searchIndexBuild",
-    "data.notablePlacesBuild",
-  ],
+  "data-link": ["configuration.hardlinks.apply"],
   "configuration-fence": ["configuration-maintenance.prepare"],
   "configuration-commit": ["stack.render", "serviceSelection.apply", "vault.apply"],
   "maintenance-hardlinks": ["configuration.hardlinks.apply"],
@@ -802,7 +784,7 @@ export function verifyFiniteControlEdge(
   if (
     role === "ops-agent" &&
     recipient === "fixed-cli" &&
-    ["lifecycle", "data-link", "data-clean", "data-finalization"].includes(phase) &&
+    ["lifecycle", "data-link"].includes(phase) &&
     childPhaseKinds[phase].includes(kind)
   )
     return [];
