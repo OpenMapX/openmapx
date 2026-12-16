@@ -112,24 +112,9 @@ const extract = (region: string, sizeBytes: number, osmBoundary?: Boundary) => (
 });
 const germany = extract("europe/germany", 4_900, GERMANY);
 const france = extract("europe/france", 4_400, FRANCE);
-/** The inventory of the OSM data directory: these files and sizes. */
-const inventory = (...files: Array<[string, number]>) => ({
-  items: files.map(([filename, sizeBytes]) => ({
-    artifactId: `osm:${filename}`,
-    filename,
-    region: null,
-    sizeBytes,
-    modifiedAt: "2026-12-01T00:00:00.000Z",
-    sourceFingerprint: null,
-    fingerprintState: "missing" as const,
-  })),
-  total: files.length,
-  limit: 50,
-  offset: 0,
-  unavailable: false,
-});
+const current = <T extends object>(dataset: T) => ({ ...dataset, current: true });
 
-it("gives regol-server the boundary of the extract it reads, and Overpass none", async () => {
+it("gives regol-server the boundary of the extract data-manager marks current, and Overpass none", async () => {
   vi.stubEnv("OPS_AGENT_URL", "");
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   await initServiceRegistry();
@@ -140,43 +125,28 @@ it("gives regol-server the boundary of the extract it reads, and Overpass none",
       getOsmQueryEngineState().engines.map((engine) => [engine.serviceId, engine.coverage]),
     );
 
-  const osm = inventory(["europe-germany.osm.pbf", 4_900]);
-  await refreshOsmQueryEngineCoverage(log, async () => ({ osm, datasets: [germany] }));
+  await refreshOsmQueryEngineCoverage(log, async () => [current(germany)]);
   expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
 
-  // An unreachable inventory or data-manager keeps the last coverage, and says so once.
+  // An unreachable data-manager keeps the last coverage, and says so once.
   const down = async () => Promise.reject(new Error("down"));
   await refreshOsmQueryEngineCoverage(log, down);
   await refreshOsmQueryEngineCoverage(log, down);
   expect(log.warn).toHaveBeenCalledTimes(1);
   expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
 
-  await refreshOsmQueryEngineCoverage(log, async () => ({ osm: inventory(), datasets: [germany] }));
+  await refreshOsmQueryEngineCoverage(log, async () => [germany]);
   expect(coverage()).toEqual({ "regol-server": undefined, overpass: undefined });
 });
 
-it("takes the boundary of the extract on disk, not of an earlier one data-manager still records", () => {
+it("takes the boundary of the current extract, not of an earlier one data-manager still records", () => {
   // Germany was downloaded earlier and France replaced it: a Munich query must not count as covered.
-  const linkedFrance = inventory(["europe-france.osm.pbf", 4_400]);
-  expect(osmExtractCoverage(linkedFrance, [germany, france])).toEqual([FRANCE]);
-  expect(osmExtractCoverage(linkedFrance, [germany])).toBeUndefined();
+  expect(osmExtractCoverage([germany, current(france)])).toEqual([FRANCE]);
 });
 
-it("knows no extract coverage unless exactly one file and one record with a boundary match", () => {
-  const both = inventory(["europe-france.osm.pbf", 4_400], ["europe-germany.osm.pbf", 4_900]);
-  expect(osmExtractCoverage(both, [germany, france])).toBeUndefined();
-  expect(osmExtractCoverage(inventory(), [germany])).toBeUndefined();
-  expect(
-    osmExtractCoverage({ ...inventory(["europe-germany.osm.pbf", 4_900]), unavailable: true }, [
-      germany,
-    ]),
-  ).toBeUndefined();
-  expect(
-    osmExtractCoverage(inventory(["europe-germany.osm.pbf", 5_000]), [germany]),
-  ).toBeUndefined();
-  expect(
-    osmExtractCoverage(inventory(["europe-germany.osm.pbf", 4_900]), [
-      extract("europe/germany", 4_900),
-    ]),
-  ).toBeUndefined();
+it("knows no extract coverage unless one record with a boundary is marked current", () => {
+  expect(osmExtractCoverage([germany, france])).toBeUndefined();
+  expect(osmExtractCoverage([])).toBeUndefined();
+  expect(osmExtractCoverage([current(extract("europe/germany", 4_900))])).toBeUndefined();
+  expect(osmExtractCoverage([current(germany), current(france)])).toBeUndefined();
 });

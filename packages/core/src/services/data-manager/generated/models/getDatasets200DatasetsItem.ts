@@ -20,4 +20,5 @@ export type GetDatasets200DatasetsItem = {
   osmTimestamp?: string;
   osmReplicationUrl?: string;
   osmBoundary?: GetDatasets200DatasetsItemOsmBoundary;
+  current?: boolean;
 };

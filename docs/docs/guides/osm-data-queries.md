@@ -26,7 +26,7 @@ Selecting a specific built-in engine moves it first while enabled. All integrati
 
 ### Coverage of the local extract
 
-regol-server answers only from the one extract in `infra/docker/data/osm/`. When Data Manager downloads an extract, it also fetches the region's boundary from Geofabrik, the `.poly` file beside the extract, and records it. Every 10 minutes the API checks which extract is in that directory and takes the boundary recorded for that file. regol-server then answers only queries whose area lies wholly inside the boundary.
+regol-server answers only from the one extract in `infra/docker/data/osm/`. When Data Manager downloads an extract, it also fetches the region's boundary from Geofabrik, the `.poly` file beside the extract, and records it. Data Manager reports which of its recorded extracts is the file in that directory, and every 10 minutes the API takes that extract's boundary. regol-server then answers only queries whose area lies wholly inside the boundary.
 
 - **Outside the boundary:** the query skips regol-server. It goes to the next enabled engine, or to the public servers if **Allow public Overpass API** is on. With no other permitted engine the query is reported as unavailable, not as an empty result. For example, a Germany extract never answers a query in Tokyo or Prague with an empty list.
 - **Partly outside:** the query goes to the next enabled engine or the public servers first, within the first 30 of its 45 seconds. If none of them may be asked or none answers, including a refused or redirected public request, regol-server answers. Its result is then marked as incomplete internally and not kept in the navigation caches. Features do not show that mark yet.

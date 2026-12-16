@@ -1,13 +1,11 @@
 import type { CoveragePolygon } from "@openmapx/core/coverage";
-import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
-import type { OpsResultFor } from "@openmapx/core/ops";
+import type { ListedDataset } from "@openmapx/core/data-manager-contracts";
 import { services } from "@openmapx/core/server";
 import {
   parseOsmQueryEngineSeed,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
-import { currentOsmDataset, fetchDataManagerDatasets } from "./osm-extract";
+import { fetchDataManagerDatasets } from "./osm-extract";
 import { resolveSettingValues } from "./settings";
 
 let readRegistry:
@@ -90,68 +88,49 @@ export function recomputeOsmQueryEngineState(): void {
 }
 
 /**
- * The boundary of the extract regol-server reads: the one PBF in the OSM data
- * directory, which its link requires, tied to data-manager's record of it by
- * name and size as the admin data view does. Overpass answers from the
- * database it imported, which no file identifies, so its coverage stays
- * unknown.
+ * The boundary of the extract regol-server reads: data-manager marks the
+ * record of the one PBF in the OSM data directory, which regol-server's link
+ * requires, as `current`. Overpass answers from the database it imported,
+ * which no file identifies, so its coverage stays unknown.
  */
 let extractCoverage: readonly CoveragePolygon[] | undefined;
 let coverageReadFailed = false;
 
-type OsmInventory = OpsResultFor<"data.inspect">["osm"];
-
 /**
- * The boundary of the inventory's one extract, from data-manager's record of
- * that file. Unknown without exactly one such file and record, or when the
- * record has no boundary (planet, a file not from Geofabrik, or one
- * downloaded before its boundary was recorded).
+ * The boundary of the record data-manager marks as the current extract.
+ * Unknown when none is marked, or when that record has no boundary (planet,
+ * a file not from Geofabrik, or one downloaded before its boundary was
+ * recorded).
  */
 export function osmExtractCoverage(
-  osm: OsmInventory,
-  datasets: readonly DatasetMetadata[],
+  datasets: readonly ListedDataset[],
 ): CoveragePolygon[] | undefined {
-  const boundary = currentOsmDataset(osm, datasets)?.osmBoundary;
+  const current = datasets.filter((dataset) => dataset.type === "osm-pbf" && dataset.current);
+  const boundary = current.length === 1 ? current[0]?.osmBoundary : undefined;
   return boundary ? [boundary] : undefined;
 }
 
-async function readCurrentExtract(): Promise<{
-  osm: OsmInventory;
-  datasets: readonly DatasetMetadata[];
-}> {
-  const [inventory, datasets] = await Promise.all([
-    executeAndWait(
-      createApiOpsClient(),
-      { kind: "data.inspect" },
-      createDurableOpsKey("osm-coverage.data.inspect", "{}"),
-      { signal: AbortSignal.timeout(30_000) },
-    ),
-    fetchDataManagerDatasets(),
-  ]);
-  return { osm: inventory.osm, datasets };
-}
-
 /**
- * Read regol-server's extract coverage again. When the inventory or
- * data-manager cannot be reached the last coverage stays in place.
+ * Read regol-server's extract coverage again. When data-manager cannot be
+ * reached the last coverage stays in place.
  */
 export async function refreshOsmQueryEngineCoverage(
   log: { warn(error: unknown, message: string): void },
-  read: () => Promise<{
-    osm: OsmInventory;
-    datasets: readonly DatasetMetadata[];
-  }> = readCurrentExtract,
+  read: () => Promise<readonly ListedDataset[]> = fetchDataManagerDatasets,
 ): Promise<void> {
-  let current: Awaited<ReturnType<typeof read>>;
+  let datasets: readonly ListedDataset[];
   try {
-    current = await read();
+    datasets = await read();
   } catch (error) {
     if (!coverageReadFailed)
-      log.warn(error, "OSM extract coverage could not be read. Keeping the last.");
+      log.warn(
+        error,
+        "OSM extract coverage could not be read from data-manager. Keeping the last.",
+      );
     coverageReadFailed = true;
     return;
   }
   coverageReadFailed = false;
-  extractCoverage = osmExtractCoverage(current.osm, current.datasets);
+  extractCoverage = osmExtractCoverage(datasets);
   recomputeOsmQueryEngineState();
 }

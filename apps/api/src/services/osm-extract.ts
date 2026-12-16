@@ -1,4 +1,4 @@
-import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
+import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import { envString } from "@openmapx/core/server-env";
@@ -38,34 +38,28 @@ function isTimestamp(value: string | undefined): value is string {
 }
 
 /**
- * The record data-manager keeps for the one PBF the inventory found: the
- * same file name and size, so a record of an earlier or another file is never
- * taken for this one's. None when the inventory holds no file or several.
+ * The extract time data-manager recorded for the PBF the inventory found:
+ * the same file name and size, so a record of an earlier or another file is
+ * never shown as this one's.
  */
-export function currentOsmDataset(
+export function osmExtractFor(
   osm: OsmInventory,
   datasets: readonly DatasetMetadata[],
-): DatasetMetadata | undefined {
+): OsmExtract | undefined {
   // This is an instance-wide summary. A paged/multi-extract inventory cannot
   // identify one file as the current extract merely by its ordering.
   if (osm.unavailable || osm.total !== 1 || osm.offset !== 0 || osm.items.length !== 1)
     return undefined;
   const file = osm.items[0];
   if (!file) return undefined;
-  const matches = datasets.filter(
+  const dataset = datasets.find(
     (d) =>
-      d.type === "osm-pbf" && basename(d.path) === file.filename && d.sizeBytes === file.sizeBytes,
+      d.type === "osm-pbf" &&
+      basename(d.path) === file.filename &&
+      d.sizeBytes === file.sizeBytes &&
+      isTimestamp(d.osmTimestamp),
   );
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-/** The extract time data-manager recorded for the PBF the inventory found. */
-export function osmExtractFor(
-  osm: OsmInventory,
-  datasets: readonly DatasetMetadata[],
-): OsmExtract | undefined {
-  const dataset = currentOsmDataset(osm, datasets);
-  if (!dataset || !isTimestamp(dataset.osmTimestamp)) return undefined;
+  if (!dataset?.osmTimestamp) return undefined;
   const replicationUrl = httpsUrl(dataset.osmReplicationUrl);
   return {
     timestamp: new Date(dataset.osmTimestamp).toISOString(),
@@ -74,7 +68,7 @@ export function osmExtractFor(
 }
 
 /** The datasets data-manager has recorded; throws when it cannot be reached. */
-export async function fetchDataManagerDatasets(): Promise<DatasetMetadata[]> {
+export async function fetchDataManagerDatasets(): Promise<ListedDataset[]> {
   const response = await dm.getDatasets({
     transport: dm.createDataManagerTransport({
       baseUrl: envString("DATA_MANAGER_URL", DATA_MANAGER_URL_DEFAULT),
@@ -87,6 +81,6 @@ export async function fetchDataManagerDatasets(): Promise<DatasetMetadata[]> {
 }
 
 /** The datasets data-manager has recorded, or none when it cannot be reached. */
-export async function readDataManagerDatasets(): Promise<DatasetMetadata[]> {
+export async function readDataManagerDatasets(): Promise<ListedDataset[]> {
   return fetchDataManagerDatasets().catch(() => []);
 }

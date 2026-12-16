@@ -43,7 +43,15 @@ export const datasetMetadataSchema = z.strictObject({
     })
     .optional(),
 });
-export const datasetsSchema = z.strictObject({ datasets: z.array(datasetMetadataSchema) });
+/**
+ * A dataset as data-manager lists it. `current` marks the `osm-pbf` record of
+ * the one PBF in the OSM data directory, by file name and size; it is worked
+ * out when the list is read and never stored.
+ */
+export const listedDatasetSchema = datasetMetadataSchema.extend({
+  current: z.boolean().optional(),
+});
+export const datasetsSchema = z.strictObject({ datasets: z.array(listedDatasetSchema) });
 export const reloadDatasetsSchema = z.strictObject({ ok: z.literal(true), datasets: countSchema });
 const linkIdentity = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 export const hardlinkEntrySchema = z.strictObject({
@@ -98,6 +106,7 @@ export const unreadyStatusSchema = z.strictObject({
 });
 export type DatasetType = z.infer<typeof datasetTypeSchema>;
 export type DatasetMetadata = z.infer<typeof datasetMetadataSchema>;
+export type ListedDataset = z.infer<typeof listedDatasetSchema>;
 export type HardlinkEntry = z.infer<typeof hardlinkEntrySchema>;
 export type DataManagerStatus =
   | z.infer<typeof readyStatusSchema>

@@ -36717,6 +36717,9 @@
                               "exclusions"
                             ],
                             "additionalProperties": false
+                          },
+                          "current": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
