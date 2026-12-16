@@ -471,8 +471,17 @@ export function createDataExecutionRuntime(deps: {
             record.input.kind === "traffic-maintenance" ||
             record.input.kind === "traffic-predicted"
           ) {
-            while ((await trafficRequestState(context).catch(() => "pending")) === "pending")
+            for (;;) {
+              const state = await trafficRequestState(context).catch(() => "pending");
+              if (state === "absent") return;
+              if (state !== "pending") {
+                // Publication records the submitted request even if cancellation
+                // interrupted the local waiter. Recovery uses the same rule.
+                await context.checkpoint({ publication: "committed" });
+                return;
+              }
               await settleDelay(1000);
+            }
           }
         }
         // No statement of the worker outlives it: its connections close

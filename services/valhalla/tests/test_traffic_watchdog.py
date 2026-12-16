@@ -963,12 +963,48 @@ class TrafficWatchdogTest(unittest.TestCase):
                     signal.signal(sig, handler)
             self.assertTrue((graph / watchdog.UNVERIFIED_GENERATIONS).exists())
 
+    def test_invalid_requests_cannot_take_the_committed_manifest_shortcut(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            generation = watchdog.tile_generation(graph_tiles(graph))
+            path = graph / ".traffic-request.json"
+            for bad in ({"plan": "unknown"}, {"expectedGeneration": 7},
+                        {"plan": "apply-predicted-and-rebuild"},
+                        {"plan": "apply-predicted-and-rebuild", "preparedGeneration": "../other"},
+                        {"preparedGeneration": None}, {"deadlineAt": "tomorrow"},
+                        {"plan": "refreshWaysToEdges", "preparedGeneration": str(uuid.uuid4())}):
+                operation = uuid.uuid4().hex * 2
+                watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST,
+                                     dict(manifest(generation), operationId=operation))
+                request = dict(operationId=operation, plan="rebuild-extract",
+                               expectedGeneration=generation, deadlineAt=int(time.time()*1000)+60000)
+                watchdog.atomic_json(path, {**request, **bad})
+                self.assertIsNone(watchdog.pending_request(graph))
+                result = watchdog.read_json(graph / ".traffic-result.json")
+                self.assertEqual(result["operationId"], operation)
+                self.assertFalse(result["ok"])
+            for raw in ("{", "[]", "{}", '{"operationId": 1}', '{"operationId": "bad"}'):
+                path.write_text(raw)
+                self.assertIsNone(watchdog.pending_request(graph))
+
+    def test_expired_request_is_refused_unless_already_fenced(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            request = dict(operationId="f"*64, plan="rebuild-extract",
+                           expectedGeneration=None, deadlineAt=1)
+            watchdog.atomic_json(graph / ".traffic-request.json", request)
+            watchdog.atomic_json(graph / watchdog.MAINTENANCE_FENCE, request)
+            self.assertEqual(watchdog.pending_request(graph), request)
+            (graph / watchdog.MAINTENANCE_FENCE).unlink()
+            self.assertIsNone(watchdog.pending_request(graph))
+            self.assertFalse(watchdog.read_json(graph / ".traffic-result.json")["ok"])
+
     def test_a_crash_after_manifest_publication_skips_tools_but_requires_health(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
             generation = watchdog.tile_generation(graph_tiles(graph))
             request = {"operationId": "c" * 64, "plan": "rebuild-extract",
-                       "expectedGeneration": None}
+                       "expectedGeneration": None, "deadlineAt": int(time.time()*1000)+60000}
             watchdog.atomic_json(graph / ".traffic-request.json", request)
             watchdog.atomic_json(graph / watchdog.MAINTENANCE_FENCE, request)
             watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST,
@@ -987,18 +1023,28 @@ class TrafficWatchdogTest(unittest.TestCase):
             self.assertFalse(watchdog.read_json(graph / ".traffic-result.json")["ok"])
 
     def test_pending_online_refresh_runs_beside_one_engine_until_disable(self):
+        self.online_refresh(False)
+
+    def test_failed_online_refresh_restores_map_even_after_a_crash(self):
+        self.online_refresh(True)
+
+    def online_refresh(self, fail):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
             tiles = graph_tiles(graph)
             request = {"operationId": "e" * 64, "plan": "refreshWaysToEdges",
-                       "expectedGeneration": None}
+                       "expectedGeneration": None, "deadlineAt": int(time.time()*1000)+60000}
             watchdog.atomic_json(graph / ".traffic-request.json", request)
+            if fail:
+                (graph / ".traffic-way-edges.previous").write_text("original")
+                (tiles / "way_edges.txt").write_text("partial from crash")
             tool = graph / "valhalla_ways_to_edges"
             tool.write_text(
                 '#!/bin/sh\nset -eu\ncd "$(dirname "$2")"\n'
                 "test ! -e .traffic-maintenance.json\n"
                 "cp traffic-engine.json observed.json\n"
-                "echo 42,1,1 > valhalla_tiles/way_edges.txt\n"
+                + ("cat valhalla_tiles/way_edges.txt > before.txt\necho partial > valhalla_tiles/way_edges.txt\nexit 1\n"
+                   if fail else "echo 42,1,1 > valhalla_tiles/way_edges.txt\n")
             )
             tool.chmod(0o700)
             handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
@@ -1015,8 +1061,11 @@ class TrafficWatchdogTest(unittest.TestCase):
                 for sig, handler in handlers.items():
                     signal.signal(sig, handler)
             self.assertEqual(code, 78)
-            self.assertTrue(watchdog.read_json(graph / ".traffic-result.json")["ok"])
-            self.assertEqual((tiles / "way_edges.txt").read_text(), "42,1,1\n")
+            self.assertEqual(watchdog.read_json(graph / ".traffic-result.json")["ok"], not fail)
+            if fail:
+                self.assertEqual((graph / "before.txt").read_text(), "original")
+            self.assertEqual((tiles / "way_edges.txt").read_text(), "original" if fail else "42,1,1\n")
+            self.assertFalse((graph / ".traffic-way-edges.previous").exists())
             self.assertEqual(watchdog.read_json(graph / "observed.json"),
                              watchdog.read_json(graph / "traffic-engine.json"))
 
@@ -1025,7 +1074,7 @@ class TrafficWatchdogTest(unittest.TestCase):
             graph = pathlib.Path(root)
             tiles = graph_tiles(graph)
             request = {"operationId": "a" * 64, "plan": "rebuild-extract",
-                       "expectedGeneration": None}
+                       "expectedGeneration": None, "deadlineAt": int(time.time()*1000)+60000}
             watchdog.atomic_json(graph / ".traffic-request.json", request)
             (graph / "traffic.tar").write_bytes(b"interrupted")
             tools = []
@@ -1067,10 +1116,18 @@ class TrafficWatchdogTest(unittest.TestCase):
             prepared = str(uuid.uuid4())
             (graph / "predicted-csv" / prepared).mkdir(parents=True)
             request = {"operationId": "b" * 64, "plan": "apply-predicted-and-rebuild",
-                       "preparedGeneration": prepared, "expectedGeneration": generation}
+                       "preparedGeneration": prepared, "expectedGeneration": generation, "deadlineAt": int(time.time()*1000)+60000}
             (graph / "traffic.tar").write_bytes(fixture())
 
+            copies = []
+
             def tool(argv, **kwargs):
+                if argv == ["cp", "--help"]:
+                    return subprocess.CompletedProcess(argv, 0, stdout=b"--reflink")
+                if argv[0] == "cp":
+                    copies.append(argv)
+                    shutil.copytree(argv[-2], argv[-1])
+                    return
                 if argv[0] == "valhalla_add_predicted_traffic":
                     self.assertEqual(tile.read_bytes(), b"level zero")
                     tile.write_bytes(b"updated")
@@ -1082,14 +1139,16 @@ class TrafficWatchdogTest(unittest.TestCase):
             with patch.object(subprocess, "run", tool):
                 with self.assertRaises(ValueError):
                     watchdog.rebuild(graph, dict(request, expectedGeneration="f"*64), graph / "state")
-                with self.assertRaises(ValueError):
-                    watchdog.rebuild(graph, dict(request, preparedGeneration="../other"), graph / "state")
                 self.assertFalse((graph / watchdog.MAINTENANCE_FENCE).exists())
                 with patch.object(watchdog, "clear_offline", side_effect=ValueError):
                     with self.assertRaises(ValueError):
                         watchdog.rebuild(graph, request, graph / "state")
                 self.assertTrue((graph / watchdog.MAINTENANCE_FENCE).exists())
-                watchdog.rebuild(graph, request, graph / "state")
+                self.assertEqual(copies, [["cp", "-a", "--reflink=auto",
+                                           str(graph / ".traffic-previous/valhalla_tiles"), str(tiles)]])
+                with patch.object(shutil, "which", return_value=None):
+                    watchdog.rebuild(graph, request, graph / "state")
+                self.assertEqual(len(copies), 1)
                 self.assertEqual(tile.read_bytes(), b"updated")
                 self.assertEqual(watchdog.valid_generations(watchdog.read_json(
                     graph / watchdog.GENERATIONS_MANIFEST)), watchdog.tile_generation(tiles))

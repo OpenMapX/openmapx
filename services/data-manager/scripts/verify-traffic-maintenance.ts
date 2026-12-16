@@ -21,7 +21,10 @@ const result = await withPrivateFixture(
   async () => {
     const context = {
       dataRoot: root,
-      execution: { fingerprint: createHash("sha256").update(runId).digest("hex") },
+      execution: {
+        deadlineAt: Date.now() + 90_000,
+        fingerprint: createHash("sha256").update(runId).digest("hex"),
+      },
       targetAuthority: {},
       record: async () => ({ input: { kind: "traffic-maintenance" } }),
       assertForward: async () => {},

@@ -816,15 +816,37 @@ def optional_json(path):
 
 
 def pending_request(graph):
-    request = optional_json(graph / ".traffic-request.json")
-    if request is None:
+    try:
+        request = optional_json(graph / ".traffic-request.json")
+    except ValueError:
         return None
-    operation = request["operationId"]
-    if not SHA256_PATTERN.fullmatch(operation):
-        raise ValueError("Invalid traffic request id")
+    if not isinstance(request, dict):
+        return None
+    operation = request.get("operationId")
+    if not isinstance(operation, str) or not SHA256_PATTERN.fullmatch(operation):
+        return None
     result = optional_json(graph / ".traffic-result.json")
-    if result and result["operationId"] == operation:
+    if isinstance(result, dict) and result.get("operationId") == operation:
         return None
+    plan = request.get("plan")
+    expected = request.get("expectedGeneration")
+    deadline = request.get("deadlineAt")
+    predicted = plan == "apply-predicted-and-rebuild"
+    if (plan not in ("refreshWaysToEdges", "rebuild-extract", "apply-predicted-and-rebuild")
+            or "expectedGeneration" not in request
+            or (expected is not None and
+                (not isinstance(expected, str) or not SHA256_PATTERN.fullmatch(expected)))
+            or (predicted and (not expected or not valid_uuid(request.get("preparedGeneration"))))
+            or (not predicted and "preparedGeneration" in request)
+            or type(deadline) is not int or not 0 < deadline <= 2**53 - 1):
+        finish_request(graph, request, False)
+        return None
+    if time.time() * 1000 >= deadline and not (graph / MAINTENANCE_FENCE).exists():
+        # A crash can land between clearing the fence and publishing success.
+        if (not current_generation(graph) or
+                read_json(graph / GENERATIONS_MANIFEST).get("operationId") != operation):
+            finish_request(graph, request, False)
+            return None
     return request
 
 
@@ -855,13 +877,9 @@ def rebuild(graph, request, state_path):
     generation = request["expectedGeneration"]
     prepared = request.get("preparedGeneration")
     if predicted:
-        if not valid_uuid(prepared) or not generation:
-            raise ValueError("Invalid predicted generation")
         csv = graph / "predicted-csv" / prepared
         if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
             raise ValueError("Missing prepared traffic")
-    elif request["plan"] != "rebuild-extract" or prepared is not None:
-        raise ValueError("Invalid maintenance plan")
 
     fence = graph / MAINTENANCE_FENCE
     tiles, tar = graph / "valhalla_tiles", graph / "traffic.tar"
@@ -877,6 +895,9 @@ def rebuild(graph, request, state_path):
             raise ValueError("Prepared rows belong to different tiles")
         if previous.exists():
             shutil.rmtree(previous)
+        # Hashing the tiles can outlast the remaining admission window.
+        if time.time() * 1000 >= request["deadlineAt"]:
+            raise ValueError("Expired traffic request")
         atomic_json(fence, request)
     # A writer already past its fence check can still hold the old tar.
     # Drain that writer. Later writers recheck the fence under the same lock.
@@ -898,7 +919,11 @@ def rebuild(graph, request, state_path):
             tiles.rename(original)
         if tiles.exists():
             shutil.rmtree(tiles)
-        shutil.copytree(original, tiles, symlinks=True)
+        if (shutil.which("cp") and
+                b"--reflink" in subprocess.run(["cp", "--help"], capture_output=True).stdout):
+            subprocess.run(["cp", "-a", "--reflink=auto", str(original), str(tiles)], check=True)
+        else:
+            shutil.copytree(original, tiles, symlinks=True)
         if retry and tile_generation(tiles) != generation:
             raise ValueError("Saved graph no longer matches the prepared traffic")
         subprocess.run(["valhalla_add_predicted_traffic", *config, str(csv)],
@@ -922,9 +947,22 @@ def rebuild(graph, request, state_path):
     })
 
 
+def restore_way_map(graph):
+    previous = graph / ".traffic-way-edges.previous"
+    if previous.exists():
+        ways = graph / "valhalla_tiles/way_edges.txt"
+        if previous.stat().st_size:
+            hand_back(graph, previous)
+            previous.replace(ways)
+        else:  # no map existed before the refresh
+            ways.unlink(missing_ok=True)
+            previous.unlink()
+
+
 def supervise(command, graph_dir=Path("/custom_files"), state_dir=Path("/traffic-state"),
               proxy_address=None, backend_address=("127.0.0.1", 8004)):
     graph = Path(graph_dir)
+    restore_way_map(graph)
     while True:
         if (graph / ".traffic-disable.json").exists():
             raise RuntimeError("Traffic supervisor disabled serving")
@@ -1028,6 +1066,8 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     refresh = None
+    ways = graph_dir / "valhalla_tiles/way_edges.txt"
+    previous = graph_dir / ".traffic-way-edges.previous"
     try:
         if maintenance:
             until = time.monotonic() + 60
@@ -1043,7 +1083,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
             manifest = read_json(graph_dir / GENERATIONS_MANIFEST)
             generation = valid_generations(manifest)
             if (not generation or manifest.get("operationId") != maintenance["operationId"]
-                    or pending_request(graph_dir) != maintenance
+                    or optional_json(graph_dir / ".traffic-request.json") != maintenance
                     or optional_json(graph_dir / MAINTENANCE_FENCE) not in (maintenance, None)):
                 raise ValueError("Traffic request changed before admission")
             (graph_dir / MAINTENANCE_FENCE).unlink(missing_ok=True)
@@ -1082,13 +1122,17 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
             # interrupt the scripted image's initial graph build.
             if refresh:
                 if refresh.poll() is not None or time.monotonic() >= refresh_until:
-                    stop_group(refresh)
                     ok = refresh.returncode == 0 and current_generation(graph_dir) == generation
+                    stop_group(refresh)
                     if ok:
                         try:
-                            hand_back(graph_dir, graph_dir / "valhalla_tiles/way_edges.txt")
+                            hand_back(graph_dir, ways)
                         except (OSError, ValueError):
                             ok = False
+                    if ok:
+                        previous.unlink()
+                    else:
+                        restore_way_map(graph_dir)
                     finish_request(graph_dir, request, ok, generation)
                     refresh = None
             elif (request := pending_request(graph_dir)) and backend_serving(backend_address):
@@ -1097,11 +1141,27 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
                     if generation != request["expectedGeneration"]:
                         finish_request(graph_dir, request, False)
                     elif request["plan"] == "refreshWaysToEdges":
-                        refresh = subprocess.Popen(
-                            ["valhalla_ways_to_edges", "-c", str(graph_dir / "valhalla.json")],
-                            start_new_session=True,
-                        )
-                        refresh_until = time.monotonic() + 1800
+                        # Publish the backup only once complete. Its presence
+                        # on boot means a tool may have left partial output.
+                        temporary = previous.with_suffix(".tmp")
+                        try:
+                            if ways.exists():
+                                shutil.copy2(ways, temporary)
+                            else:
+                                temporary.write_bytes(b"")
+                            remaining = request["deadlineAt"] / 1000 - time.time()
+                            if remaining <= 0:
+                                raise TimeoutError("Expired way map refresh")
+                            temporary.replace(previous)
+                            refresh = subprocess.Popen(
+                                ["valhalla_ways_to_edges", "-c", str(graph_dir / "valhalla.json")],
+                                start_new_session=True,
+                            )
+                            refresh_until = time.monotonic() + min(1800, remaining)
+                        except OSError:
+                            temporary.unlink(missing_ok=True)
+                            restore_way_map(graph_dir)
+                            finish_request(graph_dir, request, False)
                     else:
                         return None  # finally stops the engine before the offline pass
             if not lease_allows_serving(journal_path):
@@ -1133,6 +1193,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
     finally:
         if refresh is not None:
             stop_group(refresh)
+            restore_way_map(graph_dir)
         if proxy is not None:
             proxy.shutdown()
             proxy.server_close()

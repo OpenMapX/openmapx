@@ -24,7 +24,7 @@ import { createControlRootOperationKey, parseControlRootOperationKey } from "@op
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyGeneratedHardlinks,
   DataManagerBusyError,
@@ -232,86 +232,125 @@ describe.skipIf(
     60_000,
   );
 
-  it("keeps the Valhalla lease after cancellation until the watchdog answers", async () => {
-    const h = await harness(),
-      runtime = h.runtime();
-    const graph = join(h.root, "data", "valhalla", "osm-pbf");
-    mkdirSync(graph, { recursive: true });
-    writeFileSync(join(graph, "traffic-engine.json"), "{}");
-    const admitted = await h.admit(runtime, inputs["traffic-maintenance"], () =>
-      requestTrafficMaintenance({ plan: "refreshWaysToEdges" }),
-    );
-    const request = join(graph, ".traffic-request.json");
-    await expect
-      .poll(() => readdirSync(graph), { timeout: 10000 })
-      .toContain(".traffic-request.json");
-    const { operationId } = JSON.parse(readFileSync(request, "utf8"));
-    await runtime.requestCancel({
-      id: admitted.id,
-      operationKey: admitted.operationKey,
-      fingerprint: admitted.fingerprint,
-    });
-    try {
-      expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
-      expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
-    } finally {
-      writeFileSync(
-        join(graph, ".traffic-result.json"),
-        JSON.stringify({ operationId, ok: false }),
+  it.each([true, false])(
+    "retains the lease and records publication after cancellation and watchdog ok=%s",
+    async (ok) => {
+      const health = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      cleanups.push(async () => {
+        health.mockRestore();
+      });
+      const h = await harness(),
+        runtime = h.runtime();
+      const graph = join(h.root, "data", "valhalla", "osm-pbf");
+      mkdirSync(graph, { recursive: true });
+      writeFileSync(join(graph, "traffic-engine.json"), "{}");
+      const admitted = await h.admit(runtime, inputs["traffic-maintenance"], () =>
+        requestTrafficMaintenance({ plan: "refreshWaysToEdges" }),
       );
-    }
-    expect((await h.terminal(runtime, admitted.id)).status).toBe("cancelled");
-    await expect.poll(() => h.leases()).toEqual([]);
-  }, 60000);
-
-  it("recovers an abandoned traffic execution by the original request id without resubmitting", async () => {
-    const h = await harness(),
-      dead = h.runtime(),
-      next = h.runtime(),
-      gone = deferred(),
-      submitted = deferred();
-    const graph = join(h.root, "data", "valhalla", "osm-pbf");
-    mkdirSync(graph, { recursive: true });
-    const request = join(graph, ".traffic-request.json");
-    const admitted = await h.admit(dead, inputs["traffic-maintenance"], async () => {
-      const fingerprint = dataExecutionWorkerContext()?.execution.fingerprint;
-      if (!fingerprint) throw Error("Missing execution");
-      const plan = "refreshWaysToEdges";
-      writeFileSync(
-        request,
-        JSON.stringify({
-          operationId: createHash("sha256")
-            .update(fingerprint + plan)
-            .digest("hex"),
-          plan,
-        }),
-      );
-      submitted.resolve();
-      await gone.promise;
-      throw Error("process ended");
-    });
-    await submitted.promise;
-    const original = readFileSync(request, "utf8");
-    try {
-      await next.reconcile();
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
-      expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
-      writeFileSync(
-        join(graph, ".traffic-result.json"),
-        JSON.stringify({ operationId: JSON.parse(original).operationId, ok: false }),
-      );
-      expect(await h.terminal(next, admitted.id)).toMatchObject({
-        status: "failed",
+      const request = join(graph, ".traffic-request.json");
+      await expect
+        .poll(() => readdirSync(graph), { timeout: 10000 })
+        .toContain(".traffic-request.json");
+      const { operationId } = JSON.parse(readFileSync(request, "utf8"));
+      await runtime.requestCancel({
+        id: admitted.id,
+        operationKey: admitted.operationKey,
+        fingerprint: admitted.fingerprint,
+      });
+      try {
+        expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
+        expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
+      } finally {
+        writeFileSync(
+          join(graph, ".traffic-result.json"),
+          JSON.stringify({ operationId, ok, graphGeneration: null }),
+        );
+      }
+      expect(await h.terminal(runtime, admitted.id)).toMatchObject({
+        status: "cancelled",
         publication: "committed",
       });
-      expect(readFileSync(request, "utf8")).toBe(original);
       await expect.poll(() => h.leases()).toEqual([]);
-    } finally {
-      gone.resolve();
-    }
-    await dead.settled(admitted.id);
-  }, 60000);
+    },
+    60000,
+  );
+
+  it.each(["answered", "missing", "unhealthy"])(
+    "reconciles an abandoned traffic execution without resubmitting (%s)",
+    async (outcome) => {
+      const expired = outcome !== "answered";
+      const health = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 503 }));
+      cleanups.push(async () => {
+        health.mockRestore();
+      });
+      const h = await harness(),
+        dead = h.runtime(),
+        next = h.runtime(),
+        gone = deferred(),
+        submitted = deferred();
+      const graph = join(h.root, "data", "valhalla", "osm-pbf");
+      mkdirSync(graph, { recursive: true });
+      const request = join(graph, ".traffic-request.json");
+      const admitted = await h.admit(dead, inputs["traffic-maintenance"], async () => {
+        const fingerprint = dataExecutionWorkerContext()?.execution.fingerprint;
+        if (!fingerprint) throw Error("Missing execution");
+        const plan = "rebuild-extract";
+        writeFileSync(
+          request,
+          JSON.stringify({
+            operationId: createHash("sha256")
+              .update(fingerprint + plan)
+              .digest("hex"),
+            plan,
+            expectedGeneration: null,
+            deadlineAt: expired ? 1 : Date.now() + 60000,
+          }),
+        );
+        submitted.resolve();
+        await gone.promise;
+        throw Error("process ended");
+      });
+      await submitted.promise;
+      const original = readFileSync(request, "utf8");
+      const fence = join(graph, ".traffic-maintenance.json");
+      if (expired) writeFileSync(fence, original);
+      if (outcome === "unhealthy")
+        writeFileSync(
+          join(graph, ".traffic-result.json"),
+          JSON.stringify({
+            operationId: JSON.parse(original).operationId,
+            ok: true,
+            graphGeneration: "a".repeat(64),
+          }),
+        );
+      try {
+        await next.reconcile();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
+        expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
+        if (expired) rmSync(fence);
+        else
+          writeFileSync(
+            join(graph, ".traffic-result.json"),
+            JSON.stringify({ operationId: JSON.parse(original).operationId, ok: false }),
+          );
+        expect(await h.terminal(next, admitted.id)).toMatchObject({
+          status: "failed",
+          publication: "committed",
+        });
+        expect(readFileSync(request, "utf8")).toBe(original);
+        await expect.poll(() => h.leases()).toEqual([]);
+      } finally {
+        gone.resolve();
+      }
+      await dead.settled(admitted.id);
+    },
+    60000,
+  );
 
   it("keeps the records of many short runs bounded by the prune", async () => {
     const h = await harness(),

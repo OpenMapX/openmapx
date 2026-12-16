@@ -9,6 +9,7 @@ import { boundedJson } from "./graph-generation.js";
 
 const REQUEST = ".traffic-request.json";
 const RESULT = ".traffic-result.json";
+const ADMISSION_MARGIN_MS = 30_000;
 type Plan =
   | { plan: "refreshWaysToEdges" | "rebuild-extract" }
   | { plan: "apply-predicted-and-rebuild"; preparedGeneration: string };
@@ -65,6 +66,13 @@ function id(fingerprint: string, plan: string) {
   return createHash("sha256").update(fingerprint).update(plan).digest("hex");
 }
 
+// Give the watchdog time to publish admission or the result before reusing the slot.
+function expired(request: Record<string, unknown>) {
+  return (
+    typeof request.deadlineAt !== "number" || Date.now() >= request.deadlineAt + ADMISSION_MARGIN_MS
+  );
+}
+
 /** The Valhalla target lease serializes the single request slot. An interrupted
  * execution observes its original request and never submits it a second time. */
 export async function trafficRequestState(
@@ -75,15 +83,16 @@ export async function trafficRequestState(
   if (!request || request.operationId !== id(context.execution.fingerprint, String(request.plan)))
     return "absent";
   const result = await read(join(directory, RESULT));
-  if (result?.operationId !== request.operationId) return "pending";
-  if (result?.ok === false) return "failed";
-  if (result?.ok !== true || (await optionalStat(join(directory, ".traffic-maintenance.json"))))
-    return "pending";
+  const matching = result?.operationId === request.operationId;
+  if (matching && result?.ok === false) return "failed";
+  if (await optionalStat(join(directory, ".traffic-maintenance.json"))) return "pending";
   if (
+    !matching ||
+    result?.ok !== true ||
     !(await serving()) ||
     (await optionalStat(join(directory, "traffic-generations.unverified.json")))
   )
-    return "pending";
+    return expired(request) ? "failed" : "pending";
   if (request.plan !== "refreshWaysToEdges" && !result.graphGeneration) return "failed";
   return result.graphGeneration === (await currentGeneration(directory)) ? "succeeded" : "failed";
 }
@@ -105,7 +114,11 @@ export async function requestTrafficMaintenance(plan: Plan) {
     )
       throw Error("Traffic request already names a different prepared generation");
   } else {
-    if (previous && (await read(join(directory, RESULT)))?.operationId !== previous.operationId)
+    if (
+      previous &&
+      !expired(previous) &&
+      (await read(join(directory, RESULT)))?.operationId !== previous.operationId
+    )
       throw Error("Unfinished traffic request");
     if (
       (await optionalStat(join(directory, ".traffic-maintenance.json"))) ||
@@ -129,6 +142,10 @@ export async function requestTrafficMaintenance(plan: Plan) {
       )
         throw Error("Prepared rows require a current way map");
     }
+    // Leave room for admission visibility and a final health check before
+    // the execution timer turns an ordinary timeout into cancellation.
+    const deadlineAt = context.execution.deadlineAt - ADMISSION_MARGIN_MS - 10_000;
+    if (Date.now() >= deadlineAt) throw Error("Traffic request deadline passed");
     await context.assertForward();
     await atomicWriteFile(
       join(directory, REQUEST),
@@ -136,6 +153,7 @@ export async function requestTrafficMaintenance(plan: Plan) {
         ...plan,
         operationId,
         expectedGeneration,
+        deadlineAt,
         startedAt: new Date().toISOString(),
       }),
       { durability: "full" },

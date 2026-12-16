@@ -14,12 +14,7 @@ parts of it.
 
 Related fixes:
 
-- The agent writes Valhalla's traffic-generations manifest, and its
-  maintenance fence, through a directory it opened without following
-  symlinks, with a random exclusive temporary. A symlink data-manager plants
-  there can no longer redirect the write onto another file the agent can
-  write. `service-selection.json` and Traefik's `generated-routes.yml` are
-  written the same way.
+- The agent writes `service-selection.json` and Traefik's `generated-routes.yml` through directories opened without following symlinks, using exclusive temporary files. The Valhalla watchdog writes its own traffic generation manifest and maintenance fence.
 - Backups and the data inventory are read from their own directories rather
   than from the checkout root, so a checkout cloned under a umask of `002` no
   longer shows them as unavailable.

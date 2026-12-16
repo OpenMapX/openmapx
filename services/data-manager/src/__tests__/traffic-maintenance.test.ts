@@ -11,7 +11,7 @@ let graph: string;
 const generation = "a".repeat(64);
 function context(fingerprint = "b".repeat(64)) {
   return {
-    execution: { fingerprint },
+    execution: { fingerprint, deadlineAt: Date.now() + 60000 },
     targetAuthority: {},
     record: async () => ({ input: { kind: "traffic-maintenance" } }),
     assertForward: async () => {},
@@ -43,7 +43,9 @@ it("rejoins the same request, requiring the matching result, released fence, ser
       const request = join(graph, ".traffic-request.json");
       await vi.waitFor(() => readFile(request, "utf8"));
       const original = await readFile(request, "utf8");
-      const { operationId } = JSON.parse(original);
+      const { operationId, deadlineAt } = JSON.parse(original);
+      expect(deadlineAt).toBeGreaterThan(Date.now());
+      expect(deadlineAt).toBeLessThan(owner.execution.deadlineAt);
       await writeFile(
         join(graph, ".traffic-result.json"),
         JSON.stringify({ operationId: "c".repeat(64), ok: true, graphGeneration: generation }),
@@ -95,3 +97,32 @@ it("does not publish prepared rows without a verified way map from this executio
     code: "ENOENT",
   });
 });
+
+it("bounds missing results and unserved successes, but waits through an admitted rebuild", async () => {
+  const owner = context();
+  const request = join(graph, ".traffic-request.json");
+  const waiting = withDataExecutionScope(owner, () =>
+    requestTrafficMaintenance({ plan: "rebuild-extract" }),
+  );
+  await vi.waitFor(() => readFile(request, "utf8"));
+  const original = JSON.parse(await readFile(request, "utf8"));
+  const fence = join(graph, ".traffic-maintenance.json");
+  await writeFile(fence, "{}");
+  await writeFile(request, JSON.stringify({ ...original, deadlineAt: 1 }));
+  expect(await trafficRequestState(owner)).toBe("pending");
+  await rm(fence);
+  await expect(waiting).rejects.toThrow("did not succeed");
+  vi.stubEnv("TRAFFIC_VALHALLA_URL", "http://127.0.0.1:1");
+  await writeFile(
+    join(graph, ".traffic-result.json"),
+    JSON.stringify({ operationId: original.operationId, ok: true, graphGeneration: generation }),
+  );
+  expect(await trafficRequestState(owner)).toBe("failed");
+  await rm(join(graph, ".traffic-result.json"));
+  await rm(join(graph, "traffic-engine.json"));
+  await expect(
+    withDataExecutionScope(context("d".repeat(64)), () =>
+      requestTrafficMaintenance({ plan: "rebuild-extract" }),
+    ),
+  ).resolves.toEqual({ changed: false });
+}, 13000);
