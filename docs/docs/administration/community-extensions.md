@@ -50,10 +50,10 @@ The API reads the installation records from a read-only mount each time it loads
 1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
 3. Follow the [CLI example](#use-the-cli), then check **Admin → Activity** for success. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
-4. Open **Admin → System → Services → openconditions-ingest**. Configure any keys required by your chosen feeds and apply the changes. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
+4. Enter the keys your chosen feeds need under **Admin → System → Services → openconditions-ingest → Credentials**. Set other feed options in `infra/docker/.env` with the variables shown under **Configuration**, then run `openmapx services start openconditions-ingest` on the host. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
 5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
-When an extension adds or removes a road conditions feed, OpenMapX queues **Apply service configuration** for Data Manager if it is enabled. Check this separate job in **Admin → Activity**. If it fails or OpenMapX could not queue it, finish any pending host update, then open **Admin → System → Services → Data Manager**. Choose **Apply changes** if Data Manager is running. If it is stopped and you want to run it, choose **Start**.
+When an extension adds or removes a road conditions feed, OpenMapX queues **Apply service configuration** for Data Manager if it is enabled. Check this separate job in **Admin → Activity**. If it fails or OpenMapX could not queue it, finish any pending host update. Choose **Generate configuration** under **Admin → System → Deployment**, then run `openmapx system converge` on the host to replace Data Manager with the new configuration.
 
 Consult the [OpenConditions repository](https://github.com/OpenConditions/openconditions) for feed selection, licensing, regional graph coverage, reporting and federation.
 
@@ -92,8 +92,6 @@ If the publisher removed a component, uninstall before installing the replacemen
 ### Disabling and enabling
 
 Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
-
-Admin refuses to start, restart or apply changes to a disabled extension’s services, even when they remain selected. This includes starting another service that depends on them. You can still stop a running service from Admin.
 
 Host commands such as `openmapx compose up` can start selected services again. Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
 

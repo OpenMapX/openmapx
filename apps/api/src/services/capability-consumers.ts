@@ -41,7 +41,7 @@ function attentionKey(consumer: string): string {
  * Queues a `service.apply` of every registered, enabled consumer whose
  * endpoints differ from `before`, once per extension change. Never
  * throws: a consumer it cannot queue is raised as an attention item for the
- * administrator to apply by hand. Runs outside any transaction.
+ * operator to apply on the host. Runs outside any transaction.
  */
 export async function applyChangedCapabilityConsumers(
   ctx: JobContext,
@@ -87,8 +87,9 @@ export async function applyChangedCapabilityConsumers(
         code: "capability-consumer-apply",
         params: { label },
         title: `Data Manager has not picked up ${label} yet`,
-        detail: "Apply Data Manager under System, Services.",
-        action: { label: "Open Services", href: "/admin/system/services" },
+        detail:
+          "Choose Generate configuration under System, Deployment, then run openmapx system converge on the host.",
+        action: { label: "Open Deployment", href: "/admin/system/deployment" },
       }).catch((attentionError) => {
         processLogger.warn(
           { component: "capability-consumers", err: attentionError },

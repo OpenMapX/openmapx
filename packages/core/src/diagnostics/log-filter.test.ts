@@ -386,7 +386,7 @@ describe("personal data scrubbing", () => {
     '{"ops.kind":"backup.schedule.run","file":"report-v1.json"}',
     "job-failed:data-manager:transit.sync",
     "operation release.inspect failed",
-    "system.update service.restart service.build backup.schedule.run",
+    "system.update service.restart backup.schedule.run",
     "Loading config.yaml report-v1.json README.md deploy.sh util.py lib.rs job.pl",
     "at Server.listen (server.js:12:34)",
     "Mu\u0308nchen हिन्दी 👩‍💻",

@@ -12,5 +12,4 @@ export const ListAdminServices200ServicesItemActionsLogsReason = {
   control_plane: "control_plane",
   host_only: "host_only",
   unavailable: "unavailable",
-  not_buildable: "not_buildable",
 } as const;

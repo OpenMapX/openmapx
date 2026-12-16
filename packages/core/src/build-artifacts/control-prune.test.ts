@@ -48,7 +48,7 @@ async function admit(
   notAfter = Date.now() + 60_000,
   role: "host-cli" | "ops-agent" = "host-cli",
   operation: Parameters<typeof opsOperationFingerprint>[0] = {
-    kind: "service.restart",
+    kind: "service.remove",
     serviceId: "osrm",
   },
   leaseChild?: { leaseId: string; childKey: string },

@@ -51,7 +51,11 @@ describe("operation-specific authority policy", () => {
         serviceId: "old-svc",
         expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
       },
-      { kind: "service.stop", serviceId: "old-svc" },
+      {
+        kind: "service.pull",
+        serviceId: "old-svc",
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      },
       { kind: "service.remove", serviceId: "unknown" },
     ] as const)
       await expect(claimer.claim(operation, "c".repeat(64), signal)).resolves.toBeNull();
@@ -81,7 +85,7 @@ describe("operation-specific authority policy", () => {
   it("allows removal alone for a deselected community service", async () => {
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker"],
-      serviceMetadata: [{ serviceId: "worker", isBuiltIn: false, buildable: false }],
+      serviceMetadata: [{ serviceId: "worker", isBuiltIn: false }],
       enabledServiceIds: () => new Set(),
       trustedData: denyAllTrustedOpsData,
       ownedServices: { inspectOwnedServices: async () => [] },
@@ -91,11 +95,15 @@ describe("operation-specific authority policy", () => {
       claimer.claim({ kind: "service.remove", serviceId: "worker" }, "a".repeat(64), signal),
     ).resolves.not.toBeNull();
     await expect(
-      claimer.claim({ kind: "service.restart", serviceId: "worker" }, "b".repeat(64), signal),
+      claimer.claim(
+        { kind: "service.logs", serviceId: "worker", tail: 20 },
+        "b".repeat(64),
+        signal,
+      ),
     ).resolves.toBeNull();
   });
 
-  it("deselected owned service retains stop and logs but cannot start", async () => {
+  it("deselected owned service retains logs but cannot start", async () => {
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker", "ops-agent", "api", "traefik"],
       enabledServiceIds: () => new Set(),
@@ -117,17 +125,15 @@ describe("operation-specific authority policy", () => {
       },
     });
     const signal = new AbortController().signal;
-    for (const kind of ["service.stop", "service.logs", "service.logs.follow"] as const) {
+    for (const kind of ["service.logs", "service.logs.follow"] as const) {
       const operation = { kind, serviceId: "worker", tail: 20, maxDurationSeconds: 1 };
       await expect(claimer.claim(operation, "a".repeat(64), signal)).resolves.not.toBeNull();
     }
     for (const kind of [
       "service.start",
-      "service.restart",
       "service.recreate",
       "service.recreateIsolated",
       "service.pull",
-      "service.build",
     ] as const) {
       await expect(
         claimer.claim(
@@ -145,10 +151,22 @@ describe("operation-specific authority policy", () => {
       ),
     ).resolves.not.toBeNull();
     await expect(
-      claimer.claim({ kind: "service.stop", serviceId: "ops-agent" }, "d".repeat(64), signal),
+      claimer.claim(
+        {
+          kind: "service.recreate",
+          serviceId: "ops-agent",
+          expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        },
+        "d".repeat(64),
+        signal,
+      ),
     ).resolves.toBeNull();
     await expect(
-      claimer.claim({ kind: "service.stop", serviceId: "unknown" }, "e".repeat(64), signal),
+      claimer.claim(
+        { kind: "service.logs", serviceId: "unknown", tail: 20 },
+        "e".repeat(64),
+        signal,
+      ),
     ).resolves.toBeNull();
   });
 
@@ -221,20 +239,6 @@ describe("operation-specific authority policy", () => {
         signal,
       ),
     ).resolves.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "service.build", serviceId: "valhalla", regionId: "europe/germany" },
-        "f".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "services.buildAll", regionId: "europe/germany", failFast: true },
-        "g".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
     await expect(
       claimer.claim({ kind: "data.clean", dataTypeId: "osm" }, "b".repeat(64), signal),
     ).resolves.not.toBeNull();
@@ -310,7 +314,7 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "serviceConfig.apply",
+        kind: "vault.apply",
         serviceId: "community-live",
         revisionId: `cfg1_${"c".repeat(43)}`,
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -345,7 +349,7 @@ describe("operation-specific authority policy", () => {
           expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
           coordinatorMode: "require-running" as const,
           expectedCurrentRevisionId: null,
-          kind: "serviceConfig.apply",
+          kind: "vault.apply",
           serviceId: "community-live",
           revisionId: `cfg1_${"e".repeat(43)}`,
           payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -485,8 +489,9 @@ describe("operation-specific authority policy", () => {
       ),
     ).resolves.toBe(true);
     for (const serviceId of services.CONTROL_PLANE_SERVICE_IDS) {
-      for (const kind of ["service.restart", "service.stop"] as const)
-        await expect(authorizeOpsResources({ kind, serviceId }, policy)).resolves.toBe(false);
+      await expect(
+        authorizeOpsResources({ kind: "service.remove", serviceId }, policy),
+      ).resolves.toBe(false);
       await expect(
         authorizeOpsResources(
           {
@@ -517,7 +522,7 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "serviceConfig.apply",
+        kind: "vault.apply",
         serviceId: "ops-agent",
         revisionId: "revision_1",
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -526,7 +531,7 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "serviceConfig.apply",
+        kind: "vault.apply",
         serviceId: "unregistered-service",
         revisionId: "revision_1",
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",

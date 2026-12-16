@@ -81,7 +81,7 @@ const PLAN_STALE = "Another configuration was applied before its hardlinks";
 type TrustedConfigurationOperation = Extract<
   OpsOperation,
   {
-    kind: "stack.render" | "serviceSelection.apply" | "serviceConfig.apply" | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply" | "vault.apply";
   }
 >;
 
@@ -670,20 +670,6 @@ export function installTrustedConfigurationRuntime(
       failures,
       context,
     );
-  runtime["serviceConfig.apply"] = async (operation, context) => {
-    const payload = trustedPayload(operation, context);
-    if (!payload.serviceConfigs.some((entry) => entry.serviceId === operation.serviceId))
-      throw new Error(FAILED);
-    return commitGeneration(
-      options,
-      operation,
-      payload,
-      context.claim,
-      context.signal,
-      failures,
-      context,
-    );
-  };
   runtime["vault.apply"] = async (operation, context) => {
     const payload = trustedPayload(operation, context);
     if (!payload.serviceSecrets.some((entry) => entry.serviceId === operation.serviceId))

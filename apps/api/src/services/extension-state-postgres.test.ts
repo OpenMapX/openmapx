@@ -145,7 +145,7 @@ dbDescribe("extension state", () => {
         result: { observation: { state: "unknown", reason: "recovery_required" } },
       },
       { type: "extension.remove", status: "succeeded", payload: { id: "finished" } },
-      { type: "service.start", status: "running", payload: { id: "not-an-extension" } },
+      { type: "service.apply", status: "running", payload: { id: "not-an-extension" } },
     ]);
     expect(await activeExtensionJobIds()).toEqual(new Set(["installing", "disabling"]));
     expect(await activeExtensionJobIds({ types: ["extension.disable"] })).toEqual(

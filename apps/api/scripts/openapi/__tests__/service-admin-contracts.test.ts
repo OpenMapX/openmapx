@@ -9,7 +9,6 @@ const inventory = [
   ["listAdminProviderHealth", "GET", "/providers"],
   ["getAdminProviderHealth", "GET", "/providers/{id}"],
   ["resetAdminProviderHealth", "POST", "/providers/{id}/reset"],
-  ["listAdminServicePresets", "GET", "/services/presets"],
   ["renderAdminComposeConfiguration", "POST", "/compose/render"],
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
   ["previewAdminPlatformConfiguration", "POST", "/platform/configuration/preview"],
@@ -32,13 +31,10 @@ const inventory = [
   ["getAdminService", "GET", "/services/{id}"],
   ["getAdminServiceStats", "GET", "/services/{id}/stats"],
   ["getAdminServiceConfig", "GET", "/services/{id}/config"],
-  ["updateAdminServiceConfig", "POST", "/services/{id}/config"],
   ["getAdminServiceCredentials", "GET", "/services/{id}/credentials"],
   ["setAdminServiceCredential", "PUT", "/services/{id}/credentials/{key}"],
   ["deleteAdminServiceCredential", "DELETE", "/services/{id}/credentials/{key}"],
   ["streamAdminServiceLogs", "GET", "/services/{id}/logs"],
-  ["runAdminServiceAction", "POST", "/services/{id}/action"],
-  ["runAdminServicesBulkAction", "POST", "/services/bulk-action"],
   ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
   ["getAdminServiceSelection", "GET", "/services/selection"],
@@ -59,7 +55,7 @@ const inventory = [
   ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 63 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 59 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
@@ -67,7 +63,7 @@ it("collects exactly 63 actual service producers with complete statuses, media, 
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
     expect(document.paths["/api/admin/services/backups/{name}/restore"]).toBeUndefined();
-    expect(tagged).toHaveLength(52);
+    expect(tagged).toHaveLength(48);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];

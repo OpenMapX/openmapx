@@ -275,7 +275,7 @@ describe("owned service cleanup", () => {
     await expect(resolver([]).inspectOwnedServices(signal())).resolves.toEqual([]);
   });
 
-  it("deselected owned service retains stop and logs but cannot start", async () => {
+  it("deselected owned service retains logs but cannot start", async () => {
     const host = await fixture();
     await host.deselect();
     const runtime = createDockerRuntime({
@@ -284,10 +284,6 @@ describe("owned service cleanup", () => {
       execFile: host.execFile,
       ownedServices: host.owned,
     });
-    const stop = { kind: "service.stop", serviceId: "motis" } as const;
-    await dispatchOpsOperation(runtime, stop, await host.context(stop));
-    expect(host.calls).toContainEqual(["stop", host.row.Id]);
-    expect(host.row.State).toBe("exited");
     const logs = { kind: "service.logs", serviceId: "motis", tail: 20 } as const;
     expect((await dispatchOpsOperation(runtime, logs, await host.context(logs))).lines).toEqual([
       "retained log",
@@ -295,11 +291,9 @@ describe("owned service cleanup", () => {
     expect(host.calls).toContainEqual(["logs", "--tail=20", host.row.Id]);
     for (const kind of [
       "service.start",
-      "service.restart",
       "service.recreate",
       "service.recreateIsolated",
       "service.pull",
-      "service.build",
     ] as const)
       await expect(
         host.claimer.claim(
@@ -321,9 +315,13 @@ describe("owned service cleanup", () => {
     (host.row.Labels as Record<string, string>)[label] = value;
     await expect(host.owned.inspectOwnedServices(signal())).resolves.toEqual([]);
     await expect(
-      host.claimer.claim({ kind: "service.stop", serviceId: "motis" }, "a".repeat(64), signal()),
+      host.claimer.claim(
+        { kind: "service.logs", serviceId: "motis", tail: 20 },
+        "a".repeat(64),
+        signal(),
+      ),
     ).resolves.toBeNull();
-    expect(host.calls.some((args) => args[0] === "stop")).toBe(false);
+    expect(host.calls.some((args) => args[0] === "logs")).toBe(false);
   });
 
   it("ignores a one-off container that carries a service's Compose labels", async () => {
@@ -449,13 +447,13 @@ describe("owned service cleanup", () => {
     "rejects a replaced %s at the effect boundary",
     async (mode) => {
       const host = await fixture();
-      const operation = { kind: "service.stop", serviceId: "motis" } as const;
+      const operation = { kind: "service.logs", serviceId: "motis", tail: 20 } as const;
       const context = await host.context(operation);
       if (mode === "ID") host.row.Id = "c".repeat(64);
       if (mode === "label") host.row.Labels["com.docker.compose.project"] = "other";
       if (mode === "image") host.row.Image = `sha256:${"c".repeat(64)}`;
       await expect(dispatchOpsOperation(host.runtime, operation, context)).rejects.toThrow();
-      expect(host.calls.some((args) => args[0] === "stop")).toBe(false);
+      expect(host.calls.some((args) => args[0] === "logs")).toBe(false);
     },
   );
 });

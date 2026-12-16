@@ -69,15 +69,6 @@ export const serviceSelectionApplyOperationSchema = z.strictObject({
   payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
   expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
 });
-export const serviceConfigApplyOperationSchema = z.strictObject({
-  kind: z.literal("serviceConfig.apply"),
-  ...configurationCondition,
-  serviceId: serviceIdSchema,
-  revisionId: stableIdSchema,
-  // The payload travels beside the operation in the request; this binds it.
-  payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
-});
 export const vaultApplyOperationSchema = z.strictObject({
   kind: z.literal("vault.apply"),
   ...configurationCondition,
@@ -106,7 +97,6 @@ export const configurationMaintenanceEffectOperationSchema = z.discriminatedUnio
   serviceRecreateOperationSchema,
   serviceRecreateIsolatedOperationSchema,
   serviceSelectionApplyOperationSchema,
-  serviceConfigApplyOperationSchema,
   vaultApplyOperationSchema,
   configurationHandoffPrepareOperationSchema,
   releaseHelperOperationSchema,

@@ -131,12 +131,7 @@ function fixture() {
   return { root, infraDir, services, apply, label, followUp };
 }
 describe("trusted configuration ownership and outcomes", () => {
-  it.each([
-    "stack.render",
-    "serviceSelection.apply",
-    "serviceConfig.apply",
-    "vault.apply",
-  ] as const)(
+  it.each(["stack.render", "serviceSelection.apply", "vault.apply"] as const)(
     "rejects a captured %s payload after a completed writer before any desired-selection effect",
     async (kind) => {
       const f = fixture();
@@ -167,9 +162,7 @@ describe("trusted configuration ownership and outcomes", () => {
           revisionId: revision("c"),
           payloadDigest: configurationPayloadDigest(capturedPayload),
           expectedCurrentRevisionId: capturedRevision,
-          ...(kind === "serviceConfig.apply" || kind === "vault.apply"
-            ? { serviceId: "alpha" }
-            : {}),
+          ...(kind === "vault.apply" ? { serviceId: "alpha" } : {}),
         } as OpsOperation;
         return dispatchOpsOperation(runtime, operation, {
           execution: testExecution(),

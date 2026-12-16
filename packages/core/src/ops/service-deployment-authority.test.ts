@@ -186,12 +186,10 @@ describe("service deployment in the operations protocol", () => {
     ).toThrow();
   });
 
-  it("still parses the API's start, recreate, restart and an extension's image pull", () => {
+  it("still parses the API's start, recreate and an extension's image pull", () => {
     for (const operation of [
       { kind: "service.start", serviceId: "martin", expectedConfigurationRevisionId: revision },
       { kind: "service.recreate", serviceId: "martin", expectedConfigurationRevisionId: revision },
-      { kind: "service.restart", serviceId: "martin" },
-      { kind: "coreService.restart", serviceId: "api", expectedConfigurationRevisionId: revision },
       { kind: "service.pull", serviceId: "martin", expectedConfigurationRevisionId: revision },
       {
         kind: "service.pull",

@@ -15,7 +15,7 @@ import { MAX_DATABASE_ROLE_SCHEMAS } from "@openmapx/extension-contracts/service
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
 import { backupRecipientsSchema } from "../services/backup-recipients";
-import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
+import { RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import {
@@ -41,7 +41,6 @@ import { parseBusyHolder } from "./busy-holder";
 import {
   configurationGenerationRevisionSchema,
   configurationHardlinksApplyOperationSchema,
-  serviceConfigApplyOperationSchema,
   serviceIdSchema,
   serviceRecreateIsolatedOperationSchema,
   serviceRecreateOperationSchema,
@@ -146,17 +145,11 @@ export const OPS_OPERATION_KINDS = [
   "configuration.candidate.retain",
   "configuration.candidate.read",
   "configuration.candidate.discard",
-  "stack.stop",
   "service.start",
-  "service.stop",
-  "service.restart",
-  "coreService.restart",
   "service.recreate",
   "service.recreateIsolated",
   "service.pull",
   "service.remove",
-  "service.build",
-  "services.buildAll",
   "service.logs",
   "service.logs.follow",
   "dawarich.provisioning.inspect",
@@ -185,7 +178,6 @@ export const OPS_OPERATION_KINDS = [
   "installedIntegrations.inspect",
   "serviceSelection.apply",
   "serviceSelection.inspect",
-  "serviceConfig.apply",
   "vault.apply",
   "data.inspect",
   "data.downloadOsm",
@@ -264,17 +256,11 @@ export const OPS_KIND_POLICIES = {
   "configuration.candidate.read": sync("api", 15_000, OPS_MAX_RESULT_BYTES),
   "configuration.candidate.discard": sync("api", 15_000),
   "stack.render": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "stack.stop": asyncEffect("api", 5 * 60_000),
   "service.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.stop": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.restart": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "coreService.restart": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.recreate": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.recreateIsolated": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.pull": asyncEffect("api", 15 * 60_000),
   "service.remove": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.build": asyncEffect("api", 12 * 3600_000),
-  "services.buildAll": asyncEffect("api", 24 * 3600_000, 64 * 1024),
   "service.logs": sync("api", 30_000, 1024 * 1024),
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
   "dawarich.provisioning.inspect": sync("api", 30_000),
@@ -310,7 +296,6 @@ export const OPS_KIND_POLICIES = {
   "installedIntegrations.inspect": sync("api", 15_000, 1024 * 1024),
   "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "serviceSelection.inspect": sync("api", 15_000),
-  "serviceConfig.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "vault.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "data.inspect": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
   "data.downloadOsm": asyncEffect("api", 24 * 3600_000),
@@ -480,33 +465,15 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("configuration.failure.inspect"),
     attemptedRevisionId: configurationGenerationRevisionSchema,
   }),
-  kindOnly("stack.stop"),
   z.strictObject({
     kind: z.literal("service.start"),
     serviceId: serviceIdSchema,
-    expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
-  }),
-  serviceOperation("service.stop"),
-  serviceOperation("service.restart"),
-  z.strictObject({
-    kind: z.literal("coreService.restart"),
-    serviceId: z.enum(CORE_RESTART_SERVICE_IDS),
     expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
   }),
   serviceRecreateOperationSchema,
   serviceRecreateIsolatedOperationSchema,
   servicePullOperationSchema,
   serviceOperation("service.remove"),
-  z.strictObject({
-    kind: z.literal("service.build"),
-    serviceId: serviceIdSchema,
-    regionId: regionIdSchema.optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("services.buildAll"),
-    regionId: regionIdSchema.optional(),
-    failFast: z.boolean().optional(),
-  }),
   z.strictObject({
     kind: z.literal("service.logs"),
     serviceId: serviceIdSchema,
@@ -637,7 +604,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("installedIntegrations.inspect"),
   serviceSelectionApplyOperationSchema,
   kindOnly("serviceSelection.inspect"),
-  serviceConfigApplyOperationSchema,
   vaultApplyOperationSchema,
   z.strictObject({
     kind: z.literal("data.inspect"),
@@ -681,15 +647,13 @@ export type OpsOperation = z.infer<typeof opsOperationSchema>;
 export type TrustedConfigurationApplyOperation = Extract<
   OpsOperation,
   {
-    kind: "stack.render" | "serviceSelection.apply" | "serviceConfig.apply" | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply" | "vault.apply";
   }
 >;
 export function isTrustedConfigurationApplyOperation(
   operation: OpsOperation,
 ): operation is TrustedConfigurationApplyOperation {
-  return ["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
-    operation.kind,
-  );
+  return ["stack.render", "serviceSelection.apply", "vault.apply"].includes(operation.kind);
 }
 
 const opsRequestSchema = z.strictObject({
@@ -825,7 +789,6 @@ export async function authorizeOpsResources(
   if ("serviceId" in operation) {
     if (
       (NEVER_MANAGE.has(operation.serviceId) &&
-        operation.kind !== "coreService.restart" &&
         operation.kind !== "service.logs" &&
         operation.kind !== "service.logs.follow") ||
       !(await allowed(policy.allowService?.(operation.kind, operation.serviceId)))
@@ -837,15 +800,8 @@ export async function authorizeOpsResources(
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "stack.render":
     case "serviceSelection.apply":
-    case "serviceConfig.apply":
     case "vault.apply":
       return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
-    case "service.build":
-      return (
-        operation.regionId === undefined ||
-        allowed(policy.allowRegion?.(operation.kind, operation.regionId))
-      );
-    case "services.buildAll":
     case "data.downloadOsm":
     case "data.convertOverpass":
       return operation.regionId === undefined
@@ -879,7 +835,6 @@ export async function authorizeOpsResources(
 }
 
 const changed = z.strictObject({ changed: z.boolean() });
-const completed = z.strictObject({ completed: z.literal(true) });
 const inspection = z.strictObject({ state: z.enum(["ready", "not_ready", "unknown"]) });
 const serviceRuntimeState = z.enum([
   "running",
@@ -1340,24 +1295,12 @@ export const OPS_RESULT_SCHEMAS = {
     platform: platformConfigurationSchema.optional(),
   }),
   "stack.render": revision,
-  "stack.stop": changed,
   "service.start": changed,
-  "service.stop": changed,
-  "service.restart": changed,
-  "coreService.restart": z.strictObject({
-    changed: z.literal(true),
-    serviceId: z.enum(CORE_RESTART_SERVICE_IDS),
-  }),
   "service.recreate": changed,
   "service.recreateIsolated": changed,
   "service.pull": servicePullResultSchema,
   "service.remove": changed.extend({
     retainedVolumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
-  }),
-  "service.build": completed,
-  "services.buildAll": z.strictObject({
-    completedServiceIds: z.array(serviceIdSchema).max(256),
-    failedServiceIds: z.array(serviceIdSchema).max(256),
   }),
   "service.logs": z.strictObject({
     lines: z
@@ -1628,7 +1571,6 @@ export const OPS_RESULT_SCHEMAS = {
     source: z.enum(["env", "file", "default"]),
     roots: z.array(serviceIdSchema).max(256),
   }),
-  "serviceConfig.apply": revision,
   "vault.apply": revision,
   "data.inspect": dataInspectionResultSchema,
   "data.downloadOsm": data,

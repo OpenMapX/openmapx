@@ -13,21 +13,13 @@ import {
 import { JobOwnershipLost, jobOwnership } from "./admin-job-state";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
-import { requireBulkServiceAction } from "./service-batch-action";
 
 // Service/backup additions share admission identity only. Their existing
 // operation observers and coordinator recovery remain unchanged; they are not
 // added to the finite retainedMaintenanceJob handler-replay routing list.
 export type RetainedMaintenanceJobType = Extract<
   AdminJobType,
-  | "compose.render"
-  | "service.start"
-  | "service.stop"
-  | "service.restart"
-  | "service.core.restart"
-  | "service.apply"
-  | "service.batch.run"
-  | "backup.copy.run"
+  "compose.render" | "service.apply" | "backup.copy.run"
 >;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {
@@ -90,7 +82,6 @@ async function retainRequest(
   intent: Record<string, unknown>,
   transaction?: Transaction,
 ): Promise<string> {
-  if (type === "service.batch.run") requireBulkServiceAction(payload.action);
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, intent, actorId);

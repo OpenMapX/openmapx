@@ -516,20 +516,38 @@ integration("schema hygiene", () => {
   });
 
   it("refuses retired deployment jobs and audit actions while retaining routine service work", async () => {
-    for (const type of ["compose.start", "service.image.pull"])
+    for (const type of [
+      "compose.start",
+      "service.image.pull",
+      "service.start",
+      "service.stop",
+      "service.core.restart",
+      "service.batch.run",
+    ])
       await expect(
         fixture.sql`INSERT INTO admin_job (type) VALUES (${type})`,
       ).rejects.toMatchObject({ constraint_name: "admin_job_type_check" });
-    for (const action of ["service.update", "service.image.pull", "service.selection.update"])
+    for (const action of [
+      "service.update",
+      "service.image.pull",
+      "service.selection.update",
+      "service.start",
+      "service.stop",
+      "service.restart",
+      "service.build",
+      "service.apply",
+      "service.config.update",
+    ])
       await expect(
         fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES (${action}, 'service')`,
       ).rejects.toMatchObject({ constraint_name: "admin_audit_log_action_check" });
+    // The host watchdog still records its restarts as jobs; Admin still reads logs.
     const [job] =
       await fixture.sql`INSERT INTO admin_job (type) VALUES ('service.restart') RETURNING type`;
     const [audit] =
-      await fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES ('service.restart','service') RETURNING action`;
+      await fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES ('service.log.read','service') RETURNING action`;
     expect(job?.type).toBe("service.restart");
-    expect(audit?.action).toBe("service.restart");
+    expect(audit?.action).toBe("service.log.read");
   });
 
   it("the named CHECKs hold exactly each closed value set", async () => {

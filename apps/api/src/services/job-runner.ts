@@ -69,7 +69,6 @@ import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
-import { requireBulkServiceAction } from "./service-batch-action";
 import { parseSystemUpdateCheck } from "./system-update-request";
 import {
   completeTrustedConfigurationApply,
@@ -107,14 +106,7 @@ function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
   // The committed marker prevents cancellation after saving. No host work exists.
   if (readAdminJobProtocol(job.protocol).immediate?.producer === "integration-settings")
     return true;
-  const action = (job.payload as { action?: unknown } | null)?.action;
-  if (
-    !(job.type === "service.batch.run" && (action === "stop" || action === "restart")) &&
-    !["service.stop", "service.restart", "service.core.restart", "data.operation.run"].includes(
-      job.type,
-    )
-  )
-    return false;
+  if (job.type !== "data.operation.run") return false;
   const checkpoint = jobCheckpoint(job.result, job.protocol);
   const projection = readProjection(job.protocol, checkpoint);
   return (
@@ -192,11 +184,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.disable",
   "extension.purge",
   "data.operation.run",
-  "service.batch.run",
-  "service.start",
-  "service.stop",
-  "service.restart",
-  "service.core.restart",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
 ] as const satisfies readonly AdminJobType[];
@@ -307,7 +294,6 @@ class AdminJobRunner {
   ): Promise<string> {
     if (isHostReceipt(type, payload)) throw new Error("Only the host records this work");
     if (type === "system.update") parseSystemUpdateCheck(payload);
-    if (type === "service.batch.run") requireBulkServiceAction(payload.action);
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;

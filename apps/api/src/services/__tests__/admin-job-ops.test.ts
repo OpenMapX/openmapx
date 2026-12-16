@@ -112,20 +112,19 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
 
 describe("administrative job operations broker", () => {
   it.each([
-    ["service.start", "service.start", "map-cache"],
+    ["extension.enable", "service.start", "reader"],
     ["service.apply", "service.recreate", "map-cache"],
-    ["service.batch.run", "service.start", "reader"],
-    ["service.restart", "service.restart", "map-cache"],
   ] as const)(
     "rechecks the extension before a queued %s can dispatch",
     async (type, kind, serviceId) => {
       const ctx = context();
       ctx.jobType = type;
       const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
-      const operation =
-        kind === "service.restart"
-          ? { kind, serviceId }
-          : { kind, serviceId, expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` };
+      const operation = {
+        kind,
+        serviceId,
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      };
       await expect(
         executeAdminJobOperation(ctx, operation, "admin-job.service.test", {
           client: client as never,
@@ -146,7 +145,7 @@ describe("administrative job operations broker", () => {
     ["extension.enable", "map-cache", undefined, false],
     ["extension.enable", "reader", undefined, false],
     ["extension.enable", "photon", undefined, true],
-    ["service.start", "map-cache", "maps", false],
+    ["service.apply", "map-cache", "maps", false],
   ] as const)(
     "limits the forward install exception for %s of %s to its own owner %s (allowed=%s)",
     async (jobType, serviceId, installingExtensionId, allowed) => {
@@ -191,15 +190,19 @@ describe("administrative job operations broker", () => {
   });
 
   it.each(["found", "missing"])(
-    "looks up an interrupted restart after disable without reissuing it (%s)",
+    "looks up an interrupted recreate after disable without reissuing it (%s)",
     async (state) => {
       const ctx = context();
-      ctx.jobType = "service.restart";
+      ctx.jobType = "service.apply";
       const operationKey = createControlRootOperationKey({
         nonce: Buffer.alloc(16, 5),
         notAfter: Date.now() + 60_000,
       });
-      const operation = { kind: "service.restart", serviceId: "map-cache" } as const;
+      const operation = {
+        kind: "service.recreate",
+        serviceId: "map-cache",
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      } as const;
       seedProjection(ctx, operationKey, operation.kind);
       const projection = readProjection(ctx.protocol);
       const entry = projection.operations[operationKey];
@@ -223,7 +226,7 @@ describe("administrative job operations broker", () => {
         status: vi.fn().mockResolvedValue(receipt),
         events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
       };
-      const result = executeAdminJobOperation(ctx, operation, "admin-job.service.restart", {
+      const result = executeAdminJobOperation(ctx, operation, "admin-job.service.recreate", {
         operationKey,
         client: client as never,
       });
@@ -1015,7 +1018,7 @@ it("retains a service workflow parent budget beyond its short render child", asy
   const { prepareApiJobChildAttempt } = await import("../admin-job-parent");
   const { opsExecutionBudget } = await import("@openmapx/core/ops");
   const ctx = context();
-  ctx.jobType = "service.start";
+  ctx.jobType = "service.apply";
   ctx.execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
   const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
   try {

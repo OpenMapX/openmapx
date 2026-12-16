@@ -463,8 +463,7 @@ describe("ops-agent trusted configuration runtime", () => {
     const operation = {
       ...(await configurationSource(runtime, paths.infraDir)),
       expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "serviceConfig.apply" as const,
-      serviceId: "dawarich-app",
+      kind: "stack.render" as const,
       revisionId,
       payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     };
@@ -970,8 +969,7 @@ describe("ops-agent trusted configuration runtime", () => {
     const operation = {
       ...(await configurationSource(runtime, paths.infraDir)),
       expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "serviceConfig.apply" as const,
-      serviceId: "alpha",
+      kind: "stack.render" as const,
       revisionId: `cfg1_${"c".repeat(43)}`,
       payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     };

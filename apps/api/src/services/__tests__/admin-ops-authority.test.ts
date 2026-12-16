@@ -32,12 +32,10 @@ vi.mock("../service-registry.js", () => ({
 }));
 
 let serviceApply: typeof import("../admin-ops.js").serviceApply;
-let serviceRestart: typeof import("../admin-ops.js").serviceRestart;
 let serviceStart: typeof import("../admin-ops.js").serviceStart;
-let serviceStop: typeof import("../admin-ops.js").serviceStop;
 
 beforeAll(async () => {
-  ({ serviceApply, serviceRestart, serviceStart, serviceStop } = await import("../admin-ops.js"));
+  ({ serviceApply, serviceStart } = await import("../admin-ops.js"));
 });
 
 beforeEach(() => {
@@ -59,38 +57,6 @@ function context(): JobContext {
 }
 
 describe("admin service authority split", () => {
-  it("keeps enabled built-ins on typed ops-agent lifecycle", async () => {
-    registryGet.mockReturnValue({ manifest: { id: "motis" }, enabled: true, isBuiltIn: true });
-    await serviceStop("motis", context());
-    expect(executeAdminJobOperation).toHaveBeenCalledWith(
-      expect.objectContaining({ jobId: "job-123" }),
-      { kind: "service.stop", serviceId: "motis" },
-      "admin-job.service.stop",
-      { durableIdentity: "motis" },
-    );
-    expect(dockerComposeAction).not.toHaveBeenCalled();
-  });
-
-  it("routes enabled community lifecycle through the same typed operation", async () => {
-    registryGet.mockReturnValue({
-      manifest: { id: "community-weather" },
-      enabled: true,
-      isBuiltIn: false,
-    });
-    const ctx = context();
-    await serviceRestart("community-weather", ctx);
-    // No direct-Docker adapter remains: the agent authorizes the community id
-    // against its own trusted selection.
-    expect(executeAdminJobOperation).toHaveBeenCalledWith(
-      ctx,
-      { kind: "service.restart", serviceId: "community-weather" },
-      "admin-job.service.restart",
-      { durableIdentity: "community-weather" },
-    );
-    expect(ctx.checkpoint).toHaveBeenCalledBefore(executeAdminJobOperation);
-    expect(dockerComposeAction).not.toHaveBeenCalled();
-  });
-
   it("forwards the installing owner only for the forward start, never for a rollback retry", async () => {
     registryGet.mockReturnValue({ manifest: { id: "map-cache" }, enabled: true, isBuiltIn: false });
     const ctx = context();
@@ -111,39 +77,18 @@ describe("admin service authority split", () => {
     );
   });
 
-  it("passes disabled known-service Stop to agent ownership policy but still denies Restart", async () => {
-    registryGet.mockReturnValue({
-      manifest: { id: "community-weather" },
-      enabled: false,
-      isBuiltIn: false,
-    });
-    await serviceStop("community-weather", context());
-    expect(executeAdminJobOperation).toHaveBeenCalledWith(
-      expect.anything(),
-      { kind: "service.stop", serviceId: "community-weather" },
-      "admin-job.service.stop",
-      { durableIdentity: "community-weather" },
-    );
-    executeAdminJobOperation.mockClear();
-    await expect(serviceRestart("community-weather", context())).rejects.toThrow("is disabled");
-    expect(dockerComposeAction).not.toHaveBeenCalled();
-    expect(executeAdminJobOperation).not.toHaveBeenCalled();
-  });
-
   it("denies unknown services before any operation is submitted", async () => {
     registryGet.mockReturnValue(undefined);
-    await expect(serviceRestart("ghost", context())).rejects.toThrow("Unknown service");
+    await expect(serviceStart("ghost", context())).rejects.toThrow("Unknown service");
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
     expect(dockerComposeAction).not.toHaveBeenCalled();
   });
 
-  it("maps all four lifecycle effects onto their typed kinds under the legacy namespaces", async () => {
+  it("maps start and apply onto their typed kinds under the legacy namespaces", async () => {
     registryGet.mockReturnValue({ manifest: { id: "redis" }, enabled: true, isBuiltIn: true });
     const cases = [
       { run: serviceStart, kind: "service.start", namespace: "admin-job.service.start" },
       { run: serviceApply, kind: "service.recreate", namespace: "admin-job.service.recreate" },
-      { run: serviceStop, kind: "service.stop", namespace: "admin-job.service.stop" },
-      { run: serviceRestart, kind: "service.restart", namespace: "admin-job.service.restart" },
     ] as const;
     for (const { run, kind, namespace } of cases) {
       executeAdminJobOperation.mockClear();
@@ -191,12 +136,6 @@ describe("admin service authority split", () => {
   });
 
   it.each([
-    { run: () => serviceStop, label: "stop", failure: "docker compose stop exited with 1" },
-    {
-      run: () => serviceRestart,
-      label: "restart",
-      failure: "docker compose restart exited with 1",
-    },
     { run: () => serviceStart, label: "start", failure: "docker compose up exited with 1" },
     {
       run: () => serviceApply,

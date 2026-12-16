@@ -44,12 +44,8 @@ the daemon, and the new check `logging.mode` warns about it.
 
 A container keeps the log driver it was created with. Each existing container
 moves to the `local` driver when it is recreated, for example when an update
-replaces it, by **Apply changes** (or **Start** for a stopped service) on its
-service page, or by `openmapx services update <id>`; Compose sees the changed
-configuration and recreates it. The service page never replaces the database
-(`postgis`), the cache (`redis`), the control plane (`api`, `ops-agent`, `traefik`) or
-`data-manager`: these move when an update replaces them or through
-`openmapx services update <id>` on the host. Recreating `postgis` restarts the
+replaces it or by `openmapx services start <id>` or `openmapx services update <id>`
+on the host; Compose sees the changed configuration and recreates it. Recreating `postgis` restarts the
 database. Until then `openmapx check` warns `logging:<id>` for each running
 container that still logs with `json-file` without `max-size`. Service logs, the
 logs stream and the diagnostics report read through `docker logs`, which reads
@@ -191,12 +187,7 @@ services:
   container is restarting; a container that is still starting is not judged.
 - `service-stopped:<id>` after two readings for `api`, `web`, `postgis`,
   `redis`, `traefik` and `data-manager`, and after 30 minutes for other
-  services (info). A service an administrator stopped, alone or in a batch
-  (including the services a failed batch stop did stop), and the staging MOTIS
-  between transit builds are not reported; the administrator's stop is
-  remembered after its job is pruned and ends once the service is seen running
-  again, however it was started. Stopping a service also clears its
-  `service-unhealthy` item.
+  services (info). The staging MOTIS between transit builds is not reported.
 - `service-unverified:<id>` after two readings of a container that fails the
   provenance check.
 - `service-crash-loop:<id>` when the same container's restart count rises by
@@ -208,15 +199,10 @@ service that is disabled or removed resolve at once. A service under a lease (a 
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
-**Activity.** Cancellation before admission now closes direct stops, restarts
-(including core services) and data operations. Bulk stops and restarts can
-also be cancelled before the first service reservation. Live Activity removes
+**Activity.** Cancellation before admission now closes data operations. Live Activity removes
 the cancellation option when an integration reload starts. Requests to cancel
 a running reload return HTTP 409. Abandoned reloads end as interrupted
-without replay. Recovered bulk stops and restarts require a successful receipt
-for each requested service. A late cancellation preserves the failed batch’s
-completed, failed and remaining service IDs. Check the remaining services before
-submitting another batch.
+without replay.
 
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
 running while its health check fails. The host's watchdog restarts such a

@@ -75,7 +75,7 @@ describe("validateAdminOperationCatalog", () => {
 
   it("rejects an effect outside the data operation family", () => {
     const drifted = definition({
-      effect: () => ({ kind: "service.stop", serviceId: "valhalla" }),
+      effect: () => ({ kind: "service.remove", serviceId: "valhalla" }),
     });
     expect(() => validateAdminOperationCatalog([drifted])).toThrow(/data\./);
   });

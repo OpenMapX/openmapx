@@ -7,7 +7,7 @@ description: Choose services, apply configuration changes, check containers and 
 
 A **service** runs a container, such as a local router. An **integration** makes that service available to the map. To change where a route or search goes, check the [provider settings](../administration/integrations-administration.md) as well as the service.
 
-Open **Admin → System → Services** on a self-hosted instance. Search by name, ID or capability and inspect **Overview** for health, memory use, data mounts and exposed ports. The panel needs the operations agent. The examples below use the host CLI in the instance directory.
+Open **Admin → System → Services** on a self-hosted instance. Search by name, ID or capability and inspect **Overview** for health, memory use, data mounts and exposed ports. The panel needs the operations agent. It shows services and their settings but does not start, stop or reconfigure them. Run those actions with the host CLI in the instance directory, as in the examples below.
 
 ## Service selection
 
@@ -61,21 +61,19 @@ An action preset groups service IDs for a command. For example, `openmapx servic
 
 Run image pulls and updates on the host. `services update` interrupts the named services. It starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. To change the application release or update Data Manager, [review the release in Admin and apply it on the host](./upgrading.md).
 
-In **System → Services**, check the targets before you start, stop, restart or build several services. Selecting rows only chooses targets for that action. Follow the job in **Activity** until it finishes. If interrupted, check which services actually ran before repeating the action. **Build All** in the panel reviews enabled buildable services. The host command `services build-all` can include unselected engines. Prefer [explicit builds](./preparing-data.md#building-prepared-artifacts).
+To build engine data, prefer [explicit builds](./preparing-data.md#building-prepared-artifacts) such as `openmapx services build valhalla`. The host command `services build-all` can include unselected engines.
 
 <span id="config" />
 
 ## Configuring a service
 
-Open the service and choose **Configuration**. A host override such as `SERVICE_VALHALLA_BUILD_ELEVATION=false` in `infra/docker/.env` takes priority over a saved value, which takes priority over the manifest default. Use the exact variable shown on the form. Review any import or rebuild requirements before changing engine settings.
+Set service options on the host. Open the service and choose **Configuration** to see each current value, where it comes from and the variable that sets it. Add that variable to `infra/docker/.env`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. A host value takes priority over a value stored in the database, such as one brought in by [configuration transfer](../administration/integrations-administration.md#portable-configuration-and-protected-credentials), and over the manifest default. Review any import or rebuild requirements before changing engine settings. Under **Credentials**, the panel shows whether a value is stored and sets or removes it. Saving a credential queues work that recreates the service. Follow that job in **Activity** to confirm that the service received the change. Check [transit feed credentials](./preparing-data.md#transit-schedule-sources) separately.
 
-**Save** publishes configuration. **Save & apply** also queues work to recreate the affected container. For **Credentials**, the panel shows whether a value is stored. Follow the apply job to confirm that the service received the change. Check [transit feed credentials](./preparing-data.md#transit-schedule-sources) separately.
-
-After editing `.env`, run `openmapx services start <id>` for affected services. Include `api` if its environment or service selection changed. Verify **Overview**, **Logs** and an actual request. See [monitoring](../administration/monitoring.md) for persistent health failures.
+After editing `.env`, run `openmapx services start <id>` for affected services. A start leaves a running Data Manager in place, so for Data Manager run `openmapx services start data-manager` and then `openmapx system converge`, which replaces it with the new configuration. Include `api` if its environment or service selection changed. Verify **Overview**, **Logs** and an actual request. See [monitoring](../administration/monitoring.md) for persistent health failures.
 
 ### Operator settings and resource limits
 
-Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for built-in services. Clear a saved limit to return to the manifest or host value. Leave headroom for database caches, Java heaps and builds. [MOTIS](../administration/motis-operations-profiles.md) applies primary limits to both slots. Apply the full change and rerun capacity checks before syncing.
+Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for built-in services, for example `SERVICE_VALHALLA_OPENMAPX_MEMORY_MIB=8192`. Remove the variable to return to the limit stored in the database, if **Configuration** shows one with the database source, or otherwise to the manifest limit. Leave headroom for database caches, Java heaps and builds. [MOTIS](../administration/motis-operations-profiles.md) applies primary limits to both slots. Apply the full change and rerun capacity checks before syncing.
 
 ## Rendering the stack
 

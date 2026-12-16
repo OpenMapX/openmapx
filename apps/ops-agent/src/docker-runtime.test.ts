@@ -376,7 +376,7 @@ describe("fixed Docker runtime adapters", () => {
       ["image", "pull", "example/motis:1"],
     ]);
   });
-  it("refuses a start, recreate or restart while a restore-instance run is open", async () => {
+  it("refuses a start or recreate while a restore-instance run is open", async () => {
     const prepared = await preparedStack(["motis", "postgis"]),
       calls: string[][] = [];
     const runtime = createDockerRuntime({
@@ -416,10 +416,6 @@ describe("fixed Docker runtime adapters", () => {
         ),
       ).rejects.toThrow(services.restoreInProgressMessage("b1"));
     }
-    const restart = { kind: "service.restart", serviceId: "motis" } as const;
-    await expect(dispatchOpsOperation(runtime, restart, context("motis"))).rejects.toThrow(
-      services.restoreInProgressMessage("b1"),
-    );
     expect(calls).toEqual([]);
     services.writeRestoreInstanceState(prepared.stack.infraDir, {
       ...open,
@@ -427,8 +423,6 @@ describe("fixed Docker runtime adapters", () => {
     });
     await dispatchOpsOperation(runtime, start, context("motis"));
     expect(calls.some((args) => args.includes("up"))).toBe(true);
-    await dispatchOpsOperation(runtime, restart, context("motis"));
-    expect(calls.some((args) => args.includes("restart"))).toBe(true);
   });
 
   it.each([
@@ -437,8 +431,6 @@ describe("fixed Docker runtime adapters", () => {
       serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
-    { kind: "service.stop", serviceId: "motis" },
-    { kind: "service.restart", serviceId: "postgis" },
     {
       kind: "service.recreate",
       serviceId: "motis",
@@ -488,7 +480,7 @@ describe("fixed Docker runtime adapters", () => {
     [{ kind: "docker.status" }, 5_000],
     [{ kind: "stack.status" }, 120_000],
     [{ kind: "service.logs", serviceId: "postgis", tail: 10 }, 120_000],
-    [{ kind: "service.restart", serviceId: "postgis" }, 600_000],
+    [{ kind: "service.remove", serviceId: "postgis" }, 600_000],
   ] satisfies [OpsOperation, number][])(
     "preserves the execution budget for %j",
     async (operation, timeout) => {
@@ -1400,9 +1392,6 @@ describe("fixed Docker runtime adapters", () => {
     ).rejects.toMatchObject({
       name: "OpsNotWiredError",
     });
-    await expect(
-      dispatchOpsOperation(runtime, { kind: "stack.stop" }, context()),
-    ).rejects.toMatchObject({ name: "OpsNotWiredError" });
   });
 
   describe("stack.status", () => {
@@ -1833,7 +1822,7 @@ describe("fixed Docker runtime adapters", () => {
     });
     const operation = dispatchOpsOperation(
       runtime,
-      { kind: "service.stop", serviceId: "motis" },
+      { kind: "service.remove", serviceId: "motis" },
       { ...context("motis"), signal: controller.signal },
     );
     const rejected = expect(operation).rejects.toThrow("Contained process failed");
@@ -2047,9 +2036,9 @@ it("streams the actual default fixed Docker human output without the JSON collec
   });
   const completion = dispatchOpsOperation(
     runtime,
-    { kind: "service.restart", serviceId: "redis" },
+    { kind: "service.remove", serviceId: "redis" },
     {
-      ...context(),
+      ...context("redis"),
       emitLog: (_s, line) => {
         seen.push(line);
       },

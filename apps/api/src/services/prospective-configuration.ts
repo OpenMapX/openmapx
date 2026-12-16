@@ -1135,11 +1135,9 @@ export async function prepareProspectiveConfiguration(input: {
         const kind =
           overlay.purpose === "selection"
             ? "serviceSelection.apply"
-            : overlay.purpose === "service-config"
-              ? "serviceConfig.apply"
-              : overlay.purpose === "service-secret" || overlay.purpose === "transit-credentials"
-                ? "vault.apply"
-                : "stack.render";
+            : overlay.purpose === "service-secret" || overlay.purpose === "transit-credentials"
+              ? "vault.apply"
+              : "stack.render";
         if (input.followUp && (kind !== "vault.apply" || affectedServiceIds.length !== 1))
           throw Error("Invalid credential continuation");
         const maintenanceId =
@@ -1227,7 +1225,7 @@ export async function prepareProspectiveConfiguration(input: {
             expectedSourceRevision: source.sourceRevision,
             coordinatorMode: overlay.coordinatorMode,
             ...(maintenanceId ? { maintenanceId, candidateId } : {}),
-            ...(kind === "serviceConfig.apply" || kind === "vault.apply"
+            ...(kind === "vault.apply"
               ? { serviceId: itemAt(affectedServiceIds, 0, "affected service") }
               : {}),
           }) as OpsOperation;

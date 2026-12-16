@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { openOpsJobJournal } from "./journal";
 import { buildOpsAgentServer } from "./server";
 
-it("admits a network removal without a lease and leases every service for a stack stop", async () => {
+it("admits a network removal without a lease", async () => {
   const root = mkdtempSync(join(tmpdir(), "omx-lease-admission-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await control.provisionControlDirectories(root);
@@ -35,7 +35,7 @@ it("admits a network removal without a lease and leases every service for a stac
         operation.kind,
         [...new Set(leaseStore.list().flatMap((lease) => lease.targets))].sort(),
       );
-      return operation.kind === "stack.stop" ? { changed: true } : { removed: [], inUse: [] };
+      return { removed: [], inUse: [] };
     },
   });
   const submit = (operation: Record<string, unknown>) => {
@@ -64,11 +64,6 @@ it("admits a network removal without a lease and leases every service for a stac
     await expect.poll(() => heldWhileRunning.has("extensionNetworks.remove")).toBe(true);
     expect(heldWhileRunning.get("extensionNetworks.remove")).toEqual([]);
     await expect.poll(() => leaseStore.list()).toEqual([]);
-
-    const stopped = await submit({ kind: "stack.stop" });
-    expect(stopped.statusCode, stopped.body).toBe(202);
-    await expect.poll(() => heldWhileRunning.has("stack.stop")).toBe(true);
-    expect(heldWhileRunning.get("stack.stop")).toEqual(["postgis", "traefik"]);
   } finally {
     await app.close();
     control.closeControlInstallation(installation);

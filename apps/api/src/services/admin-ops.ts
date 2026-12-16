@@ -76,10 +76,9 @@ export async function renderAndPersistCompose(options: {
 
 export { applyGenerationHardlinks } from "./service-preparation";
 
-// Service control (job handlers) — registry-authorized + routed through the
-// docker-compose helper that targets the generated compose file.
+// Service control for extension and apply jobs, authorized by the registry.
 
-function assertKnownService(service: string, requireEnabled = true) {
+function assertKnownService(service: string) {
   let svc: ReturnType<ReturnType<typeof getServiceRegistry>["get"]>;
   try {
     svc = getServiceRegistry().get(service);
@@ -89,35 +88,10 @@ function assertKnownService(service: string, requireEnabled = true) {
   if (!svc) {
     throw new Error(`Unknown service "${service}" — not present in the service registry`);
   }
-  if (requireEnabled && !svc.enabled) {
+  if (!svc.enabled) {
     throw new Error(`Service "${service}" is disabled in the registry`);
   }
   return svc;
-}
-
-async function serviceComposeAction(
-  service: string,
-  action: "stop" | "restart",
-  ctx: JobContext,
-): Promise<{ exitCode: number }> {
-  assertKnownService(service, action !== "stop");
-  // Community and built-in services now take the same typed path: the agent
-  // authorizes the id against its own trusted selection, so the API no longer
-  // needs a direct-Docker adapter for community lifecycle.
-  await ctx.checkpoint({
-    ...ctx.checkpointResult,
-    _completion: {
-      operationKey: createDurableOpsKey(`admin-job.service.${action}`, `${ctx.jobId}:${service}`),
-      result: { service, action },
-    },
-  });
-  await executeAdminJobOperation(
-    ctx,
-    { kind: `service.${action}`, serviceId: service },
-    `admin-job.service.${action}`,
-    { durableIdentity: service },
-  );
-  return { exitCode: 0 };
 }
 
 /**
@@ -184,19 +158,4 @@ export async function serviceApply(service: string, ctx: JobContext) {
     { durableIdentity: service },
   );
   return { changed: true as const, revisionId: prepared.revisionId };
-}
-
-export async function serviceStop(service: string, ctx: JobContext): Promise<void> {
-  await ctx.log(`Stopping ${service}...`);
-  const r = await serviceComposeAction(service, "stop", ctx);
-  if (r.exitCode !== 0) throw new Error(`docker compose stop exited with ${r.exitCode}`);
-  await ctx.log(`${service} stopped.`);
-}
-
-export async function serviceRestart(service: string, ctx: JobContext) {
-  await ctx.log(`Restarting ${service}...`);
-  const r = await serviceComposeAction(service, "restart", ctx);
-  if (r.exitCode !== 0) throw new Error(`docker compose restart exited with ${r.exitCode}`);
-  await ctx.log(`${service} restarted.`);
-  return { service, action: "restart" };
 }

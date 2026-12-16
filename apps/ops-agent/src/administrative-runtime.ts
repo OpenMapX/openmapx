@@ -1,6 +1,5 @@
-import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { loadConfiguredResourceAuthority } from "./configured-resource-authority";
-import { installDataWorkflowRuntime, resolveDataDefaultRegion } from "./data-workflow-runtime";
+import { installDataWorkflowRuntime } from "./data-workflow-runtime";
 
 export { loadConfiguredResourceAuthority } from "./configured-resource-authority";
 
@@ -22,8 +21,6 @@ import {
 } from "@openmapx/core/build-artifacts";
 import {
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
-  compareServiceBuildOrder,
-  createServiceBatchResult,
   DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
   diagnosticCheckDocumentSchema,
   type ExecutionRef,
@@ -69,8 +66,6 @@ const MAX_CLI_DURATION_MS = 30 * 60_000;
 // nothing.
 const FIXED_CLI_DATA_MANAGER_URL = "http://openmapx-data-manager:4000";
 const BACKUP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const SERVICE_ID = COMPONENT_ID_PATTERN;
-const _REGION_ID = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
 const DATA_TYPE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   osm: ["osm-pbf"],
@@ -118,14 +113,6 @@ export interface AdministrativeRuntimeOptions {
   backupStreams?: BackupStreams;
   runFixedCli?: FixedCliRunner;
   releaseEffects?: AdministrativeReleaseEffects;
-  loadBuildAuthority?: () => Promise<readonly BuildAuthorityService[]>;
-}
-
-interface BuildAuthorityService {
-  serviceId: string;
-  enabled: boolean;
-  isBuiltIn: boolean;
-  buildCommand?: string;
 }
 
 export interface AdministrativeReleaseEffects {
@@ -1248,101 +1235,6 @@ export function createAdministrativeRuntime(
 ): OpsRuntime {
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   const releaseEffects = options.releaseEffects ?? createDefaultReleaseEffects(options.rootDir);
-  const loadBuildAuthority = options.loadBuildAuthority ?? (async () => []);
-  const buildArgs = (serviceId: string, regionId?: string): string[] => [
-    "services",
-    "build",
-    serviceId,
-    ...(regionId ? ["--region", regionId] : []),
-  ];
-  const loadBuildable = async (): Promise<BuildAuthorityService[]> => {
-    const authority = [...(await loadBuildAuthority())];
-    if (authority.length > 256) throw new Error("Build authority rejected");
-    const seen = new Set<string>();
-    for (const service of authority) {
-      if (!SERVICE_ID.test(service.serviceId) || seen.has(service.serviceId)) {
-        throw new Error("Build authority rejected");
-      }
-      seen.add(service.serviceId);
-    }
-    return authority
-      .filter(
-        (service) =>
-          service.enabled &&
-          service.isBuiltIn &&
-          typeof service.buildCommand === "string" &&
-          service.buildCommand.length > 0,
-      )
-      .sort((left, right) => compareServiceBuildOrder(left.serviceId, right.serviceId));
-  };
-  runtime["service.build"] = async (operation, context) => {
-    const buildable = await loadBuildable();
-    if (!buildable.some((service) => service.serviceId === operation.serviceId)) {
-      throw new Error("Build authority rejected");
-    }
-    await runFixedCli(
-      buildArgs(operation.serviceId, operation.regionId ?? resolveDataDefaultRegion(runtime)),
-      context,
-    );
-    return { completed: true };
-  };
-  runtime["services.buildAll"] = async (operation, context) => {
-    const plan = await loadBuildable();
-    const serviceIds = plan.map((service) => service.serviceId);
-    const completedServiceIds: string[] = [];
-    const failedServiceIds: string[] = [];
-    const batch = (skipped: string[]) =>
-      createServiceBatchResult(serviceIds, completedServiceIds, failedServiceIds, skipped);
-    if (plan.length === 0) throw new OpsExecutionFailure("runtime", { serviceBatch: batch([]) });
-    for (const [index, service] of plan.entries()) {
-      let attempted = false;
-      let stop: OpsExecutionFailure | undefined;
-      try {
-        context.signal.throwIfAborted();
-        attempted = true;
-        await runFixedCli(
-          buildArgs(service.serviceId, operation.regionId ?? resolveDataDefaultRegion(runtime)),
-          context,
-        );
-        completedServiceIds.push(service.serviceId);
-      } catch (error) {
-        if (
-          context.signal.aborted ||
-          (error instanceof Error && error.name === "AbortError") ||
-          (error instanceof OpsExecutionFailure && error.errorClass !== "runtime")
-        ) {
-          stop = new OpsExecutionFailure(
-            error instanceof OpsExecutionFailure
-              ? error.errorClass
-              : Date.now() >= context.execution.deadlineAt
-                ? "timeout"
-                : "recovery_required",
-            {
-              ...(error instanceof OpsExecutionFailure ? error.failureResult : {}),
-              serviceBatch: batch(serviceIds.slice(index + (attempted ? 1 : 0))),
-            },
-          );
-        } else {
-          failedServiceIds.push(service.serviceId);
-          if (operation.failFast)
-            stop = new OpsExecutionFailure("runtime", {
-              ...(error instanceof OpsExecutionFailure ? error.failureResult : {}),
-              serviceBatch: batch(serviceIds.slice(index + 1)),
-            });
-        }
-      }
-      const serviceBatch = stop?.failureResult.serviceBatch ?? batch(serviceIds.slice(index + 1));
-      try {
-        await context.checkpointServiceBatch?.(serviceBatch);
-      } catch {
-        throw new OpsExecutionFailure("recovery_required", { serviceBatch });
-      }
-      if (stop) throw stop;
-    }
-    if (failedServiceIds.length > 0)
-      throw new OpsExecutionFailure("runtime", { serviceBatch: batch([]) });
-    return { completedServiceIds, failedServiceIds };
-  };
   runtime["backup.list"] = async (operation) =>
     inspectBackupInventory(options.rootDir, operation, await restoreTestLockHeld(options.rootDir));
   runtime["backup.export.open"] = async (operation) => {

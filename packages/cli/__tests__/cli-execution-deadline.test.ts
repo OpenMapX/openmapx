@@ -122,9 +122,9 @@ it("fix1 unsigned metadata can only clamp policy and cannot authorize a remote m
   vi.stubEnv("OPENMAPX_CLI_DEADLINE_AT", String(Date.now() + 100 * 24 * 3600_000));
   try {
     const request = vi.fn(async () => ({}));
-    await withCliExecutionDeadline(["services", "build", "osrm"], async () => {
+    await withCliExecutionDeadline(["data", "update"], async () => {
       const original = cliProcessOptions();
-      expect(original.timeout).toBe(opsExecutionBudget("service.build").processMs);
+      expect(original.timeout).toBe(opsExecutionBudget("data.update").processMs);
       expect(original.env?.OPENMAPX_CONTROL_EXECUTION).toBeUndefined();
       if (original.timeout === undefined) throw Error("Missing deadline clamp");
       vi.setSystemTime(Date.now() + original.timeout - 5);

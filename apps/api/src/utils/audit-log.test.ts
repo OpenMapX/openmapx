@@ -58,7 +58,7 @@ describe("writeAuditLog", () => {
   });
 
   it("references the target account only when the target is a user", async () => {
-    await writeAuditLog({ actorId: "admin-1", targetId: "u-2", action: "service.restart" });
+    await writeAuditLog({ actorId: "admin-1", targetId: "u-2", action: "service.log.read" });
     await writeAuditLog({ actorId: "admin-1", targetId: null, action: "user.ban" });
 
     expect(callArg(h.valuesMock, 0, 0)).toMatchObject({

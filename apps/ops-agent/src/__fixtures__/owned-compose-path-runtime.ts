@@ -84,7 +84,6 @@ export async function ownedComposePathRuntime() {
       current.map((service) => ({
         serviceId: service.serviceId,
         isBuiltIn: service.isBuiltIn,
-        buildable: !!service.selectionAuthority.manifest.buildCommand,
       })),
     ownedServices: productionOwnedServices(runtime),
   });

@@ -34,11 +34,7 @@ import type { OpsRuntime } from "./runtime";
  */
 export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",
-  "stack.stop",
-  "coreService.restart",
   "service.start",
-  "service.stop",
-  "service.restart",
   "service.remove",
   "service.recreate",
   "service.recreateIsolated",
@@ -65,8 +61,6 @@ interface SettlementDeps {
 
 /** What one operation kind adds to running and settling a root. */
 interface KindSettlement {
-  /** The fixed runtime begins its effect itself, immediately before its first host call. */
-  beginsOwnEffect?: (operation: OpsOperation) => boolean;
   /** Completes with its validated result after a cancel or timeout: its host call had settled. */
   completesAfterCancel?: (job: JobRecord, result: unknown) => boolean;
   /** Outside the admission lock, before the terminal write. */
@@ -88,8 +82,6 @@ interface KindSettlement {
   /** The maintenance record, or the observer of the attempt the operation
    * launched, settles and releases the root lease, not the operation. */
   keepsRootLease?: true;
-  /** Its success replaces the evidence its failure would keep. */
-  dropsFailureResultOnSuccess?: true;
 }
 interface Observation {
   outcome?: TerminalOutcome;
@@ -100,11 +92,8 @@ const onlyFor =
   (role: JobRecord["role"]) =>
   (job: JobRecord): boolean =>
     job.role === role;
-const always = () => true;
 
 const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
-  "coreService.restart": { beginsOwnEffect: always },
-  "services.buildAll": { dropsFailureResultOnSuccess: true },
   // A cancelled maintenance ends with the step that was in flight.
   "configurationMaintenance.apply": { completesAfterCancel: onlyFor("api") },
   // A preparation that did not prepare is settled by its maintenance record,
@@ -141,10 +130,6 @@ function kindSettlement(operation: OpsOperation): KindSettlement | undefined {
   );
 }
 
-/** Whether the server begins the root's effect before dispatching it. */
-export function beginsEffectAtDispatch(operation: OpsOperation): boolean {
-  return !kindSettlement(operation)?.beginsOwnEffect?.(operation);
-}
 export function completesAfterCancel(job: JobRecord, result: unknown): boolean {
   return kindSettlement(job.operation)?.completesAfterCancel?.(job, result) ?? false;
 }
@@ -176,9 +161,6 @@ export function createTerminalSettlement(options: {
     async cancel({ authority, lease }) {
       if (authority) await cancelControlExecution(authority);
       if (lease) await cancelArtifactTargetLease(lease);
-    },
-    dropsFailureResultOnSuccess(job) {
-      return kindSettlement(job.operation)?.dropsFailureResultOnSuccess === true;
     },
     async settle({ job, state: requested, updates: requestedUpdates, handles, observation }) {
       const { authority, lease } = handles;

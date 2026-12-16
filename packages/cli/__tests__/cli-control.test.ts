@@ -78,7 +78,7 @@ function owner(): ExecutionRef {
 }
 const store = () =>
   control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" });
-async function held(ownerKind = "service.stop") {
+async function held(ownerKind = "service.remove") {
   const execution = owner();
   await control
     .localLeaseBackend(store())
@@ -105,7 +105,7 @@ describe("openmapx control", () => {
     mkdirSync(join(journal, ".."), { recursive: true });
     const job = (operationKey: string, state: string, errorClass?: string) => ({
       operationKey,
-      operation: { kind: "service.restart" },
+      operation: { kind: "service.remove" },
       state,
       ...(errorClass ? { errorClass } : {}),
     });
@@ -122,8 +122,8 @@ describe("openmapx control", () => {
     await run("status");
     let text = printed.join("\n");
     expect(text).toContain("Agent operations without a final outcome:");
-    expect(text).toContain("service.restart opk1_running (running)");
-    expect(text).toContain("service.restart opk1_unknown (recovery_required)");
+    expect(text).toContain("service.remove opk1_running (running)");
+    expect(text).toContain("service.remove opk1_unknown (recovery_required)");
     expect(text).not.toContain("opk1_finished");
     writeFileSync(
       join(infraDir, "state/ops-agent/control-audit.jsonl"),
@@ -232,7 +232,7 @@ describe("openmapx control", () => {
   });
 
   it("resolves an operation's unknown outcome and releases its targets", async () => {
-    const execution = await held("service.restart");
+    const execution = await held("service.remove");
     await run("resolve", "--op", execution.operationKey, "--as", "failed");
     expect(store().list()).toEqual([]);
     expect(auditLog()).toMatchObject([

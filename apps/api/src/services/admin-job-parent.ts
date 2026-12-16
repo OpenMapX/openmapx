@@ -70,18 +70,17 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
     );
   if (ctx.jobType === "platform.apply" || kind === "configurationMaintenance.prepare")
     return CONFIGURATION_MAINTENANCE_BUDGET_MS;
-  if (ctx.jobType === "service.start" || ctx.jobType === "service.apply") {
+  if (ctx.jobType === "service.apply") {
     // Fixed current workflow: render, inspect, start the coordinator, await its
-    // one-minute readiness window, apply hardlinks, then start/recreate service.
+    // one-minute readiness window, apply hardlinks, then recreate the service.
     return [
       "stack.render",
       "configuration.hardlinks.inspect",
       "service.start",
       "generation-link",
-      ctx.jobType === "service.apply" ? "service.recreate" : "service.start",
+      "service.recreate",
     ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 60_000);
   }
-  if (ctx.jobType === "service.batch.run") return opsExecutionBudget("services.buildAll").processMs;
   return opsExecutionBudget(kind).processMs;
 }
 export interface ApiPreparedRoot {

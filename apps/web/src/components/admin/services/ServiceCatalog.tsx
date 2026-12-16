@@ -1,7 +1,7 @@
 "use client";
 
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
@@ -10,16 +10,12 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { listAdminServicePresets, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import type { AdminServiceSummary, AdminServicesBulkAction } from "@openmapx/core/api-contracts";
-import { compareServiceBuildOrder } from "@openmapx/core/api-contracts";
-import { useQuery } from "@tanstack/react-query";
+import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
-import { useServiceHealthCheck, useServicesBulkAction, useServicesList } from "@/hooks/useServices";
+import { useMemo } from "react";
+import { useServiceHealthCheck, useServicesList } from "@/hooks/useServices";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useNow } from "@/lib/useNow";
@@ -39,7 +35,6 @@ import { CompactAlert } from "../shared/CompactAlert";
 import { ServiceStatusChip } from "../shared/ServiceStatusChip";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { useClientPagination } from "../shared/tableHooks";
-import { ServiceBuildAllDialog, ServiceBulkActions } from "./ServiceBulkActions";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
 import { ServiceDriftChip, ServiceRestartCount } from "./ServiceRuntime";
 
@@ -95,7 +90,6 @@ function SkeletonRows() {
   return SKELETON_KEYS.map((key) => (
     <AdminCatalogRow
       key={key}
-      leading={<Skeleton width={24} height={18} />}
       name={<Skeleton width="75%" height={36} />}
       status={<Skeleton width="70%" height={24} />}
       details={<Skeleton width="80%" height={24} />}
@@ -146,23 +140,13 @@ export function ServiceCatalog() {
 function ServiceCatalogView() {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
-  const { client, apiUrl } = useActivityClient();
+  const { client } = useActivityClient();
   const owner = useAdminMutationOwner(client);
   const showToast = useAdminToast();
-  const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
 
   const { filters, updateFilters, resetFilters } = useCatalogFilters();
   const { search, origin: quality, enabled: enabledFilter, capability } = filters;
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [preset, setPreset] = useState("");
-  const [buildAllTargets, setBuildAllTargets] = useState<string[] | null>(null);
-  const presets = useQuery({
-    queryKey: ["admin", "service-presets", apiUrl],
-    queryFn: async ({ signal }) =>
-      unwrapAdminResponse(await listAdminServicePresets({ client, signal })),
-    retry: false,
-  });
 
   const services = data?.services ?? emptyServices;
   const summary = data?.summary;
@@ -176,33 +160,7 @@ function ServiceCatalogView() {
     setPage(0);
   };
 
-  const allVisibleSelected = paged.length > 0 && paged.every((svc) => selectedIds.has(svc.id));
-
-  const toggleSelected = (id: string) => {
-    setPreset("");
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSelectVisible = () => {
-    setPreset("");
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allVisibleSelected) {
-        for (const svc of paged) next.delete(svc.id);
-      } else {
-        for (const svc of paged) next.add(svc.id);
-      }
-      return next;
-    });
-  };
-
   const healthCheckMutation = useServiceHealthCheck();
-  const bulkMutation = useServicesBulkAction();
 
   async function checkHealth() {
     const execution = owner;
@@ -211,30 +169,6 @@ function ServiceCatalogView() {
       if (execution.active) showToast(t("checkedServices", { count: result.statuses.length }));
     } catch (error) {
       if (execution.active) showToast(adminErrorText(error, t("checkFailed")), "error");
-    }
-  }
-  const selectPreset = (id: string) => {
-    setPreset(id);
-    const choice = presets.data?.presets.find((preset) => preset.id === id);
-    if (!choice) return;
-    if (choice.missingIds.length) {
-      setPreset("");
-      showToast(t("presetMissing", { missingIds: choice.missingIds.join(", ") }), "warning");
-      return;
-    }
-    setSelectedIds(new Set(choice.rootIds));
-  };
-  async function queueBulk(payload: AdminServicesBulkAction) {
-    const execution = owner;
-    try {
-      const result = await bulkMutation.mutateAsync(payload);
-      if (execution.active) setLastAcceptedJobId(result.jobId);
-      if (execution.active)
-        showToast(t("bulkActionQueued", { action: payload.action, jobId: result.jobId }));
-      return execution.active;
-    } catch (error) {
-      if (execution.active) showToast(adminErrorText(error, t("bulkActionFailed")), "error");
-      return false;
     }
   }
 
@@ -257,51 +191,16 @@ function ServiceCatalogView() {
               size="small"
               variant="outlined"
               onClick={() => void checkHealth()}
-              disabled={healthCheckMutation.isPending || bulkMutation.isPending}
+              disabled={healthCheckMutation.isPending}
             >
               {healthCheckMutation.isPending ? t("checking") : t("runServiceCheck")}
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() =>
-                setBuildAllTargets(
-                  services
-                    .filter((service) => service.enabled && service.actions?.build.available)
-                    .map((service) => service.id)
-                    .sort(compareServiceBuildOrder),
-                )
-              }
-              disabled={
-                bulkMutation.isPending ||
-                !services.some((service) => service.enabled && service.actions?.build.available)
-              }
-            >
-              {t("buildAll")}
             </Button>
             <Button size="small" component={Link} href="/admin/system/deployment">
               {t("deployment")}
             </Button>
-            {lastAcceptedJobId && (
-              <Button
-                size="small"
-                component={Link}
-                href={adminJobHref({ id: lastAcceptedJobId, source: "application" })}
-              >
-                {t("viewJobs")}
-              </Button>
-            )}
           </>
         }
       />
-      {buildAllTargets && (
-        <ServiceBuildAllDialog
-          ids={buildAllTargets}
-          busy={bulkMutation.isPending}
-          onQueue={queueBulk}
-          onClose={() => setBuildAllTargets(null)}
-        />
-      )}
       {data?.acquisition.state === "unavailable" && (
         <CompactAlert severity="warning">
           {t("operationsAgentIsUnavailableService")}
@@ -310,21 +209,15 @@ function ServiceCatalogView() {
           </Button>
         </CompactAlert>
       )}
-      {selectedIds.size > 0 && (
-        <ServiceBulkActions
-          services={services}
-          selectedIds={selectedIds}
-          busy={bulkMutation.isPending}
-          onQueue={(payload) => void queueBulk(payload)}
-          onClear={() => {
-            setSelectedIds(new Set());
-            setPreset("");
-          }}
-        />
-      )}
-      {presets.isError && (
-        <CompactAlert severity="warning">{t("presetsAreUnavailableChooseAction")}</CompactAlert>
-      )}
+      <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
+        {t.rich("lifecycleOnHostList", {
+          code: (chunks) => (
+            <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem" }}>
+              {chunks}
+            </Box>
+          ),
+        })}
+      </Typography>
       {!!data?.capabilityInventory?.unrecognized.length && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
           <details>
@@ -354,30 +247,6 @@ function ServiceCatalogView() {
               resetFilters();
               setPage(0);
             }}
-            selection={
-              <TextField
-                select
-                label={t("presetActionsOnly")}
-                value={preset}
-                onChange={(event) => selectPreset(event.target.value)}
-                size="small"
-                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
-              >
-                <MenuItem value="">{t("customSelection")}</MenuItem>
-                {(presets.data?.presets ?? []).map((item) => (
-                  <MenuItem
-                    key={item.id}
-                    value={item.id}
-                    sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
-                  >
-                    {t(item.missingIds.length ? "presetOptionMissing" : "presetOption", {
-                      id: item.id,
-                      roots: item.rootIds.join(", "),
-                    })}
-                  </MenuItem>
-                ))}
-              </TextField>
-            }
           >
             <TextField
               select
@@ -447,15 +316,6 @@ function ServiceCatalogView() {
         <AdminCatalogTable
           label={t("services")}
           columns={{
-            leading: (
-              <Checkbox
-                size="small"
-                slotProps={{ input: { "aria-label": t("selectVisibleServices") } }}
-                checked={allVisibleSelected}
-                indeterminate={selectedIds.size > 0 && !allVisibleSelected}
-                onChange={toggleSelectVisible}
-              />
-            ),
             name: t("service"),
             status: t("status"),
             details: t("provides"),
@@ -467,7 +327,7 @@ function ServiceCatalogView() {
             <SkeletonRows />
           ) : filtered.length === 0 ? (
             <TableEmptyState
-              colSpan={6}
+              colSpan={5}
               message={
                 services.length === 0
                   ? t("noServicesRegisteredYet")
@@ -478,15 +338,6 @@ function ServiceCatalogView() {
             paged.map((svc) => (
               <AdminCatalogRow
                 key={svc.id}
-                selected={selectedIds.has(svc.id)}
-                leading={
-                  <Checkbox
-                    size="small"
-                    slotProps={{ input: { "aria-label": t("selectId", { id: svc.id }) } }}
-                    checked={selectedIds.has(svc.id)}
-                    onChange={() => toggleSelected(svc.id)}
-                  />
-                }
                 name={
                   <AdminCatalogIdentity id={svc.id} version={svc.version}>
                     <Link href={`/admin/system/services/${encodeURIComponent(svc.id)}`}>
@@ -498,7 +349,7 @@ function ServiceCatalogView() {
                   <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
                     <ServiceStatusChip status={svc.status} />
                     <ServiceHealthLabel health={svc.health} />
-                    <ServiceDriftChip drift={svc.drift} />
+                    <ServiceDriftChip drift={svc.drift} serviceId={svc.id} />
                     <ServiceRestartCount count={svc.restartCount} />
                   </Stack>
                 }

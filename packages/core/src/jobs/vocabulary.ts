@@ -87,11 +87,7 @@ export const ADMIN_JOB_TYPES = [
   "integration.reload",
   "platform.apply",
   "service.apply",
-  "service.batch.run",
-  "service.core.restart",
   "service.restart",
-  "service.start",
-  "service.stop",
   "system.diagnostics.collect",
   "system.update",
 ] as const;

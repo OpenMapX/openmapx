@@ -1,4 +1,3 @@
-import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { en } from "@openmapx/i18n";
 import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
@@ -17,12 +16,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
 
-const actions = Object.fromEntries(
-  SERVICE_ACTIONS.map((action) => [
-    action,
-    { available: true, execution: "direct", reason: null, workflow: null },
-  ]),
-);
+const actions = { logs: { available: true, execution: "direct", reason: null, workflow: null } };
 
 function service(id: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -48,7 +42,6 @@ function serve(services: ReturnType<typeof service>[]) {
   const listRequests: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
-    if (url.pathname === "/api/admin/services/presets") return Response.json({ presets: [] });
     if (url.pathname === "/api/admin/services") {
       listRequests.push(url.pathname);
       return Response.json({
@@ -94,7 +87,7 @@ afterEach(() => {
 });
 
 describe("ServiceCatalog runtime facts", () => {
-  it("restores filters but never bulk targets after visiting a service", async () => {
+  it("restores filters after visiting a service", async () => {
     serve([service("routing"), service("transit", { isBuiltIn: false })]);
     const client = createTestQueryClient();
     caches.push(client);
@@ -114,29 +107,28 @@ describe("ServiceCatalog runtime facts", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search services" }), {
       target: { value: "routing" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select routing" }));
     rerender(view(false));
     rerender(view(true));
-    expect(await screen.findByRole("checkbox", { name: "Select routing" })).not.toBeChecked();
+    expect(await screen.findByRole("link", { name: "Service routing" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Service transit" })).toBeNull();
     rerender(view(true, "new-session"));
     expect(await screen.findByRole("link", { name: "Service transit" })).toBeVisible();
   });
 
-  it("keeps the selection while clearing an empty filtered view", async () => {
+  it("clears an empty filtered view and offers no service actions", async () => {
     serve([service("routing"), service("transit")]);
     mount();
     await screen.findByRole("link", { name: "Service routing" });
     expect(screen.getByRole("table", { name: "Services" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Origin" })).toBeVisible();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select routing" }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Build All" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Search services" }), {
       target: { value: "nonexistent" },
     });
     expect(screen.getByText("No services match the current filters.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.getByRole("checkbox", { name: "Select routing" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Select transit" })).not.toBeChecked();
+    expect(screen.getByRole("link", { name: "Service transit" })).toBeVisible();
   });
 
   it("shows a drift chip unless the container is current, and a restart count above zero", async () => {
@@ -171,7 +163,9 @@ describe("ServiceCatalog runtime facts", () => {
     await screen.findByRole("link", { name: "Service image" });
     const chip = row("Service image").getByText("Image changed").closest(".MuiChip-root");
     expect(chip).toHaveTextContent(/another image than the current configuration names/);
-    expect(chip).toHaveTextContent("Open the service and apply changes.");
+    expect(chip).toHaveTextContent(
+      "Run “openmapx services start image” on the host to recreate it.",
+    );
     expect(chip).not.toHaveAttribute("aria-label");
   });
 

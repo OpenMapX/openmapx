@@ -96,7 +96,7 @@ describe("ManagedDawarichSetup", () => {
     mutateRotate.mockResolvedValue(hookState.statusQuery.data);
   });
 
-  it("shows safe readiness states and directs a ready operator to existing apply controls", () => {
+  it("shows safe readiness states and directs a ready operator to the host start", () => {
     render(<ManagedDawarichSetup />);
 
     expect(screen.getByRole("heading", { name: "Managed Dawarich setup" })).toBeInTheDocument();
@@ -106,9 +106,7 @@ describe("ManagedDawarichSetup", () => {
     expect(screen.getByText("Rails secret")).toBeInTheDocument();
     expect(screen.getByText("OIDC secret")).toBeInTheDocument();
     expect(screen.getByText("https://timeline.example.test")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Apply changes to both Dawarich Timeline and Dawarich Sidekiq/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Provisioning is ready but not fully applied/)).toBeInTheDocument();
     expect(screen.queryByText("public-client-id")).not.toBeInTheDocument();
   });
 
@@ -123,7 +121,9 @@ describe("ManagedDawarichSetup", () => {
     expect(
       screen.getByText(/current configuration is applied to both the app and worker/i),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Apply changes to both/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Provisioning is ready but not fully applied/),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a drifted OAuth client as not ready for reconciliation", () => {
@@ -145,7 +145,9 @@ describe("ManagedDawarichSetup", () => {
     render(<ManagedDawarichSetup />);
 
     expect(screen.getByText(/OIDC recovery is incomplete/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Apply changes to both/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Provisioning is ready but not fully applied/),
+    ).not.toBeInTheDocument();
   });
 
   it("validates a hostname before provisioning and sends only the normalized hostname", async () => {

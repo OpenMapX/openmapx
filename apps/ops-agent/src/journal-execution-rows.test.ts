@@ -113,7 +113,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const operation = { kind: "service.build", serviceId: "osrm" } as const;
+const operation = { kind: "service.remove", serviceId: "osrm" } as const;
 
 /** A new operation, before its first journal write. */
 function newJob(): JobRecord {
@@ -199,7 +199,7 @@ it("keeps a terminal write that another row's change raced, across a restart", a
     second = await admit();
   const { turn, release } = holdNextWrite();
   const finishing = table.transition(first.job, "succeeded", {
-    result: { completed: true },
+    result: { changed: true },
     terminalAt: Date.now(),
   });
   await turn;
@@ -211,7 +211,7 @@ it("keeps a terminal write that another row's change raced, across a restart", a
   await start();
   expect(table.byId.get(first.job.operationId)).toMatchObject({
     state: "succeeded",
-    result: { completed: true },
+    result: { changed: true },
   });
   expect(journalRow(second.job.operationKey)?.execution?.progress.effectStartedAt).toEqual(
     expect.any(Number),

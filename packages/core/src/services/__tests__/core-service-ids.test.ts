@@ -6,7 +6,6 @@ import { configurationReleaseServiceImagesSchema } from "../../ops/configuration
 import { releaseProvenance } from "../__fixtures__/release-provenance";
 import {
   CONTROL_PLANE_SERVICE_IDS,
-  CORE_RESTART_SERVICE_IDS,
   CORE_SERVICE_ID,
   PROTECTED_CONFIGURATION_SERVICE_IDS,
   RELEASE_PINNED_SERVICE_IDS,
@@ -50,10 +49,6 @@ describe("core service IDs", () => {
     expect(
       serviceNetworkAlias(CORE_SERVICE_ID.postgis).startsWith(RESERVED_NETWORK_NAME_PREFIX),
     ).toBe(true);
-  });
-
-  it("restarts only control-plane services through the core-restart workflow", () => {
-    for (const id of CORE_RESTART_SERVICE_IDS) expect(CONTROL_PLANE_SERVICE_IDS).toContain(id);
   });
 
   it("pins exactly the services the release names an image for", () => {

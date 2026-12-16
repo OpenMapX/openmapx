@@ -14,7 +14,6 @@ import {
   type OpsOperationKind,
   type OpsSubmitResult,
   parseOpsJobStatusForKind,
-  SERVICE_ACTIONS,
 } from "@openmapx/core/ops";
 import Fastify from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -286,12 +285,14 @@ const execute = vi.fn(
             {
               serviceId: "motis",
               state: "running",
-              actions: Object.fromEntries(
-                SERVICE_ACTIONS.map((action) => [
-                  action,
-                  { available: false, execution: "direct", reason: "unavailable", workflow: null },
-                ]),
-              ) as never,
+              actions: {
+                logs: {
+                  available: false,
+                  execution: "direct",
+                  reason: "unavailable",
+                  workflow: null,
+                },
+              },
             },
           ],
         },
@@ -447,149 +448,6 @@ describe("actual service producers through final exported SDK", () => {
     }
   });
 
-  it("forwards overlapping intents without route-local desired writes", async () => {
-    const resume = Promise.withResolvers<void>();
-    apply.mockImplementationOnce(async () => {
-      await resume.promise;
-      throw new TrustedConfigurationApplyError({
-        outcome: "not_committed",
-        reason: "failed",
-        cleanupFailed: false,
-        registryUpdateFailed: false,
-      });
-    });
-    const { options, close } = await wire();
-    const older = sdk.updateAdminServiceConfig(
-      "motis",
-      { config: { count: 3 } },
-      { "idempotency-key": crypto.randomUUID() },
-      options,
-    );
-    try {
-      await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(1), { timeout: 2000 });
-      expect(
-        (
-          await sdk.updateAdminServiceConfig(
-            "motis",
-            { config: { count: 4 } },
-            { "idempotency-key": crypto.randomUUID() },
-            options,
-          )
-        ).status,
-      ).toBe(200);
-      resume.resolve();
-      expect((await older).status).toBe(500);
-      expect(merge).not.toHaveBeenCalled();
-      expect(apply).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          overlay: {
-            purpose: "service-config",
-            coordinatorMode: "ensure-running",
-            changes: [{ kind: "service-config", serviceId: "motis", set: { count: 4 }, unset: [] }],
-          },
-        }),
-      );
-    } finally {
-      resume.resolve();
-      await older;
-      await close();
-    }
-  });
-
-  it.each(["not_committed", "committed", "unknown"] as const)(
-    "keeps %s apply failure through serialized SDK without an unproven inverse",
-    async (outcome) => {
-      const failure = new TrustedConfigurationApplyError({
-        ...(outcome === "unknown"
-          ? { outcome, reason: "transport_or_result" as const }
-          : outcome === "committed"
-            ? {
-                outcome,
-                revisionId: `cfg1_${"a".repeat(43)}`,
-                enabledServiceIds: [],
-                followUp: "failed" as const,
-                cleanupFailed: false,
-              }
-            : { outcome, reason: "failed" as const, cleanupFailed: false }),
-        registryUpdateFailed: false,
-      });
-      apply.mockRejectedValueOnce(failure);
-      const { options, close } = await wire();
-      try {
-        const response = await sdk.updateAdminServiceConfig(
-          "motis",
-          { config: { count: 3 } },
-          { "idempotency-key": crypto.randomUUID() },
-          options,
-        );
-        expect(response.status).toBe(500);
-        expect(response.data).toEqual({ error: "Service administration failed" });
-        expect(merge).not.toHaveBeenCalled();
-        expect(internalFailures).toEqual([failure]);
-        expect(writeAuditLog).not.toHaveBeenCalled();
-      } finally {
-        await close();
-      }
-    },
-  );
-
-  it("names the required settings an apply lacks in a typed 409 through the SDK", async () => {
-    const missingSettings = [{ serviceId: "ingest", keys: ["INSTANCE_ID", "API_TOKEN"] }];
-    apply.mockRejectedValueOnce(
-      new TrustedConfigurationApplyError({
-        outcome: "not_committed",
-        reason: "failed",
-        cleanupFailed: false,
-        registryUpdateFailed: false,
-        problem: "Required service settings have no value: ingest (INSTANCE_ID, API_TOKEN).",
-        missingSettings,
-      }),
-    );
-    const { options, close } = await wire();
-    try {
-      const response = await sdk.updateAdminServiceConfig(
-        "motis",
-        { config: { count: 3 } },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      );
-      expect(response.status).toBe(409);
-      expect(response.data).toEqual({
-        error: "Required service settings have no value: ingest (INSTANCE_ID, API_TOKEN).",
-        code: "REQUIRED_SETTINGS_MISSING",
-        missingSettings,
-      });
-    } finally {
-      await close();
-    }
-  });
-
-  it("retains the original producer failure internally without a route-local inverse", async () => {
-    const failure = new TrustedConfigurationApplyError({
-      outcome: "not_committed",
-      reason: "failed",
-      cleanupFailed: false,
-      registryUpdateFailed: false,
-    });
-    failure.message = "synthetic-secret-apply";
-    apply.mockRejectedValueOnce(failure);
-    const { options, close } = await wire();
-    try {
-      const response = await sdk.updateAdminServiceConfig(
-        "motis",
-        { config: { count: 3 } },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      );
-      expect(response.status).toBe(500);
-      expect(response.data).toEqual({ error: "Service administration failed" });
-      expect(internalFailures[0]).toBe(failure);
-      expect(merge).not.toHaveBeenCalled();
-    } finally {
-      await close();
-    }
-  });
-
   it("exports every registered service-family method", async () => {
     const { registered, close } = await wire();
     try {
@@ -706,13 +564,6 @@ describe("actual service producers through final exported SDK", () => {
         () => sdk.getAdminDeployment(options),
         () => sdk.getAdminServiceSelection(options),
         () =>
-          sdk.updateAdminServiceConfig(
-            "motis",
-            { config: { count: 3 } },
-            { "idempotency-key": crypto.randomUUID() },
-            options,
-          ),
-        () =>
           sdk.setAdminServiceCredential(
             "motis",
             "API_KEY",
@@ -726,19 +577,6 @@ describe("actual service producers through final exported SDK", () => {
             "API_KEY",
             { "idempotency-key": crypto.randomUUID() },
             undefined,
-            options,
-          ),
-        () =>
-          sdk.runAdminServiceAction(
-            "motis",
-            { action: "restart" },
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-            options,
-          ),
-        () =>
-          sdk.runAdminServicesBulkAction(
-            { action: "build", all: true },
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
             options,
           ),
         () => sdk.listAdminOperations(options),
@@ -795,7 +633,7 @@ describe("actual service producers through final exported SDK", () => {
           },
         }),
       );
-      expect(enqueue).toHaveBeenCalledTimes(3);
+      expect(enqueue).toHaveBeenCalledTimes(1);
       expect(cancelJob).not.toHaveBeenCalled();
       expect(opsCancel).not.toHaveBeenCalled();
     } finally {
@@ -807,7 +645,7 @@ describe("actual service producers through final exported SDK", () => {
     try {
       const input = {
         method: "POST" as const,
-        url: "/api/admin/services/motis/config",
+        url: "/api/admin/services/check",
         remoteAddress: "198.51.100.8",
         payload: {},
       };
@@ -843,29 +681,9 @@ describe("actual service producers through final exported SDK", () => {
       await close();
     }
   });
-  it("retains action limiter, managed credential, bundle and unknown-ID-first gates", async () => {
-    const { app, options, close } = await wire();
+  it("retains managed credential, bundle and unknown-ID-first gates", async () => {
+    const { app, close } = await wire();
     try {
-      expect(
-        (
-          await sdk.runAdminServiceAction(
-            "motis",
-            { action: "start" },
-            { "idempotency-key": "sdk-retained-mutation-fixture-0001" },
-            options,
-          )
-        ).status,
-      ).toBe(200);
-      const limited = await app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-        method: "POST",
-        url: "/api/admin/services/motis/action",
-        remoteAddress: "198.51.100.8",
-        payload: { action: 9 },
-      });
-      expect(limited.statusCode).toBe(429);
-      expect(requireAdmin).toHaveBeenCalledTimes(2);
-      expect(enqueue).toHaveBeenCalledTimes(1);
       expect(
         (
           await app.inject({
@@ -900,75 +718,9 @@ describe("actual service producers through final exported SDK", () => {
   });
 });
 
-it("rejects malformed mutation envelopes and members before persistence or host effects", async () => {
-  const { app, close } = await wire();
-  try {
-    for (const payload of [
-      { action: "restart", serviceIds: ["motis", 4] },
-      { action: "build", all: "yes" },
-      { action: "start", serviceIds: ["motis"], all: true },
-    ])
-      expect(
-        (
-          await app.inject({
-            headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-            method: "POST",
-            url: "/api/admin/services/bulk-action",
-            payload,
-          })
-        ).statusCode,
-      ).toBe(400);
-    for (const payload of [{ value: 7 }, { value: " " }, { value: "synthetic", extra: true }])
-      expect(
-        (
-          await app.inject({
-            method: "PUT",
-            url: "/api/admin/services/motis/credentials/API_KEY",
-            payload,
-          })
-        ).statusCode,
-      ).toBe(400);
-    expect(apply).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(setSecret).not.toHaveBeenCalled();
-    expect(writeAuditLog).not.toHaveBeenCalled();
-  } finally {
-    await close();
-  }
-});
-
 it("retains structured domain failures and retained credential jobs through SDK validation", async () => {
   const { options, close } = await wire();
   try {
-    expect(
-      await sdk.updateAdminServiceConfig(
-        "motis",
-        { config: { count: 0 } },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      ),
-    ).toMatchObject({ status: 400, data: { errors: [expect.any(String)] } });
-    expect(merge).not.toHaveBeenCalled();
-    expect(apply).not.toHaveBeenCalled();
-    expect(
-      await sdk.updateAdminServiceConfig(
-        "motis",
-        { config: { locked: "changed" } },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      ),
-    ).toMatchObject({ status: 400, data: { errors: [expect.any(String)] } });
-    expect(merge).not.toHaveBeenCalled();
-    expect(
-      await sdk.previewAdminOperation("download-osm", { region: "../bad" }, options),
-    ).toMatchObject({
-      status: 400,
-      data: {
-        error: expect.any(String),
-        issues: expect.arrayContaining([{ path: expect.any(String), message: expect.any(String) }]),
-      },
-    });
     expect(
       await sdk.setAdminServiceCredential(
         "motis",
@@ -990,6 +742,15 @@ it("retains structured domain failures and retained credential jobs through SDK 
       status: 409,
       data: { code: "DAWARICH_CREDENTIAL_MANAGED", error: expect.any(String) },
     });
+    expect(
+      await sdk.previewAdminOperation("download-osm", { region: "../bad" }, options),
+    ).toMatchObject({
+      status: 400,
+      data: {
+        error: expect.any(String),
+        issues: expect.arrayContaining([{ path: expect.any(String), message: expect.any(String) }]),
+      },
+    });
     execute.mockRejectedValueOnce(Error("synthetic-secret must be redacted"));
     const failed = await sdk.getAdminServiceData(undefined, options);
     expect(failed).toMatchObject({ status: 500, data: { error: "Service administration failed" } });
@@ -1008,10 +769,7 @@ it("retains structured domain failures and retained credential jobs through SDK 
         services: [
           {
             status: "unknown",
-            actions: {
-              start: { available: false, reason: "unavailable" },
-              logs: { available: false, reason: "unavailable" },
-            },
+            actions: { logs: { available: false, reason: "unavailable" } },
           },
         ],
       },
@@ -1224,7 +982,7 @@ it.each([
   }
 });
 
-it("retains registry-first selection failure and redacts pre-validation domain exceptions", async () => {
+it("retains registry-first selection failure", async () => {
   const { app, close } = await wire();
   try {
     registry.mockImplementationOnce(() => {
@@ -1235,18 +993,7 @@ it("retains registry-first selection failure and redacts pre-validation domain e
       url: "/api/admin/services/selection",
     });
     expect(unavailable.statusCode).toBe(503);
-    registry.mockImplementationOnce(() => {
-      throw Error("synthetic-secret");
-    });
-    const failed = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/api/admin/services/motis/config",
-      payload: {},
-    });
-    expect(failed.statusCode).toBe(500);
-    expect(failed.json()).toEqual({ error: "Service administration failed" });
-    expect(failed.body).not.toContain("synthetic-secret");
+    expect(unavailable.body).not.toContain("synthetic-secret");
   } finally {
     await close();
   }
@@ -1344,13 +1091,13 @@ it("leaves accepted mutation jobs running after the HTTP observer disconnects", 
   try {
     const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
     const controller = new AbortController();
-    const pending = loopbackFetch(`${baseUrl}/api/admin/services/motis/action`, {
+    const pending = loopbackFetch(`${baseUrl}/api/admin/operations/download-fonts/run`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "idempotency-key": "observer-disconnect-action-0001",
       },
-      body: JSON.stringify({ action: "start" }),
+      body: JSON.stringify({}),
       signal: controller.signal,
     });
     await entered.promise;
@@ -1372,6 +1119,10 @@ it.each([
   "startAdminCompose",
   "stopAdminCompose",
   "pullAdminServiceImages",
+  "runAdminServiceAction",
+  "runAdminServicesBulkAction",
+  "listAdminServicePresets",
+  "updateAdminServiceConfig",
 ])("does not export %s from the Admin client", (name) => {
   expect(sdk).not.toHaveProperty(name);
 });

@@ -1,9 +1,7 @@
 "use client";
 
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import SaveIcon from "@mui/icons-material/Save";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -15,7 +13,6 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { ApiClientError } from "@openmapx/core";
 import type { ConfigurationOwnership } from "@openmapx/core/api-contracts";
 import { OPERATOR_STRING_FORMATS, validOperatorString } from "@openmapx/core/configuration-values";
 import { type CredentialSetup, readCredentialSetup } from "@openmapx/integration-framework";
@@ -164,31 +161,6 @@ export function extractConfigFields(
     }));
 }
 
-export class AdminActionNotStartedError extends AdminDisplayError {}
-/**
- * The configuration was saved, but applying it to the service did not start or
- * could not be confirmed. The form that shows it explains which, in the
- * reader's language.
- */
-export class SavedConfigurationApplyError extends Error {
-  readonly notStarted: boolean;
-  readonly detail: string | null;
-  constructor(cause: unknown) {
-    const status =
-      cause instanceof Error && cause.cause instanceof ApiClientError ? cause.cause.status : null;
-    const notStarted =
-      cause instanceof AdminActionNotStartedError ||
-      (status !== null && status >= 400 && status < 500 && status !== 408);
-    super(
-      notStarted
-        ? "Saved configuration application was not started"
-        : "Saved configuration application could not be confirmed",
-      { cause },
-    );
-    this.notStarted = notStarted;
-    this.detail = cause instanceof Error ? cause.message : null;
-  }
-}
 export interface SchemaConfigFormProps {
   /** Stable ordinary draft identity, scoped by the root administrator authority. */
   draftId?: string;
@@ -198,21 +170,9 @@ export interface SchemaConfigFormProps {
   resolvedConfig: Record<string, ResolvedConfigField>;
   /** Keys to omit (e.g. `["enabled"]` when a dedicated toggle owns it). */
   excludeKeys?: readonly string[];
-  /** Optional env-var-prefix hint banner (services use `SERVICE_<ID>_<KEY>`). */
-  envPrefix?: string;
   ownership?: Record<string, ConfigurationOwnership>;
   /** Persist the changed-keys diff. Throw to surface an inline error. */
   onSave: (diff: Record<string, unknown>) => Promise<void>;
-  /** Optional second action that also applies the change. */
-  onSaveAndApply?: (diff: Record<string, unknown>) => Promise<void>;
-  onApplySaved?: () => Promise<void>;
-  applySavedLabel?: string;
-  applyPending?: boolean;
-  /** Label for the apply button (default "Save & apply"). */
-  applyLabel?: string;
-  /** Feature-specific acknowledgement: an accepted job is not completed work. */
-  applySuccessMessage?: string;
-  applySavedSuccessMessage?: string;
   /** Shown when there are no editable (non-secret) fields. */
   emptyMessage?: string;
 }
@@ -222,26 +182,13 @@ export function SchemaConfigForm({
   schema,
   resolvedConfig,
   excludeKeys,
-  envPrefix,
   ownership,
   onSave,
-  onSaveAndApply,
-  onApplySaved,
-  applySavedLabel: applySavedLabelProp,
-  applyPending = false,
-  applyLabel: applyLabelProp,
-  applySuccessMessage: applySuccessMessageProp,
-  applySavedSuccessMessage: applySavedSuccessMessageProp,
   emptyMessage: emptyMessageProp,
 }: SchemaConfigFormProps) {
   const t = useAdminTranslations("adminShared");
   const adminErrorText = useAdminErrorText();
   const sourceLabel = useConfigSourceLabel();
-  const applySavedLabel = applySavedLabelProp ?? t("applySavedConfiguration");
-  const applyLabel = applyLabelProp ?? t("saveAndApply");
-  const applySuccessMessage = applySuccessMessageProp ?? t("configurationSavedAndApplied");
-  const applySavedSuccessMessage =
-    applySavedSuccessMessageProp ?? t("savedConfigurationApplicationQueued");
   const emptyMessage = emptyMessageProp ?? t("noEditableConfigurationFieldsCredentials");
   const fields = useMemo(() => extractConfigFields(schema, excludeKeys), [schema, excludeKeys]);
 
@@ -272,41 +219,25 @@ export function SchemaConfigForm({
     signature: "schema-config-v1",
   });
   const { values, setValues } = draft;
-  const [pending, setPending] = useState<"save" | "apply" | "apply-saved" | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<"saved" | "applied" | "applied-saved" | null>(null);
+  const [saved, setSaved] = useState(false);
   const changedKeys = draft.dirtyKeys.filter((key) => Object.hasOwn(originalValues, key));
 
-  const saving = pending !== null || applyPending;
-
-  async function run(
-    kind: "save" | "apply" | "apply-saved",
-    fn: (diff: Record<string, unknown>) => Promise<void>,
-  ) {
+  async function save() {
     if (saving || draft.conflicts.length > 0) return;
     setError(null);
-    setSaved(null);
-    setPending(kind);
+    setSaved(false);
+    setSaving(true);
     const submitted = Object.fromEntries(changedKeys.map((key) => [key, values[key]]));
     try {
-      const diff = buildConfigDiff(fields, values, changedKeys, t);
-      await fn(diff);
+      await onSave(buildConfigDiff(fields, values, changedKeys, t));
       draft.acknowledge(submitted);
-      setSaved(kind === "save" ? "saved" : kind === "apply-saved" ? "applied-saved" : "applied");
+      setSaved(true);
     } catch (err) {
-      if (err instanceof SavedConfigurationApplyError) {
-        draft.acknowledge(submitted);
-        setSaved("saved");
-        setError(
-          err.notStarted
-            ? t("applyNotStarted", { detail: err.detail ?? t("applyRejected") })
-            : t("applyUnconfirmed"),
-        );
-      } else {
-        setError(adminErrorText(err, t("saveFailed")));
-      }
+      setError(adminErrorText(err, t("saveFailed")));
     } finally {
-      setPending(null);
+      setSaving(false);
     }
   }
 
@@ -341,35 +272,9 @@ export function SchemaConfigForm({
           {error}
         </Alert>
       )}
-      {saved === "saved" && (
-        <Alert severity="success" variant="outlined" onClose={() => setSaved(null)}>
-          {onApplySaved
-            ? t("configurationSavedApplyWhenReady")
-            : onSaveAndApply
-              ? t("configurationSavedRuntimePending")
-              : t("configurationSaved")}
-        </Alert>
-      )}
-      {(saved === "applied" || saved === "applied-saved") && (
-        <Alert severity="success" variant="outlined" onClose={() => setSaved(null)}>
-          {saved === "applied-saved" ? applySavedSuccessMessage : applySuccessMessage}
-        </Alert>
-      )}
-      {envPrefix && (
-        <Alert severity="info" variant="outlined" sx={{ py: 0.5 }}>
-          <Typography variant="caption">
-            {t.rich("hostEnvVarsAlwaysWin", {
-              pattern: `${envPrefix}<KEY>`,
-              code: (chunks) => (
-                <Box
-                  component="code"
-                  sx={{ fontFamily: "monospace", fontSize: "0.78rem", fontWeight: 600 }}
-                >
-                  {chunks}
-                </Box>
-              ),
-            })}
-          </Typography>
+      {saved && (
+        <Alert severity="success" variant="outlined" onClose={() => setSaved(false)}>
+          {t("configurationSaved")}
         </Alert>
       )}
 
@@ -555,38 +460,14 @@ export function SchemaConfigForm({
           </Button>
         )}
         <Button
-          variant={onSaveAndApply ? "outlined" : "contained"}
+          variant="contained"
           size="small"
-          startIcon={pending === "save" ? <CircularProgress size={14} /> : <SaveIcon />}
-          onClick={() => run("save", onSave)}
+          startIcon={saving ? <CircularProgress size={14} /> : <SaveIcon />}
+          onClick={() => void save()}
           disabled={saving || changedKeys.length === 0 || draft.conflicts.length > 0}
         >
           {changedKeys.length > 0 ? t("saveChanged", { count: changedKeys.length }) : t("save")}
         </Button>
-        {(onSaveAndApply || onApplySaved) && (
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={
-              pending === "apply" || pending === "apply-saved" ? (
-                <CircularProgress size={14} />
-              ) : (
-                <RestartAltIcon />
-              )
-            }
-            onClick={() => {
-              if (changedKeys.length > 0 && onSaveAndApply) void run("apply", onSaveAndApply);
-              else if (onApplySaved) void run("apply-saved", async () => onApplySaved());
-            }}
-            disabled={
-              saving ||
-              draft.conflicts.length > 0 ||
-              (changedKeys.length > 0 ? !onSaveAndApply : !onApplySaved)
-            }
-          >
-            {changedKeys.length > 0 ? applyLabel : applySavedLabel}
-          </Button>
-        )}
       </Stack>
     </Stack>
   );

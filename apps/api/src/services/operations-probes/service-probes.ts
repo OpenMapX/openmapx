@@ -1,7 +1,5 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { sql } from "drizzle-orm";
-import { db } from "../../db";
 import { type InspectRead, readCachedServicesInspect } from "../agent-read-cache";
 import type { KeyRule, Reading, StoredObservation } from "../attention-observations";
 import type { MonitoringPause, Probe, ProbeOutput, SweepContext } from "../operations-sweep";
@@ -51,26 +49,12 @@ const OTHER_STOPPED_RULE: KeyRule = {
 const UNVERIFIED_RULE: KeyRule = { raiseAfter: 2, clearAfter: 2 };
 const CRASH_LOOP_RULE: KeyRule = { raiseAfter: 1, clearAfter: 1 };
 
-/** The finished lifecycle job that last acted on a service. */
-export interface LifecycleJob {
-  type: string;
-  status: string;
-  finishedAt: string;
-}
-
 export interface ServiceProbeInput {
   now: Date;
   selfHosted: boolean;
   pause: MonitoringPause;
   inspect: InspectRead;
   services: ReadonlyArray<{ id: string; enabled: boolean; dependsOn: readonly string[] }>;
-  /**
-   * The newest finished `service.start|stop|restart|apply|core.restart` per
-   * service, and `service.batch.run` rows that name the service (or all
-   * services), reported as `service.stop` for a stop and `service.start` for
-   * a start.
-   */
-  lastLifecycleJob: ReadonlyMap<string, LifecycleJob>;
   observations: ReadonlyMap<string, StoredObservation>;
   storedKeys: ReadonlySet<string>;
 }
@@ -81,11 +65,6 @@ export interface AgentData {
 export interface UnhealthyData {
   containerId: string | null;
   everHealthy: boolean;
-}
-export interface StoppedData {
-  stoppedByAdminAt: string | null;
-  /** When the service was last seen running; only a stop finished later counts. */
-  runningAt: string | null;
 }
 export interface CrashLoopData {
   containerId: string | null;
@@ -216,12 +195,11 @@ export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
 function unhealthyReading(
   entry: InspectEntry,
   previous: StoredObservation | undefined,
-  stoppedByAdmin: boolean,
 ): Reading | null {
   const key = `${UNHEALTHY}${entry.serviceId}`;
   const restarting = entry.state === "restarting";
   const running = entry.state === "running";
-  if (!restarting && !running && !stoppedByAdmin) return null;
+  if (!restarting && !running) return null;
   if (running && entry.health === "starting") return null;
   const stored = record(previous?.data);
   const containerId = entry.containerId ?? null;
@@ -230,8 +208,6 @@ function unhealthyReading(
     containerId,
     everHealthy: (sameContainer && stored?.everHealthy === true) || entry.health === "healthy",
   };
-  // Health no longer applies to a service an administrator stopped.
-  if (!restarting && !running) return { key, kind: "good", rule: UNHEALTHY_RULE, data };
   if (restarting || entry.health === "unhealthy") {
     const severity = isCritical(entry.serviceId) ? "critical" : "warning";
     const text = OPERATIONS_ITEM_TEXT["service-unhealthy"]({ serviceId: entry.serviceId });
@@ -248,55 +224,18 @@ function unhealthyReading(
 
 const isStopped = (entry: InspectEntry) => entry.state === "stopped" || entry.state === "created";
 
-/**
- * When an administrator stopped the service, if the stop still stands. The
- * newest lifecycle job decides; once finished jobs are pruned, the stop
- * remembered from an earlier reading stands. A stop counts only when it
- * finished after the service was last seen running, so a start by any path
- * (a batch restart, an update, the host CLI) ends it.
- */
-function adminStopOf(
-  previous: StoredObservation | undefined,
-  lastJob: LifecycleJob | undefined,
-): string | null {
-  const stored = record(previous?.data);
-  const stop = lastJob
-    ? lastJob.type === "service.stop" && lastJob.status === "succeeded"
-      ? lastJob.finishedAt
-      : null
-    : stringOrNull(stored?.stoppedByAdminAt);
-  const stopTime = timeOf(stop);
-  if (stopTime === null) return null;
-  const runningAt = timeOf(stringOrNull(stored?.runningAt));
-  return runningAt === null || stopTime > runningAt ? stop : null;
-}
-
-function stoppedReading(
-  entry: InspectEntry,
-  previous: StoredObservation | undefined,
-  stoppedByAdminAt: string | null,
-  seenAt: Date,
-): Reading | null {
+function stoppedReading(entry: InspectEntry): Reading | null {
   const key = `${STOPPED}${entry.serviceId}`;
   const critical = isCritical(entry.serviceId);
   const rule = critical ? CORE_STOPPED_RULE : OTHER_STOPPED_RULE;
-  if (entry.state === "running" || entry.state === "restarting") {
-    const data: StoppedData = { stoppedByAdminAt: null, runningAt: seenAt.toISOString() };
-    return { key, kind: "good", rule, data };
-  }
+  if (entry.state === "running" || entry.state === "restarting") return { key, kind: "good", rule };
   if (!isStopped(entry)) return null;
-  const data: StoppedData = {
-    stoppedByAdminAt,
-    runningAt: stringOrNull(record(previous?.data)?.runningAt),
-  };
-  if (stoppedByAdminAt !== null) return { key, kind: "good", rule, data };
   const text = OPERATIONS_ITEM_TEXT["service-stopped"]({ serviceId: entry.serviceId });
   return {
     key,
     kind: "bad",
     rule,
     item: item(key, critical ? "critical" : "info", text),
-    data,
   };
 }
 
@@ -388,115 +327,20 @@ export function serviceProbeReadings(input: ServiceProbeInput): ProbeOutput {
     gone.push(key);
   }
 
-  // The time of the inspection itself, so a stop that finished after it is
-  // not taken for one that a later running reading ended.
-  const seenAt = input.inspect.at > 0 ? new Date(input.inspect.at) : now;
   const suppressed = suppressedServiceIds(input.services, entries, now);
   const readings: Reading[] = [];
   for (const entry of entries) {
     if (!enabled.has(entry.serviceId) || suppressed.has(entry.serviceId)) continue;
     const id = entry.serviceId;
-    const stoppedPrevious = observations.get(`${STOPPED}${id}`);
-    const stoppedByAdminAt =
-      isOnDemand(id) || !isStopped(entry)
-        ? null
-        : adminStopOf(stoppedPrevious, input.lastLifecycleJob.get(id));
     const candidates = [
-      unhealthyReading(entry, observations.get(`${UNHEALTHY}${id}`), stoppedByAdminAt !== null),
-      isOnDemand(id) ? null : stoppedReading(entry, stoppedPrevious, stoppedByAdminAt, seenAt),
+      unhealthyReading(entry, observations.get(`${UNHEALTHY}${id}`)),
+      isOnDemand(id) ? null : stoppedReading(entry),
       unverifiedReading(entry),
       crashLoopReading(entry, observations.get(`${CRASH_LOOP}${id}`), now),
     ];
     for (const reading of candidates) if (reading) readings.push(reading);
   }
   return { readings, gone };
-}
-
-type AllServicesJobRow = {
-  type: string;
-  status: string;
-  /** Milliseconds since the epoch. */
-  finished_ms: number;
-};
-type LifecycleJobRow = AllServicesJobRow & { service: string };
-
-/**
- * The newest lifecycle job per service: `rows` names one service each, and
- * `allRows` (batch jobs over every service) apply to every service in
- * `serviceIds`. Of two jobs the later finished one wins. Only the services in
- * `serviceIds` come back, although a batch's rows name others too.
- */
-export function newestLifecycleJobs(
-  rows: readonly LifecycleJobRow[],
-  allRows: readonly AllServicesJobRow[],
-  serviceIds: readonly string[],
-): Map<string, LifecycleJob> {
-  const requested = new Set(serviceIds);
-  const newest = new Map<string, LifecycleJob>();
-  const offer = (service: string, row: AllServicesJobRow) => {
-    if (!requested.has(service)) return;
-    const finishedMs = Number(row.finished_ms);
-    if (!Number.isFinite(finishedMs)) return;
-    const current = newest.get(service);
-    if (current && Date.parse(current.finishedAt) >= finishedMs) return;
-    newest.set(service, {
-      type: row.type,
-      status: row.status,
-      finishedAt: new Date(finishedMs).toISOString(),
-    });
-  };
-  for (const row of rows) offer(row.service, row);
-  for (const row of allRows) for (const service of serviceIds) offer(service, row);
-  return newest;
-}
-
-/**
- * Reads the newest finished lifecycle job of every service: single service
- * actions by `payload.service`, start, stop and restart batches by
- * `payload.serviceIds`, and the newest start or stop batch over all services.
- * A batch that failed part-way counts as succeeded for the services its
- * result lists as completed.
- */
-export async function readLastLifecycleJobs(
-  serviceIds: readonly string[],
-  database: typeof db = db,
-): Promise<Map<string, LifecycleJob>> {
-  const rows = await database.execute<LifecycleJobRow>(sql`
-    SELECT DISTINCT ON (service) service, type, status,
-      (extract(epoch FROM finished_at) * 1000)::float8 AS finished_ms
-    FROM (
-      SELECT payload ->> 'service' AS service, type, status, finished_at
-      FROM admin_job
-      WHERE type IN ('service.start', 'service.stop', 'service.restart', 'service.apply',
-          'service.core.restart')
-        AND finished_at IS NOT NULL AND payload ->> 'service' IS NOT NULL
-      UNION ALL
-      SELECT ids.service,
-        CASE payload ->> 'action'
-          WHEN 'stop' THEN 'service.stop'
-          WHEN 'start' THEN 'service.start'
-          WHEN 'restart' THEN 'service.restart' END,
-        CASE WHEN jsonb_typeof(result -> 'completedServiceIds') = 'array'
-            AND (result -> 'completedServiceIds') @> jsonb_build_array(ids.service)
-          THEN 'succeeded' ELSE status END,
-        finished_at
-      FROM admin_job
-      CROSS JOIN LATERAL jsonb_array_elements_text(
-        CASE WHEN jsonb_typeof(payload -> 'serviceIds') = 'array'
-          THEN payload -> 'serviceIds' ELSE '[]'::jsonb END) AS ids(service)
-      WHERE type = 'service.batch.run' AND finished_at IS NOT NULL
-        AND payload ->> 'action' IN ('start', 'stop', 'restart')
-    ) AS jobs
-    ORDER BY service, jobs.finished_at DESC`);
-  const allRows = await database.execute<AllServicesJobRow>(sql`
-    SELECT CASE payload ->> 'action' WHEN 'stop' THEN 'service.stop' ELSE 'service.start' END
-        AS type, status, (extract(epoch FROM finished_at) * 1000)::float8 AS finished_ms
-    FROM admin_job
-    WHERE type = 'service.batch.run' AND finished_at IS NOT NULL
-      AND payload ->> 'action' IN ('start', 'stop') AND payload -> 'all' = 'true'::jsonb
-    ORDER BY finished_at DESC
-    LIMIT 1`);
-  return newestLifecycleJobs([...rows], [...allRows], serviceIds);
 }
 
 /** Gathers what both probes read in one sweep run. */
@@ -508,7 +352,6 @@ const baseInput = (context: SweepContext, inspect: InspectRead): ServiceProbeInp
   pause: context.pause,
   inspect,
   services: [],
-  lastLifecycleJob: new Map(),
   observations: context.observations,
   storedKeys: context.itemKeys,
 });
@@ -529,8 +372,7 @@ async function gatherServiceInput(context: SweepContext): Promise<ServiceProbeIn
         (dependency) => dependency.service,
       ),
     }));
-  const lastLifecycleJob = await readLastLifecycleJobs(services.map((service) => service.id));
-  return { ...baseInput(context, inspect), services, lastLifecycleJob };
+  return { ...baseInput(context, inspect), services };
 }
 
 /** The probe that raises `ops-agent-unreachable`. */

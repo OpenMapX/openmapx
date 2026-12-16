@@ -23,9 +23,9 @@ afterEach(() => {
 });
 
 describe("refuseWhileUpdateOpen", () => {
-  it("refuses a route's service.restart while an update is open", async () => {
+  it("refuses a route's service.apply while an update is open", async () => {
     open();
-    const refusal = refuseWhileUpdateOpen("service.restart", "admin");
+    const refusal = refuseWhileUpdateOpen("service.apply", "admin");
     await expect(refusal).rejects.toBeInstanceOf(UpdateOpenConflict);
     await expect(refusal).rejects.toMatchObject({
       statusCode: 409,
@@ -44,7 +44,7 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("does not refuse jobs the system enqueues", async () => {
     open();
-    await expect(refuseWhileUpdateOpen("service.restart", null)).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("service.apply", null)).resolves.toBeUndefined();
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
@@ -54,13 +54,15 @@ describe("refuseWhileUpdateOpen", () => {
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
-  it("refuses starting a service and restarting a core service while an update is open", async () => {
+  it("refuses an extension change while an update is open", async () => {
     open();
-    for (const type of ["service.start", "service.core.restart"] as const)
-      await expect(refuseWhileUpdateOpen(type, "admin")).rejects.toBeInstanceOf(UpdateOpenConflict);
+    await expect(refuseWhileUpdateOpen("extension.install", "admin")).rejects.toBeInstanceOf(
+      UpdateOpenConflict,
+    );
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    for (const type of ["service.start", "service.core.restart"] as const)
-      await expect(refuseWhileUpdateOpen(type, "admin")).rejects.toBeInstanceOf(UpdateOpenUnknown);
+    await expect(refuseWhileUpdateOpen("extension.install", "admin")).rejects.toBeInstanceOf(
+      UpdateOpenUnknown,
+    );
   });
 
   it("admits collecting diagnostics while an update is open, without asking the agent", async () => {
@@ -73,9 +75,9 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("asks the agent afresh on every check", async () => {
     readReleaseStatus.mockResolvedValueOnce({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("service.restart", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("service.apply", "admin")).resolves.toBeUndefined();
     open();
-    await expect(refuseWhileUpdateOpen("service.restart", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toBeInstanceOf(
       UpdateOpenConflict,
     );
     expect(readReleaseStatus).toHaveBeenCalledTimes(2);
@@ -84,17 +86,17 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("passes host changes while no update is open", async () => {
     readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("service.restart", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("service.apply", "admin")).resolves.toBeUndefined();
   });
 
   it("refuses when the agent does not report whether an update is open", async () => {
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    await expect(refuseWhileUpdateOpen("service.restart", "admin")).rejects.toMatchObject({
+    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toMatchObject({
       statusCode: 409,
       code: "update_open_unknown",
       message: "The operations agent did not report whether an update is open; try again.",
     });
-    await expect(refuseWhileUpdateOpen("service.restart", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toBeInstanceOf(
       UpdateOpenUnknown,
     );
   });

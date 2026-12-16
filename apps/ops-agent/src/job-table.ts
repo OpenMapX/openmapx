@@ -100,8 +100,6 @@ export interface TerminalSettlement<Observation> {
   }): Promise<TerminalOutcome & { beforeWrite?: () => Promise<void> }>;
   /** A termination request reaches the root's records and lease. */
   cancel(handles: JobHandles): Promise<void>;
-  /** A kind whose success replaces the evidence its failure would keep. */
-  dropsFailureResultOnSuccess(job: JobRecord): boolean;
 }
 
 export function executionFor(job: JobRecord): ExecutionRef {
@@ -533,11 +531,9 @@ export class JobTable<Observation = unknown> {
             ...updates.failureResult,
           }),
         };
-      const dropFailure = state === "succeeded" && settlement.dropsFailureResultOnSuccess(job);
       const apply = (entry: JobRecord): JobRecord => {
         Object.assign(entry, updates);
         if (isTerminalState(state)) delete entry.progressResult;
-        if (dropFailure) delete entry.failureResult;
         entry.updatedAt = updatedAt;
         entry.state = state;
         return entry;

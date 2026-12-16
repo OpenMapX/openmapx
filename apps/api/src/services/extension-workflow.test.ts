@@ -70,12 +70,12 @@ it("opens the workflow of every extension job type and of no other job", async (
       true,
     );
   }
-  const other = { ...(await context()), jobType: "service.start" as const };
+  const other = { ...(await context()), jobType: "service.apply" as const };
   await expect(openExtensionWorkflow(other, { id: "maps" })).rejects.toMatchObject({
     reason: "recovery_required",
   });
   expect(
-    hasRetainedExtensionWorkflow({ type: "service.start", result: { _extensionWorkflow: {} } }),
+    hasRetainedExtensionWorkflow({ type: "service.apply", result: { _extensionWorkflow: {} } }),
   ).toBe(false);
 });
 it("fails a database step whose write refuses, instead of leaving it pending", async () => {

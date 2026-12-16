@@ -15,8 +15,7 @@ import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 
 const requiredKinds = [
   "service.logs.follow",
-  "service.build",
-  "services.buildAll",
+  "service.remove",
   "data.downloadOsm",
   "data.downloadFonts",
   "data.update",
@@ -42,7 +41,6 @@ const requiredKinds = [
   "catalogIntegration.remove",
   "installedIntegrations.inspect",
   "serviceSelection.apply",
-  "serviceConfig.apply",
   "vault.apply",
   "release.status",
   "services.stats",
@@ -58,8 +56,6 @@ describe("reviewed ops foundation contract", () => {
     const extendedBudgets: Record<string, number> = {
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
-      "service.build": 12 * 3600_000,
-      "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,
       "data.downloadFonts": 24 * 3600_000,
       "data.update": 24 * 3600_000,
@@ -113,7 +109,7 @@ describe("reviewed ops foundation contract", () => {
     for (const kind of [
       "service.logs.follow",
       "service.pull",
-      "service.restart",
+      "service.remove",
       "serviceRepository.inspect",
       "serviceRepository.publish",
       "catalogIntegration.inspect",
@@ -149,8 +145,8 @@ describe("reviewed ops foundation contract", () => {
       version: "29.0.0",
     });
     expect(() => parseOpsResult("docker.status", { output: "raw", secret: "x" })).toThrow();
-    expect(parseOpsResult("service.restart", { changed: true })).toEqual({ changed: true });
-    expect(() => parseOpsResult("service.restart", { changed: true, output: "raw" })).toThrow();
+    expect(parseOpsResult("service.remove", { changed: true })).toEqual({ changed: true });
+    expect(() => parseOpsResult("service.remove", { changed: true, output: "raw" })).toThrow();
     const bounded = { lines: ["é"], truncated: false };
     const exactBytes = Buffer.byteLength(JSON.stringify(bounded), "utf8");
     expect(parseBoundedOpsResult("service.logs", bounded, exactBytes)).toEqual(bounded);
@@ -269,14 +265,14 @@ describe("reviewed ops foundation contract", () => {
     await expect(
       authorizeOpsResources({ kind: "docker.status" }, { allowGlobal: () => true }),
     ).resolves.toBe(true);
-    const operation: OpsOperation = { kind: "service.restart", serviceId: "motis" };
+    const operation: OpsOperation = { kind: "service.remove", serviceId: "motis" };
     await expect(authorizeOpsResources(operation)).resolves.toBe(false);
     const policy: OpsResourcePolicy = {
-      allowService: (kind, serviceId) => kind === "service.restart" && serviceId === "motis",
+      allowService: (kind, serviceId) => kind === "service.remove" && serviceId === "motis",
     };
     await expect(authorizeOpsResources(operation, policy)).resolves.toBe(true);
     await expect(
-      authorizeOpsResources({ kind: "service.restart", serviceId: "ops-agent" }, policy),
+      authorizeOpsResources({ kind: "service.remove", serviceId: "ops-agent" }, policy),
     ).resolves.toBe(false);
   });
 });

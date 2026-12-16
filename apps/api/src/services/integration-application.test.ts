@@ -911,7 +911,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       if (host) rmSync(host.root, { recursive: true, force: true });
       vi.unstubAllEnvs();
     });
-    it("locks real service host fields and resource knobs, then permits explicit adoption after removal", async () => {
+    it("reports real service host fields and resource knobs as host-owned and locks host credentials", async () => {
       vi.stubEnv("SERVICE_MOTIS_REGION", "host-region");
       vi.stubEnv("SERVICE_MOTIS_TOKEN", "host-private");
       const envPath = join(host.infraDir, ".env"),
@@ -926,20 +926,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         envVar: "MOTIS_SLOT_MEMORY",
       });
       expect(view.body).not.toContain("host-private");
-      for (const config of [{ REGION: "new" }, { OPENMAPX_MEMORY_MIB: 1024 }]) {
-        (await import("../utils/rate-limit")).serviceActionLimit.reset();
-        const refused = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/motis/config",
-          headers: { ...headers, "idempotency-key": `ownership-${randomUUID()}` },
-          payload: { config },
-        });
-        expect(refused.statusCode, refused.body).toBe(409);
-        expect(refused.json()).toMatchObject({
-          code: "CONFIGURATION_SOURCE_OWNED",
-          ownership: { writable: false },
-        });
-      }
       const key = `ownership-${randomUUID()}`;
       for (const method of ["PUT", "DELETE"] as const) {
         (await import("../utils/rate-limit")).serviceActionLimit.reset();
@@ -956,20 +942,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("SERVICE_MOTIS_REGION", "");
       vi.stubEnv("SERVICE_MOTIS_TOKEN", "");
       writeFileSync(envPath, deploymentEnv);
-      (await import("../utils/rate-limit")).serviceActionLimit.reset();
-      const adopted = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/motis/config",
-        headers: { ...headers, "idempotency-key": `adopt-${randomUUID()}` },
-        payload: { config: { REGION: "new" } },
-      });
-      expect(adopted.statusCode, adopted.body).toBe(200);
-      expect(
-        itemAt(
-          await state.fixture.sql`SELECT config FROM service_config WHERE service_id='motis'`,
-          0,
-        ).config,
-      ).toEqual({ REGION: "new" });
     }, 90000);
     describe("with the data manager installed", () => {
       it.override("withDataManager", true);

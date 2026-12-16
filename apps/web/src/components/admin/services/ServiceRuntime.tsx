@@ -36,19 +36,25 @@ const WITHOUT_CONTAINER: ReadonlySet<AdminServiceStatus> = new Set([
 const AGE_TICK_MS = 15_000;
 
 /**
+ * The `coordinator` message argument: a start leaves a running Data Manager in
+ * place, so its host command is `openmapx system converge` instead.
+ */
+export const coordinatorArg = (serviceId: string) => String(serviceId === "data-manager");
+
+/**
  * How the container differs from the current configuration. A current
  * container, or one whose drift is not known, shows nothing.
  */
 export function ServiceDriftChip({
   drift,
-  actionLabel,
+  serviceId,
 }: {
   drift: AdminServiceDrift | null;
-  actionLabel?: string;
+  serviceId: string;
 }) {
   const t = useTranslations("adminServices.runtime");
   if (!drift || drift === "current") return null;
-  const hint = actionLabel ? t("driftHint", { drift, actionLabel }) : t("driftListHint", { drift });
+  const hint = t("driftHint", { drift, serviceId, coordinator: coordinatorArg(serviceId) });
   return (
     <Tooltip title={hint} describeChild>
       <Chip
@@ -94,14 +100,7 @@ function isMissingReading(error: unknown): boolean {
  * The container's start time, restarts and resource use. Statistics are read
  * when the card opens and on Refresh; each reading says how old it is.
  */
-export function ServiceRuntimeCard({
-  service,
-  actionLabel,
-}: {
-  service: AdminServiceDetail;
-  /** The label of the page's start or apply button, which recreates the container. */
-  actionLabel: string;
-}) {
+export function ServiceRuntimeCard({ service }: { service: AdminServiceDetail }) {
   const t = useTranslations("adminServices.runtime");
   const format = useAdminFormat();
   const locale = useLocale();
@@ -188,7 +187,12 @@ export function ServiceRuntimeCard({
             </Button>
           </Stack>
           {service.status === "unverified" && (
-            <CompactAlert severity="warning">{t("unverified", { actionLabel })}</CompactAlert>
+            <CompactAlert severity="warning">
+              {t("unverified", {
+                serviceId: service.manifest.id,
+                coordinator: coordinatorArg(service.manifest.id),
+              })}
+            </CompactAlert>
           )}
           <MetaRow
             label={t("started")}

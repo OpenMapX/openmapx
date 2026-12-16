@@ -249,9 +249,7 @@ export async function planConfigurationMaintenance(
     original.expectedCurrentRevisionId !== input.operation.expectedCurrentRevisionId ||
     original.expectedSourceRevision !== input.operation.expectedSourceRevision ||
     original.coordinatorMode !== input.operation.coordinatorMode ||
-    !["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
-      original.kind,
-    )
+    !["stack.render", "serviceSelection.apply", "vault.apply"].includes(original.kind)
   )
     throw Error("Original candidate/parent maintenance binding conflict");
   const platform = candidate.record.privatePlatformIntent;

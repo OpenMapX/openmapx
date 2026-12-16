@@ -1,7 +1,9 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// The agent's state filesystem fills up right after an effect started.
+// The agent's state filesystem fills up right after an effect started. The
+// effect is a service recreate, as the API asks for one when it applies an
+// extension service.
 crashScenario({
   title: "an agent whose state filesystem is full after an effect",
   name: "never reports success, never repeats the effect and says why if it cannot start",
@@ -11,16 +13,36 @@ crashScenario({
   timeout: 600_000,
   host: { smallStateFilesystem: true },
   run: async (host) => {
-    const web = host.containerId("web");
-    const effect = host.blockDocker({ command: "effect", caller: "agent", contains: web });
-    const stopped = await host.serviceAction("web", "stop");
-    expect(stopped.status).toBe(200);
+    const effect = host.blockDocker({ command: "compose", caller: "agent", service: "web" });
+    const submitted = await host.submitAgentOperation(host.newOperationKey(), {
+      kind: "service.recreate",
+      serviceId: "web",
+      expectedConfigurationRevisionId: host.currentRevision(),
+    });
+    expect(submitted.status, JSON.stringify(submitted.body)).toBeLessThan(300);
+    const operationId = submitted.operationId as string;
     const entered = await effect.entered;
     host.fillStateFilesystem();
     effect.release();
-    const job = await host.settledJob(stopped.jobId as string, 90_000);
-    expect(job.status).not.toBe("succeeded");
-    const [operation] = host.agentOperations("service.stop");
+    // The agent settles the operation, stops answering for it, or holds it
+    // unfinished because it cannot record the outcome; the wait ends either way.
+    let state: string | undefined;
+    await host
+      .waitUntil(
+        async () => {
+          const answer = await host.operation(operationId).catch(() => undefined);
+          state = answer?.state;
+          return (
+            !answer ||
+            answer.status >= 400 ||
+            ["succeeded", "failed", "timed_out"].includes(state ?? "")
+          );
+        },
+        90_000,
+        "the recreate to settle",
+      )
+      .catch(() => undefined);
+    expect(state).not.toBe("succeeded");
     host.freeStateFilesystem();
     await host.kill("agent");
     const restarted = await host.restart("agent").then(
@@ -32,10 +54,14 @@ crashScenario({
       expect(host.logs("agent")).toMatch(/ops-agent failed to start: \S/);
       return;
     }
-    if (operation) {
-      const state = (await host.operation(operation.operationId)).state;
-      expect(state).not.toBe("succeeded");
-    }
-    expect(host.dockerEffects({ caller: "agent", contains: web, since: entered.seq })).toEqual([]);
+    expect((await host.operation(operationId)).state).not.toBe("succeeded");
+    expect(
+      host.dockerEffects({
+        caller: "agent",
+        command: "compose",
+        service: "web",
+        since: entered.seq,
+      }),
+    ).toEqual([]);
   },
 });

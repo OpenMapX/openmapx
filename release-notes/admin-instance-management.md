@@ -35,7 +35,7 @@ Upgrade the control services together. Preserve existing installation keys, pend
 records. Inspect Activity before retrying an uncertain mutation; deleting its
 records does not prove that its host effect stopped.
 
-Custom admin API clients must supply a caller-retained `Idempotency-Key` for single-service actions, bulk actions and backup creation or deletion. Reuse it when retrying an uncertain response. Use a fresh key for a deliberately new operation. Upgrade the web client with the API.
+Custom admin API clients must supply a caller-retained `Idempotency-Key` for an off-host backup copy. Reuse it when retrying an uncertain response. Use a fresh key for a deliberately new operation. Upgrade the web client with the API.
 
 Before the first render, make the host-control authority ancestors
 non-group-writable with `chmod go-w . infra infra/docker infra/docker/secrets`

@@ -1,4 +1,3 @@
-import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { afterEach, expect, it, vi } from "vitest";
 import { serviceFixture } from "../../routes/__tests__/helpers/service-admin-fixtures";
 
@@ -27,7 +26,7 @@ it("keeps known rows unknown and every action unavailable on acquisition failure
   expect(result.summary).toEqual({ running: 0, stopped: 0, unverified: 0, unknown: 2, total: 2 });
   for (const service of result.services) {
     expect(service.status).toBe("unknown");
-    expect(Object.keys(service.actions)).toHaveLength(SERVICE_ACTIONS.length);
+    expect(Object.keys(service.actions)).toEqual(["logs"]);
     expect(Object.values(service.actions).every((action) => !action.available)).toBe(true);
   }
 });
@@ -111,12 +110,9 @@ it("separates known vocabulary from every custom capability's owning service", a
   ]);
 });
 
-const allUnavailable = Object.fromEntries(
-  SERVICE_ACTIONS.map((action) => [
-    action,
-    { available: false, execution: "direct", reason: "unavailable", workflow: null },
-  ]),
-);
+const allUnavailable = {
+  logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+};
 
 it("passes the agent's runtime facts through and shows an unverified container", async () => {
   list.mockReturnValue([

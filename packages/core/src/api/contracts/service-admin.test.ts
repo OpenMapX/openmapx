@@ -2,18 +2,14 @@ import { createRequire } from "node:module";
 import { serviceManifestSchema } from "@openmapx/extension-contracts/service";
 import { describe, expect, it } from "vitest";
 import { OPS_RESULT_SCHEMAS, RELEASE_ROOT_HOLD_REASONS } from "../../ops/contract";
-import { SERVICE_ACTIONS } from "../../ops/service-results";
 import { routeJsonSchema } from "../schema";
 import type { AdminOperation } from "./admin";
 import * as contracts from "./index";
 
 const acquisition = { state: "available", reason: null };
-const actions = Object.fromEntries(
-  SERVICE_ACTIONS.map((action) => [
-    action,
-    { available: false, execution: "direct", reason: "unavailable", workflow: null },
-  ]),
-);
+const actions = {
+  logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+};
 const at = "2026-10-21T10:00:00.000Z";
 const inventory = [
   ["listAdminCacheNamespaces", "GET", "/cache"],
@@ -21,7 +17,6 @@ const inventory = [
   ["listAdminProviderHealth", "GET", "/providers"],
   ["getAdminProviderHealth", "GET", "/providers/:id"],
   ["resetAdminProviderHealth", "POST", "/providers/:id/reset"],
-  ["listAdminServicePresets", "GET", "/services/presets"],
   ["renderAdminComposeConfiguration", "POST", "/compose/render"],
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
   ["previewAdminPlatformConfiguration", "POST", "/platform/configuration/preview"],
@@ -43,13 +38,10 @@ const inventory = [
   ["getAdminService", "GET", "/services/:id"],
   ["getAdminServiceStats", "GET", "/services/:id/stats"],
   ["getAdminServiceConfig", "GET", "/services/:id/config"],
-  ["updateAdminServiceConfig", "POST", "/services/:id/config"],
   ["getAdminServiceCredentials", "GET", "/services/:id/credentials"],
   ["setAdminServiceCredential", "PUT", "/services/:id/credentials/:key"],
   ["deleteAdminServiceCredential", "DELETE", "/services/:id/credentials/:key"],
   ["streamAdminServiceLogs", "GET", "/services/:id/logs"],
-  ["runAdminServiceAction", "POST", "/services/:id/action"],
-  ["runAdminServicesBulkAction", "POST", "/services/bulk-action"],
   ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
   ["getAdminServiceSelection", "GET", "/services/selection"],
@@ -409,8 +401,6 @@ describe("canonical complete service administration contracts", () => {
       ...config,
       schema: null,
     });
-    const invalid = { error: "Invalid configuration", errors: ["Invalid field"] };
-    expect(response("updateAdminServiceConfig", 400, invalid)).toEqual(invalid);
   });
   it("carries runtime facts and the unverified state on a service summary", () => {
     const summary = {
@@ -601,37 +591,19 @@ describe("canonical complete service administration contracts", () => {
   });
   it("keeps the selection read-only and refuses host deployment operations", () => {
     const ops = contracts.serviceAdminOperations;
+    // The host starts, stops, restarts, builds and configures services.
     for (const removed of [
       "setAdminServiceSelection",
       "startAdminCompose",
       "stopAdminCompose",
       "pullAdminServiceImages",
+      "runAdminServiceAction",
+      "runAdminServicesBulkAction",
+      "listAdminServicePresets",
+      "updateAdminServiceConfig",
     ])
       expect(ops).not.toHaveProperty(removed);
     expect(response("getAdminServiceSelection", 200, selection)).toEqual(selection);
-    for (const body of [
-      { action: "start", serviceIds: ["sample"] },
-      { action: "build", all: true },
-      { action: "build", serviceIds: ["sample"], region: "test", continueOnError: false },
-    ])
-      expect(ops.runAdminServicesBulkAction.request.body.safeParse(body).success).toBe(true);
-    for (const body of [
-      ...["start", "stop", "restart", "update"].flatMap((action) =>
-        [true, false].map((continueOnError) => ({
-          action,
-          serviceIds: ["sample"],
-          continueOnError,
-        })),
-      ),
-      { action: "update", serviceIds: ["sample"] },
-      { action: "update", presetIds: ["routing"], noDeps: true },
-      { action: "start", serviceIds: ["sample"], noDeps: true },
-      { action: "build" },
-      { action: "stop", serviceIds: [] },
-      { action: "start", serviceIds: ["sample"], all: true },
-      { action: "build", all: "true" },
-    ])
-      expect(ops.runAdminServicesBulkAction.request.body.safeParse(body).success).toBe(false);
     for (const id of [
       "copyAdminServiceBackup",
       "checkAdminServices",
@@ -653,14 +625,6 @@ describe("canonical complete service administration contracts", () => {
     ])
       expect(ops).not.toHaveProperty(removed);
     expect(ops.deleteAdminServiceBackupCopy.request).not.toHaveProperty("body");
-    expect(
-      ops.runAdminServicesBulkAction.request.body.parse({
-        action: "build",
-        all: true,
-        region: "   ",
-      }),
-    ).toEqual({ action: "build", all: true, region: "" });
-    expect(ops.updateAdminServiceConfig.request.body.parse({ config: {} })).toEqual({ config: {} });
     // Operation-specific interpretation and normalization remain catalog-owned.
     expect(
       ops.previewAdminOperation.request.body.parse({ countries: "de,at", failFast: false }),
@@ -763,9 +727,9 @@ describe("canonical complete service administration contracts", () => {
       mediaType: "text/plain",
     });
     expect(
-      ops.runAdminServiceAction.responses[429].headers?.safeParse({ "retry-after": "10" }).success,
+      ops.provisionAdminDawarich.responses[429].headers?.safeParse({ "retry-after": "10" }).success,
     ).toBe(true);
-    expect(ops.runAdminServiceAction.responses[429].headers?.safeParse({}).success).toBe(false);
+    expect(ops.provisionAdminDawarich.responses[429].headers?.safeParse({}).success).toBe(false);
   });
   it("keeps catalogue presentation, transformed preview JSON, issues and shared-mobility decisions", () => {
     const operation = {

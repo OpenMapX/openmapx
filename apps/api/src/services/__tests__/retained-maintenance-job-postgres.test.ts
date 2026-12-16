@@ -315,93 +315,34 @@ dbDescribe("retained finite maintenance requests", () => {
       vi.stubEnv("OPS_AGENT_TOKEN_FILE", join(root, "token"));
     }
   }, 60000);
-  it("reuses service admission after lost audit acknowledgement before mutable capability checks", async () => {
-    const host = await ownedServiceHost();
-    state.services = host.loaded;
-    const { adminServicesRoute } = await import("../../routes/admin-services"),
-      api = await createAdminTestApp(adminServicesRoute, { prefix: "/api" }),
-      key = "retained-service-apply-lost-audit-001",
-      request = {
-        method: "POST" as const,
-        url: "/api/admin/services/motis/action",
-        headers: { "idempotency-key": key },
-        payload: { action: "apply" },
-      };
-    // No agent runs here to say whether an update is open; none is.
-    state.releaseStatus = async () => ({ update: null, progress: null, open: false });
-    try {
-      adminMocks.writeAuditLog.mockRejectedValueOnce(Error("audit acknowledgement lost"));
-      expect((await api.inject(request)).statusCode).toBe(500);
-      const [original] = await state.fixture.db
-        .select()
-        .from(adminJob)
-        .where(eq(adminJob.type, "service.apply"));
-      assert.isDefined(original, "the apply job was not retained");
-      (await import("../../utils/rate-limit")).serviceActionLimit.reset();
-      const duplicate = await api.inject(request);
-      expect(duplicate.statusCode).toBe(200);
-      expect(duplicate.json().jobId).toBe(original.id);
-      expect(
-        await state.fixture.db.select().from(adminJob).where(eq(adminJob.type, "service.apply")),
-      ).toHaveLength(1);
-      state.services = [];
-      (await import("../../utils/rate-limit")).serviceActionLimit.reset();
-      expect((await api.inject(request)).json().jobId).toBe(original.id);
-      (await import("../../utils/rate-limit")).serviceActionLimit.reset();
-      expect((await api.inject({ ...request, payload: { action: "restart" } })).statusCode).toBe(
-        409,
-      );
-    } finally {
-      state.releaseStatus = null;
-      await api.close();
-      const { jobRunner } = await import("../job-runner"),
-        runner = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };
-      await vi.waitFor(() => {
-        expect(runner.active.size).toBe(0);
-        expect(runner.pumping).toBe(false);
-      });
-      state.services = [];
-      rmSync(host.cleanupRoot, { recursive: true, force: true });
-    }
-  }, 60000);
-  it.each([
-    "service.start",
-    "service.stop",
-    "service.restart",
-    "service.core.restart",
-    "service.apply",
-    "service.batch.run",
-    "backup.copy.run",
-  ] as const)("serializes %s requests and preserves terminal duplicates", async (type) => {
-    const request = type === "service.batch.run" ? { ...body, action: "restart" } : body,
-      key = `same-retained-intent-${type}`,
-      ids = await Promise.all(
-        Array.from({ length: 3 }, () => retainMaintenanceJob(type, request, actor, key)),
-      );
-    expect(new Set(ids).size).toBe(1);
-    const id = itemAt(ids, 0);
-    await state.fixture.db
-      .update(adminJob)
-      .set({ status: "succeeded", result: { completed: true }, finishedAt: new Date() })
-      .where(eq(adminJob.id, id));
-    expect(await retainMaintenanceJob(type, request, actor, key)).toBe(id);
-    const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
-    expect(row?.status).toBe("succeeded");
-    expect(row?.result).toEqual({ completed: true });
-    await expect(
-      retainMaintenanceJob(type, { ...request, serviceIds: ["martin"] }, actor, key),
-    ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
-  });
+  it.each(["compose.render", "service.apply", "backup.copy.run"] as const)(
+    "serializes %s requests and preserves terminal duplicates",
+    async (type) => {
+      const request = body,
+        key = `same-retained-intent-${type}`,
+        ids = await Promise.all(
+          Array.from({ length: 3 }, () => retainMaintenanceJob(type, request, actor, key)),
+        );
+      expect(new Set(ids).size).toBe(1);
+      const id = itemAt(ids, 0);
+      await state.fixture.db
+        .update(adminJob)
+        .set({ status: "succeeded", result: { completed: true }, finishedAt: new Date() })
+        .where(eq(adminJob.id, id));
+      expect(await retainMaintenanceJob(type, request, actor, key)).toBe(id);
+      const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
+      expect(row?.status).toBe("succeeded");
+      expect(row?.result).toEqual({ completed: true });
+      await expect(
+        retainMaintenanceJob(type, { ...request, serviceIds: ["martin"] }, actor, key),
+      ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
+    },
+  );
   it("allows only one changed-intent winner and scopes equal keys to the original actor", async () => {
     const key = "competing-batch-intent-002",
       results = await Promise.allSettled([
-        retainMaintenanceJob("service.batch.run", { ...body, action: "restart" }, actor, key),
-        retainMaintenanceJob(
-          "service.batch.run",
-          { action: "restart", serviceIds: ["martin"] },
-          actor,
-          key,
-        ),
+        retainMaintenanceJob("service.apply", body, actor, key),
+        retainMaintenanceJob("service.apply", { ...body, serviceIds: ["martin"] }, actor, key),
       ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -412,12 +353,7 @@ dbDescribe("retained finite maintenance requests", () => {
       name: "Other synthetic administrator",
       role: "admin",
     });
-    const otherId = await retainMaintenanceJob(
-      "service.batch.run",
-      { ...body, action: "restart" },
-      other,
-      key,
-    );
+    const otherId = await retainMaintenanceJob("service.apply", body, other, key);
     const acceptedIds = results.flatMap((result) =>
       result.status === "fulfilled" ? [result.value] : [],
     );

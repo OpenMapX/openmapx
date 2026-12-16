@@ -13,8 +13,6 @@ The host MOTIS build is gone:
 
 - `pnpm openmapx services build motis` and its `--import` flag no longer exist,
   and `services build-all` skips MOTIS.
-- The admin **Build** and **Build All** actions no longer offer MOTIS or the
-  "Import MOTIS after build" option.
 - Full Update no longer builds MOTIS after its transit sync step; the sync
   itself refreshes MOTIS.
 

@@ -274,9 +274,7 @@ export {
 export { coordinatorPullReferenceIdentity } from "./coordinator-pull-reference";
 export {
   CONTROL_PLANE_SERVICE_IDS,
-  CORE_RESTART_SERVICE_IDS,
   CORE_SERVICE_ID,
-  type CoreRestartServiceId,
   type CoreServiceId,
   DEFAULT_SELECTED_SERVICE_IDS,
   ON_DEMAND_SERVICE_IDS,

@@ -267,7 +267,7 @@ describe("build bundles", () => {
       try {
         const admittedAt = Date.now(),
           deadlineAt = admittedAt + 60000,
-          operation = { kind: "service.build" as const, serviceId: "osrm" },
+          operation = { kind: "service.remove" as const, serviceId: "osrm" },
           operationFingerprint = ops.opsOperationFingerprint(operation),
           execution = {
             executor: "host-cli" as const,

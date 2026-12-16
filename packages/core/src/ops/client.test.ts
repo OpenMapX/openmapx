@@ -923,7 +923,7 @@ it("refuses an agent of another protocol version before any mutation admission",
             execution: "async",
             operationId: "job1_abcdefghijklmnop",
             operationKey: body.operationKey,
-            kind: "service.build",
+            kind: "service.remove",
             state: "running",
           },
         }),
@@ -933,7 +933,7 @@ it("refuses an agent of another protocol version before any mutation admission",
   });
   const error = await client
     .execute(
-      { kind: "service.build", serviceId: "osrm" },
+      { kind: "service.remove", serviceId: "osrm" },
       { operationKey: "opk1_abcdefghijklmnop" },
     )
     .catch((error) => error);
@@ -1006,7 +1006,7 @@ it("reports an agent that does not answer as unreachable, not as one needing an 
   });
   const error = await client
     .execute(
-      { kind: "service.build", serviceId: "osrm" },
+      { kind: "service.remove", serviceId: "osrm" },
       { operationKey: "opk1_abcdefghijklmnop" },
     )
     .catch((error) => error);

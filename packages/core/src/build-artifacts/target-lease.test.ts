@@ -70,7 +70,7 @@ it("reconciles a settled root after a crash between settlement and release", asy
   expect(heldLeases()).toEqual([]);
 });
 function owner() {
-  const operation = { kind: "service.build" as const, serviceId: "osrm" };
+  const operation = { kind: "service.remove" as const, serviceId: "osrm" };
   const operationFingerprint = opsOperationFingerprint(operation);
   const deadlineAt = Date.now() + 60000;
   return retainAdmittedControlExecution(installation, {

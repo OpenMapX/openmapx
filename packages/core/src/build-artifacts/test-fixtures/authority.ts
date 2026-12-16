@@ -17,7 +17,7 @@ export async function admittedRoot(
   const operation =
     role === "data-manager"
       ? { kind: "transit-sync" as const }
-      : { kind: "service.build" as const, serviceId: "osrm" };
+      : { kind: "service.remove" as const, serviceId: "osrm" };
   const hash =
     operation.kind === "transit-sync"
       ? c.controlDigest(operation)
