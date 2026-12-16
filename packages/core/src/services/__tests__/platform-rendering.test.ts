@@ -24,7 +24,9 @@ const services: LoadedService[] = [
   isBuiltIn: true,
   enabled: true,
 }));
-it("materializes the adopted origin in every actual built-in origin consumer", () => {
+// A recovery kit can still contain an adopted domain. Restoring it must not
+// leave individual services reading a different origin from the host.
+it("materializes the recovery kit's adopted origin in every built-in origin consumer", () => {
   const platform = {
     version: 1 as const,
     domain: { source: "database" as const, value: "new.example.test" },

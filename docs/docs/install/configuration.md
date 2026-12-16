@@ -23,7 +23,7 @@ For a new instance, follow [Install OpenMapX](./getting-started.md). To change a
 
 Edit the existing `infra/docker/.env` as the deployment account. Keep it private (`chmod 600 infra/docker/.env`). It must be a regular file owned by that account, with a single link and no other writers. Do not copy the [annotated example](https://github.com/OpenMapX/openmapx/blob/main/infra/docker/.env.example) over an initialized file. Use the example from your version to look up less common options, including resource limits, schedules and rate limits.
 
-For ordinary **Settings**, a nonempty environment variable overrides the saved value, which overrides the default. Booleans accept `true`, `false`, `1` or `0`. Invalid environment values can prevent API startup. Remove an override to make the saved value effective again. [Deployment settings](#deployment-settings) have separate ownership controls.
+For ordinary **Settings**, a nonempty environment variable overrides the saved value, which overrides the default. Booleans accept `true`, `false`, `1` or `0`. Invalid environment values can prevent API startup. Remove an override to make the saved value effective again. Change [deployment settings](#deployment-settings) on the host.
 
 Compose reads the deployment file for stack variables. A value exported in your shell can affect a CLI command without reaching a container. Only settings wired into the generated configuration reach the services. Run `openmapx check`, then apply the change to each affected service. For example, after changing SMTP settings, run the following from the instance directory.
 

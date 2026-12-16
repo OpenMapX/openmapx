@@ -82,7 +82,6 @@ import {
   hostGenerationState,
   observeHostReleaseAttempts,
   type ReleaseMaintenanceDeps,
-  reservedChildExecution,
 } from "./release-launcher";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 
@@ -126,9 +125,6 @@ function candidateSourceOf(runtime: Parameters<typeof maintenanceSource>[0]) {
   if (!candidateSource) throw Error("Configuration maintenance source unavailable");
   return candidateSource;
 }
-
-/** A reserved child's execution, for a child recorded in the store directly. */
-const _reservedExecution = reservedChildExecution;
 
 /** Repeats one idempotent data-manager call while it answers a server error or
  * nothing, until the deadline; any other answer is final. */
