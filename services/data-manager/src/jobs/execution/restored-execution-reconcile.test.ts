@@ -21,7 +21,6 @@ function closedByRestore(status: "failed" | "succeeded") {
     requestedDeadlineAt: null,
     parent: null,
     version: 4,
-    agentOperations: [],
     finishedAt: 1,
   };
 }

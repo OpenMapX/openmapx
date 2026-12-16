@@ -377,12 +377,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         // Bracket the map read: a maintenance completion must never pair old
         // graph IDs with a new engine epoch. The writer checks again under lock.
         const before = await captureGraphState();
-        try {
-          ({ waysToEdges, shortcuts } = await loadCoveredWaysToEdges());
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-          log.info("traffic-live: way-to-edge map unavailable; clearing prior effects");
-        }
+        ({ waysToEdges, shortcuts } = await loadCoveredWaysToEdges());
         const after = await captureGraphState();
         if (before.generation !== after.generation || before.engineBootId !== after.engineBootId)
           throw new Error("Traffic graph changed while loading edge map");

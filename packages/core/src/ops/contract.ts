@@ -194,10 +194,6 @@ export const OPS_OPERATION_KINDS = [
   "data.overtureConflate",
   "data.searchIndexBuild",
   "data.notablePlacesBuild",
-  "valhalla.traffic.disable",
-  "valhalla.traffic.inspect",
-  "valhalla.traffic.maintain",
-  "valhalla.traffic.refreshWaysToEdges",
   "postgis.capacity.inspect",
 ] as const;
 
@@ -312,10 +308,6 @@ export const OPS_KIND_POLICIES = {
   "data.overtureConflate": asyncEffect("api", 24 * 3600_000),
   "data.searchIndexBuild": asyncEffect("api", 24 * 3600_000),
   "data.notablePlacesBuild": asyncEffect("api", 24 * 3600_000),
-  "valhalla.traffic.disable": sync("data-manager", 20_000),
-  "valhalla.traffic.inspect": sync("data-manager", 30_000),
-  "valhalla.traffic.maintain": asyncEffect("data-manager", 30 * 60_000),
-  "valhalla.traffic.refreshWaysToEdges": asyncEffect("data-manager", 30 * 60_000),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
@@ -633,14 +625,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("data.searchIndexBuild"), regionId: regionIdSchema }),
   kindOnly("data.notablePlacesBuild"),
-  kindOnly("valhalla.traffic.disable"),
-  kindOnly("valhalla.traffic.inspect"),
-  z.strictObject({
-    kind: z.literal("valhalla.traffic.maintain"),
-    plan: z.enum(["rebuild-extract", "apply-predicted-and-rebuild"]),
-    preparedGeneration: z.uuid().optional(),
-  }),
-  kindOnly("valhalla.traffic.refreshWaysToEdges"),
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
@@ -835,7 +819,6 @@ export async function authorizeOpsResources(
 }
 
 const changed = z.strictObject({ changed: z.boolean() });
-const inspection = z.strictObject({ state: z.enum(["ready", "not_ready", "unknown"]) });
 const serviceRuntimeState = z.enum([
   "running",
   "stopped",
@@ -1587,19 +1570,6 @@ export const OPS_RESULT_SCHEMAS = {
   "data.overtureConflate": data,
   "data.searchIndexBuild": data,
   "data.notablePlacesBuild": data,
-  "valhalla.traffic.disable": changed,
-  "valhalla.traffic.inspect": inspection,
-  "valhalla.traffic.maintain": z.union([
-    z.strictObject({
-      changed: z.literal(true),
-      graphGeneration: z.string().regex(/^[0-9a-f]{64}$/),
-      extractGeneration: z.string().regex(/^[0-9a-f]{64}$/),
-      waysToEdgesGeneration: z.string().regex(/^[0-9a-f]{64}$/),
-    }),
-    // No Valhalla container exists: nothing was touched.
-    z.strictObject({ changed: z.literal(false), skipped: z.literal("valhalla_absent") }),
-  ]),
-  "valhalla.traffic.refreshWaysToEdges": changed,
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 

@@ -34,9 +34,8 @@ import type { ExecutionRef, VerifiedParentExecution } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type postgres from "postgres";
 import { jobChildLogger } from "../../logger.js";
-import { opsClient } from "../../ops-client.js";
+import { trafficRequestState } from "../traffic/maintenance.js";
 import { cancelAndSettleRetainedTransitousScripts } from "../transitous/script-runner.js";
-import { type DataAgentOperation, settleAgentOperations } from "./agent-operations.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
 import {
   type DataExecutionAdmissionOptions,
@@ -60,8 +59,8 @@ export interface DataExecutionContext {
   readonly signal: AbortSignal;
   /** The worker's database handle: cancelling the execution cancels its queries. */
   readonly sql: postgres.Sql;
-  /** The execution's own lease in the agent's store. A hardlink application
-   * sent with a lease id runs under its sender's lease, and a short traffic run
+  /** The execution's own lease in the shared store. A hardlink application
+   * sent with a lease id runs under its sender's lease, and live traffic
    * under none. */
   readonly targetAuthority?: ArtifactTargetLease;
   readonly authority: ExecutionHandle;
@@ -70,7 +69,6 @@ export interface DataExecutionContext {
   readonly dataRoot: string;
   record(): Promise<DataExecutionRecord>;
   checkpoint(patch: DataExecutionProgressPatch): Promise<void>;
-  checkpointAgentOperation(entry: DataAgentOperation): Promise<void>;
   write<T>(
     run: (record: DataExecutionRecord) => Promise<{ record: DataExecutionRecord; value: T }>,
   ): Promise<T>;
@@ -206,17 +204,6 @@ export function createDataExecutionRuntime(deps: {
           return { record: saved, value: undefined };
         });
       },
-      async checkpointAgentOperation(entry) {
-        await context.write(async (current) => {
-          const saved = await store.checkpointAgentOperation(
-            current.status.id,
-            current.version,
-            entry,
-          );
-          if (!saved) throw new DataExecutionOwnershipLost("Recovery agent operation CAS lost");
-          return { record: saved, value: undefined };
-        });
-      },
       async assertForward() {
         throw new DataExecutionOwnershipLost("Recovery permits observation/settlement only");
       },
@@ -253,7 +240,6 @@ export function createDataExecutionRuntime(deps: {
           };
           await Promise.allSettled([
             cancelOwnership(),
-            settleAgentOperations(context, true, opsClient),
             cancelAndSettleRetainedTransitousScripts(context),
           ]);
           // Remote containment cannot manufacture the dead local worker's proof.
@@ -267,9 +253,8 @@ export function createDataExecutionRuntime(deps: {
       .finally(() => recovering.delete(record.status.id));
     recovering.set(record.status.id, task);
   }
-  /** In-process work of a previous process ended with it. Once every agent
-   * operation it attempted has a terminal answer, the execution ends as
-   * failed; until then it keeps the data plane fenced and is retried. */
+  /** Keep the Valhalla lease until the watchdog settles the original request.
+   * The interrupted local worker itself cannot claim a successful execution. */
   function recoverAbandoned(record: DataExecutionRecord): void {
     if (recovering.has(record.status.id)) return;
     const owner = requireJournal();
@@ -279,16 +264,15 @@ export function createDataExecutionRuntime(deps: {
         try {
           if (pause) await settleDelay(pause, undefined, { signal: closing.signal });
           context = await observationContext(record);
-          if ((await settleAgentOperations(context, true, opsClient)) !== "settled") continue;
+          const traffic =
+            record.input.kind === "traffic-maintenance" || record.input.kind === "traffic-predicted"
+              ? await trafficRequestState(context)
+              : "absent";
+          if (traffic === "pending") continue;
           const current = await context.record();
           if (isDataExecutionTerminal(current.status)) return;
-          // The worker may have changed data once it published or an agent
-          // operation it asked for was admitted.
           const publication =
-            current.status.publication !== "not_started" ||
-            current.agentOperations.some(
-              (entry) => entry.state === "terminal" && entry.agentState !== "not_admitted",
-            )
+            current.status.publication !== "not_started" || traffic !== "absent"
               ? "committed"
               : "not_started";
           let completion: Awaited<ReturnType<typeof owner.containAbandoned>>["completion"];
@@ -347,7 +331,7 @@ export function createDataExecutionRuntime(deps: {
       }),
     );
     // A hardlink application sent with a lease id runs under its sender's
-    // lease, and a short traffic run under none. Other executions claim their
+    // lease, and live traffic under none. Other executions claim their
     // targets first: a held target, or a lease store whose lock stays busy,
     // ends the execution as failed before any effect, with its publication
     // unchanged.
@@ -398,17 +382,6 @@ export function createDataExecutionRuntime(deps: {
         await context.write(async (current) => {
           const saved = await store.checkpoint(current.status.id, current.version, patch);
           if (!saved) throw new DataExecutionOwnershipLost("Data execution CAS lost");
-          return { record: saved, value: undefined };
-        });
-      },
-      async checkpointAgentOperation(entry) {
-        await context.write(async (current) => {
-          const saved = await store.checkpointAgentOperation(
-            current.status.id,
-            current.version,
-            entry,
-          );
-          if (!saved) throw new DataExecutionOwnershipLost("Data agent operation CAS lost");
           return { record: saved, value: undefined };
         });
       },
@@ -494,13 +467,22 @@ export function createDataExecutionRuntime(deps: {
           lease,
         );
         async function settleChildren() {
-          // An attempted agent operation keeps the execution from its terminal
-          // until the agent reports one for it.
-          while (
-            (await settleAgentOperations(context, controller.signal.aborted, opsClient)) !==
-            "settled"
-          )
-            await settleDelay(1000);
+          if (
+            record.input.kind === "traffic-maintenance" ||
+            record.input.kind === "traffic-predicted"
+          ) {
+            for (;;) {
+              const state = await trafficRequestState(context).catch(() => "pending");
+              if (state === "absent") return;
+              if (state !== "pending") {
+                // Publication records the submitted request even if cancellation
+                // interrupted the local waiter. Recovery uses the same rule.
+                await context.checkpoint({ publication: "committed" });
+                return;
+              }
+              await settleDelay(1000);
+            }
+          }
         }
         // No statement of the worker outlives it: its connections close
         // before the terminal is written and the lease is released.
@@ -676,10 +658,7 @@ export function createDataExecutionRuntime(deps: {
           await cancelControlExecution(recovered.authority);
           if (recovered.lease) await cancelArtifactTargetLease(recovered.lease);
           const context = observation;
-          if (
-            (await settleAgentOperations(context, true, opsClient)) !== "settled" ||
-            recovered.publication === "unknown"
-          )
+          if (recovered.publication === "unknown")
             throw Error("Original containment/publication remains unknown");
           const current = await context.record(),
             result = recovered.result,

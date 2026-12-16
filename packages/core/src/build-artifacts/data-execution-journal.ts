@@ -13,7 +13,6 @@ import {
   dataExecutionTerminalStatus,
   isDataExecutionTerminal,
   LOCAL_DATA_EXECUTION_KINDS,
-  SHORT_DATA_EXECUTION_KINDS,
 } from "../services/data-manager/contracts/executions";
 import {
   transitousRunnerRequestSchema,
@@ -124,12 +123,12 @@ function statusOf(raw: unknown) {
     throw Error("Data journal identity conflict");
   return { row, status, execution };
 }
-/** Whether an execution holds a lease of its own in the agent's store. A
+/** Whether an execution holds a lease of its own in the shared store. A
  * hardlink application sent with a lease id runs under its sender's lease, and
- * the short traffic kinds run under none. */
+ * only live traffic runs without one. */
 export function dataExecutionHoldsLease(input: { kind: string; leaseId?: unknown }): boolean {
   return (
-    !SHORT_DATA_EXECUTION_KINDS.includes(input.kind) &&
+    input.kind !== "traffic-live" &&
     !(input.kind === "generation-link" && typeof input.leaseId === "string")
   );
 }
@@ -376,7 +375,7 @@ export function createDataExecutionControlJournal(
     /** Records the end of a worker that ran inside a previous data-manager
      * process and died with it. Only work data-manager runs in its own process
      * qualifies, and only once no completion exists. The caller has settled every
-     * agent operation the worker attempted; `publication` says whether the
+     * traffic request the worker published; `publication` says whether the
      * worker may have changed data. */
     async containAbandoned(execution: ExecutionRef, publication: "not_started" | "committed") {
       const value = await load(execution),

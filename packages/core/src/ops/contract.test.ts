@@ -377,13 +377,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     regionId: "europe/germany",
   },
   "data.notablePlacesBuild": { kind: "data.notablePlacesBuild" },
-  "valhalla.traffic.disable": { kind: "valhalla.traffic.disable" },
-  "valhalla.traffic.inspect": { kind: "valhalla.traffic.inspect" },
-  "valhalla.traffic.maintain": {
-    kind: "valhalla.traffic.maintain",
-    plan: "rebuild-extract",
-  },
-  "valhalla.traffic.refreshWaysToEdges": { kind: "valhalla.traffic.refreshWaysToEdges" },
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
 };
 
@@ -1210,8 +1203,8 @@ describe("ops contract", () => {
   it("authorizes roles from the operation kind without inspecting operation arguments", () => {
     expect(authorizeOpsOperation("data-manager", "configuration.inspect")).toBe(false);
     expect(authorizeOpsOperation("api", "service.start")).toBe(true);
-    expect(authorizeOpsOperation("api", "valhalla.traffic.inspect")).toBe(false);
-    expect(authorizeOpsOperation("data-manager", "valhalla.traffic.inspect")).toBe(true);
+    expect(authorizeOpsOperation("api", "postgis.capacity.inspect")).toBe(false);
+    expect(authorizeOpsOperation("data-manager", "postgis.capacity.inspect")).toBe(true);
     expect(authorizeOpsOperation("data-manager", "service.start")).toBe(false);
   });
 

@@ -3,17 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../jobs/traffic/ways-to-edges.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../jobs/traffic/ways-to-edges.js")>()),
+  filterWaysToEdges: vi.fn(async () => opsOrder.push("filterWaysToEdges")),
+}));
 const opsCalls: unknown[] = [];
-// Shared with the per-test `callOrder` so agent operations and the remaining
+// Shared with the per-test `callOrder` so watchdog requests and the remaining
 // local steps can be ordered against each other.
 const opsOrder: string[] = [];
 const opsBehaviour = { fail: false };
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: { kind: string }) => {
+vi.mock("../jobs/traffic/maintenance.js", () => ({
+  requestTrafficMaintenance: vi.fn(async (operation: { plan: string }) => {
     opsCalls.push(operation);
-    opsOrder.push(`ops:${operation.kind}`);
-    if (opsBehaviour.fail && operation.kind === "valhalla.traffic.maintain") {
-      throw new Error("Operation valhalla.traffic.maintain did not succeed (runtime)");
+    opsOrder.push(`ops:${operation.plan}`);
+    if (opsBehaviour.fail && operation.plan === "apply-predicted-and-rebuild") {
+      throw new Error("Operation apply-predicted-and-rebuild did not succeed (runtime)");
     }
     return { changed: true };
   }),
@@ -211,11 +215,10 @@ describe("bakePredicted", () => {
     expect(result.tiles).toBe(0);
   });
 
-  it("bakes through the typed agent operation, naming no container or csv path", async () => {
+  it("bakes through the typed watchdog request, naming no container or csv path", async () => {
     opsCalls.length = 0;
     await bakePredicted(makeDeps());
     expect(opsCalls).toContainEqual({
-      kind: "valhalla.traffic.maintain",
       plan: "apply-predicted-and-rebuild",
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
     });
@@ -269,11 +272,12 @@ describe("bakePredicted", () => {
     expect(refreshWaysCalls).toHaveLength(1);
     expect([...(refreshWaysCalls[0] ?? [])].sort()).toEqual([3001]);
 
-    const maintenanceIndex = callOrder.indexOf("ops:valhalla.traffic.maintain");
+    const maintenanceIndex = callOrder.indexOf("ops:apply-predicted-and-rebuild");
 
     const refreshIndex = callOrder.indexOf("refreshWaysToEdges");
     expect(refreshIndex).toBe(0);
     expect(refreshIndex).toBeLessThan(maintenanceIndex);
+    expect(opsOrder.indexOf("filterWaysToEdges")).toBeGreaterThan(maintenanceIndex);
   });
 
   it("aborts before any docker call when the pre-bake map refresh fails", async () => {

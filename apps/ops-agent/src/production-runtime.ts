@@ -283,7 +283,6 @@ export async function createProductionOpsRuntime(
     fileExists: options.docker?.fileExists ?? existsSync,
     execFile: options.docker?.execFile,
     followLogs: options.docker?.followLogs,
-    trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
     loadServices: async () => (await options.loadAuthority()).services,
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),

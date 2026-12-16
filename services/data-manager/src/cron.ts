@@ -30,9 +30,9 @@ import {
 } from "./jobs/traffic/bake-predicted.js";
 import { ensureTrafficExtract, isTrafficExtractStale } from "./jobs/traffic/ensure-extract.js";
 import {
+  loadWaysToEdges,
   type RefreshWaysToEdgesResult,
   refreshWaysToEdges as refreshWaysToEdgesDefault,
-  defaultOutputPath as waysToEdgesMapPath,
 } from "./jobs/traffic/ways-to-edges.js";
 import type { MotisOperationsPolicy } from "./jobs/transitous/operations-profile.js";
 import type { SingleFlightController } from "./jobs/transitous/single-flight.js";
@@ -589,8 +589,6 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     });
 
   // The extract exists for the traffic writers, which read OpenConditions.
-  // Without them nothing uses it, and on a host without Valhalla the agent's
-  // rebuild fails part way and keeps the Valhalla target held.
   const trafficExtractUnused = (phase: string): boolean => {
     if (roadConditionsFeedUrl) return false;
     log.info(`traffic-extract: ${phase} skipped (no road-conditions feed service installed)`);
@@ -615,19 +613,12 @@ export function setupCron(options: CronSetupOptions): CronHandles {
           throw err;
         }
       },
-      // A build (above, or the guard's rebuild) refreshes the way→edge map, but
-      // a traffic.tar that already exists from a prior boot leaves the map
-      // ungenerated on first run — the live writer then can't load it. Bootstrap
-      // it here when it's missing so the chain works without waiting for the
-      // next graph rebuild.
+      // A watchdog rebuild can finish while Data Manager is down. Check
+      // the filtered map even if this startup found a current extract.
       async () => {
-        if (!options.getCoveredWayIds || (!graphRebuilt && existsSync(waysToEdgesMapPath())))
-          return;
-        log.info(
-          graphRebuilt
-            ? "ways-to-edges: graph rebuilt at startup, refreshing map"
-            : "ways-to-edges: map missing at startup, bootstrapping",
-        );
+        if (!options.getCoveredWayIds) return;
+        if (!graphRebuilt && (await loadWaysToEdges().catch(() => null))) return;
+        log.info("ways-to-edges: refreshing missing or stale map at startup");
         await refreshWaysToEdgesMap();
       },
     );

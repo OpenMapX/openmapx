@@ -32,12 +32,6 @@ import {
 } from "@openmapx/core/ops";
 import type postgres from "postgres";
 import z from "zod/v4";
-import {
-  type DataAgentOperation,
-  dataAgentOperationSchema,
-  reserveAgentOperations,
-} from "./agent-operations.js";
-
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 export const DATA_ADMISSION_LOCK = DATA_ADVISORY_LOCKS.dataAdmission;
 export class DataExecutionConflict extends Error {
@@ -59,7 +53,6 @@ export interface DataExecutionRecord {
   requestedDeadlineAt: number | null;
   parent: RetainedParentExecution | null;
   version: number;
-  agentOperations: DataAgentOperation[];
   finishedAt: number | null;
 }
 export interface DataExecutionAdmissionOptions {
@@ -97,9 +90,11 @@ export function dataExecutionInputFingerprint(value: unknown): string {
     .update(canonicalJson(normalizeDataExecutionInput(value)))
     .digest("hex");
 }
-/** The services an execution leases: data-manager itself, and for transit work
+/** Traffic maintenance leases Valhalla alone. Other jobs target data-manager and for transit work
  * the primary MOTIS, its staging slot and the feed proxy. */
 export function dataExecutionTargetIds(input: DataExecutionInput): string[] {
+  if (input.kind === "traffic-maintenance" || input.kind === "traffic-predicted")
+    return ["valhalla"];
   return ["transit-sync", "catalog.validate", "catalog.activate"].includes(input.kind)
     ? ["data-manager", "motis", "motis-feed-proxy", "motis-staging"]
     : input.kind === "transit-maintenance"
@@ -143,11 +138,6 @@ export interface DataExecutionStore {
     expectedVersion: number,
     patch: DataExecutionPatch,
   ): Promise<DataExecutionRecord | null>;
-  checkpointAgentOperation(
-    id: string,
-    expectedVersion: number,
-    entry: DataAgentOperation,
-  ): Promise<DataExecutionRecord | null>;
   requestCancel(identity: DataExecutionIdentity): Promise<DataExecutionRecord | null>;
   /** Records that a finished job released what it held. */
   recordReleased(id: string): Promise<void>;
@@ -182,7 +172,6 @@ interface Row extends Record<string, unknown> {
   execution_state: unknown;
   execution_ref: unknown;
   execution_progress: unknown;
-  execution_agent_operations: unknown;
   ownership_version: number;
   finished_at: Date | string | null;
 }
@@ -258,7 +247,6 @@ function decode(row: Row): DataExecutionRecord {
       row.requested_deadline_at === null ? null : epochOf(row.requested_deadline_at),
     parent,
     version: z.number().int().nonnegative().safe().parse(row.ownership_version),
-    agentOperations: z.array(dataAgentOperationSchema).max(8).parse(row.execution_agent_operations),
     finishedAt:
       row.finished_at === null ? null : retainedDataDatabaseTimestamp(row.finished_at).getTime(),
   };
@@ -313,16 +301,10 @@ export function createPostgresDataExecutionStore(
     record: DataExecutionRecord,
     change: {
       status?: DataExecutionStatus;
-      agentOperations?: DataAgentOperation[];
       terminalAt?: number;
     },
   ) => {
-    const { status = record.status, agentOperations = record.agentOperations, terminalAt } = change;
-    if (
-      isDataExecutionTerminal(status) &&
-      agentOperations.some((entry) => entry.state === "attempted")
-    )
-      throw new DataExecutionConflict("An attempted agent operation retains the execution");
+    const { status = record.status, terminalAt } = change;
     const { cancellationRequestedAt, progress, diagnostics, publication, result } = status;
     const finishedAt = isDataExecutionTerminal(status)
       ? (record.finishedAt ?? terminalAt ?? now())
@@ -331,43 +313,10 @@ export function createPostgresDataExecutionStore(
       Row[]
     >`UPDATE data_manager.job SET status=${status.status},ownership_version=ownership_version+1,
       execution_state=${canonicalJson({ cancellationRequestedAt, progress, diagnostics, publication, ...(result ? { result } : {}) })}::text::jsonb,
-      execution_agent_operations=${canonicalJson(agentOperations)}::text::jsonb,finished_at=${finishedAt === null ? null : new Date(finishedAt).toISOString()}::text::timestamptz
+      finished_at=${finishedAt === null ? null : new Date(finishedAt).toISOString()}::text::timestamptz
       WHERE id=${status.id} AND ownership_version=${record.version} RETURNING *`;
     return rows[0] ? decode(rows[0]) : null;
   };
-  /** Reserved → attempted (never after cancellation or a terminal) → terminal.
-   * The attempted body never changes; only its cancellation time is added. */
-  function nextAgentOperations(record: DataExecutionRecord, entry: DataAgentOperation) {
-    const at = record.agentOperations.findIndex((op) => op.operationKey === entry.operationKey),
-      previous = record.agentOperations[at];
-    if (!previous || previous.kind !== entry.kind)
-      throw new DataExecutionConflict("Agent operation is absent from the original reservations");
-    if (canonicalJson(previous) === canonicalJson(entry)) return null;
-    const body = (op: DataAgentOperation) =>
-      op.state === "reserved"
-        ? null
-        : canonicalJson({
-            operation: op.operation,
-            fingerprint: op.fingerprint,
-            admittedAt: op.admittedAt,
-            deadlineAt: op.deadlineAt,
-          });
-    const allowed =
-      previous.state === "reserved"
-        ? entry.state === "attempted" &&
-          entry.cancellationRequestedAt === null &&
-          record.status.cancellationRequestedAt === null &&
-          !isDataExecutionTerminal(record.status)
-        : previous.state === "attempted" &&
-          entry.state !== "reserved" &&
-          body(previous) === body(entry) &&
-          (previous.cancellationRequestedAt === null ||
-            previous.cancellationRequestedAt === entry.cancellationRequestedAt);
-    if (!allowed) throw new DataExecutionConflict("Agent operation state conflict");
-    const next = [...record.agentOperations];
-    next[at] = entry;
-    return next;
-  }
   return {
     controlJournal: options.controlJournal,
     async admit(value, admission) {
@@ -513,7 +462,6 @@ export function createPostgresDataExecutionStore(
           fingerprint: status.fingerprint,
           deadlineAt: status.deadlineAt,
         });
-        const agentOperations = reserveAgentOperations(input, status.deadlineAt);
         // The execution row goes in with the job row: no job row exists without one.
         const row = journal.newExecutionRow(
           dataControlAdmission({
@@ -527,11 +475,11 @@ export function createPostgresDataExecutionStore(
         const rows = await tx<
           Row[]
         >`INSERT INTO data_manager.job(id,kind,status,trigger,triggered_by_user_id,idempotency_key,operation_key,operation_fingerprint,
-          execution_fingerprint,admitted_at,deadline_at,requested_deadline_at,execution_parent,execution_input,execution_state,execution_ref,execution_agent_operations,
+          execution_fingerprint,admitted_at,deadline_at,requested_deadline_at,execution_parent,execution_input,execution_state,execution_ref,
           execution_admission,execution_progress)
           VALUES(${status.id},${input.kind},'queued',${admission.trigger},${admission.triggeredByUserId ?? null},${idempotencyKey ?? null},${status.operationKey},${operationFingerprint},
           ${status.fingerprint},${instant(status.admittedAt)}::text::timestamptz,${instant(status.deadlineAt)}::text::timestamptz,${instant(admission.requestedDeadlineAt)}::text::timestamptz,
-          ${admission.parent ? canonicalJson(admission.parent) : null}::text::jsonb,${canonicalJson(input)}::text::jsonb,${canonicalJson({ cancellationRequestedAt: null, progress: null, diagnostics: status.diagnostics, publication: status.publication })}::text::jsonb,${canonicalJson({ execution })}::text::jsonb,${canonicalJson(agentOperations)}::text::jsonb,
+          ${admission.parent ? canonicalJson(admission.parent) : null}::text::jsonb,${canonicalJson(input)}::text::jsonb,${canonicalJson({ cancellationRequestedAt: null, progress: null, diagnostics: status.diagnostics, publication: status.publication })}::text::jsonb,${canonicalJson({ execution })}::text::jsonb,
           ${row.admission}::text::jsonb,${row.progress}::text::jsonb) RETURNING *`;
         if (!rows[0]) throw Error("Execution admission did not return its durable row");
         return { created: true, record: decode(rows[0]) };
@@ -575,15 +523,6 @@ export function createPostgresDataExecutionStore(
         return update(tx, record, { status });
       });
     },
-    async checkpointAgentOperation(id, version, value) {
-      const entry = dataAgentOperationSchema.parse(value);
-      return sql.begin(async (tx) => {
-        const record = await find(tx, "id", id, true);
-        if (!record || record.version !== version) return null;
-        const agentOperations = nextAgentOperations(record, entry);
-        return agentOperations ? update(tx, record, { agentOperations }) : record;
-      });
-    },
     async requestCancel(identity) {
       return sql.begin(async (tx) => {
         const record = await find(tx, "id", identity.id, true);
@@ -624,8 +563,6 @@ export function createPostgresDataExecutionStore(
         ...record.status,
         ...validateDataExecutionPatch(patch),
       });
-      if (record.agentOperations.some((entry) => entry.state === "attempted"))
-        throw new DataExecutionConflict("An attempted agent operation retains the execution");
       const terminalAt = await options.controlJournal.prepareTerminal(completion, status, now());
       return sql.begin(async (tx) => {
         const current = await find(tx, "id", id, true);

@@ -898,31 +898,48 @@ describe("setupCron", () => {
       handles.stop();
     });
 
-    it("does not bootstrap the map on startup when it already exists", async () => {
-      const prev = process.env.DATA_DIR;
-      process.env.DATA_DIR = dataDir;
-      try {
-        mkdirSync(join(dataDir, "traffic"), { recursive: true });
-        writeFileSync(join(dataDir, "traffic", "ways_to_edges.json"), "{}");
-        const refreshWaysToEdges = vi.fn();
-        const handles = setupCron(
-          baseOptions({
-            roadConditionsFeedUrl: "http://road-conditions-feed:4100",
-            ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
-            getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
-            refreshWaysToEdges,
-          }),
-        );
+    it.each(["g1", "g2", undefined])(
+      "rechecks an existing filtered map from %s after a watchdog rebuild during downtime",
+      async (graphGeneration) => {
+        const prev = process.env.DATA_DIR;
+        process.env.DATA_DIR = dataDir;
+        try {
+          mkdirSync(join(dataDir, "traffic"), { recursive: true });
+          writeFileSync(
+            join(dataDir, "traffic", "ways_to_edges.json"),
+            JSON.stringify({ graphGeneration, ways: { "123": [] } }),
+          );
+          const graph = join(dataDir, "valhalla", "osm-pbf");
+          mkdirSync(graph, { recursive: true });
+          writeFileSync(
+            join(graph, "traffic-generations.json"),
+            JSON.stringify({
+              schemaVersion: 1,
+              graphGeneration: "g2",
+              extractGeneration: "g2",
+              waysToEdgesGeneration: "g2",
+            }),
+          );
+          const refreshWaysToEdges = vi.fn().mockResolvedValue({ wayCount: 1, edgeCount: 1 });
+          const handles = setupCron(
+            baseOptions({
+              roadConditionsFeedUrl: "http://road-conditions-feed:4100",
+              ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
+              getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
+              refreshWaysToEdges,
+            }),
+          );
 
-        await handles.runTrafficExtractStartupNow();
+          await handles.runTrafficExtractStartupNow();
 
-        expect(refreshWaysToEdges).not.toHaveBeenCalled();
-        handles.stop();
-      } finally {
-        if (prev === undefined) delete process.env.DATA_DIR;
-        else process.env.DATA_DIR = prev;
-      }
-    });
+          expect(refreshWaysToEdges).toHaveBeenCalledTimes(graphGeneration === "g2" ? 0 : 1);
+          handles.stop();
+        } finally {
+          if (prev === undefined) delete process.env.DATA_DIR;
+          else process.env.DATA_DIR = prev;
+        }
+      },
+    );
 
     it("refreshes an existing map after startup maintenance rebuilds the graph", async () => {
       const prev = process.env.DATA_DIR;

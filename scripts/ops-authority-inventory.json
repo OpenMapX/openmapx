@@ -110,13 +110,7 @@
       "system.inspect",
       "vault.apply"
     ],
-    "data-manager": [
-      "postgis.capacity.inspect",
-      "valhalla.traffic.disable",
-      "valhalla.traffic.inspect",
-      "valhalla.traffic.maintain",
-      "valhalla.traffic.refreshWaysToEdges"
-    ]
+    "data-manager": ["postgis.capacity.inspect"]
   },
   "trustedDataSourceKinds": [
     "serviceSelection.apply",
@@ -338,13 +332,7 @@
       "id": "data-manager.fixed-docker-effects",
       "callSiteIds": [],
       "semanticSources": [],
-      "typedKinds": [
-        "valhalla.traffic.inspect",
-        "valhalla.traffic.maintain",
-        "valhalla.traffic.refreshWaysToEdges",
-        "postgis.capacity.inspect",
-        "valhalla.traffic.disable"
-      ]
+      "typedKinds": ["postgis.capacity.inspect"]
     },
     {
       "id": "api.configuration-maintenance",

@@ -19,7 +19,7 @@ import { loadOpsAgentConfig } from "./config";
 import { configurationCandidateSource } from "./configuration-candidate-source";
 import { configurationPayloadSource } from "./configuration-payload-source";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
-import { recoverInterruptedTrafficMaintenance, runContainedProcess } from "./docker-runtime";
+import { runContainedProcess } from "./docker-runtime";
 import { dockerHostPathProbe } from "./extension-resources-runtime";
 import { IntegrationStore } from "./integration-store";
 import { openOpsJobJournal } from "./journal";
@@ -139,26 +139,6 @@ async function main(): Promise<void> {
       process.stderr.write(
         `Kept ${foreignRows.length} job journal row(s) that another release recorded in a form this release cannot read; ${recovery} need recovery. Callers asking for them are told so\n`,
       );
-    }
-    // A maintenance job this agent was stopped in left its fence behind, and
-    // with it a quiesced data-manager worker that would never ask again.
-    try {
-      const recovery = await recoverInterruptedTrafficMaintenance({
-        trafficDataRoot: join(paths.infraDir, "data"),
-        journalRecords: journal.records(),
-        foreignRecords: foreignRows,
-      });
-      if (recovery.state === "released") {
-        process.stderr.write(
-          `Released the Valhalla traffic maintenance fence of interrupted job ${recovery.operationId.slice(0, 16)} (${recovery.plan}); data-manager requests a fresh maintenance\n`,
-        );
-      } else if (recovery.state === "kept") {
-        process.stderr.write(
-          `Kept the Valhalla traffic maintenance fence: ${recovery.reason}. Valhalla stays stopped and data-manager's traffic worker paused; recover as described under "Graph maintenance pauses" in the monitoring guide\n`,
-        );
-      }
-    } catch {
-      process.stderr.write("Could not check the Valhalla traffic maintenance fence\n");
     }
     // After the configuration helper replaces it, this agent starts before
     // anything has rendered with its code, so the state directories it opens

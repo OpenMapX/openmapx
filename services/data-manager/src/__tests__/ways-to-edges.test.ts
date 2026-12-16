@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const opsCalls: unknown[] = [];
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: unknown) => {
+vi.mock("../jobs/traffic/maintenance.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../jobs/traffic/maintenance.js")>()),
+  requestTrafficMaintenance: vi.fn(async (operation: unknown) => {
     opsCalls.push(operation);
     return { changed: true };
   }),
@@ -53,22 +54,35 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     outputPath = join(dataDir, "traffic", "ways_to_edges.json");
     vi.stubEnv("DATA_DIR", dataDir);
     vi.stubEnv("TRAFFIC_TAR_PATH", "");
+    for (const graph of [join(dataDir, "valhalla", "osm-pbf"), join(dataDir, "alternate")]) {
+      await mkdir(graph, { recursive: true });
+      await writeFile(
+        join(graph, "traffic-generations.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          graphGeneration: "g1",
+          extractGeneration: "g1",
+          waysToEdgesGeneration: "g1",
+        }),
+      );
+    }
     opsCalls.length = 0;
   });
   afterEach(async () => {
     vi.unstubAllEnvs();
     await rm(dataDir, { recursive: true, force: true });
   });
-  it("runs the typed agent operation and streams only covered forward/back edges into the map", async () => {
+  it("runs the typed watchdog request and streams only covered forward/back edges into the map", async () => {
     await writeEdges(join(dataDir, "valhalla", "osm-pbf", "valhalla_tiles", "way_edges.txt"), [
       "123,1,73160266,0,110268746",
       "999,1,555",
     ]);
     const result = await refreshWaysToEdges(new Set([123]));
-    expect(opsCalls).toEqual([{ kind: "valhalla.traffic.refreshWaysToEdges" }]);
-    expect(result).toEqual({ wayCount: 1, edgeCount: 2, shortcutCount: null });
+    expect(opsCalls).toEqual([{ plan: "refreshWaysToEdges" }]);
+    expect(result).toEqual({ wayCount: 1, edgeCount: 2, shortcutCount: 0 });
     const written = JSON.parse(await readFile(outputPath, "utf8"));
-    expect(written).toEqual({
+    expect(written.graphGeneration).toBe("g1");
+    expect(written.ways).toEqual({
       "123": [
         { forward: true, level: 2, tile: 756425, index: 2 },
         { forward: false, level: 2, tile: 1200681, index: 3 },
@@ -91,18 +105,18 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       "1,1,73160266",
     ]);
     await refreshWaysToEdges(new Set([1]));
-    expect(Object.keys(JSON.parse(await readFile(outputPath, "utf8")))).toEqual(["1"]);
+    expect(Object.keys(JSON.parse(await readFile(outputPath, "utf8")).ways)).toEqual(["1"]);
     vi.stubEnv("TRAFFIC_TAR_PATH", join(dataDir, "alternate", "traffic.tar"));
     await writeEdges(join(dataDir, "alternate", "valhalla_tiles", "way_edges.txt"), [
       "2,0,110268746",
     ]);
     await refreshWaysToEdges(new Set([2]));
-    expect(Object.keys(JSON.parse(await readFile(outputPath, "utf8")))).toEqual(["2"]);
+    expect(Object.keys(JSON.parse(await readFile(outputPath, "utf8")).ways)).toEqual(["2"]);
   });
-  it("propagates a failed agent operation instead of reading or writing a map", async () => {
-    const { runOpsOperation } = await import("../ops-client.js");
-    vi.mocked(runOpsOperation).mockRejectedValueOnce(
-      new Error("Operation valhalla.traffic.refreshWaysToEdges did not succeed (runtime)"),
+  it("propagates a failed watchdog request instead of reading or writing a map", async () => {
+    const { requestTrafficMaintenance } = await import("../jobs/traffic/maintenance.js");
+    vi.mocked(requestTrafficMaintenance).mockRejectedValueOnce(
+      new Error("Way map refresh did not succeed (runtime)"),
     );
     await expect(refreshWaysToEdges(new Set([123]))).rejects.toThrow(/did not succeed/);
     await expect(readFile(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
@@ -114,9 +128,9 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     expect(await refreshWaysToEdges(new Set([1]))).toEqual({
       wayCount: 0,
       edgeCount: 0,
-      shortcutCount: null,
+      shortcutCount: 0,
     });
-    expect(JSON.parse(await readFile(outputPath, "utf8"))).toEqual({});
+    expect(JSON.parse(await readFile(outputPath, "utf8")).ways).toEqual({});
   });
 
   describe("shortcut index", () => {
@@ -126,7 +140,7 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       BigInt(edge.level) | (BigInt(edge.tile) << 3n) | (BigInt(edge.index) << 25n);
     // Way 500 is the last edge under the motorway fixture's shortcut.
     const coveredPart = MOTORWAY.parts[3] as (typeof MOTORWAY.parts)[number];
-    /** The record the agent's maintenance leaves beside `traffic.tar`. */
+    /** The record the watchdog leaves beside `traffic.tar`. */
     const writeGeneration = (generation: string) =>
       writeFile(
         join(dataDir, "valhalla", "osm-pbf", "traffic-generations.json"),
@@ -143,15 +157,16 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       await writeGeneration("g1");
     };
 
-    it("is no index once the graph has another generation, though the map reads the same", async () => {
+    it("refuses the old filtered map for live traffic and baking after a graph rebuild", async () => {
       await writeGraph();
       await refreshWaysToEdges(new Set([500]));
       expect((await loadWaysToEdgesWithShortcuts()).shortcuts).toHaveLength(1);
       // Rebuilt tiles can keep every covered edge's id and still move a shortcut.
       await writeGeneration("g2");
-      const loaded = await loadWaysToEdgesWithShortcuts();
-      expect(loaded.waysToEdges.size).toBe(1);
-      expect(loaded.shortcuts).toBeNull();
+      await expect(loadWaysToEdgesWithShortcuts()).rejects.toThrow("different graph");
+      await expect(loadWaysToEdges()).rejects.toThrow("different graph");
+      await refreshWaysToEdges(new Set([500]));
+      expect((await loadWaysToEdgesWithShortcuts()).waysToEdges.size).toBe(1);
     });
 
     it("removes the previous index when a refresh of the very same map cannot rebuild it", async () => {
@@ -170,14 +185,17 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     it("writes no index when the graph changes while its tiles are read, or its generation is unknown", async () => {
       await writeGraph();
       const generations = ["g1", "g2"];
-      const changed = await refreshWaysToEdges(new Set([500]), {
-        readGraphGeneration: async () => generations.shift() as string,
-      });
-      expect(changed.shortcutCount).toBeNull();
+      await expect(
+        refreshWaysToEdges(new Set([500]), {
+          readGraphGeneration: async () => generations.shift() as string,
+        }),
+      ).rejects.toThrow("graph changed");
+      await expect(readFile(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
       await expect(readFile(shortcutIndexPath())).rejects.toMatchObject({ code: "ENOENT" });
 
       await writeFile(join(dataDir, "valhalla", "osm-pbf", ".traffic-maintenance.json"), "{}");
-      expect((await refreshWaysToEdges(new Set([500]))).shortcutCount).toBeNull();
+      await expect(refreshWaysToEdges(new Set([500]))).rejects.toThrow("maintenance");
+      await expect(readFile(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
       await expect(readFile(shortcutIndexPath())).rejects.toMatchObject({ code: "ENOENT" });
     });
 
@@ -195,14 +213,12 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       expect(loaded.shortcuts).toEqual([{ ...MOTORWAY.shortcut, parts: MOTORWAY.parts }]);
     });
 
-    it("answers no index for a map written without one, never another map's", async () => {
+    it("refuses a legacy map with no graph generation", async () => {
       await writeGraph();
       await refreshWaysToEdges(new Set([500]));
       // A map from before shortcut records existed, or from any other source.
       await writeFile(outputPath, JSON.stringify({ "501": [] }));
-      const loaded = await loadWaysToEdgesWithShortcuts();
-      expect([...loaded.waysToEdges.keys()]).toEqual([501]);
-      expect(loaded.shortcuts).toBeNull();
+      await expect(loadWaysToEdgesWithShortcuts()).rejects.toThrow("different graph");
     });
 
     it("still writes the map when the graph tiles cannot be read, and leaves no matching index", async () => {

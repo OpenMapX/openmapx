@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-async function boundedJson(path: string): Promise<Record<string, unknown>> {
+export async function boundedJson(path: string): Promise<Record<string, unknown>> {
   if ((await stat(path)).size > 16_384)
     throw new Error("Traffic generation metadata exceeds limit");
   const value: unknown = JSON.parse(await readFile(path, "utf8"));

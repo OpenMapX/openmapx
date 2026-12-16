@@ -9,7 +9,7 @@ import {
   recoverTrafficWriterLock,
 } from "./jobs/traffic/supervision.js";
 import { expireLiveTraffic } from "./jobs/traffic/write-live.js";
-import { runOpsOperation } from "./ops-client.js";
+import { atomicWriteFile } from "./utils/atomic-write.js";
 import { entryExecArgv } from "./utils/entry-module.js";
 
 const dataDir = process.env.DATA_DIR ?? "/data";
@@ -45,19 +45,23 @@ const stopWorker = async () => {
   }
   if (worker === child) worker = undefined;
 };
+const disableServing = () =>
+  atomicWriteFile(
+    join(dirname(tarPath), ".traffic-disable.json"),
+    JSON.stringify({ requestedAt: new Date().toISOString() }),
+    { durability: "full" },
+  );
 const shutdown = async () => {
   stopping = true;
   try {
     await stopWorker();
-    if (existsSync(tarPath)) {
+    if (existsSync(tarPath) && !existsSync(maintenanceFence)) {
       await recoverTrafficWriterLock({ statePath, now: Number.MAX_SAFE_INTEGER, stopWorker });
       await expireLiveTraffic({ tarPath, statePath, now: Number.MAX_SAFE_INTEGER });
     }
   } catch {
-    await runOpsOperation(
-      { kind: "valhalla.traffic.disable" },
-      { signal: AbortSignal.timeout(20_000) },
-    ).catch(() => console.error("Traffic shutdown fence failed"));
+    if (!existsSync(maintenanceFence))
+      await disableServing().catch(() => console.error("Traffic shutdown fence failed"));
   }
 };
 process.on("SIGTERM", () => {
@@ -77,20 +81,14 @@ while (!stopping) {
           return null; // Gone again, or unreadable: reported as an unknown job.
         }
       });
-      const workerPid = worker?.pid;
-      await stopWorker();
-      await recoverTrafficWriterLock({
-        statePath,
-        workerPid,
-        now: Number.MAX_SAFE_INTEGER,
-        stopWorker,
-      });
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      continue;
+    } else {
+      maintenancePause.resumed();
     }
-    maintenancePause.resumed();
     await recoverTrafficWriterLock({ statePath, workerPid: worker?.pid, stopWorker });
-    if (existsSync(tarPath)) await expireLiveTraffic({ tarPath, statePath });
+    if (!existsSync(maintenanceFence) && existsSync(tarPath))
+      await expireLiveTraffic({ tarPath, statePath });
+    // The waiter and recovery run in this worker. Live writes check the
+    // fence under their lock, so keep the worker available during a rebuild.
     if (!worker && !fenced) {
       const entry = new URL("./index.ts", import.meta.url);
       worker = spawn(process.execPath, [...entryExecArgv(entry), fileURLToPath(entry)], {
@@ -106,16 +104,11 @@ while (!stopping) {
       });
     }
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST" && !existsSync(maintenanceFence)) {
       fenced = true;
       await stopWorker().catch(() => undefined);
-      // This dedicated operation has no caller-supplied container or argv.
-      // Do not resume automatically: an operator must inspect/repair and restart.
       try {
-        await runOpsOperation(
-          { kind: "valhalla.traffic.disable" },
-          { signal: AbortSignal.timeout(20_000) },
-        );
+        await disableServing();
       } catch {
         console.error(
           "Traffic safety fence failed; Valhalla serving requires operator intervention",
