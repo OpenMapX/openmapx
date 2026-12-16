@@ -48,6 +48,7 @@ import { constants as osConstants, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  canonicalJson,
   createControlRootOperationKey,
   OPS_PROTOCOL_VERSION,
   type OpsJobStatus,
@@ -2494,6 +2495,33 @@ export class CrashHost {
       body: response.body,
       ...(typeof jobId === "string" ? { jobId } : {}),
     };
+  }
+
+  /**
+   * Queues an Apply of data-manager as an extension change does when it
+   * changes what Data Manager consumes: the retained `service.apply` row,
+   * with the request digest the API records, which its job runner takes up.
+   */
+  async queueDataManagerApply(): Promise<string> {
+    const { userId } = await this.adminSession();
+    const payload = { service: "data-manager" };
+    const key = `crash-point-${randomUUID()}`;
+    const digest = createHash("sha256")
+      .update("openmapx-maintenance-request-v1\0")
+      .update(canonicalJson({ type: "service.apply", payload, actorId: userId }))
+      .digest("hex");
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      const [row] = await database<{ id: string }[]>`
+        INSERT INTO admin_job (type, status, created_by_user_id, payload)
+        VALUES ('service.apply', 'queued', ${userId},
+          ${database.json({ ...payload, _maintenanceRequest: { actorId: userId, key, digest } })})
+        RETURNING id`;
+      if (!row) throw new Error("The Data Manager Apply was not queued");
+      return row.id;
+    } finally {
+      await database.end({ timeout: 2 });
+    }
   }
 
   /** The agent operations the API submitted, as the agent admitted them. */

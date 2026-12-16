@@ -28,10 +28,6 @@ vi.mock(
 
 import { ServiceSelectionEditor } from "./ServiceSelectionEditor";
 
-async function _chooseAction(label: string) {
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Action" }));
-  fireEvent.click(await screen.findByRole("option", { name: label }));
-}
 const availableActions = {
   logs: { available: true, execution: "direct", reason: null, workflow: null },
 };
@@ -180,11 +176,6 @@ function mount(child: React.ReactNode) {
     </QueryClientProvider>
   );
   return { qc, view, ...render(view(child)) };
-}
-async function _config() {
-  fireEvent.click(await screen.findByRole("tab", { name: "Configuration" }));
-  await waitFor(() => expect(screen.getByRole("spinbutton")).toHaveValue(1));
-  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "2" } });
 }
 async function editCredential(value = "synthetic-private") {
   fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
@@ -509,40 +500,6 @@ it("disables unavailable logs and keeps outage guidance visible", async () => {
   expect(await screen.findByRole("tab", { name: "Logs" })).toBeDisabled();
   expect(screen.getByText(/Operations agent is unavailable/)).toBeInTheDocument();
 });
-
-function _catalogWith(services: { id: string; actions: Record<string, unknown> }[]) {
-  return setup((url, init) =>
-    url.pathname === "/api/admin/services"
-      ? Response.json({
-          acquisition,
-          capabilityInventory: { recognized: [], unrecognized: [] },
-          services: services.map(({ id, actions }) => ({
-            id,
-            name: id,
-            version: "1",
-            quality: "built-in",
-            provides: [],
-            consumes: [],
-            enabled: true,
-            isBuiltIn: true,
-            status: "running",
-            health: "none",
-            restartCount: null,
-            startedAt: null,
-            drift: null,
-            actions,
-          })),
-          summary: { running: services.length, stopped: 0, unknown: 0, total: services.length },
-        })
-      : url.pathname.endsWith("/bulk-action") && init.method === "POST"
-        ? Response.json({ ok: true, jobId: "job-1" })
-        : undefined,
-  );
-}
-const _notBuildable = {
-  ...availableActions,
-  build: { available: false, execution: "direct", reason: "not_buildable", workflow: null },
-};
 
 it("filters enabled state and exact capabilities while exposing custom vocabulary", async () => {
   setup((url) =>

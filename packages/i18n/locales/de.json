@@ -4980,12 +4980,6 @@
     },
     "transitSourceOwner": "ÖPNV-Quellen verwalten",
     "hostedData": "Hostverwaltete Datenaktionen sind in dieser gehosteten Bereitstellung nicht verfügbar. Transit und Abdeckung bleiben verfügbar.",
-    "buildAll": {
-      "title": "Alle aktivierten Dienste bauen",
-      "targets": "{count, plural, one {Dieses erfasste Ziel} other {Diese # erfassten Ziele}} bauen: {ids}. Der Server prüft die Build-Voraussetzungen jedes Dienstes. Später aktivierte Dienste werden diesem Auftrag nicht hinzugefügt.",
-      "cancel": "Abbrechen",
-      "confirm": "Geprüfte Ziele bauen"
-    },
     "extractCount": "{count, plural, one {# Extrakt} other {# Extrakte}}",
     "dataDirectory": "Datenübersicht",
     "hostDataTransfer": "Vorbereitete Daten verschieben Sie auf dem Host mit <code>openmapx data export</code> und <code>openmapx data import</code> zwischen Instanzen.",
@@ -5858,7 +5852,7 @@
     },
     "runtime": {
       "drift": "{drift, select, definition {Konfiguration geändert} image {Image geändert} missing {Kein Container} other {Abweichend}}",
-      "driftHint": "{drift, select, definition {Der Container wurde aus einer älteren Konfiguration erstellt. Führen Sie „openmapx services start {serviceId}“ auf dem Host aus, um ihn mit der aktuellen neu zu erstellen.} image {Der Container läuft mit einem anderen Image, als die aktuelle Konfiguration nennt. Führen Sie „openmapx services start {serviceId}“ auf dem Host aus, um ihn neu zu erstellen.} missing {Die aktuelle Konfiguration aktiviert diesen Dienst, aber er hat keinen Container. Führen Sie „openmapx services start {serviceId}“ auf dem Host aus, um ihn zu erstellen.} other {Der Container weicht von der aktuellen Konfiguration ab.}}",
+      "driftHint": "{drift, select, definition {Der Container wurde aus einer älteren Konfiguration erstellt. Führen Sie {coordinator, select, true {„openmapx system converge“} other {„openmapx services start {serviceId}“}} auf dem Host aus, um ihn mit der aktuellen neu zu erstellen.} image {Der Container läuft mit einem anderen Image, als die aktuelle Konfiguration nennt. Führen Sie {coordinator, select, true {„openmapx system converge“} other {„openmapx services start {serviceId}“}} auf dem Host aus, um ihn neu zu erstellen.} missing {Die aktuelle Konfiguration aktiviert diesen Dienst, aber er hat keinen Container. Führen Sie „openmapx services start {serviceId}“ auf dem Host aus, um ihn zu erstellen.} other {Der Container weicht von der aktuellen Konfiguration ab.}}",
       "restartCount": "{count, plural, one {# Neustart} other {# Neustarts}}",
       "listFreshness": "Aktualisiert {age}. Die Liste wird alle 30 Sekunden aktualisiert, solange diese Seite geöffnet ist.",
       "title": "Laufzeit",
@@ -5879,7 +5873,7 @@
       "notRunning": "Keine Statistik, solange der Dienst nicht läuft.",
       "noReading": "Für diesen Container gibt es gerade keine Statistik.",
       "unavailable": "Die Statistik ist gerade nicht verfügbar: Der Betriebsagent ist ausgelastet oder hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
-      "unverified": "OpenMapX kann nicht prüfen, ob dieser Container zu dieser Installation gehört. Führen Sie „openmapx services start {serviceId}“ auf dem Host aus, um ihn aus der aktuellen Konfiguration neu zu erstellen."
+      "unverified": "OpenMapX kann nicht prüfen, ob dieser Container zu dieser Installation gehört. Führen Sie {coordinator, select, true {„openmapx system converge“} other {„openmapx services start {serviceId}“}} auf dem Host aus, um ihn aus der aktuellen Konfiguration neu zu erstellen."
     },
     "failedToLoadCredentials": "Zugangsdaten konnten nicht geladen werden.",
     "thisServiceDeclaresNoCredentials": "Dieser Dienst deklariert keine Zugangsdaten.",
@@ -6508,8 +6502,9 @@
     "transitSyncQueued": "ÖPNV-Synchronisierung als {jobId} eingereiht.",
     "sourceOrigin": "{origin, select, catalog {Katalog} other {Betreiber}}",
     "validationStatus": "{status, select, passed {bestanden} warning {Warnung} failed {fehlgeschlagen} other {{status}}}",
-    "configurationHostOnly": "Diese Einstellungen sind hier schreibgeschützt. Setzen Sie einen Wert in <code>{file}</code> auf dem Host mit der darunter genannten Variable und führen Sie dann <code>openmapx services start {serviceId}</code> aus.",
+    "configurationHostOnly": "Diese Einstellungen sind hier schreibgeschützt. Setzen Sie einen Wert in <code>{file}</code> auf dem Host mit der darunter genannten Variable und führen Sie dann {coordinator, select, true {<code>openmapx services start data-manager</code> und <code>openmapx system converge</code> aus, das den laufenden Datenmanager ersetzt} other {<code>openmapx services start {serviceId}</code> aus}}.",
     "configurationValueUnset": "Nicht gesetzt",
+    "configurationValueOnHost": "Auf dem Host gesetzt, hier nicht angezeigt",
     "lifecycleOnHost": "Diesen Dienst starten, stoppen und neu starten Sie auf dem Host, zum Beispiel mit <code>openmapx services restart {serviceId}</code>.",
     "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>.",
     "credentialSavedQueued": "Gespeichert — Anwendung der Zugangsdaten auf den Dienst eingereiht.",
@@ -6976,7 +6971,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Wird über eine Einstellung der Erweiterung gesetzt, nicht in diesem Formular: Der Wert wird beim Installieren oder Aktualisieren der Erweiterung festgelegt.",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
-    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen und wende die Dienstkonfiguration erneut an.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",
@@ -7019,7 +7014,6 @@
     "invalidArchivesMore": "Ungültige Archive — {archives}; +{hidden, number} weitere",
     "fieldInvalidFormat": "{field} hat ein ungültiges Format",
     "fieldInvalidJson": "{field} muss gültiges JSON sein",
-    "applyNotStarted": "Konfiguration gespeichert. Die Anwendung auf den Dienst wurde nicht gestartet. {detail}",
     "accountErrors": {
       "mailRateLimited": "Zu viele E-Mail-Anfragen. Warten Sie eine Stunde, bevor Sie eine weitere anfordern.",
       "emailChanged": "Die E-Mail-Adresse dieses Kontos hat sich geändert. Aktualisieren Sie die Ansicht und bestätigen Sie die aktuelle Adresse.",

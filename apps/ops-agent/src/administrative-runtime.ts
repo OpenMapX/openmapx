@@ -66,7 +66,6 @@ const MAX_CLI_DURATION_MS = 30 * 60_000;
 // nothing.
 const FIXED_CLI_DATA_MANAGER_URL = "http://openmapx-data-manager:4000";
 const BACKUP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const _REGION_ID = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
 const DATA_TYPE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   osm: ["osm-pbf"],

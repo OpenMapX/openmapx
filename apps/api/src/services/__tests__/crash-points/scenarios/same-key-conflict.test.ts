@@ -4,7 +4,7 @@ import { crashScenario } from "../scenario";
 // An operation key names one body; a different body under it is a conflict.
 crashScenario({
   title: "an operation key reused with another body",
-  name: "is refused as a conflict and starts no effect for the second body",
+  name: "is refused as a conflict and runs nothing for the second body",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
@@ -25,9 +25,10 @@ crashScenario({
       maxDurationSeconds: 5,
     });
     expect(second.status).toBe(409);
+    // Not even a read: `dockerEffects` counts only state-changing commands.
     expect(
       host
-        .dockerEffects({ since: before })
+        .dockerCalls({ since: before })
         .filter((call) => call.args.some((value) => value.includes("traefik"))),
     ).toEqual([]);
     // The same body under the same key is the original operation, not a new one.

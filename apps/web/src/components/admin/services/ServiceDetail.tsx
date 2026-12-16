@@ -395,6 +395,7 @@ function ConfigTab({ data }: { data: ServiceDetailData }) {
           schema={manifest.configSchema}
           resolvedConfig={configQuery.data?.resolvedConfig ?? {}}
           envPrefix={configQuery.data?.envPrefix}
+          ownership={configQuery.data?.ownership}
         />
       </CardContent>
     </Card>

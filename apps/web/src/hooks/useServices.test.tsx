@@ -25,13 +25,6 @@ function mount<T>(fn: () => T) {
   );
   return { qc, ...renderHook(fn, { wrapper }) };
 }
-function _pending<T>() {
-  let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { resolve, promise };
-}
 beforeEach(() => {
   apiUrl = "http://admin.test";
 });

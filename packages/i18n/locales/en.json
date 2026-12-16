@@ -4980,12 +4980,6 @@
     },
     "transitSourceOwner": "Manage transit sources",
     "hostedData": "Host-managed data operations are unavailable on this hosted deployment. Transit and Coverage remain available.",
-    "buildAll": {
-      "title": "Build all enabled services",
-      "targets": "Build {count, plural, one {this captured target} other {these # captured targets}}: {ids}. The server enforces each service’s build prerequisites. Newly enabled services will not be added to this request.",
-      "cancel": "Cancel",
-      "confirm": "Build reviewed targets"
-    },
     "extractCount": "{count, plural, one {# extract} other {# extracts}}",
     "dataDirectory": "Data overview",
     "hostDataTransfer": "Move prepared data between instances on the host with <code>openmapx data export</code> and <code>openmapx data import</code>.",
@@ -5858,7 +5852,7 @@
     },
     "runtime": {
       "drift": "{drift, select, definition {Configuration changed} image {Image changed} missing {No container} other {Differs}}",
-      "driftHint": "{drift, select, definition {The container was created from an older configuration. Run “openmapx services start {serviceId}” on the host to recreate it with the current one.} image {The container runs another image than the current configuration names. Run “openmapx services start {serviceId}” on the host to recreate it.} missing {The current configuration enables this service, but it has no container. Run “openmapx services start {serviceId}” on the host to create it.} other {The container differs from the current configuration.}}",
+      "driftHint": "{drift, select, definition {The container was created from an older configuration. Run {coordinator, select, true {“openmapx system converge”} other {“openmapx services start {serviceId}”}} on the host to recreate it with the current one.} image {The container runs another image than the current configuration names. Run {coordinator, select, true {“openmapx system converge”} other {“openmapx services start {serviceId}”}} on the host to recreate it.} missing {The current configuration enables this service, but it has no container. Run “openmapx services start {serviceId}” on the host to create it.} other {The container differs from the current configuration.}}",
       "restartCount": "{count, plural, one {# restart} other {# restarts}}",
       "listFreshness": "Updated {age}. The list refreshes every 30 seconds while this page is open.",
       "title": "Runtime",
@@ -5879,7 +5873,7 @@
       "notRunning": "No statistics while the service is not running.",
       "noReading": "No statistics for this container right now.",
       "unavailable": "Statistics are unavailable right now: the operations agent is busy or did not answer. Try again shortly.",
-      "unverified": "OpenMapX cannot verify that this container belongs to this installation. Run “openmapx services start {serviceId}” on the host to recreate it from the current configuration."
+      "unverified": "OpenMapX cannot verify that this container belongs to this installation. Run {coordinator, select, true {“openmapx system converge”} other {“openmapx services start {serviceId}”}} on the host to recreate it from the current configuration."
     },
     "failedToLoadCredentials": "Failed to load credentials.",
     "thisServiceDeclaresNoCredentials": "This service declares no credentials.",
@@ -6508,8 +6502,9 @@
     "transitSyncQueued": "Transit sync queued as {jobId}.",
     "sourceOrigin": "{origin, select, catalog {catalog} other {operator}}",
     "validationStatus": "{status, select, passed {passed} warning {warning} failed {failed} other {{status}}}",
-    "configurationHostOnly": "These settings are read-only here. Set a value in <code>{file}</code> on the host with the variable shown under it, then run <code>openmapx services start {serviceId}</code>.",
+    "configurationHostOnly": "These settings are read-only here. Set a value in <code>{file}</code> on the host with the variable shown under it, then run {coordinator, select, true {<code>openmapx services start data-manager</code> and <code>openmapx system converge</code>, which replaces the running Data Manager} other {<code>openmapx services start {serviceId}</code>}}.",
     "configurationValueUnset": "Not set",
+    "configurationValueOnHost": "Set on the host, not shown here",
     "lifecycleOnHost": "Start, stop and restart this service on the host, for example with <code>openmapx services restart {serviceId}</code>.",
     "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>.",
     "credentialSavedQueued": "Saved — service credential application queued.",
@@ -6976,7 +6971,7 @@
     "extensionSettingChip": "extension setting",
     "managedByExtensionSetting": "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
     "controlledByTheHostConfig": "Controlled by the host config file. Remove the host override, refresh, then save.",
-    "controlledByOsmGrant": "The Overpass grant sets this value. Change it in Settings → Map → OSM queries and reapply the service.",
+    "controlledByOsmGrant": "The Overpass grant sets this value. Change it in Settings → Map → OSM queries.",
     "controlledByTheHostEnvironment": "Controlled by the host environment. Remove the override, refresh, then save.",
     "controlledByHostVariable": "Controlled by the host environment ({envVar}). Remove the override, refresh, then save.",
     "json": "JSON",
@@ -7019,7 +7014,6 @@
     "invalidArchivesMore": "Invalid archives — {archives}; +{hidden, number} more",
     "fieldInvalidFormat": "{field} has an invalid format",
     "fieldInvalidJson": "{field} must be valid JSON",
-    "applyNotStarted": "Configuration saved. Service application was not started. {detail}",
     "accountErrors": {
       "mailRateLimited": "Too many mail requests. Wait an hour before requesting another.",
       "emailChanged": "This account's email changed. Refresh and confirm its current address.",

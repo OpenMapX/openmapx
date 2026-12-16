@@ -118,7 +118,7 @@ describe("applying platform consumers whose endpoints changed", () => {
         source: "extensions",
         title: "Data Manager has not picked up OpenConditions yet",
         detail:
-          "Choose Generate configuration under System, Deployment, then run openmapx services start data-manager on the host.",
+          "Choose Generate configuration under System, Deployment, then run openmapx system converge on the host.",
         action: { label: "Open Deployment", href: "/admin/system/deployment" },
       },
     ]);

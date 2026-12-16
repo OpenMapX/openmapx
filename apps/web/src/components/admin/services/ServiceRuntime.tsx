@@ -36,6 +36,12 @@ const WITHOUT_CONTAINER: ReadonlySet<AdminServiceStatus> = new Set([
 const AGE_TICK_MS = 15_000;
 
 /**
+ * The `coordinator` message argument: a start leaves a running Data Manager in
+ * place, so its host command is `openmapx system converge` instead.
+ */
+export const coordinatorArg = (serviceId: string) => String(serviceId === "data-manager");
+
+/**
  * How the container differs from the current configuration. A current
  * container, or one whose drift is not known, shows nothing.
  */
@@ -48,7 +54,7 @@ export function ServiceDriftChip({
 }) {
   const t = useTranslations("adminServices.runtime");
   if (!drift || drift === "current") return null;
-  const hint = t("driftHint", { drift, serviceId });
+  const hint = t("driftHint", { drift, serviceId, coordinator: coordinatorArg(serviceId) });
   return (
     <Tooltip title={hint} describeChild>
       <Chip
@@ -182,7 +188,10 @@ export function ServiceRuntimeCard({ service }: { service: AdminServiceDetail })
           </Stack>
           {service.status === "unverified" && (
             <CompactAlert severity="warning">
-              {t("unverified", { serviceId: service.manifest.id })}
+              {t("unverified", {
+                serviceId: service.manifest.id,
+                coordinator: coordinatorArg(service.manifest.id),
+              })}
             </CompactAlert>
           )}
           <MetaRow

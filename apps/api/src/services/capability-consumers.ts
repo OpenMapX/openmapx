@@ -88,7 +88,7 @@ export async function applyChangedCapabilityConsumers(
         params: { label },
         title: `Data Manager has not picked up ${label} yet`,
         detail:
-          "Choose Generate configuration under System, Deployment, then run openmapx services start data-manager on the host.",
+          "Choose Generate configuration under System, Deployment, then run openmapx system converge on the host.",
         action: { label: "Open Deployment", href: "/admin/system/deployment" },
       }).catch((attentionError) => {
         processLogger.warn(

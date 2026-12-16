@@ -130,6 +130,7 @@
   ],
   "crash-points": [
     "apps/api/src/services/__tests__/crash-points/scenarios/agent-killed-before-effect.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/agent-killed-during-start.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/agent-restart-during-helper.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/api-killed-before-apply.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/api-killed-during-download.test.ts",
@@ -141,6 +142,7 @@
     "apps/api/src/services/__tests__/crash-points/scenarios/lost-fence-prepare-reply.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/lost-fence-settle-reply.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/lost-platform-prepare-reply.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/lost-prepare-reply.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/maintenance-holds-admission.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/per-caller-tokens.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/registry-outage.test.ts",
