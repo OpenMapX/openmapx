@@ -194,8 +194,9 @@ export async function runSchedulePlan(
       routes,
       activeRouteIndex: 0,
       provider: lastCall?.servedBy.resolved.integrationId ?? emptyProvider?.integrationId,
-      ...((contributors.some((entry) => entry.resolved.partial) ||
-        (emptyProvider?.partial && !routes.length)) && { partial: "area" }),
+      ...((contributors.some((entry) => entry.resolved.partial) || emptyProvider?.partial) && {
+        partial: "area",
+      }),
       schedule,
       fidelity: fidelityFor(worstSupport(contributors.map((entry) => entry.level))),
       temporal,
@@ -215,6 +216,8 @@ export async function runSchedulePlan(
     return finish([single.route], [single], schedule);
   }
 
+  // An unsuccessful through trip is discarded before solving individual legs.
+  emptyProvider = undefined;
   const oracle = async (legIndex: number, instantMs: number, pinArrival: boolean) => {
     const from = itemAt(request.waypoints, legIndex, "scheduled leg start waypoint");
     const to = itemAt(request.waypoints, legIndex + 1, "scheduled leg end waypoint");

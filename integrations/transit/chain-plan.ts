@@ -113,6 +113,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
 
     const result = await args.planTrip(request);
     if (!result.data) throw new TransitChainUnavailableError();
+    provider ??= result.data.provider;
     partial ||= result.freshness.isPartial === true;
     const options = captureTransitContributors(result.data.itineraries, result.attributions);
     const itineraries = pinArrival
@@ -132,7 +133,6 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
       warnings.push({ kind: "no-connection", segmentIndex });
       return null;
     }
-    provider ??= result.data.provider;
 
     if (chosen.legs.some((leg) => leg.cancelled)) {
       warnings.push({ kind: "cancelled-leg", segmentIndex });
