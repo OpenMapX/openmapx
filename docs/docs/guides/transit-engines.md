@@ -19,6 +19,10 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 With no local MOTIS endpoint, `transit-motis` uses Transitous as its primary engine by default. With a local endpoint it can still use Transitous as a fallback. Requests can contain stops, origin, destination, times and preferences.
 
+For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
+
+For a trip, every stop and each straight line between consecutive stops must fit inside the region. For stops, lines or vehicles on the map, the whole requested box must fit. Otherwise OpenMapX first tries the next eligible provider, which can include Transitous for trips, stops and vehicles. Line patterns require a local dataset version. A successful empty answer inside the region ends the search. A failed request allows fallback. If only the regional provider answers outside its area, the API sets `freshness.isPartial` or, for a multi-stop plan, `partial: "area"`.
+
 The [Transitous usage policy](https://transitous.org/api/) restricts the public API to light, open-source, non-commercial use. Set `transitousUserAgent` to identify your application, version and contact. Review the policy before automated or higher-volume use. Preserve the visible link to [Transitous sources](https://transitous.org/sources/) and the underlying data credits.
 
 For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
