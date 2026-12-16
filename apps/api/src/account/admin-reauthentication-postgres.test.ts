@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { itemAt } from "@openmapx/core/item-at";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminActionReauthentication, session, sessionAuthAssurance, user } from "../db/schema";
@@ -209,74 +208,6 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
     await fixture.db.update(user).set({ twoFactorEnabled: true }).where(eq(user.id, c.actorId));
     await expect(fixture.db.transaction((tx) => service.consume(input, tx))).rejects.toThrow();
   });
-  it("uses one bounded nonce family and atomically consumes the finite import pair", async () => {
-    const actorId = await actor(),
-      old = await login(actorId),
-      intent = "b".repeat(64);
-    const first = await service.start({
-      actorId,
-      startingSessionId: old.id,
-      purpose: "credential.import",
-      targetId: "candidate-a",
-      intentFingerprint: intent,
-    });
-    const second = await service.start({
-      actorId,
-      startingSessionId: old.id,
-      purpose: "transit.credential.update",
-      targetId: "catalog-a",
-      intentFingerprint: intent,
-      nonce: first.nonce,
-    });
-    expect(second.nonce.equals(first.nonce)).toBe(true);
-    expect(second.expiresAt).toEqual(first.expiresAt);
-    clock = new Date(clock.getTime() + 2);
-    const fresh = await login(actorId);
-    for (const p of [first, second])
-      await service.complete({ challengeId: p.challengeId, nonce: first.nonce, session: fresh });
-    const input = {
-      proofs: [
-        {
-          challengeId: first.challengeId,
-          purpose: "credential.import" as const,
-          targetId: "candidate-a",
-          intentFingerprint: intent,
-        },
-        {
-          challengeId: second.challengeId,
-          purpose: "transit.credential.update" as const,
-          targetId: "catalog-a",
-          intentFingerprint: intent,
-        },
-      ],
-      sessionId: fresh.id,
-      nonce: first.nonce,
-    };
-    await expect(
-      fixture.db.transaction((tx) =>
-        service.consumeMany(
-          {
-            ...input,
-            proofs: [
-              itemAt(input.proofs, 0),
-              { ...itemAt(input.proofs, 1), targetId: "changed-catalog" },
-            ],
-          },
-          tx,
-        ),
-      ),
-    ).rejects.toThrow();
-    await fixture.db.transaction((tx) => service.checkMany(input, tx));
-    expect(
-      (
-        await fixture.db
-          .select()
-          .from(adminActionReauthentication)
-          .where(eq(adminActionReauthentication.id, first.challengeId))
-      )[0]?.status,
-    ).toBe("completed");
-    await fixture.db.transaction((tx) => service.consumeMany(input, tx));
-  });
   it("refuses joining after completion and denies a live ban", async () => {
     const c = await ceremony();
     const input = await finish(c);
@@ -292,7 +223,7 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
     await fixture.db.update(user).set({ banned: true }).where(eq(user.id, c.actorId));
     await expect(fixture.db.transaction((tx) => service.check(input, tx))).rejects.toThrow();
   });
-  it("requires exactly two proofs for paired consumption and an explicit group restart", async () => {
+  it("invalidates the original proof on explicit restart", async () => {
     const actorId = await actor(),
       old = await login(actorId),
       intent = "c".repeat(64),
@@ -306,25 +237,6 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
     clock = new Date(clock.getTime() + 2);
     const fresh = await login(actorId);
     await service.complete({ challengeId: first.challengeId, nonce: first.nonce, session: fresh });
-    await expect(
-      fixture.db.transaction((tx) =>
-        service.consumeMany(
-          {
-            proofs: [
-              {
-                challengeId: first.challengeId,
-                purpose: "credential.import",
-                targetId: "candidate",
-                intentFingerprint: intent,
-              },
-            ],
-            nonce: first.nonce,
-            sessionId: fresh.id,
-          },
-          tx,
-        ),
-      ),
-    ).rejects.toThrow();
     const restarted = await service.start({
       actorId,
       startingSessionId: fresh.id,

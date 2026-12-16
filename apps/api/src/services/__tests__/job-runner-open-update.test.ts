@@ -91,9 +91,16 @@ describe.each([
   it("an immediate host change is refused before its transaction opens", async () => {
     arrange();
     await expect(
-      jobRunner.applyImmediateConfiguration({
-        kind: "vault.apply",
-        followUp: "service-apply",
+      jobRunner.startPlatformConfiguration({
+        expectedCurrentRevisionId: null,
+        previewFingerprint: "c".repeat(64),
+        confirmations: {
+          domain: false,
+          dnsTls: false,
+          oauth: false,
+          passkeys: false,
+          alternateLogin: false,
+        },
         actorId: "admin",
         operationKey: "opk1_render",
       }),
@@ -103,11 +110,18 @@ describe.each([
 
   it("an immediate request already recorded is observed without asking the agent", async () => {
     arrange();
-    store.rows = [{ id: "retained", type: "platform.apply", protocol: {} }];
+    store.rows = [{ id: "retained", type: "configuration.apply", protocol: {} }];
     await expect(
-      jobRunner.applyImmediateConfiguration({
-        kind: "vault.apply",
-        followUp: "service-apply",
+      jobRunner.startPlatformConfiguration({
+        expectedCurrentRevisionId: null,
+        previewFingerprint: "c".repeat(64),
+        confirmations: {
+          domain: false,
+          dnsTls: false,
+          oauth: false,
+          passkeys: false,
+          alternateLogin: false,
+        },
         actorId: "admin",
         operationKey: "opk1_render",
       }),

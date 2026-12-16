@@ -18,7 +18,6 @@ import {
 import Fastify from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeRateLimitTierHook } from "../../server-wiring";
-import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
 import { makeCsrfGuardHook } from "../../utils/csrf";
 import { RateLimiter, serviceActionLimit } from "../../utils/rate-limit";
 import { installAdminRouteMocks } from "./admin-test-helpers";
@@ -190,46 +189,6 @@ vi.mock("../../services/admin-cli", () => ({
     selectedRoots: roots,
   }),
 }));
-const status = {
-  installed: true,
-  selected: true,
-  running: false,
-  healthy: false,
-  publicOrigin: "https://timeline.example.test",
-  oauthClient: {
-    present: true,
-    clientId: "public-id",
-    redirectUriMatches: true,
-    settingsMatch: true,
-    recoveryRequired: false,
-  },
-  secrets: {
-    databasePassword: "consistent",
-    secretKeyBase: "consistent",
-    oidcClientSecret: "consistent",
-  },
-  configReady: true,
-  readyToStart: true,
-  needsApply: true,
-};
-class ProvisioningError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-  }
-}
-const inspect = vi.fn().mockResolvedValue(status);
-const provision = vi.fn().mockResolvedValue({ status, audit: { outcome: "success" } });
-const rotate = vi.fn().mockResolvedValue({ status, audit: { outcome: "success" } });
-vi.mock("../../services/dawarich/provisioning", () => ({
-  DAWARICH_APP_SERVICE_ID: "dawarich-app",
-  DAWARICH_WORKER_SERVICE_ID: "dawarich-sidekiq",
-  DAWARICH_POSTGIS_SERVICE_ID: "dawarich-postgis",
-  DAWARICH_REDIS_SERVICE_ID: "dawarich-redis",
-  ManagedDawarichProvisioningError: ProvisioningError,
-  inspectManagedDawarichProvisioning: () => inspect(),
-  provisionManagedDawarich: (...args: unknown[]) => provision(...args),
-  rotateManagedDawarichOidcSecret: (...args: unknown[]) => rotate(...args),
-}));
 const backupInventory = {
   backups: [
     {
@@ -363,7 +322,6 @@ const executeDefault = execute.getMockImplementation();
 assert.isDefined(executeDefault, "the execute mock has no default implementation");
 const { adminServicesRoute } = await import("../admin-services");
 const { adminOperationsRoute } = await import("../admin-operations");
-const { adminDawarichRoute } = await import("../admin-dawarich");
 const { registerAdminComposeRoutes } = await import("../admin-compose");
 beforeEach(() => {
   vi.clearAllMocks();
@@ -409,12 +367,7 @@ async function wire(max = 1000) {
     if (route.method !== "HEAD" && route.schema?.operationId)
       registered.set(route.schema.operationId, route.url);
   });
-  for (const route of [
-    adminServicesRoute,
-    adminOperationsRoute,
-    adminDawarichRoute,
-    registerAdminComposeRoutes,
-  ])
+  for (const route of [adminServicesRoute, adminOperationsRoute, registerAdminComposeRoutes])
     await app.register(route, { prefix: "/api" });
   await app.ready();
   const transport = administrationSdkFetch(app, { remoteAddress: "198.51.100.8" });
@@ -513,9 +466,7 @@ describe("actual service producers through final exported SDK", () => {
           credentials: [
             {
               key: "API_KEY",
-              source: "env",
-              updatedAt: "2026-10-21T00:00:00.000Z",
-              updatedBy: null,
+              envVar: "SERVICE_MOTIS_API_KEY",
               setup: { url: "https://example.test/setup" },
             },
           ],
@@ -563,41 +514,13 @@ describe("actual service producers through final exported SDK", () => {
         () => sdk.listAdminServices(options),
         () => sdk.getAdminDeployment(options),
         () => sdk.getAdminServiceSelection(options),
-        () =>
-          sdk.setAdminServiceCredential(
-            "motis",
-            "API_KEY",
-            { value: " synthetic " },
-            { "idempotency-key": crypto.randomUUID() },
-            options,
-          ),
-        () =>
-          sdk.deleteAdminServiceCredential(
-            "motis",
-            "API_KEY",
-            { "idempotency-key": crypto.randomUUID() },
-            undefined,
-            options,
-          ),
         () => sdk.listAdminOperations(options),
         () => sdk.previewAdminOperation("download-fonts", null, options),
         () => sdk.runAdminOperation("download-fonts", undefined, options),
         () => sdk.getAdminSharedMobility(options),
-        () => sdk.getAdminDawarich(options),
       ];
       for (const [index, call] of calls.entries())
         expect((await call()).status, `call ${index}`).toBe(200);
-      serviceActionLimit.reset();
-      expect((await sdk.provisionAdminDawarich(undefined, options)).status).toBe(200);
-      serviceActionLimit.reset();
-      expect(
-        (
-          await sdk.rotateAdminDawarichOidcSecret(
-            { confirmation: "ROTATE DAWARICH OIDC SECRET" },
-            options,
-          )
-        ).status,
-      ).toBe(200);
       const chunks: string[] = [];
       expect(
         await sdk.streamAdminServiceLogs(
@@ -613,26 +536,6 @@ describe("actual service producers through final exported SDK", () => {
         ),
       ).toMatchObject({ status: 200, data: undefined });
       expect(chunks.join("")).toBe("hello €\n");
-      expect(setSecret).not.toHaveBeenCalled();
-      expect(apply).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: "vault.apply",
-          followUp: "service-apply",
-          overlay: {
-            purpose: "service-secret",
-            coordinatorMode: "ensure-running",
-            changes: [
-              {
-                kind: "service-secret",
-                serviceId: "motis",
-                key: "API_KEY",
-                action: "set",
-                value: " synthetic ",
-              },
-            ],
-          },
-        }),
-      );
       expect(enqueue).toHaveBeenCalledTimes(1);
       expect(cancelJob).not.toHaveBeenCalled();
       expect(opsCancel).not.toHaveBeenCalled();
@@ -681,29 +584,9 @@ describe("actual service producers through final exported SDK", () => {
       await close();
     }
   });
-  it("retains managed credential, bundle and unknown-ID-first gates", async () => {
+  it("keeps the unknown-ID-first gate", async () => {
     const { app, close } = await wire();
     try {
-      expect(
-        (
-          await app.inject({
-            method: "PUT",
-            url: "/api/admin/services/dawarich-app/credentials/OIDC_CLIENT_SECRET",
-            payload: { value: 9 },
-          })
-        ).statusCode,
-      ).toBe(409);
-      getService.mockReturnValueOnce(undefined);
-      expect(
-        (
-          await app.inject({
-            headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-            method: "POST",
-            url: "/api/admin/dawarich/provision",
-            payload: { publicHost: 9 },
-          })
-        ).statusCode,
-      ).toBe(409);
       const unknown = await app.inject({
         headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
         method: "POST",
@@ -718,30 +601,9 @@ describe("actual service producers through final exported SDK", () => {
   });
 });
 
-it("retains structured domain failures and retained credential jobs through SDK validation", async () => {
+it("retains structured domain failures through SDK validation", async () => {
   const { options, close } = await wire();
   try {
-    expect(
-      await sdk.setAdminServiceCredential(
-        "motis",
-        "API_KEY",
-        { value: "synthetic" },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      ),
-    ).toMatchObject({ status: 200, data: { ok: true, jobId: "job-accepted" } });
-    expect(
-      await sdk.setAdminServiceCredential(
-        "dawarich-app",
-        "OIDC_CLIENT_SECRET",
-        { value: "synthetic" },
-        { "idempotency-key": crypto.randomUUID() },
-        options,
-      ),
-    ).toMatchObject({
-      status: 409,
-      data: { code: "DAWARICH_CREDENTIAL_MANAGED", error: expect.any(String) },
-    });
     expect(
       await sdk.previewAdminOperation("download-osm", { region: "../bad" }, options),
     ).toMatchObject({
@@ -781,38 +643,6 @@ it("retains structured domain failures and retained credential jobs through SDK 
   }
 });
 
-it.each([
-  ["DAWARICH_INVALID_PUBLIC_HOST", 422],
-  ["DAWARICH_OAUTH_CLIENT_CONFLICT", 409],
-  ["DAWARICH_DATABASE_SECRET_CONFLICT", 409],
-  ["DAWARICH_RAILS_SECRET_CONFLICT", 409],
-  ["DAWARICH_OIDC_SECRET_RECOVERY_REQUIRED", 503],
-  ["DAWARICH_PROVISIONING_FAILED", 503],
-] as const)("retains Dawarich %s at HTTP %i", async (code, expected) => {
-  const { options, close } = await wire();
-  try {
-    for (const [fake, call] of [
-      [inspect, () => sdk.getAdminDawarich(options)],
-      [provision, () => sdk.provisionAdminDawarich(undefined, options)],
-      [
-        rotate,
-        () =>
-          sdk.rotateAdminDawarichOidcSecret(
-            { confirmation: "ROTATE DAWARICH OIDC SECRET" },
-            options,
-          ),
-      ],
-    ] as const) {
-      serviceActionLimit.reset();
-      fake.mockRejectedValueOnce(new ProvisioningError(code));
-      expect(await call()).toMatchObject({ status: expected, data: { code } });
-    }
-  } finally {
-    await close();
-  }
-});
-
-// Keep native loopback acquisition outside the inject-backed SDK transport.
 const loopbackFetch = globalThis.fetch;
 it("serves actual raw log Content-Type and complete streamed bytes over loopback", async () => {
   const { app, close } = await wire();

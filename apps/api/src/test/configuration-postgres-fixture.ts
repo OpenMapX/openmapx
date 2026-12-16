@@ -33,7 +33,6 @@ export async function createConfigurationPostgresFixture(
       "integration_config",
       "service_secret",
       "integration_secret",
-      "transit_credential_preview",
       ...(options.withConfigurationMigration
         ? ["configuration_migration_preview", "system_secret", "platform_configuration_preview"]
         : []),

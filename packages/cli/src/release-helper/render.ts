@@ -160,9 +160,6 @@ export async function renderCandidate(input: {
       domain: saved.domain,
       ...(saved.platform ? { platform: saved.platform } : {}),
       ...coreServices.savedOsmQuerySettings(saved),
-      ...(saved.transitCredentialsRevision
-        ? { transitCredentialsRevision: saved.transitCredentialsRevision }
-        : {}),
       selectedRoots: applied.requestedIds,
       serviceConfigs: saved.serviceConfigs.filter((entry) => known.has(entry.serviceId)),
       serviceSecrets: saved.serviceSecrets.filter((entry) => known.has(entry.serviceId)),

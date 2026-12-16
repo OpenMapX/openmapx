@@ -22,9 +22,6 @@ the catalog pins.
   selects the pins its release ships while the store is empty, keeps
   proposals there and selects a pair once its activation serves. The API reads
   the pins in effect and the feed-credential requirements from Data Manager.
-- The **Transit feed credentials** page no longer warns that saved credentials
-  have not been applied yet. Data Manager reports the credentials it reads, not
-  the revision the host applied.
 - A catalog validation no longer records the MOTIS image digest, and the data
   inventory no longer flags a pending pin proposal. Review proposals under
   **Data → Transit → Catalog**.

@@ -4,6 +4,5 @@ import type { GetAdminServiceCredentials200CredentialsItem } from "./getAdminSer
 
 export type GetAdminServiceCredentials200 = {
   serviceId: string;
-  secretsConfigured: boolean;
   credentials: GetAdminServiceCredentials200CredentialsItem[];
 };

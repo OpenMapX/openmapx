@@ -13,7 +13,6 @@ export async function withConfigurationCommitParticipant<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const state = administrativeConfigurationState(writer);
-  const { isTransitCredentialParticipant } = await import("./transit-feed-credential-participant");
   const { isPlatformConfigurationParticipant } = await import(
     "./platform-configuration-participant"
   );
@@ -21,7 +20,6 @@ export async function withConfigurationCommitParticipant<T>(
   // Exact installed built-in issuer, never a registration or caller callback.
   if (
     (!isStagedMigrationParticipant(participant, writer) &&
-      !isTransitCredentialParticipant(participant, writer) &&
       !isPlatformConfigurationParticipant(participant, writer)) ||
     participant.actorId !== writer.actorId ||
     participant.operationKey !== writer.operationKey ||

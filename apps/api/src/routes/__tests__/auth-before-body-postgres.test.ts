@@ -18,7 +18,7 @@ const BODY_METHODS = ["post", "put", "patch", "delete"];
 // not hide a lost probe at another.
 const MINIMUM_PROBES_BY_LEVEL = new Map([
   ["session", 35],
-  ["admin", 72],
+  ["admin", 66],
   ["service", 7],
 ]);
 

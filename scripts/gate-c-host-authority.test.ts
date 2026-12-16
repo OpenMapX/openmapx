@@ -195,7 +195,17 @@ describe("Gate C — host authority", () => {
         domain: "maps.example.test",
         selectedRoots: loaded.map((service) => service.manifest.id),
         serviceConfigs: [],
-        serviceSecrets: [],
+        serviceSecrets: [
+          { serviceId: "dawarich-postgis", values: { POSTGRES_PASSWORD: "test-db" } },
+          ...["dawarich-app", "dawarich-sidekiq"].map((serviceId) => ({
+            serviceId,
+            values: {
+              DATABASE_PASSWORD: "test-db",
+              SECRET_KEY_BASE: "test-rails",
+              OIDC_CLIENT_SECRET: "test-oidc",
+            },
+          })),
+        ],
       },
     });
     const rendered = renderedVolumes(composeYaml);

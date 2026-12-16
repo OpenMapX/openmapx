@@ -11,5 +11,4 @@ export * from "./common";
 export * from "./operations";
 export * from "./transit";
 
-export * from "./transit-credentials";
 export * from "./transit-pins";

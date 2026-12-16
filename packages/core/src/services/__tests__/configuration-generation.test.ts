@@ -156,27 +156,21 @@ describe("configuration generations", () => {
     await expect(commitConfigurationGeneration(options)).resolves.toBeDefined();
   });
 
-  it("carries the managed credential revision and saved OSM primary through CLI renders", async () => {
+  it("carries saved OSM primary through CLI renders", async () => {
     const { infraDir } = checkout();
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();
     expect(readAppliedConfiguration(infraDir)).toEqual({
       serviceConfigs: [],
       serviceSecrets: [],
     });
-    const revision = "b".repeat(64);
     await commitConfigurationGeneration({
       infraDir,
       services,
       input: input({
-        transitCredentialsRevision: revision,
         osmQueryPrimaryEngine: "overpass",
         osmQueryAllowPublicOverpass: false,
       }),
     });
-    expect(readAppliedConfiguration(infraDir)).toHaveProperty(
-      "transitCredentialsRevision",
-      revision,
-    );
     await commitConfigurationGeneration({
       infraDir,
       services,
@@ -198,10 +192,6 @@ describe("configuration generations", () => {
         osmQueryAllowPublicOverpass: true,
       });
     }
-    expect(readAppliedConfiguration(infraDir)).toHaveProperty(
-      "transitCredentialsRevision",
-      revision,
-    );
   });
 
   it("gives each application a fresh identity even when content repeats", async () => {
@@ -1130,6 +1120,80 @@ it.each([{ source: "database", value: 60 }, { source: "host" }])(
 describe("a secret setting value", () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a value that looks like Compose interpolation
   const value = 'a$b ${HOME} "q"\nnext line ?x=1&y=#%2F@:';
+
+  it("reads a secret only from the host file on each render and forgets a removed override", async () => {
+    const { infraDir } = checkout();
+    const env = join(infraDir, ".env");
+    const render = async () => {
+      const next = await commitConfigurationGeneration({
+        infraDir,
+        services: [...services, service("api")],
+        input: input({ ...readAppliedConfiguration(infraDir), selectedRoots: ["alpha", "api"] }),
+      });
+      const dir = join(infraDir, CONFIGURATION_GENERATIONS, next.revisionId);
+      const compose = readFileSync(join(dir, GENERATED_COMPOSE_FILE), "utf8");
+      expect(compose).not.toContain("SERVICE_ALPHA_PRIVATE_SETTING");
+      expect(compose).not.toContain("private-marker");
+      return join(dir, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING");
+    };
+    writeFileSync(env, "SERVICE_ALPHA_PRIVATE_SETTING='private-marker #1'\n", { mode: 0o600 });
+    const old = await render();
+    writeFileSync(env, "SERVICE_ALPHA_PRIVATE_SETTING=private-marker2\n");
+    expect(readFileSync(await render(), "utf8")).toBe("private-marker2");
+    expect(readFileSync(old, "utf8")).toBe("private-marker #1");
+    writeFileSync(env, "");
+    expect(existsSync(await render())).toBe(false);
+  });
+
+  it("rejects a host credential that also names another service's plain setting", () => {
+    const { infraDir } = checkout();
+    const other = service("alpha-private");
+    other.manifest.configSchema = { type: "object", properties: { SETTING: { type: "string" } } };
+    writeFileSync(join(infraDir, ".env"), "SERVICE_ALPHA_PRIVATE_SETTING=private-marker\n", {
+      mode: 0o600,
+    });
+    expect(() =>
+      renderConfiguration({ infraDir, services: [...services, other], input: input() }),
+    ).toThrow(/^Ambiguous service credential variable SERVICE_ALPHA_PRIVATE_SETTING$/);
+  });
+
+  it("rejects mismatched Dawarich secret copies without disclosing them", () => {
+    const { infraDir } = checkout();
+    const bundle = ["dawarich-app", "dawarich-sidekiq", "dawarich-postgis"].map(service);
+    const render = () =>
+      renderConfiguration({
+        infraDir,
+        services: bundle,
+        input: input({ selectedRoots: bundle.map((s) => s.manifest.id) }),
+      });
+    const entries = ["APP", "SIDEKIQ"].flatMap((id) =>
+      ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"].map(
+        (key) => `SERVICE_DAWARICH_${id}_${key}=synthetic-${key}`,
+      ),
+    );
+    for (const s of bundle)
+      s.manifest.configSchema = {
+        type: "object",
+        properties: Object.fromEntries(
+          ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET", "POSTGRES_PASSWORD"].map(
+            (key) => [key, { type: "string", "x-openmapx-secret": true }],
+          ),
+        ),
+      };
+    const env = join(infraDir, ".env");
+    const write = (db: string) =>
+      writeFileSync(
+        env,
+        [...entries, `SERVICE_DAWARICH_POSTGIS_POSTGRES_PASSWORD=${db}`].join("\n"),
+        { mode: 0o600 },
+      );
+    write("not-matching");
+    expect(render).toThrow(
+      /^Set matching Dawarich database, Rails and OIDC credentials in infra\/docker\/\.env$/,
+    );
+    write("synthetic-DATABASE_PASSWORD");
+    expect(render().rendered.composeYaml).not.toContain("synthetic-");
+  });
 
   it("reaches the container as the exact bytes, in its secret file and never in the Compose file", async () => {
     const { infraDir } = checkout();

@@ -13,12 +13,67 @@ Check the reverse geocoding service and its terms before recording locations. Th
 
 ## Deploy managed Dawarich {/* #deploying-managed-dawarich */}
 
-1. Point `timeline.<DOMAIN>` to the OpenMapX server. For bundled Traefik, ensure TCP ports 80 and 443 reach it. For an [external proxy](../install/managing-services.md#behind-an-existing-reverse-proxy), route the hostname without a path prefix.
-2. Open **Admin → System → Services → Dawarich Timeline**. Under **Managed Dawarich setup**, enter a different public hostname if needed and choose **Provision/reconcile**. This creates the sign-in client and shared secrets. Resolve conflicts before starting containers.
-3. On the host, run `openmapx services enable dawarich-app`. Check [the service selection](../install/managing-services.md#service-selection) with `openmapx services selected`. Its dependencies bring in the rest of the bundle.
-4. In **System → Deployment → Compose and host recovery**, review the preview and choose **Generate configuration**. Wait for the job to finish in **Activity** so that the new selection takes effect.
-5. On the host, run `openmapx services start dawarich-app dawarich-sidekiq`. The configuration generated in step 4 carries the newly provisioned database and vault values. Check that the reminder to apply changes clears and all four services are running.
-6. Open the public timeline URL and choose **Sign in with OpenMapX**. Test both a signed-out browser and an existing OpenMapX session. Keep a working local Dawarich administrator login until you have tested account linking and recovery.
+Point `timeline.<DOMAIN>` to the OpenMapX server. For bundled Traefik, ensure TCP ports 80 and 443 reach it. For an [external proxy](../install/managing-services.md#behind-an-existing-reverse-proxy), route the hostname without a path prefix. Check that OpenMapX already serves HTTPS at `https://<DOMAIN>`.
+
+### Register the sign-in client
+
+On a trusted host, use an authenticated administrator session that meets the instance's sign-in policy. Keep session cookies and responses in a private temporary directory outside the project. Set `umask 077` before saving anything. The examples use a curl cookie file named `session.cookies`. Never include the cookie or secret in a command argument, shared logs or support requests. Replace `example.org` throughout with your OpenMapX hostname.
+
+First check for an existing client. If the list already contains `openmapx-managed-dawarich`, verify the callback and use [secret rotation](#rotate-the-sign-in-secret) if needed. OpenMapX requires exactly one matching client.
+
+```bash
+origin=https://example.org
+curl -fsS -b session.cookies -H "Origin: $origin" \
+  "$origin/api/auth/oauth2/get-clients" -o clients.json
+```
+
+For a new installation, save this request as `client.json` and register it once.
+
+```json
+{
+  "client_name": "OpenMapX Managed Dawarich",
+  "client_uri": "https://timeline.example.org",
+  "software_id": "openmapx-managed-dawarich",
+  "software_version": "1.19.0",
+  "redirect_uris": ["https://timeline.example.org/users/auth/openid_connect/callback"],
+  "token_endpoint_auth_method": "client_secret_basic",
+  "grant_types": ["authorization_code"],
+  "response_types": ["code"],
+  "scope": "openid profile email",
+  "application_type": "web"
+}
+```
+
+```bash
+curl -fsS -b session.cookies -H "Origin: $origin" --json @client.json \
+  "$origin/api/auth/oauth2/create-client" -o registered.json
+```
+
+### Configure and start the services
+
+Copy `client_id` and the one-time `client_secret` from the protected response to the matching variables below in `infra/docker/.env`. Generate independent random values for the database password and Rails secret, for example with a password manager using 32 and 64 random bytes respectively, encoded as hex. Replace every placeholder. Repeat each value exactly where shown.
+
+```dotenv
+SERVICE_DAWARICH_APP_OIDC_CLIENT_ID=<client-id>
+SERVICE_DAWARICH_SIDEKIQ_OIDC_CLIENT_ID=<client-id>
+SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET=<client-secret>
+SERVICE_DAWARICH_SIDEKIQ_OIDC_CLIENT_SECRET=<client-secret>
+SERVICE_DAWARICH_APP_SECRET_KEY_BASE=<rails-secret>
+SERVICE_DAWARICH_SIDEKIQ_SECRET_KEY_BASE=<rails-secret>
+SERVICE_DAWARICH_APP_DATABASE_PASSWORD=<database-password>
+SERVICE_DAWARICH_SIDEKIQ_DATABASE_PASSWORD=<database-password>
+SERVICE_DAWARICH_POSTGIS_POSTGRES_PASSWORD=<database-password>
+```
+
+Keep a secure recovery copy. Delete the temporary cookie and response files and sign out of the administrator session. From the instance directory, enable the bundle, check the selection and start the services. Include the API so it picks up the selection and client ID.
+
+```bash
+openmapx services enable dawarich-app
+openmapx services selected
+openmapx services start api dawarich-app dawarich-sidekiq
+```
+
+Check all four Dawarich services in **System → Services**. Open the public timeline URL, choose **Sign in with OpenMapX** and review the consent request. Test both a signed-out browser and an existing OpenMapX session. Keep a working local Dawarich administrator login until you have tested account linking and recovery.
 
 OpenID Connect (OIDC) sends the user's stable ID, name and email to Dawarich. The issuer is `https://<DOMAIN>/api/auth` and the callback is `/users/auth/openid_connect/callback` on the timeline hostname. A first sign-in can create a Dawarich account. An existing account with the same email may require explicit linking. Local email registration is disabled by default, but existing local accounts can still sign in. Check Dawarich's own registration settings for overrides.
 
@@ -38,7 +93,18 @@ openmapx services logs dawarich-app --tail 200
 openmapx services logs dawarich-sidekiq --tail 200
 ```
 
-If the managed source is unavailable, check selection, provisioning, health and whether both app and worker received the active settings. For an interrupted OIDC rotation, restore vault access and use **Provision/reconcile**. Wait for the recovery marker to clear before applying both services. Rotation invalidates the previous OIDC secret immediately.
+If the managed source is unavailable, check selection, health, the registered client and callback, and whether both app and worker received the active settings.
+
+### Rotate the sign-in secret
+
+Schedule a sign-in interruption. Rotation invalidates the previous OIDC secret immediately. Use the same private directory precautions, administrator session and `origin` as for registration. Save `{"client_id":"<client-id>"}` in `rotate.json` with the current client ID, then run this command once.
+
+```bash
+curl -fsS -b session.cookies -H "Origin: $origin" --json @rotate.json \
+  "$origin/api/auth/oauth2/client/rotate-secret" -o rotated.json
+```
+
+Set both `OIDC_CLIENT_SECRET` variables above to the returned `client_secret` and run `openmapx services start dawarich-app dawarich-sidekiq`. Test sign-in again, update the protected recovery copy, delete the temporary files and sign out. If interrupted, apply the new secret to both services. If the response was lost, rotate again with the same client ID.
 
 For database or Rails credential conflicts, stop the whole bundle and recover the matching secrets together. Independent credential edits can leave the app, worker and database unable to communicate. Do not generate replacements for missing encryption keys.
 

@@ -33,7 +33,6 @@ const reads = [
   "operations",
   "compose",
   "deployment",
-  "dawarich",
 ] as const;
 function read(q: ReturnType<typeof queries>, name: (typeof reads)[number]) {
   switch (name) {
@@ -71,7 +70,6 @@ describe("service administration query acquisition", () => {
         credentials: [...root, "credentials", "demo"],
         compose: [...root, "compose"],
         deployment: [...root, "deployment"],
-        dawarich: [...root, "dawarich"],
         overview: ["admin", "overview", apiUrl, "status"],
         runtime: ["integrations", "http://admin.test", "status"],
         extra: ["admin", "embedded", apiUrl, { page: 1, section: "status" }],
@@ -302,8 +300,7 @@ describe("service administration query acquisition", () => {
       if (u.pathname.endsWith("/credentials"))
         return Response.json({
           serviceId: "selection",
-          secretsConfigured: true,
-          credentials: [{ key: "TOKEN", title: marker, source: "missing", updatedBy: null }],
+          credentials: [{ key: "TOKEN", title: marker, envVar: "SERVICE_SELECTION_TOKEN" }],
         });
       expect(u.pathname).toBe("/api/admin/services/selection");
       return Response.json({

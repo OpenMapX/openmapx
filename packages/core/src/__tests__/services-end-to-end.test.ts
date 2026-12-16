@@ -472,7 +472,6 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         "OIDC_PROVIDER_NAME",
         "OIDC_AUTO_REGISTER",
         "OIDC_PKCE_ENABLED",
-        "OPENMAPX_PROVISIONING_GENERATION",
         "WEB_CONCURRENCY",
         "RAILS_MAX_THREADS",
         "LOG_MAX_SIZE",
@@ -484,12 +483,13 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       for (const key of ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"]) {
         expect(appConfig[key]?.["x-openmapx-secret"], key).toBe(true);
       }
-      expect(appConfig.OPENMAPX_PROVISIONING_GENERATION?.readOnly).toBe(true);
       const workerConfig = (worker?.configSchema?.properties ?? {}) as Record<
         string,
         Record<string, unknown>
       >;
-      expect(workerConfig.OPENMAPX_PROVISIONING_GENERATION?.readOnly).toBe(true);
+      for (const key of ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"]) {
+        expect(workerConfig[key]?.["x-openmapx-secret"], key).toBe(true);
+      }
       const postgisConfig = (registry.get("dawarich-postgis")?.manifest.configSchema?.properties ??
         {}) as Record<string, Record<string, unknown>>;
       expect(postgisConfig.POSTGRES_USER?.type).toBe("string");
@@ -600,13 +600,12 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       registry.applyEnabledIds(selection.enabledIds);
 
       const secretKeys = ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"];
-      const provisioningGeneration = "0123456789abcdef0123456789abcdef";
       const { composeYaml } = renderCompose(registry.enabled(), {
         domain: "example.test",
         allServices: registry.list(),
-        resolvedServiceConfigs: new Map([
-          ["dawarich-app", { OPENMAPX_PROVISIONING_GENERATION: provisioningGeneration }],
-          ["dawarich-sidekiq", { OPENMAPX_PROVISIONING_GENERATION: provisioningGeneration }],
+        serviceConfigEnvKeys: new Map([
+          ["dawarich-app", ["OIDC_CLIENT_ID"]],
+          ["dawarich-sidekiq", ["OIDC_CLIENT_ID"]],
         ]),
         serviceSecretKeys: new Map([
           ["dawarich-postgis", ["POSTGRES_PASSWORD"]],
@@ -685,8 +684,8 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         const service = compose.services[serviceId];
         expect(service?.environment?.DATABASE_HOST).toBe("openmapx-dawarich-postgis");
         expect(service?.environment?.DATABASE_NAME).toBe("dawarich_production");
-        expect(service?.environment?.OIDC_CLIENT_ID).toBeDefined();
-        expect(service?.environment?.OPENMAPX_PROVISIONING_GENERATION).toBe(provisioningGeneration);
+        const prefix = serviceId.replaceAll("-", "_").toUpperCase();
+        expect(service?.environment?.OIDC_CLIENT_ID).toBe(`\${SERVICE_${prefix}_OIDC_CLIENT_ID:-}`);
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Docker Compose interpolation syntax
         expect(service?.environment?.OIDC_ISSUER).toBe("https://${DOMAIN:-localhost}/api/auth");
         expect(service?.environment?.DATABASE_PASSWORD).toBeUndefined();

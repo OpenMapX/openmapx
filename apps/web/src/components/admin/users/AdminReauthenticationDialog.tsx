@@ -22,37 +22,23 @@ import {
 } from "@/lib/admin/adminReauthentication";
 import { AdminDisplayError } from "@/lib/admin/adminRequestError";
 
-type Props = (
-  | {
-      purpose: AdminReauthIntent["purpose"];
-      targetId: string;
-      intentFingerprint?: string;
-      purposes?: never;
-    }
-  | {
-      purposes: readonly [
-        AdminReauthIntent & { purpose: "credential.import" },
-        AdminReauthIntent & { purpose: "transit.credential.update" },
-      ];
-      purpose?: never;
-      targetId?: never;
-      intentFingerprint?: never;
-    }
-) & { onCompleted: (proofs: AdminReauthProofRef[]) => void; onClose: () => void };
+type Props = {
+  purpose: AdminReauthIntent["purpose"];
+  targetId: string;
+  intentFingerprint?: string;
+} & { onCompleted: (proofs: AdminReauthProofRef[]) => void; onClose: () => void };
 export function AdminReauthenticationDialog(props: Props) {
   const t = useTranslations("adminUsers");
   const tCommon = useTranslations("common");
   const requestExit = useAdminDraftExit();
   const { apiUrl, actorId } = useAccountAdmin(),
-    requests: AdminReauthIntent[] = props.purposes
-      ? [...props.purposes]
-      : [
-          {
-            purpose: props.purpose,
-            targetId: props.targetId,
-            ...(props.intentFingerprint ? { intentFingerprint: props.intentFingerprint } : {}),
-          },
-        ],
+    requests: AdminReauthIntent[] = [
+      {
+        purpose: props.purpose,
+        targetId: props.targetId,
+        ...(props.intentFingerprint ? { intentFingerprint: props.intentFingerprint } : {}),
+      },
+    ],
     identity = intentKey(requests),
     ownerKey = JSON.stringify([apiUrl, actorId, identity]),
     [prepared, setPrepared] = useState<{ ownerKey: string; value: StoredAdminReauth } | null>(null);

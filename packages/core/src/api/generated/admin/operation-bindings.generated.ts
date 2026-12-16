@@ -59,13 +59,6 @@ export async function applyAdminPlatformConfigurationRequest<T>(
 ): Promise<T> {
   return applyAdminPlatformConfigurationBound<T>(url, options);
 }
-const applyAdminTransitCredentialsBound = bindAdminOperation("applyAdminTransitCredentials");
-export async function applyAdminTransitCredentialsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return applyAdminTransitCredentialsBound<T>(url, options);
-}
 const cancelAdminActivityJobBound = bindAdminOperation("cancelAdminActivityJob");
 export async function cancelAdminActivityJobRequest<T>(
   url: string,
@@ -174,13 +167,6 @@ export async function deleteAdminServiceBackupCopyRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return deleteAdminServiceBackupCopyBound<T>(url, options);
-}
-const deleteAdminServiceCredentialBound = bindAdminOperation("deleteAdminServiceCredential");
-export async function deleteAdminServiceCredentialRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return deleteAdminServiceCredentialBound<T>(url, options);
 }
 const deleteApiDataManagerTransitSourcesSourceIdBound = bindAdminOperation(
   "deleteApiDataManagerTransitSourcesSourceId",
@@ -324,13 +310,6 @@ export async function getAdminCoverageSourceRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminCoverageSourceBound<T>(url, options);
-}
-const getAdminDawarichBound = bindAdminOperation("getAdminDawarich");
-export async function getAdminDawarichRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminDawarichBound<T>(url, options);
 }
 const getAdminDeploymentBound = bindAdminOperation("getAdminDeployment");
 export async function getAdminDeploymentRequest<T>(
@@ -487,13 +466,6 @@ export async function getAdminSystemStorageRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminSystemStorageBound<T>(url, options);
-}
-const getAdminTransitCredentialsBound = bindAdminOperation("getAdminTransitCredentials");
-export async function getAdminTransitCredentialsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminTransitCredentialsBound<T>(url, options);
 }
 const getAdminTransitPinExecutionBound = bindAdminOperation("getAdminTransitPinExecution");
 export async function getAdminTransitPinExecutionRequest<T>(
@@ -903,26 +875,12 @@ export async function previewAdminPlatformConfigurationRequest<T>(
 ): Promise<T> {
   return previewAdminPlatformConfigurationBound<T>(url, options);
 }
-const previewAdminTransitCredentialsBound = bindAdminOperation("previewAdminTransitCredentials");
-export async function previewAdminTransitCredentialsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminTransitCredentialsBound<T>(url, options);
-}
 const proposeAdminTransitPinsBound = bindAdminOperation("proposeAdminTransitPins");
 export async function proposeAdminTransitPinsRequest<T>(
   url: string,
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return proposeAdminTransitPinsBound<T>(url, options);
-}
-const provisionAdminDawarichBound = bindAdminOperation("provisionAdminDawarich");
-export async function provisionAdminDawarichRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return provisionAdminDawarichBound<T>(url, options);
 }
 const refreshAdminExtensionCatalogBound = bindAdminOperation("refreshAdminExtensionCatalog");
 export async function refreshAdminExtensionCatalogRequest<T>(
@@ -979,13 +937,6 @@ export async function retryAdminActivityJobRecoveryRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return retryAdminActivityJobRecoveryBound<T>(url, options);
-}
-const rotateAdminDawarichOidcSecretBound = bindAdminOperation("rotateAdminDawarichOidcSecret");
-export async function rotateAdminDawarichOidcSecretRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return rotateAdminDawarichOidcSecretBound<T>(url, options);
 }
 const runAdminIntegrationHealthChecksBound = bindAdminOperation("runAdminIntegrationHealthChecks");
 export async function runAdminIntegrationHealthChecksRequest<T>(
@@ -1058,13 +1009,6 @@ export async function setAdminIntegrationCredentialRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return setAdminIntegrationCredentialBound<T>(url, options);
-}
-const setAdminServiceCredentialBound = bindAdminOperation("setAdminServiceCredential");
-export async function setAdminServiceCredentialRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return setAdminServiceCredentialBound<T>(url, options);
 }
 const startAdminReauthenticationBound = bindAdminOperation("startAdminReauthentication");
 export async function startAdminReauthenticationRequest<T>(

@@ -459,9 +459,6 @@ export async function renderComposeWithWriter(
       }).values.domain,
       ...(platform ? { platform } : {}),
       ...coreServices.savedOsmQuerySettings(saved),
-      ...(saved.transitCredentialsRevision
-        ? { transitCredentialsRevision: saved.transitCredentialsRevision }
-        : {}),
       selectedRoots,
       serviceConfigs,
       serviceSecrets: saved.serviceSecrets.filter((entry) => known.has(entry.serviceId)),

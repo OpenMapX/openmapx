@@ -102,7 +102,7 @@ export const preparedConfigurationRecordSchema = z.strictObject({
   parentDeadlineAt: z.number().int().nonnegative().safe(),
   affectedServiceIds: z.array(id).max(256),
   apiFollowUp: z
-    .enum(["none", "service-apply", "integration-reload", "coordinator-apply", "platform-apply"])
+    .enum(["none", "integration-reload", "coordinator-apply", "platform-apply"])
     .optional(),
   privatePlatformIntent: platformConfigurationIntentSchema.optional(),
   privateCoordinatorLifecycle: coordinatorLifecycleMetadataSchema.optional(),

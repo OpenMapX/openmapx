@@ -49,6 +49,5 @@ export type StreamAdminServiceLogs409 =
         reason: "host_environment" | "host_file" | "vault_only" | "managed_workflow" | null;
         /** @pattern ^[A-Z_][A-Z0-9_]{0,127}$ */
         envVar?: string;
-        managedBy?: "transit.credentials" | "dawarich-provisioning";
       };
     };

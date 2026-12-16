@@ -525,15 +525,12 @@ class AdminJobRunner {
         "./prospective-configuration"
       ),
       integrationIds = await retainedConfigurationIntegrationIds(ctx, operationKey),
-      originalResult = await withAdministrativeConfigurationJob(ctx, () =>
+      result = await withAdministrativeConfigurationJob(ctx, () =>
         withAdministrativeConfigurationWriter(
           { actorId, operationKey, integrationIds, signal: ctx.signal },
           () => resumeConfigurationCandidate(),
         ),
-      ),
-      result = await (
-        await import("./transit-credential-recovery")
-      ).recoveredTransitCredentialResult(ctx, originalResult);
+      );
     const [canceled] = await db
       .select()
       .from(adminJob)
@@ -614,17 +611,15 @@ class AdminJobRunner {
   ) {
     return this.immediate(
       {
-        type: options.followUp === "service-apply" ? "service.apply" : "configuration.apply",
+        type: "configuration.apply",
         actorId: options.actorId,
         operationKey: options.operationKey,
         signal: options.signal,
         intent: {
           kind: options.kind,
-          serviceId: options.serviceId,
           selectedRoots: options.selectedRoots,
           overlay: options.overlay,
           coordinatorMode: options.coordinatorMode,
-          followUp: options.followUp,
           ...(options.expectedCurrentRevisionId !== undefined
             ? { expectedCurrentRevisionId: options.expectedCurrentRevisionId }
             : {}),
@@ -648,20 +643,7 @@ class AdminJobRunner {
       (result, jobId) => {
         if (result.errorCode === "CONFIGURATION_PREREQUISITE")
           throw new ConfigurationPrerequisiteFailure();
-        let outcome = parseTrustedConfigurationApplyOutcome(result.configuration);
-        if (options.followUp && outcome.outcome === "committed") {
-          const retained = result.serviceCredential as
-            | { serviceId?: string; revisionId?: string; followUp?: string }
-            | undefined;
-          if (
-            !retained ||
-            retained.serviceId !== options.serviceId ||
-            retained.revisionId !== outcome.revisionId ||
-            !["complete", "failed"].includes(retained.followUp ?? "")
-          )
-            throw new JobObservationPending("recovery_required");
-          if (retained.followUp === "failed") outcome = { ...outcome, followUp: "failed" };
-        }
+        const outcome = parseTrustedConfigurationApplyOutcome(result.configuration);
         return { outcome, jobId };
       },
     );
@@ -729,50 +711,6 @@ class AdminJobRunner {
         if (result.errorCode === "CONFIGURATION_VERSION_CONFLICT")
           throw new IntegrationConfigurationConflict();
         return restoreIntegrationSettingsResult(result);
-      },
-    );
-  }
-
-  applyImmediateTransitCredentials(options: {
-    actorId: string;
-    previewId: string;
-    intentFingerprint: string;
-    operationKey: string;
-    signal?: AbortSignal;
-  }) {
-    return this.immediate(
-      {
-        ...options,
-        type: "configuration.apply",
-        intent: {
-          purpose: "transit-credentials",
-          previewId: options.previewId,
-          intentFingerprint: options.intentFingerprint,
-        },
-      },
-      async (ctx) => {
-        const { runTransitCredentialChange } = await import("./transit-credential-application");
-        const value = await runTransitCredentialChange(ctx, options);
-        return {
-          value,
-          result: { configuration: value.configuration, transitCredentials: value },
-          failed: !completeTrustedConfigurationApply(value.configuration),
-        };
-      },
-      (result) => {
-        const value = result.transitCredentials as
-          | { credentialsRevision?: unknown; configuration?: unknown }
-          | undefined;
-        if (
-          !value ||
-          typeof value.credentialsRevision !== "string" ||
-          !/^[a-f0-9]{64}$/.test(value.credentialsRevision)
-        )
-          throw new JobObservationPending("recovery_required");
-        return {
-          credentialsRevision: value.credentialsRevision,
-          configuration: parseTrustedConfigurationApplyOutcome(value.configuration),
-        };
       },
     );
   }

@@ -4,7 +4,7 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-Only the host starts, stops, restarts and builds services and changes their settings. **System → Services** no longer offers **Apply changes**, **Start**, **Stop**, **Restart**, **Build All**, row selection with bulk actions or action presets. A service's **Configuration** tab shows each value, where it comes from, its description and the host variable that sets it, without **Save** or **Save & apply**. A value set on the host is not shown. Service credentials are still set under **Credentials**.
+Only the host starts, stops, restarts and builds services and changes their settings. **System → Services** no longer offers **Apply changes**, **Start**, **Stop**, **Restart**, **Build All**, row selection with bulk actions or action presets. A service's **Configuration** tab shows each value, where it comes from, its description and the host variable that sets it, without **Save** or **Save & apply**. A value set on the host is not shown.
 
 The Admin API has no routes for single or bulk service actions, action presets or service configuration writes. The database no longer accepts the job types `service.start`, `service.stop`, `service.core.restart` and `service.batch.run` or the audit actions `service.start`, `service.stop`, `service.restart`, `service.apply`, `service.build` and `service.config.update`. `service.restart` remains as the host watchdog's record. A service stopped on the host now raises its usual **Needs attention** item.
 

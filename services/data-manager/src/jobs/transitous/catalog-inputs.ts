@@ -13,7 +13,6 @@ import {
   pinnedAtlasCommit,
   pinnedTransitousCommit,
 } from "@openmapx/core/catalog-pins";
-import { TRANSIT_CREDENTIALS_ABSENT_REVISION } from "@openmapx/core/ops";
 import {
   catalogCompilerSettings,
   catalogReviewInputDigests,
@@ -25,6 +24,10 @@ import { execa } from "execa";
 import { readFeedOverlay } from "../transitous-feeds-overlay.js";
 import { DEFAULT_TRANSITOUS_API_KEYS_PATH, resolveTransitOverlayPath } from "./internal.js";
 import type { MotisOperationsPolicy } from "./operations-profile.js";
+
+/** Stable revision for a catalog with no credential file. */
+const TRANSIT_CREDENTIALS_ABSENT_REVISION =
+  "7f1e896e62b3c13fa40bcc4df28f107dab28409a292d5796d1bc91388af92c07";
 
 /** The file a managed (vault) credential map is mounted at. */
 const MANAGED_CREDENTIALS_FILE = "/run/secrets/TRANSITOUS_API_KEYS";

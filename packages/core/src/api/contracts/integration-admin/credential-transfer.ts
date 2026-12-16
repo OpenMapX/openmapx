@@ -18,7 +18,7 @@ const key = z
   .max(128)
   .refine((v) => !["__proto__", "constructor", "prototype"].includes(v));
 export const credentialTransferFieldSchema = z.strictObject({
-  scope: z.enum(["integration", "service"]),
+  scope: z.literal("integration"),
   id,
   key,
 });
@@ -44,14 +44,6 @@ export const credentialImportChoicesSchema = z.strictObject({
   entries: z
     .array(credentialTransferFieldSchema.extend({ action: z.enum(["import", "skip"]) }))
     .max(1000),
-  feedMap: z
-    .strictObject({
-      catalogRevisionId: z.string().min(1).max(256),
-      expectedCredentialsRevision: z.string().min(1).max(256),
-      setKeys: z.array(z.string().min(1).max(1024)).max(1000),
-      deleteKeys: z.array(z.string().min(1).max(1024)).max(1000),
-    })
-    .optional(),
 });
 export type CredentialImportChoices = z.infer<typeof credentialImportChoicesSchema>;
 const passphrase = z
@@ -81,21 +73,6 @@ export const credentialImportPreviewSchema = z.strictObject({
       }),
     )
     .max(1000),
-  feedMap: z
-    .strictObject({
-      previewId: z.uuid(),
-      intentFingerprint: z.string(),
-      catalogRevisionId: z.string(),
-      credentialsRevision: z.string(),
-      expectedCurrentRevisionId: z.string().nullable(),
-      expiresAt: z.iso.datetime(),
-      changes: z
-        .array(z.strictObject({ key: z.string(), action: z.enum(["set", "delete"]) }))
-        .max(1000),
-      preservedCount: z.number().int().nonnegative(),
-      mapBytes: z.number().int().nonnegative(),
-    })
-    .optional(),
   applyable: z.boolean(),
 });
 export type CredentialImportPreview = z.infer<typeof credentialImportPreviewSchema>;
@@ -104,7 +81,6 @@ export const credentialTransferApplySchema = z.strictObject({
   intentFingerprint: z.string().min(1).max(128),
   expectedCurrentRevisionId: z.string().nullable(),
   importProofToken: z.uuid(),
-  transitProofToken: z.uuid().optional(),
 });
 const headers = z.object({
   "idempotency-key": z.string().min(1).max(128),

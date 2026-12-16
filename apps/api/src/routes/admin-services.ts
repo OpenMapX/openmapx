@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { services as coreServices } from "@openmapx/core/server";
-import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import {
   ActiveMaintenanceConflict,
   LONG_BACKUP_JOB_RUNNING,
@@ -34,21 +33,12 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
-import {
-  canActivateServices,
-  EXTENSION_SERVICE_DISABLED,
-} from "../services/extension-service-guard";
 import { jobRunner } from "../services/job-runner";
-import { managedServiceCredential } from "../services/managed-service-credentials";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
-import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
-import { credentialRefusal } from "../services/service-credential-policy";
 import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
-import { listServiceSecrets } from "../services/service-secrets";
-import { applyTrustedConfiguration } from "../services/trusted-config-operations";
 import { writeAuditLog } from "../utils/audit-log";
 import { dockerComposeLogSnapshot, dockerComposeLogs } from "../utils/docker-compose";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
@@ -67,60 +57,6 @@ function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
       !Array.isArray(body) &&
       Object.keys(body).every((key) => allowed.has(key)))
   );
-}
-
-/**
- * Check ownership before body validation to give the operator the correct
- * workflow, then check it again at mutation time. Registration and extension
- * ownership can change between the two. Never cache an authorization decision.
- */
-async function editableCredential({ id, key }: { id: string; key: string }) {
-  const service = getServiceRegistry().get(id);
-  if (!service) return { status: 404, body: { error: "Service not found" } } as const;
-  if (!isValidSecretKey(key))
-    return { status: 400, body: { error: "Invalid credential key" } } as const;
-  const refusal = await credentialRefusal(service, key);
-  if (refusal) return { status: 409, body: refusal } as const;
-  if (!(await canActivateServices(getServiceRegistry().list(), [id])))
-    return { status: 409, body: { error: EXTENSION_SERVICE_DISABLED } } as const;
-  return { service } as const;
-}
-
-async function beforeCredentialValidation(request: FastifyRequest, reply: FastifyReply) {
-  const result = await editableCredential(request.params as { id: string; key: string });
-  if (!result.service) return reply.code(result.status).send(result.body);
-}
-
-async function applyCredentialChange(
-  request: FastifyRequest,
-  serviceId: string,
-  key: string,
-  change: { action: "set"; value: string } | { action: "delete" },
-) {
-  const actorId = getAdminSession(request).user.id;
-  const applied = await applyTrustedConfiguration({
-    kind: "vault.apply",
-    serviceId,
-    actorId,
-    followUp: "service-apply",
-    operationKey: createDirectAdminOpsKey(
-      actorId,
-      parseDirectOpsIdempotency(request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-    ),
-    overlay: {
-      purpose: "service-secret",
-      coordinatorMode: "ensure-running",
-      changes: [{ kind: "service-secret", serviceId, key, ...change }],
-    },
-  });
-  await writeAuditLog({
-    actorId,
-    targetId: serviceId,
-    action: change.action === "set" ? "service.credential.set" : "service.credential.delete",
-    details: { key },
-    request,
-  });
-  return { ok: true as const, jobId: applied.jobId };
 }
 
 function presentBackupInventory(inventory: BackupInventory, target: TargetView | null) {
@@ -288,13 +224,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // Service credentials (the container vault). Mirrors the integration
-  // credentials API, but applying a change re-renders the secret files and
-  // replaces the service container (services bake env/secrets at create time — no live
-  // reload). Requires Docker host-control; otherwise the caller gets
-  // `needsRender` and must render + apply on the host.
-  // GET /admin/services/:id/credentials — declared secret fields + per-field
-  // status (vault | missing), setup guides, and who set each + when.
   registerServiceAdminRoute(app, "getAdminServiceCredentials", async (req, reply) => {
     const svc = getServiceRegistry().get(req.params.id);
     if (!svc) {
@@ -303,91 +232,20 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
     const fields = getSecretFields(svc.manifest.configSchema);
     const snapshot = await inspectServiceConfiguration(svc.manifest.id);
-    const vault = await listServiceSecrets(svc.manifest.id);
-    const vaultByKey = new Map(vault.map((v) => [v.key, v]));
     return {
       serviceId: svc.manifest.id,
-      secretsConfigured: isSecretsConfigured(),
       credentials: fields.map((f) => {
-        const v = vaultByKey.get(f.key);
-        const resolved = snapshot.resolved[f.key];
         return {
           key: f.key,
           title: f.title,
           description: f.description,
           setup: f.setup,
-          source:
-            resolved === undefined ||
-            resolved.value === undefined ||
-            resolved.value === null ||
-            resolved.value === ""
-              ? ("missing" as const)
-              : resolved.source,
           ownership: snapshot.ownership[f.key],
-          managedBy: managedServiceCredential(svc.manifest.id, f.key),
-          updatedAt: v?.updatedAt?.toISOString(),
-          updatedBy: v?.updatedBy ?? null,
+          envVar: coreServices.serviceConfigEnvName(svc.manifest.id, f.key),
         };
       }),
     };
   });
-
-  // PUT /admin/services/:id/credentials/:key — set or rotate a secret.
-  registerServiceAdminRoute(
-    app,
-    "setAdminServiceCredential",
-    async (req, reply) => {
-      const result = await editableCredential(req.params);
-      if (!result.service) return reply.code(result.status).send(result.body);
-      const svc = result.service;
-      const keyProblem = secretsKeyProblem();
-      if (keyProblem) {
-        reply.status(400);
-        return { error: `Secret vault not configured: ${keyProblem}` };
-      }
-      const field = getSecretFields(svc.manifest.configSchema).find(
-        (f) => f.key === req.params.key,
-      );
-      if (!field) {
-        reply.status(400);
-        return { error: `"${req.params.key}" is not a declared secret field of this service` };
-      }
-      const value = req.body?.value;
-      if (typeof value !== "string" || value.trim() === "") {
-        reply.status(400);
-        return { error: "value must be a non-empty string" };
-      }
-      return applyCredentialChange(req, svc.manifest.id, req.params.key, { action: "set", value });
-    },
-    { beforeValidation: beforeCredentialValidation },
-  );
-
-  // DELETE /admin/services/:id/credentials/:key — remove a secret.
-  registerServiceAdminRoute(
-    app,
-    "deleteAdminServiceCredential",
-    async (req, reply) => {
-      const result = await editableCredential(req.params);
-      if (!result.service) return reply.code(result.status).send(result.body);
-      const svc = result.service;
-      // Mirror the PUT handler's declared-field check. A stored key can
-      // legitimately outlive its declaration (the service's manifest changed
-      // after the operator set it). Allow removal of retained vault rows
-      // even though strict rendering already omits them.
-      const declared = getSecretFields(svc.manifest.configSchema).some(
-        (f) => f.key === req.params.key,
-      );
-      if (!declared) {
-        const stored = await listServiceSecrets(svc.manifest.id);
-        if (!stored.some((s) => s.key === req.params.key)) {
-          reply.status(400);
-          return { error: `"${req.params.key}" is not a declared secret field of this service` };
-        }
-      }
-      return applyCredentialChange(req, svc.manifest.id, req.params.key, { action: "delete" });
-    },
-    { beforeValidation: beforeCredentialValidation },
-  );
 
   // GET /admin/services/:id/logs — stream logs as plain text
   registerServiceAdminRoute(

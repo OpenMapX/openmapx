@@ -6,5 +6,4 @@ export type ExportAdminCredentialTransferBodySelectionItemScope =
 
 export const ExportAdminCredentialTransferBodySelectionItemScope = {
   integration: "integration",
-  service: "service",
 } as const;

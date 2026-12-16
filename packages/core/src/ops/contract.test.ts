@@ -260,7 +260,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     tail: 200,
     maxDurationSeconds: 300,
   },
-  "dawarich.provisioning.inspect": { kind: "dawarich.provisioning.inspect" },
   "release.resolve": { kind: "release.resolve" },
   "release.inspect": { kind: "release.inspect" },
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
@@ -1220,37 +1219,6 @@ describe("ops contract", () => {
       ok: false,
       error: { class: "runtime", message: "Operation failed" },
     });
-  });
-
-  it("strictly validates the fixed Dawarich provisioning inspection", () => {
-    const inspection = {
-      services: [
-        { serviceId: "dawarich-app", state: "running" },
-        { serviceId: "dawarich-sidekiq", state: "running" },
-        { serviceId: "dawarich-postgis", state: "running" },
-        { serviceId: "dawarich-redis", state: "running" },
-      ],
-      appliedGenerations: {
-        app: "0123456789abcdef0123456789abcdef",
-        worker: null,
-      },
-    };
-    expect(parseOpsResult("dawarich.provisioning.inspect", inspection)).toEqual(inspection);
-    expect(() =>
-      parseOpsResult("dawarich.provisioning.inspect", {
-        ...inspection,
-        services: [{ serviceId: "redis", state: "running" }],
-      }),
-    ).toThrow();
-    expect(() =>
-      parseOpsResult("dawarich.provisioning.inspect", {
-        ...inspection,
-        appliedGenerations: { app: "../../secret", worker: null },
-      }),
-    ).toThrow();
-    expect(() =>
-      parseOpsResult("dawarich.provisioning.inspect", { ...inspection, environment: [] }),
-    ).toThrow();
   });
 
   it("binds community repository operations to exact, bounded identities", () => {

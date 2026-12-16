@@ -188,12 +188,12 @@ const generationEnvironmentRecordSchema = z.object({
 function measureDeploymentEnvironment(infraDir: string) {
   const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
   if (bytes === null) {
-    return { sha256: null, names: [], hostRetention: undefined };
+    return { sha256: null, names: [], hostRetention: undefined, parsed: {} };
   }
   const parsed = parseEnv(bytes.toString("utf8"));
   const names = Object.keys(parsed).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  return { sha256, names, hostRetention: parsed.RETENTION_BACKUP_DAYS };
+  return { sha256, names, hostRetention: parsed.RETENTION_BACKUP_DAYS, parsed };
 }
 
 /**
@@ -329,7 +329,7 @@ export class RequiredServiceSettingsError extends Error {
         .map(({ serviceId, keys }) => `${serviceId} (${keys.join(", ")})`)
         .join(
           "; ",
-        )}. Set them in the service's settings or credentials, then apply again. A setting that is not a secret can also come from its SERVICE_<ID>_<KEY> environment variable.`,
+        )}. Set their SERVICE_<ID>_<KEY> variables in infra/docker/.env, then apply again.`,
     );
     this.name = "RequiredServiceSettingsError";
   }
@@ -558,6 +558,7 @@ function resolveInput(
   input: ConfigurationInput,
   allowMissingSelected: boolean,
   externalProxyNetwork: string | null | undefined,
+  hostEnv: Record<string, string | undefined>,
 ) {
   const serviceById = new Map(services.map((service) => [service.manifest.id, service]));
   const expanded = expandServiceSelection([...services], input.selectedRoots, {
@@ -648,6 +649,48 @@ function resolveInput(
       }
     }
     serviceSecrets.set(entry.serviceId, values);
+  }
+  // Only a declared secret can receive a host value. Keep it out of the
+  // service environment, Compose YAML and the API's passthrough variables.
+  for (const service of allServices) {
+    const { id, configSchema } = service.manifest;
+    for (const [key, field] of Object.entries(schemaProperties(configSchema))) {
+      if (field?.["x-openmapx-secret"] !== true) continue;
+      const name = serviceConfigEnvName(id, key);
+      const value = hostEnv[name];
+      if (value === undefined) continue;
+      const values = serviceSecrets.get(id) ?? {};
+      if (Object.hasOwn(values, key))
+        throw new Error(`Remove the conflicting host variable ${name} before rendering`);
+      if (!value) continue;
+      // The boundary between id and key is ambiguous (a-b/C and a/B_C).
+      // Never pass a secret to a second service or a public config field.
+      if (
+        allServices.some(
+          ({ manifest }) =>
+            manifest.id !== id &&
+            Object.keys(schemaProperties(manifest.configSchema)).some(
+              (otherKey) => serviceConfigEnvName(manifest.id, otherKey) === name,
+            ),
+        )
+      )
+        throw new Error(`Ambiguous service credential variable ${name}`);
+      values[key] = value;
+      serviceSecrets.set(id, values);
+    }
+  }
+  if (enabled.some((s) => s.isBuiltIn && s.manifest.id === "dawarich-app")) {
+    const app = serviceSecrets.get("dawarich-app");
+    const worker = serviceSecrets.get("dawarich-sidekiq");
+    if (
+      ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"].some(
+        (key) => !app?.[key] || app[key] !== worker?.[key],
+      ) ||
+      app?.DATABASE_PASSWORD !== serviceSecrets.get("dawarich-postgis")?.POSTGRES_PASSWORD
+    )
+      throw new Error(
+        "Set matching Dawarich database, Rails and OIDC credentials in infra/docker/.env",
+      );
   }
   // A service that declares a setting required runs only once the operator
   // supplied it. Services that are not enabled are not held to it.
@@ -1026,7 +1069,16 @@ export function readAppliedConfiguration(
 ): Omit<ConfigurationInput, "domain" | "selectedRoots"> {
   const generation = appliedGenerationDirectory(infraDir);
   if (!generation) return { serviceConfigs: [], serviceSecrets: [] };
-  return readGenerationInputs(generation);
+  const input = readGenerationInputs(generation);
+  // A previous host override is not a saved credential. Re-read it at render
+  // time so removing a variable also removes its mounted file.
+  const names = new Set(readGenerationEnvironmentRecord(infraDir, basename(generation)).names);
+  for (const { serviceId, values } of input.serviceSecrets) {
+    for (const key of Object.keys(values))
+      if (names.has(serviceConfigEnvName(serviceId, key))) delete values[key];
+  }
+  input.serviceSecrets = input.serviceSecrets.filter(({ values }) => Object.keys(values).length);
+  return input;
 }
 
 type SavedOsmQuerySettings = Pick<
@@ -1051,7 +1103,6 @@ interface ResolvedConfiguration extends SavedOsmQuerySettings {
   domain: string;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
   platform?: PlatformConfiguration;
-  transitCredentialsRevision?: string;
 }
 
 /** Reads a generation's resolved configuration, refusing any other format version. */
@@ -1106,27 +1157,10 @@ function readGenerationInputs(
         resolved.osmQueryAllowPublicOverpass,
       ),
     }),
-    ...(resolved.transitCredentialsRevision
-      ? { transitCredentialsRevision: resolved.transitCredentialsRevision }
-      : {}),
     ...(resolved.platform
       ? { platform: platformConfigurationSchema.parse(resolved.platform) }
       : {}),
   };
-}
-
-/** Non-secret encrypted-row revision of the applied managed map. */
-export function readAppliedTransitCredentialsRevision(infraDir: string): string | null {
-  const active = currentConfigurationGeneration(infraDir);
-  if (!active) return null;
-  const resolved = parseResolvedConfiguration(
-    readFileSync(join(infraDir, CONFIGURATION_GENERATIONS, active, RESOLVED_CONFIG_FILE), "utf8"),
-  );
-  return resolved.transitCredentialsRevision === undefined
-    ? null
-    : (trustedConfigurationPayloadSchema.shape.transitCredentialsRevision.parse(
-        resolved.transitCredentialsRevision,
-      ) ?? null);
 }
 
 /** Read only non-secret platform metadata, never service secret files. */
@@ -1978,12 +2012,16 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // Undefined leaves the renderer to read this process's environment as well.
   const containerLogging =
     options.env === undefined ? undefined : readContainerLoggingMode(options.env);
+  // Measure the exact file that supplies mounted credentials. Remember only
+  // its fingerprint, names and retention policy in the generation metadata.
+  const { parsed: hostEnv, ...environment } = measureDeploymentEnvironment(infraDir);
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,
     input,
     options.allowMissingSelected ?? false,
     externalProxyNetwork,
+    hostEnv,
   );
   const files = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const overrides = readServiceOverrides(infraDir, files);
@@ -2047,6 +2085,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   };
   return {
     resolved,
+    environment,
     context,
     rendered: renderCompose(resolved.enabled, context),
     serviceFiles,
@@ -2206,7 +2245,7 @@ async function commitOwnedConfigurationGeneration(
   const rendered = renderConfiguration({ ...options, releaseServiceFiles: release });
   // Compose reads the deployment file even if the agent predates an edit.
   // Resolve only retention here. The render already validated any overrides.
-  const { sha256, names, hostRetention } = measureDeploymentEnvironment(infraDir);
+  const { sha256, names, hostRetention } = rendered.environment;
   const newDays = hostBackupRetentionDays(
     sha256 === null ? (options.env ?? process.env) : { RETENTION_BACKUP_DAYS: hostRetention },
   );
@@ -2265,9 +2304,17 @@ async function commitOwnedConfigurationFiles(
     resolved = resolveInput(
       options.services,
       options.integrationSchemas,
-      { ...input, selectedRoots },
+      {
+        ...input,
+        selectedRoots,
+        serviceSecrets: Array.from(resolved.serviceSecrets, ([serviceId, values]) => ({
+          serviceId,
+          values,
+        })),
+      },
       false,
       context.externalProxyNetwork,
+      {},
     );
     const keys = new Map(context.serviceSecretKeys);
     for (const id of omitted) keys.delete(id);
@@ -2309,9 +2356,6 @@ async function commitOwnedConfigurationFiles(
         domain: input.domain,
         ...savedOsmQuerySettings(input),
         serviceConfigs: input.serviceConfigs,
-        ...(input.transitCredentialsRevision
-          ? { transitCredentialsRevision: input.transitCredentialsRevision }
-          : {}),
         ...(input.platform ? { platform: platformConfigurationSchema.parse(input.platform) } : {}),
       })}\n`,
       0o600,

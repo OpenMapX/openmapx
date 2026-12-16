@@ -27,7 +27,6 @@ const RANDOM_PRIMARY_KEYS = [
   ["public", "saved_list"],
   ["public", "saved_place"],
   ["public", "share_link"],
-  ["public", "transit_credential_preview"],
   ["data_manager", "job_stage"],
   ["data_manager", "job"],
 ] as const;

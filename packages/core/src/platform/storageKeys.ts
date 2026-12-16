@@ -143,7 +143,6 @@ export const STORAGE_KEY_PREFIXES = {
     true,
   ),
   adminCredentialPreview: session("openmapx:admin:credential-preview:", true),
-  adminTransitCredentialPreview: session("openmapx:admin:transit-credential-preview:", true),
 } as const satisfies Record<string, BrowserStorageKey>;
 
 export type StorageKeyPrefixName = keyof typeof STORAGE_KEY_PREFIXES;

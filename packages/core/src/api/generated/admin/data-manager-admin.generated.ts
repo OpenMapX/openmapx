@@ -15,18 +15,6 @@ import type {
   ActivateAdminTransitPins503,
   ActivateAdminTransitPinsBody,
   ActivateAdminTransitPinsHeaders,
-  ApplyAdminTransitCredentials200,
-  ApplyAdminTransitCredentials400,
-  ApplyAdminTransitCredentials401,
-  ApplyAdminTransitCredentials403,
-  ApplyAdminTransitCredentials404,
-  ApplyAdminTransitCredentials409,
-  ApplyAdminTransitCredentials413,
-  ApplyAdminTransitCredentials415,
-  ApplyAdminTransitCredentials429,
-  ApplyAdminTransitCredentials500,
-  ApplyAdminTransitCredentials503,
-  ApplyAdminTransitCredentialsBody,
   CancelAdminTransitPinExecution200,
   CancelAdminTransitPinExecution400,
   CancelAdminTransitPinExecution401,
@@ -51,18 +39,6 @@ import type {
   DeleteApiDataManagerTransitSourcesSourceId429,
   DeleteApiDataManagerTransitSourcesSourceId500,
   DeleteApiDataManagerTransitSourcesSourceIdBody,
-  GetAdminTransitCredentials200,
-  GetAdminTransitCredentials400,
-  GetAdminTransitCredentials401,
-  GetAdminTransitCredentials403,
-  GetAdminTransitCredentials404,
-  GetAdminTransitCredentials409,
-  GetAdminTransitCredentials413,
-  GetAdminTransitCredentials415,
-  GetAdminTransitCredentials429,
-  GetAdminTransitCredentials500,
-  GetAdminTransitCredentials503,
-  GetAdminTransitCredentialsParams,
   GetAdminTransitPinExecution200,
   GetAdminTransitPinExecution400,
   GetAdminTransitPinExecution401,
@@ -337,18 +313,6 @@ import type {
   PostApiDataManagerTransitSyncPreflight500,
   PostApiDataManagerTransitSyncPreflight503,
   PostApiDataManagerTransitSyncPreflightBody,
-  PreviewAdminTransitCredentials200,
-  PreviewAdminTransitCredentials400,
-  PreviewAdminTransitCredentials401,
-  PreviewAdminTransitCredentials403,
-  PreviewAdminTransitCredentials404,
-  PreviewAdminTransitCredentials409,
-  PreviewAdminTransitCredentials413,
-  PreviewAdminTransitCredentials415,
-  PreviewAdminTransitCredentials429,
-  PreviewAdminTransitCredentials500,
-  PreviewAdminTransitCredentials503,
-  PreviewAdminTransitCredentialsBody,
   ProposeAdminTransitPins200,
   ProposeAdminTransitPins400,
   ProposeAdminTransitPins401,
@@ -380,10 +344,8 @@ import type {
 } from "./models";
 import {
   activateAdminTransitPinsRequest,
-  applyAdminTransitCredentialsRequest,
   cancelAdminTransitPinExecutionRequest,
   deleteApiDataManagerTransitSourcesSourceIdRequest,
-  getAdminTransitCredentialsRequest,
   getAdminTransitPinExecutionRequest,
   getAdminTransitPinsRequest,
   getApiAdminAmbientPlacesStatusRequest,
@@ -411,7 +373,6 @@ import {
   postApiDataManagerTransitSourcesSourceIdEnableRequest,
   postApiDataManagerTransitSyncPreflightRequest,
   postApiDataManagerTransitSyncRequest,
-  previewAdminTransitCredentialsRequest,
   proposeAdminTransitPinsRequest,
   validateAdminTransitPinsRequest,
 } from "./operation-bindings.generated";
@@ -1021,344 +982,6 @@ export const getApiAdminAmbientPlacesStatus = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type getAdminTransitCredentialsResponse200 = {
-  data: GetAdminTransitCredentials200;
-  status: 200;
-};
-
-export type getAdminTransitCredentialsResponse400 = {
-  data: GetAdminTransitCredentials400;
-  status: 400;
-};
-
-export type getAdminTransitCredentialsResponse401 = {
-  data: GetAdminTransitCredentials401;
-  status: 401;
-};
-
-export type getAdminTransitCredentialsResponse403 = {
-  data: GetAdminTransitCredentials403;
-  status: 403;
-};
-
-export type getAdminTransitCredentialsResponse404 = {
-  data: GetAdminTransitCredentials404;
-  status: 404;
-};
-
-export type getAdminTransitCredentialsResponse409 = {
-  data: GetAdminTransitCredentials409;
-  status: 409;
-};
-
-export type getAdminTransitCredentialsResponse413 = {
-  data: GetAdminTransitCredentials413;
-  status: 413;
-};
-
-export type getAdminTransitCredentialsResponse415 = {
-  data: GetAdminTransitCredentials415;
-  status: 415;
-};
-
-export type getAdminTransitCredentialsResponse429 = {
-  data: GetAdminTransitCredentials429;
-  status: 429;
-};
-
-export type getAdminTransitCredentialsResponse500 = {
-  data: GetAdminTransitCredentials500;
-  status: 500;
-};
-
-export type getAdminTransitCredentialsResponse503 = {
-  data: GetAdminTransitCredentials503;
-  status: 503;
-};
-
-export type getAdminTransitCredentialsResponseSuccess = getAdminTransitCredentialsResponse200 & {
-  headers: Headers;
-};
-export type getAdminTransitCredentialsResponseError = (
-  | getAdminTransitCredentialsResponse400
-  | getAdminTransitCredentialsResponse401
-  | getAdminTransitCredentialsResponse403
-  | getAdminTransitCredentialsResponse404
-  | getAdminTransitCredentialsResponse409
-  | getAdminTransitCredentialsResponse413
-  | getAdminTransitCredentialsResponse415
-  | getAdminTransitCredentialsResponse429
-  | getAdminTransitCredentialsResponse500
-  | getAdminTransitCredentialsResponse503
-) & {
-  headers: Headers;
-};
-
-export type getAdminTransitCredentialsResponse =
-  | getAdminTransitCredentialsResponseSuccess
-  | getAdminTransitCredentialsResponseError;
-
-export const getGetAdminTransitCredentialsUrl = (params?: GetAdminTransitCredentialsParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/admin/transit/credentials?${stringifiedParams}`
-    : `/api/admin/transit/credentials`;
-};
-
-export const getAdminTransitCredentials = async (
-  params?: GetAdminTransitCredentialsParams,
-  options?: Parameters<typeof getAdminTransitCredentialsRequest>[1],
-): Promise<getAdminTransitCredentialsResponse> => {
-  return getAdminTransitCredentialsRequest<getAdminTransitCredentialsResponse>(
-    getGetAdminTransitCredentialsUrl(params),
-    {
-      ...options,
-      method: "GET",
-    },
-  );
-};
-
-export type applyAdminTransitCredentialsResponse200 = {
-  data: ApplyAdminTransitCredentials200;
-  status: 200;
-};
-
-export type applyAdminTransitCredentialsResponse400 = {
-  data: ApplyAdminTransitCredentials400;
-  status: 400;
-};
-
-export type applyAdminTransitCredentialsResponse401 = {
-  data: ApplyAdminTransitCredentials401;
-  status: 401;
-};
-
-export type applyAdminTransitCredentialsResponse403 = {
-  data: ApplyAdminTransitCredentials403;
-  status: 403;
-};
-
-export type applyAdminTransitCredentialsResponse404 = {
-  data: ApplyAdminTransitCredentials404;
-  status: 404;
-};
-
-export type applyAdminTransitCredentialsResponse409 = {
-  data: ApplyAdminTransitCredentials409;
-  status: 409;
-};
-
-export type applyAdminTransitCredentialsResponse413 = {
-  data: ApplyAdminTransitCredentials413;
-  status: 413;
-};
-
-export type applyAdminTransitCredentialsResponse415 = {
-  data: ApplyAdminTransitCredentials415;
-  status: 415;
-};
-
-export type applyAdminTransitCredentialsResponse429 = {
-  data: ApplyAdminTransitCredentials429;
-  status: 429;
-};
-
-export type applyAdminTransitCredentialsResponse500 = {
-  data: ApplyAdminTransitCredentials500;
-  status: 500;
-};
-
-export type applyAdminTransitCredentialsResponse503 = {
-  data: ApplyAdminTransitCredentials503;
-  status: 503;
-};
-
-export type applyAdminTransitCredentialsResponseSuccess =
-  applyAdminTransitCredentialsResponse200 & {
-    headers: Headers;
-  };
-export type applyAdminTransitCredentialsResponseError = (
-  | applyAdminTransitCredentialsResponse400
-  | applyAdminTransitCredentialsResponse401
-  | applyAdminTransitCredentialsResponse403
-  | applyAdminTransitCredentialsResponse404
-  | applyAdminTransitCredentialsResponse409
-  | applyAdminTransitCredentialsResponse413
-  | applyAdminTransitCredentialsResponse415
-  | applyAdminTransitCredentialsResponse429
-  | applyAdminTransitCredentialsResponse500
-  | applyAdminTransitCredentialsResponse503
-) & {
-  headers: Headers;
-};
-
-export type applyAdminTransitCredentialsResponse =
-  | applyAdminTransitCredentialsResponseSuccess
-  | applyAdminTransitCredentialsResponseError;
-
-export const getApplyAdminTransitCredentialsUrl = () => {
-  return `/api/admin/transit/credentials`;
-};
-
-export const applyAdminTransitCredentials = async (
-  applyAdminTransitCredentialsBody: ApplyAdminTransitCredentialsBody,
-  options?: Parameters<typeof applyAdminTransitCredentialsRequest>[1],
-): Promise<applyAdminTransitCredentialsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return applyAdminTransitCredentialsRequest<applyAdminTransitCredentialsResponse>(
-    getApplyAdminTransitCredentialsUrl(),
-    {
-      ...options,
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(applyAdminTransitCredentialsBody),
-    },
-  );
-};
-
-export type previewAdminTransitCredentialsResponse200 = {
-  data: PreviewAdminTransitCredentials200;
-  status: 200;
-};
-
-export type previewAdminTransitCredentialsResponse400 = {
-  data: PreviewAdminTransitCredentials400;
-  status: 400;
-};
-
-export type previewAdminTransitCredentialsResponse401 = {
-  data: PreviewAdminTransitCredentials401;
-  status: 401;
-};
-
-export type previewAdminTransitCredentialsResponse403 = {
-  data: PreviewAdminTransitCredentials403;
-  status: 403;
-};
-
-export type previewAdminTransitCredentialsResponse404 = {
-  data: PreviewAdminTransitCredentials404;
-  status: 404;
-};
-
-export type previewAdminTransitCredentialsResponse409 = {
-  data: PreviewAdminTransitCredentials409;
-  status: 409;
-};
-
-export type previewAdminTransitCredentialsResponse413 = {
-  data: PreviewAdminTransitCredentials413;
-  status: 413;
-};
-
-export type previewAdminTransitCredentialsResponse415 = {
-  data: PreviewAdminTransitCredentials415;
-  status: 415;
-};
-
-export type previewAdminTransitCredentialsResponse429 = {
-  data: PreviewAdminTransitCredentials429;
-  status: 429;
-};
-
-export type previewAdminTransitCredentialsResponse500 = {
-  data: PreviewAdminTransitCredentials500;
-  status: 500;
-};
-
-export type previewAdminTransitCredentialsResponse503 = {
-  data: PreviewAdminTransitCredentials503;
-  status: 503;
-};
-
-export type previewAdminTransitCredentialsResponseSuccess =
-  previewAdminTransitCredentialsResponse200 & {
-    headers: Headers;
-  };
-export type previewAdminTransitCredentialsResponseError = (
-  | previewAdminTransitCredentialsResponse400
-  | previewAdminTransitCredentialsResponse401
-  | previewAdminTransitCredentialsResponse403
-  | previewAdminTransitCredentialsResponse404
-  | previewAdminTransitCredentialsResponse409
-  | previewAdminTransitCredentialsResponse413
-  | previewAdminTransitCredentialsResponse415
-  | previewAdminTransitCredentialsResponse429
-  | previewAdminTransitCredentialsResponse500
-  | previewAdminTransitCredentialsResponse503
-) & {
-  headers: Headers;
-};
-
-export type previewAdminTransitCredentialsResponse =
-  | previewAdminTransitCredentialsResponseSuccess
-  | previewAdminTransitCredentialsResponseError;
-
-export const getPreviewAdminTransitCredentialsUrl = () => {
-  return `/api/admin/transit/credentials/preview`;
-};
-
-export const previewAdminTransitCredentials = async (
-  previewAdminTransitCredentialsBody: PreviewAdminTransitCredentialsBody,
-  options?: Parameters<typeof previewAdminTransitCredentialsRequest>[1],
-): Promise<previewAdminTransitCredentialsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return previewAdminTransitCredentialsRequest<previewAdminTransitCredentialsResponse>(
-    getPreviewAdminTransitCredentialsUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(previewAdminTransitCredentialsBody),
     },
   );
 };

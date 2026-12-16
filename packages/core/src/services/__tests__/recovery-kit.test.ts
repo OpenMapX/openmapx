@@ -649,7 +649,6 @@ describe("the recovery kit", () => {
         selectedRoots: ["ingest"],
         serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
         serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
-        transitCredentialsRevision: "c".repeat(64),
         osmQueryPrimaryEngine: "overpass",
       },
     });
@@ -662,7 +661,6 @@ describe("the recovery kit", () => {
     expect(parseRecoveryKitConfiguration(entry?.bytes ?? Buffer.alloc(0))).toEqual({
       serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
       serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
-      transitCredentialsRevision: "c".repeat(64),
       osmQueryPrimaryEngine: "overpass",
     });
   });

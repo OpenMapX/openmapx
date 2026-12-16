@@ -5,7 +5,6 @@ import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { dataConfigurationFencePrepareRequestSchema } from "@openmapx/core/data-manager-contracts";
 import {
-  canonicalJson,
   createControlRootOperationKey,
   type ExecutionRef,
   executionFingerprint,
@@ -623,11 +622,14 @@ async function ownedFenceFixture(
     "../../../../../apps/api/src/services/service-registry"
   );
   await initServiceRegistry({ strict: true });
+  const { coordinatorLifecycleOperationKey, prepareCoordinatorLifecycleIntent } = await import(
+    "../coordinator-lifecycle"
+  );
   const jobId = randomUUID(),
     execution = { owner: randomUUID(), version: 1 },
-    operationKey = `opk1_${jobId.replaceAll("-", "")}`,
+    operationKey = coordinatorLifecycleOperationKey(jobId),
     jobType = "service.apply",
-    payload = {},
+    payload = { service: "data-manager" },
     initialResult = {};
   await fixture.db.insert(apiSchema.adminJob).values({
     id: jobId,
@@ -705,25 +707,13 @@ async function ownedFenceFixture(
   const preparation = writer.withAdministrativeConfigurationJob(ctx, () =>
     writer.withAdministrativeConfigurationWriter(
       { actorId: jobId, operationKey, integrationIds: [] },
-      async () => {
+      async (writerContext) => {
         const candidate = await prospective.prepareProspectiveConfiguration({
           actorId: jobId,
           operationKey,
           expectedCurrentRevisionId: host.initial.revisionId,
-          followUp: "service-apply",
-          overlay: {
-            purpose: "service-secret",
-            coordinatorMode: "ensure-running",
-            changes: [
-              {
-                kind: "service-secret",
-                serviceId: "data-manager",
-                key: "TOKEN",
-                action: "set",
-                value: "synthetic-guard-credential",
-              },
-            ],
-          },
+          coordinatorIntent: await prepareCoordinatorLifecycleIntent(writerContext),
+          overlay: { purpose: "render", coordinatorMode: "ensure-running", changes: [] },
         });
         // The fixture holds the preparation's data-manager request below.
         return prospective.persistAndApplyProspectiveConfiguration(candidate, {

@@ -814,7 +814,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   },
 );
 
-/** `withDataManager`: the host also installs the data manager, which owns transit credentials. */
+/** `withDataManager`: the host also installs Data Manager. */
 const it = base.extend<{ withDataManager: boolean }>({ withDataManager: false });
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "service configuration ownership / API / actual agent / PostgreSQL",
@@ -935,7 +935,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           headers: { ...headers, "idempotency-key": method + key },
           ...(method === "PUT" ? { payload: { value: "new-private" } } : {}),
         });
-        expect(refused.statusCode, refused.body).toBe(409);
+        expect(refused.statusCode, refused.body).toBe(404);
       }
       expect(await state.fixture.sql`SELECT * FROM service_config`).toHaveLength(0);
       expect(await state.fixture.sql`SELECT * FROM service_secret`).toHaveLength(0);
@@ -945,7 +945,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 90000);
     describe("with the data manager installed", () => {
       it.override("withDataManager", true);
-      it("rejects managed transit writes before malformed body validation, including an undeclared key", async () => {
+      it("has no generic transit credential write route", async () => {
         for (const method of ["PUT", "DELETE"] as const) {
           (await import("../utils/rate-limit")).serviceActionLimit.reset();
           const result = await api.inject({
@@ -954,8 +954,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             headers: { ...headers, "idempotency-key": randomUUID() },
             payload: { unexpected: true },
           });
-          expect(result.statusCode, result.body).toBe(409);
-          expect(result.json()).toMatchObject({ code: "TRANSIT_CREDENTIALS_MANAGED" });
+          expect(result.statusCode, result.body).toBe(404);
         }
         expect(await state.fixture.sql`SELECT * FROM service_secret`).toHaveLength(0);
       });

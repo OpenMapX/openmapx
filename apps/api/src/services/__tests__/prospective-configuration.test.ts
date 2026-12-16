@@ -48,15 +48,12 @@ vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
     list: () =>
-      ["alpha", "beta", "data-manager"].map((id) => ({
+      ["alpha", "beta"].map((id) => ({
         manifest: {
           id,
           configSchema: {
             properties: {
               WORKERS: { type: "integer", default: 2 },
-              ...(id === "data-manager"
-                ? { TRANSITOUS_API_KEYS: { type: "string", "x-openmapx-secret": true } }
-                : {}),
             },
           },
           container: { image: `fixture/${id}`, tag: "1" },
@@ -66,7 +63,6 @@ vi.mock("../service-registry", () => ({
 }));
 
 const { buildConfigurationInput } = await import("../trusted-config-operations");
-const { encrypt, secretAad } = await import("../secrets");
 const { withAdministrativeConfigurationRead } = await import(
   "../administrative-configuration-writer"
 );
@@ -86,23 +82,6 @@ it("authoritative full preparation cannot treat existing vault rows without a ke
   vi.stubEnv("OPENMAPX_SECRETS_KEY", "");
   state.vaultRows = [{ key: "TOKEN", ciphertext: "fixture", iv: "fixture", tag: "fixture" }];
   await expect(buildConfigurationInput()).rejects.toThrow("Configuration acquisition unavailable");
-});
-
-it("counts retained orphan feed credentials in UTF-8 before publishing a full snapshot", async () => {
-  vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x51).toString("base64url"));
-  const value = JSON.stringify(
-    Object.fromEntries(Array.from({ length: 8 }, (_, n) => [`orphan-${n}`, 'ü\\"'.repeat(1500)])),
-  );
-  expect(value.length).toBeLessThan(65536);
-  expect(Buffer.byteLength(value)).toBeGreaterThan(65536);
-  state.vaultRows = [
-    {
-      serviceId: "data-manager",
-      key: "TRANSITOUS_API_KEYS",
-      ...encrypt(value, secretAad.serviceSecret("data-manager", "TRANSITOUS_API_KEYS")),
-    },
-  ];
-  await expect(buildConfigurationInput()).rejects.toThrow();
 });
 
 it("rejects an expired administrative read context", async () => {
@@ -138,5 +117,5 @@ it("preserves the agent-observed platform projection when collecting unrelated d
   expect(payload.platform).toEqual(platform);
   expect(payload.osmQueryPrimaryEngine).toBe("overpass");
   expect(payload.osmQueryAllowPublicOverpass).toBe(false);
-  expect(payload.serviceConfigs).toHaveLength(3);
+  expect(payload.serviceConfigs.map(({ serviceId }) => serviceId)).toEqual(["alpha", "beta"]);
 });

@@ -319,10 +319,10 @@ export function ConfigurationMigrationPanel() {
                   (f) =>
                     f.ownership.secret &&
                     f.ownership.source === "vault" &&
-                    (f.scope === "integration" || f.scope === "service"),
+                    f.scope === "integration",
                 )
                 .map((f) => ({
-                  scope: f.scope as "integration" | "service",
+                  scope: "integration" as const,
                   id: f.id,
                   key: f.key,
                 })) ?? []

@@ -123,11 +123,8 @@ describe("effective configuration ownership metadata", () => {
     }
   });
   it("keeps managed credentials outside generic mutations", () => {
-    expect(
-      projectFieldOwnership({ source: "vault", secret: true, managedBy: "transit.credentials" }),
-    ).toMatchObject({
+    expect(projectFieldOwnership({ source: "vault", secret: true, readOnly: true })).toMatchObject({
       writable: false,
-      managedBy: "transit.credentials",
       reason: "managed_workflow",
     });
   });

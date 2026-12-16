@@ -1,10 +1,6 @@
 import { itemAt } from "@openmapx/core/item-at";
 import { describe, expect, it } from "vitest";
-import {
-  decodeTransferredFeedCredentialMap,
-  decryptCredentialTransfer,
-  encryptCredentialTransfer,
-} from "./credential-transfer";
+import { decryptCredentialTransfer, encryptCredentialTransfer } from "./credential-transfer";
 
 describe("bounded authenticated credential envelopes", () => {
   const payload = {
@@ -60,13 +56,19 @@ describe("bounded authenticated credential envelopes", () => {
       ),
     ).rejects.toThrow();
   });
-  it("rejects duplicate managed map members, unsafe names and UTF-8 overflow", () => {
-    expect(() => decodeTransferredFeedCredentialMap('{"a":"1","a":"2"}')).toThrow();
-    expect(() => decodeTransferredFeedCredentialMap('{"__proto__":"1"}')).toThrow();
-    expect(() =>
-      decodeTransferredFeedCredentialMap(JSON.stringify({ a: "é".repeat(4097) })),
-    ).toThrow();
-    expect(decodeTransferredFeedCredentialMap('{"a":"synthetic"}')).toEqual({ a: "synthetic" });
+  it("refuses service secrets, including the transit map", async () => {
+    await expect(
+      encryptCredentialTransfer(
+        "actor",
+        {
+          version: 1,
+          entries: [
+            { scope: "service", id: "data-manager", key: "TRANSITOUS_API_KEYS", value: "{}" },
+          ],
+        },
+        "synthetic password",
+      ),
+    ).rejects.toThrow();
   });
   it("bounds KDF concurrency by actor and process and releases rejected slots", async () => {
     const first = encryptCredentialTransfer("actor-a", payload, "synthetic passphrase"),

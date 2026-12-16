@@ -270,9 +270,7 @@ export async function planConfigurationMaintenance(
     ? candidate.record.affectedServiceIds.filter(
         (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
       )
-    : candidate.record.apiFollowUp === "service-apply" ||
-        candidate.record.privateCoordinatorLifecycle ||
-        candidate.record.privateStagedMigration
+    : candidate.record.privateCoordinatorLifecycle || candidate.record.privateStagedMigration
       ? candidate.record.affectedServiceIds
       : [];
   if (

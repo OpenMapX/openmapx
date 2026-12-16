@@ -197,7 +197,6 @@ describe("extension settings reaching an integration", () => {
         const payload = trustedConfigurationPayloadSchema.parse(
           await buildConfigurationInput(read),
         );
-        expect(payload.transitCredentialsRevision).toBeUndefined();
         expect(payload.serviceSecrets).toContainEqual({
           serviceId: "demo",
           values: { DATABASE_URL: "private" },

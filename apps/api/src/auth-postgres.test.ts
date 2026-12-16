@@ -994,6 +994,74 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(readFileSync(journal).equals(journalBefore)).toBe(true);
   });
 
+  it("lets a signed-in operator register and rotate the Dawarich client using the host instructions", async () => {
+    const { userId, cookie } = await verifiedUser("dawarich-operator@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, userId));
+    const { managedOAuthClientMatchesExpected } = await import(
+      "./services/dawarich/provisioning-contract"
+    );
+    const publicOrigin = "https://timeline.example.test";
+    const registered = await request(
+      "/api/auth/oauth2/create-client",
+      {
+        client_name: "OpenMapX Managed Dawarich",
+        client_uri: publicOrigin,
+        software_id: "openmapx-managed-dawarich",
+        software_version: "1.19.0",
+        redirect_uris: [`${publicOrigin}/users/auth/openid_connect/callback`],
+        token_endpoint_auth_method: "client_secret_basic",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        scope: "openid profile email",
+        application_type: "web",
+      },
+      cookie,
+    );
+    expect(registered.statusCode).toBeLessThan(300);
+    const client = registered.json();
+    expect(client.client_secret).toEqual(expect.any(String));
+    const listed = await request("/api/auth/oauth2/get-clients", undefined, cookie);
+    expect(listed.statusCode).toBe(200);
+    expect(
+      managedOAuthClientMatchesExpected(
+        listed.json().find((entry: { client_id: string }) => entry.client_id === client.client_id),
+        publicOrigin,
+      ),
+    ).toBe(true);
+    const rotated = await request(
+      "/api/auth/oauth2/client/rotate-secret",
+      { client_id: client.client_id },
+      cookie,
+    );
+    expect(rotated.statusCode).toBe(200);
+    expect(rotated.json().client_secret).toEqual(expect.any(String));
+    expect(rotated.json().client_secret).not.toBe(client.client_secret);
+    const [persisted] = await fixture.db
+      .select()
+      .from(oauthClient)
+      .where(eq(oauthClient.clientId, client.client_id));
+    expect(persisted?.clientSecret).toBe(
+      createHash("sha256").update(rotated.json().client_secret).digest("base64url"),
+    );
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: `${publicOrigin}/users/auth/openid_connect/callback`,
+      scope: "openid profile email",
+      state: "fixture-state",
+      nonce: "fixture-nonce",
+    });
+    const refused = await request(`/api/auth/oauth2/authorize?${query}`, undefined, cookie);
+    expect(String(refused.headers.location)).toContain("error=");
+    query.set("code_challenge", randomBytes(32).toString("base64url"));
+    query.set("code_challenge_method", "S256");
+    const authorization = await request(`/api/auth/oauth2/authorize?${query}`, undefined, cookie);
+    expect(authorization.statusCode).toBe(302);
+    expect(new URL(String(authorization.headers.location), BASE_URL).pathname).toBe(
+      "/auth/oidc/consent",
+    );
+  });
+
   it("persists managed OIDC consent and signed PKCE tokens while rejecting invalid and reused codes", async () => {
     const email = "oidc-fixture@example.test";
     const { userId, cookie } = await verifiedUser(email);

@@ -75,34 +75,6 @@ function useServiceWrite<T extends object, V = void>(
   });
   return { ...mutation, resetIntent: intent.reset };
 }
-export function useSetServiceCredential(id: string) {
-  return useServiceWrite(
-    { kind: "credentials", serviceId: id },
-    (client, { key, value }: { key: string; value: string }) =>
-      serviceOrThrow(
-        sdk.setAdminServiceCredential(
-          id,
-          key,
-          { value },
-          { "idempotency-key": crypto.randomUUID() },
-          { client },
-        ),
-      ),
-  );
-}
-export function useDeleteServiceCredential(id: string) {
-  return useServiceWrite({ kind: "credentials", serviceId: id }, (client, key: string) =>
-    serviceOrThrow(
-      sdk.deleteAdminServiceCredential(
-        id,
-        key,
-        { "idempotency-key": crypto.randomUUID() },
-        undefined,
-        { client },
-      ),
-    ),
-  );
-}
 export function useServiceHealthCheck() {
   return useServiceWrite({ kind: "catalog" }, (client) =>
     serviceOrThrow(sdk.checkAdminServices(undefined, { client })),
