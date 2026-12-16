@@ -19,7 +19,32 @@ import {
   memoryHostVariable,
   runtimeResourceNumber,
 } from "./runtime-resources";
-import type { ServiceManifest } from "./types";
+import type { LoadedService, ServiceManifest } from "./types";
+
+export function schemaProperties(
+  schema: Record<string, unknown> | undefined,
+): Record<string, Record<string, unknown>> {
+  if (!schema) return {};
+  const candidate = (schema.properties ?? schema) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(candidate).filter(
+      ([key, value]) =>
+        key !== "type" &&
+        key !== "properties" &&
+        !!value &&
+        typeof value === "object" &&
+        !Array.isArray(value),
+    ),
+  ) as Record<string, Record<string, unknown>>;
+}
+
+export function serviceCredentialVariables(services: readonly LoadedService[]): string[] {
+  return services.flatMap(({ manifest }) =>
+    Object.entries(schemaProperties(manifest.configSchema))
+      .filter(([, field]) => field["x-openmapx-secret"] === true)
+      .map(([key]) => serviceConfigEnvName(manifest.id, key)),
+  );
+}
 
 export { serviceConfigEnvName, serviceConfigEnvPrefix };
 

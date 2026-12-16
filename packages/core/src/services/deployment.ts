@@ -297,7 +297,11 @@ export function serviceSelectionPath(infraDir: string): string {
  * at most `maxBytes`, owned by the current user, one link, no group or other
  * write. Opened without following a symbolic link. Null when it is missing.
  */
-export function readOwnedStateFile(path: string, maxBytes: number): Buffer | null {
+export function readOwnedStateFile(
+  path: string,
+  maxBytes: number,
+  requiresPrivateMode?: (contents: Buffer) => boolean,
+): Buffer | null {
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -316,10 +320,15 @@ export function readOwnedStateFile(path: string, maxBytes: number): Buffer | nul
       stats.size > maxBytes
     ) {
       throw new Error(
-        `${path} must be a regular file owned by uid ${owner}, with one link and no group or other write`,
+        `${path} must be a regular file owned by uid ${owner}, with one link and no group or other write (chmod 600)`,
       );
     }
-    return readFileSync(fd);
+    const contents = readFileSync(fd);
+    if ((stats.mode & 0o077) !== 0 && requiresPrivateMode?.(contents))
+      throw new Error(
+        `${path} contains service credentials. Restrict access with chmod 600 ${path}`,
+      );
+    return contents;
   } finally {
     closeSync(fd);
   }

@@ -45,6 +45,8 @@ import {
   configSchemaKeys,
   flattenResolvedConfig,
   resolveServiceConfigFromEnv,
+  schemaProperties,
+  serviceCredentialVariables,
 } from "./config-resolver";
 import {
   acquireConfigurationOwnership,
@@ -185,8 +187,11 @@ const generationEnvironmentRecordSchema = z.object({
   backupRetentionDays: z.number().int().min(1).max(36500),
 });
 
-function measureDeploymentEnvironment(infraDir: string) {
-  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+function measureDeploymentEnvironment(infraDir: string, services: readonly LoadedService[] = []) {
+  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024, (contents) => {
+    const env = parseEnv(contents.toString("utf8"));
+    return serviceCredentialVariables(services).some((name) => Boolean(env[name]));
+  });
   if (bytes === null) {
     return { sha256: null, names: [], hostRetention: undefined, parsed: {} };
   }
@@ -523,23 +528,6 @@ export async function withConfigurationGenerationWriter<T>(
     throw wrapped;
   }
   return value;
-}
-
-function schemaProperties(
-  schema: Record<string, unknown> | undefined,
-): Record<string, Record<string, unknown>> {
-  if (!schema) return {};
-  const candidate = (schema.properties ?? schema) as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.entries(candidate).filter(
-      ([key, value]) =>
-        key !== "type" &&
-        key !== "properties" &&
-        !!value &&
-        typeof value === "object" &&
-        !Array.isArray(value),
-    ),
-  ) as Record<string, Record<string, unknown>>;
 }
 
 function validateConfig(
@@ -1069,16 +1057,7 @@ export function readAppliedConfiguration(
 ): Omit<ConfigurationInput, "domain" | "selectedRoots"> {
   const generation = appliedGenerationDirectory(infraDir);
   if (!generation) return { serviceConfigs: [], serviceSecrets: [] };
-  const input = readGenerationInputs(generation);
-  // A previous host override is not a saved credential. Re-read it at render
-  // time so removing a variable also removes its mounted file.
-  const names = new Set(readGenerationEnvironmentRecord(infraDir, basename(generation)).names);
-  for (const { serviceId, values } of input.serviceSecrets) {
-    for (const key of Object.keys(values))
-      if (names.has(serviceConfigEnvName(serviceId, key))) delete values[key];
-  }
-  input.serviceSecrets = input.serviceSecrets.filter(({ values }) => Object.keys(values).length);
-  return input;
+  return readGenerationInputs(infraDir, generation);
 }
 
 type SavedOsmQuerySettings = Pick<
@@ -1128,6 +1107,7 @@ function parseResolvedConfiguration(text: string): ResolvedConfiguration {
 }
 
 function readGenerationInputs(
+  infraDir: string,
   generation: string,
 ): Omit<ConfigurationInput, "domain" | "selectedRoots"> {
   // Each file is opened without following links and must be this user's
@@ -1136,14 +1116,18 @@ function readGenerationInputs(
     readOwnGenerationFile(join(generation, RESOLVED_CONFIG_FILE), [0o400n, 0o600n]),
   );
   const serviceSecrets: ConfigurationInput["serviceSecrets"] = [];
+  // Only carry saved credentials forward. Both host and release renders
+  // re-read mounted host values from the current .env, including removals.
+  const names = new Set(readGenerationEnvironmentRecord(infraDir, basename(generation)).names);
   const secretsRoot = join(generation, GENERATED_SECRETS_DIRNAME);
   if (existsSync(secretsRoot)) {
     for (const serviceId of readdirSync(secretsRoot).sort()) {
       const values: Record<string, string> = {};
       for (const key of readdirSync(join(secretsRoot, serviceId)).sort()) {
+        if (names.has(serviceConfigEnvName(serviceId, key))) continue;
         values[key] = readOwnGenerationFile(join(secretsRoot, serviceId, key), [0o444n]);
       }
-      serviceSecrets.push({ serviceId, values });
+      if (Object.keys(values).length) serviceSecrets.push({ serviceId, values });
     }
   }
   const { osmQueryPrimaryEngine, osmQueryAllowPublicOverpass } =
@@ -1494,7 +1478,7 @@ export function readGenerationConfiguration(
   if (!Array.isArray(selection.selected) || selection.selected.some((id) => typeof id !== "string"))
     throw new Error(UNSAFE);
   return {
-    ...readGenerationInputs(directory),
+    ...readGenerationInputs(infraDir, directory),
     domain,
     selectedRoots: selection.selected as string[],
     release: readGenerationRelease(infraDir, revisionId)?.manifest ?? null,
@@ -2014,7 +1998,10 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     options.env === undefined ? undefined : readContainerLoggingMode(options.env);
   // Measure the exact file that supplies mounted credentials. Remember only
   // its fingerprint, names and retention policy in the generation metadata.
-  const { parsed: hostEnv, ...environment } = measureDeploymentEnvironment(infraDir);
+  const { parsed: hostEnv, ...environment } = measureDeploymentEnvironment(
+    infraDir,
+    options.services,
+  );
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,

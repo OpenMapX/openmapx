@@ -1145,6 +1145,22 @@ describe("a secret setting value", () => {
     expect(existsSync(await render())).toBe(false);
   });
 
+  it("requires a private .env only when it supplies declared credentials", () => {
+    const { infraDir } = checkout();
+    const env = join(infraDir, ".env");
+    const render = () => renderConfiguration({ infraDir, services, input: input() });
+    writeFileSync(env, "SERVICE_ALPHA_OTHER=value\n");
+    chmodSync(env, 0o644);
+    expect(render).not.toThrow();
+    writeFileSync(env, "SERVICE_ALPHA_PRIVATE_SETTING=marker\n");
+    for (const mode of [0o640, 0o604]) {
+      chmodSync(env, mode);
+      expect(render).toThrow(/chmod 600/);
+    }
+    chmodSync(env, 0o600);
+    expect(render).not.toThrow();
+  });
+
   it("rejects a host credential that also names another service's plain setting", () => {
     const { infraDir } = checkout();
     const other = service("alpha-private");

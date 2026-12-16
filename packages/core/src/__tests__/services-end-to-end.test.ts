@@ -1,4 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { assert, describe, expect, it } from "vitest";
@@ -13,10 +15,64 @@ import {
   ServiceRegistry,
   validateServiceManifest,
 } from "../services";
+import { installedCompose } from "../services/__fixtures__/compose-path-host";
 
 const repoRoot = join(__dirname, "..", "..", "..", "..");
 
 describe("end-to-end: built-in manifests render to a valid compose", () => {
+  it.runIf(installedCompose)(
+    "keeps declared service credentials out of the resolved API environment",
+    async () => {
+      const registry = new ServiceRegistry({ rootDir: repoRoot });
+      await registry.load();
+      const { composeYaml } = renderCompose(registry.enabled(), {
+        domain: "example.com",
+        allServices: registry.list(),
+      });
+      const {
+        services: {
+          api: { environment, env_file },
+        },
+      } = parseYaml(composeYaml) as {
+        services: { api: { environment: Record<string, string>; env_file: string[] } };
+      };
+      const dir = mkdtempSync(join(tmpdir(), "openmapx-api-env-"));
+      try {
+        const file = join(dir, "compose.json");
+        writeFileSync(
+          file,
+          JSON.stringify({ services: { api: { image: "fixture", environment, env_file } } }),
+        );
+        writeFileSync(
+          join(dir, ".env"),
+          [
+            "UID=1000",
+            "GID=1000",
+            "SMTP_HOST=mail.example.com",
+            "SERVICE_OTHER_PUBLIC=kept",
+            "SERVICE_DAWARICH_APP_DATABASE_PASSWORD=private-marker-db",
+            "SERVICE_DAWARICH_SIDEKIQ_SECRET_KEY_BASE=private-marker-rails",
+            "SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET=private-marker-client",
+            "SERVICE_DAWARICH_POSTGIS_POSTGRES_PASSWORD=private-marker-postgis",
+          ].join("\n"),
+          { mode: 0o600 },
+        );
+        const resolved = execFileSync(
+          installedCompose as string,
+          ["-f", file, "config", "--format", "json"],
+          { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
+        );
+        expect(resolved).not.toContain("private-marker");
+        expect(JSON.parse(resolved).services.api.environment).toMatchObject({
+          SMTP_HOST: "mail.example.com",
+          SERVICE_OTHER_PUBLIC: "kept",
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("renders the full built-in set once every required producer exists", async () => {
     const registry = new ServiceRegistry({ rootDir: repoRoot });
     await registry.load();

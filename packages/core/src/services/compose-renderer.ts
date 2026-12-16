@@ -9,7 +9,7 @@ import {
   PLATFORM_CAPABILITY_CONSUMERS,
 } from "./capability-endpoints";
 import { serviceConfigEnvName } from "./config-env-names";
-import { configSchemaKeys } from "./config-resolver";
+import { configSchemaKeys, serviceCredentialVariables } from "./config-resolver";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
 import {
   type ContainerLoggingMode,
@@ -955,6 +955,15 @@ export function renderServiceSnippet(
       ...snippet.environment,
       [CAPABILITY_ENDPOINTS_ENV]: escapeComposeInterpolation(JSON.stringify(endpoints)),
     };
+  }
+  // Compose gives environment precedence over env_file. Mask declared
+  // credentials even if the host adds them after this render. Only their
+  // consumers receive values, through the generated secret mounts.
+  if (c.envFile?.includes(".env")) {
+    for (const name of serviceCredentialVariables(ctx.allServices ?? [service])) {
+      snippet.environment ??= {};
+      snippet.environment[name] = "";
+    }
   }
   // Written over whatever `.env` (an `envFile` of the API) holds, so the API
   // never excludes a subnet other than the one this render gives the network.
