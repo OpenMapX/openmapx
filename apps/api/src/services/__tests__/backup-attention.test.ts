@@ -234,7 +234,7 @@ describe("off-host items", () => {
     expect(result.resolve).not.toContain(COPY_FAILED);
   });
 
-  it.each(["interrupted by restart", "interrupted by update", "interrupted by handoff"])(
+  it.each(["interrupted by restart", "interrupted by update", "interrupted by deletion"])(
     "raises no copy failure for a copy that ended %s",
     (error) => {
       const result = evaluate({
