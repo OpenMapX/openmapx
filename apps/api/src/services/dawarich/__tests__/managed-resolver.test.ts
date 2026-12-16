@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   type ManagedDawarichResolverDependencies,
   ManagedDawarichServiceResolver,
@@ -211,6 +211,7 @@ describe("ManagedDawarichServiceResolver", () => {
   ] as const)("fails closed for a missing or unavailable bundle member (%j)", async (change) => {
     const harness = createHarness();
     const [app, ...others] = await harness.dependencies.getServices();
+    assert.isDefined(app);
     harness.dependencies.getServices = async () =>
       change ? [{ ...app, ...change }, ...others] : others;
     await expect(
