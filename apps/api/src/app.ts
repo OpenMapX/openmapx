@@ -11,6 +11,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { startAccountMailWorker } from "./account/account-mail-outbox";
 import { resolveClearedDeletionBlocks } from "./account/extension-deletion-block";
 import { auth } from "./auth";
+import { apiRunsBackgroundWork } from "./background-work";
 import { db, openMigrationSession, sql } from "./db/index";
 import { type MigrationRun, startMigrations } from "./db/migration-runner";
 import {
@@ -211,6 +212,10 @@ export interface App {
 export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // An invalid setting in the environment refuses the start, naming the variables.
   assertSettingsEnvironment();
+  // Read once: a serve-only process never claims queued jobs, so the process
+  // that runs the background work picks up what its requests enqueue.
+  const background = apiRunsBackgroundWork();
+  if (!background) jobRunner.stopPumping();
   const loggerInstance = options.logger ?? processLogger;
   const server = Fastify({
     ...controlledRequestLoggingOptions(loggerInstance),
@@ -280,17 +285,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     throw err;
   }
 
+  if (!background)
+    server.log.info(
+      "OPENMAPX_API_SERVE_ONLY=1: this process serves requests only; another API process runs the background work",
+    );
+
   // Settle what an interrupted extension change left in the operations agent.
   // An unreachable agent must not keep the API down; every extension job runs
-  // this recovery again before it changes anything.
-  try {
-    await withExtensionChangeLock(() => recoverInterruptedExtensionChanges());
-    server.log.info("Interrupted extension changes recovered");
-  } catch (err) {
-    server.log.error(
-      err,
-      "Interrupted extension changes could not be recovered yet; extension jobs will retry",
-    );
+  // this recovery again before it changes anything. A serve-only process
+  // leaves this to the process that runs the jobs.
+  if (background) {
+    try {
+      await withExtensionChangeLock(() => recoverInterruptedExtensionChanges());
+      server.log.info("Interrupted extension changes recovered");
+    } catch (err) {
+      server.log.error(
+        err,
+        "Interrupted extension changes could not be recovered yet; extension jobs will retry",
+      );
+    }
   }
 
   const trustedWebOrigins = configuredTrustedWebOrigins();
@@ -452,13 +465,20 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   await cacheInvalidation.start();
   // Runs a previous process left behind block their tasks until they are
-  // closed, so this happens before the first generation starts its tasks.
-  try {
-    const interrupted = await recoverInterruptedIntegrationTasks();
-    if (interrupted > 0)
-      server.log.warn({ interrupted }, "Marked scheduled task runs of the previous process failed");
-  } catch (err) {
-    server.log.error(err, "Could not close the scheduled task runs of the previous process");
+  // closed, so this happens before the first generation starts its tasks. A
+  // serve-only process runs no tasks, and the runs it would close may belong
+  // to the process that does.
+  if (background) {
+    try {
+      const interrupted = await recoverInterruptedIntegrationTasks();
+      if (interrupted > 0)
+        server.log.warn(
+          { interrupted },
+          "Marked scheduled task runs of the previous process failed",
+        );
+    } catch (err) {
+      server.log.error(err, "Could not close the scheduled task runs of the previous process");
+    }
   }
   // Decides from how the previous processes ended whether this one starts in
   // automatic safe mode, so it comes before safe mode is read.
@@ -627,7 +647,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   const intervals: ReturnType<typeof setInterval>[] = [];
 
-  async function start(): Promise<void> {
+  /** Cleanup, privacy and mail loops; only the process that runs the background work starts them. */
+  async function startBackgroundLoops(): Promise<void> {
     // A crashed collector loses its ephemeral key; remove its owned ciphertext
     // spools as well. Active or ambiguous directories are never removed.
     await janitorEncryptedSourceSpools();
@@ -644,9 +665,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     );
     privacyReminderTimer.unref?.();
     intervals.push(privacyReminderTimer);
-
-    startAttributionLicenseWatch();
-    startIntegrationHealthRefresh();
 
     intervals.push(
       setInterval(
@@ -669,6 +687,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // Expired keys and crash-orphaned encrypted source spools need a shorter
     // cleanup cadence than ordinary account activity.
     intervals.push(setInterval(runPrivacyRetention, 60 * 60_000).unref());
+    stopAccountMailWorker = startAccountMailWorker();
+  }
+
+  async function start(): Promise<void> {
+    if (background) await startBackgroundLoops();
+
+    // Serving reads what these keep in memory, so every process runs them.
+    startAttributionLicenseWatch();
+    startIntegrationHealthRefresh();
 
     // Warm the data-use-policy cache now that integrations are loaded, so the
     // synchronous preSerialization hook has the gated set ready before the first
@@ -677,7 +704,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
     const port = envInt("PORT", 3000);
     const host = envString("HOST", "0.0.0.0");
-    stopAccountMailWorker = startAccountMailWorker();
 
     try {
       await server.listen({ port, host });
@@ -696,6 +722,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         });
     }
 
+    if (!background) return;
     // Only complete a checkpointed self-update after the replacement API is
     // genuinely listening, migrations succeeded, and Docker confirms that this
     // process is running the exact image pulled by the update job.

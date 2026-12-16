@@ -30,7 +30,7 @@ export interface IntegrationScheduler {
   ): void;
   /** Drops the staged tasks of an integration whose load failed. */
   discard(integrationId: string): void;
-  /** Starts the staged tasks of these integrations. */
+  /** Starts the staged tasks of these integrations; with `runTasks: false` only records them. */
   activate(integrationIds: readonly string[]): void;
   /** Stops the running generation's ticks and aborts its runs, which keep their deadline. */
   retire(integrationId: string): void;
@@ -119,8 +119,11 @@ export function createIntegrationScheduler(deps: {
   runs: TaskRunStore;
   now?: () => number;
   log: Logger;
+  /** False in a serve-only API process: tasks are declared, but another process runs them. */
+  runTasks?: boolean;
 }): IntegrationScheduler {
   const { runs, log } = deps;
+  const runTasks = deps.runTasks ?? true;
   const now = deps.now ?? Date.now;
   const staged = new Map<string, Map<string, Task>>();
   const active = new Map<string, Task[]>();
@@ -397,7 +400,7 @@ export function createIntegrationScheduler(deps: {
         staged.delete(integrationId);
         retire(integrationId);
         const started = [...tasks.values()];
-        for (const task of started) startTicks(task);
+        if (runTasks) for (const task of started) startTicks(task);
         active.set(integrationId, started);
       }
     },

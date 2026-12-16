@@ -19,7 +19,7 @@ stat -c '%g' /var/run/docker.sock
 
 You should see a Docker server version, a Compose version and the socket's numeric group ID. The launcher refuses remote Docker contexts. Use only a trusted account with Docker access. Anyone with control of the Docker daemon can change the host.
 
-- Keep one stack per Docker daemon. Container names are fixed. Run one API process per database so that scheduled tasks and recovery of interrupted jobs have a single owner.
+- Keep one stack per Docker daemon. Container names are fixed. Run one primary API process per database so that admin jobs, scheduled tasks and recovery of interrupted jobs have a single owner. An additional API process on the same database must set `OPENMAPX_API_SERVE_ONLY=1`. It then only serves requests, and the jobs its requests start run in the primary. Each process keeps its own rate limits, live job progress comes from the primary only, and an integration reload applies only to the process that runs it.
 - Choose a private, absolute directory with a simple path such as `/srv/openmapx`. Avoid whitespace and shell punctuation. The launcher mounts the instance at the same path inside its container, so avoid system directories, `/app` and `/home/node`.
 - Only the deployment account should be able to write the directory. `openmapx init` refuses root ownership and sets `UID`, `GID` and `DOCKER_GID` in `infra/docker/.env`. If you created the layout by hand, check ownership and run `chmod go-w . infra infra/docker infra/docker/secrets` from the instance directory before rendering. These directories protect the keys used to authorize host operations.
 

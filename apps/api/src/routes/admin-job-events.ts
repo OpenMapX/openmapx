@@ -1,5 +1,6 @@
 import { adminJobStreamEventSchemas } from "@openmapx/core/api-contracts";
 import type { FastifyInstance } from "fastify";
+import { apiRunsBackgroundWork, SERVE_ONLY_UNAVAILABLE } from "../background-work";
 import { getActivityJob } from "../services/activity-jobs";
 import { jobEventBus, type StoredJobEvent, TERMINAL_JOB_STATUSES } from "../services/job-events";
 import { requireAdmin } from "../utils/require-admin";
@@ -42,6 +43,10 @@ export async function adminJobEventsRoute(app: FastifyInstance): Promise<void> {
     async () => jobEventBus.metrics,
   );
   registerActivityAdminRoute(app, "streamAdminActivityJobEvents", async (request, reply) => {
+    // Job events are published in the process that runs the job. A serve-only
+    // process would hold the stream open without any; refusing it makes the
+    // browser fall back to polling the job.
+    if (!apiRunsBackgroundWork()) return reply.status(503).send({ error: SERVE_ONLY_UNAVAILABLE });
     const jobId = request.params.id;
     let disconnected = reply.raw.destroyed;
     const earlyClose = () => {

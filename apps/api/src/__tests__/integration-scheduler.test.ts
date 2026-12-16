@@ -143,6 +143,22 @@ describe("integration scheduler", () => {
     expect(() => stage("t", { cron, deadlineMs: 5_000 })).not.toThrow();
   });
 
+  it("records but never arms the tasks of a serve-only process", async () => {
+    vi.useFakeTimers();
+    scheduler.stop();
+    scheduler = createIntegrationScheduler({ runs, log, runTasks: false });
+    const handler = vi.fn(async () => {});
+    stage("interval", { everyMs: 60_000, deadlineMs: 5_000 }, handler);
+    stage("cron", { cron: "* * * * *", deadlineMs: 5_000 }, handler);
+    scheduler.activate(["demo"]);
+
+    expect(scheduler.activeTasks()).toEqual(new Map([["demo", new Set(["interval", "cron"])]]));
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(handler).not.toHaveBeenCalled();
+    expect(runs.table).toEqual([]);
+  });
+
   it("refuses a name the integration already scheduled", () => {
     stage("t", { everyMs: 60_000, deadlineMs: 5_000 });
     expect(() => stage("t", { cron: "0 * * * *", deadlineMs: 5_000 })).toThrow(/already scheduled/);

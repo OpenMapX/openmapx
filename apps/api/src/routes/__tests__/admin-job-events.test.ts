@@ -184,6 +184,25 @@ describe("GET /admin/jobs/:id/events", () => {
     },
   );
 
+  it("refuses the stream in a serve-only process, which publishes no job events", async () => {
+    vi.stubEnv("OPENMAPX_API_SERVE_ONLY", "1");
+    try {
+      mockGetActivityJob.mockResolvedValue(jobRow({ id: nextJobId() }));
+      const response = await app.inject({
+        method: "GET",
+        url: "/admin/jobs/0193e4a0-0000-7000-8001-000000000f02/events",
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.headers["content-type"]).toMatch(/^application\/json/);
+      expect(response.json()).toEqual({
+        error: expect.stringContaining("OPENMAPX_API_SERVE_ONLY"),
+      });
+      expect(mockGetActivityJob).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rejects data-manager sources and unknown jobs", async () => {
     mockGetActivityJob.mockResolvedValue(null);
     const dm = await app.inject({

@@ -41,6 +41,7 @@
       "OPENMAPX_PROXY_NETWORK": "${OPENMAPX_PROXY_NETWORK:-}",
       "OPENMAPX_CUSTOM_INTEGRATIONS_DIR": "${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}",
       "OPENMAPX_SAFE_MODE": "${OPENMAPX_SAFE_MODE:-}",
+      "OPENMAPX_API_SERVE_ONLY": "${OPENMAPX_API_SERVE_ONLY:-}",
       "OPENMAPX_API_RUNTIME_DIR": "/var/lib/openmapx/runtime",
       "OPENMAPX_EVENT_LOOP_WATCHDOG_MS": "${OPENMAPX_EVENT_LOOP_WATCHDOG_MS:-}",
       "DATABASE_URL": "postgresql://openmapx_api@openmapx-postgis:5432/openmapx",
