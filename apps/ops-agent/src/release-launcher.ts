@@ -525,7 +525,7 @@ async function removeReleaseHelper(
 }
 
 /** The execution of a reserved child recorded in the lease store directly. */
-export function reservedChildExecution(
+function reservedChildExecution(
   reservation: ControlChildReservation,
   deadlineAt: number,
 ): ExecutionRef {
