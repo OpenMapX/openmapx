@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:01:00.930Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/23276946",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, Piazza dei Cinquecento, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5016713, 41.901195],
+      "type": "region",
+      "rawCategory": "building/train_station",
+      "importance": 0.4958935680898877,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/251904108",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, Galleria Termini, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5025272, 41.9005815],
+      "type": "region",
+      "rawCategory": "railway/station",
+      "importance": 0.4958935680898877,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/8987989073",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, Galleria Termini, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5024251, 41.900357],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/8987989078",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, 1, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5026932, 41.9006101],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/1413072698",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, Via Marsala, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5079394, 41.8981389],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/8987989071",
+      "label": "Roma Termini",
+      "sublabel": "Roma Termini, Via Giovanni Giolitti, Esquilino, Municipio Roma I, Roma, Lazio, 00185, Italia",
+      "coordinates": [12.5023056, 41.900244],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

@@ -1,0 +1,38 @@
+{
+  "capture": {
+    "synthetic": true,
+    "note": "Synthetic, not recorded: models a geocoder chain whose index covers only Germany (for example a self-hosted Photon with a Germany extract). Rows are plausible local fuzzy matches with invented IDs; no request was made."
+  },
+  "autocomplete": [
+    {
+      "id": "synthetic:tokyo-restaurant-aachen",
+      "label": "Tokyo",
+      "sublabel": "Tokyo, Aachen, Deutschland",
+      "coordinates": [6.0871, 50.7712],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "synthetic:tokyo-sushi-koeln",
+      "label": "Tokyo Sushi",
+      "sublabel": "Tokyo Sushi, Köln, Deutschland",
+      "coordinates": [6.9497, 50.9375],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "synthetic:tokiostrasse-berlin",
+      "label": "Tokioer Straße",
+      "sublabel": "Tokioer Straße, Berlin, Deutschland",
+      "coordinates": [13.3384, 52.5508],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

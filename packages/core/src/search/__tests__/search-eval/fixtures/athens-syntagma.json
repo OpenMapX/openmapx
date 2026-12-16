@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:04:08.432Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/5374534510",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Βασιλίσσης Αμαλίας, Κολωνάκι, Πλάκα, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7356676, 37.9754953],
+      "type": "region",
+      "rawCategory": "railway/station",
+      "importance": 0.3733250944850813,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/5587467845",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Βασιλίσσης Αμαλίας, 2η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7354098, 37.9744246],
+      "type": "region",
+      "rawCategory": "railway/tram_stop",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/7480425252",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Βασιλίσσης Αμαλίας, Κολωνάκι, Πλάκα, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7356868, 37.9754957],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/10101886917",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Βασιλίσσης Αμαλίας, 2η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7354792, 37.9741365],
+      "type": "street",
+      "rawCategory": "highway/bus_stop",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/7478372558",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Πλατεία Αγνώστου Στρατιώτου, Κολωνάκι, Πλάκα, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7357062, 37.9748526],
+      "type": "region",
+      "rawCategory": "railway/stop",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/940327783",
+      "label": "Σύνταγμα",
+      "sublabel": "Σύνταγμα, Βασιλίσσης Αμαλίας, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 57, Ελλάδα",
+      "coordinates": [23.7353381, 37.9744347],
+      "type": "region",
+      "rawCategory": "railway/tram_stop",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

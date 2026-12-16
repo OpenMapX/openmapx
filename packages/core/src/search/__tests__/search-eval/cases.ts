@@ -11,9 +11,37 @@ export interface Expectation {
   label?: string;
   type?: AutocompleteResult["type"];
   id?: string;
+  /** Case-insensitive regular expression source, tested against the row's raw category. */
+  rawCategory?: string;
   /** The row lies within this many kilometres of `near` (default: the case's map centre). */
   nearKm?: number;
   near?: LngLat;
+  /** The row lies within this many kilometres of the case's `route`. */
+  nearRouteKm?: number;
+}
+
+/** What a query in the measured set looks for, for its report line. */
+export type QueryKind = "address" | "stop" | "category" | "place" | "saved" | "recent" | "route";
+
+/** A labelled place (home, work or a custom label) as the saved-labels API returns it. */
+export interface EvalLabeledPlace {
+  id: string;
+  label: string;
+  icon: null;
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  placeId: string | null;
+}
+
+/** What the signed-in browser already holds when the query is typed. */
+export interface EvalLocalData {
+  labeledPlaces?: EvalLabeledPlace[];
+  /** Places saved to a list without a label. */
+  savedPlaces?: { name: string; address: string; coordinates: LngLat }[];
+  /** Recent search strings, newest first. */
+  recents?: string[];
 }
 
 export interface EvalCase {
@@ -23,6 +51,15 @@ export interface EvalCase {
   /** Map centre and zoom the search is typed at. */
   center: LngLat;
   zoom: number;
+  /**
+   * Member of the measured query set (`QUERY_SET`), which the web runner
+   * times through the search box's own hook; unset for ranking-only cases.
+   */
+  kind?: QueryKind;
+  /** Saved, labelled and recent data the search box can use without a request. */
+  local?: EvalLocalData;
+  /** A planned route, for route-relative queries. */
+  route?: LngLat[];
   /** Rows that must be shown; may be empty when only `enter` matters. */
   expect: Expectation[];
   /**
@@ -48,6 +85,57 @@ const ROME: LngLat = [12.4829, 41.8933];
 const AACHEN: LngLat = [6.084, 50.775];
 const OSLO: LngLat = [10.752, 59.911];
 const GERMANY: LngLat = [10.45, 51.16];
+const MADRID: LngLat = [-3.7038, 40.4168];
+const WARSAW: LngLat = [21.0122, 52.2297];
+const TOKYO: LngLat = [139.7671, 35.6812];
+const ATHENS: LngLat = [23.7275, 37.9838];
+
+/** A planned drive from Aachen to Cologne along the A4, for route-relative queries. */
+const AACHEN_COLOGNE: LngLat[] = [
+  [6.084, 50.775],
+  [6.13, 50.82],
+  [6.2, 50.86],
+  [6.33, 50.87],
+  [6.47, 50.88],
+  [6.6, 50.9],
+  [6.75, 50.92],
+  [6.88, 50.93],
+  [6.958, 50.942],
+];
+
+/** A signed-in user's labelled places in Aachen. */
+const AACHEN_LABELS: EvalLabeledPlace[] = [
+  {
+    id: "00000000-0000-4000-8000-000000000001",
+    label: "home",
+    icon: null,
+    name: "Pontstraße 50",
+    address: "Pontstraße 50, 52062 Aachen",
+    lat: 50.7801,
+    lng: 6.0793,
+    placeId: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000002",
+    label: "work",
+    icon: null,
+    name: "SuperC",
+    address: "Templergraben 57, 52062 Aachen",
+    lat: 50.7781,
+    lng: 6.0786,
+    placeId: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000003",
+    label: "Oma",
+    icon: null,
+    name: "Lousberg 12",
+    address: "Lousbergstraße 12, 52072 Aachen",
+    lat: 50.7849,
+    lng: 6.0756,
+    placeId: null,
+  },
+];
 
 const at = (center: LngLat, zoom: number) => ({ center, zoom });
 const berlin = at(BERLIN, 14);
@@ -60,6 +148,7 @@ const berlin = at(BERLIN, 14);
 export const EVAL_CASES: EvalCase[] = [
   {
     id: "berlin-coffee",
+    kind: "category",
     query: "coffee",
     lang: "en",
     ...berlin,
@@ -112,6 +201,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-kudamm-21",
+    kind: "address",
     query: "kurfürstendamm 21",
     lang: "de",
     ...berlin,
@@ -126,6 +216,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-brandenburger-tor",
+    kind: "place",
     query: "brandenburger tor",
     lang: "de",
     ...berlin,
@@ -133,6 +224,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-hauptbahnhof",
+    kind: "stop",
     query: "berlin hauptbahnhof",
     lang: "de",
     ...berlin,
@@ -189,6 +281,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-apotheke",
+    kind: "category",
     query: "apotheke",
     lang: "de",
     ...berlin,
@@ -260,6 +353,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "munich-hauptbahnhof",
+    kind: "stop",
     query: "hauptbahnhof",
     lang: "de",
     ...at(MUNICH, 13),
@@ -291,6 +385,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "paris-gare-de-lyon",
+    kind: "stop",
     query: "gare de lyon",
     lang: "fr",
     ...at(PARIS, 13),
@@ -298,6 +393,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "paris-boulangerie",
+    kind: "category",
     query: "boulangerie",
     lang: "fr",
     ...at(PARIS, 13),
@@ -305,6 +401,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "nyc-central-park",
+    kind: "place",
     query: "central park",
     lang: "en",
     ...at(NEW_YORK, 13),
@@ -319,6 +416,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "nyc-coffee",
+    kind: "category",
     query: "coffee",
     lang: "en",
     ...at(NEW_YORK, 13),
@@ -343,6 +441,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "london-kings-cross",
+    kind: "stop",
     query: "kings cross",
     lang: "en",
     ...at(LONDON, 13),
@@ -357,6 +456,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "aachen-hbf",
+    kind: "stop",
     query: "aachen hbf",
     lang: "de",
     ...at(AACHEN, 13),
@@ -371,6 +471,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "oslo-s",
+    kind: "stop",
     query: "oslo s",
     lang: "en",
     ...at(OSLO, 13),
@@ -406,6 +507,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-tankstelle",
+    kind: "category",
     query: "tankstelle",
     lang: "de",
     ...berlin,
@@ -506,6 +608,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-restaurant",
+    kind: "category",
     query: "restaurant",
     lang: "en",
     ...berlin,
@@ -600,6 +703,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-eiffel-tower",
+    kind: "place",
     query: "eiffel tower",
     lang: "en",
     ...berlin,
@@ -722,6 +826,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-friedrichstrasse-100",
+    kind: "address",
     query: "friedrichstraße 100 berlin",
     lang: "de",
     ...berlin,
@@ -730,10 +835,283 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "berlin-postcode-city",
+    kind: "address",
     query: "10115 berlin",
     lang: "de",
     ...berlin,
     expect: [{ within: 1, label: "^10115$" }],
     enter: { open: { label: "^10115$" } },
   },
+  // Measured query set additions: more languages and scripts, the browser's
+  // own saved and recent data, and route-relative wording.
+  {
+    id: "madrid-calle-alcala-50",
+    kind: "address",
+    query: "calle de alcalá 50",
+    lang: "es",
+    ...at(MADRID, 14),
+    expect: [{ within: 1, label: "alcal", nearKm: 5 }],
+  },
+  {
+    id: "rome-via-del-corso-300",
+    kind: "address",
+    query: "via del corso 300",
+    lang: "it",
+    ...at(ROME, 14),
+    expect: [{ within: 1, label: "corso", nearKm: 5 }],
+  },
+  {
+    id: "warsaw-marszalkowska-100",
+    kind: "address",
+    query: "marszałkowska 100",
+    lang: "pl",
+    ...at(WARSAW, 14),
+    expect: [{ within: 1, label: "marszałkowska", nearKm: 10 }],
+  },
+  {
+    id: "athens-ermou-10",
+    kind: "address",
+    query: "ερμού 10",
+    lang: "el",
+    ...at(ATHENS, 14),
+    expect: [{ within: 1, label: "ερμού", nearKm: 5 }],
+    knownGap:
+      "the geocoder answers with the businesses at Ερμού 10, labelled with their names, and no row for the address itself",
+  },
+  {
+    id: "paris-gare-du-nord",
+    kind: "stop",
+    query: "gare du nord",
+    lang: "fr",
+    ...at(PARIS, 13),
+    expect: [{ within: 1, label: "gare du nord", nearKm: 5 }],
+  },
+  {
+    id: "madrid-atocha",
+    kind: "stop",
+    query: "atocha",
+    lang: "es",
+    ...at(MADRID, 13),
+    expect: [{ within: 1, label: "atocha", nearKm: 5 }],
+  },
+  {
+    id: "rome-termini",
+    kind: "stop",
+    query: "roma termini",
+    lang: "it",
+    ...at(ROME, 13),
+    expect: [{ within: 1, label: "termini", nearKm: 5 }],
+  },
+  {
+    id: "warsaw-centralna",
+    kind: "stop",
+    query: "warszawa centralna",
+    lang: "pl",
+    ...at(WARSAW, 13),
+    expect: [{ within: 1, label: "centralna", nearKm: 5 }],
+  },
+  {
+    id: "tokyo-station",
+    kind: "stop",
+    query: "東京駅",
+    lang: "ja",
+    ...at(TOKYO, 13),
+    expect: [{ within: 1, label: "東京", nearKm: 3 }],
+  },
+  {
+    id: "athens-syntagma",
+    kind: "stop",
+    query: "σύνταγμα",
+    lang: "el",
+    ...at(ATHENS, 14),
+    expect: [{ within: 1, label: "σύνταγμα", nearKm: 3 }],
+  },
+  {
+    id: "madrid-farmacia",
+    kind: "category",
+    query: "farmacia",
+    lang: "es",
+    ...at(MADRID, 14),
+    expect: [{ within: 1, id: "category-pharmacies" }],
+    knownGap:
+      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+  },
+  {
+    id: "rome-supermercato",
+    kind: "category",
+    query: "supermercato",
+    lang: "it",
+    ...at(ROME, 14),
+    expect: [{ within: 1, id: "category-supermarkets" }],
+    knownGap:
+      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+  },
+  {
+    id: "warsaw-apteka",
+    kind: "category",
+    query: "apteka",
+    lang: "pl",
+    ...at(WARSAW, 14),
+    expect: [{ within: 1, id: "category-pharmacies" }],
+    knownGap:
+      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+  },
+  {
+    id: "tokyo-cafe",
+    kind: "category",
+    query: "カフェ",
+    lang: "ja",
+    ...at(TOKYO, 14),
+    expect: [{ within: 1, id: "category-cafes" }],
+    knownGap:
+      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+  },
+  {
+    id: "athens-pharmacy",
+    kind: "category",
+    query: "φαρμακείο",
+    lang: "el",
+    ...at(ATHENS, 14),
+    expect: [{ within: 1, id: "category-pharmacies" }],
+    knownGap:
+      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+  },
+  {
+    id: "aachen-label-home",
+    kind: "saved",
+    query: "home",
+    lang: "en",
+    ...at(AACHEN, 14),
+    local: { labeledPlaces: AACHEN_LABELS },
+    expect: [{ within: 1, type: "labeled_place", near: [6.0793, 50.7801], nearKm: 0.05 }],
+  },
+  {
+    id: "aachen-label-zuhause",
+    kind: "saved",
+    query: "zuhause",
+    lang: "de",
+    ...at(AACHEN, 14),
+    local: { labeledPlaces: AACHEN_LABELS },
+    expect: [{ within: 1, type: "labeled_place", near: [6.0793, 50.7801], nearKm: 0.05 }],
+  },
+  {
+    id: "aachen-label-custom",
+    kind: "saved",
+    query: "oma",
+    lang: "de",
+    ...at(AACHEN, 14),
+    local: { labeledPlaces: AACHEN_LABELS },
+    expect: [{ within: 1, type: "labeled_place", label: "^oma$" }],
+  },
+  {
+    id: "aachen-label-by-address",
+    kind: "saved",
+    query: "templergraben",
+    lang: "de",
+    ...at(AACHEN, 14),
+    local: { labeledPlaces: AACHEN_LABELS },
+    expect: [{ within: 1, type: "labeled_place", near: [6.0786, 50.7781], nearKm: 0.05 }],
+  },
+  {
+    id: "aachen-saved-list-place",
+    kind: "saved",
+    query: "wolkenlos",
+    lang: "de",
+    ...at(AACHEN, 14),
+    local: {
+      savedPlaces: [
+        {
+          name: "Kaffeerösterei Wolkenlos",
+          address: "Schanzenstraße 1, 20357 Hamburg",
+          coordinates: [9.9672, 53.5622],
+        },
+      ],
+    },
+    expect: [{ within: 1, label: "wolkenlos", near: [9.9672, 53.5622], nearKm: 0.2 }],
+    knownGap: "places saved to a list are not a search source; only labelled places are",
+  },
+  {
+    id: "aachen-recent",
+    kind: "recent",
+    query: "elisenbr",
+    lang: "de",
+    ...at(AACHEN, 14),
+    local: { recents: ["Elisenbrunnen", "Aachen Hbf"] },
+    expect: [{ within: 3, type: "recent_search", label: "^elisenbrunnen$" }],
+  },
+  {
+    id: "aachen-route-fuel-de",
+    kind: "route",
+    query: "tankstelle an der route",
+    lang: "de",
+    ...at(AACHEN, 12),
+    route: AACHEN_COLOGNE,
+    expect: [{ within: 3, rawCategory: "fuel", nearRouteKm: 1 }],
+    knownGap:
+      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+  },
+  {
+    id: "aachen-route-coffee-en",
+    kind: "route",
+    query: "coffee on my route",
+    lang: "en",
+    ...at(AACHEN, 12),
+    route: AACHEN_COLOGNE,
+    expect: [{ within: 3, rawCategory: "cafe|coffee", nearRouteKm: 1 }],
+    knownGap:
+      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+  },
+  {
+    id: "aachen-route-supermarket-fr",
+    kind: "route",
+    query: "supermarché sur l'itinéraire",
+    lang: "fr",
+    ...at(AACHEN, 12),
+    route: AACHEN_COLOGNE,
+    expect: [{ within: 3, rawCategory: "supermarket", nearRouteKm: 1 }],
+    knownGap:
+      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+  },
+  // Foreign places typed far from home. A geocoder that indexes only one
+  // region can answer them with a fuzzy local match; the `-regional` fixtures
+  // are synthetic stand-ins for such an index (see their `capture.note`).
+  {
+    id: "aachen-tokyo",
+    kind: "place",
+    query: "tokyo",
+    lang: "en",
+    ...at(AACHEN, 13),
+    expect: [{ within: 1, label: "^tokyo|^東京", near: TOKYO, nearKm: 60 }],
+  },
+  {
+    id: "aachen-tokyo-regional",
+    kind: "place",
+    query: "tokyo",
+    lang: "en",
+    ...at(AACHEN, 13),
+    expect: [{ within: 1, label: "^tokyo|^東京", near: TOKYO, nearKm: 60 }],
+    knownGap:
+      "a geocoder chain that covers only Germany answers with local fuzzy matches; nothing asks a wider geocoder or marks the foreign place as missing",
+  },
+  {
+    id: "aachen-eiffelturm",
+    kind: "place",
+    query: "eiffelturm",
+    lang: "de",
+    ...at(AACHEN, 13),
+    expect: [{ within: 1, label: "eiffel", near: PARIS, nearKm: 10 }],
+  },
+  {
+    id: "aachen-eiffelturm-regional",
+    kind: "place",
+    query: "eiffelturm",
+    lang: "de",
+    ...at(AACHEN, 13),
+    expect: [{ within: 1, label: "eiffel", near: PARIS, nearKm: 10 }],
+    knownGap:
+      "a geocoder chain that covers only Germany answers with local fuzzy matches; nothing asks a wider geocoder or marks the foreign place as missing",
+  },
 ];
+
+/** The measured query set: the cases with a `kind`, in file order. */
+export const QUERY_SET: EvalCase[] = EVAL_CASES.filter((evalCase) => evalCase.kind !== undefined);

@@ -1,0 +1,79 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T16:57:18.179Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/204377115",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Krucza, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-576, Polska",
+      "coordinates": [21.0189395, 52.2181986],
+      "type": "street",
+      "rawCategory": "highway/tertiary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/127683184",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Krucza, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-554, Polska",
+      "coordinates": [21.0174782, 52.2207192],
+      "type": "street",
+      "rawCategory": "highway/tertiary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/161634979",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Żelazna Brama, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-005, Polska",
+      "coordinates": [21.0080616, 52.235734],
+      "type": "street",
+      "rawCategory": "highway/secondary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/4949354",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Krucza, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-676, Polska",
+      "coordinates": [21.015598, 52.2235868],
+      "type": "street",
+      "rawCategory": "highway/secondary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/974432101",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Centrum, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-061, Polska",
+      "coordinates": [21.0072104, 52.2377145],
+      "type": "street",
+      "rawCategory": "highway/secondary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/4949355",
+      "label": "Marszałkowska",
+      "sublabel": "Marszałkowska, Koszyki, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-693, Polska",
+      "coordinates": [21.0119122, 52.2291923],
+      "type": "street",
+      "rawCategory": "highway/secondary",
+      "importance": 0.4417491314623472,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

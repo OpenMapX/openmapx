@@ -1,0 +1,134 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:09:22.299Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/442426224",
+      "label": "Templergraben",
+      "sublabel": "Templergraben, Aachen, Deutschland",
+      "coordinates": [6.080184, 50.7786142],
+      "type": "street",
+      "rawCategory": "highway/unclassified",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Templergraben",
+        "normalized": "templergraben"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/956155852",
+      "label": "Templergraben",
+      "sublabel": "Templergraben, Aachen, Deutschland",
+      "coordinates": [6.0786182, 50.777705],
+      "type": "street",
+      "rawCategory": "highway/pedestrian",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Templergraben",
+        "normalized": "templergraben"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/27489046",
+      "label": "Templergraben",
+      "sublabel": "Templergraben, Aachen, Deutschland",
+      "coordinates": [6.0795358, 50.7782502],
+      "type": "street",
+      "rawCategory": "highway/tertiary",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Templergraben",
+        "normalized": "templergraben"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/30440683",
+      "label": "Sammelbau Templergraben",
+      "sublabel": "Sammelbau Templergraben, Templergraben 64, Aachen, Deutschland",
+      "coordinates": [6.0793151, 50.7774143],
+      "type": "address",
+      "rawCategory": "building/university",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Sammelbau Templergraben",
+        "normalized": "sammelbau templergraben"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/567136146",
+      "label": "Mensa Bistro Templergraben",
+      "sublabel": "Mensa Bistro Templergraben, Templergraben 55, Aachen, Deutschland",
+      "coordinates": [6.0782301, 50.7779019],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Mensa Bistro Templergraben",
+        "normalized": "mensa bistro templergraben"
+      },
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/206118072",
+      "label": "Tempelsgraben",
+      "sublabel": "Tempelsgraben, Geiersnest Ost, Deutschland",
+      "coordinates": [9.8181742, 50.2343438],
+      "type": "poi",
+      "rawCategory": "waterway/stream",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/1558799507",
+      "label": "Tempelsgraben",
+      "sublabel": "Tempelsgraben, Schondra, Deutschland",
+      "coordinates": [9.8200588, 50.2371098],
+      "type": "poi",
+      "rawCategory": "waterway/stream",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/1558799506",
+      "label": "Tempelsgraben",
+      "sublabel": "Tempelsgraben, Geiersnest Ost, Deutschland",
+      "coordinates": [9.8196705, 50.2359391],
+      "type": "poi",
+      "rawCategory": "waterway/stream",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/1558799511",
+      "label": "Tempelsgraben",
+      "sublabel": "Tempelsgraben, Schondra, Deutschland",
+      "coordinates": [9.8223596, 50.2299563],
+      "type": "poi",
+      "rawCategory": "waterway/stream",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/1558799512",
+      "label": "Tempelsgraben",
+      "sublabel": "Tempelsgraben, Geiersnest Ost, Deutschland",
+      "coordinates": [9.8233716, 50.2295458],
+      "type": "poi",
+      "rawCategory": "waterway/stream",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

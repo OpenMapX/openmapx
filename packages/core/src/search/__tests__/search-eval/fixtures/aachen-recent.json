@@ -1,0 +1,39 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:13:03.283Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/12160822",
+      "label": "Elisenbrücke",
+      "sublabel": "Elisenbrücke, Hessellohe, Neuburg an der Donau, Landkreis Neuburg-Schrobenhausen, Bayern, 86633, Deutschland",
+      "coordinates": [11.1816481, 48.7390875],
+      "type": "street",
+      "rawCategory": "highway/secondary",
+      "importance": 0.05339276493476765,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:way/1535900487",
+      "label": "Elisenbrücke",
+      "sublabel": "Elisenbrücke, Hessellohe, Neuburg an der Donau, Landkreis Neuburg-Schrobenhausen, Bayern, 86633, Deutschland",
+      "coordinates": [11.1816481, 48.7390801],
+      "type": "region",
+      "rawCategory": "man_made/bridge",
+      "importance": 0.00005943160143430255,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

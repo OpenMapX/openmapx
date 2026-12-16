@@ -1,0 +1,109 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:13:11.340Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/5920330985",
+      "label": "My's coffee house",
+      "sublabel": "My's coffee house, National Highway Route 56, Seiyo, Japan",
+      "coordinates": [132.5119674, 33.4158415],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/6553934929",
+      "label": "My Coffee",
+      "sublabel": "My Coffee, الطريق الوطنية تونس - بنزرت, Tunisia",
+      "coordinates": [10.0398565, 37.0400437],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/7786788435",
+      "label": "My Coffee",
+      "sublabel": "My Coffee, الطريق الوطنية تونس - رأس جدير, Tunisia",
+      "coordinates": [10.7600401, 34.7858621],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13975198501",
+      "label": "My Indie Coffee",
+      "sublabel": "My Indie Coffee, Victoria Street 50, Aurora, Canada",
+      "coordinates": [-79.465774, 43.9974497],
+      "type": "poi",
+      "rawCategory": "shop/coffee",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/13710779601",
+      "label": "Wish Coffee",
+      "sublabel": "Wish Coffee, National Route 14 - HCM Highway, Vietnam",
+      "coordinates": [108.0032841, 13.7990218],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/5497999221",
+      "label": "Great coffee",
+      "sublabel": "Great coffee, National Route 25, Phú Hòa, Vietnam",
+      "coordinates": [109.2392628, 13.0383724],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/6632111386",
+      "label": "my time coffee bar",
+      "sublabel": "my time coffee bar, Rruga Onhezmi, Saranda, Albania",
+      "coordinates": [20.0090271, 39.87499],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3460612821",
+      "label": "Mos Mos Coffee",
+      "sublabel": "Mos Mos Coffee, PATH Main Route, Toronto, Canada",
+      "coordinates": [-79.3830553, 43.6432354],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3468561288",
+      "label": "M Square Coffee Co.",
+      "sublabel": "M Square Coffee Co., PATH Main Route, Toronto, Canada",
+      "coordinates": [-79.3836704, 43.6509417],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/11632767198",
+      "label": "The Brick Room Coffee",
+      "sublabel": "The Brick Room Coffee, PATH Main Route, Toronto, Canada",
+      "coordinates": [-79.3789339, 43.64627],
+      "type": "poi",
+      "rawCategory": "amenity/cafe",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

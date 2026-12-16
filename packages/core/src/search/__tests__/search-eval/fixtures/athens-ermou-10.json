@@ -1,0 +1,39 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T16:58:43.524Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/3768685067",
+      "label": "The Body Shop",
+      "sublabel": "The Body Shop, 10, Ερμού, Monastiràki, Πλάκα, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 63, Ελλάδα",
+      "coordinates": [23.7326695, 37.9759579],
+      "type": "poi",
+      "rawCategory": "shop/cosmetics",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3987829285",
+      "label": "Xaris Kazakos",
+      "sublabel": "Xaris Kazakos, 10, Ερμού, Monastiràki, Πλάκα, 1η Κοινότητα Αθηνών, Αθήνα, Δήμος Αθηναίων, Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών, Περιφέρεια Αττικής, Αποκεντρωμένη Διοίκηση Αττικής, 105 63, Ελλάδα",
+      "coordinates": [23.7327472, 37.9759533],
+      "type": "poi",
+      "rawCategory": "shop/shoes",
+      "importance": 0.00008327382314789071,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

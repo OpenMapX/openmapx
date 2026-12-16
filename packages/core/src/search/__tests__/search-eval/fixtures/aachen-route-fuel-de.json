@@ -1,0 +1,28 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:14:10.537Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/2088647671",
+      "label": "Hornbach Tankstelle",
+      "sublabel": "Hornbach Tankstelle, Hornbachstraße 1, Bornheim, Deutschland",
+      "coordinates": [8.1737932, 49.2145528],
+      "type": "poi",
+      "rawCategory": "amenity/fuel",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}

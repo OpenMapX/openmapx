@@ -1,0 +1,152 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:13:22.670Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/6400846107",
+      "label": "Ziko Apteka",
+      "sublabel": "Ziko Apteka, 45, Nowy Świat, Centrum, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-363, Polska",
+      "coordinates": [21.0184065, 52.234843],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/5167609676",
+      "label": "Ziko Apteka",
+      "sublabel": "Ziko Apteka, 9, Świętokrzyska, Centrum, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 05-077, Polska",
+      "coordinates": [21.0159114, 52.2364693],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/2534667586",
+      "label": "Ziko Apteka",
+      "sublabel": "Ziko Apteka, 34/50, Koszykowa, Koszyki, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-677, Polska",
+      "coordinates": [21.0140872, 52.2229261],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/13781789690",
+      "label": "Apteka Sztuki",
+      "sublabel": "Apteka Sztuki, 3/5, Aleja Wyzwolenia, Krucza, Śródmieście Południowe, Śródmieście, Warszawa, województwo mazowieckie, 00-569, Polska",
+      "coordinates": [21.0224911, 52.2194671],
+      "type": "poi",
+      "rawCategory": "tourism/gallery",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/5542020514",
+      "label": "Ziko Apteka",
+      "sublabel": "Ziko Apteka, 27, Dobra, Powiśle-Skarpa, Powiśle, Śródmieście, Warszawa, województwo mazowieckie, 00-344, Polska",
+      "coordinates": [21.0277212, 52.2381446],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3839329057",
+      "label": "Ziko Apteka",
+      "sublabel": "Ziko Apteka, 140, Marszałkowska, Centrum, Śródmieście Północne, Śródmieście, Warszawa, województwo mazowieckie, 00-005, Polska",
+      "coordinates": [21.0081728, 52.2366796],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008366292820625647,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [
+    {
+      "qid": "Q102174228",
+      "name": "Apteka Dobrogo Dnia",
+      "description": "Pharmacy chain in Ukraine",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Apteka Dobrogo Dnia",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q117617038",
+      "name": "Apteka optovyh c‥",
+      "description": "Pharmacy chain in Ukraine",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Apteka optovyh c‥",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q117705836",
+      "name": "Apteka 911",
+      "description": "Pharmacy chain in Ukraine",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Apteka 911",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q126917867",
+      "name": "Apteka.ru",
+      "description": "Russian online pharmacy",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Apteka.ru",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q127690380",
+      "name": "Apteka Antey",
+      "description": "Russian pharmacy chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Apteka Antey",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q130243797",
+      "name": "Gemini",
+      "description": "Polish pharmacy chain",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "apteka gemini",
+      "presence": "here"
+    },
+    {
+      "qid": "Q62563833",
+      "name": "Dbam o Zdrowie",
+      "description": "pharmacy chain in Poland",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "apteka dbam o zdrowie",
+      "presence": "here"
+    },
+    {
+      "qid": "Q117705687",
+      "name": "3i",
+      "description": "Pharmacy chain in Ukraine",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "apteka 3i",
+      "presence": "elsewhere"
+    }
+  ],
+  "presets": []
+}

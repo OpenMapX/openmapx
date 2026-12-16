@@ -1,0 +1,142 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:04:26.786Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:way/262476542",
+      "label": "Farmacia",
+      "sublabel": "Farmacia, Calle de Ibiza, Ibiza, Retiro, Madrid, Comunidad de Madrid, 28009, España",
+      "coordinates": [-3.6723106, 40.4188122],
+      "type": "region",
+      "rawCategory": "building/hospital",
+      "importance": 0.00008580834668493199,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3214404249",
+      "label": "farmacia",
+      "sublabel": "farmacia, 6, Paseo de Extremadura, Puerta del Ángel, Latina, Madrid, Comunidad de Madrid, 28011, España",
+      "coordinates": [-3.7254912, 40.4141239],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008580834668493199,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3170766305",
+      "label": "farmacia",
+      "sublabel": "farmacia, 3, Calle de Edgar Neville, Cuatro Caminos, Tetuán, Madrid, Comunidad de Madrid, 28020, España",
+      "coordinates": [-3.697215, 40.4471576],
+      "type": "poi",
+      "rawCategory": "amenity/pharmacy",
+      "importance": 0.00008580834668493199,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/1547803902",
+      "label": "Farmacia",
+      "sublabel": "Farmacia, Correzzola, Padova, Véneto, 35020, Italia",
+      "coordinates": [12.0783947, 45.2342663],
+      "type": "region",
+      "rawCategory": "place/hamlet",
+      "importance": 0.45797629568530157,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/13701584758",
+      "label": "Farmacia",
+      "sublabel": "Farmacia, Itagüí, Valle de Aburrá, Antioquia, RAP del Agua y la Montaña, 050023, Colombia",
+      "coordinates": [-75.5969287, 6.1938389],
+      "type": "region",
+      "rawCategory": "natural/land",
+      "importance": 0.10672322652018003,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [
+    {
+      "qid": "Q120912411",
+      "name": "Farmacia",
+      "description": "Pharmacy chain in Ukraine",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacia",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q12630914",
+      "name": "Farmacia",
+      "description": "Pharmacy chain in Croatia",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacia",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q132153790",
+      "name": "Farmacias Roma",
+      "description": "pharmacy chain in Baja California, Mexico",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Roma",
+      "presence": "unknown"
+    },
+    {
+      "qid": "Q62564610",
+      "name": "Farmacias Similares",
+      "description": "pharmacy chain in North, Central and South America, and Japan",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Similares",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q113186201",
+      "name": "Farmacias Unión",
+      "description": "pharmacy chain in Mexico",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Unión",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q113186480",
+      "name": "Farmacias Yza",
+      "description": "pharmacy chain in Mexico",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Yza",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q5435609",
+      "name": "Farmacias Guadalajara",
+      "description": "Mexican pharmacy chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Guadalajara",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q5435613",
+      "name": "Farmacias Benavides",
+      "description": "Mexican pharmacy chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Farmacias Benavides",
+      "presence": "elsewhere"
+    }
+  ],
+  "presets": []
+}

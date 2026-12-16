@@ -1,0 +1,46 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T21:13:45.756Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [],
+  "aggregate": [],
+  "brands": [
+    {
+      "qid": "Q11294597",
+      "name": "Caffè Veloce",
+      "description": "Japanese coffee shop chain operated by C-United",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "カフェ・ベローチェ",
+      "presence": "here"
+    },
+    {
+      "qid": "Q131692144",
+      "name": "Café de Crié",
+      "description": "Japanese chain of French-style cafes",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "カフェ・ド・クリエ",
+      "presence": "here"
+    },
+    {
+      "qid": "Q11289828",
+      "name": "Excelsior Caffé",
+      "description": "coffeehouse chain in Japan",
+      "kind": ["brand"],
+      "matchedOn": "alias",
+      "matchedValue": "エクセルシオール カフェ",
+      "presence": "here"
+    }
+  ],
+  "presets": []
+}

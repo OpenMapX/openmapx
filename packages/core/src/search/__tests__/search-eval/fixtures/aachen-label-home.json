@@ -1,0 +1,466 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:07:30.979Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/8323979880",
+      "label": "Home & Beauty Store",
+      "sublabel": "Home & Beauty Store, Kapellenstraße 22, Aachen, Germany",
+      "coordinates": [6.0927245, 50.7612582],
+      "type": "poi",
+      "rawCategory": "shop/clothes",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/200487234",
+      "label": "Home Asia Supermarkt",
+      "sublabel": "Home Asia Supermarkt, Vaalser Straße 236, Aachen, Germany",
+      "coordinates": [6.0595923, 50.7696846],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/14039857270",
+      "label": "Home Asia Buffet",
+      "sublabel": "Home Asia Buffet, Vaalser Straße 234, Aachen, Germany",
+      "coordinates": [6.0595465, 50.769587],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/37101240",
+      "label": "Home de' Luxe",
+      "sublabel": "Home de' Luxe, Elsassstraße 130, Aachen, Germany",
+      "coordinates": [6.1225099, 50.7776966],
+      "type": "poi",
+      "rawCategory": "shop/furniture",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/9833807463",
+      "label": "Homeburgers",
+      "sublabel": "Homeburgers, Komphausbadstraße 25, Aachen, Germany",
+      "coordinates": [6.088899, 50.7766764],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/6748298",
+      "label": "Homerusstraat",
+      "sublabel": "Homerusstraat, Heerlen, Netherlands",
+      "coordinates": [5.9716294, 50.8862611],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/584037311",
+      "label": "Home",
+      "sublabel": "Home, Zülpich, Germany",
+      "coordinates": [6.7234296, 50.700824],
+      "type": "address",
+      "rawCategory": "building/grandstand",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/4555017691",
+      "label": "Home",
+      "sublabel": "Home, Kopper Straße, Wallersheim, Germany",
+      "coordinates": [6.561649, 50.177303],
+      "type": "poi",
+      "rawCategory": "historic/monument",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/198730355",
+      "label": "Home",
+      "sublabel": "Home, Taubenweg 2, Traben-Trarbach, Germany",
+      "coordinates": [7.1263951, 49.9557366],
+      "type": "address",
+      "rawCategory": "building/yes",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/11570720002",
+      "label": "Home",
+      "sublabel": "Home, Sichelstraße, Trier, Germany",
+      "coordinates": [6.6464229, 49.7572719],
+      "type": "poi",
+      "rawCategory": "office/property_management",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/1327272759",
+      "label": "Home",
+      "sublabel": "Home, Markt 24, Wemmel, Belgium",
+      "coordinates": [4.3064424, 50.9100206],
+      "type": "poi",
+      "rawCategory": "shop/gift",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/130107853",
+      "label": "Homer",
+      "sublabel": "Homer, Raesfeld, Germany",
+      "coordinates": [6.773991, 51.7817118],
+      "type": "region",
+      "rawCategory": "place/hamlet",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/26230623",
+      "label": "Home 4",
+      "sublabel": "Home 4, Laura-Oelbermann-Promenade, Cologne, Germany",
+      "coordinates": [6.9677362, 50.9233992],
+      "type": "address",
+      "rawCategory": "building/apartments",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/8015555",
+      "label": "Homek",
+      "sublabel": "Homek, Erkelenz, Germany",
+      "coordinates": [6.2836757, 51.0775139],
+      "type": "street",
+      "rawCategory": "highway/residential",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:way/306851852",
+      "label": "Homek",
+      "sublabel": "Homek, Erkelenz, Germany",
+      "coordinates": [6.2856779, 51.0765803],
+      "type": "street",
+      "rawCategory": "highway/service",
+      "provider": "geocoding-photon"
+    },
+    {
+      "id": "osm:node/3898910611",
+      "label": "Homei",
+      "sublabel": "Homei, Markt 5, Bonn, Germany",
+      "coordinates": [7.1023375, 50.735044],
+      "type": "poi",
+      "rawCategory": "amenity/restaurant",
+      "provider": "geocoding-photon"
+    }
+  ],
+  "aggregate": [
+    {
+      "id": "oa:PAHO",
+      "ids": {
+        "oa": "PAHO",
+        "iata": "HOM",
+        "icao": "PAHO"
+      },
+      "label": "Homer Airport",
+      "sublabel": "Homer, US",
+      "coordinates": [-151.479235, 59.644456],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Homer Airport",
+        "normalized": "homer airport"
+      },
+      "importance": 0.7,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:KHST",
+      "ids": {
+        "oa": "KHST",
+        "iata": "HST",
+        "icao": "KHST"
+      },
+      "label": "Homestead Air Reserve Base",
+      "sublabel": "Homestead, US",
+      "coordinates": [-80.383598, 25.4886],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Homestead Air Reserve Base",
+        "normalized": "homestead air reserve base"
+      },
+      "importance": 0.7,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:KXTA",
+      "ids": {
+        "oa": "KXTA"
+      },
+      "label": "Homey (Area 51) Airport",
+      "sublabel": "Groom Lake, US",
+      "coordinates": [-115.81099700927734, 37.23500061035156],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Homey (Area 51) Airport",
+        "normalized": "homey area 51 airport"
+      },
+      "importance": 0.7,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:GB-0841",
+      "ids": {
+        "oa": "GB-0841"
+      },
+      "label": "Home Farm Airstrip",
+      "sublabel": "Ebrington, Gloucestershire, GB",
+      "coordinates": [-1.729, 52.0533],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Home Farm Airstrip",
+        "normalized": "home farm airstrip"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:GB-0921",
+      "ids": {
+        "oa": "GB-0921"
+      },
+      "label": "Home Farm Airstrip",
+      "sublabel": "Shipston-on-Stour, Warwickshire, GB",
+      "coordinates": [-1.71938, 52.10795],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Home Farm Airstrip",
+        "normalized": "home farm airstrip"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:Y91",
+      "ids": {
+        "oa": "Y91"
+      },
+      "label": "Home Acres Sky Ranch Airport",
+      "sublabel": "Lake City, US",
+      "coordinates": [-85.17120361328125, 44.3203010559082],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Home Acres Sky Ranch Airport",
+        "normalized": "home acres sky ranch airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:US-10035",
+      "ids": {
+        "oa": "US-10035"
+      },
+      "label": "Home Free Airport",
+      "sublabel": "Steward, US",
+      "coordinates": [-89.021797, 41.803398],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Home Free Airport",
+        "normalized": "home free airport"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    },
+    {
+      "id": "oa:US-5182",
+      "ids": {
+        "oa": "US-5182"
+      },
+      "label": "Home Field",
+      "sublabel": "Madison, US",
+      "coordinates": [-83.355257, 33.607911],
+      "type": "poi",
+      "rawCategory": "aeroway/aerodrome",
+      "searchMatch": {
+        "kind": "name",
+        "value": "Home Field",
+        "normalized": "home field"
+      },
+      "importance": 0.2,
+      "provider": "knowledge-ourairports"
+    }
+  ],
+  "brands": [
+    {
+      "qid": "Q131470016",
+      "name": "Home",
+      "description": "Georgian houseware shop chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Home",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q17322325",
+      "name": "home24",
+      "description": "German furniture retail company",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "home24",
+      "presence": "here"
+    },
+    {
+      "qid": "Q140000494",
+      "name": "Home Federal Bank of Tennessee",
+      "description": "Tennessee based bank",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Home Federal Bank of Tennessee",
+      "presence": "unknown"
+    },
+    {
+      "qid": "Q60762481",
+      "name": "HomeStreet Bank",
+      "description": "American bank",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "HomeStreet Bank",
+      "presence": "unknown"
+    },
+    {
+      "qid": "Q111528716",
+      "name": "Homeslice",
+      "description": "Pizza restaurant brand",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Homeslice",
+      "presence": "unknown"
+    },
+    {
+      "qid": "Q16995746",
+      "name": "Home Run Inn",
+      "description": "American pizza chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Home Run Inn",
+      "presence": "unknown"
+    },
+    {
+      "qid": "Q3139611",
+      "name": "Home Hardware",
+      "description": "Canadian retail store chain",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Home Hardware",
+      "presence": "elsewhere"
+    },
+    {
+      "qid": "Q115575403",
+      "name": "Home Credit Bank Kazakhstan",
+      "description": "Kazakhstan's bank",
+      "kind": ["brand"],
+      "matchedOn": "name",
+      "matchedValue": "Home Credit Bank Kazakhstan",
+      "presence": "elsewhere"
+    }
+  ],
+  "presets": [
+    {
+      "id": "amenity/social_facility/homeless_shelter",
+      "name": "Homeless Shelter",
+      "tags": {
+        "amenity": "social_facility",
+        "social_facility": "shelter",
+        "social_facility:for": "homeless"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Homeless Shelter"
+    },
+    {
+      "id": "healthcare/alternative/homeopathy",
+      "name": "Homeopath",
+      "tags": {
+        "healthcare": "alternative",
+        "healthcare:speciality": "homeopathy"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Homeopath"
+    },
+    {
+      "id": "amenity/community_centre/club_home",
+      "name": "Club Home",
+      "tags": {
+        "amenity": "community_centre",
+        "community_centre": "club_home"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Club Home"
+    },
+    {
+      "id": "amenity/social_facility/group_home",
+      "name": "Elderly Group Home",
+      "tags": {
+        "amenity": "social_facility",
+        "social_facility": "group_home",
+        "social_facility:for": "senior"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Elderly Group Home"
+    },
+    {
+      "id": "amenity/social_facility/nursing_home",
+      "name": "Nursing Home",
+      "tags": {
+        "amenity": "social_facility",
+        "social_facility": "nursing_home",
+        "social_facility:for": "senior"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Nursing Home"
+    },
+    {
+      "id": "landuse/residential/trailer_park",
+      "name": "Mobile Home Park",
+      "tags": {
+        "residential": "trailer_park"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Mobile Home Park"
+    },
+    {
+      "id": "shop/funeral_directors",
+      "name": "Funeral Home",
+      "tags": {
+        "shop": "funeral_directors"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Funeral Home"
+    },
+    {
+      "id": "building/static_caravan",
+      "name": "Mobile Home",
+      "tags": {
+        "building": "static_caravan"
+      },
+      "matchedOn": "name",
+      "matchedValue": "Mobile Home"
+    }
+  ]
+}

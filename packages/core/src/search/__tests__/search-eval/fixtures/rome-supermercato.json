@@ -1,0 +1,69 @@
+{
+  "capture": {
+    "protocolVersion": 1,
+    "layer": "adapted-api",
+    "representation": "selected-fields",
+    "recordedAt": "2026-12-15T17:05:15.638Z",
+    "captureCodeRevision": "74c597ce3a82faae4aedd278876d00fb47944f1e",
+    "captureWorkingTreeDirty": true,
+    "apiOrigin": "http://127.0.0.1:3105",
+    "deploymentRevision": null,
+    "sourceRevisions": null,
+    "upstreamPayloadCaptured": false
+  },
+  "autocomplete": [
+    {
+      "id": "osm:node/13484745438",
+      "label": "Elite Supermercato",
+      "sublabel": "Elite Supermercato, 219, Viale di Trastevere, Monteverde, Municipio Roma XII, Roma, Lazio, 00153, Italia",
+      "coordinates": [12.4657779, 41.8782705],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/4349794699",
+      "label": "Supermercato Affare Fatto",
+      "sublabel": "Supermercato Affare Fatto, 88, Viale Aventino, Ripa, Municipio Roma I, Roma, Lazio, 00154, Italia",
+      "coordinates": [12.4862664, 41.8825106],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/3736263596",
+      "label": "Supermercato Tigre",
+      "sublabel": "Supermercato Tigre, 19, Via Andrea Busiri Vici, Monteverde, Municipio Roma XII, Roma, Lazio, 00152, Italia",
+      "coordinates": [12.4580439, 41.8828679],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/12026840325",
+      "label": "Supermercato Carrefour Express",
+      "sublabel": "Supermercato Carrefour Express, 54/56, Via della Vite, Colonna, Municipio Roma I, Roma, Lazio, 00187, Italia",
+      "coordinates": [12.4818809, 41.9040201],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    },
+    {
+      "id": "osm:node/6548618185",
+      "label": "Supermercato Elite",
+      "sublabel": "Supermercato Elite, 234, Via Cavour, Monti, Municipio Roma I, Roma, Lazio, 00184, Italia",
+      "coordinates": [12.493355, 41.8945704],
+      "type": "poi",
+      "rawCategory": "shop/supermarket",
+      "importance": 0.00008896238651097914,
+      "provider": "geocoding-nominatim"
+    }
+  ],
+  "aggregate": [],
+  "brands": [],
+  "presets": []
+}
