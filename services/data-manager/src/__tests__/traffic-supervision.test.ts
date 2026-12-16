@@ -117,7 +117,7 @@ describe("maintenance pause reporting", () => {
     clock += 10 * 60_000;
     reporter.paused(read);
     expect(messages).toEqual([
-      "Traffic worker paused for Valhalla maintenance rebuild-extract (job bbbbbbbbbbbbbbbb, started 2026-10-30T15:44:08.055Z); it resumes when the maintenance fence is removed",
+      "Traffic writer paused for Valhalla maintenance rebuild-extract (job bbbbbbbbbbbbbbbb, started 2026-10-30T15:44:08.055Z); it resumes when the maintenance fence is removed",
     ]);
 
     clock = started + 36 * 60_000;
@@ -127,13 +127,13 @@ describe("maintenance pause reporting", () => {
     clock += 30 * 60_000;
     reporter.paused(read);
     expect(messages.filter((message) => message.includes("still paused"))).toHaveLength(2);
-    expect(messages[1]).toContain("longer than any maintenance runs");
+    expect(messages[1]).toContain("check Valhalla health and maintenance logs");
     expect(reads).toBe(1);
 
     reporter.resumed();
     reporter.resumed();
     expect(messages.at(-1)).toBe(
-      "Traffic worker resumed after Valhalla maintenance job bbbbbbbbbbbbbbbb",
+      "Traffic writer resumed after Valhalla maintenance job bbbbbbbbbbbbbbbb",
     );
     expect(messages).toHaveLength(4);
   });
@@ -146,7 +146,7 @@ describe("maintenance pause reporting", () => {
     });
     reporter.paused(() => "not json");
     expect(messages).toEqual([
-      "Traffic worker paused for Valhalla maintenance (job unknown, started 2026-10-30T15:44:08.055Z); it resumes when the maintenance fence is removed",
+      "Traffic writer paused for Valhalla maintenance (job unknown, started 2026-10-30T15:44:08.055Z); it resumes when the maintenance fence is removed",
     ]);
   });
 

@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const opsCalls: unknown[] = [];
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: vi.fn(async (operation: unknown) => {
+vi.mock("../jobs/traffic/maintenance.js", () => ({
+  requestTrafficMaintenance: vi.fn(async (operation: unknown) => {
     opsCalls.push(operation);
     return { changed: true };
   }),
@@ -59,13 +59,13 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     vi.unstubAllEnvs();
     await rm(dataDir, { recursive: true, force: true });
   });
-  it("runs the typed agent operation and streams only covered forward/back edges into the map", async () => {
+  it("runs the typed watchdog request and streams only covered forward/back edges into the map", async () => {
     await writeEdges(join(dataDir, "valhalla", "osm-pbf", "valhalla_tiles", "way_edges.txt"), [
       "123,1,73160266,0,110268746",
       "999,1,555",
     ]);
     const result = await refreshWaysToEdges(new Set([123]));
-    expect(opsCalls).toEqual([{ kind: "valhalla.traffic.refreshWaysToEdges" }]);
+    expect(opsCalls).toEqual([{ plan: "refreshWaysToEdges" }]);
     expect(result).toEqual({ wayCount: 1, edgeCount: 2, shortcutCount: null });
     const written = JSON.parse(await readFile(outputPath, "utf8"));
     expect(written).toEqual({
@@ -99,10 +99,10 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     await refreshWaysToEdges(new Set([2]));
     expect(Object.keys(JSON.parse(await readFile(outputPath, "utf8")))).toEqual(["2"]);
   });
-  it("propagates a failed agent operation instead of reading or writing a map", async () => {
-    const { runOpsOperation } = await import("../ops-client.js");
-    vi.mocked(runOpsOperation).mockRejectedValueOnce(
-      new Error("Operation valhalla.traffic.refreshWaysToEdges did not succeed (runtime)"),
+  it("propagates a failed watchdog request instead of reading or writing a map", async () => {
+    const { requestTrafficMaintenance } = await import("../jobs/traffic/maintenance.js");
+    vi.mocked(requestTrafficMaintenance).mockRejectedValueOnce(
+      new Error("Way map refresh did not succeed (runtime)"),
     );
     await expect(refreshWaysToEdges(new Set([123]))).rejects.toThrow(/did not succeed/);
     await expect(readFile(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
@@ -126,7 +126,7 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       BigInt(edge.level) | (BigInt(edge.tile) << 3n) | (BigInt(edge.index) << 25n);
     // Way 500 is the last edge under the motorway fixture's shortcut.
     const coveredPart = MOTORWAY.parts[3] as (typeof MOTORWAY.parts)[number];
-    /** The record the agent's maintenance leaves beside `traffic.tar`. */
+    /** The record the watchdog leaves beside `traffic.tar`. */
     const writeGeneration = (generation: string) =>
       writeFile(
         join(dataDir, "valhalla", "osm-pbf", "traffic-generations.json"),

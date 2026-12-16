@@ -61,13 +61,11 @@ export async function recoverTrafficWriterLock(options: {
   await rm(lock, { recursive: true, force: true });
 }
 
-// The agent bounds a maintenance job at 30 minutes; a pause past that (with
-// slack for stopping and starting Valhalla) means the job is no longer running.
 const MAINTENANCE_OVERDUE_MS = 35 * 60_000;
 const MAINTENANCE_OVERDUE_REPEAT_MS = 30 * 60_000;
 
 /**
- * Says why the supervisor keeps its worker stopped while the maintenance
+ * Says why the supervisor pauses expiry while the maintenance
  * fence is present: once on pausing, again whenever the pause outlasts any
  * running job, and once on resuming. Without it a fence left behind leaves the
  * service silently down.
@@ -103,7 +101,7 @@ export function createMaintenancePauseReporter(options: {
         paused = { job, startedAt, startedLabel: new Date(startedAt).toISOString() };
         lastOverdueAt = undefined;
         options.report(
-          `Traffic worker paused for Valhalla maintenance${plan} (job ${job}, started ${paused.startedLabel}); it resumes when the maintenance fence is removed`,
+          `Traffic writer paused for Valhalla maintenance${plan} (job ${job}, started ${paused.startedLabel}); it resumes when the maintenance fence is removed`,
         );
       }
       const current = now();
@@ -113,13 +111,13 @@ export function createMaintenancePauseReporter(options: {
       ) {
         lastOverdueAt = current;
         options.report(
-          `Traffic worker still paused for Valhalla maintenance job ${paused.job}, started ${paused.startedLabel}: longer than any maintenance runs. The operations agent releases an interrupted job when it restarts; a failed one needs an operator: see "Graph maintenance pauses" in the monitoring guide`,
+          `Traffic writer still paused for Valhalla maintenance job ${paused.job}, started ${paused.startedLabel}: check Valhalla health and maintenance logs. The watchdog retries interrupted requests on startup. For a failed request, see "Graph maintenance pauses" in the monitoring guide`,
         );
       }
     },
     resumed() {
       if (!paused) return;
-      options.report(`Traffic worker resumed after Valhalla maintenance job ${paused.job}`);
+      options.report(`Traffic writer resumed after Valhalla maintenance job ${paused.job}`);
       paused = undefined;
     },
   };

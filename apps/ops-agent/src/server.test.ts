@@ -149,7 +149,7 @@ describe("ops-agent request boundary", () => {
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "valhalla.traffic.disable", command: "docker" }),
+      payload: envelope({ kind: "postgis.capacity.inspect", command: "docker" }),
     });
     expect(wrongRole.statusCode).toBe(403);
     expect(wrongRole.json().error.class).toBe("authorization");

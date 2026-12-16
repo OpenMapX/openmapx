@@ -589,8 +589,6 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     });
 
   // The extract exists for the traffic writers, which read OpenConditions.
-  // Without them nothing uses it, and on a host without Valhalla the agent's
-  // rebuild fails part way and keeps the Valhalla target held.
   const trafficExtractUnused = (phase: string): boolean => {
     if (roadConditionsFeedUrl) return false;
     log.info(`traffic-extract: ${phase} skipped (no road-conditions feed service installed)`);

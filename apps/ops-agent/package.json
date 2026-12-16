@@ -8,8 +8,7 @@
     "dev": "node --watch --import tsx/esm src/index.ts",
     "build": "node ../../scripts/build-runtime-bundles.mjs ops-agent",
     "start": "node dist/agent.mjs",
-    "check-types": "tsc --noEmit",
-    "verify:traffic-maintenance": "tsx scripts/verify-traffic-maintenance.ts"
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@fastify/rate-limit": "11.2.2",

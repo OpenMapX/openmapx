@@ -90,7 +90,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "communityServices.inspect",
   "serviceSelection.inspect",
   "data.inspect",
-  "valhalla.traffic.inspect",
   "postgis.capacity.inspect",
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
@@ -666,7 +665,7 @@ export function createAdmission(options: {
                   await localLeaseBackend(options.leaseStore).acquire({
                     owner: executionFor(job),
                     ownerKind: operation.kind,
-                    targets: operation.kind.startsWith("valhalla.") ? ["valhalla"] : targets,
+                    targets,
                   })
                 ).leaseId;
               } catch (error) {
@@ -750,7 +749,7 @@ export function createAdmission(options: {
               table.authorities.set(job.operationId, authority);
               if (LEASED_KINDS.has(job.operation.kind)) {
                 const lease = await acquireArtifactTargetLease({
-                  serviceIds: job.operation.kind.startsWith("valhalla.") ? ["valhalla"] : targets,
+                  serviceIds: targets,
                   owner: authority,
                 });
                 table.leases.set(job.operationId, lease);

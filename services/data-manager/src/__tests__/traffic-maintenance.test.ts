@@ -1,0 +1,97 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { withLoopbackServer } from "../../__tests__/helpers/loopback-server.js";
+import type { DataExecutionContext } from "../jobs/execution/runtime.js";
+import { withDataExecutionScope } from "../jobs/execution/worker-scope.js";
+import { requestTrafficMaintenance, trafficRequestState } from "../jobs/traffic/maintenance.js";
+
+let graph: string;
+const generation = "a".repeat(64);
+function context(fingerprint = "b".repeat(64)) {
+  return {
+    execution: { fingerprint },
+    targetAuthority: {},
+    record: async () => ({ input: { kind: "traffic-maintenance" } }),
+    assertForward: async () => {},
+    signal: AbortSignal.timeout(10000),
+  } as unknown as DataExecutionContext;
+}
+beforeEach(async () => {
+  graph = await mkdtemp(join(tmpdir(), "watchdog-requests-"));
+  vi.stubEnv("TRAFFIC_TAR_PATH", join(graph, "traffic.tar"));
+  await writeFile(join(graph, "traffic-engine.json"), "{}");
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(graph, { recursive: true, force: true });
+});
+it("rejoins the same request, requiring the matching result, released fence, serving status and current generation", async () => {
+  let healthy = false;
+  await withLoopbackServer(
+    (_request, response) => {
+      response.writeHead(healthy ? 200 : 503);
+      response.end();
+    },
+    async (url) => {
+      vi.stubEnv("TRAFFIC_VALHALLA_URL", url);
+      const owner = context();
+      const submit = () =>
+        withDataExecutionScope(owner, () => requestTrafficMaintenance({ plan: "rebuild-extract" }));
+      const waiting = submit();
+      const request = join(graph, ".traffic-request.json");
+      await vi.waitFor(() => readFile(request, "utf8"));
+      const original = await readFile(request, "utf8");
+      const { operationId } = JSON.parse(original);
+      await writeFile(
+        join(graph, ".traffic-result.json"),
+        JSON.stringify({ operationId: "c".repeat(64), ok: true, graphGeneration: generation }),
+      );
+      expect(await trafficRequestState(owner)).toBe("pending");
+      await expect(
+        withDataExecutionScope(context("d".repeat(64)), () =>
+          requestTrafficMaintenance({ plan: "rebuild-extract" }),
+        ),
+      ).rejects.toThrow("Unfinished");
+      const resumed = submit();
+      const fence = join(graph, ".traffic-maintenance.json");
+      await writeFile(fence, original);
+      await writeFile(
+        join(graph, ".traffic-result.json"),
+        JSON.stringify({ operationId, ok: true, graphGeneration: generation }),
+      );
+      expect(await trafficRequestState(owner)).toBe("pending");
+      await rm(fence);
+      expect(await trafficRequestState(owner)).toBe("pending");
+      await writeFile(
+        join(graph, "traffic-generations.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          graphGeneration: generation,
+          waysToEdgesGeneration: generation,
+          extractGeneration: generation,
+          completedAt: new Date().toISOString(),
+        }),
+      );
+      healthy = true;
+      expect(await Promise.all([waiting, resumed])).toEqual([{ changed: true }, { changed: true }]);
+      expect(await readFile(request, "utf8")).toBe(original);
+      await rm(join(graph, "traffic-generations.json"));
+      expect(await trafficRequestState(owner)).toBe("failed");
+    },
+  );
+});
+it("does not publish prepared rows without a verified way map from this execution", async () => {
+  await expect(
+    withDataExecutionScope(context(), () =>
+      requestTrafficMaintenance({
+        plan: "apply-predicted-and-rebuild",
+        preparedGeneration: "22222222-2222-4222-8222-222222222222",
+      }),
+    ),
+  ).rejects.toThrow("current way map");
+  await expect(readFile(join(graph, ".traffic-request.json"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});

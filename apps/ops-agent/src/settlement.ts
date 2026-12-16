@@ -43,8 +43,6 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   // resource kinds touch no container and claim nothing.
   "extensionVolumes.remove",
   "configuration.hardlinks.apply",
-  "valhalla.traffic.maintain",
-  "valhalla.traffic.refreshWaysToEdges",
 ]);
 
 /** How a root ends when its kind records its own terminal evidence. */

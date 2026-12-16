@@ -25,7 +25,7 @@ Image binary: `valhalla 3.8.3-49cd28bc5`, exact digest above. Baseline 1.919 km 
 
 Future departure **and arrival** requests that include `current` consumed today's closure. OpenMapX therefore removes that source for these temporal modes. An actuation receipt is not proof that a specific route request consumed that graph.
 
-Fault recovery measured 888 ms (killed writer), 490 ms (hung writer after forced stale-lock age), and 2167 ms for the two-second lease. Corrupt-journal recovery passed. These are fixture results, not a production SLO measurement. The supervising process checks every five seconds, fences its own writer after twenty seconds of lock ownership, and requests a verified stop of the fixed Valhalla service if clear/recovery fails. Deployment acceptance must separately measure the full 120-second lease plus cleanup bound under its filesystem, graph size and ops-agent permissions. Docker Desktop mmap propagation required bounded polling (maximum five seconds) rather than assuming an immediate read after a host write.
+Fault recovery measured 888 ms (killed writer), 490 ms (hung writer after forced stale-lock age), and 2167 ms for the two-second lease. Corrupt-journal recovery passed. These are fixture results, not a production SLO measurement. The supervising process checks every five seconds, fences its own writer after twenty seconds of lock ownership, and writes a disable request for the Valhalla watchdog if clear/recovery fails. Deployment acceptance must separately measure the full 120-second lease plus cleanup bound under its filesystem, graph size and shared directory permissions. Docker Desktop mmap propagation required bounded polling (maximum five seconds) rather than assuming an immediate read after a host write.
 
 ## Closures for a planned trip
 
@@ -84,30 +84,27 @@ docker rm -f openmapx-watchdog-probe
 python3 -B -m unittest discover -s services/valhalla/tests
 ```
 
-Graph activation is separate from event freshness. `traffic-generations.json` must identify the same graph, extract and raw way-map generation; `traffic-engine.json` supplies the actual serving boot epoch. `.traffic-maintenance.json` quiesces the DM worker. A maintenance job the agent itself was stopped in (the journal fails it as `recovery_required`) has its fence released at the agent's next start, once the named maintenance container is gone and Valhalla is confirmed stopped; the manifests are withdrawn with it, so the worker requests a fresh coordinated maintenance. A job that failed on its own keeps its fence for an operator. A traced plan is rejected if its epoch changed before the locked write. An uncoordinated scripted-image restart (a recreate, crash or host reboot) withdraws the graph manifest as `traffic-generations.unverified.json` before announcing the new boot, since the image may rebuild base tiles; once the engine serves, the watchdog hashes the tile directory exactly as maintenance does and restores the manifest only if it still names that generation. Otherwise the manifest is dropped and the extract guard re-attests the graph through coordinated maintenance; while a withdrawn manifest awaits its check, `valhalla.traffic.inspect` reports `unknown` so no rebuild is requested. Coordinated startup prevents the image from rebuilding base tiles after the authority's hash. Missing/mismatched generations withhold live effects and remain actionable operator evidence.
+Graph activation is separate from event freshness. The Valhalla lease covers one maintenance execution, including the online way map refresh before a predicted bake. Data Manager writes `.traffic-request.json` with an ID derived from the execution fingerprint and plan. It waits for the matching `.traffic-result.json`, graph generation and serving health. Recovery observes the same request before releasing the lease. A stopped local worker cannot claim it completed the remaining work.
+
+The watchdog stops the engine for offline work. It sets `.traffic-maintenance.json` and drains the writer lock before replacing files. A predicted bake keeps the previous tiles so an interrupted tool can start again from the same input. The watchdog validates the extract and records the graph, extract and raw way map in `traffic-generations.json`. Its operation ID lets a restart after publication skip the tools. A coordinated start uses `use_tiles_ignore_pbf` to prevent another tile build. An ordinary start withdraws the manifest as `traffic-generations.unverified.json` and restores it only if the serving tiles still match. The extract guard defers during that check. A new boot ID in `traffic-engine.json` invalidates earlier live traces. See [Graph maintenance pauses](../../../docs/docs/administration/monitoring.md#graph-maintenance-pauses) for recovery.
 
 ## Coordinated maintenance probe
 
-The ops-agent probe calls the real maintenance operation against a fixed disposable
-container. Its preflight rejects another container name, graph mount or published
-port. Starting from the synthetic graph built above, use a fresh
-`/tmp/om043-maintenance` directory (do not reuse it for other data):
+From the repository root, use the synthetic graph and pinned image above. The probe uses a private disposable directory, a synthetic execution identity and the real Data Manager request code. Leave loopback port 51870 free.
 
 ```sh
-mkdir -p /tmp/om043-maintenance/valhalla/osm-pbf /tmp/om043-maintenance/traffic
-cp -R "$probe_dir/tiles" /tmp/om043-maintenance/valhalla/osm-pbf/valhalla_tiles
-cp "$probe_dir/traffic.tar" /tmp/om043-maintenance/valhalla/osm-pbf/traffic.tar
-docker run --rm --entrypoint valhalla_build_config "$probe_image" --mjolnir-tile-dir /custom_files/valhalla_tiles --mjolnir-tile-extract /custom_files/valhalla_tiles.tar --mjolnir-traffic-extract /custom_files/traffic.tar > /tmp/om043-maintenance/valhalla/osm-pbf/valhalla.json
-docker run -d --name om043-maintenance-engine -p 127.0.0.1:51870:8002 -v /tmp/om043-maintenance/valhalla/osm-pbf:/custom_files -v /tmp/om043-maintenance/traffic:/traffic-state -v "$PWD/services/valhalla/scripts/traffic-watchdog.py:/guard.py:ro" --health-cmd 'curl -fsS http://localhost:8002/status || exit 1' --health-interval 1s --health-timeout 2s --entrypoint python3 "$probe_image" -c 'import runpy,sys; from pathlib import Path; guard=runpy.run_path("/guard.py"); sys.exit(guard["supervise"](["valhalla_service","/custom_files/valhalla.json","2"],Path("/custom_files"),Path("/traffic-state")))'
-pnpm --filter @openmapx/ops-agent verify:traffic-maintenance
-docker rm -f om043-maintenance-engine
+root=$(mktemp -d /tmp/openmapx-traffic-XXXXXXXX)
+graph="$root/valhalla/osm-pbf"
+mkdir -p "$graph" "$root/traffic"
+cp -R "$probe_dir/tiles" "$graph/valhalla_tiles"
+cp "$probe_dir/traffic.tar" "$graph/traffic.tar"
+cp services/valhalla/config/valhalla.json "$graph/valhalla.json"
+engine=$(docker run -d --name "${root##*/}" -p 127.0.0.1:51870:8002 -v "$graph:/custom_files" -v "$root/traffic:/traffic-state" -v "$PWD/services/valhalla/scripts/traffic-watchdog.py:/guard.py:ro" --entrypoint python3 "$probe_image" -c 'import runpy,sys; guard=runpy.run_path("/guard.py"); sys.exit(guard["supervise"](["valhalla_service","/custom_files/valhalla.json","2"],proxy_address=("0.0.0.0",8002)))')
+curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:51870/status
+pnpm --filter @openmapx/data-manager verify:traffic-maintenance "$root" normal
 ```
 
-The local run verified stop, immutable-image offline rebuild, equal graph/extract/
-way-map generations, healthy restart and the 1.919 km baseline. The operation also
-uses a fresh bounded cancellation signal to remove its named build container and
-verify the engine stopped after failure. A failed operation retains the maintenance
-fence. Prepared predicted CSVs are consumed only from their unique generation path.
+Expect matching generations, a cleared fence and a route shorter than 2 km. Repeat with a new run ID. While the fence exists, kill and restart only this disposable container with `docker kill "$engine"` and `docker start "$engine"`. In another run, interrupt the probe while it waits and repeat the command with the same ID. Check that the request ID and engine boot stay unchanged after the result. Remove the container with `docker rm -f "$engine"` and discard the private fixture after inspection.
 
 ## Activation
 

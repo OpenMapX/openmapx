@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
-import { runOpsOperation } from "../../ops-client.js";
 import { fetchCoveredWayIds } from "./covered-ways.js";
 import { tileSuffix } from "./graph-tiles.js";
+import { requestTrafficMaintenance } from "./maintenance.js";
 import {
   encodePredictedSpeeds,
   expandHourlyToBuckets,
@@ -108,7 +108,7 @@ export interface BakePredictedResult {
   rows: number;
   /** Number of distinct tiles (CSV files) touched. */
   tiles: number;
-  /** Whether the operations agent rebuilt `traffic.tar`. False when the bake was skipped for having no rows. */
+  /** Whether the watchdog rebuilt `traffic.tar`. False when the bake was skipped for having no rows. */
   built: boolean;
   /** Profiles whose way appears in the way→edge map. Because the map is derived
    * from a key set containing every profile way immediately before it is read,
@@ -199,8 +199,8 @@ interface TileGroup {
 /**
  * Fetches OpenConditions' predicted-speed profiles, encodes each into
  * Valhalla's DCT-II payload, groups the resulting rows into per-tile CSVs at
- * their `tileSuffix` paths, and hands the prepared generation to the operations
- * agent. The map is derived from this graph before preparing rows. The agent
+ * their `tileSuffix` paths, and hands the prepared generation to the watchdog.
+ * The map is derived from this graph before preparing rows. The watchdog
  * then owns tile mutation, extract rebuilding, validation and restart together.
  */
 export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredictedResult> {
@@ -348,11 +348,7 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
     await writeFile(filePath, `${group.lines.join("\n")}\n`, "utf8");
   }
 
-  // Tile mutation, extract rebuilding, final way-edge generation, validation,
-  // and restart are one fenced operations-authority transaction. Splitting
-  // these into calls lets the live writer mmap a replacement mid-sequence.
-  const maintained = await runOpsOperation({
-    kind: "valhalla.traffic.maintain",
+  const maintained = await requestTrafficMaintenance({
     plan: "apply-predicted-and-rebuild",
     preparedGeneration,
   });
@@ -361,7 +357,6 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
     ...counts,
     rows,
     tiles: tiles.size,
-    // Without a Valhalla container the agent changes nothing.
     built: maintained.changed,
     wayCount: waysResult.wayCount,
     edgeCount: waysResult.edgeCount,

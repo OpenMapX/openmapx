@@ -1,79 +1,49 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ensureTrafficExtract, isTrafficExtractStale } from "../jobs/traffic/ensure-extract.js";
 
-// The build/validate/chown/restart sequence moved into the operations agent
-// (see apps/ops-agent/src/docker-runtime.test.ts, which owns those cases).
-// What data-manager still owns is the decision to ask for a rebuild at all, so
-// that is what this suite covers.
-const runOpsOperation = vi.fn();
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: (operation: unknown) => runOpsOperation(operation),
-}));
-
-const { ensureTrafficExtract, isTrafficExtractStale } = await import(
-  "../jobs/traffic/ensure-extract.js"
-);
-
-describe("ensureTrafficExtract", () => {
-  beforeEach(() => {
-    runOpsOperation.mockReset();
-  });
-
-  it("inspects first and rebuilds only when the extract is not ready", async () => {
-    runOpsOperation
-      .mockResolvedValueOnce({ state: "not_ready" })
-      .mockResolvedValueOnce({ changed: true });
-
-    await expect(ensureTrafficExtract()).resolves.toEqual({ built: true });
-    expect(runOpsOperation.mock.calls.map(([operation]) => operation)).toEqual([
-      { kind: "valhalla.traffic.inspect" },
-      { kind: "valhalla.traffic.maintain", plan: "rebuild-extract" },
-    ]);
-  });
-
-  it("does not rebuild when the extract is already ready", async () => {
-    runOpsOperation.mockResolvedValueOnce({ state: "ready" });
-
-    await expect(ensureTrafficExtract()).resolves.toEqual({ built: false });
-    expect(runOpsOperation).toHaveBeenCalledTimes(1);
-  });
-
-  it("skips the readiness check entirely when force is set", async () => {
-    runOpsOperation.mockResolvedValueOnce({ changed: true });
-
-    await expect(ensureTrafficExtract({ force: true })).resolves.toEqual({ built: true });
-    expect(runOpsOperation.mock.calls.map(([operation]) => operation)).toEqual([
-      { kind: "valhalla.traffic.maintain", plan: "rebuild-extract" },
-    ]);
-  });
-
-  it("propagates a failed rebuild rather than reporting success", async () => {
-    runOpsOperation
-      .mockResolvedValueOnce({ state: "not_ready" })
-      .mockRejectedValueOnce(new Error("Operation valhalla.traffic.maintain did not succeed"));
-
-    await expect(ensureTrafficExtract()).rejects.toThrow(/did not succeed/);
-  });
+let root: string;
+const generation = "a".repeat(64);
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "traffic-inspect-"));
+  vi.stubEnv("TRAFFIC_TAR_PATH", join(root, "traffic.tar"));
+  await mkdir(join(root, "valhalla_tiles"));
+  await writeFile(join(root, "traffic.tar"), "");
+  await writeFile(
+    join(root, "traffic-generations.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      graphGeneration: generation,
+      extractGeneration: generation,
+      waysToEdgesGeneration: generation,
+      completedAt: new Date().toISOString(),
+    }),
+  );
 });
-
-describe("isTrafficExtractStale", () => {
-  beforeEach(() => {
-    runOpsOperation.mockReset();
-  });
-
-  it("is stale when the agent reports the extract is not ready", async () => {
-    runOpsOperation.mockResolvedValueOnce({ state: "not_ready" });
-    await expect(isTrafficExtractStale()).resolves.toBe(true);
-  });
-
-  it("is not stale when the agent reports it ready", async () => {
-    runOpsOperation.mockResolvedValueOnce({ state: "ready" });
-    await expect(isTrafficExtractStale()).resolves.toBe(false);
-  });
-
-  it("does not force a rebuild on an inconclusive observation", async () => {
-    // `unknown` means the agent could not read the tile directory while an
-    // extract exists. Rebuilding on that would bounce Valhalla for nothing.
-    runOpsOperation.mockResolvedValueOnce({ state: "unknown" });
-    await expect(isTrafficExtractStale()).resolves.toBe(false);
-  });
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(root, { recursive: true, force: true });
+});
+it("checks local extract and graph freshness, without restarting on an unknown tile mtime", async () => {
+  await expect(ensureTrafficExtract()).resolves.toEqual({ built: false });
+  await utimes(join(root, "traffic.tar"), 1, 1);
+  expect(await isTrafficExtractStale()).toBe(true);
+  await rm(join(root, "valhalla_tiles"), { recursive: true });
+  expect(await isTrafficExtractStale()).toBe(false);
+  await rm(join(root, "traffic.tar"));
+  expect(await isTrafficExtractStale()).toBe(true);
+});
+it.each([".traffic-maintenance.json", "traffic-generations.unverified.json"])(
+  "defers even a missing manifest while %s exists",
+  async (file) => {
+    await writeFile(join(root, "traffic-generations.json"), "{}");
+    expect(await isTrafficExtractStale()).toBe(true);
+    await writeFile(join(root, file), "{}");
+    expect(await isTrafficExtractStale()).toBe(false);
+  },
+);
+it("requires execution ownership even for a forced rebuild", async () => {
+  await expect(ensureTrafficExtract({ force: true })).rejects.toThrow(/data execution/);
 });

@@ -52,7 +52,7 @@ const maintenance = z.strictObject({
   action: z.enum(["restart-primary", "reload-feed-proxy"]),
 });
 /** Work data-manager runs in its own process. The three traffic kinds are short
- * and periodic: they hold no agent lease and run beside other executions. The
+ * and periodic. Maintenance and predicted traffic lease Valhalla alone. The
  * others are exclusive like every durable kind. */
 export const LOCAL_DATA_EXECUTION_KINDS = [
   "traffic-live",

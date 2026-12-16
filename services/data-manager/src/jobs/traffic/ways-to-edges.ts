@@ -2,9 +2,9 @@ import { createReadStream } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { runOpsOperation } from "../../ops-client.js";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { readGraphGeneration } from "./graph-generation.js";
+import { requestTrafficMaintenance } from "./maintenance.js";
 import {
   buildShortcutIndex,
   defaultShortcutIndexPath,
@@ -139,10 +139,7 @@ export async function refreshWaysToEdges(
   coveredWayIds: Set<number>,
   deps: RefreshWaysToEdgesDeps = {},
 ): Promise<RefreshWaysToEdgesResult> {
-  // Producing `way_edges.txt` is host authority and belongs to the agent; the
-  // covered-way filter below is data-manager's own concern and stays here.
-  await runOpsOperation({ kind: "valhalla.traffic.refreshWaysToEdges" });
-
+  await requestTrafficMaintenance({ plan: "refreshWaysToEdges" });
   const wayEdgesPath = defaultWayEdgesPath();
 
   const result: Record<number, WayEdge[]> = {};

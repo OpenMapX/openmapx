@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,16 +18,9 @@ import {
   type HardlinkEntry,
   isDataExecutionTerminal,
   LOCAL_DATA_EXECUTION_KINDS,
-  SHORT_DATA_EXECUTION_KINDS,
 } from "@openmapx/core/data-manager-contracts";
 import { createDataManagerTransport } from "@openmapx/core/data-manager-sdk";
-import {
-  createControlRootOperationKey,
-  type OpsClient,
-  OpsClientError,
-  type OpsJobStatus,
-  parseControlRootOperationKey,
-} from "@openmapx/core/ops";
+import { createControlRootOperationKey, parseControlRootOperationKey } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
 import postgres from "postgres";
@@ -38,7 +31,7 @@ import {
 } from "../../../../../packages/cli/src/lib/hardlinks.js";
 import { registerApi } from "../../api.js";
 import { registerAuth } from "../../auth.js";
-import { resetOpsClient, runOpsOperation } from "../../ops-client.js";
+import { requestTrafficMaintenance } from "../traffic/maintenance.js";
 import { resolveOperationsProfile } from "../transitous/operations-profile.js";
 import { createDataConfigurationMaintenance } from "./configuration-maintenance.js";
 import { installLocalDataExecutions } from "./local.js";
@@ -69,10 +62,6 @@ const inputs: Record<(typeof LOCAL_DATA_EXECUTION_KINDS)[number], DataExecutionI
 const KIND_ONLY_LOCAL_KINDS = LOCAL_DATA_EXECUTION_KINDS.filter(
   (kind) => kind !== "generation-link",
 );
-const reserved: Record<string, string[]> = {
-  "traffic-maintenance": ["valhalla.traffic.maintain", "valhalla.traffic.refreshWaysToEdges"],
-  "traffic-predicted": ["valhalla.traffic.maintain"],
-};
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -80,58 +69,12 @@ function deferred<T = void>() {
   });
   return { promise, resolve };
 }
-/** An agent that admits each request after `onExecute` and answers lookups
- * with `state()`. */
-function fakeAgent(
-  state: () => OpsJobStatus["state"],
-  onExecute?: (signal?: AbortSignal) => Promise<void>,
-) {
-  const posts: string[] = [];
-  const client = {
-    async execute(
-      operation: { kind: string },
-      options: { operationKey: string; signal?: AbortSignal },
-    ) {
-      posts.push(options.operationKey);
-      await onExecute?.(options.signal);
-      return { execution: "async", kind: operation.kind, operationId: `job1_${"a".repeat(22)}` };
-    },
-    async lookup(
-      operation: { kind: OpsJobStatus["kind"] },
-      operationKey: string,
-      options: { fingerprint: string; execution: { requestedDeadlineAt: number } },
-    ): Promise<OpsJobStatus> {
-      const now = new Date().toISOString();
-      const current = state();
-      return {
-        version: 1,
-        admittedAt: Date.now(),
-        deadlineAt: options.execution.requestedDeadlineAt,
-        fingerprint: options.fingerprint,
-        operationId: `job1_${"a".repeat(22)}`,
-        operationKey,
-        kind: operation.kind,
-        resourceId: "valhalla",
-        state: current,
-        submittedAt: now,
-        updatedAt: now,
-        ...(current === "succeeded" ? { result: { changed: true } } : {}),
-      } as OpsJobStatus;
-    },
-    async cancel() {
-      throw new OpsClientError("runtime");
-    },
-  };
-  return { client: client as unknown as OpsClient, posts };
-}
-
 describe.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )("local data executions", () => {
   const cleanups: Array<() => Promise<void>> = [];
   afterEach(async () => {
-    resetOpsClient();
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
   async function harness(options: { infraDir?: string; fence?: boolean } = {}) {
@@ -144,7 +87,7 @@ describe.skipIf(
     const installation = control.openControlInstallation({
         infraDir: root,
         role: "data-manager",
-        serviceIds: ["data-manager"],
+        serviceIds: ["data-manager", "valhalla"],
       }),
       journal = control.createDataExecutionControlJournal(installation, sql),
       fence = options.fence ? createDataConfigurationMaintenance(sql, installation) : undefined;
@@ -242,7 +185,7 @@ describe.skipIf(
   }, 60_000);
 
   it.each(KIND_ONLY_LOCAL_KINDS)(
-    "admits %s with its agent reservations and its lease class, and runs it to its terminal",
+    "admits %s with its lease class, and runs it to its terminal",
     async (kind) => {
       const h = await harness(),
         runtime = h.runtime();
@@ -252,14 +195,11 @@ describe.skipIf(
       });
       const record = await h.store.inspect(admitted.id);
       expect(record?.input).toEqual(inputs[kind]);
-      expect(record?.agentOperations.map((entry) => [entry.kind, entry.state])).toEqual(
-        (reserved[kind] ?? []).map((operation) => [operation, "reserved"]),
-      );
       const done = await h.terminal(runtime, admitted.id);
       expect(done).toMatchObject({ status: "succeeded", result: { kind } });
-      // Short traffic runs hold no lease; the others lease data-manager.
-      expect(leasesDuringWork).toHaveLength(SHORT_DATA_EXECUTION_KINDS.includes(kind) ? 0 : 1);
-      // Reservations the work never used do not keep the execution open.
+      expect(leasesDuringWork).toHaveLength(kind === "traffic-live" ? 0 : 1);
+      if (kind === "traffic-maintenance" || kind === "traffic-predicted")
+        expect(leasesDuringWork?.[0]?.targets).toEqual(["valhalla"]);
       expect((await h.store.inspect(admitted.id))?.finishedAt).not.toBeNull();
       await expect.poll(() => h.leases(), { timeout: 15_000 }).toEqual([]);
     },
@@ -292,85 +232,86 @@ describe.skipIf(
     60_000,
   );
 
-  it("records an agent operation as attempted before its one request and ends only after its terminal", async () => {
+  it("keeps the Valhalla lease after cancellation until the watchdog answers", async () => {
     const h = await harness(),
       runtime = h.runtime();
-    let polls = 0,
-      id = "",
-      stateAtPost: string | undefined;
-    const agent = fakeAgent(
-      () => (++polls < 3 ? "running" : "succeeded"),
-      async () => {
-        stateAtPost = (await h.store.inspect(id))?.agentOperations.find(
-          (op) => op.kind === "valhalla.traffic.refreshWaysToEdges",
-        )?.state;
-      },
+    const graph = join(h.root, "data", "valhalla", "osm-pbf");
+    mkdirSync(graph, { recursive: true });
+    writeFileSync(join(graph, "traffic-engine.json"), "{}");
+    const admitted = await h.admit(runtime, inputs["traffic-maintenance"], () =>
+      requestTrafficMaintenance({ plan: "refreshWaysToEdges" }),
     );
-    resetOpsClient(agent.client);
-    let second: unknown;
-    const admitted = await h.admit(runtime, inputs["traffic-maintenance"], async () => {
-      await runOpsOperation(
-        { kind: "valhalla.traffic.refreshWaysToEdges" },
-        { pollIntervalMs: 10 },
-      );
-      second = await runOpsOperation({ kind: "valhalla.traffic.refreshWaysToEdges" }).catch(
-        (error: Error) => error.message,
-      );
+    const request = join(graph, ".traffic-request.json");
+    await expect
+      .poll(() => readdirSync(graph), { timeout: 10000 })
+      .toContain(".traffic-request.json");
+    const { operationId } = JSON.parse(readFileSync(request, "utf8"));
+    await runtime.requestCancel({
+      id: admitted.id,
+      operationKey: admitted.operationKey,
+      fingerprint: admitted.fingerprint,
     });
-    id = admitted.id;
-    const done = await h.terminal(runtime, admitted.id);
-    expect(done.status).toBe("succeeded");
-    expect(agent.posts).toHaveLength(1);
-    expect(stateAtPost).toBe("attempted");
-    expect(second).toMatch(/no valhalla.traffic.refreshWaysToEdges reservation left/);
-    const record = await h.store.inspect(admitted.id);
-    expect(record?.agentOperations.map((op) => [op.kind, op.state])).toEqual([
-      ["valhalla.traffic.maintain", "reserved"],
-      ["valhalla.traffic.refreshWaysToEdges", "terminal"],
-    ]);
-  }, 60_000);
+    try {
+      expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
+      expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
+    } finally {
+      writeFileSync(
+        join(graph, ".traffic-result.json"),
+        JSON.stringify({ operationId, ok: false }),
+      );
+    }
+    expect((await h.terminal(runtime, admitted.id)).status).toBe("cancelled");
+    await expect.poll(() => h.leases()).toEqual([]);
+  }, 60000);
 
-  it("ends an in-process execution its process left behind as interrupted once the agent answers, never before", async () => {
+  it("recovers an abandoned traffic execution by the original request id without resubmitting", async () => {
     const h = await harness(),
       dead = h.runtime(),
-      requested = deferred();
-    let answer: OpsJobStatus["state"] = "running";
-    // The first process sends the request and never sees the reply. Its worker
-    // stands for a dead process until the test lets it go.
-    const gone = deferred();
-    const agent = fakeAgent(
-      () => answer,
-      async () => {
-        requested.resolve();
-        await gone.promise;
-        throw Error("The process ended");
-      },
-    );
-    resetOpsClient(agent.client);
+      next = h.runtime(),
+      gone = deferred(),
+      submitted = deferred();
+    const graph = join(h.root, "data", "valhalla", "osm-pbf");
+    mkdirSync(graph, { recursive: true });
+    const request = join(graph, ".traffic-request.json");
     const admitted = await h.admit(dead, inputs["traffic-maintenance"], async () => {
-      await runOpsOperation({ kind: "valhalla.traffic.refreshWaysToEdges" });
+      const fingerprint = dataExecutionWorkerContext()?.execution.fingerprint;
+      if (!fingerprint) throw Error("Missing execution");
+      const plan = "refreshWaysToEdges";
+      writeFileSync(
+        request,
+        JSON.stringify({
+          operationId: createHash("sha256")
+            .update(fingerprint + plan)
+            .digest("hex"),
+          plan,
+        }),
+      );
+      submitted.resolve();
+      await gone.promise;
+      throw Error("process ended");
     });
-    await requested.promise;
-    // A new process reconciles while the agent still runs the operation.
-    const next = h.runtime();
-    await next.reconcile();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const held = await h.store.inspect(admitted.id);
-    expect(held && isDataExecutionTerminal(held.status)).toBe(false);
-    expect(held?.finishedAt).toBeNull();
-    answer = "succeeded";
-    const done = await h.terminal(next, admitted.id);
-    expect(done).toMatchObject({ status: "failed", publication: "committed" });
-    expect(
-      (await h.store.inspect(admitted.id))?.agentOperations.find(
-        (op) => op.kind === "valhalla.traffic.refreshWaysToEdges",
-      ),
-    ).toMatchObject({ state: "terminal", agentState: "succeeded" });
-    expect(agent.posts).toHaveLength(1);
-    gone.resolve();
+    await submitted.promise;
+    const original = readFileSync(request, "utf8");
+    try {
+      await next.reconcile();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
+      expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
+      writeFileSync(
+        join(graph, ".traffic-result.json"),
+        JSON.stringify({ operationId: JSON.parse(original).operationId, ok: false }),
+      );
+      expect(await h.terminal(next, admitted.id)).toMatchObject({
+        status: "failed",
+        publication: "committed",
+      });
+      expect(readFileSync(request, "utf8")).toBe(original);
+      await expect.poll(() => h.leases()).toEqual([]);
+    } finally {
+      gone.resolve();
+    }
     await dead.settled(admitted.id);
-    expect((await h.store.inspect(admitted.id))?.status.status).toBe("failed");
-  }, 60_000);
+  }, 60000);
 
   it("keeps the records of many short runs bounded by the prune", async () => {
     const h = await harness(),

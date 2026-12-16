@@ -1,4 +1,10 @@
-import { runOpsOperation } from "../../ops-client.js";
+import { join } from "node:path";
+import {
+  currentGeneration,
+  graphDirectory,
+  optionalStat,
+  requestTrafficMaintenance,
+} from "./maintenance.js";
 import { TrafficMaintenancePreflightError } from "./preflight-error.js";
 
 interface TrafficExtractLogger {
@@ -36,16 +42,12 @@ export interface EnsureTrafficExtractResult {
 export async function ensureTrafficExtract(
   deps: EnsureTrafficExtractDeps = {},
 ): Promise<EnsureTrafficExtractResult> {
-  // The whole build/validate/chown/restart sequence is host authority and lives
-  // in the operations agent. Data-manager holds no Docker socket and names no
-  // container, config path, or argv.
   if (!deps.force && !(await isTrafficExtractStale())) {
     deps.logger?.info("traffic-extract: already present");
     return { built: false };
   }
   deps.logger?.info("traffic-extract: building");
-  const result = await runOpsOperation({
-    kind: "valhalla.traffic.maintain",
+  const result = await requestTrafficMaintenance({
     plan: "rebuild-extract",
   });
   return { built: result.changed };
@@ -58,14 +60,19 @@ export async function ensureTrafficExtract(
  * see the ordering-constraint note on `ensureTrafficExtract`.
  */
 export async function isTrafficExtractStale(): Promise<boolean> {
-  let result: Awaited<ReturnType<typeof runOpsOperation<"valhalla.traffic.inspect">>>;
+  const directory = graphDirectory();
   try {
-    result = await runOpsOperation({ kind: "valhalla.traffic.inspect" });
+    if (
+      (await optionalStat(join(directory, ".traffic-maintenance.json"))) ||
+      (await optionalStat(join(directory, "traffic-generations.unverified.json")))
+    )
+      return false;
+    if (!(await currentGeneration(directory))) return true;
+    const tar = await optionalStat(join(directory, "traffic.tar"));
+    if (!tar) return true;
+    const tiles = await optionalStat(join(directory, "valhalla_tiles"));
+    return tiles !== null && tiles.mtimeMs > tar.mtimeMs;
   } catch (cause) {
     throw new TrafficMaintenancePreflightError(cause);
   }
-  // `unknown` means the agent could not read the tile directory while an
-  // extract exists. Treat that as not-stale so an inconclusive probe never
-  // triggers a needless rebuild-and-restart of Valhalla.
-  return result.state === "not_ready";
 }
