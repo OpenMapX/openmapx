@@ -6,7 +6,6 @@ import {
   dockerComposeLogs,
   dockerComposePs,
   dockerStatus,
-  inspectDawarichProvisioning,
 } from "../docker-compose.js";
 
 function clientWithExecute(execute: ApiOpsClient["execute"]): ApiOpsClient {
@@ -26,33 +25,6 @@ const identity = {
   deadlineAt: 3_600_000,
   fingerprint: "a".repeat(64),
 };
-
-describe("inspectDawarichProvisioning", () => {
-  it("returns the strict provisioning inspection result", async () => {
-    const execute = vi.fn(async () => ({
-      execution: "sync" as const,
-      kind: "dawarich.provisioning.inspect" as const,
-      value: {
-        services: [
-          { serviceId: "dawarich-app" as const, state: "running" as const },
-          { serviceId: "dawarich-sidekiq" as const, state: "running" as const },
-          { serviceId: "dawarich-postgis" as const, state: "running" as const },
-          { serviceId: "dawarich-redis" as const, state: "running" as const },
-        ],
-        appliedGenerations: {
-          app: "0123456789abcdef0123456789abcdef",
-          worker: null,
-        },
-      },
-    })) as ApiOpsClient["execute"];
-    await expect(
-      inspectDawarichProvisioning({ client: clientWithExecute(execute) }),
-    ).resolves.toMatchObject({
-      appliedGenerations: { app: "0123456789abcdef0123456789abcdef", worker: null },
-    });
-    expect(execute).toHaveBeenCalledWith({ kind: "dawarich.provisioning.inspect" }, {});
-  });
-});
 
 describe("typed Compose facade", () => {
   it("does not report a stopped stack when control-plane acquisition fails", async () => {

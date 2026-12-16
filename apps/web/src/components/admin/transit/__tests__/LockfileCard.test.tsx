@@ -23,11 +23,6 @@ vi.mock("@/lib/admin/accountAdmin", () => ({
   useAccountAdmin: () => ({ apiUrl: mocks.apiUrl, actorId: mocks.actorId }),
 }));
 vi.mock("@/components/admin/shared/AdminToast", () => ({ useAdminToast: () => mocks.toast }));
-vi.mock("@/components/admin/services/TransitCredentialsSection", () => ({
-  TransitCredentialsSection: ({ proposalId }: { proposalId?: string }) => (
-    <div>Credentials for {proposalId ?? "active"}</div>
-  ),
-}));
 vi.mock("@openmapx/core/api-admin-sdk", async (original) => ({
   ...(await original<typeof import("@openmapx/core/api-admin-sdk")>()),
   getAdminTransitPins: mocks.get,
@@ -153,7 +148,7 @@ function mount() {
 async function selectProposal() {
   fireEvent.mouseDown(await screen.findByLabelText("Proposal"));
   fireEvent.click(await screen.findByRole("option", { name: /main@proposed/ }));
-  await screen.findByText(`Credentials for ${proposalId}`);
+  await screen.findByText(`openmapx data generate-api-keys --proposal ${proposalId}`);
 }
 it("creates a paired proposal without announcing an active catalog change", async () => {
   mount();

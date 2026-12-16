@@ -230,7 +230,6 @@ export {
   readAppliedRelease,
   readAppliedServiceIds,
   readAppliedServiceSelection,
-  readAppliedTransitCredentialsRevision,
   readGenerationCliImage,
   readGenerationConfiguration,
   readGenerationEngineHolds,

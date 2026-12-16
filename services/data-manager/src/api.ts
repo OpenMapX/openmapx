@@ -7,11 +7,7 @@ import {
   parseOfflinePackageRequest,
   type TrafficApplicationSnapshot,
 } from "@openmapx/core";
-import {
-  pinnedAtlasCommit,
-  readCatalogPins,
-  readCatalogProposal,
-} from "@openmapx/core/catalog-pins";
+import { pinnedAtlasCommit, readCatalogPins } from "@openmapx/core/catalog-pins";
 import type { PlannedTrafficClosures } from "@openmapx/core/data-manager-contracts";
 import {
   type DataExecutionInput,
@@ -55,10 +51,6 @@ import { createSearchIndexRuntimeState, getSearchIndexStatus } from "./jobs/sear
 import type { BakePredictedResult } from "./jobs/traffic/bake-predicted.js";
 import { createTransitPreflightController } from "./jobs/transitous/admin-preflight.js";
 import { CatalogBumpError } from "./jobs/transitous/catalog-bump.js";
-import {
-  readConsumedTransitCredentials,
-  requiredTransitCredentialKeys,
-} from "./jobs/transitous/catalog-inputs.js";
 import { catalogPinsDir, resolveTransitOverlayPath } from "./jobs/transitous/internal.js";
 import {
   type MotisOperationsPolicy,
@@ -1096,33 +1088,6 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     return {
       ...snapshot,
       execution: latest ? await opts.executionReceiver.inspect(latest.id) : null,
-    };
-  });
-
-  // GET /transit/credentials — which feed credentials the selected pins (or a
-  // proposal's) require and which of them Data Manager can read.
-  registerDataManagerRoute(app, "inspectTransitCredentials", async (req, reply) => {
-    const pinsDir = catalogPinsDir(),
-      active = readCatalogPins(pinsDir),
-      proposal = req.query.proposalId
-        ? readCatalogProposal({ pinsDir, proposalId: req.query.proposalId })
-        : null;
-    const pins = req.query.proposalId
-      ? proposal && proposal.baseGenerationId === (active?.generationId ?? null)
-        ? proposal.pins
-        : null
-      : active;
-    if (!pins) return reply.code(404).send({ error: "Catalog pins are unavailable" });
-    const consumed = readConsumedTransitCredentials();
-    return {
-      catalogRevisionId: pins.generationId,
-      requiredKeys: await requiredTransitCredentialKeys({ dataDir, pins }),
-      owner: consumed.owner,
-      editable: consumed.owner === "vault" || consumed.owner === "unset",
-      reason: consumed.reason,
-      configuredKeys: consumed.configuredKeys,
-      retainedKeys: consumed.retainedKeys,
-      hostCredentialsRevision: consumed.owner === "file" ? consumed.revision : null,
     };
   });
 

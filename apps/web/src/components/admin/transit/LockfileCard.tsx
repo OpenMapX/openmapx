@@ -457,14 +457,7 @@ function CatalogPinView() {
                 >
                   {t("activateValidatedPair")}
                 </Button>
-                <TransitCredentialsSection
-                  key={data.proposal.proposalId}
-                  proposalId={
-                    data.proposal.pins.generationId === data.catalogRevisionId
-                      ? undefined
-                      : data.proposal.proposalId
-                  }
-                />
+                <TransitCredentialsSection proposalId={data.proposal.proposalId} />
               </>
             )}
           </>

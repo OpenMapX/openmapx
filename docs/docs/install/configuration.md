@@ -90,7 +90,7 @@ The database and other services also use Docker volumes. Copying the directory a
 
 Set unique values for `POSTGRES_PASSWORD` (at least 24 characters, different from the username) and `BETTER_AUTH_SECRET` (at least 32 characters). Generate each with `openssl rand -hex 32`. The first protects the PostgreSQL superuser. The second signs sessions and protects linked OAuth tokens. Changing it can require users to reconnect accounts. Editing the password in the file alone cannot change an initialized database password.
 
-`openmapx compose render` generates missing service credentials and the API's `secrets-key`. It mounts the key into the API via `OPENMAPX_SECRETS_KEY_FILE`. Do not set `OPENMAPX_SECRETS_KEY` beside it. Losing or replacing that file makes stored integration, timeline and secret settings unreadable. Recover the original key from protected recovery material. Never regenerate the secrets directory to fix a login problem.
+For service-specific credentials, set the variables listed under [**Credentials**](./managing-services.md) in the private `infra/docker/.env` file. `openmapx compose render` generates missing platform credentials and the API's `secrets-key`. It mounts the key into the API via `OPENMAPX_SECRETS_KEY_FILE`. Do not set `OPENMAPX_SECRETS_KEY` beside it. Losing or replacing that file makes stored integration, timeline and secret settings unreadable. Recover the original key from protected recovery material. Never regenerate the secrets directory to fix a login problem.
 
 ### Data-manager caller tokens
 

@@ -260,6 +260,31 @@ const leaseChild = () =>
     | undefined;
 const committedGeneration = () => generationIds().find((id) => id !== G0);
 
+it("plans and commits releases from unchanged, rotated and removed host credentials", async () => {
+  const variable = "SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET";
+  for (const value of ["marker-initial", "marker-initial", "marker-rotated", undefined]) {
+    writeFileSync(
+      join(infraDir, ".env"),
+      `DOMAIN=maps.example.org\n${value ? `${variable}=${value}\n` : ""}`,
+    );
+    const request = { rootDir, update: { to: candidate } };
+    const plan = await renderCandidate({ ...request, commit: false });
+    roots.push(dirname(plan.composeFile));
+    expect(readFileSync(plan.composeFile, "utf8")).not.toContain("marker-");
+    const result = await renderCandidate({ ...request, commit: true });
+    const secret = join(
+      dirname(result.composeFile),
+      coreServices.GENERATED_SECRETS_DIRNAME,
+      "dawarich-app",
+      "OIDC_CLIENT_SECRET",
+    );
+    expect(existsSync(secret) ? readFileSync(secret, "utf8") : undefined).toBe(value);
+    expect(
+      coreServices.readGenerationConfiguration(infraDir, result.revisionId).serviceSecrets,
+    ).not.toContainEqual(expect.objectContaining({ serviceId: "dawarich-app" }));
+  }
+});
+
 it("G1 committed by the helper records an image id for every enabled service", async () => {
   const g1 = await renderCandidate({
     rootDir,

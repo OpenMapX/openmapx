@@ -39,8 +39,6 @@ const inventory = [
   ["getAdminServiceStats", "GET", "/services/:id/stats"],
   ["getAdminServiceConfig", "GET", "/services/:id/config"],
   ["getAdminServiceCredentials", "GET", "/services/:id/credentials"],
-  ["setAdminServiceCredential", "PUT", "/services/:id/credentials/:key"],
-  ["deleteAdminServiceCredential", "DELETE", "/services/:id/credentials/:key"],
   ["streamAdminServiceLogs", "GET", "/services/:id/logs"],
   ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
@@ -57,9 +55,6 @@ const inventory = [
   ["previewAdminOperation", "POST", "/operations/:id/preview"],
   ["runAdminOperation", "POST", "/operations/:id/run"],
   ["getAdminSharedMobility", "GET", "/shared-mobility"],
-  ["getAdminDawarich", "GET", "/dawarich"],
-  ["provisionAdminDawarich", "POST", "/dawarich/provision"],
-  ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ];
 const raw = {
   id: "sample",
@@ -107,28 +102,6 @@ const selection = {
   envVarName: "OPENMAPX_SERVICES",
   envVarValue: null,
   selectionFilePath: "/synthetic/services.json",
-};
-const dawarich = {
-  installed: true,
-  selected: true,
-  running: false,
-  healthy: false,
-  publicOrigin: null,
-  oauthClient: {
-    present: true,
-    clientId: "synthetic",
-    redirectUriMatches: false,
-    settingsMatch: true,
-    recoveryRequired: true,
-  },
-  secrets: {
-    databasePassword: "consistent",
-    secretKeyBase: "missing",
-    oidcClientSecret: "conflict",
-  },
-  configReady: false,
-  readyToStart: false,
-  needsApply: true,
 };
 const data = {
   osm: {
@@ -601,15 +574,15 @@ describe("canonical complete service administration contracts", () => {
       "runAdminServicesBulkAction",
       "listAdminServicePresets",
       "updateAdminServiceConfig",
+      "setAdminServiceCredential",
+      "deleteAdminServiceCredential",
+      "getAdminDawarich",
+      "provisionAdminDawarich",
+      "rotateAdminDawarichOidcSecret",
     ])
       expect(ops).not.toHaveProperty(removed);
     expect(response("getAdminServiceSelection", 200, selection)).toEqual(selection);
-    for (const id of [
-      "copyAdminServiceBackup",
-      "checkAdminServices",
-      "deleteAdminServiceCredential",
-      "provisionAdminDawarich",
-    ] as const) {
+    for (const id of ["copyAdminServiceBackup", "checkAdminServices"] as const) {
       expect(ops[id].request.body.safeParse(undefined).success).toBe(true);
       expect(ops[id].request.body.safeParse(null).success).toBe(false);
       expect(ops[id].request.body.safeParse({ unexpected: true }).success).toBe(false);
@@ -632,15 +605,12 @@ describe("canonical complete service administration contracts", () => {
     expect(ops.previewAdminOperation.request.body.parse(null)).toBeNull();
     expect(ops.runAdminOperation.request.body.parse(undefined)).toBeUndefined();
   });
-  it("keeps complete credential setup/audit and exclusive accepted versus needsRender results", () => {
+  it("keeps read-only host variables and setup instructions", () => {
     const credential = {
       key: "TOKEN",
       title: "Token",
       description: "Synthetic",
-      source: "vault",
-      managedBy: "dawarich-provisioning",
-      updatedAt: at,
-      updatedBy: null,
+      envVar: "SERVICE_SAMPLE_TOKEN",
       setup: {
         url: "https://synthetic.invalid",
         urlLabel: "Request access",
@@ -650,69 +620,11 @@ describe("canonical complete service administration contracts", () => {
         email: { to: "admin@synthetic.invalid", subject: "Access", body: "Synthetic request" },
       },
     };
-    const result = { serviceId: "sample", secretsConfigured: true, credentials: [credential] };
+    const result = { serviceId: "sample", credentials: [credential] };
     expect(response("getAdminServiceCredentials", 200, result)).toEqual(result);
-    for (const id of ["setAdminServiceCredential", "deleteAdminServiceCredential"] as const) {
-      for (const result of [
-        { ok: true, jobId: "job" },
-        { ok: true, needsRender: true },
-      ])
-        expect(response(id, 200, result)).toEqual(result);
-      expect(contracts.adminServiceCredentialChangedSchema.safeParse({ ok: true }).success).toBe(
-        false,
-      );
-      expect(
-        contracts.adminServiceCredentialChangedSchema.safeParse({
-          ok: true,
-          jobId: "job",
-          needsRender: true,
-        }).success,
-      ).toBe(false);
-      const error = { code: "DAWARICH_CREDENTIAL_MANAGED", error: "Managed credential" };
-      expect(response(id, 409, error)).toEqual(error);
-    }
-    expect(
-      contracts.serviceAdminOperations.setAdminServiceCredential.request.body.parse({
-        value: " synthetic ",
-      }),
-    ).toEqual({ value: " synthetic " });
   });
-  it("preserves all provisioning flags, safe status-qualified errors, the Compose preview and header alternatives", () => {
+  it("keeps the Compose preview and header alternatives", () => {
     const ops = contracts.serviceAdminOperations;
-    for (const id of [
-      "getAdminDawarich",
-      "provisionAdminDawarich",
-      "rotateAdminDawarichOidcSecret",
-    ] as const) {
-      expect(response(id, 200, dawarich)).toEqual(dawarich);
-      for (const [status, code] of [
-        [409, "DAWARICH_OAUTH_CLIENT_CONFLICT"],
-        [409, "DAWARICH_DATABASE_SECRET_CONFLICT"],
-        [409, "DAWARICH_RAILS_SECRET_CONFLICT"],
-        [422, "DAWARICH_INVALID_PUBLIC_HOST"],
-        [503, "DAWARICH_OIDC_SECRET_RECOVERY_REQUIRED"],
-        [503, "DAWARICH_PROVISIONING_FAILED"],
-      ] as const)
-        expect(response(id, status, { error: "Refused", code })).toEqual({
-          error: "Refused",
-          code,
-        });
-      expect(
-        ops[id].responses[503].schema.safeParse({ error: "Refused", code: "unexpected" }).success,
-      ).toBe(false);
-      expect(
-        ops[id].responses[503].schema.safeParse({ code: "DAWARICH_PROVISIONING_FAILED" }).success,
-      ).toBe(false);
-    }
-    const notInstalled = { error: "Conflict", code: "DAWARICH_BUNDLE_NOT_INSTALLED" };
-    expect(response("provisionAdminDawarich", 409, notInstalled)).toEqual(notInstalled);
-    const unconfirmed = { error: "Bad Request", code: "DAWARICH_ROTATION_CONFIRMATION_REQUIRED" };
-    expect(response("rotateAdminDawarichOidcSecret", 400, unconfirmed)).toEqual(unconfirmed);
-    expect(
-      ops.rotateAdminDawarichOidcSecret.request.body.parse({
-        confirmation: "ROTATE DAWARICH OIDC SECRET",
-      }),
-    ).toEqual({ confirmation: "ROTATE DAWARICH OIDC SECRET" });
     expect(response("getAdminComposePreview", 200, "services:\n  synthetic: {}\n")).toBe(
       "services:\n  synthetic: {}\n",
     );
@@ -726,10 +638,6 @@ describe("canonical complete service administration contracts", () => {
       kind: "stream",
       mediaType: "text/plain",
     });
-    expect(
-      ops.provisionAdminDawarich.responses[429].headers?.safeParse({ "retry-after": "10" }).success,
-    ).toBe(true);
-    expect(ops.provisionAdminDawarich.responses[429].headers?.safeParse({}).success).toBe(false);
   });
   it("keeps catalogue presentation, transformed preview JSON, issues and shared-mobility decisions", () => {
     const operation = {

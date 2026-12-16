@@ -148,7 +148,7 @@ Use an object schema with `UPPER_SNAKE` property names. Set a type, title, descr
 
 A nonempty environment override wins over the saved value, then the schema default. For example, `SERVICE_VALHALLA_BUILD_ELEVATION` overrides `BUILD_ELEVATION` for Valhalla. A schema default leaves an existing container environment value intact. Render and apply the change before expecting the container to see it.
 
-Mark credentials with `"x-openmapx-secret": true`. The vault delivers them through mounted files and `<KEY>_FILE`. Never put secrets in command arguments, health checks, labels, URLs or the deployment environment exposed to a community container. See [service configuration](../install/managing-services.md).
+Mark credentials with `"x-openmapx-secret": true`. Unless an extension setting supplies the credential, operators set `SERVICE_<ID>_<KEY>` in a private `infra/docker/.env` file (mode `0600`). The renderer delivers it through a mounted file and `<KEY>_FILE`. Never put secrets in command arguments, health checks, labels, URLs or the deployment environment exposed to a community container. See [service configuration](../install/managing-services.md).
 
 ## `ownsSchema`
 

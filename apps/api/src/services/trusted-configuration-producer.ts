@@ -24,18 +24,16 @@ import {
   prepareProspectiveConfiguration,
 } from "./prospective-configuration";
 import {
-  completeTrustedConfigurationApply,
   TrustedConfigurationApplyError,
   type TrustedConfigurationApplyOutcome,
   TrustedConfigurationUpgradeRequired,
 } from "./trusted-config-outcome";
 
-type ConfigurationKind = "stack.render" | "serviceSelection.apply" | "vault.apply";
+type ConfigurationKind = "stack.render" | "serviceSelection.apply";
 
 export interface ApplyTrustedConfigurationOptions {
   kind: ConfigurationKind;
   operationKey: string;
-  serviceId?: string;
   selectedRoots?: string[];
   /**
    * With `serviceSelection.apply`: the roots are the default selection and the
@@ -47,8 +45,6 @@ export interface ApplyTrustedConfigurationOptions {
   ctx?: JobContext;
   actorId?: string;
   coordinatorMode?: CoordinatorMode;
-  /** Current service-credential producer's fixed continuation; never a render-only fallback. */
-  followUp?: "service-apply";
   expectedCurrentRevisionId?: string | null;
   overlay?: ProspectiveConfigurationOverlay;
 }
@@ -176,7 +172,6 @@ export async function applyTrustedConfigurationWithEvidence(
           expectedCurrentRevisionId,
           overlay,
           signal: options.signal ?? ctx.signal,
-          followUp: options.followUp,
         });
         const { validatedConfigurationCandidateState } = await import(
           "./prospective-configuration"
@@ -186,16 +181,11 @@ export async function applyTrustedConfigurationWithEvidence(
         const operation = candidateState.operation;
         if (
           operation.kind !== options.kind ||
-          ("serviceId" in operation &&
-            options.serviceId &&
-            options.serviceId !== operation.serviceId) ||
           (options.selectedRoots &&
             canonicalJson(options.selectedRoots) !== canonicalJson(payload.selectedRoots)) ||
           (options.defaultSelection === true) !== (payload.defaultSelection === true)
         )
           throw Error("Configuration candidate intent conflict");
-        if (options.followUp && candidateState.record.apiFollowUp !== options.followUp)
-          throw Error("Configuration continuation intent conflict");
         const receipt = await persistAndApplyProspectiveConfiguration(candidate, {
           coordinatorMode,
           signal: options.signal ?? ctx.signal,
@@ -216,16 +206,6 @@ export async function applyTrustedConfigurationWithEvidence(
               },
             });
           }
-        }
-        if (
-          !candidateState.record.maintenanceId &&
-          candidateState.record.apiFollowUp === "service-apply" &&
-          completeTrustedConfigurationApply(receipt.application)
-        ) {
-          const { completeProspectiveServiceCredential } = await import(
-            "./prospective-configuration"
-          );
-          await completeProspectiveServiceCredential(candidate);
         }
         return { payload, previousApplied, outcome: receipt.application };
       },

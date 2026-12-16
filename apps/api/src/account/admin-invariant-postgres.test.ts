@@ -12,7 +12,6 @@ import {
   authPolicyApplication,
   authPolicyState,
   session,
-  transitCredentialPreview,
   user,
 } from "../db/schema";
 import { authRoute } from "../routes/auth";
@@ -436,18 +435,11 @@ dbDescribe("atomic last administrator protection", () => {
     expect(after.requests).toHaveLength(before.requests.length + 1);
     expect(after.completedReceiptIds.size).toBe(before.completedReceiptIds.size);
   });
-  it("keeps a running administrator's private credential input until its operation settles", async () => {
+  it("prevents removal of an administrator until their operation settles", async () => {
     const owner = await actor("pending-credential-owner"),
       deleter = await actor("credential-eraser"),
       jobId = randomUUID(),
-      previewId = randomUUID(),
       operationKey = `opk1_${randomUUID().replaceAll("-", "")}`;
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x73).toString("base64url"));
-    const { encrypt, secretAad } = await import("../services/secrets"),
-      encrypted = encrypt(
-        "synthetic private proposal",
-        secretAad.transitCredentialPreview(previewId),
-      );
     await fixture.db.insert(adminJob).values({
       id: jobId,
       type: "configuration.apply",
@@ -455,14 +447,6 @@ dbDescribe("atomic last administrator protection", () => {
       createdByUserId: owner.id,
       payload: { operationKey },
       protocol: { immediate: { actorId: owner.id, intentDigest: "0".repeat(64) } },
-    });
-    await fixture.db.insert(transitCredentialPreview).values({
-      id: previewId,
-      actorUserId: owner.id,
-      operationKey,
-      intentFingerprint: "a".repeat(64),
-      ...encrypted,
-      expiresAt: new Date(Date.now() + 600000),
     });
     const journalBefore = readFileSync(journal, "utf8"),
       response = await app.inject({
@@ -475,12 +459,6 @@ dbDescribe("atomic last administrator protection", () => {
     expect(response.json().code).toBe("ADMIN_OPERATION_IN_PROGRESS");
     expect(readFileSync(journal, "utf8")).toBe(journalBefore);
     expect(await fixture.db.select().from(user).where(eq(user.id, owner.id))).toHaveLength(1);
-    expect(
-      await fixture.db
-        .select()
-        .from(transitCredentialPreview)
-        .where(eq(transitCredentialPreview.id, previewId)),
-    ).toHaveLength(1);
     await fixture.db
       .update(adminJob)
       .set({ status: "failed", finishedAt: new Date() })
@@ -492,11 +470,5 @@ dbDescribe("atomic last administrator protection", () => {
       payload: { userId: owner.id },
     });
     expect(settled.statusCode).toBe(200);
-    expect(
-      await fixture.db
-        .select()
-        .from(transitCredentialPreview)
-        .where(eq(transitCredentialPreview.id, previewId)),
-    ).toHaveLength(0);
   }, 30000);
 });

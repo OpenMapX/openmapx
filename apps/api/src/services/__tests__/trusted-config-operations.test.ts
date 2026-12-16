@@ -165,41 +165,22 @@ describe("retained trusted configuration producer", () => {
     expect(ports.apply).not.toHaveBeenCalled();
   });
 
-  it.each<{
-    operation?: { kind: string; serviceId?: string };
-    record?: { apiFollowUp: string };
-    followUp?: "service-apply";
-    message: string;
-  }>([
-    {
-      operation: { kind: "vault.apply", serviceId: "photon" },
-      message: "candidate intent",
-    },
-    {
-      record: { apiFollowUp: "integration-reload" },
-      followUp: "service-apply" as const,
-      message: "continuation intent",
-    },
-  ])(
-    "rejects mismatched immutable $message before submission",
-    async ({ operation, record, followUp, message }) => {
-      ports.state.mockReturnValue({
-        payload,
-        operation: operation ?? { kind: "stack.render" },
-        record: record ?? {},
-        overlay: { purpose: "render", changes: [] },
-      });
-      await expect(
-        subject.applyTrustedConfigurationWithEvidence({
-          kind: "stack.render",
-          operationKey: key,
-          ctx: owner(),
-          ...(followUp ? { followUp } : {}),
-        }),
-      ).rejects.toThrow(message);
-      expect(ports.apply).not.toHaveBeenCalled();
-    },
-  );
+  it("rejects a mismatched candidate intent before submission", async () => {
+    ports.state.mockReturnValue({
+      payload,
+      operation: { kind: "serviceSelection.apply" },
+      record: {},
+      overlay: { purpose: "render", changes: [] },
+    });
+    await expect(
+      subject.applyTrustedConfigurationWithEvidence({
+        kind: "stack.render",
+        operationKey: key,
+        ctx: owner(),
+      }),
+    ).rejects.toThrow("candidate intent");
+    expect(ports.apply).not.toHaveBeenCalled();
+  });
 
   it("keeps a known failure actionable in the owned checkpoint and public immediate response", async () => {
     const ctx = owner();

@@ -81,7 +81,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "configuration.hardlinks.inspect",
   "service.logs",
   "service.logs.follow",
-  "dawarich.provisioning.inspect",
   "release.inspect",
   "release.status",
   "backup.list",

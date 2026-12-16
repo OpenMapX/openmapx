@@ -28,13 +28,9 @@ import {
   adminText,
   httpErrorSchema,
 } from "../admin";
-import {
-  configurationSourceOwnedSchema,
-  managedByExtensionSettingSchema,
-} from "../configuration-ownership";
+import { configurationSourceOwnedSchema } from "../configuration-ownership";
 import {
   adminServiceAcceptedSchema,
-  adminServiceCredentialParamsSchema,
   adminServiceEmptyMutationSchema,
   adminServiceFailureSchema,
   adminServiceIdempotencyHeadersSchema,
@@ -60,9 +56,6 @@ import {
 } from "./operations";
 import {
   adminServiceConfigSchema,
-  adminServiceCredentialChangedSchema,
-  adminServiceCredentialManagedSchema,
-  adminServiceCredentialSetSchema,
   adminServiceCredentialsSchema,
   adminServiceDetailSchema,
   adminServiceLogsQuerySchema,
@@ -73,14 +66,6 @@ import {
 import {
   adminComposePreviewHeadersSchema,
   adminComposeRenderInputSchema,
-  adminDawarichBundleConflictSchema,
-  adminDawarichConfirmationErrorSchema,
-  adminDawarichConflictSchema,
-  adminDawarichInvalidHostSchema,
-  adminDawarichProvisionSchema,
-  adminDawarichRotateSchema,
-  adminDawarichStatusSchema,
-  adminDawarichUnavailableSchema,
   adminServiceDeploymentSchema,
   adminServiceSharedMobilitySchema,
 } from "./workflows";
@@ -150,52 +135,6 @@ export const serviceAdminOperations = {
       ...adminCommonResponses,
       200: adminJson(adminServiceCredentialsSchema),
       404: adminJson(httpErrorSchema),
-    },
-  },
-  setAdminServiceCredential: {
-    method: "PUT",
-    path: "/api/admin/services/:id/credentials/:key",
-    auth: "admin",
-    request: {
-      params: adminServiceCredentialParamsSchema,
-      body: adminServiceCredentialSetSchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceCredentialChangedSchema),
-      404: adminJson(httpErrorSchema),
-      409: adminJson(
-        z.union([
-          adminServiceCredentialManagedSchema,
-          managedByExtensionSettingSchema,
-          httpErrorSchema,
-          configurationSourceOwnedSchema,
-        ]),
-      ),
-    },
-  },
-  deleteAdminServiceCredential: {
-    method: "DELETE",
-    path: "/api/admin/services/:id/credentials/:key",
-    auth: "admin",
-    request: {
-      params: adminServiceCredentialParamsSchema,
-      body: adminServiceEmptyMutationSchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceCredentialChangedSchema),
-      404: adminJson(httpErrorSchema),
-      409: adminJson(
-        z.union([
-          adminServiceCredentialManagedSchema,
-          managedByExtensionSettingSchema,
-          httpErrorSchema,
-          configurationSourceOwnedSchema,
-        ]),
-      ),
     },
   },
   streamAdminServiceLogs: {
@@ -360,45 +299,6 @@ export const serviceAdminOperations = {
     path: "/api/admin/shared-mobility",
     auth: "admin",
     responses: { ...adminCommonResponses, 200: adminJson(adminServiceSharedMobilitySchema) },
-  },
-  getAdminDawarich: {
-    method: "GET",
-    path: "/api/admin/dawarich",
-    auth: "admin",
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminDawarichStatusSchema),
-      409: adminJson(adminDawarichConflictSchema),
-      422: adminJson(adminDawarichInvalidHostSchema),
-      503: adminJson(z.union([httpErrorSchema, adminDawarichUnavailableSchema])),
-    },
-  },
-  provisionAdminDawarich: {
-    method: "POST",
-    path: "/api/admin/dawarich/provision",
-    auth: "admin",
-    request: { body: adminDawarichProvisionSchema },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminDawarichStatusSchema),
-      409: adminJson(adminDawarichBundleConflictSchema),
-      422: adminJson(adminDawarichInvalidHostSchema),
-      503: adminJson(z.union([httpErrorSchema, adminDawarichUnavailableSchema])),
-    },
-  },
-  rotateAdminDawarichOidcSecret: {
-    method: "POST",
-    path: "/api/admin/dawarich/rotate-oidc-secret",
-    auth: "admin",
-    request: { body: adminDawarichRotateSchema },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminDawarichStatusSchema),
-      409: adminJson(adminDawarichBundleConflictSchema),
-      422: adminJson(adminDawarichInvalidHostSchema),
-      503: adminJson(z.union([httpErrorSchema, adminDawarichUnavailableSchema])),
-      400: adminJson(z.union([httpErrorSchema, adminDawarichConfirmationErrorSchema])),
-    },
   },
 } as const satisfies Record<string, AdminOperation>;
 export type ServiceAdminOperationId = keyof typeof serviceAdminOperations;

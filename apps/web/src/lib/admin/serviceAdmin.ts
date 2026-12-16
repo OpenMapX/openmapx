@@ -136,18 +136,12 @@ export function serviceAdminQueries(client: ApiClient, apiUrl: string) {
         queryKey: [...key, "deployment"],
         queryFn: ({ signal }) => serviceOrThrow(sdk.getAdminDeployment(options(signal))),
       }),
-    dawarich: () =>
-      queryOptions({
-        queryKey: [...key, "dawarich"],
-        queryFn: ({ signal }) =>
-          serviceOrThrow(sdk.getAdminDawarich({ ...options(signal), cache: "no-store" })),
-      }),
   };
 }
 
 export type ServiceAdministrationEffect = (
   | { kind: "service" | "configuration" | "credentials"; serviceId: string }
-  | { kind: "catalog" | "backups" | "data" | "operations" | "compose" | "dawarich" }
+  | { kind: "catalog" | "backups" | "data" | "operations" | "compose" }
 ) & {
   /** Origin-scoped status queries owned by the invoking feature (e.g. data-manager reads). */ refreshKeys?: readonly QueryKey[];
 };
@@ -168,7 +162,6 @@ export async function invalidateServiceAdministration(
           [...key, "credentials", effect.serviceId],
           [...key, "compose"],
           [...key, "deployment"],
-          [...key, "dawarich"],
         ]
       : [key];
   const queryKeys = [

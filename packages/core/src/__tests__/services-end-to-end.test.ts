@@ -1,4 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { assert, describe, expect, it } from "vitest";
@@ -13,10 +15,64 @@ import {
   ServiceRegistry,
   validateServiceManifest,
 } from "../services";
+import { installedCompose } from "../services/__fixtures__/compose-path-host";
 
 const repoRoot = join(__dirname, "..", "..", "..", "..");
 
 describe("end-to-end: built-in manifests render to a valid compose", () => {
+  it.runIf(installedCompose)(
+    "keeps declared service credentials out of the resolved API environment",
+    async () => {
+      const registry = new ServiceRegistry({ rootDir: repoRoot });
+      await registry.load();
+      const { composeYaml } = renderCompose(registry.enabled(), {
+        domain: "example.com",
+        allServices: registry.list(),
+      });
+      const {
+        services: {
+          api: { environment, env_file },
+        },
+      } = parseYaml(composeYaml) as {
+        services: { api: { environment: Record<string, string>; env_file: string[] } };
+      };
+      const dir = mkdtempSync(join(tmpdir(), "openmapx-api-env-"));
+      try {
+        const file = join(dir, "compose.json");
+        writeFileSync(
+          file,
+          JSON.stringify({ services: { api: { image: "fixture", environment, env_file } } }),
+        );
+        writeFileSync(
+          join(dir, ".env"),
+          [
+            "UID=1000",
+            "GID=1000",
+            "SMTP_HOST=mail.example.com",
+            "SERVICE_OTHER_PUBLIC=kept",
+            "SERVICE_DAWARICH_APP_DATABASE_PASSWORD=private-marker-db",
+            "SERVICE_DAWARICH_SIDEKIQ_SECRET_KEY_BASE=private-marker-rails",
+            "SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET=private-marker-client",
+            "SERVICE_DAWARICH_POSTGIS_POSTGRES_PASSWORD=private-marker-postgis",
+          ].join("\n"),
+          { mode: 0o600 },
+        );
+        const resolved = execFileSync(
+          installedCompose as string,
+          ["-f", file, "config", "--format", "json"],
+          { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
+        );
+        expect(resolved).not.toContain("private-marker");
+        expect(JSON.parse(resolved).services.api.environment).toMatchObject({
+          SMTP_HOST: "mail.example.com",
+          SERVICE_OTHER_PUBLIC: "kept",
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("renders the full built-in set once every required producer exists", async () => {
     const registry = new ServiceRegistry({ rootDir: repoRoot });
     await registry.load();
@@ -472,7 +528,6 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         "OIDC_PROVIDER_NAME",
         "OIDC_AUTO_REGISTER",
         "OIDC_PKCE_ENABLED",
-        "OPENMAPX_PROVISIONING_GENERATION",
         "WEB_CONCURRENCY",
         "RAILS_MAX_THREADS",
         "LOG_MAX_SIZE",
@@ -484,12 +539,13 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       for (const key of ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"]) {
         expect(appConfig[key]?.["x-openmapx-secret"], key).toBe(true);
       }
-      expect(appConfig.OPENMAPX_PROVISIONING_GENERATION?.readOnly).toBe(true);
       const workerConfig = (worker?.configSchema?.properties ?? {}) as Record<
         string,
         Record<string, unknown>
       >;
-      expect(workerConfig.OPENMAPX_PROVISIONING_GENERATION?.readOnly).toBe(true);
+      for (const key of ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"]) {
+        expect(workerConfig[key]?.["x-openmapx-secret"], key).toBe(true);
+      }
       const postgisConfig = (registry.get("dawarich-postgis")?.manifest.configSchema?.properties ??
         {}) as Record<string, Record<string, unknown>>;
       expect(postgisConfig.POSTGRES_USER?.type).toBe("string");
@@ -600,13 +656,12 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       registry.applyEnabledIds(selection.enabledIds);
 
       const secretKeys = ["DATABASE_PASSWORD", "SECRET_KEY_BASE", "OIDC_CLIENT_SECRET"];
-      const provisioningGeneration = "0123456789abcdef0123456789abcdef";
       const { composeYaml } = renderCompose(registry.enabled(), {
         domain: "example.test",
         allServices: registry.list(),
-        resolvedServiceConfigs: new Map([
-          ["dawarich-app", { OPENMAPX_PROVISIONING_GENERATION: provisioningGeneration }],
-          ["dawarich-sidekiq", { OPENMAPX_PROVISIONING_GENERATION: provisioningGeneration }],
+        serviceConfigEnvKeys: new Map([
+          ["dawarich-app", ["OIDC_CLIENT_ID"]],
+          ["dawarich-sidekiq", ["OIDC_CLIENT_ID"]],
         ]),
         serviceSecretKeys: new Map([
           ["dawarich-postgis", ["POSTGRES_PASSWORD"]],
@@ -685,8 +740,8 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         const service = compose.services[serviceId];
         expect(service?.environment?.DATABASE_HOST).toBe("openmapx-dawarich-postgis");
         expect(service?.environment?.DATABASE_NAME).toBe("dawarich_production");
-        expect(service?.environment?.OIDC_CLIENT_ID).toBeDefined();
-        expect(service?.environment?.OPENMAPX_PROVISIONING_GENERATION).toBe(provisioningGeneration);
+        const prefix = serviceId.replaceAll("-", "_").toUpperCase();
+        expect(service?.environment?.OIDC_CLIENT_ID).toBe(`\${SERVICE_${prefix}_OIDC_CLIENT_ID:-}`);
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Docker Compose interpolation syntax
         expect(service?.environment?.OIDC_ISSUER).toBe("https://${DOMAIN:-localhost}/api/auth");
         expect(service?.environment?.DATABASE_PASSWORD).toBeUndefined();

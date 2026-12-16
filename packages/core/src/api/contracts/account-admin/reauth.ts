@@ -10,7 +10,6 @@ export const ADMIN_REAUTH_PURPOSES = [
   "user.invitation.send",
   "credential.export",
   "credential.import",
-  "transit.credential.update",
   "platform.domain.apply",
   "privacy.export",
 ] as const;
@@ -34,21 +33,18 @@ const validateIntent = (
       (v.intentFingerprint !== undefined && v.intentFingerprint !== v.targetId))
   )
     ctx.addIssue({ code: "custom", message: "Invalid domain preview reference" });
-  if (
-    ["transit.credential.update", "credential.import"].includes(v.purpose) &&
-    !v.intentFingerprint
-  )
+  if (v.purpose === "credential.import" && !v.intentFingerprint)
     ctx.addIssue({ code: "custom", message: "A checked mutation intent is required" });
 };
 export const adminReauthIntentSchema = z.strictObject(intentFields).superRefine(validateIntent);
 export const adminReauthStartSchema = z
   .strictObject({ ...intentFields, restart: z.boolean().optional() })
   .superRefine(validateIntent);
-export const adminReauthIntentListSchema = z.array(adminReauthIntentSchema).min(1).max(2);
+export const adminReauthIntentListSchema = z.array(adminReauthIntentSchema).min(1).max(1);
 export const adminReauthStoredSchema = z.strictObject({
   phase: z.enum(["login", "completed"]),
   requests: adminReauthIntentListSchema,
-  challengeIds: z.array(z.uuid()).min(1).max(2),
+  challengeIds: z.array(z.uuid()).min(1).max(1),
   expiresAt: z.iso.datetime(),
   returnPath: z.string(),
 });

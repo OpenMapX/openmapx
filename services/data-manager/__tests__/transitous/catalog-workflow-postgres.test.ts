@@ -108,7 +108,7 @@ it.skipIf(!enabled)(
       const environment = {
         MOTIS_GBFS_CATALOG_ENABLED: "true",
         MOTIS_OPERATIONS_PROFILE: "regional-assisted",
-        TRANSITOUS_COUNTRIES: "de",
+        TRANSITOUS_COUNTRIES: "de,ca",
         TRANSIT_SOURCE: "build",
       };
       for (const [key, value] of Object.entries({
@@ -360,6 +360,16 @@ it.skipIf(!enabled)(
           .sql`SELECT stage,status,message FROM data_manager.job_stage WHERE job_id=${id} ORDER BY stage`;
 
       ensureMotisSlotLayout(data);
+      const missing = await start({ kind: "catalog.validate", proposalId, countries: ["ca"] });
+      const refused = await settled(missing.id);
+      expect(refused.status).toBe("failed");
+      expect(refused.diagnostics.tail[0]?.message).toContain(
+        `openmapx data generate-api-keys --proposal ${proposalId}`,
+      );
+      expect(refused.diagnostics.tail[0]?.message).toContain(
+        "infra/docker/secrets/transitous-api-keys/api-keys.json",
+      );
+
       const validation = await start({ kind: "catalog.validate", proposalId, countries: ["de"] });
       const validated = await settled(validation.id);
       expect(validated, JSON.stringify(await stages(validation.id))).toMatchObject({

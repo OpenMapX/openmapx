@@ -27,13 +27,11 @@ const overlaySchema = z.strictObject({
   purpose: z.enum([
     "render",
     "selection",
-    "service-secret",
     "integration-config",
     "integration-secret",
     "integration-binding",
     "migration",
     "platform",
-    "transit-credentials",
   ]),
   coordinatorMode: coordinatorModeSchema,
   changes: z
@@ -48,16 +46,6 @@ const overlaySchema = z.strictObject({
           kind: z.literal("integration-config"),
           integrationId: componentIdSchema,
           ...ordinary,
-        }),
-        z.strictObject({
-          kind: z.literal("service-secret"),
-          serviceId: componentIdSchema,
-          ...secretSet,
-        }),
-        z.strictObject({
-          kind: z.literal("service-secret"),
-          serviceId: componentIdSchema,
-          ...secretDelete,
         }),
         z.strictObject({
           kind: z.literal("integration-secret"),
@@ -148,8 +136,6 @@ function assertOverlayShape(overlay: Overlay): void {
     (overlay.purpose === "render" && overlay.changes.length) ||
     (overlay.purpose === "selection" &&
       (overlay.changes.length !== 1 || overlay.changes[0]?.kind !== "selection")) ||
-    (["service-secret", "transit-credentials"].includes(overlay.purpose) &&
-      (serviceIds.size !== 1 || integrationIds.size > 0)) ||
     (["integration-config", "integration-secret", "integration-binding"].includes(
       overlay.purpose,
     ) &&
@@ -157,11 +143,9 @@ function assertOverlayShape(overlay: Overlay): void {
   )
     throw Error("Configuration purpose conflicts with overlay");
   const permitted = {
-    "service-secret": "service-secret",
     "integration-config": "integration-config",
     "integration-secret": "integration-secret",
     "integration-binding": "integration-binding",
-    "transit-credentials": "service-secret",
     selection: "selection",
     platform: "platform",
   } as const;

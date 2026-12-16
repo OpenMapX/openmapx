@@ -21,20 +21,12 @@ export const adminReauthStorageKey = (apiUrl: string) =>
 export function safeAdminReturnPath(path: string) {
   return safeAdminNavigationReturn(path) !== null;
 }
-function validRequests(requests: AdminReauthIntent[]) {
-  if (requests.length === 2) {
-    const purposes = new Set(requests.map((r) => r.purpose));
-    if (!purposes.has("credential.import") || !purposes.has("transit.credential.update"))
-      throw Error("Invalid reauthentication group");
-  }
-}
 export function readStoredAdminReauthentication(apiUrl: string): StoredAdminReauth | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(adminReauthStorageKey(apiUrl));
     if (!raw) return null;
     const value = storedSchema.parse(JSON.parse(raw));
-    validRequests(value.requests);
     if (
       value.requests.length !== value.challengeIds.length ||
       new Set(value.challengeIds).size !== value.challengeIds.length ||
@@ -52,7 +44,6 @@ export async function startStoredAdminReauthentication(
   requests: AdminReauthIntent[],
 ): Promise<StoredAdminReauth> {
   const parsed = intentSchema.parse(requests);
-  validRequests(parsed);
   const client = createApiClient({ baseUrl: browserAdminApiBase(apiUrl), credentials: "include" }),
     challengeIds: string[] = [];
   let expiry = Infinity;

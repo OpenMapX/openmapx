@@ -17,7 +17,6 @@ import {
 import { decrypt, secretAad } from "./secrets";
 import { resolveAllServiceConfigsStrict } from "./service-config-resolver";
 import { resolveServiceVaultSecretsStrict } from "./service-secrets";
-import { transitCredentialRevision } from "./transit-credential-revision";
 
 /**
  * Everything a render needs from the database, for every registered service:
@@ -82,9 +81,6 @@ export async function buildConfigurationInput(
     }
     checkRow(service ? "service" : "integration", id, row.key);
   }
-  const transitRow = context.serviceSecretRows.find(
-    (row) => row.serviceId === "data-manager" && row.key === "TRANSITOUS_API_KEYS",
-  );
   return trustedConfigurationPayloadSchema.parse({
     domain: resolvePlatformConfiguration({ saved: platform, env: process.env }).values.domain,
     ...coreServices.savedOsmQuerySettings(context),
@@ -98,12 +94,5 @@ export async function buildConfigurationInput(
       };
     }),
     serviceSecrets,
-    ...(transitRow &&
-    serviceSecrets.some(
-      ({ serviceId, values }) =>
-        serviceId === "data-manager" && Object.hasOwn(values, transitRow.key),
-    )
-      ? { transitCredentialsRevision: transitCredentialRevision(transitRow) }
-      : {}),
   });
 }

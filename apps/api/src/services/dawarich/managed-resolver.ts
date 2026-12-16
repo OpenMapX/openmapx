@@ -1,18 +1,15 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import type { AdminServices } from "@openmapx/core/api-contracts";
 import { envString } from "@openmapx/core/server-env";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { oauthClient, serviceConfig } from "../../db/schema.js";
-import { inspectDawarichProvisioning } from "../../utils/docker-compose.js";
+import { oauthClient } from "../../db/schema.js";
 import { resolveEffectiveServiceConfig } from "../service-config-resolver.js";
+import { readServiceInventory } from "../service-inventory.js";
 import { getServiceRegistry, serviceUrl } from "../service-registry.js";
-import { getServiceSecretStrict } from "../service-secrets.js";
 import {
   DAWARICH_APP_SERVICE_ID,
   DAWARICH_DATABASE_HOST,
-  DAWARICH_OIDC_RECOVERY_REQUIRED_KEY,
   DAWARICH_POSTGIS_SERVICE_ID,
-  DAWARICH_PROVISIONING_GENERATION_KEY,
   DAWARICH_REDIS_SERVICE_ID,
   DAWARICH_REDIS_URL,
   DAWARICH_SOFTWARE_ID,
@@ -50,18 +47,13 @@ interface RuntimeState {
 
 export interface ManagedDawarichResolverDependencies {
   getRuntimeState(): RuntimeState;
+  getServices(): Promise<
+    Pick<AdminServices["services"][number], "id" | "enabled" | "status" | "health">[]
+  >;
   getConfig(serviceId: string): Promise<Record<string, unknown>>;
-  getSecret(serviceId: string, key: string): Promise<string | null>;
   getOAuthAuthority(): Promise<ManagedOAuthAuthoritySnapshot>;
   fetchHealth(url: string, init: RequestInit): Promise<Pick<Response, "ok">>;
   now(): number;
-  getAppliedGeneration(serviceId: string): Promise<string | null>;
-  getRawProvisioningState(serviceId: string): Promise<ManagedDawarichRawProvisioningState>;
-}
-
-export interface ManagedDawarichRawProvisioningState {
-  generation: unknown;
-  oidcRecoveryRequired: unknown;
 }
 
 export interface ManagedOAuthAuthoritySnapshot {
@@ -115,25 +107,16 @@ function exactIssuer(value: unknown): boolean {
   }
 }
 
-function sameSecret(left: string | null, right: string | null): boolean {
-  if (!left || !right) return false;
-  const leftHash = createHash("sha256").update(left).digest();
-  const rightHash = createHash("sha256").update(right).digest();
-  return timingSafeEqual(leftHash, rightHash);
-}
-
 interface ReadyConfig {
   publicOrigin: string;
   issuer: string;
   clientId: string;
-  generation: string;
 }
 
 function configsReady(
   app: Record<string, unknown>,
   worker: Record<string, unknown>,
   postgis: Record<string, unknown>,
-  desiredGeneration: string,
 ): ReadyConfig | null {
   const publicOrigin = exactPublicOrigin(app.APPLICATION_URL);
   if (!publicOrigin) return null;
@@ -161,8 +144,6 @@ function configsReady(
     worker.OIDC_CLIENT_ID !== app.OIDC_CLIENT_ID ||
     !exactIssuer(app.OIDC_ISSUER) ||
     worker.OIDC_ISSUER !== app.OIDC_ISSUER ||
-    app[DAWARICH_PROVISIONING_GENERATION_KEY] !== desiredGeneration ||
-    worker[DAWARICH_PROVISIONING_GENERATION_KEY] !== desiredGeneration ||
     postgis.POSTGRES_USER !== "postgres" ||
     postgis.POSTGRES_DB !== "dawarich_production"
   ) {
@@ -172,7 +153,6 @@ function configsReady(
     publicOrigin,
     issuer: app.OIDC_ISSUER as string,
     clientId: app.OIDC_CLIENT_ID as string,
-    generation: desiredGeneration,
   };
 }
 
@@ -183,25 +163,6 @@ function authorityReady(config: ReadyConfig, authority: ManagedOAuthAuthoritySna
     client &&
       client.client_id === config.clientId &&
       managedOAuthClientMatchesExpected(client, config.publicOrigin),
-  );
-}
-
-async function secretsReady(dependencies: ManagedDawarichResolverDependencies): Promise<boolean> {
-  const [postgisDb, appDb, workerDb, appRails, workerRails, appOidc, workerOidc] =
-    await Promise.all([
-      dependencies.getSecret(DAWARICH_POSTGIS_SERVICE_ID, "POSTGRES_PASSWORD"),
-      dependencies.getSecret(DAWARICH_APP_SERVICE_ID, "DATABASE_PASSWORD"),
-      dependencies.getSecret(DAWARICH_WORKER_SERVICE_ID, "DATABASE_PASSWORD"),
-      dependencies.getSecret(DAWARICH_APP_SERVICE_ID, "SECRET_KEY_BASE"),
-      dependencies.getSecret(DAWARICH_WORKER_SERVICE_ID, "SECRET_KEY_BASE"),
-      dependencies.getSecret(DAWARICH_APP_SERVICE_ID, "OIDC_CLIENT_SECRET"),
-      dependencies.getSecret(DAWARICH_WORKER_SERVICE_ID, "OIDC_CLIENT_SECRET"),
-    ]);
-  return (
-    sameSecret(postgisDb, appDb) &&
-    sameSecret(appDb, workerDb) &&
-    sameSecret(appRails, workerRails) &&
-    sameSecret(appOidc, workerOidc)
   );
 }
 
@@ -220,33 +181,17 @@ export class ManagedDawarichServiceResolver implements ManagedDawarichResolver {
     const runtime = this.dependencies.getRuntimeState();
     if (!runtime.installed || !runtime.selected || !runtime.internalBaseUrl) return null;
 
-    const [app, worker, postgis, rawApp, rawWorker] = await Promise.all([
+    const [app, worker, postgis] = await Promise.all([
       this.dependencies.getConfig(DAWARICH_APP_SERVICE_ID),
       this.dependencies.getConfig(DAWARICH_WORKER_SERVICE_ID),
       this.dependencies.getConfig(DAWARICH_POSTGIS_SERVICE_ID),
-      this.dependencies.getRawProvisioningState(DAWARICH_APP_SERVICE_ID),
-      this.dependencies.getRawProvisioningState(DAWARICH_WORKER_SERVICE_ID),
     ]);
-    const recoveryClear =
-      rawApp.oidcRecoveryRequired == null && rawWorker.oidcRecoveryRequired == null;
-    const desiredGeneration =
-      recoveryClear &&
-      typeof rawApp.generation === "string" &&
-      /^[0-9a-f]{32}$/.test(rawApp.generation) &&
-      rawWorker.generation === rawApp.generation
-        ? rawApp.generation
-        : null;
-    const config = desiredGeneration ? configsReady(app, worker, postgis, desiredGeneration) : null;
-    const provisioned = Boolean(
-      config &&
-        (await this.dependencies.getAppliedGeneration(DAWARICH_APP_SERVICE_ID)) ===
-          config.generation &&
-        (await this.dependencies.getAppliedGeneration(DAWARICH_WORKER_SERVICE_ID)) ===
-          config.generation &&
-        authorityReady(config, await this.dependencies.getOAuthAuthority()) &&
-        (await secretsReady(this.dependencies)),
-    );
-    if (!provisioned) {
+    const config = configsReady(app, worker, postgis);
+    if (
+      !config ||
+      !authorityReady(config, await this.dependencies.getOAuthAuthority()) ||
+      !bundleHealthy(await this.dependencies.getServices())
+    ) {
       return {
         internalBaseUrl: runtime.internalBaseUrl,
         publicOrigin: "",
@@ -256,7 +201,7 @@ export class ManagedDawarichServiceResolver implements ManagedDawarichResolver {
     }
     return {
       internalBaseUrl: runtime.internalBaseUrl,
-      publicOrigin: (config as ReadyConfig).publicOrigin,
+      publicOrigin: config.publicOrigin,
       provisioned: true,
       healthy: await this.resolveHealth(runtime.internalBaseUrl),
     };
@@ -292,28 +237,23 @@ export class ManagedDawarichServiceResolver implements ManagedDawarichResolver {
 async function readConfig(serviceId: string): Promise<Record<string, unknown>> {
   const service = getServiceRegistry().get(serviceId);
   if (!service) return {};
-  return resolveEffectiveServiceConfig({
+  const configured = await resolveEffectiveServiceConfig({
     id: service.manifest.id,
     configSchema: service.manifest.configSchema,
     containerEnv: service.manifest.container.environment,
     containerMemory: service.manifest.container.memory,
     isBuiltIn: service.isBuiltIn,
   });
-}
-
-/** Raw DB authority for the desired non-secret generation; env is not trusted here. */
-async function readRawProvisioningState(
-  serviceId: string,
-): Promise<ManagedDawarichRawProvisioningState> {
-  const [row] = await db
-    .select({ config: serviceConfig.config })
-    .from(serviceConfig)
-    .where(eq(serviceConfig.serviceId, serviceId))
-    .limit(1);
-  return {
-    generation: row?.config?.[DAWARICH_PROVISIONING_GENERATION_KEY],
-    oidcRecoveryRequired: row?.config?.[DAWARICH_OIDC_RECOVERY_REQUIRED_KEY],
-  };
+  const issuer = authoritativeIssuer();
+  if (!issuer) return {};
+  const domain = new URL(issuer).hostname;
+  const defaults = Object.fromEntries(
+    Object.entries(service.manifest.container.environment ?? {}).map(([key, value]) => [
+      key,
+      String(value).replace(/\$\{DOMAIN:-localhost\}/g, domain),
+    ]),
+  );
+  return { ...defaults, ...configured };
 }
 
 function authoritativeIssuer(): string | null {
@@ -376,6 +316,16 @@ async function readOAuthAuthority(): Promise<ManagedOAuthAuthoritySnapshot> {
   };
 }
 
+function bundleHealthy(
+  services: Awaited<ReturnType<ManagedDawarichResolverDependencies["getServices"]>>,
+) {
+  return BUNDLE_SERVICE_IDS.every((id) =>
+    services.some(
+      (s) => s.id === id && s.enabled && s.status === "running" && s.health === "healthy",
+    ),
+  );
+}
+
 function runtimeState(): RuntimeState {
   try {
     const registry = getServiceRegistry();
@@ -394,20 +344,11 @@ function runtimeState(): RuntimeState {
 
 const defaultDependencies: ManagedDawarichResolverDependencies = {
   getRuntimeState: runtimeState,
+  getServices: async () => (await readServiceInventory()).services,
   getConfig: readConfig,
-  getSecret: getServiceSecretStrict,
   getOAuthAuthority: readOAuthAuthority,
   fetchHealth: (url, init) => fetch(url, init),
   now: Date.now,
-  getAppliedGeneration: async (serviceId) => {
-    const inspection = await inspectDawarichProvisioning();
-    if (serviceId === DAWARICH_APP_SERVICE_ID) return inspection?.appliedGenerations.app ?? null;
-    if (serviceId === DAWARICH_WORKER_SERVICE_ID) {
-      return inspection?.appliedGenerations.worker ?? null;
-    }
-    return null;
-  },
-  getRawProvisioningState: readRawProvisioningState,
 };
 
 /** Shared runtime resolver so every caller uses the same bounded health-only cache. */

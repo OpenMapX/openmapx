@@ -40,7 +40,6 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "saved_list.user_id": "saved-lists",
   "service_secret.updated_by_user_id": "secret-update-attribution",
   "system_secret.updated_by_user_id": "secret-update-attribution",
-  "transit_credential_preview.actor_user_id": "secret-update-attribution",
   "configuration_migration_preview.actor_user_id": "secret-update-attribution",
   "session.user_id": "auth-sessions",
   "admin_action_reauthentication.actor_user_id": "auth-sessions",

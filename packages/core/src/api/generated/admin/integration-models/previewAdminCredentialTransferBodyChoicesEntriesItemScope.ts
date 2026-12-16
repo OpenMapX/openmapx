@@ -6,5 +6,4 @@ export type PreviewAdminCredentialTransferBodyChoicesEntriesItemScope =
 
 export const PreviewAdminCredentialTransferBodyChoicesEntriesItemScope = {
   integration: "integration",
-  service: "service",
 } as const;

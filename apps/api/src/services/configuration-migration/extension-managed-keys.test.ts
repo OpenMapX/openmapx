@@ -88,7 +88,6 @@ describe("extension-managed settings and platform-ordered bindings", () => {
         entries: [{ scope: "integration", id: "example", key: "TOKEN", value: "imported" }],
       },
       { entries: [{ scope: "integration", id: "example", key: "TOKEN", action: "import" }] },
-      "actor",
     );
     expect(plan.entries).toEqual([
       {

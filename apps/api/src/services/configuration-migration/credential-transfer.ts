@@ -1,10 +1,6 @@
 /** Bounded portable encryption. No storage, host reads or secret-valued diagnostics. */
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
 import { canonicalJson } from "@openmapx/core/ops";
-import {
-  canonicalFeedCredentialMap,
-  parseFeedCredentialMapJson,
-} from "@openmapx/transitous-core/feed-credentials";
 import z from "zod/v4";
 import {
   type CredentialTransferEnvelope,
@@ -29,10 +25,6 @@ function bounded(value: unknown, max = TRANSFER_MAX_BYTES) {
   if (Buffer.byteLength(text) > max) throw unavailable();
   return text;
 }
-export function decodeTransferredFeedCredentialMap(text: string): Readonly<Record<string, string>> {
-  if (Buffer.byteLength(text) > 65536) throw unavailable();
-  return canonicalFeedCredentialMap(parseFeedCredentialMapJson(text)).values;
-}
 function payload(value: unknown): CredentialTransferPayload {
   const parsed = payloadSchema.parse(value),
     seen = new Set<string>();
@@ -41,13 +33,7 @@ function payload(value: unknown): CredentialTransferPayload {
     const identity = `${entry.scope}:${entry.id}:${entry.key}`;
     if (seen.has(identity)) throw unavailable();
     seen.add(identity);
-    if (
-      entry.scope === "service" &&
-      entry.id === "data-manager" &&
-      entry.key === "TRANSITOUS_API_KEYS"
-    )
-      decodeTransferredFeedCredentialMap(entry.value);
-    else if (Buffer.byteLength(entry.value) > 16384) throw unavailable();
+    if (Buffer.byteLength(entry.value) > 16384) throw unavailable();
   }
   return parsed;
 }

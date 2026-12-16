@@ -125,8 +125,16 @@ export const AUDIT_ACTIONS = {
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 /** Existing rows remain searchable after the last writer has retired.
- * Pin clearing moved to the checkout. The API always refuses that request. */
-export const HISTORICAL_AUDIT_ACTIONS = ["release.clear"] as const satisfies readonly AuditAction[];
+ * Pin clearing moved to the checkout. The API always refuses that request.
+ * Service, transit and managed Dawarich credentials are set on the host. */
+export const HISTORICAL_AUDIT_ACTIONS = [
+  "dawarich.oidc_secret.rotate",
+  "dawarich.provision",
+  "release.clear",
+  "service.credential.delete",
+  "service.credential.set",
+  "transit.credential.update",
+] as const satisfies readonly AuditAction[];
 export type WritableAuditAction = Exclude<AuditAction, (typeof HISTORICAL_AUDIT_ACTIONS)[number]>;
 export const AUDIT_ACTION_NAMES = Object.keys(AUDIT_ACTIONS) as [AuditAction, ...AuditAction[]];
 

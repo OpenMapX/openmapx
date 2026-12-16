@@ -15,7 +15,6 @@ import {
   clearAdminCacheRequest,
   copyAdminServiceBackupRequest,
   deleteAdminServiceBackupCopyRequest,
-  deleteAdminServiceCredentialRequest,
   downloadAdminDiagnosticsReportRequest,
   downloadAdminServiceBackupRequest,
   exportAdminAuditLogRequest,
@@ -23,7 +22,6 @@ import {
   getAdminComposePreviewRequest,
   getAdminCoverageReportRequest,
   getAdminCoverageSourceRequest,
-  getAdminDawarichRequest,
   getAdminDeploymentRequest,
   getAdminPlatformConfigurationRequest,
   getAdminProviderHealthRequest,
@@ -47,14 +45,11 @@ import {
   listAdminServicesRequest,
   previewAdminOperationRequest,
   previewAdminPlatformConfigurationRequest,
-  provisionAdminDawarichRequest,
   renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
-  rotateAdminDawarichOidcSecretRequest,
   runAdminOperationRequest,
   runAdminSystemDiagnosticsRequest,
   sendAdminTestEmailRequest,
-  setAdminServiceCredentialRequest,
   streamAdminServiceLogsRequest,
   updateAdminSettingsRequest,
 } from "./operation-bindings.generated";
@@ -121,18 +116,6 @@ import type {
   DeleteAdminServiceBackupCopy429,
   DeleteAdminServiceBackupCopy500,
   DeleteAdminServiceBackupCopy502,
-  DeleteAdminServiceCredential200,
-  DeleteAdminServiceCredential400,
-  DeleteAdminServiceCredential401,
-  DeleteAdminServiceCredential403,
-  DeleteAdminServiceCredential404,
-  DeleteAdminServiceCredential409,
-  DeleteAdminServiceCredential413,
-  DeleteAdminServiceCredential415,
-  DeleteAdminServiceCredential429,
-  DeleteAdminServiceCredential500,
-  DeleteAdminServiceCredentialBody,
-  DeleteAdminServiceCredentialHeaders,
   DownloadAdminDiagnosticsReport400,
   DownloadAdminDiagnosticsReport401,
   DownloadAdminDiagnosticsReport403,
@@ -200,17 +183,6 @@ import type {
   GetAdminCoverageSource500,
   GetAdminCoverageSource503,
   GetAdminCoverageSourceParams,
-  GetAdminDawarich200,
-  GetAdminDawarich400,
-  GetAdminDawarich401,
-  GetAdminDawarich403,
-  GetAdminDawarich409,
-  GetAdminDawarich413,
-  GetAdminDawarich415,
-  GetAdminDawarich422,
-  GetAdminDawarich429,
-  GetAdminDawarich500,
-  GetAdminDawarich503,
   GetAdminDeployment200,
   GetAdminDeployment400,
   GetAdminDeployment401,
@@ -418,18 +390,6 @@ import type {
   PreviewAdminPlatformConfiguration503,
   PreviewAdminPlatformConfigurationBody,
   PreviewAdminPlatformConfigurationHeaders,
-  ProvisionAdminDawarich200,
-  ProvisionAdminDawarich400,
-  ProvisionAdminDawarich401,
-  ProvisionAdminDawarich403,
-  ProvisionAdminDawarich409,
-  ProvisionAdminDawarich413,
-  ProvisionAdminDawarich415,
-  ProvisionAdminDawarich422,
-  ProvisionAdminDawarich429,
-  ProvisionAdminDawarich500,
-  ProvisionAdminDawarich503,
-  ProvisionAdminDawarichBody,
   RenderAdminComposeConfiguration202,
   RenderAdminComposeConfiguration400,
   RenderAdminComposeConfiguration401,
@@ -451,18 +411,6 @@ import type {
   ResetAdminProviderHealth429,
   ResetAdminProviderHealth500,
   ResetAdminProviderHealth503,
-  RotateAdminDawarichOidcSecret200,
-  RotateAdminDawarichOidcSecret400,
-  RotateAdminDawarichOidcSecret401,
-  RotateAdminDawarichOidcSecret403,
-  RotateAdminDawarichOidcSecret409,
-  RotateAdminDawarichOidcSecret413,
-  RotateAdminDawarichOidcSecret415,
-  RotateAdminDawarichOidcSecret422,
-  RotateAdminDawarichOidcSecret429,
-  RotateAdminDawarichOidcSecret500,
-  RotateAdminDawarichOidcSecret503,
-  RotateAdminDawarichOidcSecretBody,
   RunAdminOperation200,
   RunAdminOperation400,
   RunAdminOperation401,
@@ -491,18 +439,6 @@ import type {
   SendAdminTestEmail415,
   SendAdminTestEmail429,
   SendAdminTestEmail500,
-  SetAdminServiceCredential200,
-  SetAdminServiceCredential400,
-  SetAdminServiceCredential401,
-  SetAdminServiceCredential403,
-  SetAdminServiceCredential404,
-  SetAdminServiceCredential409,
-  SetAdminServiceCredential413,
-  SetAdminServiceCredential415,
-  SetAdminServiceCredential429,
-  SetAdminServiceCredential500,
-  SetAdminServiceCredentialBody,
-  SetAdminServiceCredentialHeaders,
   StreamAdminServiceLogs400,
   StreamAdminServiceLogs401,
   StreamAdminServiceLogs403,
@@ -1379,327 +1315,6 @@ export const getAdminCoverageSource = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type getAdminDawarichResponse200 = {
-  data: GetAdminDawarich200;
-  status: 200;
-};
-
-export type getAdminDawarichResponse400 = {
-  data: GetAdminDawarich400;
-  status: 400;
-};
-
-export type getAdminDawarichResponse401 = {
-  data: GetAdminDawarich401;
-  status: 401;
-};
-
-export type getAdminDawarichResponse403 = {
-  data: GetAdminDawarich403;
-  status: 403;
-};
-
-export type getAdminDawarichResponse409 = {
-  data: GetAdminDawarich409;
-  status: 409;
-};
-
-export type getAdminDawarichResponse413 = {
-  data: GetAdminDawarich413;
-  status: 413;
-};
-
-export type getAdminDawarichResponse415 = {
-  data: GetAdminDawarich415;
-  status: 415;
-};
-
-export type getAdminDawarichResponse422 = {
-  data: GetAdminDawarich422;
-  status: 422;
-};
-
-export type getAdminDawarichResponse429 = {
-  data: GetAdminDawarich429;
-  status: 429;
-};
-
-export type getAdminDawarichResponse500 = {
-  data: GetAdminDawarich500;
-  status: 500;
-};
-
-export type getAdminDawarichResponse503 = {
-  data: GetAdminDawarich503;
-  status: 503;
-};
-
-export type getAdminDawarichResponseSuccess = getAdminDawarichResponse200 & {
-  headers: Headers;
-};
-export type getAdminDawarichResponseError = (
-  | getAdminDawarichResponse400
-  | getAdminDawarichResponse401
-  | getAdminDawarichResponse403
-  | getAdminDawarichResponse409
-  | getAdminDawarichResponse413
-  | getAdminDawarichResponse415
-  | getAdminDawarichResponse422
-  | getAdminDawarichResponse429
-  | getAdminDawarichResponse500
-  | getAdminDawarichResponse503
-) & {
-  headers: Headers;
-};
-
-export type getAdminDawarichResponse =
-  | getAdminDawarichResponseSuccess
-  | getAdminDawarichResponseError;
-
-export const getGetAdminDawarichUrl = () => {
-  return `/api/admin/dawarich`;
-};
-
-export const getAdminDawarich = async (
-  options?: Parameters<typeof getAdminDawarichRequest>[1],
-): Promise<getAdminDawarichResponse> => {
-  return getAdminDawarichRequest<getAdminDawarichResponse>(getGetAdminDawarichUrl(), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export type provisionAdminDawarichResponse200 = {
-  data: ProvisionAdminDawarich200;
-  status: 200;
-};
-
-export type provisionAdminDawarichResponse400 = {
-  data: ProvisionAdminDawarich400;
-  status: 400;
-};
-
-export type provisionAdminDawarichResponse401 = {
-  data: ProvisionAdminDawarich401;
-  status: 401;
-};
-
-export type provisionAdminDawarichResponse403 = {
-  data: ProvisionAdminDawarich403;
-  status: 403;
-};
-
-export type provisionAdminDawarichResponse409 = {
-  data: ProvisionAdminDawarich409;
-  status: 409;
-};
-
-export type provisionAdminDawarichResponse413 = {
-  data: ProvisionAdminDawarich413;
-  status: 413;
-};
-
-export type provisionAdminDawarichResponse415 = {
-  data: ProvisionAdminDawarich415;
-  status: 415;
-};
-
-export type provisionAdminDawarichResponse422 = {
-  data: ProvisionAdminDawarich422;
-  status: 422;
-};
-
-export type provisionAdminDawarichResponse429 = {
-  data: ProvisionAdminDawarich429;
-  status: 429;
-};
-
-export type provisionAdminDawarichResponse500 = {
-  data: ProvisionAdminDawarich500;
-  status: 500;
-};
-
-export type provisionAdminDawarichResponse503 = {
-  data: ProvisionAdminDawarich503;
-  status: 503;
-};
-
-export type provisionAdminDawarichResponseSuccess = provisionAdminDawarichResponse200 & {
-  headers: Headers;
-};
-export type provisionAdminDawarichResponseError = (
-  | provisionAdminDawarichResponse400
-  | provisionAdminDawarichResponse401
-  | provisionAdminDawarichResponse403
-  | provisionAdminDawarichResponse409
-  | provisionAdminDawarichResponse413
-  | provisionAdminDawarichResponse415
-  | provisionAdminDawarichResponse422
-  | provisionAdminDawarichResponse429
-  | provisionAdminDawarichResponse500
-  | provisionAdminDawarichResponse503
-) & {
-  headers: Headers;
-};
-
-export type provisionAdminDawarichResponse =
-  | provisionAdminDawarichResponseSuccess
-  | provisionAdminDawarichResponseError;
-
-export const getProvisionAdminDawarichUrl = () => {
-  return `/api/admin/dawarich/provision`;
-};
-
-export const provisionAdminDawarich = async (
-  provisionAdminDawarichBody?: ProvisionAdminDawarichBody,
-  options?: Parameters<typeof provisionAdminDawarichRequest>[1],
-): Promise<provisionAdminDawarichResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return provisionAdminDawarichRequest<provisionAdminDawarichResponse>(
-    getProvisionAdminDawarichUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(provisionAdminDawarichBody),
-    },
-  );
-};
-
-export type rotateAdminDawarichOidcSecretResponse200 = {
-  data: RotateAdminDawarichOidcSecret200;
-  status: 200;
-};
-
-export type rotateAdminDawarichOidcSecretResponse400 = {
-  data: RotateAdminDawarichOidcSecret400;
-  status: 400;
-};
-
-export type rotateAdminDawarichOidcSecretResponse401 = {
-  data: RotateAdminDawarichOidcSecret401;
-  status: 401;
-};
-
-export type rotateAdminDawarichOidcSecretResponse403 = {
-  data: RotateAdminDawarichOidcSecret403;
-  status: 403;
-};
-
-export type rotateAdminDawarichOidcSecretResponse409 = {
-  data: RotateAdminDawarichOidcSecret409;
-  status: 409;
-};
-
-export type rotateAdminDawarichOidcSecretResponse413 = {
-  data: RotateAdminDawarichOidcSecret413;
-  status: 413;
-};
-
-export type rotateAdminDawarichOidcSecretResponse415 = {
-  data: RotateAdminDawarichOidcSecret415;
-  status: 415;
-};
-
-export type rotateAdminDawarichOidcSecretResponse422 = {
-  data: RotateAdminDawarichOidcSecret422;
-  status: 422;
-};
-
-export type rotateAdminDawarichOidcSecretResponse429 = {
-  data: RotateAdminDawarichOidcSecret429;
-  status: 429;
-};
-
-export type rotateAdminDawarichOidcSecretResponse500 = {
-  data: RotateAdminDawarichOidcSecret500;
-  status: 500;
-};
-
-export type rotateAdminDawarichOidcSecretResponse503 = {
-  data: RotateAdminDawarichOidcSecret503;
-  status: 503;
-};
-
-export type rotateAdminDawarichOidcSecretResponseSuccess =
-  rotateAdminDawarichOidcSecretResponse200 & {
-    headers: Headers;
-  };
-export type rotateAdminDawarichOidcSecretResponseError = (
-  | rotateAdminDawarichOidcSecretResponse400
-  | rotateAdminDawarichOidcSecretResponse401
-  | rotateAdminDawarichOidcSecretResponse403
-  | rotateAdminDawarichOidcSecretResponse409
-  | rotateAdminDawarichOidcSecretResponse413
-  | rotateAdminDawarichOidcSecretResponse415
-  | rotateAdminDawarichOidcSecretResponse422
-  | rotateAdminDawarichOidcSecretResponse429
-  | rotateAdminDawarichOidcSecretResponse500
-  | rotateAdminDawarichOidcSecretResponse503
-) & {
-  headers: Headers;
-};
-
-export type rotateAdminDawarichOidcSecretResponse =
-  | rotateAdminDawarichOidcSecretResponseSuccess
-  | rotateAdminDawarichOidcSecretResponseError;
-
-export const getRotateAdminDawarichOidcSecretUrl = () => {
-  return `/api/admin/dawarich/rotate-oidc-secret`;
-};
-
-export const rotateAdminDawarichOidcSecret = async (
-  rotateAdminDawarichOidcSecretBody: RotateAdminDawarichOidcSecretBody,
-  options?: Parameters<typeof rotateAdminDawarichOidcSecretRequest>[1],
-): Promise<rotateAdminDawarichOidcSecretResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return rotateAdminDawarichOidcSecretRequest<rotateAdminDawarichOidcSecretResponse>(
-    getRotateAdminDawarichOidcSecretUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(rotateAdminDawarichOidcSecretBody),
     },
   );
 };
@@ -3730,231 +3345,6 @@ export const getAdminServiceCredentials = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type setAdminServiceCredentialResponse200 = {
-  data: SetAdminServiceCredential200;
-  status: 200;
-};
-
-export type setAdminServiceCredentialResponse400 = {
-  data: SetAdminServiceCredential400;
-  status: 400;
-};
-
-export type setAdminServiceCredentialResponse401 = {
-  data: SetAdminServiceCredential401;
-  status: 401;
-};
-
-export type setAdminServiceCredentialResponse403 = {
-  data: SetAdminServiceCredential403;
-  status: 403;
-};
-
-export type setAdminServiceCredentialResponse404 = {
-  data: SetAdminServiceCredential404;
-  status: 404;
-};
-
-export type setAdminServiceCredentialResponse409 = {
-  data: SetAdminServiceCredential409;
-  status: 409;
-};
-
-export type setAdminServiceCredentialResponse413 = {
-  data: SetAdminServiceCredential413;
-  status: 413;
-};
-
-export type setAdminServiceCredentialResponse415 = {
-  data: SetAdminServiceCredential415;
-  status: 415;
-};
-
-export type setAdminServiceCredentialResponse429 = {
-  data: SetAdminServiceCredential429;
-  status: 429;
-};
-
-export type setAdminServiceCredentialResponse500 = {
-  data: SetAdminServiceCredential500;
-  status: 500;
-};
-
-export type setAdminServiceCredentialResponseSuccess = setAdminServiceCredentialResponse200 & {
-  headers: Headers;
-};
-export type setAdminServiceCredentialResponseError = (
-  | setAdminServiceCredentialResponse400
-  | setAdminServiceCredentialResponse401
-  | setAdminServiceCredentialResponse403
-  | setAdminServiceCredentialResponse404
-  | setAdminServiceCredentialResponse409
-  | setAdminServiceCredentialResponse413
-  | setAdminServiceCredentialResponse415
-  | setAdminServiceCredentialResponse429
-  | setAdminServiceCredentialResponse500
-) & {
-  headers: Headers;
-};
-
-export type setAdminServiceCredentialResponse =
-  | setAdminServiceCredentialResponseSuccess
-  | setAdminServiceCredentialResponseError;
-
-export const getSetAdminServiceCredentialUrl = (id: string, key: string) => {
-  return `/api/admin/services/${encodeURIComponent(String(id))}/credentials/${encodeURIComponent(String(key))}`;
-};
-
-export const setAdminServiceCredential = async (
-  id: string,
-  key: string,
-  setAdminServiceCredentialBody: SetAdminServiceCredentialBody,
-  headers: SetAdminServiceCredentialHeaders,
-  options?: Parameters<typeof setAdminServiceCredentialRequest>[1],
-): Promise<setAdminServiceCredentialResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return setAdminServiceCredentialRequest<setAdminServiceCredentialResponse>(
-    getSetAdminServiceCredentialUrl(id, key),
-    {
-      ...options,
-      method: "PUT",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(setAdminServiceCredentialBody),
-    },
-  );
-};
-
-export type deleteAdminServiceCredentialResponse200 = {
-  data: DeleteAdminServiceCredential200;
-  status: 200;
-};
-
-export type deleteAdminServiceCredentialResponse400 = {
-  data: DeleteAdminServiceCredential400;
-  status: 400;
-};
-
-export type deleteAdminServiceCredentialResponse401 = {
-  data: DeleteAdminServiceCredential401;
-  status: 401;
-};
-
-export type deleteAdminServiceCredentialResponse403 = {
-  data: DeleteAdminServiceCredential403;
-  status: 403;
-};
-
-export type deleteAdminServiceCredentialResponse404 = {
-  data: DeleteAdminServiceCredential404;
-  status: 404;
-};
-
-export type deleteAdminServiceCredentialResponse409 = {
-  data: DeleteAdminServiceCredential409;
-  status: 409;
-};
-
-export type deleteAdminServiceCredentialResponse413 = {
-  data: DeleteAdminServiceCredential413;
-  status: 413;
-};
-
-export type deleteAdminServiceCredentialResponse415 = {
-  data: DeleteAdminServiceCredential415;
-  status: 415;
-};
-
-export type deleteAdminServiceCredentialResponse429 = {
-  data: DeleteAdminServiceCredential429;
-  status: 429;
-};
-
-export type deleteAdminServiceCredentialResponse500 = {
-  data: DeleteAdminServiceCredential500;
-  status: 500;
-};
-
-export type deleteAdminServiceCredentialResponseSuccess =
-  deleteAdminServiceCredentialResponse200 & {
-    headers: Headers;
-  };
-export type deleteAdminServiceCredentialResponseError = (
-  | deleteAdminServiceCredentialResponse400
-  | deleteAdminServiceCredentialResponse401
-  | deleteAdminServiceCredentialResponse403
-  | deleteAdminServiceCredentialResponse404
-  | deleteAdminServiceCredentialResponse409
-  | deleteAdminServiceCredentialResponse413
-  | deleteAdminServiceCredentialResponse415
-  | deleteAdminServiceCredentialResponse429
-  | deleteAdminServiceCredentialResponse500
-) & {
-  headers: Headers;
-};
-
-export type deleteAdminServiceCredentialResponse =
-  | deleteAdminServiceCredentialResponseSuccess
-  | deleteAdminServiceCredentialResponseError;
-
-export const getDeleteAdminServiceCredentialUrl = (id: string, key: string) => {
-  return `/api/admin/services/${encodeURIComponent(String(id))}/credentials/${encodeURIComponent(String(key))}`;
-};
-
-export const deleteAdminServiceCredential = async (
-  id: string,
-  key: string,
-  headers: DeleteAdminServiceCredentialHeaders,
-  deleteAdminServiceCredentialBody?: DeleteAdminServiceCredentialBody,
-  options?: Parameters<typeof deleteAdminServiceCredentialRequest>[1],
-): Promise<deleteAdminServiceCredentialResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return deleteAdminServiceCredentialRequest<deleteAdminServiceCredentialResponse>(
-    getDeleteAdminServiceCredentialUrl(id, key),
-    {
-      ...options,
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(deleteAdminServiceCredentialBody),
     },
   );
 };

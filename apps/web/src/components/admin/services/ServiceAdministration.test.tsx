@@ -2,14 +2,12 @@ import { en } from "@openmapx/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { job } from "@/components/admin/activity/__tests__/fixtures";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 import {
   act,
   cleanup,
   createTestQueryClient,
   fireEvent,
-  nth,
   render,
   screen,
   waitFor,
@@ -106,14 +104,11 @@ function setup(
     const response = handler?.(url, init);
     if (response) return response;
     const path = url.pathname;
-    if (path.startsWith("/api/admin/jobs/"))
-      return Response.json(job({ id: path.split("/").at(-1), status: "running" }));
     if (path.endsWith("/selection")) return Response.json(selection);
     if (path.endsWith("/credentials"))
       return Response.json({
         serviceId: path.split("/").at(-2),
-        secretsConfigured: true,
-        credentials: [{ key: "TOKEN", title: "Demo token", source: "vault", updatedBy: null }],
+        credentials: [{ key: "TOKEN", title: "Demo token", envVar: "SERVICE_DEMO_TOKEN" }],
       });
     if (path.endsWith("/config")) {
       return Response.json({
@@ -177,11 +172,6 @@ function mount(child: React.ReactNode) {
   );
   return { qc, view, ...render(view(child)) };
 }
-async function editCredential(value = "synthetic-private") {
-  fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-  fireEvent.change(screen.getByLabelText("Value"), { target: { value } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-}
 beforeEach(() => {
   apiUrl = "http://admin.test";
   toast.mockClear();
@@ -192,127 +182,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("service administration visible behavior with the generated SDK", () => {
-  it.each([true, false])(
-    "distinguishes saved manual render (%s) from queued credential application",
-    async (manual) => {
-      setup((_url, init) =>
-        init.method === "PUT"
-          ? Response.json(manual ? { ok: true, needsRender: true } : { ok: true, jobId: "job-1" })
-          : undefined,
-      );
-      mount(<ServiceCredentials serviceId="demo" />);
-      await editCredential();
-      await waitFor(() => expect(toast).toHaveBeenCalled());
-      expect(nth(toast.mock.calls, 0)[0]).toMatch(manual ? /Saved.*Render/ : /queued/i);
-    },
-  );
-  it.each(["success", "error"] as const)(
-    "fences credential dialog replacement on deferred %s",
-    async (outcome) => {
-      const deferred = pending<Response>();
-      setup((_url, init) => (init.method === "PUT" ? deferred.promise : undefined));
-      mount(<ServiceCredentials serviceId="demo" />);
-      await editCredential();
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-      fireEvent.change(screen.getByLabelText("Value"), { target: { value: "replacement-input" } });
-      expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled();
-      await act(async () =>
-        deferred.resolve(
-          outcome === "success"
-            ? Response.json({ ok: true, needsRender: true })
-            : Response.json({ error: "Rejected" }, { status: 400 }),
-        ),
-      );
-      expect(screen.getByLabelText("Value")).toHaveValue("replacement-input");
-      expect(toast).not.toHaveBeenCalled();
-    },
-  );
-  it.each(
-    (["service", "origin", "unmount"] as const).flatMap((replacement) =>
-      ["success", "error"].map((outcome) => [replacement, outcome] as const),
-    ),
-  )("fences credential %s replacement on deferred %s", async (replacement, outcome) => {
-    const deferred = pending<Response>();
-    setup((_url, init) => (init.method === "PUT" ? deferred.promise : undefined));
-    const { view, rerender, unmount } = mount(<ServiceCredentials serviceId="demo" />);
-    await editCredential();
-    if (replacement === "unmount") unmount();
-    else {
-      if (replacement === "origin") apiUrl = "http://second.test";
-      rerender(
-        view(<ServiceCredentials serviceId={replacement === "service" ? "next" : "demo"} />),
-      );
-    }
-    await act(async () =>
-      deferred.resolve(
-        outcome === "success"
-          ? Response.json({ ok: true, jobId: "job-1" })
-          : Response.json({ error: "Old credential error" }, { status: 400 }),
-      ),
-    );
-    expect(toast).not.toHaveBeenCalled();
-    if (replacement !== "unmount") expect(screen.queryByLabelText("Value")).not.toBeInTheDocument();
-  });
-  it("refreshes credentials independently after two actual hook jobs finish, including failure", async () => {
-    let revision = 0;
-    let accepted = 0;
-    setup((url, init) => {
-      if (init.method === "PUT" || init.method === "DELETE")
-        return Response.json({ ok: true, jobId: `job-${++accepted}` });
-      if (url.pathname.endsWith("/credentials"))
-        return Response.json({
-          serviceId: "demo",
-          secretsConfigured: true,
-          credentials: [
-            {
-              key: "TOKEN",
-              title: "Demo token",
-              source: revision === 2 ? "missing" : "vault",
-              updatedAt: "2026-10-21T12:00:00.000Z",
-              updatedBy: `Revision ${revision}`,
-            },
-          ],
-        });
-      if (url.pathname.startsWith("/api/admin/jobs/")) {
-        const id = url.pathname.split("/").at(-1) ?? "missing";
-        return Response.json(
-          job({
-            id,
-            status:
-              id === "job-1" && revision >= 1
-                ? "succeeded"
-                : id === "job-2" && revision === 2
-                  ? "failed"
-                  : "cancel_pending",
-          }),
-        );
-      }
-      return undefined;
-    });
-    const { qc } = mount(<ServiceCredentials serviceId="demo" />);
-    await editCredential();
-    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
-    expect(screen.getByText(/by Revision 0/)).toBeInTheDocument();
-    revision = 1;
-    await act(() =>
-      qc.invalidateQueries({
-        queryKey: ["admin", "jobs", "detail", apiUrl, "application", "job-1"],
-      }),
-    );
-    expect(await screen.findByText(/by Revision 1/)).toBeInTheDocument();
-    revision = 2;
-    await act(() =>
-      qc.invalidateQueries({
-        queryKey: ["admin", "jobs", "detail", apiUrl, "application", "job-2"],
-      }),
-    );
-    expect(await screen.findByText("Not set")).toBeInTheDocument();
-    expect(screen.getByText(/by Revision 2/)).toBeInTheDocument();
+  it("shows host instructions for credentials without offering or sending a write", async () => {
+    const requests = setup();
+    mount(<ServiceCredentials serviceId="demo" />);
+    expect(await screen.findByText("Demo token")).toBeVisible();
+    expect(screen.getByText("SERVICE_DEMO_TOKEN")).toBeVisible();
+    expect(screen.getByText("infra/docker/.env")).toBeVisible();
+    expect(screen.getByText("openmapx services update demo")).toBeVisible();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(requests.map(({ init }) => init.method ?? "GET")).toEqual(["GET"]);
   });
   it("normalizes structured detail capabilities while retaining the complete raw manifest", async () => {
     setup((url) =>

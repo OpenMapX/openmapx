@@ -18,13 +18,6 @@ import type {
   ProspectiveConfigurationOverlay,
   ValidatedConfigurationCandidate,
 } from "../prospective-configuration";
-import {
-  authorizePreparedFeedCredentialPatch,
-  type PreparedFeedCredentialPatch,
-  prepareFeedCredentialImportPatch,
-  transitCredentialParticipation,
-  withTransitCredentialProofContext,
-} from "../transit-feed-credential-participant";
 import { type CredentialPlan, prepareCredentialPlan } from "./credential-preview";
 import { type MigrationPlan, prepareMigrationPlan } from "./preview";
 import {
@@ -43,14 +36,12 @@ export type MigrationProof = {
   sessionId: string;
   nonce: Buffer;
   importProofToken: string;
-  transitProofToken?: string;
 };
 type State = {
   writer: AdministrativeConfigurationWriter;
   stage: MigrationStage;
   overlay: ProspectiveConfigurationOverlay;
   participant: ConfigurationCommitParticipant;
-  patch?: PreparedFeedCredentialPatch;
   platform?: boolean;
   committed: boolean;
 };
@@ -90,11 +81,6 @@ export function retainedStagedMigration(writer: AdministrativeConfigurationWrite
     integrationIds: [...writer.integrationIds],
   };
 }
-export function stagedMigrationPatch(writer: AdministrativeConfigurationWriter) {
-  const patch = stateFor(writer).patch;
-  if (!patch) throw new MigrationConflict();
-  return patch;
-}
 export async function prepareStagedMigrationParticipant(input: {
   stage: MigrationStage;
   writer: AdministrativeConfigurationWriter;
@@ -118,7 +104,6 @@ export async function prepareStagedMigrationParticipant(input: {
       : await prepareCredentialPlan(
           (plan as CredentialPlan).payload,
           (plan as CredentialPlan).choices,
-          writer.actorId,
         );
   if (refreshed.expectedCurrentRevisionId !== plan.expectedCurrentRevisionId)
     throw new MigrationConflict();
@@ -139,8 +124,6 @@ export async function prepareStagedMigrationParticipant(input: {
     platformIntent:
       | import("../platform-configuration-participant").PlatformConfigurationIntent
       | undefined;
-  let patch: PreparedFeedCredentialPatch | undefined,
-    managedParticipant: ConfigurationCommitParticipant | undefined;
   const overlay = structuredClone(plan.overlay),
     credential = stage.kind === "credentials" ? (plan as CredentialPlan) : undefined;
   if (plan.platformPreview) {
@@ -187,42 +170,7 @@ export async function prepareStagedMigrationParticipant(input: {
       nonce: input.proof.nonce,
     };
   };
-  if (credential?.feedPreview && credential.feedChanges?.length) {
-    const { proof } = input;
-    const { feedPreview } = credential;
-    if (!proof?.transitProofToken) throw new MigrationConflict();
-    const { transitProofToken } = proof;
-    const preparedPatch = await prepareFeedCredentialImportPatch({
-      actorId: writer.actorId,
-      transfer: true,
-      catalogRevisionId: credential.feedPreview.catalogRevisionId,
-      expectedCredentialsRevision: credential.feedPreview.credentialsRevision,
-      expectedCurrentRevisionId: credential.expectedCurrentRevisionId,
-      changes: credential.feedChanges,
-      operationKey: writer.operationKey,
-      importPreviewId: stage.previewId,
-      previewOperationKey: credential.feedOperationKey,
-    });
-    patch = preparedPatch;
-    await withTransitCredentialProofContext(
-      { actorId: writer.actorId, sessionId: proof.sessionId, nonce: proof.nonce },
-      () =>
-        authorizePreparedFeedCredentialPatch({
-          patch: preparedPatch,
-          writer,
-          preview: feedPreview,
-          authorization: {
-            kind: "credential-import",
-            transitProofToken,
-            importProofToken: proof.importProofToken,
-            importPreviewId: stage.previewId,
-            importFingerprint: stage.fingerprint,
-          },
-        }),
-    );
-    managedParticipant = transitCredentialParticipation(patch, writer).participant;
-    overlay.changes.push(patch.overlayChange);
-  } else if (credential && input.mode === "apply")
+  if (credential && input.mode === "apply")
     await new AdminActionReauthentication(owner.connection).check(proofInput(), owner.connection);
   let state: State;
   const verify = async (candidate?: ValidatedConfigurationCandidate) => {
@@ -256,9 +204,8 @@ export async function prepareStagedMigrationParticipant(input: {
       },
       owner.connection,
     );
-    if (credential && !patch && input.mode === "apply")
+    if (credential && input.mode === "apply")
       await new AdminActionReauthentication(owner.connection).check(proofInput(), owner.connection);
-    if (candidate && managedParticipant) await managedParticipant.verify(candidate, writer);
     if (candidate && platformScope) await platformScope.participant.verify(candidate, writer);
   };
   const participant = Object.freeze({
@@ -266,9 +213,6 @@ export async function prepareStagedMigrationParticipant(input: {
     mode: input.mode,
     actorId: writer.actorId,
     operationKey: writer.operationKey,
-    managedServiceSecretKeys: patch
-      ? Object.freeze([{ serviceId: "data-manager", key: "TRANSITOUS_API_KEYS" }])
-      : Object.freeze([]),
     authorize: () => verify(),
     verify: (candidate: ValidatedConfigurationCandidate) => verify(candidate),
     commit: async (
@@ -285,7 +229,7 @@ export async function prepareStagedMigrationParticipant(input: {
       )
         throw new MigrationConflict();
       await verify(candidate);
-      if (credential && !patch)
+      if (credential)
         await new AdminActionReauthentication(owner.connection).consume(
           proofInput(),
           owner.connection,
@@ -363,7 +307,6 @@ export async function prepareStagedMigrationParticipant(input: {
     stage,
     overlay,
     participant,
-    ...(patch ? { patch } : {}),
     ...(platformScope ? { platform: true } : {}),
     committed: false,
   };

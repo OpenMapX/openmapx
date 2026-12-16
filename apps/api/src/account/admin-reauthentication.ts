@@ -35,7 +35,6 @@ type Proof = {
   intentFingerprint?: string;
 };
 type Single = Proof & { nonce: Buffer | string; sessionId: string };
-type Many = { proofs: ReadonlyArray<Proof>; nonce: Buffer | string; sessionId: string };
 export class AdminActionReauthentication {
   constructor(
     private readonly database: AuthDatabase = currentAuthDatabase(),
@@ -143,16 +142,7 @@ export class AdminActionReauthentication {
         ? rows.filter((r) => nonceMatchesDigest(requestedNonce, r.nonceDigest))
         : [];
       if (family.some((r) => r.status === "completed")) deny("REAUTH_GROUP_RESTART_REQUIRED");
-      const others = family.filter((r) => r.purpose !== input.purpose),
-        pair = new Set([input.purpose, ...others.map((r) => r.purpose)]);
-      if (
-        others.length &&
-        (others.length !== 1 ||
-          pair.size !== 2 ||
-          !pair.has("credential.import") ||
-          !pair.has("transit.credential.update"))
-      )
-        deny("REAUTH_GROUP_RESTART_REQUIRED");
+      if (family.some((r) => r.purpose !== input.purpose)) deny("REAUTH_GROUP_RESTART_REQUIRED");
       // A non-empty family was matched by the requested nonce.
       const nonce =
           family.length && requestedNonce ? requestedNonce : createReauthenticationNonce(),
@@ -258,73 +248,39 @@ export class AdminActionReauthentication {
         .where(eq(challenge.id, row.id));
     });
   }
-  private async checked(input: Many, tx: AuthDatabase, consume: boolean) {
+  private async checked(input: Single, tx: AuthDatabase, consume: boolean) {
+    await this.live(input.sessionId, tx, true, consume);
+    const query = tx.select().from(challenge).where(eq(challenge.id, input.challengeId));
+    const [row] = await (consume ? query.for("update") : query);
+    const proof = await this.validate(
+      row,
+      input.nonce,
+      input.sessionId,
+      tx,
+      ["completed"],
+      consume,
+    );
     if (
-      input.proofs.length < 1 ||
-      input.proofs.length > 2 ||
-      new Set(input.proofs.map((p) => p.challengeId)).size !== input.proofs.length
+      !row ||
+      row.completedSessionId !== input.sessionId ||
+      row.completedMethod !== proof.method ||
+      row.purpose !== input.purpose ||
+      row.targetId !== input.targetId ||
+      row.intentFingerprint !==
+        (input.intentFingerprint ??
+          (input.purpose === "platform.domain.apply" ? input.targetId : null))
     )
       deny();
-    if (input.proofs.length === 2) {
-      const purposes = new Set(input.proofs.map((p) => p.purpose));
-      if (!purposes.has("credential.import") || !purposes.has("transit.credential.update")) deny();
-    }
-    await this.live(input.sessionId, tx, true, consume);
-    for (const ref of [...input.proofs].sort((a, b) =>
-      a.challengeId.localeCompare(b.challengeId),
-    )) {
-      const query = tx.select().from(challenge).where(eq(challenge.id, ref.challengeId));
-      const [row] = await (consume ? query.for("update") : query);
-      const proof = await this.validate(
-        row,
-        input.nonce,
-        input.sessionId,
-        tx,
-        ["completed"],
-        consume,
-      );
-      if (
-        !row ||
-        row.completedSessionId !== input.sessionId ||
-        row.completedMethod !== proof.method ||
-        row.purpose !== ref.purpose ||
-        row.targetId !== ref.targetId ||
-        row.intentFingerprint !==
-          (ref.intentFingerprint ?? (ref.purpose === "platform.domain.apply" ? ref.targetId : null))
-      )
-        deny();
-    }
     if (consume)
       await tx
         .update(challenge)
         .set({ status: "consumed", consumedAt: this.now(), updatedAt: this.now() })
-        .where(
-          inArray(
-            challenge.id,
-            input.proofs.map((p) => p.challengeId),
-          ),
-        );
+        .where(eq(challenge.id, input.challengeId));
   }
   check(input: Single, tx: AuthDatabase) {
-    return this.checked(
-      { proofs: [input], nonce: input.nonce, sessionId: input.sessionId },
-      tx,
-      false,
-    );
-  }
-  consume(input: Single, tx: AuthDatabase) {
-    return this.checked(
-      { proofs: [input], nonce: input.nonce, sessionId: input.sessionId },
-      tx,
-      true,
-    );
-  }
-  checkMany(input: Many, tx: AuthDatabase) {
-    if (input.proofs.length !== 2) deny();
     return this.checked(input, tx, false);
   }
-  consumeMany(input: Many, tx: AuthDatabase) {
-    if (input.proofs.length !== 2) deny();
+  consume(input: Single, tx: AuthDatabase) {
     return this.checked(input, tx, true);
   }
 }

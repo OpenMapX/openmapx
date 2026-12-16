@@ -74,33 +74,6 @@ function mount(child: React.ReactNode) {
     <QueryClientProvider client={createTestQueryClient()}>{child}</QueryClientProvider>,
   );
 }
-it("starts the finite pair before login and stores no credentials", async () => {
-  mount(
-    <AdminReauthenticationDialog
-      purposes={[
-        {
-          targetId: "candidate-a",
-          purpose: "credential.import",
-          intentFingerprint: "a".repeat(64),
-        },
-        {
-          purpose: "transit.credential.update",
-          targetId: "catalog-a",
-          intentFingerprint: "b".repeat(64),
-        },
-      ]}
-      onCompleted={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Prepare sign-in" }));
-  await screen.findByRole("link", { name: "Sign in again" });
-  expect(mocks.start).toHaveBeenCalledTimes(2);
-  const stored = sessionStorage.getItem(adminReauthStorageKey("http://api.test")) ?? "";
-  expect(stored).toContain(first);
-  expect(stored).toContain(second);
-  expect(stored).not.toMatch(/password|nonce|token|email/i);
-});
 it("does not report completed proof on a failed start", async () => {
   mocks.start.mockRejectedValue(Error("synthetic private diagnostic"));
   const done = vi.fn();
@@ -171,44 +144,6 @@ it("rejects expired stored ceremonies without attempting completion", async () =
   await expect(completeStoredAdminReauthentication("http://api.test")).rejects.toThrow();
   expect(mocks.complete).not.toHaveBeenCalled();
 });
-it("does not expose a partial pair when its second start fails", async () => {
-  let calls = 0;
-  mocks.start.mockImplementation(async () => {
-    if (calls++) throw Error("synthetic failure");
-    return {
-      status: 200,
-      data: {
-        challengeId: first,
-        expiresAt: new Date(Date.now() + 600000).toISOString(),
-        loginPath: "/auth/admin",
-      },
-      headers: new Headers(),
-    };
-  });
-  mount(
-    <AdminReauthenticationDialog
-      purposes={[
-        {
-          purpose: "credential.import",
-          targetId: "candidate-a",
-          intentFingerprint: "a".repeat(64),
-        },
-        {
-          purpose: "transit.credential.update",
-          targetId: "catalog-a",
-          intentFingerprint: "b".repeat(64),
-        },
-      ]}
-      onCompleted={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Prepare sign-in" }));
-  await screen.findByRole("alert");
-  expect(sessionStorage.length).toBe(0);
-  expect(screen.queryByRole("link", { name: "Sign in again" })).not.toBeInTheDocument();
-});
-
 it("rechecks resumed proof against the current session before handing it to an action", async () => {
   sessionStorage.setItem(
     adminReauthStorageKey("http://api.test"),

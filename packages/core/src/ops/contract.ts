@@ -152,7 +152,6 @@ export const OPS_OPERATION_KINDS = [
   "service.remove",
   "service.logs",
   "service.logs.follow",
-  "dawarich.provisioning.inspect",
   "release.resolve",
   "release.inspect",
   "release.status",
@@ -259,7 +258,6 @@ export const OPS_KIND_POLICIES = {
   "service.remove": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "service.logs": sync("api", 30_000, 1024 * 1024),
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
-  "dawarich.provisioning.inspect": sync("api", 30_000),
   // Checking for a release and reading updates. Downloading, applying,
   // finishing and reverting a release are the host operator's CLI commands.
   "release.resolve": asyncEffect("api", 2 * 60_000),
@@ -477,7 +475,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     tail: z.number().int().min(1).max(OPS_MAX_LOG_TAIL),
     maxDurationSeconds: z.number().int().min(1).max(900),
   }),
-  kindOnly("dawarich.provisioning.inspect"),
   kindOnly("release.resolve"),
   kindOnly("release.inspect"),
   // The newest update, or the one named.
@@ -830,12 +827,6 @@ const serviceRuntimeState = z.enum([
 // An API older than the agent refuses a `services.inspect` result that carries
 // `unverified`, so its services read as unknown until the agent matches it.
 const serviceInspectState = z.enum([...serviceRuntimeState.options, "unverified"]);
-const provisioningGeneration = z
-  .string()
-  .regex(/^[0-9a-f]{32}$/)
-  .nullable();
-const dawarichService = <T extends string>(serviceId: T) =>
-  z.strictObject({ serviceId: z.literal(serviceId), state: serviceRuntimeState });
 const release = z.strictObject({ releaseId: stableIdSchema });
 const backupSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const backupIntegrityCheck = z.strictObject({ at: backupTimestampSchema, ok: z.boolean() });
@@ -1300,18 +1291,6 @@ export const OPS_RESULT_SCHEMAS = {
   "service.logs.follow": z.strictObject({
     lines: z.number().int().min(0).max(OPS_MAX_FOLLOW_LOG_EVENTS),
     truncated: z.boolean(),
-  }),
-  "dawarich.provisioning.inspect": z.strictObject({
-    services: z.tuple([
-      dawarichService("dawarich-app"),
-      dawarichService("dawarich-sidekiq"),
-      dawarichService("dawarich-postgis"),
-      dawarichService("dawarich-redis"),
-    ]),
-    appliedGenerations: z.strictObject({
-      app: provisioningGeneration,
-      worker: provisioningGeneration,
-    }),
   }),
   "release.resolve": release,
   "release.inspect": releaseInspectionSchema,

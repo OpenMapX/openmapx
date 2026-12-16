@@ -1,11 +1,10 @@
 import { services as coreServices } from "@openmapx/core/server";
 import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
-import type { FastifyInstance, InjectOptions } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
 import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
-import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
 import { callArg } from "../../test/mock-calls";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers.js";
 import { serviceDataFixture, serviceSelectionFixture } from "./helpers/service-admin-fixtures";
@@ -1453,31 +1452,6 @@ describe("service credentials", () => {
     isBuiltIn: false,
   };
 
-  function managedDawarichService(serviceId: string, key: string) {
-    return {
-      manifest: {
-        id: serviceId,
-        name: serviceId,
-        version: "1.19.0",
-        quality: "built-in",
-        configSchema: {
-          properties: {
-            [key]: {
-              type: "string",
-              title: key,
-              "x-openmapx-secret": true,
-            },
-          },
-        },
-      },
-      enabled: true,
-      isBuiltIn: true,
-    };
-  }
-
-  // Reset the shared mocks' queues + implementations so leftover `…Once`
-  // values from earlier describes can't leak in (the global afterEach only
-  // clears call history, not queued implementations).
   beforeEach(() => {
     mockRegistryGet.mockReset().mockReturnValue(SECRET_SERVICE);
     mockListServiceSecrets.mockReset().mockResolvedValue([]);
@@ -1514,13 +1488,10 @@ describe("service credentials", () => {
     });
   });
 
-  it("GET lists declared secret fields with vault/missing status + setup guide", async () => {
+  it("GET lists declared secret fields with host variable + setup guide", async () => {
     mockResolveServiceConfigWithSources.mockResolvedValueOnce({
       NY_511_API_KEY: { value: "synthetic-configured-sentinel", source: "vault" },
     });
-    mockListServiceSecrets.mockResolvedValue([
-      { key: "NY_511_API_KEY", updatedAt: new Date("2026-06-26T10:00:00Z"), updatedBy: "u1" },
-    ]);
 
     const res = await app.inject({
       method: "GET",
@@ -1535,429 +1506,22 @@ describe("service credentials", () => {
         key: "NY_511_API_KEY",
         title: "511NY API key",
         setup: { url: "https://511ny.org/developers" },
-        source: "vault",
-        updatedAt: "2026-06-26T10:00:00.000Z",
-        updatedBy: "u1",
+        envVar: "SERVICE_OPENCONDITIONS_INGEST_NY_511_API_KEY",
       },
     ]);
-    expect(body.secretsConfigured).toBe(true);
-  });
-
-  it("GET marks provisioning-owned Dawarich credentials as managed", async () => {
-    mockRegistryGet.mockReturnValueOnce(
-      managedDawarichService("dawarich-app", "OIDC_CLIENT_SECRET"),
-    );
-
-    const res = await app.inject({
-      method: "GET",
-      url: "/admin/services/dawarich-app/credentials",
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json().credentials).toEqual([
-      expect.objectContaining({
-        key: "OIDC_CLIENT_SECRET",
-        managedBy: "dawarich-provisioning",
-      }),
-    ]);
-  });
-
-  it.each([
-    ["dawarich-app", "DATABASE_PASSWORD"],
-    ["dawarich-app", "SECRET_KEY_BASE"],
-    ["dawarich-app", "OIDC_CLIENT_SECRET"],
-    ["dawarich-sidekiq", "DATABASE_PASSWORD"],
-    ["dawarich-sidekiq", "SECRET_KEY_BASE"],
-    ["dawarich-sidekiq", "OIDC_CLIENT_SECRET"],
-    ["dawarich-postgis", "POSTGRES_PASSWORD"],
-  ])("rejects generic PUT/DELETE for managed %s:%s", async (serviceId, key) => {
-    mockRegistryGet.mockReturnValue(managedDawarichService(serviceId, key));
-
-    const [put, remove] = await Promise.all([
-      app.inject({
-        method: "PUT",
-        url: `/admin/services/${serviceId}/credentials/${key}`,
-        payload: { value: "must-not-be-written" },
-      }),
-      app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-        method: "DELETE",
-        url: `/admin/services/${serviceId}/credentials/${key}`,
-      }),
-    ]);
-
-    for (const response of [put, remove]) {
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toMatchObject({
-        code: "DAWARICH_CREDENTIAL_MANAGED",
-      });
-      expect(response.json().error).toMatch(/Managed Dawarich setup/i);
-    }
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-    expect(mockDeleteServiceSecret).not.toHaveBeenCalled();
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("rejects generic PUT/DELETE for a database credential the platform provisions", async () => {
-    mockRegistryGet.mockReturnValue({
-      manifest: {
-        id: "demo",
-        name: "demo",
-        version: "1.0.0",
-        quality: "community",
-        container: { image: "ghcr.io/example/demo", tag: "1.0.0" },
-        requests: {
-          database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
-        },
-      },
-      directory: "/community/demo",
-      enabled: true,
-      isBuiltIn: false,
-      extension: { id: "demo-ext", approvedGrants: ["database-role:demo_writer"] },
-    });
-
-    const [put, remove] = await Promise.all([
-      app.inject({
-        method: "PUT",
-        url: "/admin/services/demo/credentials/DATABASE_URL",
-        payload: { value: "must-not-be-written" },
-      }),
-      app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
-        method: "DELETE",
-        url: "/admin/services/demo/credentials/DATABASE_URL",
-      }),
-    ]);
-
-    for (const response of [put, remove]) {
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toMatchObject({ code: "MANAGED_BY_PLATFORM" });
-    }
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  describe("a key an extension setting manages", () => {
-    const ingest = {
-      manifest: {
-        id: "ingest",
-        name: "ingest",
-        version: "1.0.0",
-        quality: "community",
-        container: { image: "ghcr.io/example/ingest", tag: "1.0.0" },
-        configSchema: {
-          type: "object",
-          properties: {
-            OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
-            OPENCONDITIONS_INSTANCE_ID: { type: "string" },
-          },
-        },
-      },
-      directory: "/community/ingest",
-      enabled: true,
-      isBuiltIn: false,
-      extension: { id: "demo-ext", approvedGrants: [] },
-    };
-    const refusal = {
-      code: "MANAGED_BY_EXTENSION_SETTING",
-      extensionId: "demo-ext",
-      key: "relayToken",
-    };
-    beforeEach(() => {
-      mockRegistryGet.mockReturnValue(ingest);
-      mockManagedSettingFor.mockImplementation(async (component: string, key: string) =>
-        component === "service:ingest" &&
-        ["OPENCONDITIONS_RELAY_TOKEN", "OPENCONDITIONS_INSTANCE_ID"].includes(key)
-          ? { extensionId: "demo-ext", key: "relayToken" }
-          : null,
-      );
-    });
-    afterEach(() => mockManagedSettingFor.mockResolvedValue(null));
-
-    it.each(["PUT", "DELETE"] as const)(
-      "rechecks ownership after %s validation",
-      async (method) => {
-        mockManagedSettingFor.mockResolvedValueOnce(null);
-        const response = await app.inject({
-          method,
-          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
-          headers: { "idempotency-key": "route-retained-mutation-fixture-0003" },
-          ...(method === "PUT" ? { payload: { value: "private" } } : {}),
-        });
-        expect(response.statusCode).toBe(409);
-        expect(response.json()).toEqual(refusal);
-        expect(applyTrustedConfiguration).not.toHaveBeenCalled();
-        expect(mockWriteAuditLog).not.toHaveBeenCalled();
-      },
-    );
-
-    it("refuses to set or remove it as a credential", async () => {
-      const [put, remove] = await Promise.all([
-        app.inject({
-          method: "PUT",
-          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
-          headers: { "idempotency-key": "route-retained-mutation-fixture-0003" },
-          payload: { value: "must-not-be-written" },
-        }),
-        app.inject({
-          method: "DELETE",
-          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
-          headers: { "idempotency-key": "route-retained-mutation-fixture-0004" },
-        }),
-      ]);
-      for (const response of [put, remove]) {
-        expect(response.statusCode).toBe(409);
-        expect(response.json()).toEqual(refusal);
-      }
-      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-
-    it("refuses a provider token a platform consumer holds", async () => {
-      const key = coreServices.capabilitySecretKey("road-conditions-feed", "demo-ext");
-      mockManagedCapabilityTokenFor.mockResolvedValueOnce({
-        extensionId: "demo-ext",
-        key: "operatorToken",
-      });
-      const managed = await app.inject({
-        method: "PUT",
-        url: `/admin/services/ingest/credentials/${key}`,
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0006" },
-        payload: { value: "must-not-be-written" },
-      });
-      expect(managed.statusCode).toBe(409);
-      expect(managed.json()).toEqual({
-        code: "MANAGED_BY_EXTENSION_SETTING",
-        extensionId: "demo-ext",
-        key: "operatorToken",
-      });
-      const stray = await app.inject({
-        method: "DELETE",
-        url: `/admin/services/ingest/credentials/${"capability-".padEnd(43, "0")}`,
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0007" },
-      });
-      expect(stray.statusCode).toBe(409);
-      expect(stray.json()).toMatchObject({ code: "MANAGED_BY_PLATFORM" });
-      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
-    });
-  });
-
-  it("rejects concurrent generic writes without bypassing managed ownership", async () => {
-    mockRegistryGet.mockImplementation((serviceId: string) =>
-      managedDawarichService(serviceId, "DATABASE_PASSWORD"),
-    );
-
-    const responses = await Promise.all(
-      ["dawarich-app", "dawarich-sidekiq"].map((serviceId) =>
-        app.inject({
-          method: "PUT",
-          url: `/admin/services/${serviceId}/credentials/DATABASE_PASSWORD`,
-          payload: { value: "same-but-unsafe" },
-        }),
-      ),
-    );
-
-    expect(responses.map((response) => response.statusCode)).toEqual([409, 409]);
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
 
   it.each(["PUT", "DELETE"] as const)(
-    "blocks %s of a credential that would restart a disabled service",
+    "does not expose %s on service credentials",
     async (method) => {
-      const disabled = {
-        ...SECRET_SERVICE,
-        manifest: { ...SECRET_SERVICE.manifest, container: {} },
-        extension: { id: "maps" },
-      };
-      mockRegistryGet.mockReturnValue(disabled);
-      mockRegistryList.mockReturnValueOnce([disabled]);
-      extensionEnabled.mockResolvedValueOnce(false);
       const res = await app.inject({
         method,
         url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-        headers: { "idempotency-key": "disabled-extension-request-0003" },
-        ...(method === "PUT" ? { payload: { value: "secret-123" } } : {}),
       });
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error).toMatch(/extension.*host/i);
-      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(404);
     },
   );
-
-  it("PUT stores the secret and enqueues an apply when Docker is available", async () => {
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { value: "secret-123" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-    expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "vault.apply",
-        followUp: "service-apply",
-        overlay: expect.objectContaining({
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: "openconditions-ingest",
-              key: "NY_511_API_KEY",
-              action: "set",
-              value: "secret-123",
-            },
-          ],
-        }),
-      }),
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "service.credential.set" }),
-    );
-  });
-
-  it("PUT delegates readiness checks to the retained producer during an outage", async () => {
-    mockIsDockerAvailable.mockResolvedValue(false);
-
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { value: "secret-123" },
-    });
-
-    expect(res.json()).toEqual({ ok: true, jobId: "job-secret" });
-    expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "vault.apply" }),
-    );
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("PUT rejects a key that is not a declared secret field", async () => {
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/services/openconditions-ingest/credentials/RATE_LIMIT_MAX",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { value: "x" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-  });
-
-  it("PUT rejects a percent-encoded traversal key", async () => {
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/services/openconditions-ingest/credentials/..%2F..%2Fescaped",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { value: "x" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-  });
-
-  it("PUT rejects when the secret vault is not configured", async () => {
-    mockIsSecretsConfigured.mockReturnValue(false);
-
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { value: "secret-123" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBe("Secret vault not configured: Synthetic secrets key reason");
-    expect(mockSetServiceSecret).not.toHaveBeenCalled();
-  });
-
-  it("DELETE removes the secret and enqueues an apply", async () => {
-    const res = await app.inject({
-      method: "DELETE",
-      url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(mockDeleteServiceSecret).not.toHaveBeenCalled();
-    expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "vault.apply",
-        followUp: "service-apply",
-        overlay: expect.objectContaining({
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: "openconditions-ingest",
-              key: "NY_511_API_KEY",
-              action: "delete",
-            },
-          ],
-        }),
-      }),
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "service.credential.delete" }),
-    );
-  });
-
-  it("DELETE rejects a percent-encoded traversal key", async () => {
-    const res = await app.inject({
-      method: "DELETE",
-      url: "/admin/services/openconditions-ingest/credentials/..%2F..%2Fescaped",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(mockDeleteServiceSecret).not.toHaveBeenCalled();
-  });
-
-  it("DELETE rejects a key that is neither declared nor stored", async () => {
-    mockListServiceSecrets.mockResolvedValue([]);
-
-    const res = await app.inject({
-      method: "DELETE",
-      url: "/admin/services/openconditions-ingest/credentials/RATE_LIMIT_MAX",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(mockDeleteServiceSecret).not.toHaveBeenCalled();
-  });
-
-  it("DELETE still removes a stored key the manifest no longer declares", async () => {
-    mockListServiceSecrets.mockResolvedValue([
-      { key: "LEGACY_KEY", updatedAt: new Date(), updatedBy: "u1" },
-    ]);
-
-    const res = await app.inject({
-      method: "DELETE",
-      url: "/admin/services/openconditions-ingest/credentials/LEGACY_KEY",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(mockDeleteServiceSecret).not.toHaveBeenCalled();
-    expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-      expect.objectContaining({
-        overlay: expect.objectContaining({
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: "openconditions-ingest",
-              key: "LEGACY_KEY",
-              action: "delete",
-            },
-          ],
-        }),
-      }),
-    );
-  });
 });
-
 describe("host service deployment", () => {
   const headers = { "idempotency-key": "host-only-deployment-proof-0001" };
   it("does not register a selection write for a signed-in administrator", async () => {

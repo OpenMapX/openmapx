@@ -985,50 +985,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       },
     );
   };
-  runtime["dawarich.provisioning.inspect"] = async (_operation, context) => {
-    const statusResult = await run([...composePrefix(), "ps", "--format", "json"], context.signal);
-    const status = parseStackStatus(statusResult.stdout);
-    const serviceIds = [
-      "dawarich-app",
-      "dawarich-sidekiq",
-      "dawarich-postgis",
-      "dawarich-redis",
-    ] as const;
-    const services = serviceIds.map((serviceId) => ({
-      serviceId,
-      state: status.services.find((service) => service.serviceId === serviceId)?.state ?? "stopped",
-    })) as OpsResultFor<"dawarich.provisioning.inspect">["services"];
-    const generation = async (serviceId: "dawarich-app" | "dawarich-sidekiq") => {
-      if (services.find((service) => service.serviceId === serviceId)?.state !== "running") {
-        return null;
-      }
-      try {
-        const result = await run(
-          [
-            ...composePrefix(),
-            "exec",
-            "-T",
-            serviceId,
-            "printenv",
-            "OPENMAPX_PROVISIONING_GENERATION",
-          ],
-          context.signal,
-          15_000,
-        );
-        const value = result.stdout.trim();
-        return /^[0-9a-f]{32}$/.test(value) ? value : null;
-      } catch {
-        return null;
-      }
-    };
-    return {
-      services,
-      appliedGenerations: {
-        app: await generation("dawarich-app"),
-        worker: await generation("dawarich-sidekiq"),
-      },
-    };
-  };
   // Agent-owned fixed targets. The caller names an operation, never a
   // container, path, or argv.
   runtime["postgis.capacity.inspect"] = async (_operation, context) => {

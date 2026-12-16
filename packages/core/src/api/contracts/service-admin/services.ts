@@ -5,7 +5,7 @@ import { serviceActionsSchema } from "../../../ops/service-results";
 import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
 import { configurationOwnershipSchema } from "../configuration-ownership";
 import { adminJsonWire, preserveManifestJson } from "../manifest-json";
-import { adminServiceAcceptedSchema, adminServiceJsonObjectSchema } from "./common";
+import { adminServiceJsonObjectSchema } from "./common";
 
 const gpu = serviceManifestSchema.shape.container.shape.gpu.unwrap();
 const buildImages = serviceManifestSchema.shape.buildImages.unwrap();
@@ -158,31 +158,12 @@ export const adminServiceCredentialSchema = z.strictObject({
   title: z.string(),
   description: z.string().optional(),
   setup: adminServiceCredentialSetupSchema.optional(),
-  source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
+  envVar: z.string(),
   ownership: configurationOwnershipSchema.optional(),
-  managedBy: z.enum(["dawarich-provisioning", "transit.credentials"]).optional(),
-  updatedAt: adminTimestampSchema.optional(),
-  updatedBy: z.string().nullable(),
 });
 export const adminServiceCredentialsSchema = z.strictObject({
   serviceId: z.string(),
-  secretsConfigured: z.boolean(),
   credentials: z.array(adminServiceCredentialSchema),
-});
-export const adminServiceCredentialSetSchema = z.strictObject({
-  value: z.string().refine((value) => value.trim().length > 0, "value must be a non-empty string"),
-});
-export const adminServiceCredentialChangedSchema = z.union([
-  adminServiceAcceptedSchema,
-  z.strictObject({ ok: z.literal(true), needsRender: z.literal(true) }),
-]);
-export const adminServiceCredentialManagedSchema = z.strictObject({
-  code: z.enum([
-    "DAWARICH_CREDENTIAL_MANAGED",
-    "MANAGED_BY_PLATFORM",
-    "TRANSIT_CREDENTIALS_MANAGED",
-  ]),
-  error: z.string(),
 });
 export const adminServicesCheckedSchema = z.strictObject({
   acquisition: adminServiceAcquisitionSchema,
@@ -215,9 +196,6 @@ export type AdminServiceConfig = z.infer<typeof adminServiceConfigSchema>;
 export type AdminServiceCredentialSetup = z.infer<typeof adminServiceCredentialSetupSchema>;
 export type AdminServiceCredential = z.infer<typeof adminServiceCredentialSchema>;
 export type AdminServiceCredentials = z.infer<typeof adminServiceCredentialsSchema>;
-export type AdminServiceCredentialSet = z.infer<typeof adminServiceCredentialSetSchema>;
-export type AdminServiceCredentialChanged = z.infer<typeof adminServiceCredentialChangedSchema>;
-export type AdminServiceCredentialManaged = z.infer<typeof adminServiceCredentialManagedSchema>;
 export type AdminServicesChecked = z.infer<typeof adminServicesCheckedSchema>;
 export type AdminServiceLogsQuery = z.infer<typeof adminServiceLogsQuerySchema>;
 

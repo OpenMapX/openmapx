@@ -14,7 +14,6 @@ import {
   applyAdminCredentialTransfer,
   chooseAdminCredentialTransferFields,
   exportAdminCredentialTransfer,
-  getAdminTransitCredentials,
   previewAdminCredentialTransfer,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
@@ -40,7 +39,7 @@ import {
 } from "./credential-preview-storage";
 import { downloadMigrationJson } from "./migration-json-download";
 
-type Field = { scope: "integration" | "service"; id: string; key: string };
+type Field = { scope: "integration"; id: string; key: string };
 type MigrationOperationResult = {
   outcome: string;
   steps: Array<{ scope: string; id: string; status: string }>;
@@ -68,13 +67,6 @@ export function CredentialTransferDialog({
     [choicesDirty, setChoicesDirty] = useState(false),
     [ceremony, setCeremony] = useState<"export" | "preview" | "apply" | null>(null),
     [outcome, setOutcome] = useState<MigrationOperationResult | null>(null),
-    [catalog, setCatalog] = useState<{
-      catalogRevisionId: string;
-      credentialsRevision: string;
-      entries: Array<{ key: string }>;
-    } | null>(null),
-    [setKeys, setSetKeys] = useState(""),
-    [deleteKeys, setDeleteKeys] = useState(""),
     controller = useRef<AbortController | null>(null),
     epoch = useRef(0);
   const storageKey = credentialPreviewStorageKey(apiUrl, actorId);
@@ -98,18 +90,6 @@ export function CredentialTransferDialog({
     setPreview(restored);
     setSelected(restored?.entries.filter((e) => e.status === "selected").map(identity) ?? []);
     setChoicesDirty(false);
-    setSetKeys(
-      restored?.feedMap?.changes
-        .filter((e) => e.action === "set")
-        .map((e) => e.key)
-        .join("\n") ?? "",
-    );
-    setDeleteKeys(
-      restored?.feedMap?.changes
-        .filter((e) => e.action === "delete")
-        .map((e) => e.key)
-        .join("\n") ?? "",
-    );
     return () => {
       epoch.current++;
       controller.current?.abort();
@@ -151,29 +131,6 @@ export function CredentialTransferDialog({
       key: field.key,
       action: selected.includes(identity(field)) ? "import" : "skip",
     })),
-    ...(catalog &&
-    preview?.entries.some(
-      (e) =>
-        e.scope === "service" &&
-        e.id === "data-manager" &&
-        e.key === "TRANSITOUS_API_KEYS" &&
-        selected.includes(identity(e)),
-    )
-      ? {
-          feedMap: {
-            catalogRevisionId: catalog.catalogRevisionId,
-            expectedCredentialsRevision: catalog.credentialsRevision,
-            setKeys: setKeys
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean),
-            deleteKeys: deleteKeys
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean),
-          },
-        }
-      : {}),
   });
   const authorize = async (proofs: Array<{ challengeId: string }>) => {
     const action = ceremony;
@@ -222,7 +179,6 @@ export function CredentialTransferDialog({
               intentFingerprint: preview.intentFingerprint,
               expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
               importProofToken: itemAt(proofs, 0).challengeId,
-              ...(preview.feedMap ? { transitProofToken: itemAt(proofs, 1).challengeId } : {}),
             },
             { "idempotency-key": crypto.randomUUID() },
             options(signal),
@@ -346,10 +302,7 @@ export function CredentialTransferDialog({
                     }
                     control={
                       <Checkbox
-                        disabled={
-                          field.status === "denied" &&
-                          field.reason !== "explicit_feed_map_choices_required"
-                        }
+                        disabled={field.status === "denied"}
                         checked={selected.includes(identity(field))}
                         onChange={(_, checked) => {
                           setChoicesDirty(true);
@@ -364,58 +317,6 @@ export function CredentialTransferDialog({
                     }
                   />
                 ))}
-                {preview.entries.some(
-                  (e) =>
-                    e.scope === "service" &&
-                    e.id === "data-manager" &&
-                    e.key === "TRANSITOUS_API_KEYS",
-                ) && (
-                  <>
-                    <Button
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async (signal) => {
-                          const value = unwrapAdminResponse(
-                            await getAdminTransitCredentials(undefined, options(signal)),
-                          );
-                          if (!signal.aborted) setCatalog(value);
-                        })
-                      }
-                    >
-                      {t("loadFeedRevision")}
-                    </Button>
-                    {catalog && (
-                      <Typography>
-                        {t("feedRevision", {
-                          count: catalog.entries.length,
-                          catalog: catalog.catalogRevisionId,
-                        })}
-                      </Typography>
-                    )}
-                    <TextField
-                      multiline
-                      minRows={2}
-                      label={t("feedIdsToSet")}
-                      value={setKeys}
-                      onChange={(e) => {
-                        setChoicesDirty(true);
-                        setCeremony(null);
-                        setSetKeys(e.target.value);
-                      }}
-                    />
-                    <TextField
-                      multiline
-                      minRows={2}
-                      label={t("feedIdsToDelete")}
-                      value={deleteKeys}
-                      onChange={(e) => {
-                        setChoicesDirty(true);
-                        setCeremony(null);
-                        setDeleteKeys(e.target.value);
-                      }}
-                    />
-                  </>
-                )}
                 <Button
                   disabled={busy}
                   onClick={() =>
@@ -468,38 +369,19 @@ export function CredentialTransferDialog({
           </Button>
         </DialogActions>
       </Dialog>
-      {ceremony &&
-        (ceremony !== "apply" || applying) &&
-        (applying?.feedMap ? (
-          <AdminReauthenticationDialog
-            purposes={[
-              {
-                purpose: "credential.import",
-                targetId: applying.previewId,
-                intentFingerprint: applying.intentFingerprint,
-              },
-              {
-                purpose: "transit.credential.update",
-                targetId: applying.feedMap.catalogRevisionId,
-                intentFingerprint: applying.intentFingerprint,
-              },
-            ]}
-            onCompleted={(proofs) => void authorize(proofs)}
-            onClose={() => setCeremony(null)}
-          />
-        ) : (
-          <AdminReauthenticationDialog
-            purpose={ceremony === "export" ? "credential.export" : "credential.import"}
-            targetId={applying ? applying.previewId : "vault-transfer"}
-            {...(applying
-              ? { intentFingerprint: applying.intentFingerprint }
-              : ceremony === "preview"
-                ? { intentFingerprint: CREDENTIAL_TRANSFER_PREVIEW_INTENT }
-                : {})}
-            onCompleted={(proofs) => void authorize(proofs)}
-            onClose={() => setCeremony(null)}
-          />
-        ))}
+      {ceremony && (ceremony !== "apply" || applying) && (
+        <AdminReauthenticationDialog
+          purpose={ceremony === "export" ? "credential.export" : "credential.import"}
+          targetId={applying ? applying.previewId : "vault-transfer"}
+          {...(applying
+            ? { intentFingerprint: applying.intentFingerprint }
+            : ceremony === "preview"
+              ? { intentFingerprint: CREDENTIAL_TRANSFER_PREVIEW_INTENT }
+              : {})}
+          onCompleted={(proofs) => void authorize(proofs)}
+          onClose={() => setCeremony(null)}
+        />
+      )}
     </>
   );
 }

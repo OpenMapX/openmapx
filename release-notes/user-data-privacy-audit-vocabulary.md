@@ -35,7 +35,7 @@ target, and the nearby-places actions are `ambient_places.*`. Target types are
 The audit API refuses an unknown action or target type in its filters.
 Reauthentication purposes follow the same rule and use the name of the audit
 action they confirm (`credential.export`, `credential.import`,
-`transit.credential.update`, `user.password_reset.send`,
+`user.password_reset.send`,
 `user.invitation.send`); admin job types share these names too
 (`credential.import`, `system.update`, `system.diagnostics.collect`). Account
 action receipts use the mail kinds `email_verification` and `password_reset`.

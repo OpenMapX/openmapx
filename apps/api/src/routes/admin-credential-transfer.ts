@@ -176,9 +176,6 @@ export async function adminCredentialTransferRoute(app: FastifyInstance) {
             sessionId: actor.session.id,
             nonce,
             importProofToken: request.body.importProofToken,
-            ...(request.body.transitProofToken
-              ? { transitProofToken: request.body.transitProofToken }
-              : {}),
           },
         });
       } catch {

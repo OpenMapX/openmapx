@@ -10,7 +10,6 @@ export const configurationOwnershipSchema = z.strictObject({
     .string()
     .regex(/^[A-Z_][A-Z0-9_]{0,127}$/)
     .optional(),
-  managedBy: z.enum(["transit.credentials", "dawarich-provisioning"]).optional(),
 });
 export type ConfigurationOwnership = z.infer<typeof configurationOwnershipSchema>;
 export const configurationSourceOwnedSchema = z.strictObject({

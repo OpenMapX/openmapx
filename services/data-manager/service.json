@@ -254,12 +254,6 @@
   "configSchema": {
     "type": "object",
     "properties": {
-      "TRANSITOUS_API_KEYS": {
-        "type": "string",
-        "title": "Transit feed credentials",
-        "description": "Managed by the dedicated Transit credentials page.",
-        "x-openmapx-secret": true
-      },
       "LOG_LEVEL": {
         "type": "string",
         "title": "Log level",

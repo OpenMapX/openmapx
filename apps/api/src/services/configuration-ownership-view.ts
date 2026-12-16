@@ -14,7 +14,6 @@ import {
 } from "./administrative-configuration-context";
 import { managedSettingTargets } from "./extension-settings";
 import { integrationConfigRevision } from "./integration-runtime-evidence";
-import { managedServiceCredential } from "./managed-service-credentials";
 import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
 import { resolveServiceVaultSecretsStrict } from "./service-secrets";
 export class IntegrationConfigurationConflict extends Error {
@@ -35,7 +34,6 @@ export function projectFieldOwnership(input: {
   source: ConfigurationOwnership["source"];
   secret: boolean;
   envVar?: string;
-  managedBy?: ConfigurationOwnership["managedBy"];
   readOnly?: boolean;
 }): ConfigurationOwnership {
   const host = input.source === "env" || input.source === "config.json";
@@ -44,19 +42,18 @@ export function projectFieldOwnership(input: {
   return {
     source: input.source,
     secret: input.secret,
-    writable: !host && !extension && !input.managedBy && !input.readOnly,
+    writable: !host && !extension && !input.readOnly,
     adoption: host || input.readOnly ? "host_action_required" : "direct",
     reason: host
       ? input.source === "env"
         ? "host_environment"
         : "host_file"
-      : extension || input.managedBy || input.readOnly
+      : extension || input.readOnly
         ? "managed_workflow"
         : input.secret
           ? "vault_only"
           : null,
     ...(input.source === "env" && input.envVar ? { envVar: input.envVar } : {}),
-    ...(input.managedBy ? { managedBy: input.managedBy } : {}),
   };
 }
 const definitions = (schema: Record<string, unknown> | undefined) =>
@@ -165,19 +162,10 @@ export async function serviceOwnershipSnapshot(
     ownership[key] = projectFieldOwnership({
       source: resolved[key]?.source ?? "default",
       secret,
-      readOnly: definition.readOnly,
+      readOnly: secret || definition.readOnly,
       envVar: host?.envVar ?? coreServices.serviceConfigEnvName(serviceId, key),
-      managedBy: managedServiceCredential(serviceId, key),
     });
   }
-  // Even an undeclared retained managed key remains protected.
-  for (const key of Object.keys(vault))
-    if (!ownership[key] && managedServiceCredential(serviceId, key))
-      ownership[key] = projectFieldOwnership({
-        source: "vault",
-        secret: true,
-        managedBy: managedServiceCredential(serviceId, key),
-      });
   return { ownership, resolved };
 }
 export async function inspectServiceConfiguration(serviceId: string) {

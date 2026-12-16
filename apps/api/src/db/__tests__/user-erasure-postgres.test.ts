@@ -117,7 +117,6 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
       "share_link.user_id:c",
       "system_secret.updated_by_user_id:n",
       "system_setting.updated_by_user_id:n",
-      "transit_credential_preview.actor_user_id:c",
       "two_factor.user_id:c",
     ]);
   });

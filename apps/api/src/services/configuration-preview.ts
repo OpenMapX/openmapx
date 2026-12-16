@@ -12,7 +12,6 @@ import {
 } from "./configuration-ownership-view";
 import { encrypt, secretAad } from "./secrets";
 import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
-import { credentialRefusal } from "./service-credential-policy";
 
 function fieldDefinition(schema: Record<string, unknown> | undefined, key: string) {
   const fields = (schema?.properties ?? schema ?? {}) as Record<string, Record<string, unknown>>;
@@ -97,33 +96,10 @@ export async function mergeOverlay(
         integration && key === "enabled"
           ? { type: "boolean" }
           : fieldDefinition(manifest.configSchema, key);
-      // The vault still stores and decrypts retired fields even though strict
-      // rendering omits them. Only an explicit delete can remove one. Check
-      // this snapshot now and check current ownership again at commit.
-      if (service && change.kind === "service-secret" && overlay.purpose === "service-secret") {
-        if (
-          !context.extensionSettingRows ||
-          (await credentialRefusal(service, key, context.extensionSettingRows))
-        )
-          throw Error("Managed credential cannot be changed directly");
-      }
-      const retiredSecret =
-        !definition &&
-        service &&
-        overlay.purpose === "service-secret" &&
-        change.kind === "service-secret" &&
-        change.action === "delete" &&
-        context.serviceSecretRows.some(
-          (row) =>
-            row.serviceId === change.serviceId &&
-            row.key === key &&
-            row.ownerExtensionId === (service.extension?.id ?? null),
-        );
       if (
-        !retiredSecret &&
-        (!definition ||
-          definition.readOnly === true ||
-          "key" in change !== (definition["x-openmapx-secret"] === true))
+        !definition ||
+        definition.readOnly === true ||
+        "key" in change !== (definition["x-openmapx-secret"] === true)
       )
         throw Error("Undeclared or immutable configuration field");
       const host =
@@ -171,20 +147,6 @@ export async function mergeOverlay(
       }
       row.config = { ...row.config, ...change.set };
       for (const key of change.unset) delete row.config[key];
-    } else if (change.kind === "service-secret") {
-      rows.serviceSecretRows = rows.serviceSecretRows.filter(
-        (row) => row.serviceId !== change.serviceId || row.key !== change.key,
-      );
-      if (change.action === "set")
-        rows.serviceSecretRows.push({
-          serviceId: change.serviceId,
-          key: change.key,
-          ...encrypt(change.value, secretAad.serviceSecret(change.serviceId, change.key)),
-          createdAt: now,
-          updatedAt: now,
-          updatedByUserId: null,
-          ownerExtensionId: null,
-        });
     } else {
       rows.integrationSecretRows = rows.integrationSecretRows.filter(
         (row) => row.integrationId !== change.integrationId || row.key !== change.key,

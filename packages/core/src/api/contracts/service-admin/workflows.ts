@@ -22,60 +22,6 @@ export const adminComposePreviewHeadersSchema = z.object({
     z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
   ]),
 });
-export const adminDawarichSecretStateSchema = z.enum(["missing", "consistent", "conflict"]);
-export const adminDawarichStatusSchema = z.strictObject({
-  installed: z.boolean(),
-  selected: z.boolean(),
-  running: z.boolean(),
-  healthy: z.boolean(),
-  publicOrigin: z.string().nullable(),
-  oauthClient: z.strictObject({
-    present: z.boolean(),
-    clientId: z.string().nullable(),
-    redirectUriMatches: z.boolean(),
-    settingsMatch: z.boolean(),
-    recoveryRequired: z.boolean(),
-  }),
-  secrets: z.strictObject({
-    databasePassword: adminDawarichSecretStateSchema,
-    secretKeyBase: adminDawarichSecretStateSchema,
-    oidcClientSecret: adminDawarichSecretStateSchema,
-  }),
-  configReady: z.boolean(),
-  readyToStart: z.boolean(),
-  needsApply: z.boolean(),
-});
-export const adminDawarichProvisionSchema = z
-  .strictObject({ publicHost: z.string().optional() })
-  .optional();
-export const adminDawarichRotateSchema = z.strictObject({
-  confirmation: z.literal("ROTATE DAWARICH OIDC SECRET"),
-});
-export const adminDawarichConflictCodeSchema = z.enum([
-  "DAWARICH_OAUTH_CLIENT_CONFLICT",
-  "DAWARICH_DATABASE_SECRET_CONFLICT",
-  "DAWARICH_RAILS_SECRET_CONFLICT",
-]);
-export const adminDawarichConflictSchema = z.strictObject({
-  error: z.string(),
-  code: adminDawarichConflictCodeSchema,
-});
-export const adminDawarichBundleConflictSchema = z.strictObject({
-  error: z.string(),
-  code: z.enum([...adminDawarichConflictCodeSchema.options, "DAWARICH_BUNDLE_NOT_INSTALLED"]),
-});
-export const adminDawarichInvalidHostSchema = z.strictObject({
-  error: z.string(),
-  code: z.literal("DAWARICH_INVALID_PUBLIC_HOST"),
-});
-export const adminDawarichUnavailableSchema = z.strictObject({
-  error: z.string(),
-  code: z.enum(["DAWARICH_OIDC_SECRET_RECOVERY_REQUIRED", "DAWARICH_PROVISIONING_FAILED"]),
-});
-export const adminDawarichConfirmationErrorSchema = z.strictObject({
-  error: z.string(),
-  code: z.literal("DAWARICH_ROTATION_CONFIRMATION_REQUIRED"),
-});
 export const adminServiceSharedMobilityCategorySchema = z.enum(["bike", "scooter", "car"]);
 export const adminServiceSharedMobilityDecisionSchema = z.strictObject({
   local: z.enum(["healthy", "partial", "error"]),
@@ -93,11 +39,6 @@ export const adminServiceSharedMobilitySchema = z.strictObject({
 });
 
 export type AdminServiceDeployment = z.infer<typeof adminServiceDeploymentSchema>;
-export type AdminDawarichSecretState = z.infer<typeof adminDawarichSecretStateSchema>;
-export type AdminDawarichStatus = z.infer<typeof adminDawarichStatusSchema>;
-export type AdminDawarichProvision = z.infer<typeof adminDawarichProvisionSchema>;
-export type AdminDawarichRotate = z.infer<typeof adminDawarichRotateSchema>;
-export type AdminDawarichConflictCode = z.infer<typeof adminDawarichConflictCodeSchema>;
 export type AdminServiceSharedMobilityCategory = z.infer<
   typeof adminServiceSharedMobilityCategorySchema
 >;

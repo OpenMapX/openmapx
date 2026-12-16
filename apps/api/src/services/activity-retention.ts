@@ -16,7 +16,6 @@ import {
 import { processLogger } from "../process-logger";
 import { noUnsettledManagedOperation } from "./admin-job-state";
 import { prunePlatformConfigurationPreviews } from "./platform-preview-store";
-import { pruneTransitCredentialPreviews } from "./transit-credential-retention";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -68,7 +67,6 @@ export async function pruneCompletedJobs(days: number): Promise<number> {
   const cutoff = new Date(Date.now() - days * MS_PER_DAY);
   // adminJobLog has ON DELETE CASCADE so deleting parent rows clears logs.
   const result = await withPreservationRetentionLock(db, async (tx) => {
-    await pruneTransitCredentialPreviews(tx);
     await prunePlatformConfigurationPreviews(tx);
     return tx
       .delete(adminJob)

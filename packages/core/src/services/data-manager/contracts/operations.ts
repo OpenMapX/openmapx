@@ -351,17 +351,6 @@ export const dataManagerOperations = {
     request: { query: cr.catalogReviewQuerySchema },
     responses: { ...dataMutationErrors, 200: json(cr.catalogReviewSnapshotSchema) },
   },
-  inspectTransitCredentials: {
-    method: "GET",
-    path: "/transit/credentials",
-    auth: service,
-    request: { query: cr.transitCredentialsQuerySchema },
-    responses: {
-      ...dataMutationErrors,
-      200: json(cr.transitCredentialsSchema),
-      404: json(httpErrorSchema),
-    },
-  },
   proposeTransitBump: {
     method: "POST",
     path: "/transit/bump",

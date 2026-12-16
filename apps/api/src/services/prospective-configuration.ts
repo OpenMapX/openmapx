@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { controlChildOperationKey } from "@openmapx/core/build-artifacts";
-import { itemAt } from "@openmapx/core/item-at";
 import {
   CONFIGURATION_MAINTENANCE_BUDGET_MS,
   type ConfigurationApplyResult,
@@ -108,7 +107,6 @@ import {
 import { canActivateServices, EXTENSION_SERVICE_DISABLED } from "./extension-service-guard";
 import { capturedBindingState } from "./integration-binding-state";
 import type { JobContext } from "./job-runner";
-import { isManagedTransitCredential } from "./managed-service-credentials";
 import {
   ApiOpsError,
   createApiOpsClient,
@@ -142,7 +140,7 @@ export type ProspectiveConfigurationReceipt = {
  * not be admitted any more, and the rows would wait for a maintenance that ends. */
 const MAINTENANCE_APPLY_MARGIN_MS = 60_000;
 /** Purposes whose save runs a participant's commit; only the forward path has it. */
-const PARTICIPANT_PURPOSES = ["migration", "transit-credentials", "platform"];
+const PARTICIPANT_PURPOSES = ["migration", "platform"];
 /** A refusal known before any maintenance admission: nothing to settle. */
 class CandidateRefused extends Error {}
 
@@ -572,12 +570,8 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
       ...generation,
       registryUpdateFailed: registry(generation),
     },
-    followUp = contained || settled.followUp !== "complete" ? "contained" : "complete",
-    serviceId = "serviceId" in state.operation ? state.operation.serviceId : null;
+    followUp = contained || settled.followUp !== "complete" ? "contained" : "complete";
   await recordOutcome(application, {
-    ...(record.apiFollowUp === "service-apply" && serviceId
-      ? { serviceCredential: { serviceId, revisionId: candidate.revisionId, followUp } }
-      : {}),
     ...(record.privateCoordinatorLifecycle
       ? {
           coordinatorLifecycle: {
@@ -698,10 +692,6 @@ async function completeRecoveredFollowUp(
     { job } = administrativeConfigurationState(state.writer),
     record = state.record;
   if (!completeTrustedConfigurationApply(application)) return { configuration: application };
-  if (!record.maintenanceId && record.apiFollowUp === "service-apply") {
-    await completeProspectiveServiceCredential(candidate);
-    return { configuration: application };
-  }
   if (!record.privateStagedMigration) return { configuration: application };
   // An interrupted reload is not permission to run setup again. Only an
   // unattempted reload may begin; a completed one is copied.
@@ -845,81 +835,6 @@ export async function reloadProspectiveIntegrations(
     }
   });
 }
-/** A non-data-manager credential's recreate, after its ordinary apply. An
- * attempted recreate is only observed again. */
-export async function completeProspectiveServiceCredential(
-  candidate: ValidatedConfigurationCandidate,
-): Promise<void> {
-  const state = validatedConfigurationCandidateState(candidate),
-    { job: ctx } = administrativeConfigurationState(state.writer),
-    operation = state.operation;
-  const application = parseTrustedConfigurationApplyOutcome(ctx.checkpointResult?.configuration);
-  if (
-    state.phase !== "generation_applied" ||
-    state.record.maintenanceId ||
-    state.record.apiFollowUp !== "service-apply" ||
-    operation.kind !== "vault.apply" ||
-    operation.serviceId === "data-manager" ||
-    !completeTrustedConfigurationApply(application) ||
-    application.outcome !== "committed" ||
-    application.revisionId !== candidate.revisionId
-  )
-    throw new JobObservationPending("recovery_required");
-  const previous = ctx.checkpointResult?.serviceCredential as
-    | { serviceId?: string; revisionId?: string; followUp?: string }
-    | undefined;
-  if (
-    previous &&
-    (previous.serviceId !== operation.serviceId ||
-      previous.revisionId !== candidate.revisionId ||
-      !["not_started", "unknown", "complete"].includes(previous.followUp ?? ""))
-  )
-    throw new JobObservationPending("recovery_required");
-  const serviceId = operation.serviceId,
-    revisionId = application.revisionId;
-  const { applyGenerationHardlinks } = await import("./configuration-hardlinks");
-  if (!ctx.checkpointResult?.serviceCredential)
-    await ctx.checkpoint({
-      ...ctx.checkpointResult,
-      serviceCredential: { serviceId, revisionId, followUp: "not_started" },
-    });
-  try {
-    const hardlinks = await applyGenerationHardlinks({
-      ctx,
-      revisionId,
-      operationIdentity: `${ctx.jobId}:credential`,
-      coordinatorMode: "ensure-running",
-      signal: ctx.signal,
-    });
-    await executeAdminJobOperation(
-      ctx,
-      { kind: "service.recreate", serviceId, expectedConfigurationRevisionId: revisionId },
-      "admin-job.credential.recreate",
-      { durableIdentity: serviceId },
-    );
-    await ctx.checkpoint({
-      ...ctx.checkpointResult,
-      configuration: application,
-      serviceCredential: { serviceId, revisionId, followUp: "complete", hardlinks },
-    });
-    await retireSettledProspectiveConfiguration(candidate);
-  } catch (error) {
-    const { OpsObservationPending } = await import("./ops-client");
-    const known = error instanceof ApiOpsError || error instanceof AdminJobFailure;
-    await ctx.checkpoint({
-      ...ctx.checkpointResult,
-      serviceCredential: { serviceId, revisionId, followUp: known ? "failed" : "unknown" },
-    });
-    if (error instanceof JobObservationPending || error instanceof OpsObservationPending)
-      throw error;
-    if (known)
-      throw new AdminJobFailure("Credential follow-up did not complete", {
-        configuration: { ...application, followUp: "failed" },
-        serviceCredential: { serviceId, revisionId, followUp: "failed" },
-      });
-    throw new JobObservationPending("recovery_required");
-  }
-}
 function retainedIntegrationIds(record: PreparedConfigurationRecord, overlay: Overlay): string[] {
   const staged = record.privateStagedMigration;
   if (overlay.purpose !== "migration" && !staged && record.apiFollowUp !== "integration-reload")
@@ -965,18 +880,6 @@ function validateOverlay(overlay: Overlay, writer: AdministrativeConfigurationWr
   for (const change of overlay.changes) {
     if ("integrationId" in change && !writer.integrationIds.includes(change.integrationId))
       throw Error("Configuration integration lock unavailable");
-    if (
-      change.kind === "service-secret" &&
-      isManagedTransitCredential(change.serviceId, change.key)
-    ) {
-      if (
-        !["transit-credentials", "migration"].includes(overlay.purpose) ||
-        !state.participant?.managedServiceSecretKeys.some(
-          (item) => item.serviceId === change.serviceId && item.key === change.key,
-        )
-      )
-        throw Error("Managed credential participant unavailable");
-    }
   }
 }
 
@@ -986,7 +889,6 @@ export async function prepareProspectiveConfiguration(input: {
   overlay: ProspectiveConfigurationOverlay;
   operationKey: string;
   signal?: AbortSignal;
-  followUp?: "service-apply";
   coordinatorIntent?: CoordinatorLifecycleIntent;
 }): Promise<ValidatedConfigurationCandidate> {
   const writer = currentAdministrativeConfigurationWriter();
@@ -1021,17 +923,10 @@ export async function prepareProspectiveConfiguration(input: {
       stagedMigrationHasPlatform(writer))
       ? retainedPlatformConfigurationIntent(writer)
       : undefined;
-  if (overlay.purpose === "transit-credentials") {
-    const { assertTransitCredentialOverlay } = await import(
-      "./transit-feed-credential-participant"
-    );
-    assertTransitCredentialOverlay(writer, overlay);
-  }
   validateOverlay(overlay, writer);
   if (
     coordinator &&
     (input.expectedCurrentRevisionId === null ||
-      input.followUp ||
       canonicalJson(overlay) !==
         canonicalJson({ purpose: "render", coordinatorMode: "ensure-running", changes: [] }))
   )
@@ -1132,37 +1027,27 @@ export async function prepareProspectiveConfiguration(input: {
                   ),
                 ),
               ].sort();
-        const kind =
-          overlay.purpose === "selection"
-            ? "serviceSelection.apply"
-            : overlay.purpose === "service-secret" || overlay.purpose === "transit-credentials"
-              ? "vault.apply"
-              : "stack.render";
-        if (input.followUp && (kind !== "vault.apply" || affectedServiceIds.length !== 1))
-          throw Error("Invalid credential continuation");
+        const kind = overlay.purpose === "selection" ? "serviceSelection.apply" : "stack.render";
         const maintenanceId =
           platformIntent ||
           coordinator ||
           (overlay.purpose === "migration" &&
             owner.participant &&
             isStagedMigrationParticipant(owner.participant, writer) &&
-            affectedServiceIds.length > 0) ||
-          (input.followUp && affectedServiceIds[0] === "data-manager")
+            affectedServiceIds.length > 0)
             ? randomUUID()
             : null;
-        // An import, platform change or credential write can recreate services
+        // An import or platform change can recreate services
         // without using the service action routes. Refuse before staging rows.
-        if (
-          (maintenanceId || input.followUp) &&
-          !(await canActivateServices(context.services, affectedServiceIds))
-        )
+        if (maintenanceId && !(await canActivateServices(context.services, affectedServiceIds)))
           throw new AdminJobFailure(EXTENSION_SERVICE_DISABLED, {});
-        const apiFollowUp =
-          (platformIntent
-            ? "platform-apply"
-            : coordinator
-              ? "coordinator-apply"
-              : input.followUp) ?? (migration ? "integration-reload" : "none");
+        const apiFollowUp = platformIntent
+          ? "platform-apply"
+          : coordinator
+            ? "coordinator-apply"
+            : migration
+              ? "integration-reload"
+              : "none";
         const root = maintenanceId
           ? prepareAdminJobOperationRoot(
               owner.job,
@@ -1225,9 +1110,6 @@ export async function prepareProspectiveConfiguration(input: {
             expectedSourceRevision: source.sourceRevision,
             coordinatorMode: overlay.coordinatorMode,
             ...(maintenanceId ? { maintenanceId, candidateId } : {}),
-            ...(kind === "vault.apply"
-              ? { serviceId: itemAt(affectedServiceIds, 0, "affected service") }
-              : {}),
           }) as OpsOperation;
         const sealed = prepareConfigurationCandidate({
           role: "api",
@@ -1316,10 +1198,7 @@ export async function prepareProspectiveConfiguration(input: {
           preflightStage = "coordinator";
           if (
             overlay.coordinatorMode === "require-running" &&
-            (state.preview.entries ||
-              coordinator ||
-              platformIntent ||
-              (maintenanceId && input.followUp === "service-apply")) &&
+            (state.preview.entries || coordinator || platformIntent) &&
             state.preview.coordinatorState !== "running"
           )
             throw Error("Configuration coordinator prerequisite unavailable");
@@ -1460,9 +1339,7 @@ export function assertMaintenanceIntentCapacity(
   const targets = record.affectedServiceIds;
   const recreate = platform
     ? targets.filter((id) => !protectedConfigurationServiceIdSchema.safeParse(id).success)
-    : record.apiFollowUp === "service-apply" ||
-        record.privateCoordinatorLifecycle ||
-        record.privateStagedMigration
+    : record.privateCoordinatorLifecycle || record.privateStagedMigration
       ? record.affectedServiceIds
       : [];
   const handoff =
@@ -1609,9 +1486,7 @@ async function prepareConfigurationMaintenance(
     coordinatorMode: state.overlay.coordinatorMode,
     followUp: record.privatePlatformIntent
       ? "platform-apply"
-      : record.apiFollowUp === "service-apply" ||
-          record.privateCoordinatorLifecycle ||
-          record.privateStagedMigration
+      : record.privateCoordinatorLifecycle || record.privateStagedMigration
         ? "service-apply"
         : "render-only",
   });

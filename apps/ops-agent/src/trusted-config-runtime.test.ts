@@ -37,7 +37,6 @@ import {
 } from "./trusted-config-runtime";
 
 const roots: string[] = [];
-const repositoryRoot = join(import.meta.dirname, "..", "..", "..");
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -66,13 +65,6 @@ function service(id: string): services.LoadedService {
     isBuiltIn: true,
     enabled: true,
   };
-}
-
-function checkedInSchema(relativePath: string): Record<string, unknown> {
-  const manifest = JSON.parse(readFileSync(join(repositoryRoot, relativePath), "utf8")) as {
-    configSchema: Record<string, unknown>;
-  };
-  return manifest.configSchema;
 }
 
 function payload(
@@ -449,13 +441,16 @@ describe("ops-agent trusted configuration runtime", () => {
     expect(compose).not.toContain(`DOCKER_CONFIG: \${DOCKER_CONFIG:-}`);
   });
 
-  it("rejects read-only values using the checked-in Dawarich service schema", async () => {
+  it("rejects read-only service settings", async () => {
     const paths = fixture();
-    const dawarich = service("dawarich-app");
-    dawarich.manifest.configSchema = checkedInSchema("services/dawarich-app/service.json");
+    const alpha = service("alpha");
+    alpha.manifest.configSchema = {
+      type: "object",
+      properties: { READ_ONLY: { type: "string", readOnly: true } },
+    };
     const runtime = createUnavailableRuntime();
     installTrustedConfigurationRuntime(runtime, {
-      services: [dawarich],
+      services: [alpha],
       integrationSchemas: new Map(),
       infraDir: paths.infraDir,
     });
@@ -467,7 +462,7 @@ describe("ops-agent trusted configuration runtime", () => {
       revisionId,
       payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     };
-    select(paths.infraDir, ["dawarich-app"]);
+    select(paths.infraDir, ["alpha"]);
     await expect(
       dispatchOpsOperation(runtime, operation, {
         execution: testExecution(),
@@ -478,8 +473,8 @@ describe("ops-agent trusted configuration runtime", () => {
           payload({
             serviceConfigs: [
               {
-                serviceId: "dawarich-app",
-                values: { OPENMAPX_PROVISIONING_GENERATION: "caller-controlled" },
+                serviceId: "alpha",
+                values: { READ_ONLY: "caller-controlled" },
               },
             ],
           }),

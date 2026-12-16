@@ -13,33 +13,16 @@ digest pinned. Database and Redis have no host-published ports.
 
 ## Before enabling
 
-Provide working public HTTPS origins for OpenMapX and `timeline.<DOMAIN>` (or
-the provisioned custom hostname), correct proxy routing, enough import/storage
-capacity, and a protected off-host recovery plan. Review Dawarich's default
-`STORE_GEODATA=true` and its reverse-geocoder disclosures before onboarding.
+Provide working public HTTPS origins for OpenMapX and `timeline.<DOMAIN>`, correct proxy routing, enough import and storage capacity, and a protected off-host recovery plan. Review Dawarich's default `STORE_GEODATA=true` and its reverse-geocoder disclosures before onboarding.
 
 The dedicated PostGIS database (PostgreSQL 18 / PostGIS 3.6) mounts its named
 volume at `/var/lib/postgresql`, which holds the image's `PGDATA`
 (`/var/lib/postgresql/18/docker`), as the platform database does. Prove restore
 behavior on a disposable instance before relying on it for retained data.
 
-Provisioning must supply consistent database, Rails, and OIDC vault secrets and
-the persisted confidential Better Auth client. Do not use plaintext environment
-fallbacks or generate guessed files in `infra/docker/secrets/`.
+## Configure and verify the bundle
 
-## Provision, enable, and apply
-
-1. Open **Admin → Services → Dawarich Timeline → Managed Dawarich setup**.
-2. Choose **Provision/reconcile** and resolve conflicts before enabling.
-3. Select `dawarich-app`; its dependencies include the complete bundle.
-4. Apply from the admin workflow for both app and Sidekiq. Newly provisioned
-   database/vault values must reach the first applied configuration generation.
-5. Verify all four services and the public OIDC flow before connecting users.
-
-Do not insert a fresh CLI render between provisioning and the first admin apply:
-the CLI preserves only the last applied generation and cannot read new database/
-vault values. After that first apply, host lifecycle commands retain the applied
-settings.
+Follow [Deploy managed Dawarich](../docs/guides/dawarich.md#deploying-managed-dawarich) on the host. Check for an existing sign-in client before registering one. Keep the matching database, Rails and OIDC values in the private `infra/docker/.env`. The app and worker read mounted files. Never put secrets in container environment overrides, command arguments or guessed files under `infra/docker/secrets/`.
 
 Expected OIDC values:
 
@@ -50,23 +33,9 @@ Flow:         Authorization Code with S256 PKCE
 Scopes:       openid profile email
 ```
 
-A custom public hostname must produce the corresponding exact callback, with no
-`/dawarich-app` prefix. Inspect the rendered router and confirm neither data
-service has a `ports` entry. Provisioning is retryable and must not create a
-second OAuth client or rewrite consistent secrets.
+Inspect the rendered router. Check the exact callback, with no `/dawarich-app` prefix, and confirm neither data service has a `ports` entry. Verify all four services and the public OIDC flow before connecting users.
 
-The generic Credentials tab marks the shared fields **Managed** and rejects
-independent mutation with `409 DAWARICH_CREDENTIAL_MANAGED`. Use the dedicated
-OIDC recovery action only for deliberate rotation. Database or Rails conflicts
-need coordinated maintenance with the whole bundle stopped.
-
-OIDC rotation invalidates the previous secret immediately. A non-secret recovery
-marker remains pending until both vault copies and a fresh final generation are
-written. An apply racing rotation cannot satisfy readiness with an intermediate
-generation. If provisioning or clearing the marker fails, restore vault access
-and run **Provision/reconcile** again. It can rotate again because Better Auth
-does not expose the current secret for comparison. Apply both consumers only
-after recovery clears. An app-only apply cannot clear the remaining notice.
+[Rotate the sign-in secret](../docs/guides/dawarich.md#rotate-the-sign-in-secret) only for deliberate rotation or recovery. The previous secret stops working immediately. Apply both copies together, then verify sign-in. If the new secret is lost, rotate again with the same client ID. For a database or Rails secret conflict, stop the entire bundle and recover the matching values together.
 
 ## Authentication and the user API key
 
@@ -100,10 +69,7 @@ and seeds, then starts Puma. Worker startup follows the healthy app. Health
 probes alone do not establish a successful OIDC flow, working API key, import,
 or backup restore.
 
-OpenMapX connects to the managed API only at `http://openmapx-dawarich-app:3000`; user links
-use the public HTTPS origin. Managed availability requires installed, selected,
-provisioned configuration and reachable app health. Only non-user health is
-cached in memory, for at most 15 seconds. Disabling does not erase connections.
+OpenMapX connects to the managed API only at `http://openmapx-dawarich-app:3000`. User links use the public HTTPS origin. Managed availability requires all four services to be selected, running and healthy, a matching sign-in client and reachable app health. The API caches the non-user health check for at most 15 seconds. Disabling the service preserves connections.
 
 ## Aggregate monitoring
 
@@ -146,7 +112,7 @@ pnpm openmapx services start dawarich-app dawarich-sidekiq
 ```
 
 The database container must exist for the restore workflow to start it and replay
-the dump. On a new host, prepare and apply the matching provisioned configuration
+the dump. On a new host, restore the matching host configuration
 first. Follow [Backup and restore](../docs/administration/backup-and-restore.md)
 for retention, version/provenance checks, and isolation. Verify all four services,
 sign-in, and a known synthetic point/import after restoring. Do not use real
@@ -155,8 +121,7 @@ location data for release drills.
 ## Image and architecture release check
 
 Read exact image references from the four `services/dawarich-*/service.json`
-files. The app and worker must share a reviewed digest and collector-compatible
-revision. PostGIS provenance is recorded in
+files. The app and worker must share a reviewed digest. PostGIS provenance is recorded in
 `services/postgis/image-provenance.json`; do not treat its old inspection date as
 fresh runtime evidence.
 
@@ -172,7 +137,7 @@ These inspect mutable tags, while the managed manifests run pinned digests.
 Review any difference rather than silently adopting tag bytes. Require native
 linux/amd64 and linux/arm64 support, working stock web/Sidekiq entrypoints,
 native PostgreSQL/PostGIS startup, complete migrations, persistence, privacy
-collectors, and a same-version synthetic restore. Do not substitute another image
+exports, and a same-version synthetic restore. Do not substitute another image
 or force emulation to bypass a failed check. Bao Systems' rebuilds have no support
 guarantee; see its [repository](https://github.com/baosystems/docker-postgis).
 
@@ -182,7 +147,7 @@ Use synthetic data, two real public HTTPS origins, trusted certificates, exact
 Traefik routing, private data services, and sufficient host memory. Record the
 commit, pinned images, environment, and evidence for:
 
-1. Two provisioning runs create one OAuth client and preserve consistent secrets.
+1. Exactly one sign-in client matches the app and worker. Reapplying the host configuration preserves the credentials.
 2. Signed-out and existing-session SSO complete with PKCE and the exact callback;
    same-email linking requires its explicit challenge.
 3. A synthetic daylight-saving transition day renders summary, visits, journeys,
@@ -208,9 +173,9 @@ Do not change the bundle to `latest`. Read the target release notes and
 
 1. Let active worker jobs finish and create a protected off-host backup.
 2. Verify candidate images and native architectures.
-3. Rehearse migration, OIDC, API compatibility, persistence, collector behavior,
+3. Rehearse migration, OIDC, API compatibility, persistence, privacy exports,
    and restore on disposable synthetic data.
-4. Update app/worker pins together and review their restore/collector contract.
+4. Update app/worker pins together and verify restore and privacy exports.
 5. Apply in a maintenance window and verify logs, health, sign-in, and a day read.
 
 The current compatibility baseline is

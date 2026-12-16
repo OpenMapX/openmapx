@@ -45,7 +45,6 @@ import {
   shareLink,
   systemSecret,
   systemSetting,
-  transitCredentialPreview,
   twoFactor,
   user,
   verification,
@@ -1051,27 +1050,6 @@ export async function* streamOpenMapxRegistrationRecords(
           )
           .orderBy(asc(systemSecret.key)),
         { policyCodes: ["secret-value-redacted"] },
-      );
-      yield* emit(
-        database
-          .select({
-            id: transitCredentialPreview.id,
-            createdAt: transitCredentialPreview.createdAt,
-            expiresAt: transitCredentialPreview.expiresAt,
-            consumedAt: transitCredentialPreview.consumedAt,
-          })
-          .from(transitCredentialPreview)
-          .where(
-            and(
-              eq(transitCredentialPreview.actorUserId, context.userId),
-              lte(transitCredentialPreview.createdAt, cutoff),
-            ),
-          )
-          .orderBy(asc(transitCredentialPreview.id)),
-        {
-          policyCodes: ["secret-value-redacted"],
-          map: ({ id, ...row }) => ({ ...row, proposalDigest: pseudonymousIdentifier(id) }),
-        },
       );
       yield* emit(
         database

@@ -75,7 +75,7 @@ For nearby places, [publish the prepared sources](../developer/ambient-places-pu
 
 [Configure MOTIS and add feeds](../guides/transit-engines.md) before syncing. For an existing installation, use **Admin → Data → Transit → Sources → Review transit sync**. Check countries, source count, disk space and warnings. Review again if a preview expires or inputs change. Watch **Activity** until the job finishes, then check [the active dataset](../administration/motis-operations-profiles.md#two-slot-activation-and-recovery).
 
-Use **Credentials** to review required and unused keys. A blank input preserves the existing value. Deletion requires confirmation. Complete the fresh sign-in and check the original job if the mount is pending. Host-owned credentials stay under host control. The host command `openmapx data generate-api-keys` preserves existing values and unused keys. Add `--proposal <id>` to prepare a pending catalog change.
+On the host, run `openmapx data generate-api-keys`. It adds missing keys to `infra/docker/secrets/transitous-api-keys/api-keys.json` and preserves existing values and unused keys. Add `--proposal <id>` to prepare a pending catalog change. Fill in the required values in this private file and validate the catalog again. Data Manager reads the file on each run. Keep it out of source control and transfer it securely between hosts. For a custom mount, use `--output <path>` with the host file that maps to Data Manager's `TRANSITOUS_API_KEYS_PATH`.
 
 ## Building on another host
 

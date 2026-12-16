@@ -73,7 +73,6 @@
       "data.overtureSync",
       "data.searchIndexBuild",
       "data.update",
-      "dawarich.provisioning.inspect",
       "docker.status",
       "extensionDatabase.provision",
       "extensionDatabase.remove",
@@ -218,8 +217,7 @@
         "service.pull",
         "service.remove",
         "service.logs",
-        "service.logs.follow",
-        "dawarich.provisioning.inspect"
+        "service.logs.follow"
       ]
     },
     {
@@ -305,7 +303,6 @@
         "apps/api/src/services/trusted-config-operations.ts#applyTrustedConfiguration",
         "apps/api/src/services/trusted-config-operations.ts#applyTrustedConfigurationWithEvidence",
         "apps/api/src/routes/admin.ts#adminRoute",
-        "apps/api/src/services/service-secrets.ts#setServiceSecret",
         "packages/core/src/build-artifacts/configuration-source-witness.ts#observeConfigurationSources",
         "apps/api/src/services/configuration-candidate-store.ts#retainConfigurationCandidate",
         "apps/api/src/services/configuration-candidate-store.ts#readConfigurationCandidate",

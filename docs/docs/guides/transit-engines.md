@@ -67,7 +67,7 @@ openmapx services start api data-manager
 
 The service selection includes `motis-feed-proxy`. Both MOTIS services can wait for configuration until the first sync. Starting containers alone does not create a timetable.
 
-If the Transitous catalog is already available, check restricted feeds before starting. Open **Data → Transit → Credentials**. If the host manages the keys, use `openmapx data generate-api-keys` and complete `infra/docker/secrets/transitous-api-keys/api-keys.json`. Keep this file private. Data Manager reads it at each run.
+If the Transitous catalog is already available, check restricted feeds before starting. Follow [Prepare transit feed credentials](../install/preparing-data.md#transit-schedule-sources) to generate and fill in the private key file on the host. Data Manager reads it at each run.
 
 ### Build the timetable
 

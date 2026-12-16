@@ -330,7 +330,6 @@ export async function preparePlatformConfigurationChange(
     mode: migration?.mode ?? "apply",
     actorId: writer.actorId,
     operationKey: writer.operationKey,
-    managedServiceSecretKeys: Object.freeze([]),
     authorize: (actual: AdministrativeConfigurationWriter) => verify(actual),
     verify: (
       candidate: ValidatedConfigurationCandidate,

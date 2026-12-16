@@ -5,15 +5,11 @@ import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { useActivityClient } from "../activity/activityQueries";
-import {
-  readTransitCredentialContinuation,
-  TransitCredentialsSection,
-} from "../services/TransitCredentialsSection";
+import { TransitCredentialsSection } from "../services/TransitCredentialsSection";
 import { TransitSourcesSection } from "../services/TransitSourcesSection";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { LockfileCard } from "./LockfileCard";
@@ -23,31 +19,13 @@ import { TransitPipelinePage } from "./TransitPipelinePage";
 const TABS = ["sources", "catalog", "credentials", "pipeline", "mobility"] as const;
 export function TransitWorkspace() {
   const { apiUrl, actorId } = useAccountAdmin();
-  return <TransitView key={`${apiUrl}:${actorId}`} apiUrl={apiUrl} actorId={actorId} />;
+  return <TransitView key={`${apiUrl}:${actorId}`} apiUrl={apiUrl} />;
 }
-function TransitView({ apiUrl, actorId }: { apiUrl: string; actorId: string }) {
+function TransitView({ apiUrl }: { apiUrl: string }) {
   const t = useTranslations("adminTransit");
   const { params, update } = useAdminQueryState();
   const raw = params.get("tab");
   const tab = TABS.find((value) => value === raw) ?? "sources";
-  const restored = useRef(false);
-  const [proposalId, setProposalId] = useState<string>();
-  const [proposalFinished, setProposalFinished] = useState(false);
-  useEffect(() => {
-    if (!actorId || restored.current) return;
-    restored.current = true;
-    const pending = readTransitCredentialContinuation(apiUrl, actorId);
-    if (pending) {
-      setProposalId(pending.proposalId);
-      update({ tab: "credentials" }, "replace");
-    }
-  }, [apiUrl, actorId, update]);
-  useEffect(() => {
-    if (tab !== "credentials" && proposalFinished) {
-      setProposalId(undefined);
-      setProposalFinished(false);
-    }
-  }, [tab, proposalFinished]);
   return (
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("transit")} subtitle={t("sourcesReviewedCatalogPinsCredentials")} />
@@ -75,12 +53,7 @@ function TransitView({ apiUrl, actorId }: { apiUrl: string; actorId: string }) {
           </div>
         )}
         {tab === "catalog" && <LockfileCard />}
-        {tab === "credentials" && (
-          <TransitCredentialsSection
-            proposalId={proposalId}
-            onReviewFinished={() => setProposalFinished(true)}
-          />
-        )}
+        {tab === "credentials" && <TransitCredentialsSection />}
         {tab === "pipeline" && <TransitPipelinePage showHeader={false} />}
         {tab === "mobility" && <MobilityView />}
       </div>

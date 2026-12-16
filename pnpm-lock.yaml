@@ -335,9 +335,6 @@ importers:
       '@openmapx/presets':
         specifier: workspace:^
         version: link:../../packages/presets
-      '@openmapx/transitous-core':
-        specifier: workspace:^
-        version: link:../../packages/transitous-core
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0

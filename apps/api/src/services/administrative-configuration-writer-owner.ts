@@ -56,17 +56,10 @@ export interface AdministrativeConfigurationWriter {
 }
 export interface ConfigurationCommitParticipant {
   readonly [participantBrand]: true;
-  readonly kind:
-    | "configuration-migration"
-    | "credential-import"
-    | "transit-credentials"
-    | "platform";
+  readonly kind: "configuration-migration" | "credential-import" | "platform";
   readonly mode: "preview" | "apply";
   readonly actorId: string;
   readonly operationKey: string;
-  readonly managedServiceSecretKeys:
-    | readonly [{ readonly serviceId: "data-manager"; readonly key: "TRANSITOUS_API_KEYS" }]
-    | readonly [];
   authorize(writer: AdministrativeConfigurationWriter): Promise<void>;
   verify(
     candidate: ValidatedConfigurationCandidate,

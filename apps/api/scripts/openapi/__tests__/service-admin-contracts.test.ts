@@ -32,8 +32,6 @@ const inventory = [
   ["getAdminServiceStats", "GET", "/services/{id}/stats"],
   ["getAdminServiceConfig", "GET", "/services/{id}/config"],
   ["getAdminServiceCredentials", "GET", "/services/{id}/credentials"],
-  ["setAdminServiceCredential", "PUT", "/services/{id}/credentials/{key}"],
-  ["deleteAdminServiceCredential", "DELETE", "/services/{id}/credentials/{key}"],
   ["streamAdminServiceLogs", "GET", "/services/{id}/logs"],
   ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
@@ -50,12 +48,9 @@ const inventory = [
   ["previewAdminOperation", "POST", "/operations/{id}/preview"],
   ["runAdminOperation", "POST", "/operations/{id}/run"],
   ["getAdminSharedMobility", "GET", "/shared-mobility"],
-  ["getAdminDawarich", "GET", "/dawarich"],
-  ["provisionAdminDawarich", "POST", "/dawarich/provision"],
-  ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 59 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 43 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
@@ -63,7 +58,7 @@ it("collects exactly 59 actual service producers with complete statuses, media, 
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
     expect(document.paths["/api/admin/services/backups/{name}/restore"]).toBeUndefined();
-    expect(tagged).toHaveLength(48);
+    expect(tagged).toHaveLength(43);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];

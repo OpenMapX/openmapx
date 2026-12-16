@@ -34,7 +34,6 @@ import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { CompactAlert } from "../shared/CompactAlert";
 import { MetaRow } from "../shared/MetaRow";
 import { statusColor, useServiceStatusLabel } from "../shared/ServiceStatusChip";
-import { ManagedDawarichSetup } from "./ManagedDawarichSetup";
 import { ServiceConfigForm } from "./ServiceConfigForm";
 import { ServiceCredentials } from "./ServiceCredentials";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
@@ -569,7 +568,12 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
           </Button>
         </CompactAlert>
       )}
-      {manifest.id === "dawarich-app" && <ManagedDawarichSetup />}
+      {manifest.id === "dawarich-app" && (
+        <CompactAlert severity="info">
+          <Typography variant="subtitle2">{t("managedDawarichSetup")}</Typography>
+          {t.rich("dawarichOnHost", { code: (chunks) => <code>{chunks}</code> })}
+        </CompactAlert>
+      )}
       <Divider />
       <Box>
         <Tabs

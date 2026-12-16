@@ -5,7 +5,7 @@ import { closeControlInstallation, openControlInstallation } from "@openmapx/cor
 import { itemAt } from "@openmapx/core/item-at";
 import { maintenanceRecordSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldTargets } from "../../../../../packages/core/src/build-artifacts/__fixtures__/held-targets";
 import { ownedDataManager } from "../../../../ops-agent/src/__fixtures__/owned-data-manager";
@@ -16,6 +16,10 @@ import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
 import * as schema from "../../db/schema";
 import { createConfigurationPostgresFixture } from "../../test/configuration-postgres-fixture";
 import { dataManagerTokenFile } from "../../test/data-manager-token";
+import {
+  coordinatorLifecycleOperationKey,
+  prepareCoordinatorLifecycleIntent,
+} from "../coordinator-lifecycle";
 import type { JobContext } from "../job-runner";
 
 type Fixture = Awaited<ReturnType<typeof createConfigurationPostgresFixture>>;
@@ -135,7 +139,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await fixture.db.insert(schema.adminJob).values({
         id: jobId,
         type: "service.apply",
-        payload: {},
+        payload: { service: "data-manager" },
         status: "running",
         protocol,
       });
@@ -143,7 +147,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         jobId,
         jobType: "service.apply",
         execution,
-        payload: {},
+        payload: { service: "data-manager" },
         signal: new AbortController().signal,
         checkpointResult: {},
         protocol,
@@ -186,7 +190,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         writer.withAdministrativeConfigurationWriter(
           {
             actorId: ctx.jobId,
-            operationKey: `opk1_${ctx.jobId.replaceAll("-", "")}`,
+            operationKey: coordinatorLifecycleOperationKey(ctx.jobId),
             integrationIds: [],
           },
           run,
@@ -220,25 +224,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       host.setRows([host.row, dmRow]);
       return dmRow;
     }
-    function credentialCandidate(ctx: JobContext, value: string) {
+    async function coordinatorCandidate(ctx: JobContext) {
       return prospective.prepareProspectiveConfiguration({
         actorId: ctx.jobId,
-        operationKey: `opk1_${ctx.jobId.replaceAll("-", "")}`,
+        operationKey: coordinatorLifecycleOperationKey(ctx.jobId),
         expectedCurrentRevisionId: host.initial.revisionId,
-        followUp: "service-apply",
-        overlay: {
-          purpose: "service-secret",
-          coordinatorMode: "require-running",
-          changes: [
-            {
-              kind: "service-secret",
-              serviceId: "data-manager",
-              key: "TOKEN",
-              action: "set",
-              value,
-            },
-          ],
-        },
+        coordinatorIntent: await prepareCoordinatorLifecycleIntent(
+          writer.currentAdministrativeConfigurationWriter(),
+        ),
+        overlay: { purpose: "render", coordinatorMode: "ensure-running", changes: [] },
       });
     }
     /** The job's agent operations of one kind. */
@@ -338,64 +332,19 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     const phase = (ctx: { protocol?: unknown }) =>
       (ctx.protocol as { candidate?: { phase?: string } } | undefined)?.candidate?.phase;
 
-    it("refuses a configuration that would recreate a disabled extension before preparing maintenance", async () => {
-      await fixture.db.insert(schema.installedExtension).values({
-        id: "tiles",
-        name: "Tiles",
-        installedVersion: "1.0.0",
-        enabled: false,
-      });
-      state.services = host.loaded.map((service) =>
-        service.manifest.id === "motis"
-          ? {
-              ...service,
-              isBuiltIn: false,
-              extension: { id: "tiles", approvedGrants: [] },
-            }
-          : service,
-      );
-      const ctx = await job();
-      await expect(
-        owned(ctx, () =>
-          prospective.prepareProspectiveConfiguration({
-            actorId: ctx.jobId,
-            operationKey: `opk1_${ctx.jobId.replaceAll("-", "")}`,
-            expectedCurrentRevisionId: host.initial.revisionId,
-            followUp: "service-apply",
-            overlay: {
-              purpose: "service-secret",
-              coordinatorMode: "require-running",
-              changes: [
-                {
-                  kind: "service-secret",
-                  serviceId: "motis",
-                  key: "TOKEN",
-                  action: "set",
-                  value: "test-value",
-                },
-              ],
-            },
-          }),
-        ),
-      ).rejects.toThrow(/extension.*host/i);
-      expect(admitted("configurationMaintenance.prepare")).toHaveLength(0);
-      expect(await fixture.db.select().from(schema.serviceSecret)).toHaveLength(0);
-      expect(heldTargets(host.infraDir)).toEqual([]);
-    }, 60_000);
-
     it.each([false, true])(
-      "applies a coordinator credential through one record, each step once (lost settle reply=%s)",
+      "applies the coordinator through one record, each step once (lost settle reply=%s)",
       async (loseSettleResponseOnce) => {
         const dmRow = await coordinator({ loseSettleResponseOnce });
         const ctx = await job();
         await owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-applied-credential");
+          const candidate = await coordinatorCandidate(ctx);
           replaceOnRecreate(dmRow, () => candidate.revisionId);
           const { application, saved } = await prospective.persistAndApplyProspectiveConfiguration(
             candidate,
-            { coordinatorMode: "require-running", signal: ctx.signal },
+            { coordinatorMode: "ensure-running", signal: ctx.signal },
           );
-          expect(saved).toBe("committed");
+          expect(saved).toBe("unchanged");
           expect(application).toMatchObject({
             outcome: "committed",
             revisionId: candidate.revisionId,
@@ -419,37 +368,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             ),
           ).toEqual(record);
           expect(phase(ctx)).toBe("generation_applied");
-          // The saved row is recorded by its natural key and the version it was written at.
-          const [savedRow] = await fixture.db
-            .select({ rowVersion: sql<string>`xmin::text` })
-            .from(schema.serviceSecret)
-            .where(
-              and(
-                eq(schema.serviceSecret.serviceId, "data-manager"),
-                eq(schema.serviceSecret.key, "TOKEN"),
-              ),
-            );
-          expect(
-            (ctx.protocol as { candidate?: { rowVersions?: unknown } }).candidate?.rowVersions,
-          ).toEqual([
-            {
-              kind: "service-secret",
-              ownerId: "data-manager",
-              key: "TOKEN",
-              previousRowVersion: null,
-              rowVersion: savedRow?.rowVersion,
-              state: "present",
-            },
-          ]);
           expect(await runningDataManager().fenceStates()).toEqual(["settled"]);
           if (loseSettleResponseOnce)
             expect(runningDataManager().settlementResponseStatuses).toEqual([200, 200]);
           expect(host.calls.filter((args) => args.includes("--force-recreate"))).toHaveLength(1);
           expect(heldTargets(host.infraDir)).toEqual([]);
           expect(readdirSync(host.candidates)).toEqual([]);
-          expect(JSON.stringify(ctx.checkpointResult)).not.toContain(
-            "synthetic-applied-credential",
-          );
           // Applied once: the job's own apply under its key answers the same.
           expect(
             await prospective.settleConfigurationMaintenance(record.maintenanceId, "complete"),
@@ -459,46 +383,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       180000,
     );
 
-    it("tags a secret the writer saves for an installed component with the component's extension", async () => {
-      await fixture.db
-        .insert(schema.installedExtension)
-        .values({ id: "demo-ext", name: "Demo", installedVersion: "1.0.0" });
-      await fixture.db
-        .insert(schema.installedExtensionComponent)
-        .values({ extensionId: "demo-ext", kind: "service", componentId: "data-manager" });
-      const dmRow = await coordinator();
-      const ctx = await job();
-      await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-owned-credential");
-        replaceOnRecreate(dmRow, () => candidate.revisionId);
-        const { saved } = await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-          coordinatorMode: "require-running",
-          signal: ctx.signal,
-        });
-        expect(saved).toBe("committed");
-      });
-      expect(
-        await fixture.db
-          .select({ owner: schema.serviceSecret.ownerExtensionId })
-          .from(schema.serviceSecret)
-          .where(
-            and(
-              eq(schema.serviceSecret.serviceId, "data-manager"),
-              eq(schema.serviceSecret.key, "TOKEN"),
-            ),
-          ),
-      ).toEqual([{ owner: "demo-ext" }]);
-    }, 180000);
-
     it("settles through the agent's own check when data-manager answers the settlement only later", async () => {
       let refuse = true;
       const dmRow = await coordinator({ refuseSettles: () => refuse });
       const ctx = await job();
       await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-late-settle-credential");
+        const candidate = await coordinatorCandidate(ctx);
         replaceOnRecreate(dmRow, () => candidate.revisionId);
         const applying = prospective.persistAndApplyProspectiveConfiguration(candidate, {
-          coordinatorMode: "require-running",
+          coordinatorMode: "ensure-running",
           signal: ctx.signal,
         });
         // The settle under the job's one key answers the record as settling once
@@ -522,74 +415,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
     }, 180000);
 
-    it("rejects a credential claimed by an extension between preview and save", async () => {
-      await coordinator();
-      const ctx = await job();
-      await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-direct-credential");
-        // A kept-data uninstall retains claims even without a loaded manifest.
-        await fixture.db.insert(schema.extensionSetting).values({
-          extensionId: "demo-ext",
-          key: "relayToken",
-          value: "private",
-          targets: [{ component: "service:data-manager", key: "TOKEN" }],
-        });
-        const { application } = await prospective.persistAndApplyProspectiveConfiguration(
-          candidate,
-          { coordinatorMode: "require-running", signal: ctx.signal },
-        );
-        expect(application).toMatchObject({ outcome: "not_committed", reason: "conflict" });
-        expect(await fixture.db.select().from(schema.serviceSecret)).toEqual([]);
-        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
-          host.initial.revisionId,
-        );
-        expect(phase(ctx)).toBeUndefined();
-        expect(heldTargets(host.infraDir)).toEqual([]);
-      });
-    }, 180000);
-
-    it("abandons the prepared maintenance unused when the save rolls back", async () => {
-      await coordinator();
-      const ctx = await job();
-      await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-rollback-credential");
-        await fixture.sql`ALTER TABLE service_secret ADD CONSTRAINT fixture_reject_desired_token CHECK (key <> 'TOKEN')`;
-        const { application } = await prospective.persistAndApplyProspectiveConfiguration(
-          candidate,
-          { coordinatorMode: "require-running", signal: ctx.signal },
-        );
-        expect(application).toMatchObject({ outcome: "not_committed", reason: "conflict" });
-        expect(await fixture.db.select().from(schema.serviceSecret)).toEqual([]);
-        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
-          host.initial.revisionId,
-        );
-        // The job carries no candidate any more; it settled its maintenance `abandon`.
-        expect(phase(ctx)).toBeUndefined();
-        expect(
-          operations(ctx, "configurationMaintenance.settle").map(
-            (operation) => (operation.operation as { outcome?: string }).outcome,
-          ),
-        ).toEqual(["abandon"]);
-        expect(agentRecord(ctx)).toMatchObject({
-          state: "settled",
-          generation: "not_started",
-          followUp: "not_started",
-          fenceOutcome: "unused",
-          fence: { state: "settled" },
-        });
-        expect(agentRecord(ctx).steps.every((step) => step.state === "pending")).toBe(true);
-        expect(heldTargets(host.infraDir)).toEqual([]);
-        expect(host.calls.some((args) => args.includes("up") || args.includes("restart"))).toBe(
-          false,
-        );
-      });
-      // The writer is free again.
-      const next = await job();
-      await owned(next, async () =>
-        expect(writer.currentAdministrativeConfigurationWriter()).toBeDefined(),
-      );
-    }, 120000);
-
     it("continues a saved candidate after the API stopped, applying each step once", async () => {
       const dmRow = await coordinator();
       const ctx = await job();
@@ -599,10 +424,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       stopBefore(ctx, (current) => phase(current) === "rows_saved");
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-recovered-credential");
+          const candidate = await coordinatorCandidate(ctx);
           revisionId = candidate.revisionId;
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -639,10 +464,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         CREATE TRIGGER fixture_refuse_saved_phase BEFORE UPDATE ON admin_job
           FOR EACH ROW EXECUTE FUNCTION fixture_refuse_saved_phase();`);
       await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-unsaved-credential");
+        const candidate = await coordinatorCandidate(ctx);
         const { application } = await prospective.persistAndApplyProspectiveConfiguration(
           candidate,
-          { coordinatorMode: "require-running", signal: ctx.signal },
+          { coordinatorMode: "ensure-running", signal: ctx.signal },
         );
         expect(application).toMatchObject({ outcome: "not_committed", reason: "conflict" });
       });
@@ -676,9 +501,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-abandoned-credential");
+          const candidate = await coordinatorCandidate(ctx);
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -724,10 +549,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-continued-credential");
+          const candidate = await coordinatorCandidate(ctx);
           revisionId = candidate.revisionId;
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -742,7 +567,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
       expect(admitted("configurationMaintenance.prepare")).toHaveLength(1);
       expect(admitted("configurationMaintenance.apply")).toHaveLength(1);
-      expect(await fixture.db.select().from(schema.serviceSecret)).toHaveLength(1);
       expect(services.currentConfigurationGeneration(host.infraDir)).toBe(revisionId);
       expect(phase(ctx)).toBe("generation_applied");
       expect(heldTargets(host.infraDir)).toEqual([]);
@@ -761,10 +585,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-outcome-credential");
+          const candidate = await coordinatorCandidate(ctx);
           revisionId = candidate.revisionId;
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -801,10 +625,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-settled-credential");
+          const candidate = await coordinatorCandidate(ctx);
           revisionId = candidate.revisionId;
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -832,10 +656,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       stopAfter(ctx, () => operations(ctx, "configurationMaintenance.settle").length === 1);
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-reserved-completion");
+          const candidate = await coordinatorCandidate(ctx);
           revisionId = candidate.revisionId;
           await prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -906,10 +730,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         },
       );
       const applying = owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-cancelled-credential");
+        const candidate = await coordinatorCandidate(ctx);
         revisionId = candidate.revisionId;
         return prospective.persistAndApplyProspectiveConfiguration(candidate, {
-          coordinatorMode: "require-running",
+          coordinatorMode: "ensure-running",
           signal: ctx.signal,
         });
       });
@@ -955,9 +779,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
       await expect(
         owned(ctx, async () => {
-          const candidate = await credentialCandidate(ctx, "synthetic-unknown-credential");
+          const candidate = await coordinatorCandidate(ctx);
           return prospective.persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: "require-running",
+            coordinatorMode: "ensure-running",
             signal: ctx.signal,
           });
         }),
@@ -1014,9 +838,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           ${"a".repeat(64)},${"b".repeat(64)},now(),now() + interval '1 hour','{}','{}','{}','{}','{}')`;
       const ctx = await job();
       const outcome = await owned(ctx, async () => {
-        const candidate = await credentialCandidate(ctx, "synthetic-refused-credential");
+        const candidate = await coordinatorCandidate(ctx);
         return prospective.persistAndApplyProspectiveConfiguration(candidate, {
-          coordinatorMode: "require-running",
+          coordinatorMode: "ensure-running",
           signal: ctx.signal,
         });
       })
@@ -1045,34 +869,18 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     it("refuses the same immediate key with a different intent before any effect", async () => {
       await coordinator();
       const { jobRunner } = await import("../job-runner");
-      const request = (value: string) =>
+      const request = () =>
         jobRunner.applyImmediateConfiguration({
-          kind: "vault.apply",
-          serviceId: "data-manager",
+          kind: "stack.render",
           actorId: "fixture-admin",
           operationKey: "opk1_fixturesamekeyconflict00",
           expectedCurrentRevisionId: host.initial.revisionId,
-          followUp: "service-apply",
-          coordinatorMode: "require-running",
-          overlay: {
-            purpose: "service-secret",
-            coordinatorMode: "require-running",
-            changes: [
-              {
-                kind: "service-secret",
-                serviceId: "data-manager",
-                key: "TOKEN",
-                action: "set",
-                value,
-              },
-            ],
-          },
-        } as Parameters<typeof jobRunner.applyImmediateConfiguration>[0]);
+        });
       const { apiKeyedDigest } = await import("../admin-job-digest");
       // The first request under this key was admitted with another intent.
       await fixture.db.insert(schema.adminJob).values({
         id: randomUUID(),
-        type: "service.apply",
+        type: "configuration.apply",
         payload: { operationKey: "opk1_fixturesamekeyconflict00" },
         status: "succeeded",
         protocol: {
@@ -1082,7 +890,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           },
         },
       });
-      await expect(request("synthetic-conflicting-credential")).rejects.toMatchObject({
+      await expect(request()).rejects.toMatchObject({
         message: "Retained configuration intent conflicts",
       });
       expect(journal.records()).toEqual([]);

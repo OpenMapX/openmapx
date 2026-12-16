@@ -3,12 +3,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 import { act, cleanup, createTestQueryClient, renderHook, waitFor } from "@/test";
-import {
-  useDeleteServiceCredential,
-  useServiceHealthCheck,
-  useServicesList,
-  useSetServiceCredential,
-} from "./useServices";
+import { useServiceHealthCheck, useServicesList } from "./useServices";
 
 let apiUrl = "http://admin.test";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
@@ -52,38 +47,17 @@ describe("service feature hooks use the generated SDK", () => {
       expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
     );
   });
-  it.each(["set", "delete", "check"] as const)(
-    "never retries failed %s under retrying mutation defaults",
-    async (kind) => {
-      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json({ error: "Request rejected" }, { status: 400 }),
-      );
-      vi.stubGlobal("fetch", fetch);
-      const { result } = mount(() => ({
-        set: useSetServiceCredential("demo"),
-        delete: useDeleteServiceCredential("demo"),
-        check: useServiceHealthCheck(),
-      }));
-      await act(async () => {
-        const calls = {
-          set: () =>
-            result.current.set.mutateAsync({ key: "TOKEN /key", value: "synthetic-private" }),
-          delete: () => result.current.delete.mutateAsync("TOKEN /key"),
-          check: () => result.current.check.mutateAsync(),
-        };
-        await expect(calls[kind]()).rejects.toThrow("Request rejected");
-      });
-      expect(fetch).toHaveBeenCalledTimes(1);
-      if (["set", "delete"].includes(kind)) {
-        const init = fetch.mock.calls[0]?.[1];
-        expect(new Headers(init?.headers).get("idempotency-key")).toMatch(
-          /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/,
-        );
-        if (kind !== "delete")
-          expect(JSON.parse(String(init?.body))).toEqual({ value: "synthetic-private" });
-      }
-      if (kind === "set" || kind === "delete")
-        expect(fetch.mock.calls[0]?.[0]).toContain("TOKEN%20%2Fkey");
-    },
-  );
+  it("never retries a failed health check under retrying mutation defaults", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ error: "Request rejected" }, { status: 400 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { result } = mount(() => ({
+      check: useServiceHealthCheck(),
+    }));
+    await act(async () => {
+      await expect(result.current.check.mutateAsync()).rejects.toThrow("Request rejected");
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

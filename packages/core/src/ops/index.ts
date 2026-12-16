@@ -21,10 +21,6 @@ export * from "./control-root-key";
 export * from "./control-terminal-receipt";
 export * from "./coordinator-lifecycle-records";
 export * from "./execution-identity";
-export {
-  canonicalFeedCredentialMap,
-  TRANSIT_CREDENTIALS_ABSENT_REVISION,
-} from "./feed-credential-map";
 export * from "./fingerprint";
 export * from "./job-evidence";
 export * from "./journal-settlement";

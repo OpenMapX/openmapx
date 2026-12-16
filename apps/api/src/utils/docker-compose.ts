@@ -42,20 +42,6 @@ export async function dockerStatus(
   return submitted.value;
 }
 
-export async function inspectDawarichProvisioning(
-  dependencies: OpsDependencies = {},
-): Promise<OpsResultFor<"dawarich.provisioning.inspect"> | null> {
-  try {
-    const submitted = await client(dependencies).execute(
-      { kind: "dawarich.provisioning.inspect" },
-      {},
-    );
-    return submitted.execution === "sync" ? submitted.value : null;
-  } catch {
-    return null;
-  }
-}
-
 export type DockerComposeAction = "recreate-isolated" | "remove" | "pull";
 
 function typedAction(

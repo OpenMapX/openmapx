@@ -8,19 +8,16 @@ import {
 } from "./index";
 
 describe("application data-manager administration contracts", () => {
-  it("describes all 35 actual API operations with the real session-only distinctions", () => {
-    expect(Object.keys(dataManagerAdminOperations)).toHaveLength(35);
+  it("describes all 32 actual API operations with the real session-only distinctions", () => {
+    expect(Object.keys(dataManagerAdminOperations)).toHaveLength(32);
     const operations = Object.values(dataManagerAdminOperations);
-    expect(new Set(operations.map(({ method, path }) => `${method} ${path}`)).size).toBe(35);
-    expect(operations.filter(({ auth }) => auth === "admin")).toHaveLength(20);
+    expect(new Set(operations.map(({ method, path }) => `${method} ${path}`)).size).toBe(32);
+    expect(operations.filter(({ auth }) => auth === "admin")).toHaveLength(17);
     expect(operations.every(({ path }) => path.startsWith("/api/"))).toBe(true);
     expect(dataManagerAdminOperations.getApiDataManagerTransitState.auth).toBe("service");
     expect(dataManagerAdminOperations.getApiDataManagerOvertureStatus.auth).toBe("admin");
     // Approved parity additions: literal identities remain independent of registry order.
     const additions = [
-      ["getAdminTransitCredentials", "GET", "/api/admin/transit/credentials", "admin"],
-      ["previewAdminTransitCredentials", "POST", "/api/admin/transit/credentials/preview", "admin"],
-      ["applyAdminTransitCredentials", "PATCH", "/api/admin/transit/credentials", "admin"],
       ["getAdminTransitPins", "GET", "/api/admin/transit/pins", "admin"],
       ["proposeAdminTransitPins", "POST", "/api/admin/transit/pins/proposals", "admin"],
       [
