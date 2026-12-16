@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, copyAdminServiceBackup } from "./service-admin.generated";
+      import { streamAdminServiceLogs, getAdminService, getAdminPlatformConfiguration, getAdminServiceSelection, copyAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -161,7 +161,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       streamAdminServiceLogs("id", logHeaders, undefined, {signal: new AbortController().signal});
       // @ts-expect-error Streams never buffer a successful string.
       streamAdminServiceLogs("id", logHeaders, undefined, {onTextChunk: () => {}}).then(response => {if (response.status === 200) {const data: string = response.data;}});
-      getAdminComposePreview().then(response => {if (response.status === 200) {const yaml: string = response.data;}});
+      getAdminPlatformConfiguration().then(response => {if (response.status === 200) {const domain: string = response.data.values.domain;}});
+      // @ts-expect-error Only the host renders deployment configuration.
+      import("./service-admin.generated").then(sdk => sdk.getAdminComposePreview);
+      // @ts-expect-error Deployment settings are read-only.
+      import("./service-admin.generated").then(sdk => sdk.applyAdminPlatformConfiguration);
       getAdminServiceSelection().then(response => {if (response.status === 200) {const roots: string[] = response.data.selectedRoots;}});
       // @ts-expect-error Only the host chooses which services to deploy.
       import("./service-admin.generated").then(sdk => sdk.setAdminServiceSelection);
@@ -1031,7 +1035,7 @@ describe("integration administration generation", () => {
 });
 
 describe("service administration custom-client generation", () => {
-  it("generates adopted service operations with callback-required logs, finite YAML and no deployment commands", async () => {
+  it("generates adopted service operations with callback-required logs and no deployment commands", async () => {
     const { serviceAdminOperations } = await import(
       "../../packages/core/src/api/contracts/service-admin"
     );
@@ -1217,13 +1221,7 @@ describe("service administration custom-client generation", () => {
       expect(sdk.getDeleteAdminServiceBackupCopyUrl("a/b?#")).toBe(
         "/api/admin/services/backups/a%2Fb%3F%23/copy",
       );
-      let acquire: () => Response = () =>
-        new Response("services:\n  synthetic: {}\n", {
-          headers: {
-            "content-type": "text/yaml; charset=utf-8",
-            "x-openmapx-current-configuration": "none",
-          },
-        });
+      let acquire: () => Response;
       vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
         expect(url).toMatch(/^https:\/\/app\.example\/api\/admin\//);
         expect(init.credentials).toBe("include");
@@ -1233,19 +1231,11 @@ describe("service administration custom-client generation", () => {
         }
         return acquire();
       });
-      await expect(sdk.getAdminComposePreview({ client })).resolves.toMatchObject({
-        status: 200,
-        data: "services:\n  synthetic: {}\n",
-      });
-      await expect(sdk.getAdminComposePreview({ client, maxTextBytes: 1 })).rejects.toThrow(
-        /contract/i,
-      );
-      acquire = () => Response.json({ error: "Registry unavailable" }, { status: 503 });
-      await expect(sdk.getAdminComposePreview({ client })).resolves.toMatchObject({
-        status: 503,
-        data: { error: "Registry unavailable" },
-      });
       for (const name of [
+        "getAdminComposePreview",
+        "renderAdminComposeConfiguration",
+        "previewAdminPlatformConfiguration",
+        "applyAdminPlatformConfiguration",
         "setAdminServiceSelection",
         "startAdminCompose",
         "stopAdminCompose",
