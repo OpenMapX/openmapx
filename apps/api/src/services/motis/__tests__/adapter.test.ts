@@ -105,20 +105,13 @@ describe("getStops", () => {
     expect(result[0]?.parentStationId).toBe("test:parent:1");
   });
 
-  it("returns empty array when data is null", async () => {
+  it("preserves a malformed payload and a failed request as failures for the fallback chain", async () => {
     vi.mocked(motisStops).mockResolvedValueOnce({ data: null, error: undefined } as never);
-
-    const result = await getStops(testInstance, [13.0, 52.0, 14.0, 53.0]);
-
-    expect(result).toEqual([]);
-  });
-
-  it("returns empty array on error", async () => {
+    await expect(getStops(testInstance, [13, 52, 14, 53])).rejects.toThrow(
+      "MOTIS stops unavailable",
+    );
     vi.mocked(motisStops).mockRejectedValueOnce(new Error("network error"));
-
-    const result = await getStops(testInstance, [13.0, 52.0, 14.0, 53.0]);
-
-    expect(result).toEqual([]);
+    await expect(getStops(testInstance, [13, 52, 14, 53])).rejects.toThrow("network error");
   });
 });
 

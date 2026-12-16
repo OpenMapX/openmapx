@@ -5245,7 +5245,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box (for vehicle positions), trip ID",
+        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -5260,7 +5260,7 @@
           }
         ],
         "credit": null,
-        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box (for vehicle positions), trip ID",
+        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": null,

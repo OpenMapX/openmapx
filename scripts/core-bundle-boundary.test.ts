@@ -134,6 +134,7 @@ const SERVER = [
   "./utils/errors",
   "./utils/format",
   "./utils/geo-server",
+  "./utils/osm-query-state",
   "./utils/tideExtrema",
   "./utils/timezone",
 ] as const;

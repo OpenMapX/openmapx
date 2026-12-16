@@ -17,6 +17,10 @@ In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routi
 
 **Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Only compatible providers can answer. A later provider can receive start and end coordinates, intermediate stops, travel mode and time if the preferred provider cannot serve a route. Disable [providers](../administration/integrations-administration.md) that must never receive requests.
 
+For managed Valhalla and OSRM, OpenMapX checks the [current extract boundary](./osm-data-queries.md#coverage-of-the-local-extract). Keep the road graph and the extract in the OSM data directory in sync. The API checks the recorded boundary every ten minutes. It cannot verify which graph a running engine loaded. Custom endpoints and engines without a known boundary keep their usual order.
+
+Every waypoint and the straight line between each pair of consecutive waypoints must fit inside the boundary. A route can cross a border even with both ends inside. OpenMapX tries the next compatible provider first in that case, just as it does for a trip entirely outside the region. Only if no other provider answers does it use the regional result, marked `partial: "area"` in the API. Inside the boundary, a valid “no route” ends the search. An engine failure still allows fallback.
+
 A local router only handles the route calculation. Requests for alerts, junctions and landmarks can still send route bounds or points to public Overpass servers. [Check OSM query settings](./osm-data-queries.md#engine-order-and-public-requests) before planning private trips.
 
 ## Limit hosted requests {/* #engine-request-budgets */}

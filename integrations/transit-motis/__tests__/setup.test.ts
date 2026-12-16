@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import {
   assertTransitProviderContract,
@@ -53,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   if (ORIGINAL_MOTIS_URL === undefined) delete process.env.MOTIS_URL;
   else process.env.MOTIS_URL = ORIGINAL_MOTIS_URL;
+  setOsmQueryEngineState(null);
   vi.unstubAllGlobals();
 });
 
@@ -86,12 +88,39 @@ describe("transit-motis setup", () => {
     expect(providers.map((p) => p.id)).toEqual(["transit-motis-local", "transit-motis-transitous"]);
     const transitous = nth(providers, 1);
     expect(transitous.role).toBe("fallback");
-    expect(transitous.capabilities.stops.bbox).toBe(false);
-    expect(transitous.getVehicleRadar).toBeUndefined();
-    expect(transitous.getStopsInBbox).toBeUndefined();
+    expect(transitous.capabilities.stops.bbox).toBe(true);
+    expect(transitous.getVehicleRadar).toBeDefined();
+    expect(transitous.getStopsInBbox).toBeDefined();
     for (const provider of providers) {
       expect(() => assertTransitProviderContract(provider)).not.toThrow();
     }
+  });
+
+  it("refreshes the managed slot boundary without applying it to Transitous or a custom instance", () => {
+    const [local, cloud] = registeredProviders({ serviceUrl: "http://motis:8080" });
+    const [custom] = registeredProviders({ config: { endpoint: "http://custom:8080" } });
+    expect(local?.getCoverage?.()).toBeUndefined();
+    const area = {
+      outer: [
+        [
+          [6, 47],
+          [15, 47],
+          [15, 55],
+          [6, 47],
+        ],
+      ],
+      exclusions: [],
+    } as const;
+    setOsmQueryEngineState({
+      selectionVerified: true,
+      allowPublicOverpass: false,
+      engines: [],
+      motisCoverage: [area],
+    });
+    expect(local?.getCoverage?.()).toEqual([area]);
+    expect(cloud?.getCoverage?.()).toBeUndefined();
+    expect(custom?.id).toBe("transit-motis-local");
+    expect(custom?.getCoverage?.()).toBeUndefined();
   });
 
   it("treats MOTIS_URL as a self-hosted MOTIS", () => {

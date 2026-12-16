@@ -1,9 +1,11 @@
 import type { DirectionsResult, TravelMode } from "@openmapx/core";
+import { type CoverageAnswer, relateRouteCoverage } from "@openmapx/core/coverage";
 import {
   captureResultContributors,
   collectOrderedProviders,
   dataSourceToAttribution,
   type HostIntegrationContext,
+  orderByCoverage,
   readCapturedFieldContributors,
   snapshotContributors,
 } from "@openmapx/integration-framework";
@@ -14,9 +16,30 @@ import { createRoutingProviderAdmission } from "./provider-admission.js";
 
 export interface ResolvedProvider {
   provider: RoutingProvider;
+  coverage?: CoverageAnswer;
+  partial?: boolean;
   integrationId: string;
   /** Metadata captured from the integration that actually supplies this call. */
   contributors?: readonly Attribution[];
+}
+
+/** Classify the entire request, including intermediate stops, before quota admission. */
+export function routingChainFor(
+  ctx: HostIntegrationContext,
+  chain: ResolvedProvider[],
+  waypoints: DirectionsResult["waypoints"],
+): ResolvedProvider[] {
+  return orderByCoverage(
+    chain,
+    (entry) => relateRouteCoverage(entry.provider.getCoverage?.(), waypoints),
+    ({ integrationId }, error) => {
+      ctx.metricsRecorder?.recordProviderCall(
+        { providerId: integrationId, method: "getCoverage", outcome: "error" },
+        0,
+      );
+      ctx.log.warn(`routing provider ${integrationId} failed to report coverage`, error as Error);
+    },
+  ).map(({ candidate, coverage, partial }) => ({ ...candidate, coverage, partial }));
 }
 
 export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
@@ -130,6 +153,7 @@ export function captureRoutingResult(
   return {
     ...result,
     provider: served.integrationId,
+    ...(served.partial && { partial: "area" }),
     routes: result.routes.map((route) => ({
       ...route,
       ...(route.geometryContributors === undefined

@@ -3,11 +3,19 @@ import type {
   ProviderHealthHandle,
   TransitProvider,
 } from "@openmapx/integration-framework";
+import {
+  createMockIntegrationContext,
+  fakeHttpClient,
+} from "@openmapx/integration-framework/testing";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import type { Departure, TripPlan } from "@openmapx/mobility-core/transit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setup as setupIRail } from "../../transit-irail/index.js";
+import { setup as setupRis } from "../../transit-ris-routing/index.js";
+import tflStops from "../../transit-tfl/__fixtures__/stop-points.json";
+import { setup as setupTfl } from "../../transit-tfl/index.js";
 import { createTransitOrchestrator } from "../orchestrator.js";
 
 const ATTR: Attribution[] = [{ sourceId: "test", name: "Test" }];
@@ -624,4 +632,242 @@ it("discards ordinary refresh data if the source becomes disallowed during acqui
       { itineraryId: "bound", datasetEpoch: "e" },
     ),
   ).toMatchObject({ status: "gone", result: { data: null } });
+});
+
+describe("regional transit", () => {
+  const area = {
+    outer: [
+      [
+        [6, 47],
+        [15, 47],
+        [15, 55],
+        [6, 55],
+        [6, 47],
+      ],
+    ],
+    exclusions: [
+      [
+        [8, 48],
+        [8.001, 48],
+        [8.001, 54],
+        [8, 54],
+        [8, 48],
+      ],
+    ],
+  } as const;
+  const answer = () => vi.fn().mockResolvedValue(withAttribution([], ATTR, freshnessNow()));
+  function engine(id: string, local: boolean) {
+    return makeProvider({
+      id,
+      prefix: `${id}:`,
+      role: local ? "baseline" : "fallback",
+      getCoverage: () => (local ? [area] : undefined),
+      planTrip: answer(),
+      getStopsInBbox: answer(),
+      getRoutesInBbox: answer(),
+      getVehicleRadar: answer(),
+    });
+  }
+  const api = (...providers: TransitProvider[]) =>
+    createTransitOrchestrator(makeCtx(providers, { isHealthy: async () => true }));
+  const crossing = { from: { lng: 7, lat: 50 }, to: { lng: 9, lat: 50 } };
+  it("tries hosted timetables after an in-extract empty and first for a gap or Tokyo", async () => {
+    const local = engine("ms", true),
+      hosted = engine("mo", false);
+    hosted.planTrip = vi
+      .fn()
+      .mockResolvedValue(withAttribution([{ itineraries: [{ legs: [] }] }], ATTR, freshnessNow()));
+    const service = api(local, hosted);
+    for (const request of [
+      { ...crossing, to: { lng: 7.5, lat: 50 } },
+      crossing,
+      { from: { lng: 139, lat: 35 }, to: { lng: 139.1, lat: 35.1 } },
+    ]) {
+      expect(await service.planTrip(request)).toMatchObject({
+        planner: { providerId: "mo" },
+        data: { provider: "mo" },
+      });
+    }
+    expect(local.planTrip).toHaveBeenCalledOnce();
+    expect(hosted.planTrip).toHaveBeenCalledTimes(3);
+  });
+  it("counts a broken coverage getter as a failure and still calls the next planner", async () => {
+    const local = engine("ms", true),
+      hosted = engine("mo", false);
+    local.getCoverage = () => {
+      throw new Error("unavailable boundary");
+    };
+    hosted.planTrip = vi
+      .fn()
+      .mockResolvedValue(withAttribution([{ itineraries: [{ legs: [] }] }], ATTR, freshnessNow()));
+    const ctx = makeCtx([local, hosted], { isHealthy: async () => true });
+    if (!ctx.providerHealth) throw new Error("expected health recorder");
+    const failures = vi.spyOn(ctx.providerHealth, "recordFailure");
+    const service = createTransitOrchestrator(ctx);
+    expect((await service.planTrip(crossing)).planner?.providerId).toBe("mo");
+    await service.getStopsInBbox([7, 49, 9, 51]);
+    expect(local.planTrip).not.toHaveBeenCalled();
+    expect(local.getStopsInBbox).not.toHaveBeenCalled();
+    expect(hosted.getStopsInBbox).toHaveBeenCalledOnce();
+    expect(failures).toHaveBeenCalledTimes(2);
+  });
+  it("credits only the planner answering the crossing, including its itinerary", async () => {
+    const hosted = engine("mo", false);
+    const receipts = [{ sourceId: "cloud", name: "Hosted" }];
+    hosted.planTrip = vi.fn().mockResolvedValue(
+      withAttribution(
+        [
+          {
+            from: crossing.from,
+            to: crossing.to,
+            itineraries: [
+              {
+                duration: 1,
+                startTime: "a",
+                endTime: "b",
+                transfers: 0,
+                walkDistance: 0,
+                legs: [],
+              },
+            ],
+          },
+        ],
+        receipts,
+        freshnessNow(),
+      ),
+    );
+    const result = await api(engine("ms", true), hosted).planTrip(crossing);
+    expect(result.planner?.providerId).toBe("mo");
+    expect(result.attributions).toEqual(receipts);
+    expect(result.data?.itineraries[0]?.contributors).toEqual(receipts);
+  });
+  it("marks the regional plan after a hosted failure", async () => {
+    const local = engine("ms", true),
+      hosted = engine("mo", false);
+    hosted.planTrip = vi.fn().mockRejectedValueOnce(new Error("down"));
+    expect(await api(local, hosted).planTrip(crossing)).toMatchObject({
+      planner: { providerId: "ms" },
+      freshness: { isPartial: true },
+    });
+  });
+  it.each(["getStopsInBbox", "getRoutesInBbox", "getVehicleRadar"] as const)(
+    "checks all of the %s viewport, even with no ring vertex in it",
+    async (method) => {
+      const local = engine("ms", true),
+        hosted = engine("mo", false);
+      const service = api(local, hosted);
+      await service[method]([7, 49, 7.5, 51]);
+      expect(hosted[method]).toHaveBeenCalledOnce();
+      vi.mocked(hosted[method] as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+        withAttribution(
+          [{ id: "mo:1", name: "Main", provider: "mo", lat: 50, lng: 7, modes: [] }],
+          ATTR,
+          freshnessNow(),
+        ),
+      );
+      await service[method]([7, 49, 9, 51]);
+      expect(hosted[method]).toHaveBeenCalledTimes(2);
+      expect(local[method]).toHaveBeenCalledOnce();
+      expect(await api(local)[method]([7, 49, 9, 51])).toMatchObject({
+        freshness: { isPartial: true },
+      });
+    },
+  );
+});
+
+describe("hosted transit adapters with discovery rectangles", () => {
+  function adapter(setup: typeof setupIRail, http: ReturnType<typeof fakeHttpClient>) {
+    let registered: TransitProvider | undefined;
+    const ctx = createMockIntegrationContext({
+      config: { apiKey: "fixture", clientId: "fixture" },
+      http,
+    });
+    setup({
+      ...ctx,
+      registerTransitProvider(p) {
+        registered = p;
+      },
+      upstreamRuntime: { admitSharedRequest: async () => ({ allowed: true }) } as never,
+    });
+    if (!registered) throw new Error("missing provider");
+    return registered;
+  }
+  it.each([
+    {
+      name: "iRail declining BUS in Brussels",
+      setup: setupIRail,
+      from: { lat: 50.85, lng: 4.35 },
+      modes: ["BUS"],
+      calls: 0,
+    },
+    {
+      name: "RIS failing in Berlin",
+      setup: setupRis,
+      from: { lat: 52.5, lng: 13.4 },
+      modes: undefined,
+      calls: 1,
+    },
+  ])("continues after $name", async ({ setup, from, modes, calls }) => {
+    const transport = vi.fn(async () => {
+      throw new Error("transport failure");
+    });
+    const first = adapter(setup, fakeHttpClient(transport));
+    const backup = makeProvider({
+      role: "fallback",
+      planTrip: vi
+        .fn()
+        .mockResolvedValue(
+          withAttribution([{ from, to: from, itineraries: [{ legs: [] }] }], ATTR, freshnessNow()),
+        ),
+    });
+    const api = createTransitOrchestrator(
+      makeCtx([first, backup], { isHealthy: async () => true }),
+    );
+    const attempt = vi.spyOn(first, "planTrip");
+    const result = await api.planTrip({ from, to: { ...from, lng: from.lng + 0.02 }, modes });
+    expect(attempt).toHaveBeenCalledOnce();
+    expect(transport).toHaveBeenCalledTimes(calls);
+    expect(result.planner?.providerId).toBe(backup.id);
+  });
+  it("includes the second provider across London when TfL caps nearby at 1 km", async () => {
+    const urls: string[] = [];
+    const first = adapter(
+      setupTfl,
+      fakeHttpClient(async ({ url }) => {
+        urls.push(url);
+        return JSON.stringify(tflStops);
+      }),
+    );
+    const nearby = vi.fn().mockResolvedValue(
+      withAttribution(
+        [
+          {
+            id: "other:outside",
+            name: "Outside TfL radius",
+            provider: "other",
+            lat: 51.48,
+            lng: -0.1,
+            modes: ["bus"],
+          },
+        ],
+        ATTR,
+        freshnessNow(),
+      ),
+    );
+    const backup = makeProvider({
+      id: "zz-backup",
+      priority: 10,
+      getStopsNearby: nearby,
+      getStopsInBbox: nearby,
+    });
+    const api = createTransitOrchestrator(
+      makeCtx([first, backup], { isHealthy: async () => true }),
+    );
+    const result = await api.getStopsInBbox([-0.18, 51.47, -0.08, 51.54]);
+    expect(result.data.map((stop) => stop.id)).toEqual(
+      expect.arrayContaining(["tfl:940GZZLUOXC", "other:outside"]),
+    );
+    expect(urls[0]).toContain("radius=1000");
+    expect(nearby).toHaveBeenCalledOnce();
+  });
 });

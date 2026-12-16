@@ -425,6 +425,7 @@ export {
   ORCHESTRATOR_BY_DOMAIN,
   type OrderedProvider,
   orchestratorOf,
+  orderByCoverage,
   providerOrderFingerprintInput,
   readProviderOrder,
   UNLISTED_BY_DOMAIN,

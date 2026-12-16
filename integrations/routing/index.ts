@@ -60,7 +60,12 @@ import {
   type OverpassLandmarkElement,
   parseLandmarkPoints,
 } from "./navigation-landmarks.js";
-import { captureRoutingResult, createRoutingOrchestrator } from "./orchestrator.js";
+import {
+  captureRoutingResult,
+  createRoutingOrchestrator,
+  type ResolvedProvider,
+  routingChainFor,
+} from "./orchestrator.js";
 import { avoidPlannedClosures, plannedClosureImpact } from "./planned-closures.js";
 import { routingChainError, sendRoutingAdmissionDenied } from "./provider-admission.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
@@ -325,13 +330,6 @@ const CACHE_TTL_PREDICTED_SECONDS = 3600;
  */
 const LIVE_TRAFFIC_HORIZON_SECONDS = 3600;
 /**
- * `stale-while-revalidate` window: the browser/CDN may paint a just-expired
- * response instantly while it refreshes in the background. Kept small so a
- * preview never lags the underlying data by more than ~one extra window.
- */
-const STALE_WHILE_REVALIDATE_SECONDS = 30;
-
-/**
  * @param travelInstant the resolved departure/arrival time (TZ-correct), or
  *   `undefined` for an immediate ("now") trip.
  */
@@ -341,6 +339,23 @@ export function cacheTtlSeconds(travelInstant: Date | undefined): number {
   return offsetSeconds <= LIVE_TRAFFIC_HORIZON_SECONDS
     ? CACHE_TTL_LIVE_SECONDS
     : CACHE_TTL_PREDICTED_SECONDS;
+}
+
+/** Rounded keys can straddle a boundary. Only cache when every candidate
+ * reported unknown coverage successfully and no live conditions apply. */
+function directionsChain(
+  ctx: HostIntegrationContext,
+  candidates: ResolvedProvider[],
+  points: LngLat[],
+  conditions: boolean,
+  instant: Date | undefined,
+) {
+  const chain = routingChainFor(ctx, candidates, points);
+  const cacheable =
+    !conditions &&
+    chain.length === candidates.length &&
+    chain.every((entry) => entry.coverage === "unknown");
+  return { chain, ttl: cacheable ? cacheTtlSeconds(instant) : 0 };
 }
 
 async function withOptionalCache<T>(
@@ -396,15 +411,15 @@ export function setup(ctx: HostIntegrationContext): void {
       // When exclusions are present, only use providers that explicitly honour
       // the generic exclusion contract. Falling back to an engine that ignores
       // these fields would silently return a route through the closed segment.
-      let resolvedChain = getRoutingProviders(travelMode, { requireTimeAware });
+      let candidates = getRoutingProviders(travelMode, { requireTimeAware });
       if (request.provider) {
-        resolvedChain = resolvedChain.filter((entry) => entry.integrationId === request.provider);
+        candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }
       if (hasExclusions) {
-        resolvedChain = resolvedChain.filter((e) => e.provider.supportsExclusions === true);
+        candidates = candidates.filter((e) => e.provider.supportsExclusions === true);
       }
 
-      if (resolvedChain.length === 0) {
+      if (candidates.length === 0) {
         recordRoutingRequest(ctx, {
           providerId: "none",
           mode: travelMode,
@@ -429,14 +444,20 @@ export function setup(ctx: HostIntegrationContext): void {
           ? ["unsupported_future_shared_traffic"]
           : [],
       );
-      const ttl = conditionResponse ? 0 : cacheTtlSeconds(closureRefTime);
-
+      const { chain: resolvedChain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
-        // An engine whose graph cannot connect the ends says so; the next one
-        // may still route the trip, so its answer is kept until none does.
+        // Unknown coverage keeps the existing empty-answer fallback. Never
+        // discard an answer for a potentially incomplete one.
         let noRoute: DirectionsResult | undefined;
         for (const resolved of chain) {
+          if (resolved.partial && noRoute) return noRoute;
           const providerStartedAt = performance.now();
           try {
             const r = await resolved.provider.getRoute(waypoints, travelMode, options);
@@ -448,7 +469,7 @@ export function setup(ctx: HostIntegrationContext): void {
               },
               performance.now() - providerStartedAt,
             );
-            if (r.routes.length === 0) {
+            if (r.routes.length === 0 && resolved.coverage === "unknown") {
               noRoute ??= captureRoutingResult(r, resolved);
               continue;
             }
@@ -506,12 +527,7 @@ export function setup(ctx: HostIntegrationContext): void {
             result.roadConditionImpact,
             planned.outcome,
           );
-        reply.header(
-          "Cache-Control",
-          conditionResponse
-            ? "no-store"
-            : `public, max-age=${ttl}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SECONDS}`,
-        );
+        reply.header("Cache-Control", "no-store");
         recordRoutingRequest(ctx, {
           providerId: result.provider ?? "unknown",
           mode: travelMode,
@@ -575,16 +591,16 @@ export function setup(ctx: HostIntegrationContext): void {
         localAccessLines,
       } = await planDirectionsRequest(ctx, request);
 
-      let resolvedChain = getOptimizeProviders(travelMode, { requireTimeAware });
+      let candidates = getOptimizeProviders(travelMode, { requireTimeAware });
       if (request.provider) {
-        resolvedChain = resolvedChain.filter((entry) => entry.integrationId === request.provider);
+        candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }
       // When exclusions are present, only use providers that explicitly honour
       // the generic exclusion contract.
       if (hasExclusions) {
-        resolvedChain = resolvedChain.filter((entry) => entry.provider.supportsExclusions === true);
+        candidates = candidates.filter((entry) => entry.provider.supportsExclusions === true);
       }
-      if (resolvedChain.length === 0) {
+      if (candidates.length === 0) {
         recordRoutingRequest(ctx, {
           providerId: "none",
           mode: travelMode,
@@ -609,8 +625,13 @@ export function setup(ctx: HostIntegrationContext): void {
           ? ["unsupported_future_shared_traffic"]
           : [],
       );
-      const ttl = conditionResponse ? 0 : cacheTtlSeconds(closureRefTime);
-
+      const { chain: resolvedChain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       try {
         const result = await withOptionalCache(
           ctx,
@@ -660,12 +681,7 @@ export function setup(ctx: HostIntegrationContext): void {
             responseRoadConditionImpact,
             result.provider,
           );
-        reply.header(
-          "Cache-Control",
-          conditionResponse
-            ? "no-store"
-            : `public, max-age=${ttl}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SECONDS}`,
-        );
+        reply.header("Cache-Control", "no-store");
         recordRoutingRequest(ctx, {
           providerId: result.provider ?? "unknown",
           mode: travelMode,
@@ -1058,11 +1074,11 @@ export function setup(ctx: HostIntegrationContext): void {
       }
       if (closureRefTime) request.routingOptions.useLiveTraffic = false;
 
-      let chain = getRoutingProviders(request.travelMode);
+      let candidates = getRoutingProviders(request.travelMode);
       if (hasExclusions) {
-        chain = chain.filter((entry) => entry.provider.supportsExclusions === true);
+        candidates = candidates.filter((entry) => entry.provider.supportsExclusions === true);
       }
-      if (chain.length === 0) {
+      if (candidates.length === 0) {
         reply
           .status(503)
           .send({ error: `No routing provider available for mode: ${request.travelMode}` });
@@ -1075,7 +1091,13 @@ export function setup(ctx: HostIntegrationContext): void {
         requestedLiveTraffic && !closureRefTime,
         requestedLiveTraffic && closureRefTime ? ["unsupported_future_shared_traffic"] : [],
       );
-      const ttl = conditionResponse ? 0 : cacheTtlSeconds(closureRefTime);
+      const { chain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        request.waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       try {
         const result = await withOptionalCache(
           ctx,
@@ -1125,12 +1147,7 @@ export function setup(ctx: HostIntegrationContext): void {
           return;
         }
 
-        reply.header(
-          "Cache-Control",
-          conditionResponse
-            ? "no-store"
-            : `private, max-age=${ttl}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SECONDS}`,
-        );
+        reply.header("Cache-Control", "no-store");
         reply.send(result);
       } catch (error) {
         if (error instanceof NoScheduleProviderError) {
@@ -1218,15 +1235,20 @@ export function setup(ctx: HostIntegrationContext): void {
       }
 
       try {
-        const chain = getRoutingProviders("driving", {
-          requireTimeAware: Boolean(planArgs.departAt),
-        });
+        const chain = routingChainFor(
+          ctx,
+          getRoutingProviders("driving", {
+            requireTimeAware: Boolean(planArgs.departAt),
+          }),
+          planArgs.waypoints,
+        );
         let result: Awaited<ReturnType<typeof runEvPlan>> | undefined;
-        // An engine that finds no route says so; the next one may still route
-        // the trip, so its answer is kept until none does.
+        let partial = false;
         let noRoute: EvNoRouteError | undefined;
         let lastError: unknown;
         for (const resolved of chain) {
+          if (resolved.partial && noRoute) break;
+          partial = Boolean(resolved.partial);
           try {
             // Re-run the entire plan for the next provider. This makes the base
             // route, charger matrix, and final route use one provider and one
@@ -1235,6 +1257,10 @@ export function setup(ctx: HostIntegrationContext): void {
             break;
           } catch (error) {
             if (error instanceof EvNoRouteError) {
+              if (resolved.coverage !== "unknown") {
+                noRoute = error;
+                break;
+              }
               noRoute ??= error;
               continue;
             }
@@ -1252,6 +1278,7 @@ export function setup(ctx: HostIntegrationContext): void {
             activeRouteIndex: 0,
             waypoints: planArgs.waypoints,
             provider: noRoute.provider,
+            ...(partial && { partial: "area" }),
             ...(noRoute.roadConditionImpact
               ? { roadConditionImpact: noRoute.roadConditionImpact }
               : {}),
@@ -1267,7 +1294,7 @@ export function setup(ctx: HostIntegrationContext): void {
           throw lastError ?? Object.assign(new Error("no routing provider"), { status: 503 });
         }
         reply.header("Cache-Control", "no-store");
-        reply.send(result);
+        reply.send(partial ? { ...result, partial: "area" } : result);
       } catch (e) {
         if (sendRoutingAdmissionDenied(reply, e)) return;
         const status = (e as { status?: number }).status ?? 502;

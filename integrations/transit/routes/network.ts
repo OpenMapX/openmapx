@@ -45,18 +45,11 @@ export function createNetworkHandlers(ctx: IntegrationContext, orchestrator: Tra
         reply.status(400).send({ error: "Provide stop_id or valid bbox params" });
         return;
       }
-      // The network overlay refetches on every moveend (and on style/theme
-      // changes), so cache by a coarsened bbox (~110m) to collapse near-identical
-      // viewports onto one upstream MOTIS call instead of hammering the always-on
-      // cloud instance.
-      reply.header("Cache-Control", "public, max-age=120, s-maxage=120");
+      // Rounding can move a viewport across a boundary. Re-evaluate the
+      // active network, source policy and provider order on each request.
+      reply.header("Cache-Control", "no-store");
       const zoom = routeZoomBucket(scalarQueries(req.query).zoom);
-      const cacheKey = `transit:routes-bbox:${zoom}:${bbox.map((n) => n.toFixed(3)).join(",")}`;
-      const routes = await ctx.cache.withCache(cacheKey, 120, async () => {
-        const res = await orchestrator.getRoutesInBbox(bbox, zoom);
-        return toEnvelope(res);
-      });
-      reply.send(routes);
+      reply.send(toEnvelope(await orchestrator.getRoutesInBbox(bbox, zoom)));
     },
 
     async route(req: IdRequest, reply) {
@@ -171,15 +164,16 @@ export function createNetworkHandlers(ctx: IntegrationContext, orchestrator: Tra
     },
 
     async vehicles(req: ParamlessRouteRequest, reply) {
-      reply.header("Cache-Control", "public, max-age=15, s-maxage=15");
       const routeId = scalarQueries(req.query).route_id;
       if (routeId) {
+        reply.header("Cache-Control", "public, max-age=15, s-maxage=15");
         const vehicles = await orchestrator.getVehiclePositions(routeId);
         reply.send(toEnvelope(vehicles));
         return;
       }
       const bbox = parseBBox(scalarQueries(req.query));
       if (bbox) {
+        reply.header("Cache-Control", "no-store");
         const vehicles = await orchestrator.getVehicleRadar(bbox);
         reply.send(toEnvelope(vehicles));
         return;

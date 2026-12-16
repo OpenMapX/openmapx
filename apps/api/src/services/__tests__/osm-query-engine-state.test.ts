@@ -150,3 +150,18 @@ it("knows no extract coverage unless one record with a boundary is marked curren
   expect(osmExtractCoverage([current(extract("europe/germany", 4_900))])).toBeUndefined();
   expect(osmExtractCoverage([current(germany), current(france)])).toBeUndefined();
 });
+
+it("tracks the managed road and active transit extracts separately without regol-server", async () => {
+  const log = { warn: vi.fn() };
+  await refreshOsmQueryEngineCoverage(log, async () => [
+    current(germany),
+    { ...france, motisCurrent: true },
+  ]);
+  expect(getOsmQueryEngineState()).toMatchObject({
+    extractCoverage: [GERMANY],
+    motisCoverage: [FRANCE],
+  });
+  await refreshOsmQueryEngineCoverage(log, async () => [current(germany)]);
+  expect(getOsmQueryEngineState().motisCoverage).toBeUndefined();
+  await refreshOsmQueryEngineCoverage(log, async () => []);
+});

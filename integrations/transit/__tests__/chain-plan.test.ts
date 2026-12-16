@@ -234,6 +234,19 @@ describe("planTransitChain", () => {
     });
   });
 
+  it("retains the planner even when the first segment is empty", async () => {
+    const plan = await planTransitChain({
+      waypoints: [COLOGNE, BONN, AACHEN],
+      schedules: [null, null, null],
+      anchor: { kind: "departAt", wallClock: "2026-09-01T09:00" },
+      baseRequest: {},
+      planTrip: async () => result([]),
+      capabilities: CAPABILITIES,
+    });
+    expect(plan.provider).toBe("transit-motis-local");
+    expect(plan.segments).toEqual([]);
+  });
+
   it("stops the chain and reports no-connection when a segment is empty", async () => {
     const planTrip = vi.fn(async (request: TripPlanRequest) =>
       request.to.lat === BONN.lat

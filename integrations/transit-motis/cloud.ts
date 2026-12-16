@@ -63,9 +63,6 @@ function primaryOperations(
         await motis.getStops(transitousInstance, [lng - deg, lat - deg, lng + deg, lat + deg]),
       );
     },
-    async getStopsInBbox(bbox) {
-      return wrapTransitous(await motis.getStops(transitousInstance, bbox));
-    },
     async searchStopsByName(q, limit, context) {
       context?.signal.throwIfAborted();
       const hosted = await motis.searchByName(transitousInstance, q, limit ?? 10);
@@ -91,9 +88,6 @@ function primaryOperations(
       return wrapTransitous(
         await motis.getStopTransfers(transitousInstance, withPrefix(stopId, "mo:")),
       );
-    },
-    async getVehicleRadar(bbox) {
-      return wrapTransitousRT(await getMotisVehicleRadar(transitousInstance, bbox));
     },
     async getReachabilityCapabilities() {
       return hostedReachability();
@@ -154,7 +148,7 @@ export function setupCloud(
       stops: {
         lookup: true,
         nearby: primary,
-        bbox: primary,
+        bbox: true,
         search: primary,
         infrastructure: false,
         platforms: primary,
@@ -204,6 +198,14 @@ export function setupCloud(
       get rentalFormFactors() {
         return getRentalFormFactors(transitousInstance);
       },
+    },
+    async getStopsInBbox(bbox) {
+      return wrapTransitous(await motis.getStops(transitousInstance, bbox));
+    },
+    async getVehicleRadar(bbox) {
+      return wrapTransitousRT(
+        await getMotisVehicleRadar(transitousInstance, bbox, 13, { throwOnError: true }),
+      );
     },
     async planTrip(params) {
       const arriveBy = params.arrivalTime != null;

@@ -1237,12 +1237,15 @@ export function createValhallaService(
       const requestId = randomUUID();
       const startedAt = Date.now();
       if (usesCurrentClosures) body.openmapx_request_id = requestId;
-      const data = await client.post<ValhallaResponse>(
-        "/optimized_route",
-        body,
-        15_000,
-        "Valhalla optimized_route error",
-      );
+      // Preserve the optimizer's error fallback for unknown coverage.
+      const regional = this?.getCoverage?.()?.length;
+      const data = await client
+        .post<ValhallaResponse>("/optimized_route", body, 15_000, "Valhalla optimized_route error")
+        .catch((error: unknown) => {
+          if (regional && isUnroutable(error)) return null;
+          throw error;
+        });
+      if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
       const travelMode = mode as TravelMode;
       const trafficProof =
         usesCurrentClosures && !client.hostedByStadia

@@ -278,6 +278,10 @@
       "types": "./src/http/boundedBinaryResponse.ts",
       "default": "./src/http/boundedBinaryResponse.ts"
     },
+    "./utils/osm-query-state": {
+      "types": "./src/utils/osm-query-state.ts",
+      "default": "./src/utils/osm-query-state.ts"
+    },
     "./utils/platform-endpoints": {
       "types": "./src/utils/platform-endpoints.ts",
       "default": "./src/utils/platform-endpoints.ts"

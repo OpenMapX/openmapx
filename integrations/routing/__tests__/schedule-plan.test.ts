@@ -91,6 +91,42 @@ const windowedRequest = () =>
   });
 
 describe("retained schedule provider metadata", () => {
+  const deferredEmpty = {
+    ...provider({ id: "local", temporal: NATIVE_DWELL }, async (points) => noRouteOf(points)),
+    coverage: "partial" as const,
+    partial: true,
+  };
+  it("keeps a deferred unreachable leg beside earlier hosted geometry", async () => {
+    const hosted = provider({ id: "hosted", temporal: NATIVE_DWELL }, async (points) => {
+      if (points[0]?.[0] === BONN[0]) throw new Error("offline");
+      return resultOf(points);
+    });
+    const answer = await runSchedulePlan(windowedRequest(), [hosted, deferredEmpty]);
+    expect(answer.routes).toHaveLength(1);
+    expect(answer.schedule.violations).toContainEqual({
+      kind: "unreachable",
+      fromIndex: 1,
+      toIndex: 2,
+    });
+    expect(answer.partial).toBe("area");
+  });
+  it("discards a deferred empty from the through trip if all individual legs succeed", async () => {
+    const hosted = provider({ id: "hosted", temporal: NATIVE_DWELL }, async (points) => {
+      if (points.length > 2) throw new Error("offline");
+      return resultOf(points);
+    });
+    const answer = await runSchedulePlan(
+      parseScheduleRequest({
+        waypoints: [COLOGNE, BONN, AACHEN],
+        schedules: [null, { dwellSeconds: 60 }, null],
+        departAt: "2026-09-01T09:00",
+      }),
+      [hosted, deferredEmpty],
+    );
+    expect(answer.routes).toHaveLength(1);
+    expect(answer.partial).toBeUndefined();
+  });
+
   it("aggregates each retained semantic independently without downgrading exact emulation", async () => {
     const secondaryTemporal = {
       ...NATIVE_DWELL,
@@ -311,6 +347,16 @@ describe("retained schedule provider metadata", () => {
       ).toEqual([]);
     },
   );
+
+  it("keeps a regional answer marked incomplete even when every scheduled leg is unreachable", async () => {
+    const local = provider({ id: "local", temporal: APPROXIMATE }, async (waypoints) =>
+      noRouteOf(waypoints),
+    );
+    const result = await runSchedulePlan(windowedRequest(), [
+      { ...local, partial: true, coverage: "partial" },
+    ]);
+    expect(result).toMatchObject({ routes: [], provider: "local", partial: "area" });
+  });
 
   it("does not advertise any serving provider or support when every leg is unreachable", async () => {
     const dead = vi.fn<GetRoute>(async (waypoints) => noRouteOf(waypoints));
