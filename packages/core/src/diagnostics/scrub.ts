@@ -237,7 +237,6 @@ const DOTTED_IDENTIFIERS = new Set([
   "backup.export.open",
   "backup.schedule.run",
   "configuration.candidate.read",
-  "data.link",
   "data.operation.run",
 ]);
 

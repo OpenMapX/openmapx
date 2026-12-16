@@ -103,7 +103,8 @@ export function createDataExecutionReceiver(deps: {
         if (
           ("region" in input && !authority.regions.has(input.region)) ||
           (input.kind === "transit-sync" &&
-            input.countries.some((country) => !authority.countries.has(country.toUpperCase())))
+            (input.countries.length === 0 ||
+              input.countries.some((country) => !authority.countries.has(country.toUpperCase()))))
         )
           throw Object.assign(Error("Data operation outside the deployment allow-list"), {
             statusCode: 403,

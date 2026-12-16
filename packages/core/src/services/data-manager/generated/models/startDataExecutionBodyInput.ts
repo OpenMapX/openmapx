@@ -30,8 +30,23 @@ export type StartDataExecutionBodyInput =
     }
   | {
       kind: "clean-data";
-      /** @pattern ^[a-z0-9][a-z0-9-]{0,63}$ */
-      target: string;
+      target:
+        | "all"
+        | "osm"
+        | "osm-bz2"
+        | "overpass"
+        | "fonts"
+        | "mbtiles"
+        | "tiles"
+        | "osm-pbf"
+        | "osm-pbf-bz2"
+        | "gtfs"
+        | "tile-fonts"
+        | "tile-mbtiles"
+        | "osrm-graph"
+        | "otp-graph"
+        | "pelias-placeholder-data"
+        | "pelias-whosonfirst-data";
     }
   | {
       kind: "download-osm";

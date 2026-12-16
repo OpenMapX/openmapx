@@ -1,10 +1,6 @@
+import { cleanupTargetSchema } from "@openmapx/core/data-manager-contracts";
 import { z } from "zod";
-import {
-  countriesSchema,
-  optionalRegionSchema,
-  regionSchema,
-  slugSchema,
-} from "./admin-operation-input";
+import { countriesSchema, optionalRegionSchema, regionSchema } from "./admin-operation-input";
 
 /**
  * Server-authored catalog of the data operations an administrator can queue.
@@ -150,9 +146,9 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     id: "update",
     version: 1,
     group: "osm",
-    title: "Full Update Pipeline",
+    title: "Refresh source data",
     description:
-      "Refreshes OSM, transit and map glyphs, then syncs hardlinks. Run prepared service builds on the host.",
+      "Refreshes OSM, transit and map glyphs, then syncs hardlinks. Build prepared service data on the host.",
     risk: "normal",
     input: z.strictObject({
       region: optionalRegionSchema,
@@ -229,15 +225,15 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     confirmation: {
       title: "Confirm data cleanup",
       message:
-        "This removes local data files for the selected target and may require full rebuilds before services work again.",
+        "Stop services that use this data before cleanup. This removes files and may require a full rebuild. Choosing “all” keeps operational records, retained generations and transit slots.",
     },
-    input: z.strictObject({ target: slugSchema }),
+    input: z.strictObject({ target: z.string().trim().toLowerCase().pipe(cleanupTargetSchema) }),
     fields: [
       {
         name: "target",
         label: "Target",
-        kind: "text",
-        placeholder: "all | osm | gtfs | overpass",
+        kind: "select",
+        options: cleanupTargetSchema.options.map((value) => ({ value, label: value })),
         helpText: "Data type to remove, or all.",
         required: true,
       },

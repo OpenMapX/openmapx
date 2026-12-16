@@ -20,6 +20,24 @@ export const dataCoordinatorModeSchema = z.enum(["ensure-running", "require-runn
 const regional = <K extends string>(kind: K) =>
   z.strictObject({ kind: z.literal(kind), region: regionSchema });
 const countries = z.array(z.string().regex(/^[A-Za-z]{2,3}$/)).max(256);
+export const cleanupTargetSchema = z.enum([
+  "all",
+  "osm",
+  "osm-bz2",
+  "overpass",
+  "fonts",
+  "mbtiles",
+  "tiles",
+  "osm-pbf",
+  "osm-pbf-bz2",
+  "gtfs",
+  "tile-fonts",
+  "tile-mbtiles",
+  "osrm-graph",
+  "otp-graph",
+  "pelias-placeholder-data",
+  "pelias-whosonfirst-data",
+]);
 const ordinaryInputs = [
   z.strictObject({ kind: z.literal("catalog.validate"), proposalId: z.uuid(), countries }),
   z.strictObject({
@@ -33,7 +51,7 @@ const ordinaryInputs = [
   z.strictObject({ kind: z.literal("link-current"), revisionId: dataRevisionSchema }),
   z.strictObject({
     kind: z.literal("clean-data"),
-    target: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+    target: cleanupTargetSchema,
   }),
   regional("download-osm"),
   z.strictObject({ kind: z.literal("download-fonts") }),

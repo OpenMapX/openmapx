@@ -1,7 +1,7 @@
 /// <reference lib="es2024" />
 // The real API job handler uses the API workspace’s ES2024 standard library.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { inspectDataInventory, unwrapDataManagerResponse } from "@openmapx/core/data-manager-sdk";
@@ -161,6 +161,27 @@ it.skipIf(
       return handleDataOperationJob(context);
     };
     try {
+      const planet = createDataExecutionReceiver({
+        runtime,
+        installation: dm,
+        configurationFence: fence,
+        dispatcher,
+        operationsPolicy: resolveOperationsProfile({ profile: "planet", confirmPlanet: true }),
+      });
+      await expect(
+        planet.admit(
+          { kind: "transit-sync", countries: [] },
+          { operationKey: "opk1_abcdefghijklmnop", transportPrincipal: "api" },
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
+      const absent = await app.inject({
+        method: "GET",
+        url: "/executions/by-key/opk1_abcdefghijklmnop",
+        headers: { authorization: `Bearer ${agentToken}-api` },
+      });
+      expect(absent.statusCode).toBe(404);
+      expect(absent.json()).toMatchObject({ code: "DATA_EXECUTION_NOT_FOUND" });
+      await expect(run("clean", { target: "unsupported" })).rejects.toThrow("Invalid input");
       await expect(run("update", { countries: "fr" })).rejects.toThrow("allow-list");
       expect(admissions).toBe(0);
       const update = run("update", { region: "europe/germany" });
@@ -190,6 +211,24 @@ it.skipIf(
       await expect.poll(() => heldTargets(host.infraDir)).toEqual([]);
       await expect(run("download-osm", { region: "europe/france" })).rejects.toThrow("HTTP 403");
       expect(await ownRows()).toHaveLength(6);
+      // A host switch between defaults and dispatch refuses the stale revision
+      // before marking any possible publication.
+      const path = join(host.infraDir, "state/data-manager/applied/plan.json");
+      const applied = JSON.parse(readFileSync(path, "utf8"));
+      const previous = dispatcher.dispatch;
+      dispatcher.dispatch = async (input, context) => {
+        writeFileSync(path, JSON.stringify({ ...applied, revisionId: `cfg1_${"A".repeat(43)}` }));
+        return previous(input, context);
+      };
+      await expect(run("link")).rejects.toThrow("Data operation failed");
+      expect((await ownRows()).map((row) => row.status)).toContainEqual(
+        expect.objectContaining({
+          kind: "link-current",
+          status: "failed",
+          publication: "not_started",
+        }),
+      );
+      await expect.poll(() => heldTargets(host.infraDir)).toEqual([]);
     } finally {
       releaseTransit();
       await runtime.close();

@@ -148,6 +148,7 @@ describe("shipped operation effects", () => {
   it.each([
     ["clean", {}],
     ["clean", { target: "--all" }],
+    ["clean", { target: "unsupported" }],
     ["overture-sync", {}],
     ["overture-sync", { region: "../etc" }],
     ["search-index-build", { region: "Europe/Germany" }],
