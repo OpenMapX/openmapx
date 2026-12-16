@@ -165,13 +165,15 @@ export async function admitEnable(
   };
 }
 
-/** An operator may disable an extension whatever the feed says of it. */
+/**
+ * An operator may disable an extension whatever the feed says of it. A
+ * disabled one is disabled again: the job finishes a teardown that stopped
+ * half way, such as an offline disable's, and changes nothing else.
+ */
 export async function admitDisable(id: string): Promise<ExtensionAdminRefusal | null> {
   const extension = await installedExtensionRecord(id);
   if (extension?.installationKind !== "catalog")
     return refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed");
-  if (!extension.enabled)
-    return refusal(409, "EXTENSION_ALREADY_DISABLED", "Extension is already disabled");
   return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
 }
 

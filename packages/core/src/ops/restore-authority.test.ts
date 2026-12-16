@@ -63,17 +63,9 @@ describe("a backup restore in the operations protocol", () => {
     expect(Object.keys(OPS_RECEIVED_RESULT_SCHEMAS)).not.toContain("backup.restore");
   });
 
-  it("refuses a create carrying a restore's fields", () => {
+  it("names no create, verification, delete or prune, which only the host runs", () => {
     for (const operation of [
-      { kind: "backup.create", backupId: "weekly", serviceIds: ["postgis"], stopRunning: true },
-      { kind: "backup.create", backupId: "weekly", leaveStopped: true },
-    ])
-      for (const role of ROLES)
-        expect(() => parseOpsRequest(request(operation), { role })).toThrow(OpsContractError);
-  });
-
-  it("names no verification, delete or prune, which only the host runs", () => {
-    for (const operation of [
+      { kind: "backup.create", backupId: "weekly", scope: { serviceIds: ["postgis"] } },
       { kind: "backup.verify", backupId: "weekly", level: "integrity" },
       { kind: "backup.delete", backupId: "weekly" },
       { kind: "backup.prune.preview" },
@@ -85,18 +77,5 @@ describe("a backup restore in the operations protocol", () => {
         );
     }
     expect(OPS_OPERATION_KINDS as readonly string[]).not.toContain("backup.prune");
-  });
-
-  it("still gives the API its create, and data-manager none", () => {
-    const operation = {
-      kind: "backup.create",
-      backupId: "weekly",
-      scope: { serviceIds: ["postgis"] },
-      labels: { "openmapx.purpose": "pre-update" },
-    };
-    expect(parseOpsRequest(request(operation), { role: "api" }).operation).toEqual(operation);
-    expect(() => parseOpsRequest(request(operation), { role: "data-manager" })).toThrow(
-      expect.objectContaining({ errorClass: "authorization" }),
-    );
   });
 });

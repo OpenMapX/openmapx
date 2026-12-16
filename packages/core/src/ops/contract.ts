@@ -164,7 +164,6 @@ export const OPS_OPERATION_KINDS = [
   "release.inspect",
   "release.status",
   "backup.list",
-  "backup.create",
   "backup.export.open",
   "system.diagnostics",
   "system.inspect",
@@ -288,7 +287,6 @@ export const OPS_KIND_POLICIES = {
   "backup.list": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
   // A large instance's dump and archives take hours. Only the host operator's
   // CLI restores a backup; the agent never does.
-  "backup.create": asyncEffect("api", 12 * 3600_000),
   // Opens the stream and returns; the bytes travel on the stream route.
   "backup.export.open": sync("api", 30_000),
   // Up to 1,024 checks of 500 characters each; never lowered.
@@ -531,12 +529,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     cursor: backupIdSchema.optional(),
     /** The most backups the page lists; all of a full store unless given. */
     limit: z.number().int().min(1).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES).optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("backup.create"),
-    backupId: backupIdSchema,
-    scope: z.strictObject({ serviceIds: z.array(serviceIdSchema).min(1).max(64) }).optional(),
-    labels: backupLabelsSchema.optional(),
   }),
   // Opens a backup's portable file for one read on the agent's stream route.
   z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
@@ -814,11 +806,7 @@ type PolicyResult = boolean | Promise<boolean>;
 export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
-  allowBackup?: (
-    kind: "backup.create" | "backup.export.open",
-    backupId: string,
-    serviceIds?: readonly string[],
-  ) => PolicyResult;
+  allowBackup?: (kind: "backup.export.open", backupId: string) => PolicyResult;
   allowRegion?: (kind: OpsOperationKind, regionId: string) => PolicyResult;
   allowCountry?: (kind: "data.update", countryCode: string) => PolicyResult;
   allowDataType?: (dataTypeId: string) => PolicyResult;
@@ -844,19 +832,7 @@ export async function authorizeOpsResources(
     )
       return false;
   }
-  if (operation.kind === "backup.create") {
-    for (const serviceId of operation.scope?.serviceIds ?? [])
-      if (
-        NEVER_MANAGE.has(serviceId) ||
-        !(await allowed(policy.allowService?.(operation.kind, serviceId)))
-      )
-        return false;
-  }
   switch (operation.kind) {
-    case "backup.create":
-      return allowed(
-        policy.allowBackup?.(operation.kind, operation.backupId, operation.scope?.serviceIds),
-      );
     case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "stack.render":
@@ -923,7 +899,6 @@ const provisioningGeneration = z
 const dawarichService = <T extends string>(serviceId: T) =>
   z.strictObject({ serviceId: z.literal(serviceId), state: serviceRuntimeState });
 const release = z.strictObject({ releaseId: stableIdSchema });
-const backup = z.strictObject({ backupId: backupIdSchema });
 const backupSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const backupIntegrityCheck = z.strictObject({ at: backupTimestampSchema, ok: z.boolean() });
 /**
@@ -1508,7 +1483,6 @@ export const OPS_RESULT_SCHEMAS = {
       .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
       .nullable(),
   }),
-  "backup.create": backup,
   /**
    * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
    * authenticated by the API token and `capability`. `contentLength` is the

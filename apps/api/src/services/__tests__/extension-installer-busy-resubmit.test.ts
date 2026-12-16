@@ -115,6 +115,7 @@ vi.mock("../../utils/audit-log", () => ({
 
 vi.mock("../extension-compatibility", () => ({
   extensionRequirements: vi.fn(async () => []),
+  releaseHeldBack: vi.fn(),
 }));
 
 vi.mock("../extension-revocations", async (importOriginal) => ({

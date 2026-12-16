@@ -718,16 +718,17 @@ export function setDisabledExtensionResolver(
 
 /**
  * Whether this release can run an installed manifest: `null` when it can. It
- * is called once for each installed manifest of a generation. `null` restores
- * the default, the manifest's `platform` against `PLATFORM_VERSION`.
+ * is called once for each installed manifest of a generation, with the
+ * extension a job is activating in it, if any. `null` restores the default,
+ * the manifest's `platform` against `PLATFORM_VERSION`.
  */
-let compatibilityResolver:
-  | ((manifest: IntegrationManifest) => IntegrationIncompatibility | null)
-  | null = null;
+type CompatibilityResolver = (
+  manifest: IntegrationManifest,
+  activatingExtensionId?: string,
+) => IntegrationIncompatibility | null;
+let compatibilityResolver: CompatibilityResolver | null = null;
 
-export function setCompatibilityResolver(
-  fn: ((manifest: IntegrationManifest) => IntegrationIncompatibility | null) | null,
-): void {
+export function setCompatibilityResolver(fn: CompatibilityResolver | null): void {
   compatibilityResolver = fn;
 }
 
@@ -804,7 +805,7 @@ async function readInstalledLoadGates(
         result.set(directory, { loadState: "disabled" });
         continue;
       }
-      const refused = incompatibility(manifest);
+      const refused = incompatibility(manifest, options.activatingExtensionId);
       if (refused)
         result.set(directory, {
           loadState: "incompatible",

@@ -149,7 +149,7 @@ function claimedResourcePolicy(
   return {
     ...ordinary,
     allowBackup: (kind, id) =>
-      (operation.kind === "backup.create" || operation.kind === "backup.export.open") &&
+      operation.kind === "backup.export.open" &&
       kind === operation.kind &&
       id === operation.backupId,
     allowRegion: (kind, id) =>

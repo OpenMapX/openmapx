@@ -17,7 +17,6 @@ import { installedExtension } from "../db/installed-extension-schema";
 import { writeAuditLog } from "../utils/audit-log";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
-import { backupStoreHolder } from "./backup-store-holder";
 import {
   activeJobRefusal,
   admitDisable,
@@ -142,11 +141,6 @@ async function refuseActiveJob(id: string): Promise<void> {
   if (await activeJobRefusal(id)) throw new HostExtensionRefusal("busy");
 }
 
-/** The update's backup needs the backup store. */
-async function refuseHeldBackupStore(): Promise<void> {
-  if (await backupStoreHolder()) throw new HostExtensionRefusal("busy");
-}
-
 function refuseReview(
   review: Review,
   confirmation: string,
@@ -232,7 +226,6 @@ function installPayload(
   resolved: ResolvedExtensionRequest,
   confirmation: string,
   values: Record<string, string>,
-  backup?: boolean,
 ) {
   const { manifest, sourceUrl, catalogUrl, sourceTrust } = resolved;
   return normalizeExtensionInstallPayload({
@@ -243,7 +236,6 @@ function installPayload(
     confirmation,
     // Secret values travel sealed for their row; only the job opens them.
     settings: sealExtensionSettings(manifest, values),
-    ...(backup === undefined ? {} : { backup }),
   });
 }
 
@@ -306,8 +298,8 @@ async function install(target: InstallTarget): Promise<HostExtensionResponse> {
 /**
  * An update re-pins an installed catalogue extension, named by its exact id,
  * to the catalogue's current version. It always needs the confirmation of a
- * fresh review, also when it asks for nothing new, and backs up first unless
- * asked not to.
+ * fresh review, also when it asks for nothing new. The host CLI backs up
+ * before it asks.
  */
 async function update(target: UpdateTarget): Promise<HostExtensionResponse> {
   const { id } = target;
@@ -315,8 +307,6 @@ async function update(target: UpdateTarget): Promise<HostExtensionResponse> {
   if (installed?.installationKind !== "catalog" || !(await installedExtensionManifest(id)))
     throw new HostExtensionRefusal("not-installed");
   await refuseActiveJob(id);
-  const backup = target.backup !== false;
-  if (backup) await refuseHeldBackupStore();
 
   const entry = await getExtensionCatalogEntry(id);
   if (!entry) throw new HostExtensionRefusal("not-offered");
@@ -328,9 +318,8 @@ async function update(target: UpdateTarget): Promise<HostExtensionResponse> {
   if (review.preview.changes === null) throw new HostExtensionRefusal("not-installed");
   const values = enteredSettings(target.settings);
   refuseReview(review, target.confirmation, manifest, values);
-  const payload = installPayload(resolved, target.confirmation, values, backup);
+  const payload = installPayload(resolved, target.confirmation, values);
   await refuseWhileUpdateOpen("extension.install", HOST_EXTENSION_ORIGIN);
-  if (backup) await refuseHeldBackupStore();
 
   const jobId = await withExtensionAdmissionLock(id, async (tx) => {
     const state = await lockedExtensionState(tx, id, "update");
@@ -348,7 +337,6 @@ async function update(target: UpdateTarget): Promise<HostExtensionResponse> {
           jobId: queued,
           grants: approvedGrantIds(review.preview),
           settingKeys: Object.keys(values).sort(),
-          backup,
         },
       },
       tx,
@@ -371,7 +359,6 @@ const LIFECYCLE_REFUSALS: Record<string, RefusalReason> = {
   EXTENSION_NOT_INSTALLED: "not-installed",
   EXTENSION_NOT_RETAINED: "not-retained",
   EXTENSION_ALREADY_ENABLED: "already-enabled",
-  EXTENSION_ALREADY_DISABLED: "already-disabled",
   EXTENSION_PLATFORM_UNSUPPORTED: "incompatible",
   EXTENSION_JOB_ACTIVE: "busy",
   EXTENSION_RECOVERY_PENDING: "recovery",

@@ -69,8 +69,6 @@ export interface InstallExtensionOptions {
   confirmation?: string;
   /** Values the administrator entered; secret ones arrive sealed for their row. */
   settings?: ExtensionSettingValue[];
-  /** For an update; absent means true: back up before the update changes anything. */
-  backup?: boolean;
   /**
    * The catalogue entry's changelog link, shown when the manifest has none.
    * Display data only: it is neither confirmed nor carried into the job.
@@ -168,7 +166,6 @@ export function normalizedInstallOptions(opts: InstallExtensionOptions): Install
     actorId: opts.actorId,
     confirmation: opts.confirmation,
     settings: opts.settings,
-    backup: opts.backup,
   });
 }
 

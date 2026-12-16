@@ -737,7 +737,7 @@ describe.skipIf(
         fingerprint: "a".repeat(64),
         operationId: opId,
         operationKey: key,
-        kind: "backup.create",
+        kind: "extensionNetworks.remove",
         resourceId: "nightly",
         ...(backendFailed
           ? {
@@ -750,7 +750,7 @@ describe.skipIf(
                 },
               },
             }
-          : { state: "succeeded", result: { backupId: "nightly" } }),
+          : { state: "succeeded", result: { removed: ["nightly"], inUse: [] } }),
         submittedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -765,7 +765,7 @@ describe.skipIf(
           terminal.deadlineAt = options.execution.requestedDeadlineAt;
           return {
             execution: "async",
-            kind: "backup.create",
+            kind: "extensionNetworks.remove",
             operationId: opId,
             operationKey: terminal.operationKey,
             fingerprint: terminal.fingerprint,
@@ -796,11 +796,11 @@ describe.skipIf(
       jobRunner.register(job.type, async (ctx) => {
         await executeAdminJobOperation(
           ctx,
-          { kind: "backup.create", backupId: "nightly" },
-          "admin-job.backup.create",
+          { kind: "extensionNetworks.remove", extensionId: "nightly" },
+          "admin-job.networks.remove",
           { client: state.client, operationKey: key },
         );
-        return { backupId: "nightly" };
+        return { removed: ["nightly"], inUse: [] };
       });
       const outcomes: string[] = [];
       const stop = jobEventBus.subscribe(job.id, ({ event }) => {
@@ -824,7 +824,7 @@ describe.skipIf(
           "retained failure",
         );
       expect(
-        execute.mock.calls.filter(([operation]) => operation.kind === "backup.create"),
+        execute.mock.calls.filter(([operation]) => operation.kind === "extensionNetworks.remove"),
       ).toHaveLength(1);
       expect(state.client.cancel).not.toHaveBeenCalled();
       if (!backendFailed) expect(outcomes).not.toContain("failed");
@@ -991,7 +991,11 @@ describe.skipIf(
         operation: OpsOperation,
         options: NonNullable<Parameters<ApiOpsClient["execute"]>[1]>,
       ) => {
-        if (operation.kind !== "backup.create" || !options.operationKey || !options.execution)
+        if (
+          operation.kind !== "extensionNetworks.remove" ||
+          !options.operationKey ||
+          !options.execution
+        )
           throw Error("Unsupported fixture operation");
         mutations++;
         const id = `job1_${randomUUID().replaceAll("-", "")}`,
@@ -1001,12 +1005,12 @@ describe.skipIf(
           kind: operation.kind,
           operationId: id,
           operationKey: options.operationKey,
-          resourceId: operation.backupId,
+          resourceId: operation.extensionId,
           state: "succeeded",
           admittedAt: at,
           deadlineAt: options.execution.requestedDeadlineAt,
           fingerprint: "a".repeat(64),
-          result: { backupId: operation.backupId },
+          result: { removed: [operation.extensionId], inUse: [] },
           submittedAt: new Date(at).toISOString(),
           updatedAt: new Date(at).toISOString(),
         };
@@ -1064,7 +1068,7 @@ describe.skipIf(
               notAfter: deadlineAt,
               nonce: Buffer.from(n.toString(16).padStart(32, "0"), "hex"),
             });
-      const operation = { kind: "backup.create" as const, backupId: `old-${n}` };
+      const operation = { kind: "extensionNetworks.remove" as const, extensionId: `old-${n}` };
       const attempt: ApiJobChildAttempt | undefined =
         mixed && n % 2 === 0
           ? undefined
@@ -1087,9 +1091,9 @@ describe.skipIf(
         operationId: `job1_fixture${String(n).padStart(16, "0")}`,
         operationKey: key,
         kind: operation.kind,
-        resourceId: operation.backupId,
+        resourceId: operation.extensionId,
         state: "succeeded" as const,
-        result: { backupId: operation.backupId },
+        result: { removed: [operation.extensionId], inUse: [] },
         admittedAt: deadlineAt - 3600_000,
         deadlineAt,
         fingerprint: "a".repeat(64),
@@ -1167,13 +1171,13 @@ describe.skipIf(
     const operationKey = "opk1_sameaddress12345";
     const candidates = holders.contexts.map((ctx, index) => ({
       ctx,
-      backupId: `candidate-${index}`,
-      preparedRoot: prepareAdminJobOperationRoot(ctx, "backup.create", operationKey, {
+      extensionId: `candidate-${index}`,
+      preparedRoot: prepareAdminJobOperationRoot(ctx, "extensionNetworks.remove", operationKey, {
         budgetMs: (index + 1) * 60_000,
       }),
     }));
-    const attempts = candidates.map(({ ctx, backupId, preparedRoot }) =>
-      executeAdminJobOperation(ctx, { kind: "backup.create", backupId }, "test", {
+    const attempts = candidates.map(({ ctx, extensionId, preparedRoot }) =>
+      executeAdminJobOperation(ctx, { kind: "extensionNetworks.remove", extensionId }, "test", {
         operationKey,
         preparedRoot,
         client: remote.client,
@@ -1192,7 +1196,7 @@ describe.skipIf(
     const selected = required(
       candidates.find((candidate) => candidate.preparedRoot.operationKey === winner.operationKey),
     );
-    const operation = { kind: "backup.create", backupId: selected.backupId };
+    const operation = { kind: "extensionNetworks.remove", extensionId: selected.extensionId };
     expect(required(saved.operations.operations[winner.operationKey]).operation).toEqual(operation);
     expect(remote.client.execute).toHaveBeenCalledWith(
       operation,
@@ -1358,7 +1362,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[0]),
-        { kind: "backup.create", backupId: "original" },
+        { kind: "extensionNetworks.remove", extensionId: "original" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client },
       ),
@@ -1370,7 +1374,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[1]),
-        { kind: "backup.create", backupId: "changed" },
+        { kind: "extensionNetworks.remove", extensionId: "changed" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client, pollIntervalMs: 1 },
       ),
@@ -1384,11 +1388,16 @@ describe.skipIf(
       remote = successfulClient();
     await Promise.allSettled(
       holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(ctx, { kind: "backup.create", backupId: `new-${n}` }, "test", {
-          operationKey: `opk1_distinctaddress${n}`,
-          client: remote.client,
-          pollIntervalMs: 1,
-        }),
+        executeAdminJobOperation(
+          ctx,
+          { kind: "extensionNetworks.remove", extensionId: `new-${n}` },
+          "test",
+          {
+            operationKey: `opk1_distinctaddress${n}`,
+            client: remote.client,
+            pollIntervalMs: 1,
+          },
+        ),
       ),
     );
     const saved = checkedCheckpoint(await row(job.id));
@@ -1405,11 +1414,16 @@ describe.skipIf(
       remote = successfulClient();
     const results = await Promise.allSettled(
       holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(ctx, { kind: "backup.create", backupId: `last-${n}` }, "test", {
-          operationKey: `opk1_lastslotaddress${n}`,
-          client: remote.client,
-          pollIntervalMs: 1,
-        }),
+        executeAdminJobOperation(
+          ctx,
+          { kind: "extensionNetworks.remove", extensionId: `last-${n}` },
+          "test",
+          {
+            operationKey: `opk1_lastslotaddress${n}`,
+            client: remote.client,
+            pollIntervalMs: 1,
+          },
+        ),
       ),
     );
     expect(
@@ -1434,18 +1448,28 @@ describe.skipIf(
       ctx = required(holders.contexts[0]);
     const before = structuredClone(await row(job.id));
     await expect(
-      executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "refused" }, "test", {
-        operationKey: "opk1_missingfulladdress",
-        client: remote.client,
-      }),
+      executeAdminJobOperation(
+        ctx,
+        { kind: "extensionNetworks.remove", extensionId: "refused" },
+        "test",
+        {
+          operationKey: "opk1_missingfulladdress",
+          client: remote.client,
+        },
+      ),
     ).rejects.toBeInstanceOf((await import("../admin-job-state")).JobStepCapacityExceeded);
     const address = required(Object.keys(checkedCheckpoint(job).operations.steps)[0]);
     await expect(
-      executeAdminJobOperation(ctx, { kind: "backup.create", backupId: "changed" }, "test", {
-        operationKey: address,
-        client: remote.client,
-      }),
-    ).resolves.toMatchObject({ backupId: expect.stringMatching(/^old-/) });
+      executeAdminJobOperation(
+        ctx,
+        { kind: "extensionNetworks.remove", extensionId: "changed" },
+        "test",
+        {
+          operationKey: address,
+          client: remote.client,
+        },
+      ),
+    ).resolves.toMatchObject({ removed: [expect.stringMatching(/^old-/)] });
     expect((await row(job.id)).result).toEqual(before?.result);
     expect((await row(job.id)).protocol).toEqual(before?.protocol);
     expect(remote.counts().mutations).toBe(0);

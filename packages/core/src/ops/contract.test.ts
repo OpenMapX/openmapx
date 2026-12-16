@@ -276,7 +276,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "release.inspect": { kind: "release.inspect" },
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
-  "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
   "backup.export.open": { kind: "backup.export.open", backupId: "pre-update-20260823" },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
@@ -2574,50 +2573,13 @@ it("refuses a request body of another protocol version", () => {
   ).toThrow(OpsContractError);
 });
 
-it("gives a backup's create twelve hours", () => {
+it("gives the host's backup create twelve hours without making it an agent operation", () => {
   expect(opsExecutionBudget("backup.create").processMs).toBe(12 * 3600_000);
-});
-
-it("accepts backup.create with scope and labels and authorizes each scope service", async () => {
-  const op = parseOpsRequest(
-    request({
-      kind: "backup.create",
-      backupId: "pre-update-1",
-      scope: { serviceIds: ["postgis"] },
-      labels: { "openmapx.purpose": "pre-update" },
+  expect(() =>
+    parseOpsRequest(request({ kind: "backup.create", backupId: "pre-update-1" }), {
+      role: "api",
     }),
-    { role: "api" },
-  ).operation;
-  const allowBackup = vi.fn(() => true);
-  expect(
-    await authorizeOpsResources(op, {
-      allowBackup,
-      allowService: (_k, id) => id === "postgis",
-    }),
-  ).toBe(true);
-  expect(allowBackup).toHaveBeenCalledWith("backup.create", "pre-update-1", ["postgis"]);
-  expect(
-    await authorizeOpsResources(
-      {
-        kind: "backup.create",
-        backupId: "pre-update-1",
-        scope: { serviceIds: ["postgis", "other"] },
-        labels: { "openmapx.purpose": "pre-update" },
-      },
-      { allowBackup: () => true, allowService: (_k, id) => id === "postgis" },
-    ),
-  ).toBe(false);
-  expect(
-    await authorizeOpsResources(
-      {
-        kind: "backup.create",
-        backupId: "pre-update-1",
-        scope: { serviceIds: ["traefik"] },
-        labels: { "openmapx.purpose": "pre-update" },
-      },
-      { allowBackup: () => true, allowService: () => true },
-    ),
-  ).toBe(false);
+  ).toThrow(OpsContractError);
 });
 
 describe("backup inventory result budget", () => {

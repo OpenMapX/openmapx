@@ -49,7 +49,6 @@ it("counts an update's backup, the extension's database, volume and network step
   const expected =
     120_000 +
     budget([
-      "backup.create",
       "extensionDatabase.provision",
       "extensionDatabase.remove",
       "extensionVolumes.remove",

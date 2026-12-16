@@ -169,8 +169,8 @@ The search-index build requires the region's PBF to be registered with the data-
 | `ext list`                          | Inspect installed versions, advisories and available updates.                                                                                             |
 | `ext preview <idOrUrl>`             | Review code, grants, ports, settings and the confirmation fingerprint. Preview can fetch and stage repositories.                                          |
 | `ext install <idOrUrl>`             | Queue installation from the catalog or manifest URL. Supply the reviewed `--confirmation <fingerprint>`.                                                  |
-| `ext update <id>`                   | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The job takes a backup.                                          |
-| `ext disable <id>`                  | Stop the extension's services and exclude its integrations.                                                                                               |
+| `ext update <id>`                   | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The command backs up first and queues nothing if that fails.     |
+| `ext disable <id>`                  | Stop the extension's services and exclude its integrations. Run it again to finish a disable that stopped half way.                                       |
 | `ext enable <id>`                   | Enable a compatible extension. An active critical advisory covering that version blocks enabling it.                                                      |
 | `ext prereleases <id> <on\|off>`    | Choose whether the catalog offers prereleases.                                                                                                            |
 | `ext remove <id>`                   | Choose `--keep-data` to retain settings, credentials and volumes or `--remove-data` to permanently delete them. Earlier backups and audit records remain. |

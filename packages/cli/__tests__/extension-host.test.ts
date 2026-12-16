@@ -131,13 +131,10 @@ describe("operator admission through the installed API", () => {
     await expect(previewHostExtension({ id })).resolves.toEqual(preview);
     expect(mocks.audit).not.toHaveBeenCalled();
   });
-  it("allows a checked development image and preserves backup on update", async () => {
+  it("allows a checked development image and sends an update", async () => {
     mocks.pin.mockReturnValue({ imageReference: null });
-    await expect(updateHostExtension({ ...target, backup: true })).resolves.toEqual({ jobId });
-    expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({
-      action: "update",
-      target: { ...target, backup: true },
-    });
+    await expect(updateHostExtension(target)).resolves.toEqual({ jobId });
+    expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({ action: "update", target });
   });
   it.each([
     ["in the agent", () => mocks.agent.mockReturnValue(true)],

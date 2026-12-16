@@ -18,7 +18,6 @@ const ports = vi.hoisted(() => ({
   disable: vi.fn(),
   remove: vi.fn(),
   purge: vi.fn(),
-  backupHolder: vi.fn(),
   releaseStatus: vi.fn(),
   enqueue: vi.fn(),
   wake: vi.fn(),
@@ -72,9 +71,6 @@ vi.mock("../extension-admin-state", () => ({
   admitRemove: ports.remove,
   admitPurge: ports.purge,
   activeJobRefusal: (...a: unknown[]) => ports.activeJob(...a),
-}));
-vi.mock("../backup-store-holder", () => ({
-  backupStoreHolder: () => ports.backupHolder(),
 }));
 vi.mock("../release-status", () => ({
   readReleaseStatus: (...a: unknown[]) => {
@@ -234,7 +230,6 @@ beforeEach(() => {
   ports.installedManifest.mockResolvedValue(null);
   ports.valueProblems.mockReturnValue([]);
   ports.activeJob.mockResolvedValue(null);
-  ports.backupHolder.mockResolvedValue(null);
   ports.releaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   ports.enqueue.mockResolvedValue(JOB_ID);
   ports.audit.mockResolvedValue(undefined);
@@ -615,10 +610,9 @@ describe("admitHostExtension: update", () => {
     );
   });
 
-  it("queues a confirmed update of the catalogue's version with a backup", async () => {
+  it("queues a confirmed update of the catalogue's version", async () => {
     expect(await admitHostExtension(update())).toEqual({ outcome: "queued", jobId: JOB_ID });
     expect(ports.entry).toHaveBeenCalledWith(MANIFEST.id);
-    expect(ports.backupHolder).toHaveBeenCalled();
     const [type, payload, createdBy, tx] = ports.enqueue.mock.calls[0] ?? [];
     expect([type, createdBy, tx]).toEqual(["extension.install", null, fakeTx]);
     expect(payload).toEqual({
@@ -627,7 +621,6 @@ describe("admitHostExtension: update", () => {
       catalogUrl: ENTRY.catalogUrl,
       sourceTrust: "verified",
       confirmation: CONFIRMATION,
-      backup: true,
     });
     expect(ports.audit).toHaveBeenCalledWith(
       {
@@ -640,7 +633,6 @@ describe("admitHostExtension: update", () => {
           jobId: JOB_ID,
           grants: { svc: ["platform-service:postgis"] },
           settingKeys: [],
-          backup: true,
         },
       },
       fakeTx,
@@ -656,29 +648,11 @@ describe("admitHostExtension: update", () => {
     nothingQueued();
   });
 
-  it("skips the backup store only when asked to update without a backup", async () => {
-    ports.backupHolder.mockResolvedValue({ error: "busy", jobId: JOB_ID });
+  it("takes no backup choice: the host CLI backs up before it asks", async () => {
     expect(await admitHostExtension(update({ backup: false }))).toEqual({
-      outcome: "queued",
-      jobId: JOB_ID,
+      outcome: "refused",
+      reason: "invalid",
     });
-    expect(ports.backupHolder).not.toHaveBeenCalled();
-    expect(ports.enqueue.mock.calls[0]?.[1]).toMatchObject({ backup: false });
-  });
-
-  it("refuses while the backup store is held", async () => {
-    ports.backupHolder.mockResolvedValue({ error: "busy", jobId: JOB_ID });
-    expect(await admitHostExtension(update())).toEqual({ outcome: "refused", reason: "busy" });
-    expect(ports.review).not.toHaveBeenCalled();
-    nothingQueued();
-  });
-
-  it("refuses when the backup store is taken while the update was being reviewed", async () => {
-    ports.backupHolder
-      .mockResolvedValueOnce(null)
-      .mockResolvedValue({ error: "busy", jobId: JOB_ID });
-    expect(await admitHostExtension(update())).toEqual({ outcome: "refused", reason: "busy" });
-    expect(ports.transaction).not.toHaveBeenCalled();
     nothingQueued();
   });
 

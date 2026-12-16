@@ -138,6 +138,7 @@ const siblingKeys = [
   "extension-selection-retired",
   "extension-selection-dependency",
   "extension-incompatible:",
+  "extension-disable-unfinished:",
   "extension-rollback:",
   "capability-consumer-apply:",
 ];

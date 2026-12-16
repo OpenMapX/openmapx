@@ -161,6 +161,10 @@ describe("admitDisable", () => {
     state.feed.critical = [["wx", { reason: "credential theft" }]];
     await expect(admitDisable("wx")).resolves.toBeNull();
   });
+
+  it("disables a disabled extension again, which finishes an unfinished teardown", async () => {
+    await expect(admitDisable("maps")).resolves.toBeNull();
+  });
 });
 
 describe("installedExtensionStates", () => {

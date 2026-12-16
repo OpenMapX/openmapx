@@ -23,7 +23,6 @@ const ports = vi.hoisted(() => ({
   installedManifest: vi.fn(),
   activeJob: vi.fn(),
   remove: vi.fn(),
-  backupHolder: vi.fn(),
   releaseStatus: vi.fn(),
   enqueue: vi.fn(),
   audit: vi.fn(),
@@ -72,7 +71,6 @@ vi.mock("../extension-admin-state", async (original) => ({
   activeJobRefusal: (...a: unknown[]) => ports.activeJob(...a),
   admitRemove: (...a: unknown[]) => ports.remove(...a),
 }));
-vi.mock("../backup-store-holder", () => ({ backupStoreHolder: () => ports.backupHolder() }));
 vi.mock("../release-status", () => ({
   readReleaseStatus: (...a: unknown[]) => ports.releaseStatus(...a),
 }));
@@ -248,7 +246,6 @@ beforeEach(() => {
   ports.installedManifest.mockResolvedValue(null);
   ports.activeJob.mockResolvedValue(null);
   ports.remove.mockResolvedValue(null);
-  ports.backupHolder.mockResolvedValue(null);
   ports.releaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   ports.enqueue.mockResolvedValue(JOB_ID);
   ports.audit.mockResolvedValue(undefined);
@@ -279,7 +276,6 @@ describe("host admission over the real resolver", () => {
         sourceUrl: url,
         catalogUrl: LATEST_CATALOG_URL,
         confirmation: CONFIRMATION,
-        backup: true,
       }),
       null,
       fakeTx,

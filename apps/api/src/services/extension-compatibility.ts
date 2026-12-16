@@ -1,4 +1,3 @@
-import type { ExtensionDisabledReason } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
   type ComponentRequirement,
@@ -10,7 +9,7 @@ import {
   incompatibleRequirements,
   integrationRequirement,
 } from "@openmapx/extension-contracts/platform";
-import { getIntegration } from "../integration-host";
+import { getIntegration, reloadIntegrations } from "../integration-host";
 import { processLogger } from "../process-logger";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { readServicesInspect } from "./agent-read-cache";
@@ -25,7 +24,6 @@ import {
   installedExtensionRecord,
   serializeExtensionChecks,
 } from "./extension-state";
-import { jobRunner } from "./job-runner";
 import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
 
@@ -185,10 +183,39 @@ async function assessInstalledExtensions(
 }
 
 function incompatibilityDetail(problem: Incompatibility): string {
-  const advice = "Update the extension or uninstall it.";
   const subject = problem.kind === "extension" ? "The extension" : `${problem.kind} ${problem.id}`;
-  if (problem.required === "") return `${subject} is not accepted by this release. ${advice}`;
-  return `${subject} needs ${problem.reason} ${problem.required}; this release provides ${HOST_PLATFORM_VERSIONS[problem.reason]}. ${advice}`;
+  if (problem.required === "") return `${subject} is not accepted by this release.`;
+  return `${subject} needs ${problem.reason} ${problem.required}; this release provides ${HOST_PLATFORM_VERSIONS[problem.reason]}.`;
+}
+
+/**
+ * The integrations of enabled extensions this release cannot run, by
+ * integration ID, with the extension and the first reason. This process
+ * leaves them out of every load until the host operator disables, updates or
+ * uninstalls the extension; the next start judges again.
+ */
+const heldBack = new Map<string, { extensionId: string; problem: Incompatibility }>();
+
+/**
+ * Lets the extension's code load again: a job that installed, updated or
+ * enabled it found that this release can run it.
+ */
+export function releaseHeldBack(extensionId: string): void {
+  for (const [integrationId, entry] of heldBack)
+    if (entry.extensionId === extensionId) heldBack.delete(integrationId);
+}
+
+/**
+ * For the integration loader: why an installed integration is held back, or
+ * null. An extension a job is activating is never held back: the job checked
+ * its compatibility itself.
+ */
+export function heldBackIncompatibility(
+  integrationId: string,
+  activatingExtensionId?: string,
+): Incompatibility | null {
+  const entry = heldBack.get(integrationId);
+  return entry && entry.extensionId !== activatingExtensionId ? entry.problem : null;
 }
 
 const ENVIRONMENT_SELECTION_ATTENTION_KEY = "extension-selection-retired";
@@ -213,21 +240,28 @@ async function reportEnvironmentSelection(named: readonly string[]): Promise<voi
 }
 
 export interface ExtensionReconciliation {
-  disabled: string[];
-  resumed: string[];
+  /** Enabled extensions this release cannot run, whose code this process leaves out. */
+  heldBack: string[];
+  /** Disabled extensions whose services are still selected or running. */
+  unfinished: string[];
   retry: boolean;
 }
 
 let reconciliationRun: Promise<ExtensionReconciliation> | undefined;
+/** False in a serve-only API process, which only holds code back in itself. */
+let writesAttention = true;
 
 /**
- * Brings installed extensions in line with what this release can run: an
- * enabled one it cannot run gets an attention item and a disable job, an item
- * whose extension can run again is cleared, and a disable that stopped after
- * writing the flag (or one written offline) is queued again. An extension a
- * job is already changing is left to that job. A run that starts while one is
- * under way gets that run's answer. Never throws; `retry` is true when the run
- * could not finish its work.
+ * Brings this process in line with what this release can run. Only the host
+ * operator disables, updates or uninstalls an extension; this changes no
+ * extension's state. An enabled one this release cannot run has its code left
+ * out of this process and gets a critical item naming the host command that
+ * disables it; its services keep running until then. A disabled one whose
+ * code is still loaded is reloaded without it, and one whose services are
+ * still selected or running gets an item naming the same command, which
+ * finishes the teardown. An extension a job is already changing is left to
+ * that job. A run that starts while one is under way gets that run's answer.
+ * Never throws; `retry` is true when the run could not finish its work.
  */
 export function reconcileExtensionState(): Promise<ExtensionReconciliation> {
   reconciliationRun ??= serializeExtensionChecks(reconcileNow).finally(() => {
@@ -237,13 +271,16 @@ export function reconcileExtensionState(): Promise<ExtensionReconciliation> {
 }
 
 async function reconcileNow(): Promise<ExtensionReconciliation> {
-  const notNow: ExtensionReconciliation = { disabled: [], resumed: [], retry: true };
+  const notNow: ExtensionReconciliation = { heldBack: [], unfinished: [], retry: true };
   try {
     // An open update is finished or reverted first; one the agent cannot
     // report on may be open.
     const release = await readReleaseStatus();
     if ("unavailable" in release || release.open) return notNow;
-    const result: ExtensionReconciliation = { disabled: [], resumed: [], retry: false };
+    const result: ExtensionReconciliation = { heldBack: [], unfinished: [], retry: false };
+    // Attention items are written by the process that runs background work.
+    const notice = (what: string, action: () => Promise<unknown>) =>
+      writesAttention ? attempt(what, action) : Promise.resolve(true);
     const attempt = async (what: string, action: () => Promise<unknown>): Promise<boolean> => {
       try {
         await action();
@@ -283,26 +320,15 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);
     } else result.retry = true;
-    // Only this release's own verdict stops an extension; the revocation
-    // feed never does.
-    const disable = (id: string, reason: ExtensionDisabledReason, resumeOnly = false) =>
-      attempt(`The disable of extension ${id} could not be queued`, () =>
-        jobRunner.enqueue(
-          "extension.disable",
-          { id, actorId: null, reason, ...(resumeOnly ? { resumeOnly } : {}) },
-          null,
-        ),
-      );
-    // An extension whose only job is a disable (the revocation check's, say)
-    // still gets its item, but no second disable.
-    const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
-    const changing = await activeExtensionJobIds({
-      types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
-    });
+    const changing = await activeExtensionJobIds();
+    const installed = new Set<string>();
+    let reload = false;
+    // Only this release's own verdict holds code back; the revocation feed never does.
     for (const { extension, problems } of await assessInstalledExtensions(
       community ?? { services: [], incompatible: [] },
     )) {
-      const { id } = extension;
+      const { id, name } = extension;
+      installed.add(id);
       // Selection warnings apply even while another job owns the extension.
       if (!extension.enabled) {
         for (const { kind, componentId } of extension.components) {
@@ -313,48 +339,86 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       }
       if (changing.has(id)) continue;
       const [problem] = problems;
+      // An unobserved service might still be incompatible: keep what was decided before.
+      const observed =
+        community !== undefined || !extension.components.some(({ kind }) => kind === "service");
+      const integrationIds = extension.components
+        .filter(({ kind }) => kind === "integration")
+        .map(({ componentId }) => componentId);
       const attentionKey = `extension-incompatible:${id}`;
-      // Keep the previous notice when an unobserved service might still be incompatible.
-      if (problem || community || !extension.components.some(({ kind }) => kind === "service"))
-        await attempt(`The attention item of extension ${id} could not be updated`, () =>
+      if (problem || observed)
+        await notice(`The attention item of extension ${id} could not be updated`, () =>
           problem
             ? raiseAttention({
                 key: attentionKey,
-                severity: "warning",
+                severity: extension.enabled ? "critical" : "warning",
                 source: "extensions",
                 code: "extension-incompatible",
-                params: { name: extension.name },
-                title: `${extension.name} is disabled: this OpenMapX version cannot run it`,
-                detail: incompatibilityDetail(problem),
+                params: { name },
+                title: `${name} cannot run on this OpenMapX version`,
+                detail: extension.enabled
+                  ? `${incompatibilityDetail(problem)} Its code is not loaded; its services keep running. On the host, run "openmapx ext disable ${id}", then update or uninstall it.`
+                  : `${incompatibilityDetail(problem)} It is disabled. Update the extension or uninstall it.`,
                 action: { label: "Open extensions", href: "/admin/extensions" },
               })
             : resolveAttention(attentionKey),
         );
-      if (disabling.has(id)) continue;
-      if (extension.enabled) {
-        if (problem && (await disable(id, "incompatible"))) result.disabled.push(id);
-        continue;
+      if (extension.enabled && problem) {
+        result.heldBack.push(id);
+        for (const integrationId of integrationIds) {
+          heldBack.set(integrationId, { extensionId: id, problem });
+          if (getIntegration(integrationId)?.loadState === "loaded") reload = true;
+        }
+      } else if (!extension.enabled || observed) {
+        for (const integrationId of integrationIds) {
+          if (heldBack.get(integrationId)?.extensionId !== id) continue;
+          heldBack.delete(integrationId);
+          if (extension.enabled) reload = true;
+        }
       }
-      const unfinished = extension.components.some(({ kind, componentId }) =>
-        kind === "integration"
-          ? getIntegration(componentId)?.loadState === "loaded"
-          : leftContainers.has(componentId) || (!environment && selected.has(componentId)),
+      if (extension.enabled) continue;
+      // A disable written offline, or one that stopped half way: this process
+      // unloads the code itself, and the host finishes the rest.
+      if (
+        integrationIds.some(
+          (integrationId) => getIntegration(integrationId)?.loadState === "loaded",
+        )
+      )
+        reload = true;
+      const unfinishedKey = `extension-disable-unfinished:${id}`;
+      const unfinished = extension.components.some(
+        ({ kind, componentId }) =>
+          kind === "service" &&
+          (leftContainers.has(componentId) || (!environment && selected.has(componentId))),
       );
-      if (unfinished) {
-        // Why it was disabled is not recorded: an extension this release can
-        // run was disabled by an operator, whatever the feed says of it.
-        if ((await activeExtensionJobIds()).has(id)) continue;
-        if (await disable(id, problem ? "incompatible" : "admin", true)) result.resumed.push(id);
-      }
+      if (unfinished) result.unfinished.push(id);
+      if (unfinished || (inspection.ok && selection))
+        await notice(`The teardown item of extension ${id} could not be updated`, () =>
+          unfinished
+            ? raiseAttention({
+                key: unfinishedKey,
+                severity: "critical",
+                source: "extensions",
+                code: "extension-disable-unfinished",
+                params: { name },
+                title: `Disabling ${name} has not finished`,
+                detail: `Its services are still selected or running. On the host, run "openmapx ext disable ${id}" to finish disabling it.`,
+                action: { label: "Open extensions", href: "/admin/extensions" },
+              })
+            : resolveAttention(unfinishedKey),
+        );
     }
+    for (const [integrationId, { extensionId }] of heldBack)
+      if (!installed.has(extensionId)) heldBack.delete(integrationId);
+    if (reload) await attempt("Integrations could not be reloaded", () => reloadIntegrations());
     if (selection) {
       const named = selection.selectedRoots.filter((root) => blockedRoots.has(root));
       if (named.length) result.retry = true;
       if (named.length || community || !environment)
-        await attempt("The service selection's attention item could not be updated", () =>
+        await notice("The service selection's attention item could not be updated", () =>
           reportEnvironmentSelection(named),
         );
-      await attempt("The service dependency notice could not be updated", async () => {
+      await notice("The service dependency notice could not be updated", async () => {
         const key = "extension-selection-dependency";
         if (!disabledServices.size) return resolveAttention(key);
         const services = getServiceRegistry().list();
@@ -399,8 +463,12 @@ let reconciliationGeneration = 0;
 /**
  * Reconciles once now and again every five minutes for as long as a run could
  * not finish its work; the periodic revocation check runs it from then on.
+ * Every API process loads integrations, so every one holds back the code this
+ * release cannot run; with `attention: false`, as in a serve-only process,
+ * it writes no attention item, which the process running background work owns.
  */
-export function startExtensionReconciliation(): void {
+export function startExtensionReconciliation(options: { attention?: boolean } = {}): void {
+  writesAttention = options.attention ?? true;
   if (reconciliationStarted) return;
   reconciliationStarted = true;
   reconciliationGeneration += 1;
@@ -419,6 +487,7 @@ export function startExtensionReconciliation(): void {
 /** A run under way finishes on its own and schedules nothing further. */
 export function stopExtensionReconciliation(): void {
   reconciliationStarted = false;
+  writesAttention = true;
   reconciliationGeneration += 1;
   clearTimeout(reconciliationTimer);
   reconciliationTimer = undefined;

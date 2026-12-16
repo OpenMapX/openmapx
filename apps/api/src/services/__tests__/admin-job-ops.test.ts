@@ -97,7 +97,8 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
           operationKey: key,
           ...(id ? { operationId: id } : {}),
           phase: id ? "observing" : "admitting",
-          operation: kind === "backup.create" ? { kind, backupId: "nightly" } : undefined,
+          operation:
+            kind === "extensionNetworks.remove" ? { kind, extensionId: "nightly" } : undefined,
           cursor: 0,
           events: 0,
           bytes: 0,
@@ -243,7 +244,7 @@ describe("administrative job operations broker", () => {
     });
 
     await expect(
-      executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
+      executeAdminJobOperation(ctx, operation, "admin-job.networks.remove", {
         client: { execute } as never,
       }),
     ).resolves.toEqual({ backups: [], warningCount: 0 });
@@ -259,7 +260,7 @@ describe("administrative job operations broker", () => {
   });
 
   it("retains the original attempted body before a lost admission and restart", async () => {
-    const operation = { kind: "backup.create", backupId: "original" } as const;
+    const operation = { kind: "extensionNetworks.remove", extensionId: "original" } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -282,7 +283,7 @@ describe("administrative job operations broker", () => {
       events: vi.fn(),
       cancel: vi.fn(),
     };
-    await executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
+    await executeAdminJobOperation(ctx, operation, "admin-job.networks.remove", {
       client: client as never,
       operationKey,
       pollIntervalMs: 1,
@@ -308,7 +309,7 @@ describe("administrative job operations broker", () => {
       kind: operation.kind,
       resourceId: "original",
       state: "succeeded",
-      result: { backupId: "original" },
+      result: { removed: ["original"], inUse: [] },
       submittedAt: "2026-10-23T00:00:00.000Z",
       updatedAt: "2026-10-23T00:00:01.000Z",
     };
@@ -325,17 +326,19 @@ describe("administrative job operations broker", () => {
     await expect(
       executeAdminJobOperation(
         restarted,
-        { ...operation, backupId: "newer-desired-state" },
-        "admin-job.backup.create",
+        { ...operation, extensionId: "newer-desired-state" },
+        "admin-job.networks.remove",
         {
           client: client as never,
           operationKey,
           pollIntervalMs: 1,
         },
       ),
-    ).resolves.toEqual({ backupId: "original" });
+    ).resolves.toEqual({ removed: ["original"], inUse: [] });
     expect(
-      client.execute.mock.calls.filter(([operation]) => operation.kind === "backup.create"),
+      client.execute.mock.calls.filter(
+        ([operation]) => operation.kind === "extensionNetworks.remove",
+      ),
     ).toHaveLength(1);
     expect(client.lookup.mock.calls.at(-1)?.[0]).toEqual(operation);
     expect(restarted.protocol).toMatchObject({
@@ -407,7 +410,7 @@ describe("administrative job operations broker", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "backup.create", operationId);
+    seedProjection(ctx, operationKey, "extensionNetworks.remove", operationId);
     if (phase)
       ctx.protocol = {
         ...ctx.protocol,
@@ -418,7 +421,7 @@ describe("administrative job operations broker", () => {
       ...identity,
       operationId,
       operationKey,
-      kind: "backup.create",
+      kind: "extensionNetworks.remove",
       resourceId: "nightly",
       state: "failed",
       errorClass: "recovery_required",
@@ -441,8 +444,8 @@ describe("administrative job operations broker", () => {
     };
     const observed = executeAdminJobOperation(
       ctx,
-      { kind: "backup.create", backupId: "nightly" },
-      "admin-job.backup.create",
+      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      "admin-job.networks.remove",
       { client: client as never, operationKey, pollIntervalMs: 1 },
     );
     if (candidate) {
@@ -545,9 +548,9 @@ describe("administrative job operations broker", () => {
 
   it("mirrors bounded durable agent events without cancelling a running operation", async () => {
     const ctx = context();
-    const operation: Extract<OpsOperation, { kind: "backup.create" }> = {
-      kind: "backup.create",
-      backupId: "nightly",
+    const operation: Extract<OpsOperation, { kind: "extensionNetworks.remove" }> = {
+      kind: "extensionNetworks.remove",
+      extensionId: "nightly",
     };
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
@@ -572,7 +575,7 @@ describe("administrative job operations broker", () => {
         state: "succeeded",
         submittedAt: "2026-08-25T00:00:00.000Z",
         updatedAt: "2026-08-25T00:00:01.000Z",
-        result: { backupId: "nightly" },
+        result: { removed: ["nightly"], inUse: [] },
       }),
       events: vi.fn().mockResolvedValue({
         version: 1,
@@ -586,12 +589,12 @@ describe("administrative job operations broker", () => {
     };
 
     await expect(
-      executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
+      executeAdminJobOperation(ctx, operation, "admin-job.networks.remove", {
         client: client as never,
         operationKey,
         pollIntervalMs: 1,
       }),
-    ).resolves.toEqual({ backupId: "nightly" });
+    ).resolves.toEqual({ removed: ["nightly"], inUse: [] });
 
     expect(ctx.log).toHaveBeenCalledWith("done", "stdout", `ops:${operationId}:1`);
     expect(client.events).toHaveBeenCalledWith(operationId, {
@@ -619,7 +622,7 @@ describe("administrative job operations broker", () => {
   });
 
   it("reconstructs admission and resumes after the persisted cursor without duplicate logs", async () => {
-    const operation = { kind: "backup.create", backupId: "nightly" } as const;
+    const operation = { kind: "extensionNetworks.remove", extensionId: "nightly" } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -675,12 +678,12 @@ describe("administrative job operations broker", () => {
         state: "succeeded",
         submittedAt: "2026-08-25T00:00:00.000Z",
         updatedAt: "2026-08-25T00:00:02.000Z",
-        result: { backupId: "nightly" },
+        result: { removed: ["nightly"], inUse: [] },
       }),
       events,
       cancel: vi.fn(),
     };
-    await executeAdminJobOperation(ctx, operation, "admin-job.backup.create", {
+    await executeAdminJobOperation(ctx, operation, "admin-job.networks.remove", {
       client: client as never,
       operationKey,
       pollIntervalMs: 1,
@@ -1000,8 +1003,8 @@ it("refuses admission when the write-ahead checkpoint fails", async () => {
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "backup.create", backupId: "nightly" },
-      "admin-job.backup.create",
+      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      "admin-job.networks.remove",
       { client: { execute } as never },
     ),
   ).rejects.toThrow("CAS lost");
@@ -1068,7 +1071,7 @@ it("validates a resumed operation identity before reading its event stream", asy
       truncated: false,
       operations: {
         [operationKey]: {
-          kind: "backup.create",
+          kind: "extensionNetworks.remove",
           operationKey,
           operationId,
           phase: "observing",
@@ -1086,11 +1089,11 @@ it("validates a resumed operation identity before reading its event stream", asy
     cancel: vi.fn(),
     lookup: vi.fn(),
     status: vi.fn().mockResolvedValue({
-      kind: "backup.create",
+      kind: "extensionNetworks.remove",
       operationId,
       operationKey: "opk1_foreignOperation12",
       state: "succeeded",
-      result: { backupId: "foreign" },
+      result: { removed: ["foreign"], inUse: [] },
     }),
     events: vi.fn().mockResolvedValue({
       version: 1,
@@ -1104,8 +1107,8 @@ it("validates a resumed operation identity before reading its event stream", asy
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "backup.create", backupId: "nightly" },
-      "admin-job.backup.create",
+      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      "admin-job.networks.remove",
       { client: client as never, operationKey },
     ),
   ).rejects.toMatchObject({ reason: "invalid_identity" });
@@ -1147,7 +1150,7 @@ it.each([false, true])(
             tail: [{ stream: "stderr", message: "final diagnostic" }],
           },
         });
-      return { backupId: "original" };
+      return { removed: ["original"], inUse: [] };
     });
     let app = buildOpsAgentServer({
       tokens: {
@@ -1157,7 +1160,7 @@ it.each([false, true])(
       journal,
       controlInstallation: installation,
       dispatch,
-      resourcePolicy: { allowBackup: () => true },
+      resourcePolicy: { allowGlobal: () => true },
     });
     const controller = new AbortController();
     let loseResponse = true;
@@ -1202,8 +1205,8 @@ it.each([false, true])(
     try {
       const initial = await executeAdminJobOperation(
         first,
-        { kind: "backup.create", backupId: "original" },
-        "admin-job.backup.create",
+        { kind: "extensionNetworks.remove", extensionId: "original" },
+        "admin-job.networks.remove",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       ).catch((error) => error);
       expect(initial, JSON.stringify(responses)).toMatchObject({ name: "OpsObservationPending" });
@@ -1215,7 +1218,10 @@ it.each([false, true])(
       if (admitted.parent?.issuer !== "api") throw Error("Missing exact API parent");
       expect(admitted.parent?.apiJobId).toBe(first.jobId);
       expect(admitted.parent?.apiOwnerVersion).toBe(3);
-      expect(admitted.operation).toEqual({ kind: "backup.create", backupId: "original" });
+      expect(admitted.operation).toEqual({
+        kind: "extensionNetworks.remove",
+        extensionId: "original",
+      });
       await app.close();
       const reloaded = await openOpsJobJournal(path);
       app = buildOpsAgentServer({
@@ -1241,8 +1247,8 @@ it.each([false, true])(
       restarted.execution = { owner: "5c0c9623-252c-41b6-8f99-41915ad38b12", version: 4 };
       const observation = executeAdminJobOperation(
         restarted,
-        { kind: "backup.create", backupId: "newer-state" },
-        "admin-job.backup.create",
+        { kind: "extensionNetworks.remove", extensionId: "newer-state" },
+        "admin-job.networks.remove",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       );
       if (failed)
@@ -1252,7 +1258,7 @@ it.each([false, true])(
             diagnostics: { tail: [{ stream: "stderr", message: "final diagnostic" }] },
           },
         });
-      else await expect(observation).resolves.toEqual({ backupId: "original" });
+      else await expect(observation).resolves.toEqual({ removed: ["original"], inUse: [] });
       vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
       vi.stubGlobal("fetch", fetcher);
       const reconciled = context();
@@ -1267,7 +1273,7 @@ it.each([false, true])(
           name: "AdminJobFailure",
           result: { diagnostics: { tail: [{ stream: "stderr", message: "final diagnostic" }] } },
         });
-      else await expect(recovery).resolves.toMatchObject({ backupId: "original" });
+      else await expect(recovery).resolves.toMatchObject({ removed: ["original"] });
       expect(posts).toBe(1);
       expect(dispatch).toHaveBeenCalledTimes(1);
       expect(reloaded.records()[0]?.fingerprint).toBe(admitted.fingerprint);
@@ -1337,10 +1343,10 @@ it("does not read or cancel an attempted child belonging to another API job", as
       truncated: false,
       operations: {
         [key]: {
-          kind: "backup.create",
+          kind: "extensionNetworks.remove",
           operationKey: key,
           operationId: "job1_foreignAttempt1234",
-          operation: { kind: "backup.create", backupId: "nightly" },
+          operation: { kind: "extensionNetworks.remove", extensionId: "nightly" },
           phase: "observing",
           cursor: 0,
           events: 0,
@@ -1356,8 +1362,8 @@ it("does not read or cancel an attempted child belonging to another API job", as
             parentDeadlineAt: 2000000000000,
             childOperationKey: key,
             childOperationFingerprint: opsOperationFingerprint({
-              kind: "backup.create",
-              backupId: "nightly",
+              kind: "extensionNetworks.remove",
+              extensionId: "nightly",
             }),
             requestedDeadlineAt: 2000000000000,
             attemptId: "5c0c9623-252c-41b6-8f99-41915ad38b12",
@@ -1375,8 +1381,8 @@ it("does not read or cancel an attempted child belonging to another API job", as
   };
   await executeAdminJobOperation(
     ctx,
-    { kind: "backup.create", backupId: "nightly" },
-    "admin-job.backup.create",
+    { kind: "extensionNetworks.remove", extensionId: "nightly" },
+    "admin-job.networks.remove",
     { client: client as never, operationKey: key },
   ).catch(() => undefined);
   expect(client.status).not.toHaveBeenCalled();
@@ -1410,12 +1416,12 @@ it.each(["log", "checkpoint", "output"])(
       };
     const key = "opk1_displacedObserver1";
     const id = "job1_displacedObserver1";
-    seedProjection(ctx, key, "backup.create");
+    seedProjection(ctx, key, "extensionNetworks.remove");
     const client = {
       execute: vi.fn().mockResolvedValue({
         execution: "async",
         ...identity,
-        kind: "backup.create",
+        kind: "extensionNetworks.remove",
         operationKey: key,
         operationId: id,
         state: "queued",
@@ -1424,11 +1430,11 @@ it.each(["log", "checkpoint", "output"])(
         await resume.promise;
         return {
           ...identity,
-          kind: "backup.create",
+          kind: "extensionNetworks.remove",
           operationId: id,
           operationKey: key,
           state: "succeeded",
-          result: { backupId: "nightly" },
+          result: { removed: ["nightly"], inUse: [] },
         };
       }),
       events: vi.fn().mockResolvedValue({
@@ -1442,7 +1448,7 @@ it.each(["log", "checkpoint", "output"])(
       cancel: vi.fn(),
       lookup: vi.fn().mockResolvedValue({
         ...identity,
-        kind: "backup.create",
+        kind: "extensionNetworks.remove",
         operationId: id,
         operationKey: key,
         state: "queued",
@@ -1450,8 +1456,8 @@ it.each(["log", "checkpoint", "output"])(
     };
     const result = executeAdminJobOperation(
       ctx,
-      { kind: "backup.create", backupId: "nightly" },
-      "admin-job.backup.create",
+      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      "admin-job.networks.remove",
       { client: client as never, operationKey: key },
     );
     const outcome = result.then(
@@ -1624,12 +1630,12 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
 
   it("sends no other operation the job reserved before the abort", async () => {
     const ctx = abortedContext();
-    const client = agentClient("backup.create");
+    const client = agentClient("extensionNetworks.remove");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "backup.create", backupId: "nightly" },
-        "admin-job.backup.create",
+        { kind: "extensionNetworks.remove", extensionId: "nightly" },
+        "admin-job.networks.remove",
         { client: client as never, pollIntervalMs: 1 },
       ),
     ).rejects.toBeDefined();
@@ -1639,12 +1645,12 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
   /** A `backup.create` the job reserved but never sent, and its requested deadline. */
   async function unsent() {
     const ctx = abortedContext();
-    const client = agentClient("backup.create");
+    const client = agentClient("extensionNetworks.remove");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "backup.create", backupId: "nightly" },
-        "admin-job.backup.create",
+        { kind: "extensionNetworks.remove", extensionId: "nightly" },
+        "admin-job.networks.remove",
         { client: client as never, pollIntervalMs: 1 },
       ),
     ).rejects.toBeDefined();
@@ -1709,7 +1715,7 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     const { ctx, client, reserved, deadlineAt } = await unsent();
     const late = {
       ...identity,
-      kind: "backup.create" as const,
+      kind: "extensionNetworks.remove" as const,
       operationKey: reserved.operationKey,
       operationId: "job1_admittedLate00000001",
     };
@@ -1985,7 +1991,7 @@ describe("resumed single-effect backup jobs", () => {
         truncated: false,
         operations: {
           [key]: {
-            kind: "backup.create",
+            kind: "extensionNetworks.remove",
             operationKey: key,
             operationId: "job1_scheduledBackup00001",
             fingerprint: "f".repeat(64),
@@ -2009,7 +2015,7 @@ describe("resumed single-effect backup jobs", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "backup.create", operationId);
+    seedProjection(ctx, operationKey, "extensionNetworks.remove", operationId);
     ctx.observationOnly = true;
     ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
     const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({
@@ -2017,7 +2023,7 @@ describe("resumed single-effect backup jobs", () => {
         ...identity,
         operationKey,
         operationId,
-        kind: "backup.create",
+        kind: "extensionNetworks.remove",
         state: "failed",
         errorClass: "runtime",
       }),
@@ -2025,7 +2031,9 @@ describe("resumed single-effect backup jobs", () => {
     } as never);
     try {
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
-      expect(ctx.log).toHaveBeenCalledWith("backup.create failed after job settlement (runtime).");
+      expect(ctx.log).toHaveBeenCalledWith(
+        "extensionNetworks.remove failed after job settlement (runtime).",
+      );
     } finally {
       client.mockRestore();
     }

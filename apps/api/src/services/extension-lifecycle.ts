@@ -14,7 +14,6 @@ import {
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
 import { reloadIntegrations } from "../integration-host";
-import { writeAuditLog } from "../utils/audit-log";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { JobObservationPending } from "./admin-job-failure";
@@ -26,7 +25,7 @@ import {
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
 import { assertExtensionActivated } from "./extension-activation";
-import { extensionRequirements } from "./extension-compatibility";
+import { extensionRequirements, releaseHeldBack } from "./extension-compatibility";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { removeExtensionData } from "./extension-data-removal";
 import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
@@ -62,9 +61,6 @@ export interface ExtensionDisablePayload {
   /** Null when the host or the platform itself asks. */
   actorId: string | null;
   reason: ExtensionDisabledReason;
-  /** Only on an advisory disable an earlier release queued. */
-  advisoryKey?: string;
-  resumeOnly?: boolean;
 }
 
 /**
@@ -89,21 +85,15 @@ function operationFailure(service: string, error: ApiOpsError): Error {
 export function disableExtension(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
+): Promise<{ id: string; services: number; integrations: number }> {
   return withExtensionChangeLock(() => disableExtensionNow(ctx, payload));
 }
 
 async function disableExtensionNow(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
+): Promise<{ id: string; services: number; integrations: number }> {
   const { id } = payload;
-  // A queued retry must not reverse an enable that won the change lock. The
-  // feed never stops an extension: an advisory disable an earlier release
-  // queued only finishes a teardown that has already begun.
-  const finishOnly = payload.resumeOnly === true || payload.reason === "advisory";
-  if (finishOnly && (await installedExtensionRecord(id))?.enabled !== false)
-    return { id, services: 0, integrations: 0, skipped: true };
   const workflow = await openExtensionWorkflow(ctx, payload);
   const { dockerComposeAction, renderAndPersistCompose } = extensionEffects(workflow, ctx);
   // Kept with the job, so a resumed run compares with what the consumers had
@@ -138,6 +128,8 @@ async function disableExtensionNow(
     await setExtensionEnabled(tx, id, false);
     return null;
   });
+  // A disabled extension's code stays out through its flag; it holds nothing else.
+  releaseHeldBack(id);
   let integrationsReloaded = false;
   if (integrationIds.length > 0) {
     try {
@@ -236,35 +228,11 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
     id: payload.id,
     actorId: typeof payload.actorId === "string" ? payload.actorId : null,
     reason: payload.reason as ExtensionDisabledReason,
-    ...(payload.resumeOnly === true ? { resumeOnly: true } : {}),
-    ...(typeof payload.advisoryKey === "string" ? { advisoryKey: payload.advisoryKey } : {}),
   };
 }
 
-/**
- * Whether the platform started this disable itself: a stop of an extension
- * this release cannot run, or the finish of a teardown already begun. An
- * operator's disable, the host's included, is recorded where it was asked for.
- */
-function startedByPlatform(payload: ExtensionDisablePayload): boolean {
-  return payload.actorId === null && (payload.reason !== "admin" || payload.resumeOnly === true);
-}
-
 export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record<string, unknown>> {
-  const payload = disablePayload(ctx.payload);
-  const result = await disableExtension(ctx, payload);
-  if (!result.skipped && startedByPlatform(payload))
-    await writeAuditLog({
-      actorId: null,
-      action: "extension.disable",
-      targetId: payload.id,
-      details: {
-        jobId: ctx.jobId,
-        reason: payload.reason,
-        ...(payload.advisoryKey ? { advisoryKey: payload.advisoryKey } : {}),
-      },
-    });
-  return result;
+  return disableExtension(ctx, disablePayload(ctx.payload));
 }
 
 export interface ExtensionEnablePayload {
@@ -494,7 +462,9 @@ async function enableExtensionNow(
 
   await applyChangedCapabilityConsumers(ctx, before, snapshot.name);
   // The job only gets here when this release can run the extension, so the
-  // notice that it could not is over. The enabled state is committed already.
+  // notice that it could not is over and its code is not held back. The
+  // enabled state is committed already.
+  releaseHeldBack(id);
   await resolveAttention(`extension-incompatible:${id}`).catch((error) =>
     ctx
       .log(`The incompatibility notice could not be cleared: ${(error as Error).message}`, "stderr")

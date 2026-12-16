@@ -23,6 +23,10 @@ const transport = vi.hoisted(() => {
 });
 vi.mock("../src/lib/extension-host", () => transport);
 const { HostExtensionError } = transport;
+// The backup before an update, on the host.
+const backups = vi.hoisted(() => ({ createPreExtensionUpdateBackup: vi.fn() }));
+vi.mock("../src/commands/backup", () => backups);
+const BACKUP = "pre-extension-update-synthetic-2026-12-15T00-00-00Z";
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
@@ -221,6 +225,7 @@ beforeEach(() => {
   // An unexpected host call fails with text that must never be printed.
   for (const spy of [hostPreview, hostInstall, hostUpdate, transport.changeHostExtension])
     spy.mockReset().mockRejectedValue(new Error("SECRET_SENTINEL unexpected host call"));
+  backups.createPreExtensionUpdateBackup.mockReset().mockResolvedValue({ name: BACKUP });
 });
 afterEach(() => {
   rmSync(sessionDir, { recursive: true, force: true });
@@ -892,20 +897,21 @@ describe("review, install and update on the host", () => {
   });
 
   describe("update", () => {
-    it("checks a fresh review of the same id, then queues the update with a backup", async () => {
+    it("checks a fresh review of the same id, backs up on the host, then queues the update", async () => {
       reviewedBy(preview);
       hostUpdate.mockResolvedValueOnce(queued);
       await host("update", "synthetic", "--confirmation", fingerprint, "--set", "instanceId=x");
       expect(hostPreview).toHaveBeenCalledWith({ id: "synthetic" });
+      expect(backups.createPreExtensionUpdateBackup).toHaveBeenCalledWith("synthetic");
       expect(hostUpdate).toHaveBeenCalledWith({
         id: "synthetic",
         confirmation: fingerprint,
         settings: { instanceId: "x" },
-        backup: true,
       });
-      expect(hostPreview.mock.invocationCallOrder[0]).toBeLessThan(
-        hostUpdate.mock.invocationCallOrder[0] ?? 0,
-      );
+      const backupOrder = backups.createPreExtensionUpdateBackup.mock.invocationCallOrder[0] ?? 0;
+      expect(hostPreview.mock.invocationCallOrder[0]).toBeLessThan(backupOrder);
+      expect(backupOrder).toBeLessThan(hostUpdate.mock.invocationCallOrder[0] ?? 0);
+      expect(stdout()).toContain(`Created the backup ${BACKUP} before the update.`);
       expect(stdout()).toContain("Update queued (job job-synthetic-1).");
       expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
       expect(hostInstall).not.toHaveBeenCalled();
@@ -915,11 +921,21 @@ describe("review, install and update on the host", () => {
       reviewedBy(noPorts);
       hostUpdate.mockResolvedValueOnce(queued);
       await host("update", "synthetic", "--confirmation", fingerprint);
-      expect(hostUpdate).toHaveBeenCalledWith({
-        id: "synthetic",
-        confirmation: fingerprint,
-        backup: true,
-      });
+      expect(hostUpdate).toHaveBeenCalledWith({ id: "synthetic", confirmation: fingerprint });
+    });
+
+    it("queues nothing when the backup fails, and names the cause inertly", async () => {
+      reviewedBy(noPorts);
+      backups.createPreExtensionUpdateBackup.mockRejectedValueOnce(
+        new Error("Backup store is busy\u001b[31m"),
+      );
+      await host("update", "synthetic", "--confirmation", fingerprint);
+      expect(process.exitCode).toBe(1);
+      expect(stderr()).toContain(
+        "The backup before the update failed, so the update was not asked for. Nothing was changed. Backup store is busy\\u001b[31m",
+      );
+      expect(stderr()).not.toContain("\u001b");
+      expectNoHostChange();
     });
 
     it("refuses an update without --confirmation before anything", async () => {
@@ -930,10 +946,11 @@ describe("review, install and update on the host", () => {
       expectNoHostChange();
     });
 
-    it("refuses a stale confirmation even if the new snapshot has no ports", async () => {
+    it("refuses a stale confirmation even if the new snapshot has no ports, before any backup", async () => {
       reviewedBy(noPorts);
       await expectHostFailure(["update", "synthetic", "--confirmation", "c".repeat(64)]);
       expectNoHostChange();
+      expect(backups.createPreExtensionUpdateBackup).not.toHaveBeenCalled();
     });
   });
 

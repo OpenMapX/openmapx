@@ -126,21 +126,21 @@ describe("reviewed durable admission boundary", () => {
 
   it("dispatches and persists only the server-owned operation snapshot after a claim mutates its reference", async () => {
     let sourceReference: OpsOperation | undefined;
-    let persistedServiceIds: readonly string[] | undefined;
+    let persistedKeep: readonly string[] | undefined;
     const journal: OpsJobJournal = {
       records: () => [],
       foreignRecords: () => [],
       replace: async (records) => {
-        if (sourceReference?.kind === "backup.create") {
+        if (sourceReference?.kind === "extensionVolumes.remove") {
           try {
-            sourceReference.scope?.serviceIds.splice(0, 1, "traefik");
+            sourceReference.keep?.splice(0, 1, "openmapx_other");
           } catch {
             // A server-owned frozen operation is intentionally immutable.
           }
         }
         const operation = records[0]?.operation;
-        if (operation?.kind === "backup.create") {
-          persistedServiceIds = structuredClone(operation.scope?.serviceIds);
+        if (operation?.kind === "extensionVolumes.remove") {
+          persistedKeep = structuredClone(operation.keep);
         }
       },
     };
@@ -154,16 +154,16 @@ describe("reviewed durable admission boundary", () => {
             operation: structuredClone(operation),
             fingerprint,
             source: "trusted-data",
-            capability: { revisionId: "backup-revision-1", values: {} },
+            capability: { revisionId: "volumes-revision-1", values: {} },
           };
         },
       },
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation) => {
-        if (operation.kind === "backup.create") {
-          dispatched.push([...(operation.scope?.serviceIds ?? [])]);
-          return { backupId: operation.backupId };
+        if (operation.kind === "extensionVolumes.remove") {
+          dispatched.push([...(operation.keep ?? [])]);
+          return { removed: [], inUse: [], platformOwned: [] };
         }
         throw new Error("unexpected operation");
       },
@@ -173,11 +173,7 @@ describe("reviewed durable admission boundary", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        {
-          kind: "backup.create",
-          backupId: "backup_1",
-          scope: { serviceIds: ["redis"] },
-        },
+        { kind: "extensionVolumes.remove", extensionId: "maps", keep: ["openmapx_redis"] },
         "ops1_ownedSnapshot000",
         key("opk1_ownedSnapshot000"),
       ),
@@ -186,8 +182,8 @@ describe("reviewed durable admission boundary", () => {
     for (let attempt = 0; attempt < 100 && dispatched.length === 0; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    expect(persistedServiceIds).toEqual(["redis"]);
-    expect(dispatched).toEqual([["redis"]]);
+    expect(persistedKeep).toEqual(["openmapx_redis"]);
+    expect(dispatched).toEqual([["openmapx_redis"]]);
     await app.close();
   });
 

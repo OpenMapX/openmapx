@@ -47,6 +47,8 @@ export const OPS_SETTLEMENT_MS = 30_000 as const;
 const futureBudgets: Readonly<Record<string, number>> = {
   "artifactTransfer.import": 72 * 3600_000,
   "artifactTransfer.export": 72 * 3600_000,
+  // The host's `openmapx backup create`, and its service leases.
+  "backup.create": 12 * 3600_000,
   "catalog.validate": 72 * 3600_000,
   "catalog.activate": 3600_000,
   "data.overturePull": 24 * 3600_000,

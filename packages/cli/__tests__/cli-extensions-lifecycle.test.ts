@@ -27,6 +27,7 @@ const hostTransport = vi.hoisted(() => ({
 vi.mock("../src/lib/extension-host", () => hostTransport);
 const offlineDisable = vi.hoisted(() => vi.fn(async () => 0));
 vi.mock("../src/commands/extensions-offline", () => ({ disableExtensionOffline: offlineDisable }));
+vi.mock("../src/commands/backup", () => ({ createPreExtensionUpdateBackup: vi.fn() }));
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
