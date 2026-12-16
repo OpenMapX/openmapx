@@ -1,13 +1,6 @@
 import { and, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "../db";
-import {
-  adminAuditLog,
-  adminJob,
-  appLog,
-  configurationMigrationPreview,
-  dataManagerJob,
-  verification,
-} from "../db/schema";
+import { adminAuditLog, adminJob, appLog, dataManagerJob, verification } from "../db/schema";
 import {
   preservationAllowsDeletion,
   withPreservationRetentionLock,
@@ -71,7 +64,6 @@ export async function pruneCompletedJobs(days: number): Promise<number> {
         and(
           lt(adminJob.finishedAt, cutoff),
           noUnsettledManagedOperation(),
-          sql`NOT EXISTS (SELECT 1 FROM ${configurationMigrationPreview} WHERE ${configurationMigrationPreview.consumedByJobId} = ${adminJob.id})`,
           sql`(coalesce(${adminJob.protocol}->'operations'->>'version','') <> '1' OR${adminJob.finishedAt} < ${new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString()}::timestamptz)`,
           preservationAllowsDeletion({
             registrationId: "admin-jobs-attribution",

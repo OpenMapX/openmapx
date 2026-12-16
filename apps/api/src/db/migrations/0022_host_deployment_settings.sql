@@ -7,7 +7,11 @@ DROP TABLE "platform_configuration_preview" CASCADE;--> statement-breakpoint
 ALTER TABLE "admin_action_reauthentication" DROP CONSTRAINT "admin_action_reauthentication_purpose_check";--> statement-breakpoint
 ALTER TABLE "admin_job" DROP CONSTRAINT "admin_job_type_check";--> statement-breakpoint
 ALTER TABLE "system_setting" DROP CONSTRAINT "system_setting_key_check";--> statement-breakpoint
+ALTER TABLE "configuration_migration_preview" DROP CONSTRAINT "configuration_migration_preview_consumed_by_job_id_fkey";
+--> statement-breakpoint
+DROP INDEX "configuration_migration_preview_consumed_by_job_id_idx";--> statement-breakpoint
 ALTER TABLE "admin_action_reauthentication" DROP COLUMN "auth_policy_revision";--> statement-breakpoint
+ALTER TABLE "configuration_migration_preview" DROP COLUMN "consumed_by_job_id";--> statement-breakpoint
 ALTER TABLE "session_auth_assurance" DROP COLUMN "origin_independent_password_login";--> statement-breakpoint
 ALTER TABLE "admin_action_reauthentication" ADD CONSTRAINT "admin_action_reauthentication_purpose_check" CHECK ("admin_action_reauthentication"."purpose" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export'));--> statement-breakpoint
 ALTER TABLE "admin_job" ADD CONSTRAINT "admin_job_type_check" CHECK ("admin_job"."type" IN ('backup.copy.run', 'backup.schedule.run', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'extension.disable', 'extension.enable', 'extension.install', 'extension.purge', 'extension.remove', 'integration.binding.apply', 'integration.reload', 'service.apply', 'service.restart', 'system.diagnostics.collect', 'system.update'));--> statement-breakpoint

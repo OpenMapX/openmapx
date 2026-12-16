@@ -116,7 +116,7 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
                     refreshed.entries.some((e) => e.status === "denied"))
               )
                 throw new MigrationConflict();
-              await consumeMigrationStage(stage, ctx.jobId, tx);
+              await consumeMigrationStage(stage, tx);
               if (stage.kind === "credentials") {
                 if (!input.proof) throw new MigrationConflict();
                 await new AdminActionReauthentication(tx).consume(

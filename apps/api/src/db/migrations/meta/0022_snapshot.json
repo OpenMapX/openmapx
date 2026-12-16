@@ -1,5 +1,5 @@
 {
-  "id": "9d3d7289-58c5-43a2-af7a-7d7218d2990b",
+  "id": "6af55463-4e14-406d-be14-1a9f230ff7b8",
   "prevId": "5042bea2-7596-4463-9104-8889a4f965c3",
   "version": "7",
   "dialect": "postgresql",
@@ -1973,12 +1973,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "consumed_by_job_id": {
-          "name": "consumed_by_job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1988,21 +1982,6 @@
         }
       },
       "indexes": {
-        "configuration_migration_preview_consumed_by_job_id_idx": {
-          "name": "configuration_migration_preview_consumed_by_job_id_idx",
-          "columns": [
-            {
-              "expression": "consumed_by_job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "configuration_migration_preview_actor_user_id_kind_idx": {
           "name": "configuration_migration_preview_actor_user_id_kind_idx",
           "columns": [
@@ -2052,19 +2031,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "configuration_migration_preview_consumed_by_job_id_fkey": {
-          "name": "configuration_migration_preview_consumed_by_job_id_fkey",
-          "tableFrom": "configuration_migration_preview",
-          "tableTo": "admin_job",
-          "columnsFrom": [
-            "consumed_by_job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
