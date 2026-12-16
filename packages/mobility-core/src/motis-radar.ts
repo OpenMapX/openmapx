@@ -138,6 +138,7 @@ export async function getMotisVehicleRadar(
   instance: MotisInstance,
   bbox: BBox,
   zoom = 13,
+  options: { throwOnError?: boolean } = {},
 ): Promise<VehiclePosition[]> {
   const [west, south, east, north] = bbox;
   const nowMs = Date.now();
@@ -153,7 +154,7 @@ export async function getMotisVehicleRadar(
         precision: RADAR_PRECISION,
       },
     });
-    if (!Array.isArray(data)) return [];
+    if (!Array.isArray(data)) throw new Error("MOTIS vehicle radar unavailable");
     return tripSegmentsToVehicles(
       {
         prefix: instance.prefix,
@@ -163,7 +164,8 @@ export async function getMotisVehicleRadar(
       },
       data,
     );
-  } catch {
+  } catch (error) {
+    if (options.throwOnError) throw error;
     return [];
   }
 }

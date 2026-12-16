@@ -119,14 +119,14 @@ export async function runSchedulePlan(
     warnings.push({ kind: "provider-fallback", from, to });
   };
 
+  let emptyProvider: ResolvedProvider | undefined;
   const callChain: ChainCall = async (waypoints, options) => {
     let lastError: unknown;
     let previousId: string | undefined;
-    // An engine that finds no route says so; the next may still find one, so
-    // "no route" is the answer only once none does, as for plain directions.
     let noRoute = false;
     for (const entry of eligible) {
       const candidate = entry.resolved;
+      if (candidate.partial && noRoute) break;
       const startedAt = performance.now();
       let route: Route | undefined;
       try {
@@ -144,6 +144,10 @@ export async function runSchedulePlan(
       if (!route) {
         hooks.onProviderCall?.(candidate.integrationId, "empty", performance.now() - startedAt);
         previousId = candidate.integrationId;
+        if (candidate.coverage && candidate.coverage !== "unknown") {
+          emptyProvider = candidate;
+          return null;
+        }
         noRoute = true;
         continue;
       }
@@ -189,7 +193,9 @@ export async function runSchedulePlan(
       waypoints: request.waypoints,
       routes,
       activeRouteIndex: 0,
-      provider: lastCall?.servedBy.resolved.integrationId,
+      provider: lastCall?.servedBy.resolved.integrationId ?? emptyProvider?.integrationId,
+      ...((contributors.some((entry) => entry.resolved.partial) ||
+        (emptyProvider?.partial && !routes.length)) && { partial: "area" }),
       schedule,
       fidelity: fidelityFor(worstSupport(contributors.map((entry) => entry.level))),
       temporal,

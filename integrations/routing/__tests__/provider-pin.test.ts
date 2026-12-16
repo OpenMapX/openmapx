@@ -1,3 +1,4 @@
+import type { CoveragePolygon } from "@openmapx/core/coverage";
 import { describe, expect, it, vi } from "vitest";
 import {
   createDirectionsCacheIdentity,
@@ -145,5 +146,151 @@ describe("an engine that finds no route", () => {
     await environment.getHandler("/directions")({ query: unpinned }, reply);
     expect(reply.code).toBe(200);
     expect(reply.body).toMatchObject({ routes: [], provider: "routing-first" });
+  });
+});
+
+describe("regional directions", () => {
+  // Synthetic border with a narrow notch just east of Aachen.
+  const region = {
+    outer: [
+      [
+        [6, 47],
+        [15, 47],
+        [15, 55],
+        [6.095, 55],
+        [6.095, 50.7],
+        [6.094, 50.7],
+        [6.094, 55],
+        [6, 55],
+        [6, 47],
+      ],
+    ],
+    exclusions: [],
+  } as const;
+  const berlin = "13.4,52.5;13.5,52.5";
+  function environment() {
+    let boundaries = [region] as readonly CoveragePolygon[];
+    const order = ["routing-local", "routing-hosted"];
+    const local = vi.fn(async () => createDirectionsResult([]));
+    const hosted = vi.fn(async () =>
+      createDirectionsResult([
+        {
+          geometry: [
+            [1, 1],
+            [2, 2],
+          ],
+          contributors: [{ sourceId: "hosted", name: "Hosted" }],
+          duration: 3,
+          distance: 4,
+          legs: [],
+          steps: [],
+          mode: "driving",
+        } as never,
+      ]),
+    );
+    const withCache = vi.fn(async (_key: string, _ttl: number, run: () => Promise<unknown>) =>
+      run(),
+    );
+    const api = createRoutingHandlerEnvironment({
+      routingProviders: [
+        {
+          integrationId: "routing-local",
+          providerId: "local",
+          getCoverage: () => boundaries,
+          getRoute: local,
+          optimizeRoute: local,
+        },
+        {
+          integrationId: "routing-hosted",
+          providerId: "hosted",
+          getRoute: hosted,
+          optimizeRoute: hosted,
+        },
+      ],
+      contextOverrides: { getProviderOrder: () => order, cache: { withCache } as never },
+    });
+    async function request(waypoints: string, provider?: string, path = "/directions") {
+      const reply = createRoutingTestReply();
+      await api.getHandler(path)(
+        { query: { waypoints, mode: "driving", ...(provider && { provider }) } },
+        reply,
+      );
+      expect(reply.code).toBe(200);
+      expect(reply.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+      return reply.body;
+    }
+    return {
+      local,
+      hosted,
+      request,
+      order,
+      withCache,
+      moveBoundary: () => {
+        boundaries = [
+          {
+            ...region,
+            exclusions: [
+              [
+                [13, 52],
+                [14, 52],
+                [14, 53],
+                [13, 53],
+                [13, 52],
+              ],
+            ],
+          },
+        ];
+      },
+    };
+  }
+  it.each([
+    ["Tokyo", "139.7,35.6;139.8,35.7"],
+    ["Aachen to Liège", "6.08,50.775;5.57,50.63"],
+    ["both ends inside across the notch", "6.08,50.775;6.11,50.775"],
+    ["intermediate stop outside", "6.08,50.775;5.57,50.63;6.09,50.78"],
+  ])("asks only the next provider for %s", async (_, points) => {
+    const { request, local, hosted } = environment();
+    expect(await request(points)).toMatchObject({
+      provider: "routing-hosted",
+      routes: [{ duration: 3, contributors: [{ sourceId: "hosted" }] }],
+    });
+    expect(local).not.toHaveBeenCalled();
+    expect(hosted).toHaveBeenCalledOnce();
+  });
+  it("stops on a covered empty, then re-evaluates order and coverage", async () => {
+    const { request, local, hosted, order, withCache, moveBoundary } = environment();
+    expect(await request(berlin)).toMatchObject({ provider: "routing-local", routes: [] });
+    expect(hosted).not.toHaveBeenCalled();
+    order.reverse();
+    expect(await request(berlin)).toMatchObject({ provider: "routing-hosted" });
+    order.reverse();
+    moveBoundary();
+    expect(await request(berlin)).toMatchObject({ provider: "routing-hosted" });
+    expect(local).toHaveBeenCalledOnce();
+    expect(withCache).not.toHaveBeenCalled();
+  });
+  it("tries the next provider after failure and marks a last-resort answer even when empty", async () => {
+    const { request, local, hosted } = environment();
+    local.mockRejectedValueOnce(new Error("down"));
+    expect(await request(berlin)).toMatchObject({ provider: "routing-hosted" });
+    hosted.mockRejectedValueOnce(new Error("down"));
+    const crossing = "6.08,50.775;5.57,50.63";
+    expect(await request(crossing)).toMatchObject({
+      provider: "routing-local",
+      partial: "area",
+      routes: [],
+    });
+    expect(await request(crossing, "routing-local")).toMatchObject({
+      provider: "routing-local",
+      partial: "area",
+    });
+    expect(hosted).toHaveBeenCalledTimes(2);
+  });
+  it("orders optimized directions before contacting an engine", async () => {
+    const { request, local } = environment();
+    expect(
+      await request("6.08,50.775;6.11,50.775;6.12,50.775", undefined, "/directions/optimize"),
+    ).toMatchObject({ provider: "routing-hosted" });
+    expect(local).not.toHaveBeenCalled();
   });
 });

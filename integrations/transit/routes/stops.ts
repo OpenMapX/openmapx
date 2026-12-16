@@ -43,6 +43,7 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
           .send({ error: "Invalid or missing bbox params (sw_lat, sw_lng, ne_lat, ne_lng)" });
         return;
       }
+      reply.header("Cache-Control", "no-store");
       const result = await orchestrator.getStopsInBbox(
         bbox,
         parseModes(scalarQueries(req.query).modes),
@@ -66,7 +67,7 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
       const latDelta = radiusMeters / 111_320;
       const lngDelta = radiusMeters / (111_320 * Math.cos((lat * Math.PI) / 180));
       const bbox: BBox = [lng - lngDelta, lat - latDelta, lng + lngDelta, lat + latDelta];
-      reply.header("Cache-Control", "public, max-age=300, s-maxage=300");
+      reply.header("Cache-Control", "no-store");
       const result = await orchestrator.getStopsInBbox(
         bbox,
         parseModes(scalarQueries(req.query).modes),

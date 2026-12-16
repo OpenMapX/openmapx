@@ -5829,6 +5829,9 @@
           "optimizedOrder?": {
             "signature": "number[] | undefined"
           },
+          "partial?": {
+            "signature": "\"area\" | undefined"
+          },
           "provider?": {
             "signature": "string | undefined"
           },
@@ -6295,6 +6298,9 @@
         "members": {
           "admissionCeiling?": {
             "signature": "(() => undefined | { perMinute: number; perDay: number; }) | undefined"
+          },
+          "getCoverage?": {
+            "signature": "(() => readonly CoveragePolygon[] | undefined) | undefined"
           },
           "getIsochrone?": {
             "signature": "((origin: [number, number], mode: IsochroneTravelMode, contourMinutes: number[]) => Promise<IsochroneResult>) | undefined"
@@ -8698,6 +8704,9 @@
           "getArrivals?": {
             "signature": "((stopId: string, minutes: number) => Promise<MobilityResult<Departure[]>>) | undefined"
           },
+          "getCoverage?": {
+            "signature": "(() => readonly CoveragePolygon[] | undefined) | undefined"
+          },
           "getDepartures?": {
             "signature": "((stopId: string, minutes: number) => Promise<MobilityResult<Departure[]>>) | undefined"
           },
@@ -10633,6 +10642,18 @@
         },
         "qualifyingPollutants": {
           "signature": "Pollutant[]"
+        }
+      },
+      "signature": ""
+    },
+    "CoveragePolygon": {
+      "kind": "interface",
+      "members": {
+        "exclusions": {
+          "signature": "readonly (readonly (readonly [number, number])[])[]"
+        },
+        "outer": {
+          "signature": "readonly (readonly (readonly [number, number])[])[]"
         }
       },
       "signature": ""

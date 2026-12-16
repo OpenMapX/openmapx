@@ -146,6 +146,39 @@ describe("POST /directions/ev — input hardening", () => {
       ],
     });
 
+  it("stops an EV plan after a covered no-route answer", async () => {
+    const second = vi.fn(async () => makeDirectionsResult());
+    const environment = createRoutingHandlerEnvironment({
+      routingProviders: [
+        {
+          integrationId: "routing-first",
+          providerId: "first",
+          priority: 1,
+          getRoute: async () => noRoute(),
+          getCoverage: () => [
+            {
+              outer: [
+                [
+                  [-1, 49],
+                  [3, 49],
+                  [3, 51],
+                  [-1, 51],
+                  [-1, 49],
+                ],
+              ],
+              exclusions: [],
+            },
+          ],
+        },
+        { integrationId: "routing-second", providerId: "second", priority: 2, getRoute: second },
+      ],
+    });
+    const reply = createRoutingTestReply();
+    await environment.getHandler("/directions/ev")({ body: VALID_BODY }, reply);
+    expect(reply.body).toMatchObject({ provider: "routing-first", routes: [] });
+    expect(second).not.toHaveBeenCalled();
+  });
+
   it("asks the next engine when the first finds no route", async () => {
     const environment = twoEngines(
       async () => noRoute(),

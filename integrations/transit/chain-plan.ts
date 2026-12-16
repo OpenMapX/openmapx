@@ -92,6 +92,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
     Math.max(0, args.waypoints.length - 1),
   ).fill(undefined);
   let provider: string | undefined;
+  let partial = false;
 
   const runSegment = async (
     segmentIndex: number,
@@ -112,6 +113,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
 
     const result = await args.planTrip(request);
     if (!result.data) throw new TransitChainUnavailableError();
+    partial ||= result.freshness.isPartial === true;
     const options = captureTransitContributors(result.data.itineraries, result.attributions);
     const itineraries = pinArrival
       ? options.filter((option) => {
@@ -269,6 +271,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
         ]),
       ),
     },
+    ...(partial ? { partial: "area" as const } : {}),
     segments: solved,
     schedule,
     fidelity: fidelityFor(level),

@@ -260,6 +260,8 @@ export interface Route extends ContributingRecord {
 }
 
 export interface DirectionsResult {
+  /** Only a regional engine could answer, outside its known coverage. */
+  partial?: "area";
   waypoints: LngLat[];
   routes: Route[];
   activeRouteIndex: number;

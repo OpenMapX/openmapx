@@ -33,6 +33,8 @@ export interface ChainedTripSegment extends ContributingRecord {
 
 /** A multi-stop transit trip planned around per-waypoint constraints. */
 export interface ChainedTripPlan extends ContributingRecord {
+  /** Only a regional engine could answer, outside its known coverage. */
+  partial?: "area";
   fieldContributors?: FieldContributors;
   segments: ChainedTripSegment[];
   schedule: TripSchedule;

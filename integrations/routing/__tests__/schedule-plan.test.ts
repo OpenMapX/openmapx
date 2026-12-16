@@ -312,6 +312,16 @@ describe("retained schedule provider metadata", () => {
     },
   );
 
+  it("keeps a regional answer marked incomplete even when every scheduled leg is unreachable", async () => {
+    const local = provider({ id: "local", temporal: APPROXIMATE }, async (waypoints) =>
+      noRouteOf(waypoints),
+    );
+    const result = await runSchedulePlan(windowedRequest(), [
+      { ...local, partial: true, coverage: "partial" },
+    ]);
+    expect(result).toMatchObject({ routes: [], provider: "local", partial: "area" });
+  });
+
   it("does not advertise any serving provider or support when every leg is unreachable", async () => {
     const dead = vi.fn<GetRoute>(async (waypoints) => noRouteOf(waypoints));
     const result = await runSchedulePlan(windowedRequest(), [

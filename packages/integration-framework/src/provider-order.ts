@@ -1,3 +1,4 @@
+import type { CoverageAnswer } from "@openmapx/core/coverage";
 import type { HostIntegrationContext } from "./context";
 import type { ProviderDomain } from "./contracts/provider-shapes";
 import type { LoadedIntegration } from "./loader";
@@ -302,6 +303,20 @@ export function collectOrderedProviders<T>(
   )
     .filter((entry) => entry.listed || options.unlisted !== "exclude")
     .map(({ integrationId, provider }) => ({ integrationId, provider }));
+}
+
+/** Keep operator order within each group. Take the coverage snapshot once,
+ * before any provider call, so a refresh cannot move an engine mid-chain. */
+export function orderByCoverage<T>(
+  providers: readonly T[],
+  classify: (provider: T) => CoverageAnswer,
+) {
+  return providers
+    .map((candidate) => {
+      const coverage = classify(candidate);
+      return { candidate, coverage, partial: coverage === "partial" || coverage === "not-covered" };
+    })
+    .sort((a, b) => Number(a.partial) - Number(b.partial));
 }
 
 /**

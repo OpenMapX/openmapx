@@ -10,6 +10,7 @@ import type {
   TemporalCapabilities,
   TravelMode,
 } from "@openmapx/core";
+import type { CoveragePolygon } from "@openmapx/core/coverage";
 import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 
 export type {
@@ -46,6 +47,8 @@ export type {
 } from "@openmapx/core";
 
 export interface RoutingProvider {
+  /** Live regional boundaries. Undefined when the engine's extent is unknown. */
+  getCoverage?(): readonly CoveragePolygon[] | undefined;
   readonly id: string;
   readonly supportedModes: TravelMode[];
   /**

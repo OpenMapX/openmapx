@@ -625,3 +625,118 @@ it("discards ordinary refresh data if the source becomes disallowed during acqui
     ),
   ).toMatchObject({ status: "gone", result: { data: null } });
 });
+
+describe("regional transit", () => {
+  const area = {
+    outer: [
+      [
+        [6, 47],
+        [15, 47],
+        [15, 55],
+        [6, 55],
+        [6, 47],
+      ],
+    ],
+    exclusions: [
+      [
+        [8, 48],
+        [8.001, 48],
+        [8.001, 54],
+        [8, 54],
+        [8, 48],
+      ],
+    ],
+  } as const;
+  const answer = () => vi.fn().mockResolvedValue(withAttribution([], ATTR, freshnessNow()));
+  function engine(id: string, local: boolean) {
+    return makeProvider({
+      id,
+      prefix: `${id}:`,
+      role: local ? "baseline" : "fallback",
+      getCoverage: () => (local ? [area] : undefined),
+      planTrip: answer(),
+      getStopsInBbox: answer(),
+      getRoutesInBbox: answer(),
+      getVehicleRadar: answer(),
+    });
+  }
+  const api = (...providers: TransitProvider[]) =>
+    createTransitOrchestrator(makeCtx(providers, { isHealthy: async () => true }));
+  const crossing = { from: { lng: 7, lat: 50 }, to: { lng: 9, lat: 50 } };
+  it("keeps a local empty final and selects the actual fallback planner for a gap or Tokyo", async () => {
+    const local = engine("ms", true),
+      hosted = engine("mo", false);
+    const service = api(local, hosted);
+    expect(await service.planTrip({ ...crossing, to: { lng: 7.5, lat: 50 } })).toMatchObject({
+      planner: { providerId: "ms" },
+      data: { itineraries: [] },
+    });
+    expect(hosted.planTrip).not.toHaveBeenCalled();
+    for (const request of [
+      crossing,
+      { from: { lng: 139, lat: 35 }, to: { lng: 139.1, lat: 35.1 } },
+    ]) {
+      expect(await service.planTrip(request)).toMatchObject({
+        planner: { providerId: "mo" },
+        data: { provider: "mo" },
+      });
+    }
+    expect(local.planTrip).toHaveBeenCalledOnce();
+    expect(hosted.planTrip).toHaveBeenCalledTimes(2);
+  });
+  it("credits only the planner answering the crossing, including its itinerary", async () => {
+    const hosted = engine("mo", false);
+    const receipts = [{ sourceId: "cloud", name: "Hosted" }];
+    hosted.planTrip = vi.fn().mockResolvedValue(
+      withAttribution(
+        [
+          {
+            from: crossing.from,
+            to: crossing.to,
+            itineraries: [
+              {
+                duration: 1,
+                startTime: "a",
+                endTime: "b",
+                transfers: 0,
+                walkDistance: 0,
+                legs: [],
+              },
+            ],
+          },
+        ],
+        receipts,
+        freshnessNow(),
+      ),
+    );
+    const result = await api(engine("ms", true), hosted).planTrip(crossing);
+    expect(result.planner?.providerId).toBe("mo");
+    expect(result.attributions).toEqual(receipts);
+    expect(result.data?.itineraries[0]?.contributors).toEqual(receipts);
+  });
+  it("marks the regional plan after a hosted failure", async () => {
+    const local = engine("ms", true),
+      hosted = engine("mo", false);
+    hosted.planTrip = vi.fn().mockRejectedValueOnce(new Error("down"));
+    expect(await api(local, hosted).planTrip(crossing)).toMatchObject({
+      planner: { providerId: "ms" },
+      freshness: { isPartial: true },
+    });
+  });
+  it.each(["getStopsInBbox", "getRoutesInBbox", "getVehicleRadar"] as const)(
+    "checks all of the %s viewport, even with no ring vertex in it",
+    async (method) => {
+      const local = engine("ms", true),
+        hosted = engine("mo", false);
+      const service = api(local, hosted);
+      await service[method]([7, 49, 7.5, 51]);
+      expect(hosted[method]).not.toHaveBeenCalled();
+      await service[method]([7, 49, 9, 51]);
+      expect(hosted[method]).toHaveBeenCalledOnce();
+      expect(local[method]).toHaveBeenCalledOnce();
+      expect(await api(local)[method]([7, 49, 9, 51])).toMatchObject({
+        freshness: { isPartial: true },
+      });
+    },
+  );
+});
