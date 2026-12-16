@@ -2496,26 +2496,6 @@ export class CrashHost {
     };
   }
 
-  /** Submits the admin panel's queued action for one service. */
-  async serviceAction(
-    service: string,
-    action: "start" | "stop" | "restart" | "apply",
-  ): Promise<Submission> {
-    const response = await this.api(
-      "POST",
-      `/api/admin/services/${service}/action`,
-      { action },
-      // The admin panel names each intent with a key it keeps for retries.
-      { fresh: true, headers: { "idempotency-key": `crash-point-${randomUUID()}` } },
-    );
-    const jobId = (response.body as { jobId?: unknown })?.jobId;
-    return {
-      status: response.status,
-      body: response.body,
-      ...(typeof jobId === "string" ? { jobId } : {}),
-    };
-  }
-
   /** The agent operations the API submitted, as the agent admitted them. */
   agentOperations(
     kind?: string,

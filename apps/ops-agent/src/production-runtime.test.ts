@@ -209,9 +209,7 @@ describe("assembled production service authority", () => {
     const inspect = { kind: "services.inspect" } as const,
       status = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect)),
       motis = status.services.find((service) => service.serviceId === "motis");
-    for (const action of ["start", "apply"] as const)
-      expect(motis?.actions[action]).toMatchObject({ available: false, reason: "unavailable" });
-    expect(motis?.actions.update).toMatchObject({ available: false, reason: "host_only" });
+    expect(Object.keys(motis?.actions ?? {})).toEqual(["logs"]);
     expect(host.calls.some((args) => args.includes("up") || args.includes("pull"))).toBe(false);
   }, 60000);
   it("refuses a foreign native Compose dependency before an actual normal Start can recreate the coordinator", async () => {
@@ -331,7 +329,7 @@ describe("assembled production service authority", () => {
       fingerprint: "b".repeat(64),
       deadlineAt,
     },
-    ownerKind: "service.restart",
+    ownerKind: "service.remove",
     targets,
     state: "held",
     children: [],
@@ -547,7 +545,7 @@ describe("assembled production service authority", () => {
               fingerprint: "b".repeat(64),
               deadlineAt: deadline,
             },
-            ownerKind: "service.restart",
+            ownerKind: "service.remove",
             targets: ["motis"],
             state: "held",
             children: [],
@@ -580,26 +578,21 @@ describe("assembled production service authority", () => {
       dispatchOpsOperation(host.runtime, inspect, await host.context(inspect)),
     ).rejects.toMatchObject({ errorClass: "recovery_required" });
   });
-  it("executes Stop and post-stop Logs for a deselected owned container through the installed adapters", async () => {
+  it("reads the logs of a deselected owned container through the installed adapters", async () => {
     const host = await fixture();
     await host.deselect();
     expect(host.calls.some((args) => args[0] === "stop")).toBe(false);
     const inspect = { kind: "services.inspect" } as const;
     const before = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
     const service = before.services.find((s) => s.serviceId === "motis");
-    expect(service?.actions.stop.available).toBe(true);
-    expect(service?.actions.logs.available).toBe(true);
-    for (const action of ["start", "restart", "build", "pull", "apply"] as const)
-      expect(service?.actions[action]).toMatchObject({ available: false, reason: "disabled" });
-    expect(service?.actions.update).toMatchObject({ available: false, reason: "host_only" });
-    const stop = { kind: "service.stop", serviceId: "motis" } as const;
-    await dispatchOpsOperation(host.runtime, stop, await host.context(stop));
+    expect(service?.actions).toEqual({
+      logs: { available: true, execution: "direct", reason: null, workflow: null },
+    });
     const logs = { kind: "service.logs", serviceId: "motis", tail: 20 } as const;
     expect(await dispatchOpsOperation(host.runtime, logs, await host.context(logs))).toEqual({
       lines: ["retained log"],
       truncated: false,
     });
-    expect(host.calls).toContainEqual(["stop", host.row.Id]);
     expect(host.calls).toContainEqual(["logs", "--tail=20", host.row.Id]);
     const follow = {
       kind: "service.logs.follow",
@@ -616,7 +609,7 @@ describe("assembled production service authority", () => {
     expect((await host.loadAuthority()).services.some((s) => s.manifest.id === "motis")).toBe(true);
   });
 
-  it("authorizes deselected Stop and post-stop Logs through authenticated HTTP with original control authority", async () => {
+  it("authorizes deselected Logs through authenticated HTTP with original control authority", async () => {
     const host = await fixture();
     await host.deselect();
     mkdirSync(join(host.infraDir, "data"), { mode: 0o700, recursive: true });
@@ -659,23 +652,9 @@ describe("assembled production service authority", () => {
         },
       });
     try {
-      const admitted = await submit({ kind: "service.stop", serviceId: "motis" });
-      expect(admitted.statusCode, admitted.body).toBe(202);
-      const operationId = admitted.json().result.operationId;
-      let status: { state: string; result?: unknown } = { state: "pending" };
-      const until = Date.now() + 3_000;
-      do {
-        status = (
-          await app.inject({ method: "GET", url: `/v1/operations/${operationId}`, headers })
-        ).json().result;
-        if (status.state !== "succeeded") await new Promise((resolve) => setTimeout(resolve, 10));
-      } while (status.state !== "succeeded" && Date.now() < until);
-      expect(status).toMatchObject({ state: "succeeded", result: { changed: true } });
-      expect(journal.records()).toHaveLength(1);
       const logs = await submit({ kind: "service.logs", serviceId: "motis", tail: 20 });
       expect(logs.statusCode, logs.body).toBe(200);
       expect(logs.json().result.value.lines).toEqual(["retained log"]);
-      expect(host.calls).toContainEqual(["stop", host.row.Id]);
       expect(host.calls).toContainEqual(["logs", "--tail=20", host.row.Id]);
     } finally {
       await app.close();
@@ -723,7 +702,7 @@ describe("assembled production service authority", () => {
 
   it("rechecks the admitted immutable ID before an enabled Restart", async () => {
     const host = await fixture();
-    const operation = { kind: "service.restart", serviceId: "motis" } as const;
+    const operation = { kind: "service.remove", serviceId: "motis" } as const;
     const ctx = await host.context(operation);
     host.row.Id = "c".repeat(64);
     await expect(dispatchOpsOperation(host.runtime, operation, ctx)).rejects.toThrow(
@@ -740,20 +719,6 @@ describe("assembled production service authority", () => {
     const result = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
     const agent = result.services.find((s) => s.serviceId === "ops-agent");
     expect(agent?.actions.logs.available).toBe(true);
-    expect(agent?.actions.stop).toMatchObject({ available: false, reason: "control_plane" });
-    for (const id of ["api", "traefik"])
-      expect(result.services.find((s) => s.serviceId === id)?.actions.restart).toMatchObject({
-        available: false,
-        execution: "workflow",
-        reason: "disabled",
-        workflow: "core-restart",
-      });
-    for (const id of ["redis", "postgis"])
-      expect(result.services.find((s) => s.serviceId === id)?.actions.stop).toMatchObject({
-        available: false,
-        execution: "host",
-        reason: "host_only",
-      });
     const logs = { kind: "service.logs", serviceId: "ops-agent", tail: 20 } as const;
     await expect(
       dispatchOpsOperation(host.runtime, logs, await host.context(logs)),
@@ -911,10 +876,6 @@ describe("assembled production service authority", () => {
     expect(registered).toContain("old-svc");
     expect(registered).toContain("older-svc");
     expect(registered).toContain("motis");
-
-    const stop = { kind: "service.stop", serviceId: "motis" } as const;
-    await dispatchOpsOperation(runtime, stop, await host.context(stop));
-    expect(host.calls).toContainEqual(["stop", host.row.Id]);
 
     // The previous generation still defines this service.
     const removeOld = { kind: "service.remove", serviceId: "old-svc" } as const;
@@ -1118,13 +1079,10 @@ it.runIf(installedCompose)(
     const fixture = await ownedComposePathRuntime();
     roots.push(fixture.host.root);
     await fixture.host.commit("advanced");
-    const stop = { kind: "service.stop", serviceId: "alpha" } as const;
-    await dispatchOpsOperation(fixture.runtime, stop, await fixture.context(stop));
     const logs = { kind: "service.logs", serviceId: "alpha", tail: 20 } as const;
     await expect(
       dispatchOpsOperation(fixture.runtime, logs, await fixture.context(logs)),
     ).resolves.toMatchObject({ lines: ["public fixture log"] });
-    expect(fixture.calls).toContainEqual(["stop", fixture.row.Id]);
     expect(fixture.calls).toContainEqual(["logs", "--tail=20", fixture.row.Id]);
     expect(fixture.pathChecks.every((checks) => Object.values(checks).every(Boolean))).toBe(true);
   },

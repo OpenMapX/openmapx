@@ -1,81 +1,102 @@
 "use client";
 
-import type {
-  AdminServiceResolvedConfig,
-  ConfigurationOwnership,
-} from "@openmapx/core/api-contracts";
-import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
+import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import type { AdminServiceResolvedConfig } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
-import { useActivityClient } from "../activity/activityQueries";
-import { SchemaConfigForm } from "../shared/SchemaConfigForm";
+import type { ReactNode } from "react";
+import { CompactAlert } from "../shared/CompactAlert";
+import { useConfigSourceLabel } from "../shared/configSourceLabel";
+import { extractConfigFields } from "../shared/SchemaConfigForm";
 
 interface ServiceConfigFormProps {
   serviceId: string;
   schema: Record<string, unknown> | undefined;
-  /** Resolved per-field values with source annotation (default / database / env). */
+  /** Resolved per-field values with their source (default, database, env and so on). */
   resolvedConfig: AdminServiceResolvedConfig;
-  /** Env-var prefix (`SERVICE_<ID>_`) shown as an override hint in the header. */
+  /** The `SERVICE_<ID>_` prefix of the host variables that set these fields. */
   envPrefix?: string;
-  ownership?: Record<string, ConfigurationOwnership>;
-  /** Save the new config to the database (no container restart). */
-  onSave: (values: Record<string, unknown>) => Promise<void>;
-  /**
-   * Save and apply the service so the change takes effect — service configs
-   * land in the rendered compose environment at container creation time.
-   */
-  onSaveAndApply?: (values: Record<string, unknown>) => Promise<void>;
-  onApplySaved?: () => Promise<void>;
-  applySavedLabel?: string;
-  applyPending?: boolean;
 }
 
+const code = (chunks: ReactNode) => (
+  <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem", fontWeight: 600 }}>
+    {chunks}
+  </Box>
+);
+
 /**
- * Service config tab — a thin wrapper over the shared {@link SchemaConfigForm}.
- * Service-specific bits: the env-prefix override hint, and the second
- * "Save & apply" action. Secrets are never shown — they live on the Credentials tab.
+ * A service's settings, read-only. Each field names the host variable that
+ * sets it; the operator changes it in `infra/docker/.env` and applies it with
+ * the host command. Secrets are never shown; they live on the Credentials tab.
  */
 export function ServiceConfigForm({
   serviceId,
   schema,
   resolvedConfig,
   envPrefix,
-  ownership,
-  onSave,
-  onSaveAndApply,
-  onApplySaved,
-  applySavedLabel,
-  applyPending,
 }: ServiceConfigFormProps) {
   const t = useTranslations("adminServices");
-  const { apiUrl } = useActivityClient();
-  const withResourceResets = (values: Record<string, unknown>) =>
-    Object.fromEntries(
-      Object.entries(values).map(([key, value]) => [
-        key,
-        value === "" && (SERVICE_RESOURCE_FIELDS as readonly string[]).includes(key) ? null : value,
-      ]),
+  const sourceLabel = useConfigSourceLabel();
+  const fields = extractConfigFields(schema);
+  if (fields.length === 0)
+    return (
+      <CompactAlert severity="info" variant="outlined">
+        {t("noEditableConfigurationFieldsDeclared")}
+      </CompactAlert>
     );
   return (
-    <SchemaConfigForm
-      draftId={JSON.stringify([apiUrl, "service", serviceId])}
-      key={JSON.stringify([apiUrl, serviceId, schema])}
-      applySuccessMessage={t("configurationSavedServiceApplyQueued")}
-      applySavedSuccessMessage={
-        applySavedLabel === "Start" ? t("serviceStartQueued") : t("serviceApplyQueued")
-      }
-      schema={schema}
-      resolvedConfig={resolvedConfig}
-      envPrefix={envPrefix}
-      ownership={ownership}
-      onSave={(values) => onSave(withResourceResets(values))}
-      onSaveAndApply={
-        onSaveAndApply ? (values) => onSaveAndApply(withResourceResets(values)) : undefined
-      }
-      onApplySaved={onApplySaved}
-      applySavedLabel={applySavedLabel}
-      applyPending={applyPending}
-      applyLabel={t("saveApply")}
-      emptyMessage={t("noEditableConfigurationFieldsDeclared")}
-    />
+    <Stack sx={{ gap: 2 }}>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {t.rich("configurationHostOnly", {
+          file: "infra/docker/.env",
+          serviceId,
+          code,
+        })}
+      </Typography>
+      <Box component="dl" sx={{ m: 0, display: "grid", gap: 2 }}>
+        {fields.map((field) => {
+          const entry = resolvedConfig[field.key];
+          const value = entry?.value ?? field.default;
+          return (
+            <Box key={field.key}>
+              <Stack
+                component="dt"
+                direction="row"
+                sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {field.title}
+                </Typography>
+                <Chip
+                  label={sourceLabel(entry?.source ?? "default")}
+                  size="small"
+                  variant="outlined"
+                  sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                />
+              </Stack>
+              <Box component="dd" sx={{ m: 0 }}>
+                <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                  {value === undefined || value === null || value === ""
+                    ? t("configurationValueUnset")
+                    : typeof value === "object"
+                      ? JSON.stringify(value)
+                      : String(value)}
+                </Typography>
+                {envPrefix && (
+                  <Typography
+                    variant="caption"
+                    sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+                  >
+                    {code(`${envPrefix}${field.key}`)}
+                  </Typography>
+                )}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+    </Stack>
   );
 }

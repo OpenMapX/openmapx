@@ -295,7 +295,7 @@ describe("typed Compose facade", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["restart", "recreate", "recreate-isolated"] as const)(
+  it.each(["recreate-isolated"] as const)(
     "requires original administrative authority for %s",
     async (action) => {
       const execute = vi.fn() as ApiOpsClient["execute"];
@@ -311,19 +311,6 @@ describe("typed Compose facade", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
-
-  it("refuses stack.stop locally with fixed operator recovery guidance", async () => {
-    const execute = vi.fn() as ApiOpsClient["execute"];
-    const result = await dockerComposeAction("", "stop", {
-      client: clientWithExecute(execute),
-      operationKey: "opk1_abcdefghijklmnopqrstuvwxyzABCDEFGH123456789",
-    });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toBe(
-      "Stack shutdown is unavailable from the web API because it would stop the operations agent. Run the documented host shutdown command instead.",
-    );
-    expect(execute).not.toHaveBeenCalled();
-  });
 });
 
 import { EventEmitter } from "node:events";

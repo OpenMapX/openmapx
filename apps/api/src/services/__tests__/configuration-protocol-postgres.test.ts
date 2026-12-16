@@ -1047,7 +1047,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const { jobRunner } = await import("../job-runner");
       const request = (value: string) =>
         jobRunner.applyImmediateConfiguration({
-          kind: "serviceConfig.apply",
+          kind: "vault.apply",
           serviceId: "data-manager",
           actorId: "fixture-admin",
           operationKey: "opk1_fixturesamekeyconflict00",

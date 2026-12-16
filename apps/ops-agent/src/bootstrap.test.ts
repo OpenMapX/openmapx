@@ -181,7 +181,7 @@ it("production bootstrap retains health and observation when the release cache i
           url: "/v1/operations",
           headers,
           payload: envelope(
-            { kind: "service.restart", serviceId: "redis" },
+            { kind: "service.remove", serviceId: "redis" },
             "ops1_0123456789abcdef",
           ),
         })

@@ -525,8 +525,6 @@ const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
     zodLiterals(hostExtensionRequestSchema, "action")
       .filter((action) => !["preview", "install", "update"].includes(action))
       .map((action) => `extension.${action}`),
-  "apps/api/src/routes/admin-services.ts SERVICE_ACTION_AUDIT[action]": (file) =>
-    lookupValues(file, "SERVICE_ACTION_AUDIT"),
   "apps/api/src/routes/ambient-places.ts audited[action]": (file) => lookupValues(file, "audited"),
   "apps/api/src/account/account-provisioning.ts ASSISTED_ACTION_AUDIT[input.action]": (file) =>
     lookupValues(file, "ASSISTED_ACTION_AUDIT"),
@@ -819,7 +817,7 @@ describe("admin audit catalogue", () => {
         "extension.purge",
         "setting.test_email.send",
         "data.operation.run",
-        "service.build",
+        "service.log.read",
         "ambient_places.rollback",
         "timeline.switch",
         "user.ban",

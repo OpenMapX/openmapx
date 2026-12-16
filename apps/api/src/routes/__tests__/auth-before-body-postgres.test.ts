@@ -18,7 +18,7 @@ const BODY_METHODS = ["post", "put", "patch", "delete"];
 // not hide a lost probe at another.
 const MINIMUM_PROBES_BY_LEVEL = new Map([
   ["session", 35],
-  ["admin", 75],
+  ["admin", 72],
   ["service", 7],
 ]);
 
@@ -244,7 +244,9 @@ describeDatabase("authentication before the request body, through createApp()", 
       ["POST", "/api/admin/compose/up", {}, 404],
       ["POST", "/api/admin/compose/down", {}, 404],
       ["POST", "/api/admin/safe-mode/leave", {}, 404],
-      ["POST", "/api/admin/services/bulk-action", { action: "update", serviceIds: ["motis"] }, 400],
+      ["POST", "/api/admin/services/bulk-action", { action: "update", serviceIds: ["motis"] }, 404],
+      ["POST", "/api/admin/services/motis/action", { action: "restart" }, 404],
+      ["POST", "/api/admin/services/motis/config", { config: {} }, 404],
       [
         "POST",
         "/api/admin/standalone-integrations/preview",

@@ -80,8 +80,6 @@ describe("API ops client construction", () => {
 describe("bounded async ops helpers", () => {
   it.each([
     "service.start",
-    "service.stop",
-    "service.restart",
     "service.recreate",
     "service.recreateIsolated",
     "service.remove",
@@ -370,7 +368,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.restart" as const,
+      kind: "service.remove" as const,
       state: "running" as const,
     };
     const failed = fakeClient({
@@ -454,7 +452,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.stop" as const,
+      kind: "service.remove" as const,
       state: "queued" as const,
     };
     let effectiveSignal: AbortSignal | undefined;
@@ -802,7 +800,7 @@ describe("independent observation deadlines", () => {
     const admission = {
       execution: "async" as const,
       ...identity,
-      kind: "service.build" as const,
+      kind: "data.update" as const,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
       state: "running" as const,
@@ -835,7 +833,7 @@ describe("independent observation deadlines", () => {
     const admission = {
       execution: "async" as const,
       ...identity,
-      kind: "services.buildAll" as const,
+      kind: "data.update" as const,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
       state: "running" as const,
@@ -860,7 +858,7 @@ it("bounds an inflight status read by the observer deadline without canceling ex
   const admission = {
     execution: "async" as const,
     ...identity,
-    kind: "service.build" as const,
+    kind: "data.update" as const,
     operationId: "job1_abcdefghijklmnop",
     operationKey: "opk1_abcdefghijklmnop",
     state: "running" as const,

@@ -442,7 +442,6 @@ async function observeOperation(
         operation.kind === "configurationMaintenance.apply"
           ? options.maintenanceServiceIds
           : operation.kind === "service.start" ||
-              operation.kind === "service.restart" ||
               operation.kind === "service.recreate" ||
               operation.kind === "service.recreateIsolated"
             ? [operation.serviceId]
@@ -866,62 +865,6 @@ export async function settleRemainingAdminJobOperations(
   }
 }
 
-function recoveredServiceBatch(ctx: JobContext, projection: OpsProjection, failure?: ApiOpsError) {
-  const { action, serviceIds } = ctx.payload;
-  if (ctx.jobType !== "service.batch.run" || (action !== "stop" && action !== "restart")) return;
-  if (
-    !Array.isArray(serviceIds) ||
-    !serviceIds.length ||
-    !serviceIds.every((id) => typeof id === "string" && id)
-  )
-    throw new JobObservationPending("invalid_identity");
-  const completedServiceIds: string[] = [],
-    failedServiceIds: string[] = [],
-    remainingServiceIds: string[] = [];
-  for (const id of serviceIds) {
-    const address = createDurableOpsKey(`admin-job.service.${action}`, `${ctx.jobId}:${id}`);
-    const step = projection.steps[address];
-    const entry = step && projection.operations[step.operationKey];
-    if (!entry) {
-      remainingServiceIds.push(id);
-      continue;
-    }
-    const operation = entry.operation;
-    if (
-      !operation ||
-      (operation.kind !== "service.stop" && operation.kind !== "service.restart") ||
-      operation.kind !== `service.${action}` ||
-      operation.serviceId !== id ||
-      !entry.terminal
-    )
-      throw new JobObservationPending("invalid_identity");
-    if (entry.receiptDelivery?.terminalReceipt.state === "succeeded") completedServiceIds.push(id);
-    else failedServiceIds.push(id);
-  }
-  const settled = ctx.checkpointResult?._settled as
-    | { status?: string; error?: string; result?: Record<string, unknown> }
-    | undefined;
-  const error =
-    settled?.status === "failed" ? (settled.error ?? "Operation failed") : failure?.message;
-  const result = {
-    ...ctx.checkpointResult,
-    ...settled?.result,
-    ...failure?.failureResult,
-    action,
-    completedServiceIds,
-    failedServiceIds,
-    remainingServiceIds,
-  };
-  if (remainingServiceIds.length)
-    throw new AdminJobFailure(
-      `Batch interrupted before dispatch to ${remainingServiceIds.join(", ")}${error ? `. ${error}` : ""}`,
-      result,
-    );
-  if (error !== undefined || failedServiceIds.length)
-    throw new AdminJobFailure(error ?? "Service operation failed", result);
-  return result;
-}
-
 /** Reconciliation observes retained attempts only. It never invokes the original handler. */
 export async function resumeAdminJobObservation(
   ctx: JobContext,
@@ -929,10 +872,7 @@ export async function resumeAdminJobObservation(
   const projection = readProjection(ctx.protocol, ctx.checkpointResult);
   const entries = Object.values(projection.operations);
   const firstEntry = entries[0];
-  if (!firstEntry) {
-    recoveredServiceBatch(ctx, projection);
-    throw new JobObservationPending("recovery_required");
-  }
+  if (!firstEntry) throw new JobObservationPending("recovery_required");
   let client: ApiOpsClient;
   try {
     client = createApiOpsClient();
@@ -959,8 +899,6 @@ export async function resumeAdminJobObservation(
     }
   }
   const evidence = { ...ctx.checkpointResult };
-  const batch = recoveredServiceBatch(ctx, projection, failure);
-  if (batch) return batch;
   if (failure)
     throw new AdminJobFailure(failure.message, { ...evidence, ...failure.failureResult });
   const settled = evidence._settled as
@@ -989,13 +927,7 @@ export async function resumeAdminJobObservation(
   // Single-effect jobs have a complete retained receipt. Multi-step workflows
   // require the original completion checkpoint; observing a render is not apply.
   if (
-    [
-      "service.stop",
-      "service.restart",
-      "service.core.restart",
-      "data.operation.run",
-      "system.diagnostics.collect",
-    ].includes(ctx.jobType ?? "") &&
+    ["data.operation.run", "system.diagnostics.collect"].includes(ctx.jobType ?? "") &&
     entries.length === 1
   )
     return { ...evidence, ...((entries[0]?.result as Record<string, unknown>) ?? {}) };

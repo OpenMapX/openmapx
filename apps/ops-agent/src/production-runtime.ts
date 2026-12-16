@@ -5,7 +5,7 @@ import {
   type LeaseStore,
   leasedUntilByService,
 } from "@openmapx/core/build-artifacts";
-import { type OpsOperation, SERVICE_ACTIONS, type ServiceActionDecision } from "@openmapx/core/ops";
+import type { OpsOperation } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
   type AdministrativeReleaseEffects,
@@ -24,7 +24,6 @@ import {
 import type { ConfigurationCandidateSource } from "./configuration-candidate-source";
 import { inspectConfigurationHandoffPrerequisite } from "./configuration-handoff";
 import { installConfigurationHardlinksRuntime } from "./configuration-hardlinks-runtime";
-import { installCoreServiceRuntime } from "./core-service-runtime";
 import {
   createDockerRuntime,
   type DockerRuntimeOptions,
@@ -204,7 +203,6 @@ export function serviceActionAuthority(
     services: authority.services.map((service) => ({
       serviceId: service.manifest.id,
       isBuiltIn: service.isBuiltIn,
-      buildable: !!service.manifest.buildCommand,
       creationDependencies: services.serviceCreationDependencyIds(authority.services, [
         service.manifest.id,
       ]),
@@ -343,13 +341,6 @@ export async function createProductionOpsRuntime(
     loadAuthority: options.loadAuthority,
     ownedServices: owned,
   });
-  installCoreServiceRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    ownedServices: owned,
-    loadAuthority: async () =>
-      serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir),
-    execFile: options.docker?.execFile,
-  });
   installServicePullRuntime(runtime, {
     infraDir: options.stack.infraDir,
     loadAuthority: options.loadAuthority,
@@ -378,16 +369,6 @@ export async function createProductionOpsRuntime(
     ...(backupStreams ? { backupStreams } : {}),
     runFixedCli,
     releaseEffects,
-    loadBuildAuthority: async () => {
-      const authority = await options.loadAuthority();
-      const configured = serviceActionAuthority(authority, options.stack.infraDir);
-      return authority.services.map((service) => ({
-        serviceId: service.manifest.id,
-        enabled: configured.enabledServiceIds.has(service.manifest.id),
-        isBuiltIn: service.isBuiltIn,
-        ...(service.manifest.buildCommand ? { buildCommand: service.manifest.buildCommand } : {}),
-      }));
-    },
   });
   runtime["services.inspect"] = async (_operation, context) => {
     const authority = serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
@@ -444,9 +425,7 @@ export async function createProductionOpsRuntime(
       services: authority.services.map((service) => {
         const snapshot = inventory.services.find((entry) => entry.serviceId === service.serviceId);
         const scoped = { ...authority, services: [service] };
-        const actions = Object.fromEntries(
-          SERVICE_ACTIONS.map((action) => [action, decideServiceAction(scoped, snapshot, action)]),
-        ) as Record<(typeof SERVICE_ACTIONS)[number], ServiceActionDecision>;
+        const actions = { logs: decideServiceAction(scoped, snapshot, "logs") };
         const deadline = leasedUntil.get(service.serviceId);
         // An unverified container is neither missing nor comparable.
         const serviceDrift = unverified.has(service.serviceId)
@@ -469,13 +448,10 @@ export async function createProductionOpsRuntime(
   // Admission is not the final authorization boundary. Refresh selection and provenance at execution.
   for (const kind of [
     "service.start",
-    "service.stop",
-    "service.restart",
     "service.recreate",
     "service.recreateIsolated",
     "service.pull",
     "service.remove",
-    "service.build",
     "service.logs",
     "service.logs.follow",
   ] as const) {

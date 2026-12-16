@@ -10,15 +10,19 @@ crashScenario({
   run: async (host) => {
     const key = host.newOperationKey();
     const first = await host.submitAgentOperation(key, {
-      kind: "service.stop",
+      kind: "service.logs.follow",
       serviceId: "well-known",
+      tail: 10,
+      maxDurationSeconds: 5,
     });
     expect(first.status, JSON.stringify(first.body)).toBeLessThan(300);
     expect(first.operationId).toBeDefined();
     const before = host.mark();
     const second = await host.submitAgentOperation(key, {
-      kind: "service.stop",
+      kind: "service.logs.follow",
       serviceId: "traefik",
+      tail: 10,
+      maxDurationSeconds: 5,
     });
     expect(second.status).toBe(409);
     expect(
@@ -28,8 +32,10 @@ crashScenario({
     ).toEqual([]);
     // The same body under the same key is the original operation, not a new one.
     const again = await host.submitAgentOperation(key, {
-      kind: "service.stop",
+      kind: "service.logs.follow",
       serviceId: "well-known",
+      tail: 10,
+      maxDurationSeconds: 5,
     });
     expect(again.status).toBeLessThan(300);
     expect(again.operationId).toBe(first.operationId);

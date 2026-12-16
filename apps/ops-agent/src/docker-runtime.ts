@@ -836,7 +836,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   const ownedTarget = async (
     serviceId: string,
     context: OpsExecutionContext,
-    action: "stop" | "logs",
+    action: "logs",
   ): Promise<OwnedServiceSnapshot> => {
     const encoded = context.claim.capability.values.ownedService;
     if (!options.ownedServices || typeof encoded !== "string")
@@ -856,7 +856,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       !decideServiceAction(
         {
           revisionId: "owned",
-          services: [{ serviceId, isBuiltIn: true, buildable: false }],
+          services: [{ serviceId, isBuiltIn: true }],
           enabledServiceIds: new Set(),
         },
         current,
@@ -1029,19 +1029,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
         operation.serviceId,
       ],
     ]);
-  runtime["service.stop"] = async (operation, context) => {
-    const target = await ownedTarget(operation.serviceId, context, "stop");
-    return changed(["stop", target.containerId], context, LIFECYCLE_TIMEOUT_MS);
-  };
-  runtime["service.restart"] = (operation, context) => {
-    // A restart starts the container again, so it waits for an open restore-instance run too.
-    services.assertNoRestoreInProgress(options.stack.infraDir);
-    return changed(
-      [...composePrefix(), "restart", operation.serviceId],
-      context,
-      LIFECYCLE_TIMEOUT_MS,
-    );
-  };
   runtime["service.recreate"] = (operation, context) =>
     preparedCreation(operation, context, async (configuration) => [
       ...(await startDependencies(operation.serviceId, configuration, context)),

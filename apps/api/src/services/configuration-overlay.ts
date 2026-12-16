@@ -27,7 +27,6 @@ const overlaySchema = z.strictObject({
   purpose: z.enum([
     "render",
     "selection",
-    "service-config",
     "service-secret",
     "integration-config",
     "integration-secret",
@@ -149,7 +148,7 @@ function assertOverlayShape(overlay: Overlay): void {
     (overlay.purpose === "render" && overlay.changes.length) ||
     (overlay.purpose === "selection" &&
       (overlay.changes.length !== 1 || overlay.changes[0]?.kind !== "selection")) ||
-    (["service-config", "service-secret", "transit-credentials"].includes(overlay.purpose) &&
+    (["service-secret", "transit-credentials"].includes(overlay.purpose) &&
       (serviceIds.size !== 1 || integrationIds.size > 0)) ||
     (["integration-config", "integration-secret", "integration-binding"].includes(
       overlay.purpose,
@@ -158,7 +157,6 @@ function assertOverlayShape(overlay: Overlay): void {
   )
     throw Error("Configuration purpose conflicts with overlay");
   const permitted = {
-    "service-config": "service-config",
     "service-secret": "service-secret",
     "integration-config": "integration-config",
     "integration-secret": "integration-secret",

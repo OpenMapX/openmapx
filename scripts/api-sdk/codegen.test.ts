@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, runAdminServicesBulkAction, copyAdminServiceBackup } from "./service-admin.generated";
+      import { streamAdminServiceLogs, getAdminService, getAdminComposePreview, getAdminServiceSelection, copyAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -171,10 +171,10 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       import("./service-admin.generated").then(sdk => sdk.stopAdminCompose);
       // @ts-expect-error The operator pulls images on the host.
       import("./service-admin.generated").then(sdk => sdk.pullAdminServiceImages);
-      // @ts-expect-error Only the host can update service images.
-      runAdminServicesBulkAction({action:"update",serviceIds:["sample"]}, {"idempotency-key":"synthetic-intent-0001"});
-      // @ts-expect-error Build-only fields cannot enter lifecycle actions.
-      runAdminServicesBulkAction({action: "start", serviceIds: ["sample"], all: true}, {"idempotency-key":"synthetic-intent-0001"});
+      // @ts-expect-error The operator starts, stops, restarts and builds services on the host.
+      import("./service-admin.generated").then(sdk => sdk.runAdminServicesBulkAction);
+      // @ts-expect-error Service settings are set on the host.
+      import("./service-admin.generated").then(sdk => sdk.updateAdminServiceConfig);
       copyAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error A copy requires an explicit idempotency key even with no body.
       copyAdminServiceBackup("sample");

@@ -56,17 +56,7 @@ export async function inspectDawarichProvisioning(
   }
 }
 
-export type DockerComposeAction =
-  | "start"
-  | "stop"
-  | "restart"
-  | "recreate"
-  | "recreate-isolated"
-  | "remove"
-  | "pull";
-
-export const STACK_STOP_GUIDANCE =
-  "Stack shutdown is unavailable from the web API because it would stop the operations agent. Run the documented host shutdown command instead.";
+export type DockerComposeAction = "recreate-isolated" | "remove" | "pull";
 
 function typedAction(
   serviceId: string,
@@ -75,18 +65,6 @@ function typedAction(
 ): OpsOperation | null {
   if (!serviceId) return null;
   switch (action) {
-    case "start":
-      return expectedConfigurationRevisionId
-        ? { kind: "service.start", serviceId, expectedConfigurationRevisionId }
-        : null;
-    case "stop":
-      return { kind: "service.stop", serviceId };
-    case "restart":
-      return { kind: "service.restart", serviceId };
-    case "recreate":
-      return expectedConfigurationRevisionId
-        ? { kind: "service.recreate", serviceId, expectedConfigurationRevisionId }
-        : null;
     case "recreate-isolated":
       return expectedConfigurationRevisionId
         ? { kind: "service.recreateIsolated", serviceId, expectedConfigurationRevisionId }
@@ -105,9 +83,6 @@ export async function dockerComposeAction(
   action: DockerComposeAction,
   options: AsyncOpsDependencies = {},
 ): Promise<{ exitCode: number; stdout: string; stderr: string; retainedVolumes?: string[] }> {
-  if (!serviceId && action === "stop") {
-    return { exitCode: 1, stdout: "", stderr: STACK_STOP_GUIDANCE };
-  }
   const operation = typedAction(serviceId, action, options.expectedConfigurationRevisionId);
   if (!operation || !options.operationKey) {
     return {

@@ -22,16 +22,7 @@ const entry = (serviceId: string, health: InspectEntry["health"]): InspectEntry 
   state: "running",
   health,
   containerId: "c1",
-  actions: {
-    start: decision,
-    stop: decision,
-    restart: decision,
-    update: decision,
-    build: decision,
-    logs: decision,
-    pull: decision,
-    apply: decision,
-  },
+  actions: { logs: decision },
 });
 
 /** The service probe and the watchdog's items through the sweep engine, one sweep per minute. */
@@ -77,7 +68,6 @@ function scenario(services = [{ id: "photon", enabled: true }]) {
           pause: { paused: false, since: null },
           inspect,
           services: services.map((service) => ({ ...service, dependsOn: [] })),
-          lastLifecycleJob: new Map(),
           observations: new Map(await store.read(["service-"])),
           storedKeys: await store.itemKeys(["service-"]),
         });

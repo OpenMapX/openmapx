@@ -306,7 +306,10 @@ describe("reviewed durable admission boundary", () => {
       records: () => durable.records(),
       foreignRecords: () => durable.foreignRecords(),
       replace: async (records) => {
-        if (blockAdmission && records.some((record) => record.operation.kind === "service.stop")) {
+        if (
+          blockAdmission &&
+          records.some((record) => record.operation.kind === "service.remove")
+        ) {
           blockAdmission = false;
           entered();
           await admissionBlocked;
@@ -351,7 +354,7 @@ describe("reviewed durable admission boundary", () => {
           url: "/v1/operations",
           headers: auth(),
           payload: request(
-            { kind: "service.stop", serviceId: "motis" },
+            { kind: "service.remove", serviceId: "motis" },
             "ops1_interleaveSecond0",
             key("opk1_interleaveSecond0"),
           ),
@@ -388,7 +391,7 @@ describe("reviewed durable admission boundary", () => {
         )
         .toEqual([
           { kind: "service.pull", state: "succeeded", errorClass: undefined },
-          { kind: "service.stop", state: "succeeded", errorClass: undefined },
+          { kind: "service.remove", state: "succeeded", errorClass: undefined },
         ]);
     } finally {
       if (admissionTimer !== undefined) clearTimeout(admissionTimer);
@@ -927,7 +930,7 @@ describe("operation context for configuration helper drain", () => {
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation, _runtime, context) => {
-        if (operation.kind === "service.restart") {
+        if (operation.kind === "service.remove") {
           await firstRunning;
           return { changed: true };
         }
@@ -941,7 +944,7 @@ describe("operation context for configuration helper drain", () => {
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind: "service.restart", serviceId: "redis" },
+          { kind: "service.remove", serviceId: "redis" },
           "ops1_activeRestart0000",
           key("opk1_activeRestart0000"),
         ),

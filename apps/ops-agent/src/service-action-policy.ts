@@ -2,7 +2,7 @@ import type { OpsOperationKind, ServiceAction, ServiceActionDecision } from "@op
 import { services as coreServices } from "@openmapx/core/server";
 import type { OwnedServiceSnapshot } from "./owned-services";
 
-const { CONTROL_PLANE_SERVICE_IDS, CORE_RESTART_SERVICE_IDS, CORE_SERVICE_ID } = coreServices;
+const { CONTROL_PLANE_SERVICE_IDS, CORE_SERVICE_ID } = coreServices;
 
 export interface ServiceAuthority {
   revisionId: string;
@@ -10,7 +10,6 @@ export interface ServiceAuthority {
   services: readonly {
     serviceId: string;
     isBuiltIn: boolean;
-    buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
   /** Services of recorded community repositories this release cannot run. */
@@ -31,7 +30,6 @@ export function decideRetiredServiceOperation(
 }
 
 const controlPlane = new Set<string>(CONTROL_PLANE_SERVICE_IDS);
-const coreRestart = new Set<string>(CORE_RESTART_SERVICE_IDS);
 const dependencies = new Set<string>([CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.redis]);
 
 /**
@@ -61,9 +59,6 @@ export function decideServiceAction(
     workflow: ServiceActionDecision["workflow"] = null,
   ): ServiceActionDecision => ({ available: false, execution, reason, workflow });
   if (!service) return denied("not_owned");
-  // Updating a service, data-manager included, is the host operator's
-  // `openmapx services update` or release update; the agent runs none.
-  if (action === "update") return denied("host_only", "host");
   if (action === "logs")
     return snapshot
       ? { available: true, execution: "direct", reason: null, workflow: null }
@@ -78,20 +73,9 @@ export function decideServiceAction(
       ? denied("host_only", "host")
       : { available: true, execution: "direct", reason: null, workflow: null };
   }
-  if (controlPlane.has(service.serviceId)) {
-    if (action === "restart" && coreRestart.has(service.serviceId)) {
-      if (!service.isBuiltIn || !authority.enabledServiceIds.has(service.serviceId))
-        return denied("disabled", "workflow", "core-restart");
-      if (!snapshot) return denied("not_owned", "workflow", "core-restart");
-      if (!["running", "restarting", "paused"].includes(snapshot.state))
-        return denied("not_running", "workflow", "core-restart");
-      return { available: true, execution: "workflow", reason: null, workflow: "core-restart" };
-    }
-    return denied("control_plane");
-  }
+  if (controlPlane.has(service.serviceId)) return denied("control_plane");
   if (dependencies.has(service.serviceId)) return denied("host_only", "host");
-  if (action !== "stop" && !authority.enabledServiceIds.has(service.serviceId))
-    return denied("disabled");
+  if (!authority.enabledServiceIds.has(service.serviceId)) return denied("disabled");
   if (service.serviceId === "data-manager" && action === "apply")
     return { available: true, execution: "workflow", reason: null, workflow: "coordinator-apply" };
   if (
@@ -100,11 +84,5 @@ export function decideServiceAction(
     service.creationDependencies?.includes("data-manager")
   )
     return denied("unavailable");
-  if (action === "build" && (!service.isBuiltIn || !service.buildable))
-    return denied("not_buildable");
-  if (action === "stop" || action === "restart") {
-    if (!snapshot) return denied("not_owned");
-    if (!["running", "restarting", "paused"].includes(snapshot.state)) return denied("not_running");
-  }
   return { available: true, execution: "direct", reason: null, workflow: null };
 }

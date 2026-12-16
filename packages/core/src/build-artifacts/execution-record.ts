@@ -589,10 +589,7 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
 export type EffectReceipt = z.infer<typeof effectObservationSchema>;
 /** Leased Docker effects whose command reports its failure: it ran to its end, so its outcome is known. */
 const REPORTED_FAILURE_KINDS = new Set([
-  "service.stop",
-  "service.restart",
   "service.remove",
-  "stack.stop",
   "serviceRepository.remove",
   "extensionVolumes.remove",
 ]);
@@ -656,9 +653,7 @@ export async function retainConfigurationGenerationNonCommit(
   if (
     handle.installation.fixedChildId ||
     handle.installation.installation.role !== "ops-agent" ||
-    !["stack.render", "serviceSelection.apply", "serviceConfig.apply", "vault.apply"].includes(
-      handle.kind,
-    ) ||
+    !["stack.render", "serviceSelection.apply", "vault.apply"].includes(handle.kind) ||
     !("revisionId" in operation) ||
     !("expectedCurrentRevisionId" in operation) ||
     handle.execution.operationKey !== actual.operationKey ||
@@ -731,10 +726,7 @@ function assertConfigurationPreEffectSource(handle: ExecutionHandle) {
     handle.installation.fixedChildId ||
     handle.installation.installation.role !== "ops-agent" ||
     opsOperationFingerprint(operation) !== handle.execution.operationFingerprint ||
-    !(
-      operation.kind === "coreService.restart" ||
-      (operation.kind === "service.start" && operation.serviceId !== "data-manager")
-    )
+    !(operation.kind === "service.start" && operation.serviceId !== "data-manager")
   )
     throw Error("Fixed managed configuration pre-effect source required");
 }
@@ -1292,19 +1284,6 @@ export async function retainFixedCliSpawnIntent(
 }
 export function fixedCliArguments(operation: import("../ops/contract").OpsOperation): string[] {
   switch (operation.kind) {
-    case "service.build":
-      return [
-        "services",
-        "build",
-        operation.serviceId,
-        ...(operation.regionId ? ["--region", operation.regionId] : []),
-      ];
-    case "services.buildAll":
-      return [
-        "services",
-        "build-all",
-        ...(operation.regionId ? ["--region", operation.regionId] : []),
-      ];
     case "service.start":
       return [
         "services",

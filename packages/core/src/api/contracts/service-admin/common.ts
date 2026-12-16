@@ -18,16 +18,9 @@ export const adminServiceAcceptedSchema = z.strictObject({
 });
 export const adminServiceOkSchema = z.strictObject({ ok: z.literal(true) });
 export const adminServiceFailureSchema = z.strictObject({ error: z.string() });
-export const adminServiceValidationErrorSchema = z.strictObject({
-  error: z.string(),
-  errors: z.array(z.string()),
-});
 export const adminServiceIdempotencyHeadersSchema = z.object({
   "idempotency-key": z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/),
 });
-/** Reject malformed members rather than silently broadening a destructive selection. */
-export const adminServiceIdListSchema = z.array(z.string().trim().min(1));
 
 export type AdminServiceAccepted = z.infer<typeof adminServiceAcceptedSchema>;
-export type AdminServiceValidationError = z.infer<typeof adminServiceValidationErrorSchema>;
 export type AdminServiceJsonObject = z.infer<typeof adminServiceJsonObjectSchema>;

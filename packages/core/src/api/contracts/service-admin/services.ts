@@ -5,11 +5,7 @@ import { serviceActionsSchema } from "../../../ops/service-results";
 import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
 import { configurationOwnershipSchema } from "../configuration-ownership";
 import { adminJsonWire, preserveManifestJson } from "../manifest-json";
-import {
-  adminServiceAcceptedSchema,
-  adminServiceIdListSchema,
-  adminServiceJsonObjectSchema,
-} from "./common";
+import { adminServiceAcceptedSchema, adminServiceJsonObjectSchema } from "./common";
 
 const gpu = serviceManifestSchema.shape.container.shape.gpu.unwrap();
 const buildImages = serviceManifestSchema.shape.buildImages.unwrap();
@@ -102,18 +98,6 @@ export const adminServiceCapabilityInventorySchema = z.strictObject({
     )
     .max(4096),
 });
-export const adminServicePresetsSchema = z.strictObject({
-  presets: z
-    .array(
-      z.strictObject({
-        id: z.string().max(64),
-        rootIds: z.array(z.string().max(64)).max(256),
-        effectiveIds: z.array(z.string().max(64)).max(256),
-        missingIds: z.array(z.string().max(64)).max(256),
-      }),
-    )
-    .max(64),
-});
 export const adminServicesSchema = z.strictObject({
   acquisition: adminServiceAcquisitionSchema,
   services: z.array(adminServiceSummarySchema),
@@ -166,9 +150,6 @@ export const adminServiceConfigSchema = z.strictObject({
   envPrefix: z.string(),
   ownership: z.record(z.string(), configurationOwnershipSchema).optional(),
 });
-export const adminServiceConfigUpdateSchema = z.strictObject({
-  config: adminServiceJsonObjectSchema,
-});
 export const adminServiceCredentialSetupSchema = credentialSetupSchema
   .extend({ email: credentialSetupSchema.shape.email.unwrap().strict().optional() })
   .strict();
@@ -203,35 +184,6 @@ export const adminServiceCredentialManagedSchema = z.strictObject({
   ]),
   error: z.string(),
 });
-export const adminServiceActionSchema = z.strictObject({
-  action: z.enum(["start", "stop", "restart", "apply"]),
-});
-const selection = {
-  serviceIds: adminServiceIdListSchema.optional(),
-  presetIds: z.array(z.string().min(1).max(64)).max(64).optional(),
-};
-const hasSelection = (value: { serviceIds?: string[]; presetIds?: string[] }) =>
-  Boolean(value.serviceIds?.length || value.presetIds?.length);
-export const adminServicesBulkActionSchema = z.union([
-  z
-    .strictObject({
-      action: z.enum(["start", "stop", "restart"]),
-      ...selection,
-    })
-    .refine(hasSelection, "A service or preset selection is required"),
-  z
-    .strictObject({
-      action: z.literal("build"),
-      ...selection,
-      all: z.boolean().optional(),
-      region: z.string().trim().optional(),
-      continueOnError: z.boolean().optional(),
-    })
-    .refine(
-      (value) => value.all === true || hasSelection(value),
-      "Build requires a selection or all: true",
-    ),
-]);
 export const adminServicesCheckedSchema = z.strictObject({
   acquisition: adminServiceAcquisitionSchema,
   statuses: z.array(z.strictObject({ service: z.string(), state: adminServiceStatusSchema })),
@@ -260,15 +212,12 @@ export type AdminServiceDetail = z.infer<typeof adminServiceDetailSchema>;
 export type AdminServiceConfigSource = z.infer<typeof adminServiceConfigSourceSchema>;
 export type AdminServiceResolvedConfig = z.infer<typeof adminServiceResolvedConfigSchema>;
 export type AdminServiceConfig = z.infer<typeof adminServiceConfigSchema>;
-export type AdminServiceConfigUpdate = z.infer<typeof adminServiceConfigUpdateSchema>;
 export type AdminServiceCredentialSetup = z.infer<typeof adminServiceCredentialSetupSchema>;
 export type AdminServiceCredential = z.infer<typeof adminServiceCredentialSchema>;
 export type AdminServiceCredentials = z.infer<typeof adminServiceCredentialsSchema>;
 export type AdminServiceCredentialSet = z.infer<typeof adminServiceCredentialSetSchema>;
 export type AdminServiceCredentialChanged = z.infer<typeof adminServiceCredentialChangedSchema>;
 export type AdminServiceCredentialManaged = z.infer<typeof adminServiceCredentialManagedSchema>;
-export type AdminServiceAction = z.infer<typeof adminServiceActionSchema>;
-export type AdminServicesBulkAction = z.infer<typeof adminServicesBulkActionSchema>;
 export type AdminServicesChecked = z.infer<typeof adminServicesCheckedSchema>;
 export type AdminServiceLogsQuery = z.infer<typeof adminServiceLogsQuerySchema>;
 

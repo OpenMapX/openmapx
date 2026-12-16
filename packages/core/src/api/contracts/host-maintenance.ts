@@ -3,11 +3,7 @@ import type { AdminJobType } from "../../jobs/vocabulary";
 /** Advisory UI/CLI exclusion list; server writer admission remains authoritative. */
 export const HOST_MUTATING_JOB_TYPES = [
   "platform.apply",
-  "service.start",
-  "service.stop",
-  "service.restart",
   "service.apply",
-  "service.batch.run",
   "data.operation.run",
   "extension.install",
   "extension.remove",

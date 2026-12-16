@@ -20,7 +20,6 @@ import {
   PROCESS_OUTPUT_TRUNCATED,
   parseBoundedOpsResult,
   processDiagnosticsSchema,
-  type ServiceBatchResult,
 } from "@openmapx/core/ops";
 import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import { isReportedProcessFailure } from "./docker-runtime";
@@ -28,7 +27,7 @@ import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { assertManagedCliConfigurationPreflight } from "./maintenance-source";
 import { safeProcessDiagnostic } from "./process-output";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import { beginsEffectAtDispatch, completesAfterCancel, LEASED_KINDS } from "./settlement";
+import { completesAfterCancel, LEASED_KINDS } from "./settlement";
 
 export type OpsAuditResult =
   | "success"
@@ -164,22 +163,6 @@ export function createJobRunner(options: {
           }
         : {}),
       otherActiveOperations: () => otherActiveOperations(job.operationId),
-      ...(job.operation.kind === "services.buildAll"
-        ? {
-            checkpointServiceBatch: async (serviceBatch: ServiceBatchResult) => {
-              const evidence = opsFailureResultSchema.parse({
-                ...job.progressResult,
-                serviceBatch,
-              });
-              if (
-                Buffer.byteLength(JSON.stringify(evidence)) >
-                OPS_KIND_POLICIES[job.operation.kind].maxResultBytes
-              )
-                throw Error("Service batch evidence exceeds budget");
-              await checkpoint(job, evidence);
-            },
-          }
-        : {}),
       emitLog: (stream, message) => emitLog(job, stream, message),
     };
   };
@@ -369,7 +352,7 @@ export function createJobRunner(options: {
               throw error;
             }
           }
-          if (beginsEffectAtDispatch(job.operation)) await beginControlEffect(authority);
+          await beginControlEffect(authority);
         }
         return await options.dispatchJob(job, contextFor(job, controller.signal, claim));
       })

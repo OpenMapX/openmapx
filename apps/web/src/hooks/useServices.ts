@@ -2,7 +2,6 @@
 
 import type { ApiClient } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
-import type { AdminServiceAction, AdminServicesBulkAction } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import {
@@ -56,7 +55,6 @@ export function useServiceSelection() {
 function useServiceWrite<T extends object, V = void>(
   effect: ServiceAdministrationEffect,
   run: (client: ApiClient, values: V, idempotencyKey: string) => Promise<T>,
-  retainIntent = false,
 ) {
   const { client, apiUrl } = useActivityClient();
   const qc = useQueryClient();
@@ -66,9 +64,7 @@ function useServiceWrite<T extends object, V = void>(
     mutationKey: ["service-write", apiUrl, effect],
     retry: false,
     mutationFn: async (values: V) => {
-      const key = retainIntent
-        ? intent.forIntent(JSON.stringify([apiUrl, effect, values]))
-        : crypto.randomUUID();
+      const key = crypto.randomUUID();
       const result = await run(client, values, key);
       if ("jobId" in result && typeof result.jobId === "string")
         register({ client, apiUrl, jobId: result.jobId, effect });
@@ -78,33 +74,6 @@ function useServiceWrite<T extends object, V = void>(
     },
   });
   return { ...mutation, resetIntent: intent.reset };
-}
-export function useServiceConfigSave(id: string) {
-  return useServiceWrite(
-    { kind: "configuration", serviceId: id },
-    (client, config: Record<string, unknown>) => {
-      const body = sdk.adminServiceConfigUpdateSchema.safeParse({ config });
-      if (!body.success) throw new Error("Invalid service configuration");
-      return serviceOrThrow(
-        sdk.updateAdminServiceConfig(
-          id,
-          body.data,
-          { "idempotency-key": crypto.randomUUID() },
-          { client },
-        ),
-      );
-    },
-  );
-}
-export function useServiceAction(id: string) {
-  return useServiceWrite(
-    { kind: "service", serviceId: id },
-    (client, action: AdminServiceAction["action"], key) =>
-      serviceOrThrow(
-        sdk.runAdminServiceAction(id, { action }, { "idempotency-key": key }, { client }),
-      ),
-    true,
-  );
 }
 export function useSetServiceCredential(id: string) {
   return useServiceWrite(
@@ -137,13 +106,5 @@ export function useDeleteServiceCredential(id: string) {
 export function useServiceHealthCheck() {
   return useServiceWrite({ kind: "catalog" }, (client) =>
     serviceOrThrow(sdk.checkAdminServices(undefined, { client })),
-  );
-}
-export function useServicesBulkAction() {
-  return useServiceWrite(
-    { kind: "catalog" },
-    (client, body: AdminServicesBulkAction, key) =>
-      serviceOrThrow(sdk.runAdminServicesBulkAction(body, { "idempotency-key": key }, { client })),
-    true,
   );
 }

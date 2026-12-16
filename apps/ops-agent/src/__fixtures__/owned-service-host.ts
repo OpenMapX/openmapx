@@ -442,7 +442,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       ) ?? new Set(),
     trustedData,
     ownedServices: productionOwnedServices(ownerRuntime),
-    serviceMetadata: (ss) => ss.map((s) => ({ ...s, buildable: false,
+    serviceMetadata: (ss) => ss.map((s) => ({ ...s,
       creationDependencies:services.serviceCreationDependencyIds(ss.map(value=>value.selectionAuthority),[s.serviceId]) })),
   });
   const claimer = createResourceClaimer(runtime);

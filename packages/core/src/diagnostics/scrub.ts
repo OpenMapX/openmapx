@@ -239,8 +239,6 @@ const DOTTED_IDENTIFIERS = new Set([
   "configuration.candidate.read",
   "data.link",
   "data.operation.run",
-  "service.batch.run",
-  "service.build",
 ]);
 
 // Reserved and private-use suffixes outside the root zone that still name

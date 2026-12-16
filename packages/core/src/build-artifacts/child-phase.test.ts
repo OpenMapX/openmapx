@@ -24,7 +24,7 @@ function heldLeases(root: string) {
     .openLeaseStore({ directory: control.leaseStoreDirectory(root), purpose: "test" })
     .list();
 }
-it("admits a fixed phase after hours of original-root work without a new root", async () => {
+it("admits a fixed phase late in the original root's budget without a new root", async () => {
   const root = mkdtempSync(join(tmpdir(), "omx-late-phase-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await control.provisionControlDirectories(root);
@@ -34,8 +34,12 @@ it("admits a fixed phase after hours of original-root work without a new root", 
     serviceIds: ["motis"],
   });
   const admittedAt = Date.now(),
-    deadlineAt = admittedAt + 12 * 3600000;
-  const operation = { kind: "service.build" as const, serviceId: "motis" },
+    deadlineAt = admittedAt + 10 * 60000 + 30000;
+  const operation = {
+      kind: "service.start" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    },
     operationFingerprint = opsOperationFingerprint(operation);
   const owner: ExecutionRef = {
     executor: "ops-agent",
@@ -46,12 +50,16 @@ it("admits a fixed phase after hours of original-root work without a new root", 
     deadlineAt,
     fingerprint: executionFingerprint({ kind: operation.kind, operationFingerprint, deadlineAt }),
   };
-  const body = { kind: "service.build" as const, serviceId: "motis" };
+  const body = {
+    kind: "service.start" as const,
+    serviceId: "motis",
+    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+  };
   const child: ExecutionRef = {
     executor: "host-cli",
     principal: "api",
     executionId: randomUUID(),
-    operationKey: control.controlChildOperationKey(owner.operationKey, "build", 0),
+    operationKey: control.controlChildOperationKey(owner.operationKey, "lifecycle", 0),
     operationFingerprint: opsOperationFingerprint(body),
     deadlineAt: admittedAt + 10 * 60000,
     fingerprint: executionFingerprint({
@@ -63,7 +71,7 @@ it("admits a fixed phase after hours of original-root work without a new root", 
   };
   const reservation: control.ControlChildReservation = {
     version: 1,
-    phase: "build",
+    phase: "lifecycle",
     ordinal: 0,
     kind: body.kind,
     recipient: "fixed-cli",
@@ -94,7 +102,7 @@ it("admits a fixed phase after hours of original-root work without a new root", 
       JSON.parse(readFileSync(executionFile(root, owner.operationKey), "utf8")).admission;
     const original = admission();
     const held = heldLeases(root);
-    const late = admittedAt + 4 * 3600000;
+    const late = admittedAt + 5 * 60000;
     vi.spyOn(Date, "now").mockReturnValue(late);
     const normalized = normalizeExecutionAdmission({
       kind: body.kind,
@@ -105,7 +113,7 @@ it("admits a fixed phase after hours of original-root work without a new root", 
       parent: await control.verifiedRetainedControlParent(agent, owner),
     });
     const bound = await control.bindControlChildPhase(authority, {
-      phase: "build",
+      phase: "lifecycle",
       ordinal: 0,
     });
     expect(bound.execution).toEqual({
@@ -115,7 +123,7 @@ it("admits a fixed phase after hours of original-root work without a new root", 
     });
     const childKey = await spawnIntent(authority, bound);
     const issued = await control.issueControlChildPhase(authority, {
-      phase: "build",
+      phase: "lifecycle",
       ordinal: 0,
       childKey,
       lease,
@@ -133,7 +141,7 @@ it("admits a fixed phase after hours of original-root work without a new root", 
     expect(await control.cancelControlExecution(authority)).toEqual([bound.execution]);
     await expect(
       control.issueControlChildPhase(authority, {
-        phase: "build",
+        phase: "lifecycle",
         ordinal: 0,
         childKey,
         lease,
@@ -164,7 +172,11 @@ async function spawnIntent(
   bound: control.ControlPlannedChild,
 ): Promise<string> {
   const childKey = randomUUID(),
-    operation = { kind: "service.build" as const, serviceId: "motis" };
+    operation = {
+      kind: "service.start" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    };
   await control.retainFixedCliSpawnIntent(authority, {
     childKey,
     execution: bound.execution,
@@ -185,8 +197,12 @@ async function fixture(exact = false, services = ["motis", "motis-staging"]) {
     serviceIds: services,
   });
   const admittedAt = Date.now(),
-    deadlineAt = admittedAt + 12 * 3600000,
-    operation = { kind: "service.build" as const, serviceId: "motis" };
+    deadlineAt = admittedAt + 10 * 60000 + 30000,
+    operation = {
+      kind: "service.start" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    };
   const operationFingerprint = opsOperationFingerprint(operation);
   const execution: ExecutionRef = {
     executor: "ops-agent",
@@ -198,8 +214,22 @@ async function fixture(exact = false, services = ["motis", "motis-staging"]) {
     fingerprint: executionFingerprint({ kind: operation.kind, operationFingerprint, deadlineAt }),
   };
   const phases = [
-    { phase: "build" as const, body: { kind: "service.build" as const, serviceId: "motis" } },
-    { phase: "build" as const, body: { kind: "service.build" as const, serviceId: "motis" } },
+    {
+      phase: "lifecycle" as const,
+      body: {
+        kind: "service.start" as const,
+        serviceId: "motis",
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      },
+    },
+    {
+      phase: "lifecycle" as const,
+      body: {
+        kind: "service.start" as const,
+        serviceId: "motis",
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      },
+    },
   ];
   const reservations: control.ControlChildReservation[] = phases.map(({ phase, body }, index) => ({
     version: 1,
@@ -285,13 +315,13 @@ it("refuses a release helper reservation at admission and never binds one", asyn
 it("returns the original binding after cancel/expiry and cannot bind another phase", async () => {
   const f = await fixture();
   try {
-    const phase = { phase: "build" as const, ordinal: 0 };
+    const phase = { phase: "lifecycle" as const, ordinal: 0 };
     const first = await control.bindControlChildPhase(f.authority, phase);
     await control.cancelControlExecution(f.authority);
     vi.spyOn(Date, "now").mockReturnValue(f.execution.deadlineAt + 1);
     expect(await control.bindControlChildPhase(f.authority, phase)).toEqual(first);
     await expect(
-      control.bindControlChildPhase(f.authority, { phase: "build", ordinal: 1 }),
+      control.bindControlChildPhase(f.authority, { phase: "lifecycle", ordinal: 1 }),
     ).rejects.toThrow(/fenced|clock|expir|elapsed/i);
     expect(await control.lookupControlChildPhase(f.authority, phase)).toEqual(first);
   } finally {
@@ -301,7 +331,7 @@ it("returns the original binding after cancel/expiry and cannot bind another pha
 it("observes one same-slot binding under concurrent binds", async () => {
   const f = await fixture();
   try {
-    const phase = { phase: "build" as const, ordinal: 0 };
+    const phase = { phase: "lifecycle" as const, ordinal: 0 };
     const results = await Promise.all([
       control.bindControlChildPhase(f.authority, phase),
       control.bindControlChildPhase(f.authority, phase),
@@ -319,8 +349,8 @@ it("records a child's evidence on its cell before the binding, and its grant car
       owner: f.authority,
     });
   try {
-    const first = { phase: "build" as const, ordinal: 0 },
-      second = { phase: "build" as const, ordinal: 1 },
+    const first = { phase: "lifecycle" as const, ordinal: 0 },
+      second = { phase: "lifecycle" as const, ordinal: 1 },
       evidence = { candidate: { id: "a" } };
     await control.retainControlChildEvidence(f.authority, first, evidence);
     await control.retainControlChildEvidence(f.authority, first, structuredClone(evidence));
@@ -380,7 +410,7 @@ it.each(["reference"] as const)(
       });
     let fired = false;
     try {
-      const phase = { phase: "build" as const, ordinal: 0 },
+      const phase = { phase: "lifecycle" as const, ordinal: 0 },
         bound = await control.bindControlChildPhase(f.authority, phase),
         childKey = await spawnIntent(f.authority, bound),
         original = AnchoredDirectory.prototype.write;
@@ -454,7 +484,7 @@ it.each(["body", "phase", "ordinal", "target", "recipient"] as const)(
         slot = reservations[0];
       if (!slot) throw Error("Fixture reservation missing");
       if (field === "body") slot.operationFingerprint = "f".repeat(64);
-      if (field === "phase") slot.phase = "lifecycle";
+      if (field === "phase") slot.phase = "data-link";
       if (field === "ordinal") slot.ordinal = 1;
       if (field === "target") slot.serviceIds = ["motis-staging"];
       if (field === "recipient") slot.recipient = "data-manager";
@@ -463,7 +493,10 @@ it.each(["body", "phase", "ordinal", "target", "recipient"] as const)(
         control.retainAdmittedControlExecution(f.dm, { ...f.input, reservations }),
       ).rejects.toThrow();
       expect(
-        await control.lookupControlChildPhase(f.authority, { phase: "build", ordinal: 0 }),
+        await control.lookupControlChildPhase(f.authority, {
+          phase: "lifecycle",
+          ordinal: 0,
+        }),
       ).toBeNull();
       expect(readFileSync(f.cell)).toEqual(original);
     } finally {
@@ -483,7 +516,7 @@ it.each(["changed", "missing"] as const)(
         writeFileSync(f.cell, JSON.stringify(raw));
       }
       await expect(
-        control.bindControlChildPhase(f.authority, { phase: "build", ordinal: 0 }),
+        control.bindControlChildPhase(f.authority, { phase: "lifecycle", ordinal: 0 }),
       ).rejects.toThrow();
     } finally {
       f.close();
@@ -498,7 +531,7 @@ it("rechecks durable cancellation inside publication after the outside identity 
     });
   let fired = false;
   try {
-    const phase = { phase: "build" as const, ordinal: 0 };
+    const phase = { phase: "lifecycle" as const, ordinal: 0 };
     const childKey = await spawnIntent(
       f.authority,
       await control.bindControlChildPhase(f.authority, phase),
@@ -570,7 +603,7 @@ it("binds one same-slot identity across actual filesystem processes", async () =
     const results = await Promise.all([run(), run()]);
     expect(results.some((result) => result.ok)).toBe(true);
     const bound = await control.lookupControlChildPhase(f.authority, {
-      phase: "build",
+      phase: "lifecycle",
       ordinal: 0,
     });
     expect(bound).not.toBeNull();
@@ -582,7 +615,7 @@ it("binds one same-slot identity across actual filesystem processes", async () =
         expect(result.error).toMatch(/busy|writer|^Error: Regular file changed during read$/);
       }
     expect(
-      await control.bindControlChildPhase(f.authority, { phase: "build", ordinal: 0 }),
+      await control.bindControlChildPhase(f.authority, { phase: "lifecycle", ordinal: 0 }),
     ).toEqual(bound);
   } finally {
     f.close();
@@ -598,7 +631,7 @@ it("refuses a prospective phase plan above the combined64 slots before exposure"
         ...firstReservation(f.input).execution,
         operationKey: control.controlChildOperationKey(
           f.execution.operationKey,
-          "build",
+          "lifecycle",
           Math.min(ordinal, 63),
         ),
       },
@@ -607,7 +640,10 @@ it("refuses a prospective phase plan above the combined64 slots before exposure"
       control.retainAdmittedControlExecution(f.dm, { ...f.input, reservations }),
     ).rejects.toThrow();
     expect(
-      await control.lookupControlChildPhase(f.authority, { phase: "build", ordinal: 0 }),
+      await control.lookupControlChildPhase(f.authority, {
+        phase: "lifecycle",
+        ordinal: 0,
+      }),
     ).toBeNull();
   } finally {
     f.close();
@@ -638,7 +674,11 @@ it("refuses an execution row above its capacity before writing it", async () => 
         execution: {
           ...base.execution,
           executionId: randomUUID(),
-          operationKey: control.controlChildOperationKey(execution.operationKey, "build", ordinal),
+          operationKey: control.controlChildOperationKey(
+            execution.operationKey,
+            "lifecycle",
+            ordinal,
+          ),
         },
       }));
     await expect(

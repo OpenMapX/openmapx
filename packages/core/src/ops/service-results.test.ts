@@ -34,7 +34,7 @@ describe("service batch evidence", () => {
       }).success,
     ).toBe(false);
   });
-  it("fits all 256 maximum-length service IDs in the build-all failure budget", () => {
+  it("fits all 256 maximum-length service IDs in a data update's failure budget", () => {
     const ids = Array.from(
       { length: 256 },
       (_, i) => `service-${String(i).padStart(3, "0")}-${"x".repeat(36)}`,
@@ -43,7 +43,7 @@ describe("service batch evidence", () => {
     const failure = opsFailureResultSchema.parse({ serviceBatch });
     expect(ids.every((id) => id.length === COMPONENT_ID_MAX_LENGTH)).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(failure))).toBeLessThanOrEqual(
-      OPS_KIND_POLICIES["services.buildAll"].maxResultBytes,
+      OPS_KIND_POLICIES["data.update"].maxResultBytes,
     );
   });
 });

@@ -6,8 +6,6 @@ impacts: [breaking, migration, security, operator-action]
 
 Extension package review, install, update, disable, enable, removal and purge move to the host. The seven Admin API operations and their generated clients are removed. A running API container accepts the operator’s local request without a browser session. Each queued change has a host audit entry. The API worker still runs the job.
 
-Admin can still stop a disabled extension’s services. It refuses to start, restart or apply changes to services that need a disabled extension.
-
 Critical advisories warn operators and block affected versions on install, update and enable. The feed no longer shuts down running extensions. The database no longer stores the automatic disable setting or advisory acknowledgements. Local compatibility and integrity checks still apply.
 
 ## Who is affected

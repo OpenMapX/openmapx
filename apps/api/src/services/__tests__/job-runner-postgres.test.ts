@@ -326,17 +326,13 @@ describe.skipIf(
   );
 
   it("reconciles a direct cancellation before admission but keeps unknown children pending", async () => {
-    const direct = await seed("service.stop", {}, "cancel_pending");
-    const core = await seed("service.core.restart", {}, "cancel_pending");
     const data = await seed("data.operation.run", {}, "cancel_pending");
     const uncertain = await seed(
-      "service.restart",
+      "data.operation.run",
       { _dataExecutions: [{ state: "running" }] },
       "cancel_pending",
     );
     await jobRunner.reconcile();
-    expect((await row(direct.id)).status).toBe("cancelled");
-    expect((await row(core.id)).status).toBe("cancelled");
     expect((await row(data.id)).status).toBe("cancelled");
     expect((await row(uncertain.id)).status).toBe("cancel_pending");
   });
@@ -412,8 +408,8 @@ describe.skipIf(
     const before = await updateChecks();
     await jobRunner.enqueue("system.update", { ...CHECK }, null);
     const others = await Promise.all([
-      jobRunner.enqueue("service.start", { admissionMarker }, null),
-      jobRunner.enqueue("service.start", { admissionMarker }, null),
+      jobRunner.enqueue("integration.reload", { admissionMarker }, null),
+      jobRunner.enqueue("integration.reload", { admissionMarker }, null),
       jobRunner.enqueue("data.operation.run", { admissionMarker }, null),
     ]);
     expect(new Set(others).size).toBe(3);
@@ -1476,7 +1472,7 @@ describe.skipIf(
     await holders.finish();
   });
 
-  it("fails an interrupted diagnostics job and resumes an interrupted restart by observation", async () => {
+  it("fails an interrupted diagnostics job and resumes an interrupted render by observation", async () => {
     const operationKey = "opk1_diagnosticsrestart01";
     const operationId = "job1_diagnosticsrestart01";
     const diagnostics = await seed("system.diagnostics.collect", {
@@ -1502,7 +1498,7 @@ describe.skipIf(
         },
       },
     });
-    const restart = await seed("service.restart");
+    const render = await seed("compose.render");
     expect(
       await state.db
         .select({ id: adminJob.id })
@@ -1536,7 +1532,7 @@ describe.skipIf(
         .from(adminJob)
         .where(and(eq(adminJob.id, diagnostics.id), noUnsettledManagedOperation())),
     ).toEqual([{ id: diagnostics.id }]);
-    expect((await row(restart.id)).result).toMatchObject({
+    expect((await row(render.id)).result).toMatchObject({
       observation: { state: "unknown", reason: "transport" },
     });
   });

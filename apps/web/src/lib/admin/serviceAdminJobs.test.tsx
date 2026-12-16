@@ -1,4 +1,4 @@
-import { runAdminServiceAction } from "@openmapx/core/api-admin-sdk";
+import { copyAdminServiceBackup } from "@openmapx/core/api-admin-sdk";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job } from "@/components/admin/activity/__tests__/fixtures";
@@ -41,10 +41,10 @@ function Caller() {
     retry: false,
     mutationFn: async () => {
       const result = await serviceOrThrow(
-        runAdminServiceAction(
+        copyAdminServiceBackup(
           "demo",
-          { action: "start" },
           { "idempotency-key": "service-job-observer-fixture" },
+          undefined,
           { client },
         ),
       );
@@ -106,7 +106,7 @@ describe("admin-owned accepted service jobs", () => {
       const signals: (AbortSignal | null | undefined)[] = [];
       vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
         const path = new URL(url).pathname;
-        if (path.endsWith("/action")) return Response.json({ ok: true, jobId: "job-1" });
+        if (path.endsWith("/copy")) return Response.json({ ok: true, jobId: "job-1" });
         if (path.startsWith("/api/admin/jobs/"))
           return Response.json(job({ id: "job-1", status: completed ? status : "cancel_pending" }));
         expect(path).toBe("/api/admin/services");
@@ -161,8 +161,7 @@ describe("admin-owned accepted service jobs", () => {
       const observed = new Set<string>();
       vi.stubGlobal("fetch", (url: string) => {
         const path = new URL(url).pathname;
-        if (path.endsWith("/action"))
-          return Response.json({ ok: true, jobId: `job-${++accepted}` });
+        if (path.endsWith("/copy")) return Response.json({ ok: true, jobId: `job-${++accepted}` });
         if (path.startsWith("/api/admin/jobs/")) {
           const id = path.split("/").at(-1) ?? "missing";
           observed.add(id);
@@ -195,7 +194,7 @@ describe("admin-owned accepted service jobs", () => {
     let observations = 0;
     vi.stubGlobal("fetch", (url: string) => {
       const path = new URL(url).pathname;
-      if (path.endsWith("/action")) return Response.json({ ok: true, jobId: "job-1" });
+      if (path.endsWith("/copy")) return Response.json({ ok: true, jobId: "job-1" });
       if (path.startsWith("/api/admin/jobs/")) {
         observations++;
         return Response.json(
@@ -231,7 +230,7 @@ describe("admin-owned accepted service jobs", () => {
     const observed: string[] = [];
     vi.stubGlobal("fetch", (url: string) => {
       const u = new URL(url);
-      if (u.pathname.endsWith("/action")) return deferred.promise;
+      if (u.pathname.endsWith("/copy")) return deferred.promise;
       if (u.pathname.startsWith("/api/admin/jobs/")) {
         observed.push(url);
         return Response.json(job());
@@ -257,7 +256,7 @@ describe("admin-owned accepted service jobs", () => {
   it("refreshes Activity at acceptance without touching another origin or refreshing service state early", async () => {
     vi.stubGlobal("fetch", (url: string) => {
       const path = new URL(url).pathname;
-      if (path.endsWith("/action")) return Response.json({ ok: true, jobId: "job-1" });
+      if (path.endsWith("/copy")) return Response.json({ ok: true, jobId: "job-1" });
       if (path.startsWith("/api/admin/jobs/")) return Response.json(job());
       return Response.json({
         acquisition,
@@ -281,7 +280,7 @@ describe("admin-owned accepted service jobs", () => {
     let reads = 0;
     vi.stubGlobal("fetch", (url: string) => {
       const path = new URL(url).pathname;
-      if (path.endsWith("/action")) return Response.json({ ok: true, jobId: "job-1" });
+      if (path.endsWith("/copy")) return Response.json({ ok: true, jobId: "job-1" });
       if (path.startsWith("/api/admin/jobs/")) {
         reads++;
         return Response.json(
@@ -320,7 +319,7 @@ it("records the committed Next tab rather than the previous browser URL", async 
   window.history.replaceState(null, "", "/admin/system/services/demo?tab=overview");
   adminTestHistory.reset("/admin/system/services/demo?tab=overview");
   vi.stubGlobal("fetch", async (raw: string) =>
-    raw.endsWith("/action")
+    raw.endsWith("/copy")
       ? Response.json({ ok: true, jobId: "tab-job" })
       : Response.json(job({ id: "tab-job", status: "running" })),
   );

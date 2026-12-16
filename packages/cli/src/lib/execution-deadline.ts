@@ -40,19 +40,15 @@ export async function withLocalDeadline<T>(ms: number, run: () => Promise<T>): P
 function localBudget(args: readonly string[]): number {
   const [group, action] = args;
   const kind =
-    group === "services" && action === "build"
-      ? "service.build"
-      : group === "services" && action === "build-all"
-        ? "services.buildAll"
-        : group === "services" && action === "logs"
-          ? "service.logs.follow"
-          : group === "services" && action === "update"
-            ? "system.update"
-            : group === "data"
-              ? "data.update"
-              : group === "check"
-                ? "system.diagnostics"
-                : "backup.create";
+    group === "services" && action === "logs"
+      ? "service.logs.follow"
+      : group === "services" && action === "update"
+        ? "system.update"
+        : group === "data"
+          ? "data.update"
+          : group === "check"
+            ? "system.diagnostics"
+            : "backup.create";
   return opsExecutionBudget(kind).processMs;
 }
 export async function withCliExecutionDeadline<T>(

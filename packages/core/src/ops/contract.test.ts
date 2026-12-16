@@ -57,7 +57,6 @@ import {
   receivedOpsFailureResultSchema,
   receivedProcessDiagnosticsSchema,
 } from "./job-evidence";
-import { SERVICE_ACTIONS } from "./service-results";
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
 const expiresAt = "2026-08-23T18:00:20.000Z";
@@ -233,17 +232,9 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     revisionId: "config_20260823",
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
-  "stack.stop": { kind: "stack.stop" },
   "service.start": {
     kind: "service.start",
     serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "service.stop": { kind: "service.stop", serviceId: "motis" },
-  "service.restart": { kind: "service.restart", serviceId: "motis" },
-  "coreService.restart": {
-    kind: "coreService.restart",
-    serviceId: "api",
     expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
   },
   "service.recreate": {
@@ -262,8 +253,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
   },
   "service.remove": { kind: "service.remove", serviceId: "motis" },
-  "service.build": { kind: "service.build", serviceId: "motis", regionId: "europe/germany" },
-  "services.buildAll": { kind: "services.buildAll", failFast: true },
   "service.logs": { kind: "service.logs", serviceId: "motis", tail: 200 },
   "service.logs.follow": {
     kind: "service.logs.follow",
@@ -354,15 +343,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
   "serviceSelection.inspect": { kind: "serviceSelection.inspect" },
-  "serviceConfig.apply": {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-    kind: "serviceConfig.apply",
-    serviceId: "motis",
-    revisionId: "config_20260823",
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  },
   "vault.apply": {
     expectedCurrentRevisionId: null,
     expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
@@ -410,12 +390,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
 describe("ops contract", () => {
   it("carries Docker's health of an inspected service, and only Docker's four values", () => {
     const decision = { available: true, execution: "direct", reason: null, workflow: null };
-    const actions = Object.fromEntries(
-      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
-        action,
-        decision,
-      ]),
-    );
+    const actions = { logs: decision };
     const entry = (health?: string) => ({
       services: [{ serviceId: "motis", state: "running", actions, ...(health ? { health } : {}) }],
     });
@@ -426,12 +401,7 @@ describe("ops contract", () => {
 
   it("carries when an inspected container started and how often Docker restarted it", () => {
     const decision = { available: true, execution: "direct", reason: null, workflow: null };
-    const actions = Object.fromEntries(
-      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
-        action,
-        decision,
-      ]),
-    );
+    const actions = { logs: decision };
     const entry = (extra: Record<string, unknown>) => ({
       services: [{ serviceId: "motis", state: "running", actions, ...extra }],
     });
@@ -443,12 +413,9 @@ describe("ops contract", () => {
   });
 
   it("accepts an inspect entry without any runtime fact, as an earlier agent sends it", () => {
-    const actions = Object.fromEntries(
-      SERVICE_ACTIONS.map((action) => [
-        action,
-        { available: false, execution: "direct", reason: "unavailable", workflow: null },
-      ]),
-    );
+    const actions = {
+      logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+    };
     expect(
       parseOpsResult("services.inspect", {
         services: [{ serviceId: "api", state: "running", actions }],
@@ -457,12 +424,9 @@ describe("ops contract", () => {
   });
 
   it("accepts runtime facts and the unverified state, and refuses malformed facts", () => {
-    const actions = Object.fromEntries(
-      SERVICE_ACTIONS.map((action) => [
-        action,
-        { available: false, execution: "direct", reason: "unavailable", workflow: null },
-      ]),
-    );
+    const actions = {
+      logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+    };
     const entry = {
       serviceId: "api",
       state: "running",
@@ -497,12 +461,9 @@ describe("ops contract", () => {
   });
 
   it("refuses an unknown inspect field in the agent, drops it in the API and refuses an unknown state in both", () => {
-    const actions = Object.fromEntries(
-      SERVICE_ACTIONS.map((action) => [
-        action,
-        { available: false, execution: "direct", reason: "unavailable", workflow: null },
-      ]),
-    );
+    const actions = {
+      logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+    };
     expect(() =>
       parseOpsResult("services.inspect", {
         services: [{ serviceId: "api", state: "running", actions, cpuPercent: 3 }],
@@ -557,8 +518,6 @@ describe("ops contract", () => {
 
   it.each([
     "service.start",
-    "service.stop",
-    "service.restart",
     "service.recreate",
     "service.recreateIsolated",
     "service.remove",
@@ -582,7 +541,7 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
-  it("retains short operation budgets and expands long build budgets", () => {
+  it("retains short operation budgets and long pull and render budgets", () => {
     for (const [kind, timeoutMs] of [
       ["docker.status", 5_000],
       ["stack.status", 15_000],
@@ -590,16 +549,13 @@ describe("ops contract", () => {
       ["service.logs", 30_000],
       ["service.logs.follow", 900_000],
       ["service.pull", 900_000],
-      ["service.build", 43_200_000],
-      ["services.buildAll", 86_400_000],
-      ["stack.stop", 300_000],
     ] as const)
       expect(OPS_KIND_POLICIES[kind].timeoutMs).toBe(timeoutMs);
   });
   it("rejects attempts to apply an integration setting as a host operation", () => {
-    const { serviceId: _, ...apply } = samples["serviceConfig.apply"] as Extract<
+    const { serviceId: _, ...apply } = samples["vault.apply"] as Extract<
       OpsOperation,
-      { kind: "serviceConfig.apply" }
+      { kind: "vault.apply" }
     >;
     expect(
       opsOperationSchema.safeParse({
@@ -695,7 +651,7 @@ describe("ops contract", () => {
   it("rejects flag-shaped, path-shaped and malformed service IDs", () => {
     for (const serviceId of ["--project", "../motis", "MOTIS", "motis/blue"]) {
       expect(() =>
-        parseOpsRequest(request({ kind: "service.restart", serviceId }), {
+        parseOpsRequest(request({ kind: "service.remove", serviceId }), {
           role: "api",
         }),
       ).toThrow(OpsContractError);
@@ -1604,12 +1560,7 @@ describe("ops contract", () => {
         {
           serviceId: "motis",
           state: "running",
-          actions: Object.fromEntries(
-            ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
-              a,
-              direct,
-            ]),
-          ),
+          actions: { logs: direct },
         },
       ],
     };
@@ -2215,12 +2166,15 @@ describe("ops contract", () => {
           {
             serviceId: "motis",
             state: "running",
-            actions: Object.fromEntries(
-              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
-                a,
-                { available: true, execution: "direct", reason: null, workflow: null, [LATER]: 1 },
-              ]),
-            ),
+            actions: {
+              logs: {
+                available: true,
+                execution: "direct",
+                reason: null,
+                workflow: null,
+                [LATER]: 1,
+              },
+            },
             health: "healthy",
             [LATER]: { anything: true },
           },
@@ -2234,12 +2188,9 @@ describe("ops contract", () => {
           {
             serviceId: "motis",
             state: "running",
-            actions: Object.fromEntries(
-              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
-                a,
-                { available: true, execution: "direct", reason: null, workflow: null },
-              ]),
-            ),
+            actions: {
+              logs: { available: true, execution: "direct", reason: null, workflow: null },
+            },
             health: "healthy",
           },
         ],
@@ -2363,7 +2314,7 @@ it("reads only a current-version admission with its execution identity", () => {
     execution: "async",
     operationId: "job1_0123456789abcdef",
     operationKey: "opk1_0123456789abcdef",
-    kind: "service.build",
+    kind: "service.pull",
     state: "queued",
     admittedAt: 1,
     deadlineAt: 2,
@@ -2527,7 +2478,7 @@ describe("reading what an agent of a later release sends", () => {
       execution: "async",
       operationId: failed.operationId,
       operationKey: failed.operationKey,
-      kind: "service.build",
+      kind: "service.pull",
       state: "queued",
       admittedAt: 1,
       deadlineAt: 2,

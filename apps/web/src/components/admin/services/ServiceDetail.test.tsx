@@ -1,4 +1,3 @@
-import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,12 +5,9 @@ import { cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } fr
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
-const availableActions = Object.fromEntries(
-  SERVICE_ACTIONS.map((action) => [
-    action,
-    { available: true, execution: "direct", reason: null, workflow: null },
-  ]),
-);
+const availableActions = {
+  logs: { available: true, execution: "direct", reason: null, workflow: null },
+};
 const acquisition = { state: "available", reason: null };
 let runtime: Record<string, unknown> = {};
 
@@ -45,9 +41,7 @@ vi.mock("@/hooks/useServices", async (importOriginal) => ({
     isLoading: false,
     isError: false,
   }),
-  useServiceAction: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useServiceConfig: () => ({ data: undefined }),
-  useServiceConfigSave: () => ({ mutateAsync: vi.fn() }),
 }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
 vi.mock("./ManagedDawarichSetup", () => ({
@@ -196,25 +190,23 @@ describe("ServiceDetail runtime facts", () => {
     expect(await screen.findByText("Configuration changed")).toBeVisible();
     expect(
       screen.getByText(
-        "OpenMapX cannot verify that this container belongs to this installation. “Start” recreates it from the current configuration.",
+        "OpenMapX cannot verify that this container belongs to this installation. Run “openmapx services start redis” on the host to recreate it from the current configuration.",
       ),
     ).toBeVisible();
   });
 
   it.each([
-    ["running", "image", "Apply changes"],
-    ["exited", "definition", "Start"],
-    ["restarting", "image", "Start"],
-    ["paused", "definition", "Start"],
-  ])("names the available recreate action for a %s container", async (status, drift, label) => {
+    ["running", "image"],
+    ["exited", "definition"],
+  ])("names the host command that recreates a %s container", async (status, drift) => {
     runtime = { ...runtime, status, drift };
     statsAnswers = [stats()];
     await mount();
-    expect(screen.getByRole("button", { name: label })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Apply changes|Start/ })).toBeNull();
     const chip = screen
       .getByText(/^(Image changed|Configuration changed)$/)
       .closest(".MuiChip-root");
-    expect(chip).toHaveTextContent(`“${label}” recreates it`);
+    expect(chip).toHaveTextContent("Run “openmapx services start redis” on the host");
     const health = screen.getByText("Healthy");
     expect(chip?.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });

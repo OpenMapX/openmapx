@@ -1,7 +1,4 @@
 import { existsSync } from "node:fs";
-import type { AuditAction } from "@openmapx/core/api-contracts";
-import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
-import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
@@ -41,15 +38,12 @@ import {
   canActivateServices,
   EXTENSION_SERVICE_DISABLED,
 } from "../services/extension-service-guard";
-import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
 import { managedServiceCredential } from "../services/managed-service-credentials";
-import { refuseWhileUpdateOpen } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
-import { isBulkServiceAction } from "../services/service-batch-action";
 import { credentialRefusal } from "../services/service-credential-policy";
 import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
@@ -58,22 +52,13 @@ import { applyTrustedConfiguration } from "../services/trusted-config-operations
 import { writeAuditLog } from "../utils/audit-log";
 import { dockerComposeLogSnapshot, dockerComposeLogs } from "../utils/docker-compose";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
-import { serviceActionLimit, serviceLogDownloadLimit } from "../utils/rate-limit";
+import { serviceLogDownloadLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth.js";
-import { getSecretFields, validateConfigBody } from "../utils/validate-config-body";
+import { getSecretFields } from "../utils/validate-config-body";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
 const { serviceConfigEnvPrefix } = coreServices;
-/** The audit action each service action records, for one service or a bulk selection. */
-const SERVICE_ACTION_AUDIT = {
-  start: "service.start",
-  stop: "service.stop",
-  restart: "service.restart",
-  apply: "service.apply",
-  build: "service.build",
-} as const satisfies Record<string, AuditAction>;
-
 function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
   return (
     body === undefined ||
@@ -217,25 +202,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return readServiceInventory();
   });
 
-  registerServiceAdminRoute(app, "listAdminServicePresets", async (_req, reply) => {
-    try {
-      const loaded = getServiceRegistry().list();
-      return {
-        presets: Object.entries(coreServices.PRESETS).map(([id, rootIds]) => {
-          const selection = coreServices.expandServiceSelection(loaded, rootIds);
-          return {
-            id,
-            rootIds: [...rootIds],
-            effectiveIds: [...selection.enabledIds],
-            missingIds: selection.missingIds,
-          };
-        }),
-      };
-    } catch {
-      return reply.code(503).send({ error: "Service registry not available" });
-    }
-  });
-
   // GET /admin/services/:id — single service detail
   registerServiceAdminRoute(app, "getAdminService", async (req, reply) => {
     let svc: ReturnType<ReturnType<typeof getServiceRegistry>["get"]>;
@@ -288,73 +254,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // POST /admin/services/:id/action — start | stop | restart
-  registerServiceAdminRoute(
-    app,
-    "runAdminServiceAction",
-    async (req, reply) => {
-      const { id } = req.params;
-      const { action } = req.body;
-      if (!["start", "stop", "restart", "apply"].includes(action)) {
-        reply.status(400);
-        return { error: "Invalid action — must be start | stop | restart | apply" };
-      }
-      const adminSession = getAdminSession(req),
-        coreRestart =
-          action === "restart" &&
-          (coreServices.CORE_RESTART_SERVICE_IDS as readonly string[]).includes(id),
-        type = coreRestart ? "service.core.restart" : (`service.${action}` as const),
-        payload = { service: id },
-        key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-        retained = await lookupMaintenanceJob(type, payload, adminSession.user.id, key);
-      if (retained) return { ok: true, jobId: retained };
-      // Verify the id is a known service before enqueueing — prevents the job
-      // runner from spawning a `docker compose start <unknown>` call (or worse,
-      // a flag-shaped id bleeding into the docker-compose argv).
-      let registry: ReturnType<typeof getServiceRegistry>;
-      try {
-        registry = getServiceRegistry();
-      } catch {
-        reply.status(503);
-        return { error: "Service registry not available" };
-      }
-      if (!registry.get(id)) {
-        reply.status(404);
-        return { error: `Service "${id}" not found` };
-      }
-      if (action !== "stop" && !coreRestart && !(await canActivateServices(registry.list(), [id])))
-        return reply.code(409).send({ error: EXTENSION_SERVICE_DISABLED });
-      if (coreRestart) {
-        try {
-          const inventory = await executeAndWait(
-            createApiOpsClient(),
-            { kind: "services.inspect" },
-            createDurableOpsKey("admin.core-restart.inspect", `${adminSession.user.id}:${id}`),
-            { signal: AbortSignal.timeout(15_000) },
-          );
-          const decision = inventory.services.find((s) => s.serviceId === id)?.actions.restart;
-          if (!decision?.available || decision.workflow !== "core-restart") {
-            reply.status(503);
-            return { error: "Core service restart is not available" };
-          }
-        } catch {
-          reply.status(503);
-          return { error: "Core service restart is not available" };
-        }
-      }
-      await refuseWhileUpdateOpen(type, adminSession.user.id);
-      const jobId = await jobRunner.enqueueMaintenance(type, payload, adminSession.user.id, key);
-      await writeAuditLog({
-        actorId: adminSession.user.id,
-        targetId: id,
-        action: SERVICE_ACTION_AUDIT[action],
-        request: req,
-      });
-      return { ok: true, jobId };
-    },
-    { beforeValidation: serviceActionLimit.preHandler() },
-  );
-
   // GET /admin/services/selection — requested + effective selection roots
   registerServiceAdminRoute(app, "getAdminServiceSelection", async (_req, reply) => {
     let registry: ReturnType<typeof getServiceRegistry>;
@@ -367,101 +266,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return await getServiceSelectionSummary(registry);
   });
 
-  // POST /admin/services/bulk-action — enqueue CLI-backed bulk service actions
-  registerServiceAdminRoute(app, "runAdminServicesBulkAction", async (req, reply) => {
-    const adminSession = getAdminSession(req),
-      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-      retained = await lookupMaintenanceJob(
-        "service.batch.run",
-        req.body,
-        adminSession.user.id,
-        key,
-      );
-    if (retained) return { ok: true, jobId: retained };
-    const action = req.body?.action;
-    if (!isBulkServiceAction(action)) {
-      reply.status(400);
-      return { error: "Invalid action (expected start|stop|restart|build)" };
-    }
-    const allowedKeys =
-      action === "build"
-        ? new Set(["action", "serviceIds", "all", "region", "continueOnError", "presetIds"])
-        : new Set(["action", "serviceIds", "presetIds"]);
-    if (!hasOnlyBodyKeys(req.body, allowedKeys)) {
-      reply.status(400);
-      return { error: "Request contains unsupported fields" };
-    }
-
-    let serviceIds: string[];
-    let registry: ReturnType<typeof getServiceRegistry>;
-    try {
-      serviceIds = [
-        ...new Set([
-          ...(req.body.serviceIds ?? []),
-          ...coreServices.expandPresets(req.body.presetIds ?? []),
-        ]),
-      ];
-      registry = getServiceRegistry();
-      if (serviceIds.some((id) => !registry.get(id)))
-        return reply
-          .code(400)
-          .send({ error: "Selected preset or service contains an uninstalled service" });
-    } catch (error) {
-      if (error instanceof coreServices.UnknownPresetError)
-        return reply.code(400).send({ error: "Unknown service preset" });
-      return reply.code(503).send({ error: "Service registry not available" });
-    }
-    if (action !== "build" && serviceIds.length === 0) {
-      reply.status(400);
-      return { error: `Action "${action}" requires one or more serviceIds` };
-    }
-    if (
-      action === "build" &&
-      ("all" in req.body ? req.body.all : undefined) !== true &&
-      serviceIds.length === 0
-    ) {
-      reply.status(400);
-      return { error: 'Build action requires serviceIds or explicit "all": true' };
-    }
-
-    if (
-      (action === "start" || action === "restart") &&
-      !(await canActivateServices(registry.list(), serviceIds))
-    )
-      return reply.code(409).send({ error: EXTENSION_SERVICE_DISABLED });
-
-    const region = "region" in req.body ? req.body.region?.trim() || undefined : undefined;
-    await refuseWhileUpdateOpen("service.batch.run", adminSession.user.id);
-    const jobId = await jobRunner.enqueueMaintenance(
-      "service.batch.run",
-      {
-        action,
-        serviceIds,
-        all: ("all" in req.body ? req.body.all : undefined) === true,
-        region,
-        ...("continueOnError" in req.body ? { continueOnError: req.body.continueOnError } : {}),
-      },
-      adminSession.user.id,
-      key,
-      req.body,
-    );
-
-    await writeAuditLog({
-      actorId: adminSession.user.id,
-      targetId: serviceIds.join(",") || "all",
-      action: SERVICE_ACTION_AUDIT[action],
-      details: { serviceIds, all: ("all" in req.body ? req.body.all : undefined) === true, region },
-      request: req,
-    });
-
-    return { ok: true, jobId };
-  });
-
   // GET /admin/services/:id/config — schema + per-field resolved values with
-  // sources. Mirrors the shape returned by the integration config endpoint so
-  // the admin UI can render source badges (default / database / env) and
-  // disable editing for fields currently overridden by `SERVICE_<ID>_<KEY>`
-  // env vars on the host.
+  // sources, read-only: the admin UI shows each value's source and the
+  // `SERVICE_<ID>_<KEY>` variable that changes it on the host.
   registerServiceAdminRoute(app, "getAdminServiceConfig", async (req, reply) => {
     const svc = getServiceRegistry().get(req.params.id);
     if (!svc) {
@@ -480,99 +287,6 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       ownership: snapshot.ownership,
     };
   });
-
-  // POST /admin/services/:id/config — merge per-service config updates (JSONB upsert)
-  registerServiceAdminRoute(
-    app,
-    "updateAdminServiceConfig",
-    async (req, reply) => {
-      const svc = getServiceRegistry().get(req.params.id);
-      if (!svc) {
-        reply.status(404);
-        return { error: "Service not found" };
-      }
-      const body = { ...req.body.config };
-      const managedKeys = await managedSettingsFor(`service:${svc.manifest.id}`, Object.keys(body));
-      for (const key of Object.keys(body)) {
-        const managed = managedKeys.get(key);
-        if (managed)
-          return reply.code(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
-      }
-      const unset: string[] = [];
-      const properties = svc.manifest.configSchema?.properties as
-        | Record<string, { readOnly?: boolean; type?: string }>
-        | undefined;
-      for (const key of Object.keys(body)) {
-        if (
-          body[key] === null &&
-          svc.isBuiltIn &&
-          (SERVICE_RESOURCE_FIELDS as readonly string[]).includes(key) &&
-          properties?.[key] &&
-          properties[key].readOnly !== true &&
-          !(
-            Array.isArray(svc.manifest.configSchema?.required) &&
-            svc.manifest.configSchema.required.includes(key)
-          )
-        ) {
-          unset.push(key);
-          delete body[key];
-        }
-      }
-      // Validate against the manifest's configSchema so operators can't store
-      // values the service won't accept at startup. Same validator used by the
-      // integration config endpoint.
-      const { updates: config, errors } = validateConfigBody(body, svc.manifest.configSchema, {
-        // Service manifests don't model "enabled" today; nothing to reject.
-        rejectEnabled: false,
-        // Service configs don't yet declare secret fields, but reject them
-        // anyway so future secret declarations don't accidentally land here.
-        rejectSecrets: true,
-      });
-      if (errors.length > 0) {
-        reply.status(400);
-        return { error: "Invalid configuration", errors };
-      }
-      const adminSession = getAdminSession(req);
-      await applyTrustedConfiguration({
-        kind: "serviceConfig.apply",
-        serviceId: req.params.id,
-        actorId: adminSession.user.id,
-        operationKey: createDirectAdminOpsKey(
-          adminSession.user.id,
-          parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
-        ),
-        overlay: {
-          purpose: "service-config",
-          coordinatorMode: "ensure-running",
-          changes: [
-            {
-              kind: "service-config",
-              serviceId: req.params.id,
-              set: trustedConfigurationPayloadSchema.shape.serviceConfigs.element.shape.values.parse(
-                config,
-              ),
-              unset,
-            },
-          ],
-        },
-      });
-      await writeAuditLog({
-        actorId: adminSession.user.id,
-        targetId: req.params.id,
-        action: "service.config.update",
-        details: { keys: [...Object.keys(config), ...unset] },
-        request: req,
-      });
-      return { ok: true };
-    },
-    {
-      beforeValidation: async (req, reply) => {
-        const { id } = req.params as { id: string };
-        const svc = getServiceRegistry().get(id);
-        if (!svc) return reply.code(404).send({ error: "Service not found" });
-      },
-    },
-  );
 
   // Service credentials (the container vault). Mirrors the integration
   // credentials API, but applying a change re-renders the secret files and

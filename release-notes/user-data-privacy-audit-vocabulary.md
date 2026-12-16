@@ -28,8 +28,7 @@ refuses anything else. Among the renamed actions: `integration.enabled` and
 `integration.credential.delete`, `credentials.export` is `credential.export`,
 `settings.update` is `setting.update`, `service.health_check` is
 `service.health.check`,
-`user.sessions.revoke_all` is `user.session.revoke_all`, a bulk service action
-records the same action as a single one (`service.start`, `service.build`, …),
+`user.sessions.revoke_all` is `user.session.revoke_all`,
 every data operation records `data.operation.run` with the operation as its
 target, and the nearby-places actions are `ambient_places.*`. Target types are
 `snake_case` (`transit_source`, `auth_policy`, `data_operation`, `setting`, …).

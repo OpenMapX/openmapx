@@ -332,12 +332,7 @@ function parseJob(value: unknown, exact: boolean): PersistedOpsJob {
   if (raw.diagnostics !== undefined) processDiagnosticsSchema.parse(raw.diagnostics);
   if (raw.progressResult !== undefined) {
     const progress = opsFailureResultSchema.parse(raw.progressResult);
-    const allowed =
-      operation.kind === "data.update"
-        ? "dataWorkflow"
-        : operation.kind === "services.buildAll"
-          ? "serviceBatch"
-          : null;
+    const allowed = operation.kind === "data.update" ? "dataWorkflow" : null;
     if (
       !allowed ||
       !["queued", "running", "termination_pending"].includes(raw.state as string) ||

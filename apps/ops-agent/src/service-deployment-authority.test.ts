@@ -138,8 +138,6 @@ async function serve(): Promise<Served> {
     "service.image.stage": handler({}),
     "service.pull": handler({}),
     "service.start": handler({ changed: true }),
-    "service.restart": handler({ changed: true }),
-    "coreService.restart": handler({ changed: true, serviceId: "api" }),
     "configuration.candidate.retain": handler({ retained: true }),
   };
   const app = await buildControlTestServer({
@@ -280,15 +278,6 @@ describe("a service deployment at the agent's admission", () => {
         "keptStart",
         { kind: "service.start", serviceId: "martin", expectedConfigurationRevisionId: revision },
       ],
-      ["keptRestart", { kind: "service.restart", serviceId: "martin" }],
-      [
-        "keptCoreRestart",
-        {
-          kind: "coreService.restart",
-          serviceId: "api",
-          expectedConfigurationRevisionId: revision,
-        },
-      ],
     ] as const) {
       const response = await served.submit(operation, name);
       expect(response.statusCode, response.body).toBe(202);
@@ -314,15 +303,11 @@ describe("the agent's service decisions", () => {
   const authority = (serviceId: string) => ({
     revisionId: "registry-v1",
     enabledServiceIds: new Set(SERVICE_IDS),
-    services: [{ serviceId, isBuiltIn: true, buildable: true }],
+    services: [{ serviceId, isBuiltIn: true }],
   });
 
-  it("reports every update, and a protected service's image pull, as a host step", () => {
+  it("reports a protected service's image pull as a host step", () => {
     const host = { available: false, execution: "host", reason: "host_only", workflow: null };
-    for (const serviceId of ["martin", "data-manager", "api", "web", "postgis"])
-      expect(decideServiceAction(authority(serviceId), container(serviceId), "update")).toEqual(
-        host,
-      );
     for (const serviceId of ["data-manager", "api", "traefik", "postgis"])
       expect(decideServiceAction(authority(serviceId), container(serviceId), "pull")).toEqual(host);
     // The coordinator's Apply and an ordinary service's pull, for extensions, remain.

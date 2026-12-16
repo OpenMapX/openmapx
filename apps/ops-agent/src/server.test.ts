@@ -282,7 +282,7 @@ describe("ops-agent request boundary", () => {
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "service.restart", serviceId: "motis" }),
+      payload: envelope({ kind: "service.remove", serviceId: "motis" }),
     });
     expect(denied.statusCode).toBe(403);
     expect(denied.json().error.class).toBe("authorization");
@@ -487,104 +487,103 @@ describe("ops-agent backup stream route", () => {
 });
 
 describe("ops-agent lifecycle deadlines", () => {
-  it.each([
-    ["service.restart", [240_000]],
-    ["service.stop", [299_999]],
-    ["service.recreate", [240_000, 220_000]],
-  ] as const)("allows bounded shutdown and dependency work for %s", async (kind, durations) => {
-    const host = await ownedServiceHost();
-    const installation = openControlInstallation({
-      infraDir: host.infraDir,
-      role: "ops-agent",
-      serviceIds: host.loaded.map((s) => s.manifest.id),
-    });
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    vi.setSystemTime(new Date(nowIso));
-    let aborted = false;
-    let started = false;
-    const completed: number[] = [];
-    const runtime = createDockerRuntime({
-      stack: host.stack,
-      fileExists: existsSync,
-      ownedServices: host.owned,
-      loadServices: async () => (await host.loadAuthority()).services,
-      execFile: async (file, args, options) => {
-        if (args[0] !== "stop" && !args.includes("restart") && !args.includes("up"))
-          return host.execFile(file, args, options);
-        started = true;
-        return new Promise((resolve, reject) => {
-          const timers: ReturnType<typeof setTimeout>[] = [];
-          const cleanup = () => {
-            for (const timer of timers) clearTimeout(timer);
-            options.signal.removeEventListener("abort", abort);
-          };
-          const abort = () => {
-            aborted = true;
-            cleanup();
-            reject(new Error("Contained process failed"));
-          };
-          options.signal.addEventListener("abort", abort, { once: true });
-          timers.push(setTimeout(abort, options.timeout));
-          let elapsed = 0;
-          for (const duration of durations) {
-            elapsed += duration;
-            timers.push(
-              setTimeout(() => {
-                completed.push(duration);
-                if (completed.length === durations.length) {
-                  cleanup();
-                  resolve({ stdout: "", stderr: "" });
-                }
-              }, elapsed),
-            );
-          }
+  it.each([["service.recreate", [240_000, 220_000]]] as const)(
+    "allows bounded shutdown and dependency work for %s",
+    async (kind, durations) => {
+      const host = await ownedServiceHost();
+      const installation = openControlInstallation({
+        infraDir: host.infraDir,
+        role: "ops-agent",
+        serviceIds: host.loaded.map((s) => s.manifest.id),
+      });
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      vi.setSystemTime(new Date(nowIso));
+      let aborted = false;
+      let started = false;
+      const completed: number[] = [];
+      const runtime = createDockerRuntime({
+        stack: host.stack,
+        fileExists: existsSync,
+        ownedServices: host.owned,
+        loadServices: async () => (await host.loadAuthority()).services,
+        execFile: async (file, args, options) => {
+          if (args[0] !== "stop" && !args.includes("restart") && !args.includes("up"))
+            return host.execFile(file, args, options);
+          started = true;
+          return new Promise((resolve, reject) => {
+            const timers: ReturnType<typeof setTimeout>[] = [];
+            const cleanup = () => {
+              for (const timer of timers) clearTimeout(timer);
+              options.signal.removeEventListener("abort", abort);
+            };
+            const abort = () => {
+              aborted = true;
+              cleanup();
+              reject(new Error("Contained process failed"));
+            };
+            options.signal.addEventListener("abort", abort, { once: true });
+            timers.push(setTimeout(abort, options.timeout));
+            let elapsed = 0;
+            for (const duration of durations) {
+              elapsed += duration;
+              timers.push(
+                setTimeout(() => {
+                  completed.push(duration);
+                  if (completed.length === durations.length) {
+                    cleanup();
+                    resolve({ stdout: "", stderr: "" });
+                  }
+                }, elapsed),
+              );
+            }
+          });
+        },
+      });
+      const app = await buildOpsAgentServer({
+        tokens: { api: apiToken, "data-manager": dataManagerToken },
+        resourceClaimer: host.claimer,
+        controlInstallation: installation,
+        now: () => new Date(nowIso),
+        runtime,
+      });
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/operations",
+          headers: auth(apiToken),
+          payload: envelope({
+            kind,
+            serviceId: "motis",
+            ...(kind === "service.recreate"
+              ? { expectedConfigurationRevisionId: host.initial.revisionId }
+              : {}),
+          }),
         });
-      },
-    });
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourceClaimer: host.claimer,
-      controlInstallation: installation,
-      now: () => new Date(nowIso),
-      runtime,
-    });
-    try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/v1/operations",
-        headers: auth(apiToken),
-        payload: envelope({
-          kind,
-          serviceId: "motis",
-          ...(kind === "service.recreate"
-            ? { expectedConfigurationRevisionId: host.initial.revisionId }
-            : {}),
-        }),
-      });
-      expect(response.statusCode, response.body).toBe(202);
-      const { operationId } = response.json().result;
-      await vi.waitFor(() => expect(started).toBe(true));
-      await vi.advanceTimersByTimeAsync(durations.reduce((sum, duration) => sum + duration, 0));
-      await vi.waitFor(async () => {
-        const terminal = (
-          await app.inject({
-            method: "GET",
-            url: `/v1/operations/${operationId}`,
-            headers: auth(apiToken),
-          })
-        ).json().result;
-        expect(terminal).toMatchObject({ state: "succeeded", result: { changed: true } });
-      });
-      expect(aborted).toBe(false);
-      expect(completed).toEqual([...durations]);
-    } finally {
-      await app.close();
-      vi.clearAllTimers();
-      vi.useRealTimers();
-      closeControlInstallation(installation);
-      rmSync(host.cleanupRoot, { recursive: true, force: true });
-    }
-  });
+        expect(response.statusCode, response.body).toBe(202);
+        const { operationId } = response.json().result;
+        await vi.waitFor(() => expect(started).toBe(true));
+        await vi.advanceTimersByTimeAsync(durations.reduce((sum, duration) => sum + duration, 0));
+        await vi.waitFor(async () => {
+          const terminal = (
+            await app.inject({
+              method: "GET",
+              url: `/v1/operations/${operationId}`,
+              headers: auth(apiToken),
+            })
+          ).json().result;
+          expect(terminal).toMatchObject({ state: "succeeded", result: { changed: true } });
+        });
+        expect(aborted).toBe(false);
+        expect(completed).toEqual([...durations]);
+      } finally {
+        await app.close();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        closeControlInstallation(installation);
+        rmSync(host.cleanupRoot, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each(["deadline", "cancellation"] as const)(
     "settles lifecycle %s without retrying",
@@ -614,7 +613,7 @@ describe("ops-agent lifecycle deadlines", () => {
           method: "POST",
           url: "/v1/operations",
           headers: auth(apiToken),
-          payload: envelope({ kind: "service.stop", serviceId: "postgis" }),
+          payload: envelope({ kind: "service.remove", serviceId: "postgis" }),
         });
         expect(response.statusCode, response.body).toBe(202);
         const { operationId, fingerprint } = response.json().result;
@@ -691,7 +690,7 @@ describe("retained execution deadlines", () => {
         url: "/v1/operations",
         headers: auth(apiToken),
         payload: {
-          ...envelope({ kind: "service.build", serviceId: "valhalla" }),
+          ...envelope({ kind: "data.downloadFonts" }),
           execution: { requestedDeadlineAt: Date.now() + 4 * 3600_000 },
         },
       });
@@ -710,7 +709,7 @@ describe("retained execution deadlines", () => {
         headers: auth(apiToken),
         payload: {
           ...envelope(
-            { kind: "service.build", serviceId: "valhalla" },
+            { kind: "data.downloadFonts" },
             "ops1_duplicateabcdefgh",
             undefined,
             new Date().toISOString(),
@@ -731,7 +730,7 @@ describe("retained execution deadlines", () => {
         headers: auth(apiToken),
         payload: {
           ...envelope(
-            { kind: "service.build", serviceId: "valhalla" },
+            { kind: "data.downloadFonts" },
             "ops1_changedabcdefghij",
             undefined,
             new Date().toISOString(),
@@ -770,7 +769,7 @@ describe("retained execution deadlines", () => {
         url: "/v1/operations",
         headers: auth(apiToken),
         payload: {
-          ...envelope({ kind: "service.build", serviceId: "valhalla" }),
+          ...envelope({ kind: "data.downloadFonts" }),
           operationKey: key("expiry", Date.now() + 100),
           execution: { requestedDeadlineAt: Date.now() + 100 },
         },
@@ -802,7 +801,7 @@ describe("retained execution deadlines", () => {
       dispatch,
     });
     try {
-      const operation = { kind: "service.build" as const, serviceId: "valhalla" };
+      const operation = { kind: "data.downloadFonts" as const };
       const parent = await app.inject({
         method: "POST",
         url: "/v1/operations",
@@ -850,7 +849,7 @@ describe("admission after the requested deadline", () => {
       },
       dispatch,
     });
-    const operation = { kind: "service.stop", serviceId: "alpha" } as const;
+    const operation = { kind: "service.remove", serviceId: "alpha" } as const;
     const operationKey = controlTestKey("opk1_lateAdmission0000", requestedDeadlineAt);
     try {
       const response = await app.inject({
@@ -889,7 +888,7 @@ describe("execution identity at the agent boundary", () => {
     const { opsOperationFingerprint } = await import("@openmapx/core/ops");
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date(nowIso));
-    const operation = { kind: "service.build" as const, serviceId: "valhalla" };
+    const operation = { kind: "data.downloadFonts" as const };
     const operationKey = controlTestKey("opk1_parentBoundChild", Date.now() + 12 * 3600_000);
     const fields = {
       version: 1,
@@ -1056,7 +1055,7 @@ describe("execution identity at the agent boundary", () => {
         method: "POST",
         url: "/v1/operations",
         headers: auth(apiToken),
-        payload: envelope({ kind: "service.build", serviceId: "valhalla" }),
+        payload: envelope({ kind: "data.downloadFonts" }),
       });
       const id = response.json().result.operationId;
       const live = (
@@ -1107,12 +1106,12 @@ it("observer abort leaves the admitted backend running until its real completion
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "service.build", serviceId: "valhalla" }),
+      payload: envelope({ kind: "data.downloadFonts" }),
     });
     const admission = response.json().result;
     const status = async () =>
       parseOpsJobStatusForKind(
-        "service.build",
+        "data.downloadFonts",
         (
           await app.inject({
             method: "GET",
@@ -1125,7 +1124,7 @@ it("observer abort leaves the admitted backend running until its real completion
     await expect(
       waitForOpsResult(
         { status, cancel } as unknown as import("../../api/src/services/ops-client").ApiOpsClient,
-        "service.build",
+        "data.downloadFonts",
         admission,
         {
           signal: observer.signal,
@@ -1201,14 +1200,6 @@ it.each([0, 1])(
     createAdministrativeRuntime(runtime, {
       rootDir: root,
       runFixedCli: createDefaultFixedCli(root, join(root, "agent.mjs")),
-      loadBuildAuthority: async () => [
-        {
-          serviceId: "osrm",
-          enabled: true,
-          isBuiltIn: true,
-          buildCommand: "openmapx services build osrm",
-        },
-      ],
     });
     const retained: import("./journal").PersistedOpsJob[][] = [];
     const app = await buildOpsAgentServer({
@@ -1225,7 +1216,7 @@ it.each([0, 1])(
     });
     try {
       const payload = {
-        ...envelope({ kind: "service.build", serviceId: "osrm" }),
+        ...envelope({ kind: "data.link" }),
         version: 1,
         issuedAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 20000).toISOString(),
@@ -1408,7 +1399,7 @@ it("refuses cancellation without the execution fingerprint", async () => {
         method: "POST",
         url: "/v1/operations",
         headers: auth(apiToken),
-        payload: envelope({ kind: "service.build", serviceId: "osrm" }),
+        payload: envelope({ kind: "data.downloadFonts" }),
       })
     ).json().result;
     const rejected = await app.inject({

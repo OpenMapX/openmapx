@@ -180,18 +180,18 @@ it("merges AdminJobFailure evidence into DB/SSE without publishing the runner's 
 
 it("publishes unknown observation without a terminal event and retains the original identity", async () => {
   const identity = {
-    kind: "service.build" as const,
+    kind: "data.update" as const,
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
-  jobRunner.register("service.batch.run", async () => {
+  jobRunner.register("compose.render", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("service.batch.run", { receipt: identity });
+  await run("compose.render", { receipt: identity });
   stop();
   const patch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({
@@ -205,12 +205,12 @@ it("publishes unknown observation without a terminal event and retains the origi
 
 it("does not announce an old owner's completion when PostgreSQL rejects its CAS", async () => {
   store.accept = false;
-  jobRunner.register("service.batch.run", async () => ({ completed: true }));
+  jobRunner.register("compose.render", async () => ({ completed: true }));
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("service.batch.run");
+  await run("compose.render");
   stop();
   expect(events.some((event) => event.status === "succeeded")).toBe(false);
   const patches = store.writes.map((write) =>
@@ -1276,18 +1276,3 @@ async function recoverWithoutOperation(
   }
   return events;
 }
-
-it.each(["stop", "restart"])(
-  "closes a reclaimed bulk %s cancellation before reservation",
-  async (action) => {
-    const execute = vi.fn();
-    store.opsClient = { execute };
-    const events = await recoverWithoutOperation(
-      { action, serviceIds: ["osrm"] },
-      "service.batch.run",
-      "cancel_pending",
-    );
-    expect(events).toContainEqual(expect.objectContaining({ status: "cancelled" }));
-    expect(execute).not.toHaveBeenCalled();
-  },
-);

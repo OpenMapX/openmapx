@@ -1,22 +1,45 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { copyAdminServiceBackup } from "@openmapx/core/api-admin-sdk";
+import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job, timestamp } from "@/components/admin/activity/__tests__/fixtures";
 import { AdminJobTray } from "@/components/admin/activity/AdminJobTray";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { useUpdateExtensionSettings } from "@/hooks/useExtensions";
-import { useServiceAction } from "@/hooks/useServices";
 import { act, cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } from "@/test";
 import { deferred } from "@/test/extensionAdmin";
 import { AdminJobEffectsProvider, useAdminJobRegistration } from "./adminJobEffects";
+import { serviceOrThrow } from "./serviceAdmin";
+import { useServiceJobRegistration } from "./serviceAdminJobs";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
 let apiUrl = "";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
 const caches: ReturnType<typeof createTestQueryClient>[] = [];
+/** A service job the API accepts, registered as the service pages register theirs. */
+function useServiceJob() {
+  const { client, apiUrl } = useActivityClient();
+  const register = useServiceJobRegistration();
+  return useMutation({
+    retry: false,
+    mutationFn: async () => {
+      const result = await serviceOrThrow(
+        copyAdminServiceBackup("demo", { "idempotency-key": "k".repeat(24) }, undefined, {
+          client,
+        }),
+      );
+      register({
+        client,
+        apiUrl,
+        jobId: result.jobId,
+        effect: { kind: "service", serviceId: "demo" },
+      });
+    },
+  });
+}
 function Caller() {
   const ext = useUpdateExtensionSettings();
-  const svc = useServiceAction("demo");
+  const svc = useServiceJob();
   return (
     <>
       <button
@@ -25,7 +48,7 @@ function Caller() {
       >
         Extension
       </button>
-      <button type="button" onClick={() => svc.mutate("start")}>
+      <button type="button" onClick={() => svc.mutate()}>
         Service
       </button>
     </>
@@ -60,7 +83,7 @@ describe("one layout observer shared by extension and service adapters", () => {
         const url = new URL(raw);
         if (url.pathname.endsWith("/settings"))
           return Response.json({ jobIds: ["ext-job"] }, { status: 202 });
-        if (url.pathname.endsWith("/action")) return Response.json({ ok: true, jobId: "svc-job" });
+        if (url.pathname.endsWith("/copy")) return Response.json({ ok: true, jobId: "svc-job" });
         const id = url.pathname.split("/").at(-1) ?? "";
         observed.push(raw);
         if (phase === "error") return Response.json({ error: "Unavailable" }, { status: 500 });

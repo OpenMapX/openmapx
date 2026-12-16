@@ -44,19 +44,12 @@ export function serviceActionForOperation(kind: OpsOperationKind): ServiceAction
   switch (kind) {
     case "service.start":
       return "start";
-    case "service.stop":
-      return "stop";
-    case "service.restart":
-    case "coreService.restart":
-      return "restart";
     case "service.recreate":
     case "service.recreateIsolated":
     case "service.remove":
       return "apply";
     case "service.pull":
       return "pull";
-    case "service.build":
-      return "build";
     case "service.logs":
     case "service.logs.follow":
       return "logs";
@@ -71,7 +64,6 @@ export function createRegistryResourcePolicy(options: {
   serviceMetadata?: readonly {
     serviceId: string;
     isBuiltIn: boolean;
-    buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
@@ -96,7 +88,6 @@ export function createRegistryResourcePolicy(options: {
       const service = options.serviceMetadata?.find((s) => s.serviceId === serviceId) ?? {
         serviceId,
         isBuiltIn: true,
-        buildable: true,
       };
       const decision = decideServiceAction(
         {
@@ -107,12 +98,7 @@ export function createRegistryResourcePolicy(options: {
         snapshot,
         action,
       );
-      return (
-        decision.available &&
-        (kind === "coreService.restart"
-          ? decision.workflow === "core-restart"
-          : decision.execution === "direct")
-      );
+      return decision.available && decision.execution === "direct";
     },
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
     allowRegion: options.resourceAuthority?.allowRegion ?? (() => false),
@@ -127,7 +113,6 @@ function requiresTrustedSource(operation: OpsOperation): boolean {
   switch (operation.kind) {
     case "stack.render":
     case "serviceSelection.apply":
-    case "serviceConfig.apply":
     case "vault.apply":
       return true;
     default:
@@ -219,7 +204,6 @@ export function createRegistryResourceClaimer(options: {
   serviceMetadata?: readonly {
     serviceId: string;
     isBuiltIn: boolean;
-    buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
@@ -271,7 +255,7 @@ export function createRegistryResourceClaimer(options: {
           );
           const service = options.serviceMetadata?.find(
             (s) => s.serviceId === operation.serviceId,
-          ) ?? { serviceId: operation.serviceId, isBuiltIn: true, buildable: true };
+          ) ?? { serviceId: operation.serviceId, isBuiltIn: true };
           const decision = decideServiceAction(
             {
               revisionId: options.registryRevision ?? "registry-v1",
@@ -290,7 +274,6 @@ export function createRegistryResourceClaimer(options: {
                 decision.reason === "disabled"
               )) ||
             (decision.execution !== "direct" &&
-              !(operation.kind === "coreService.restart" && decision.workflow === "core-restart") &&
               !(owner?.maintenanceStep && operation.kind === "service.recreate"))
           )
             return null;
@@ -361,7 +344,6 @@ export function createProductionRegistryResourceClaimer<
   serviceMetadata?: (services: readonly Service[]) => readonly {
     serviceId: string;
     isBuiltIn: boolean;
-    buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
   trustedData: TrustedOpsDataSource;

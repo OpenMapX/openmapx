@@ -1,4 +1,3 @@
-import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import type { FastifyInstance, InjectOptions } from "fastify";
@@ -358,12 +357,9 @@ describe("GET /admin/services", () => {
         {
           serviceId: "motis",
           state: "running",
-          actions: Object.fromEntries(
-            SERVICE_ACTIONS.map((action) => [
-              action,
-              { available: false, execution: "direct", reason: "unavailable", workflow: null },
-            ]),
-          ),
+          actions: {
+            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+          },
         },
       ],
     });
@@ -400,12 +396,9 @@ describe("GET /admin/services", () => {
           state: "running",
           restartCount: 2,
           startedAt: "2026-11-25T09:00:00.000Z",
-          actions: Object.fromEntries(
-            SERVICE_ACTIONS.map((action) => [
-              action,
-              { available: false, execution: "direct", reason: "unavailable", workflow: null },
-            ]),
-          ),
+          actions: {
+            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+          },
         },
       ],
     };
@@ -442,12 +435,9 @@ describe("GET /admin/services", () => {
         {
           serviceId: "valhalla",
           state: "unverified",
-          actions: Object.fromEntries(
-            SERVICE_ACTIONS.map((action) => [
-              action,
-              { available: false, execution: "direct", reason: "unavailable", workflow: null },
-            ]),
-          ),
+          actions: {
+            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+          },
         },
       ],
     };
@@ -500,22 +490,6 @@ describe("GET /admin/services", () => {
     const res = await app.inject({ method: "GET", url: "/admin/services" });
 
     expect(res.statusCode).toBe(401);
-  });
-});
-
-describe("strict administrative effect bodies", () => {
-  it.each([
-    ["/admin/services/bulk-action", { action: "build", all: true, argv: ["--privileged"] }],
-  ])("rejects forbidden control fields on %s", async (url, payload) => {
-    const response = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url,
-      payload,
-    });
-    expect(response.statusCode).toBe(400);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 });
 
@@ -1290,12 +1264,9 @@ describe("GET /admin/services/:id", () => {
         {
           serviceId: "motis",
           state: "running",
-          actions: Object.fromEntries(
-            SERVICE_ACTIONS.map((action) => [
-              action,
-              { available: false, execution: "direct", reason: "unavailable", workflow: null },
-            ]),
-          ),
+          actions: {
+            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+          },
         },
       ],
     });
@@ -1398,264 +1369,6 @@ describe("GET /admin/services/:id/logs", () => {
   });
 });
 
-describe("POST /admin/services/:id/action", () => {
-  const member = {
-    ...MOCK_SERVICE_RUNNING,
-    isBuiltIn: false,
-    extension: { id: "maps", approvedGrants: [] },
-    manifest: { ...MOCK_SERVICE_RUNNING.manifest, id: "map-cache" },
-  };
-  const consumer = {
-    ...MOCK_SERVICE_STOPPED,
-    manifest: {
-      ...MOCK_SERVICE_STOPPED.manifest,
-      container: { dependsOn: [{ service: "map-cache" }] },
-    },
-  };
-  it.each([
-    ["start", "map-cache"],
-    ["apply", "map-cache"],
-    ["restart", "map-cache"],
-    ["start", "valhalla"],
-    ["apply", "valhalla"],
-    ["start", "bulk"],
-    ["restart", "bulk"],
-  ])("refuses %s on %s while a selected extension is disabled", async (action, id) => {
-    const loaded = [member, consumer, MOCK_SERVICE_RUNNING];
-    mockRegistryGet.mockImplementation((key: string) => loaded.find((s) => s.manifest.id === key));
-    mockRegistryList.mockReturnValueOnce(loaded);
-    extensionEnabled.mockResolvedValueOnce(false);
-    const bulk = id === "bulk";
-    const response = await app.inject({
-      headers: { "idempotency-key": "disabled-extension-request-0001" },
-      method: "POST",
-      url: bulk ? "/admin/services/bulk-action" : `/admin/services/${id}/action`,
-      payload: bulk ? { action, serviceIds: ["motis", "map-cache"] } : { action },
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json().error).toMatch(/extension.*host/i);
-    expect(extensionEnabled).toHaveBeenCalledWith("maps", undefined);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("can stop a disabled extension's service without starting any dependencies", async () => {
-    mockRegistryGet.mockReturnValue(member);
-    const response = await app.inject({
-      headers: { "idempotency-key": "disabled-extension-request-0002" },
-      method: "POST",
-      url: "/admin/services/map-cache/action",
-      payload: { action: "stop" },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(extensionEnabled).not.toHaveBeenCalled();
-  });
-
-  it.each(coreServices.CORE_RESTART_SERVICE_IDS)(
-    "queues the dedicated %s restart workflow",
-    async (id) => {
-      mockRegistryGet.mockReturnValueOnce({ ...MOCK_SERVICE_RUNNING, id });
-      mockExecuteAndWait.mockResolvedValueOnce({
-        services: [
-          { serviceId: id, actions: { restart: { available: true, workflow: "core-restart" } } },
-        ],
-      });
-      const response = await app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-        method: "POST",
-        url: `/admin/services/${id}/action`,
-        payload: { action: "restart" },
-      });
-      expect(response.statusCode).toBe(200);
-      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
-        "service.core.restart",
-        { service: id },
-        fakeSession.user.id,
-        expect.any(String),
-      );
-    },
-  );
-
-  it("does not queue an unavailable core restart", async () => {
-    mockRegistryGet.mockReturnValueOnce({ ...MOCK_SERVICE_RUNNING, id: "api" });
-    mockExecuteAndWait.mockResolvedValueOnce({ services: [] });
-    const response = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/api/action",
-      payload: { action: "restart" },
-    });
-    expect(response.statusCode).toBe(503);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-  });
-
-  it("enqueues action, writes audit log, and returns jobId", async () => {
-    mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-    mockGetAdminSession.mockReturnValue(fakeSession);
-    mockJobRunnerEnqueue.mockResolvedValueOnce("job-abc");
-
-    const res = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/motis/action",
-      payload: { action: "restart" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, jobId: "job-abc" });
-    expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
-      "service.restart",
-      { service: "motis" },
-      fakeSession.user.id,
-      expect.any(String),
-    );
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actorId: fakeSession.user.id,
-        targetId: "motis",
-        action: "service.restart",
-      }),
-    );
-  });
-
-  it("returns 404 for unknown service id", async () => {
-    mockRegistryGet.mockReturnValueOnce(null);
-
-    const res = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/unknown-svc/action",
-      payload: { action: "start" },
-    });
-
-    expect(res.statusCode).toBe(404);
-    expect(res.json().error).toContain("not found");
-  });
-
-  it("returns 400 for invalid action", async () => {
-    mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-
-    const res = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/motis/action",
-      payload: { action: "explode" },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error).toContain("Invalid administration body");
-  });
-});
-
-describe("host changes while an update is open", () => {
-  const openSentence = "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.";
-  const unknownSentence =
-    "The operations agent did not report whether an update is open; try again.";
-  afterEach(() => {
-    mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease);
-    mockExecuteAndWait.mockReset().mockResolvedValue({ backups: [], ...BACKUP_STORE });
-  });
-
-  const requests: Array<[string, () => InjectOptions]> = [
-    [
-      "a service action",
-      () => {
-        mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-        return { method: "POST", url: "/admin/services/motis/action", payload: { action: "stop" } };
-      },
-    ],
-    [
-      "a core service restart",
-      () => {
-        mockRegistryGet.mockReturnValueOnce({ ...MOCK_SERVICE_RUNNING, id: "api" });
-        mockExecuteAndWait.mockResolvedValueOnce({
-          services: [
-            {
-              serviceId: "api",
-              actions: { restart: { available: true, workflow: "core-restart" } },
-            },
-          ],
-        });
-        return {
-          method: "POST",
-          url: "/admin/services/api/action",
-          payload: { action: "restart" },
-        };
-      },
-    ],
-    [
-      "a batch",
-      () => {
-        mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
-        return {
-          method: "POST",
-          url: "/admin/services/bulk-action",
-          payload: { action: "start", serviceIds: ["valhalla"] },
-        };
-      },
-    ],
-  ];
-
-  it.each(requests)("refuses %s with 409 and queues nothing", async (_name, request) => {
-    mockReadReleaseStatus.mockResolvedValue({
-      update: {
-        updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
-        from: { releaseId: "1.0.0" },
-        to: { releaseId: "1.1.0" },
-      },
-      progress: null,
-      open: true,
-    });
-    const options = request();
-    const response = await app.inject({
-      ...options,
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-    } as InjectOptions);
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({ error: openSentence });
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it.each(requests)(
-    "refuses %s with 409 when the agent does not report whether an update is open",
-    async (_name, request) => {
-      mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
-      const options = request();
-      const response = await app.inject({
-        ...options,
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      } as InjectOptions);
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({ error: unknownSentence });
-      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    },
-  );
-
-  it("returns a recorded batch request on retry without asking whether an update is open", async () => {
-    mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
-    mockLookupMaintenanceJob.mockResolvedValueOnce("job-recorded");
-    const payload = { action: "start", serviceIds: ["valhalla"] };
-    const response = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/bulk-action",
-      payload,
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ ok: true, jobId: "job-recorded" });
-    expect(mockLookupMaintenanceJob).toHaveBeenCalledWith(
-      "service.batch.run",
-      payload,
-      fakeSession.user.id,
-      "route-retained-mutation-fixture-0001",
-    );
-    expect(mockReadReleaseStatus).not.toHaveBeenCalled();
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-});
-
 describe("GET /admin/services/selection", () => {
   it("returns service selection summary", async () => {
     mockGetServiceSelectionSummary.mockReturnValueOnce({
@@ -1681,12 +1394,9 @@ describe("POST /admin/services/check", () => {
         {
           serviceId: "motis",
           state: "running",
-          actions: Object.fromEntries(
-            SERVICE_ACTIONS.map((action) => [
-              action,
-              { available: false, execution: "direct", reason: "unavailable", workflow: null },
-            ]),
-          ),
+          actions: {
+            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
+          },
         },
       ],
     });
@@ -1801,97 +1511,6 @@ describe("service credentials", () => {
       expect(res.payload).not.toContain("placeholder-not-a-real-value");
       expect(body.schema).toEqual(SECRET_SERVICE.manifest.configSchema);
       expect(body.envPrefix).toBe("SERVICE_ID");
-    });
-  });
-
-  describe("POST /admin/services/:id/config", () => {
-    it.each(["unknown", "committed", "not_committed"] as const)(
-      "leaves failed configuration reconciliation to the retained producer (%s)",
-      async (outcome) => {
-        const error = new TrustedConfigurationApplyError({
-          ...(outcome === "unknown"
-            ? { outcome, reason: "transport_or_result" as const }
-            : outcome === "committed"
-              ? {
-                  outcome,
-                  revisionId: `cfg1_${"a".repeat(43)}`,
-                  enabledServiceIds: [],
-                  followUp: "failed" as const,
-                  cleanupFailed: false,
-                }
-              : { outcome, reason: "failed" as const, cleanupFailed: false }),
-          registryUpdateFailed: false,
-        });
-        vi.mocked(applyTrustedConfiguration).mockRejectedValueOnce(error);
-        const res = await app.inject({
-          method: "POST",
-          url: "/admin/services/openconditions-ingest/config",
-          headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-          payload: { config: {} },
-        });
-        expect(res.statusCode).toBe(500);
-        expect(mockMergeServiceConfig).not.toHaveBeenCalled();
-        expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-          expect.objectContaining({
-            kind: "serviceConfig.apply",
-            serviceId: "openconditions-ingest",
-          }),
-        );
-      },
-    );
-    it("answers an apply the operator can fix with its reason without route-owned writes", async () => {
-      const problem =
-        "infra/docker/overrides/services/martin/config/martin.yaml can't be used: it is a symbolic link. Render refuses it rather than use the release's file in its place: make it a regular file of yours that only you may write, or delete it.";
-      vi.mocked(applyTrustedConfiguration).mockRejectedValueOnce(
-        new TrustedConfigurationApplyError({
-          outcome: "not_committed",
-          reason: "failed",
-          cleanupFailed: false,
-          registryUpdateFailed: false,
-          problem,
-        }),
-      );
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/services/openconditions-ingest/config",
-        headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-        payload: { config: {} },
-      });
-      expect(res.statusCode).toBe(409);
-      expect(res.json()).toEqual({ error: problem });
-      expect(mockMergeServiceConfig).not.toHaveBeenCalled();
-    });
-    it("persists only the route-validated update through the atomic writer", async () => {
-      mockValidateConfigBody.mockReturnValueOnce({
-        updates: { RATE_LIMIT_MAX: 240 },
-        errors: [],
-      });
-
-      const res = await app.inject({
-        method: "POST",
-        url: "/admin/services/openconditions-ingest/config",
-        headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-        payload: { config: { RATE_LIMIT_MAX: 240, UNKNOWN: "discarded" } },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(applyTrustedConfiguration).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: "serviceConfig.apply",
-          overlay: expect.objectContaining({
-            changes: [
-              {
-                kind: "service-config",
-                serviceId: "openconditions-ingest",
-                set: { RATE_LIMIT_MAX: 240 },
-                unset: [],
-              },
-            ],
-          }),
-        }),
-      );
-      expect(mockMergeServiceConfig).not.toHaveBeenCalled();
-      expect(mockDbSelect).not.toHaveBeenCalled();
     });
   });
 
@@ -2093,29 +1712,6 @@ describe("service credentials", () => {
       }
       expect(applyTrustedConfiguration).not.toHaveBeenCalled();
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-
-    it("refuses to save it as service configuration", async () => {
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/services/ingest/config",
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0005" },
-        payload: {
-          config: {
-            OPENCONDITIONS_LOG_LEVEL: "info",
-            OPENCONDITIONS_INSTANCE_ID: "other.example.org",
-          },
-        },
-      });
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual(refusal);
-      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
-      // Every key of the body is looked up with one read.
-      expect(mockManagedSettingsFor).toHaveBeenCalledTimes(1);
-      expect(mockManagedSettingsFor).toHaveBeenCalledWith("service:ingest", [
-        "OPENCONDITIONS_LOG_LEVEL",
-        "OPENCONDITIONS_INSTANCE_ID",
-      ]);
     });
 
     it("refuses a provider token a platform consumer holds", async () => {
@@ -2372,139 +1968,6 @@ describe("host service deployment", () => {
     expect(applyTrustedConfiguration).not.toHaveBeenCalled();
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { action: "update", serviceIds: ["valhalla"] },
-    { action: "update", serviceIds: ["data-manager"], noDeps: true },
-    { action: "update", presetIds: ["routing"] },
-    { action: "start", serviceIds: ["motis"], noDeps: true },
-  ])("rejects deployment fields before looking up or recording a bulk job %j", async (payload) => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/services/bulk-action",
-      headers,
-      payload,
-    });
-    expect(response.statusCode).toBe(400);
-    expect(mockLookupMaintenanceJob).not.toHaveBeenCalled();
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockExecuteAndWait).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-});
-
-describe("resource reset transport", () => {
-  it("uses the original sealed producer's unset for an explicitly cleared built-in resource", async () => {
-    mockRegistryGet.mockReturnValue({
-      isBuiltIn: true,
-      enabled: true,
-      manifest: {
-        id: "redis",
-        configSchema: {
-          type: "object",
-          properties: { OPENMAPX_MEMORY_MIB: { type: "integer", minimum: 16, maximum: 1048576 } },
-        },
-      },
-    });
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/services/redis/config",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      payload: { config: { OPENMAPX_MEMORY_MIB: null } },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(applyTrustedConfiguration).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        overlay: expect.objectContaining({
-          changes: [
-            { kind: "service-config", serviceId: "redis", set: {}, unset: ["OPENMAPX_MEMORY_MIB"] },
-          ],
-        }),
-      }),
-    );
-  });
-});
-
-describe("service presets and option boundaries", () => {
-  it("reports exact roots, effective dependencies and missing preset members", async () => {
-    mockRegistryList.mockReturnValueOnce([
-      {
-        ...MOCK_SERVICE_RUNNING,
-        manifest: {
-          ...MOCK_SERVICE_RUNNING.manifest,
-          container: {
-            ...MOCK_SERVICE_RUNNING.manifest.container,
-            dependsOn: [{ service: "postgis", condition: "service_started" }],
-          },
-        },
-      },
-      { ...MOCK_SERVICE_STOPPED, manifest: { ...MOCK_SERVICE_STOPPED.manifest, id: "postgis" } },
-    ]);
-    const result = await app.inject({ url: "/admin/services/presets" });
-    expect(result.statusCode).toBe(200);
-    expect(result.json().presets.find((preset: { id: string }) => preset.id === "transit")).toEqual(
-      {
-        id: "transit",
-        rootIds: ["motis", "motis-feed-proxy", "otp"],
-        effectiveIds: ["motis", "postgis"],
-        missingIds: ["motis-feed-proxy", "otp"],
-      },
-    );
-  });
-  it("expands and deduplicates preset roots server-side for a restart", async () => {
-    mockRegistryGet.mockImplementation((id: string) =>
-      ["osrm", "valhalla"].includes(id) ? MOCK_SERVICE_STOPPED : null,
-    );
-    const result = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/bulk-action",
-      payload: { action: "restart", serviceIds: ["osrm"], presetIds: ["routing"] },
-    });
-    expect(result.statusCode).toBe(200);
-    expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
-      "service.batch.run",
-      expect.objectContaining({ action: "restart", serviceIds: ["osrm", "valhalla"] }),
-      expect.any(String),
-      expect.any(String),
-      expect.any(Object),
-    );
-  });
-  it.each(["unknown", "__proto__"])("rejects unknown preset %s before enqueue", async (id) => {
-    const result = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/bulk-action",
-      payload: { action: "start", presetIds: [id] },
-    });
-    expect(result.statusCode).toBe(400);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-  });
-  it.each(["start", "stop", "restart", "update"])(
-    "rejects continueOnError before queuing %s",
-    async (action) => {
-      mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
-      const response = await app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-        method: "POST",
-        url: "/admin/services/bulk-action",
-        payload: { action, serviceIds: ["osrm"], continueOnError: true },
-      });
-      expect(response.statusCode).toBe(400);
-      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    },
-  );
-  it("rejects the retired MOTIS import option before enqueue", async () => {
-    mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
-    const result = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/bulk-action",
-      payload: { action: "build", serviceIds: ["valhalla"], motisImport: true },
-    });
-    expect(result.statusCode).toBe(400);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
 });
 

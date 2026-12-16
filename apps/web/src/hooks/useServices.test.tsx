@@ -1,16 +1,11 @@
-import { createApiClient } from "@openmapx/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
-import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { act, cleanup, createTestQueryClient, renderHook, waitFor } from "@/test";
 import {
   useDeleteServiceCredential,
-  useServiceAction,
-  useServiceConfigSave,
   useServiceHealthCheck,
-  useServicesBulkAction,
   useServicesList,
   useSetServiceCredential,
 } from "./useServices";
@@ -30,7 +25,7 @@ function mount<T>(fn: () => T) {
   );
   return { qc, ...renderHook(fn, { wrapper }) };
 }
-function pending<T>() {
+function _pending<T>() {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => {
     resolve = r;
@@ -64,122 +59,38 @@ describe("service feature hooks use the generated SDK", () => {
       expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
     );
   });
-  it.each(["action", "config", "set", "delete", "check", "bulk"] as const)(
+  it.each(["set", "delete", "check"] as const)(
     "never retries failed %s under retrying mutation defaults",
     async (kind) => {
       const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json(
-          kind === "config"
-            ? {
-                error: "Invalid configuration",
-                errors: ["Invalid field", "Configuration rejected"],
-              }
-            : { error: "Request rejected" },
-          { status: 400 },
-        ),
+        Response.json({ error: "Request rejected" }, { status: 400 }),
       );
       vi.stubGlobal("fetch", fetch);
       const { result } = mount(() => ({
-        action: useServiceAction("demo"),
-        config: useServiceConfigSave("demo"),
         set: useSetServiceCredential("demo"),
         delete: useDeleteServiceCredential("demo"),
         check: useServiceHealthCheck(),
-        bulk: useServicesBulkAction(),
       }));
       await act(async () => {
         const calls = {
-          action: () => result.current.action.mutateAsync("start"),
-          config: () => result.current.config.mutateAsync({ count: 2 }),
           set: () =>
             result.current.set.mutateAsync({ key: "TOKEN /key", value: "synthetic-private" }),
           delete: () => result.current.delete.mutateAsync("TOKEN /key"),
           check: () => result.current.check.mutateAsync(),
-          bulk: () => result.current.bulk.mutateAsync({ action: "start", serviceIds: ["demo"] }),
         };
-        await expect(calls[kind]()).rejects.toThrow(
-          kind === "config" ? "Invalid field; Configuration rejected" : "Request rejected",
-        );
+        await expect(calls[kind]()).rejects.toThrow("Request rejected");
       });
       expect(fetch).toHaveBeenCalledTimes(1);
-      if (["config", "set", "delete"].includes(kind)) {
+      if (["set", "delete"].includes(kind)) {
         const init = fetch.mock.calls[0]?.[1];
         expect(new Headers(init?.headers).get("idempotency-key")).toMatch(
           /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/,
         );
         if (kind !== "delete")
-          expect(JSON.parse(String(init?.body))).toEqual(
-            kind === "config" ? { config: { count: 2 } } : { value: "synthetic-private" },
-          );
+          expect(JSON.parse(String(init?.body))).toEqual({ value: "synthetic-private" });
       }
       if (kind === "set" || kind === "delete")
         expect(fetch.mock.calls[0]?.[0]).toContain("TOKEN%20%2Fkey");
     },
   );
-  it("refreshes only the executing origin when a save acknowledgement arrives after replacement", async () => {
-    const deferred = pending<Response>();
-    vi.stubGlobal("fetch", () => deferred.promise);
-    const { qc, result, rerender } = mount(() => useServiceConfigSave("demo"));
-    const first = serviceAdminQueries(createApiClient({ baseUrl: apiUrl }), apiUrl).config(
-      "demo",
-    ).queryKey;
-    const second = serviceAdminQueries(
-      createApiClient({ baseUrl: "http://second.test" }),
-      "http://second.test",
-    ).config("demo").queryKey;
-    qc.setQueryData(first, { schema: null, resolvedConfig: {}, envPrefix: "FIRST_" });
-    qc.setQueryData(second, { schema: null, resolvedConfig: {}, envPrefix: "SECOND_" });
-    let work!: Promise<unknown>;
-    act(() => {
-      work = result.current.mutateAsync({ count: 2 });
-    });
-    await waitFor(() => expect(result.current.isPending).toBe(true));
-    apiUrl = "http://second.test";
-    rerender();
-    await act(async () => {
-      deferred.resolve(Response.json({ ok: true }));
-      await work;
-    });
-    expect(qc.getQueryState(first)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(second)?.isInvalidated).toBe(false);
-  });
 });
-it.each(["action", "bulk"] as const)(
-  "retains %s intent through lost response and rotates after acceptance",
-  async (kind) => {
-    const keys: string[] = [];
-    const fetch = vi.fn(async (...args: unknown[]) => {
-      const init = args[1] as RequestInit | undefined;
-      if (init?.method === "POST") {
-        const key = new Headers(init.headers).get("idempotency-key");
-        assert.exists(key);
-        keys.push(key);
-        if (keys.length === 1) throw new TypeError("response lost");
-        return Response.json({ ok: true, jobId: "accepted-job" });
-      }
-      return Response.json({ error: "No activity fixture" }, { status: 404 });
-    });
-    vi.stubGlobal("fetch", fetch);
-    const { result } = mount(() => ({
-      action: useServiceAction("demo"),
-      bulk: useServicesBulkAction(),
-    }));
-    const submit = () =>
-      kind === "action"
-        ? result.current.action.mutateAsync("apply")
-        : result.current.bulk.mutateAsync({ action: "restart", serviceIds: ["demo"] });
-    await act(async () => {
-      await expect(submit()).rejects.toThrow();
-    });
-    await act(async () => {
-      await submit();
-    });
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
-    expect(keys[1]).toBe(keys[0]);
-    await act(async () => {
-      await submit();
-    });
-    expect(keys[2]).not.toBe(keys[0]);
-  },
-);

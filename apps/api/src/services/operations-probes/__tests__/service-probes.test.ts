@@ -13,8 +13,6 @@ import {
   agentProbeReadings,
   createAgentProbe,
   createServiceProbe,
-  type LifecycleJob,
-  newestLifecycleJobs,
   type ServiceProbeInput,
   serviceProbeReadings,
   suppressedServiceIds,
@@ -63,7 +61,6 @@ interface Step {
   pause?: MonitoringPause;
   selfHosted?: boolean;
   services?: Service[];
-  lastLifecycleJob?: ReadonlyMap<string, LifecycleJob>;
 }
 
 /** Both probes through the sweep engine in memory, one sweep per minute from START. */
@@ -93,7 +90,6 @@ function harness(
       pause: context.pause,
       inspect: step.inspect ?? INSPECT_OK,
       services: step.services ?? options.services ?? DEFAULT_SERVICES,
-      lastLifecycleJob: step.lastLifecycleJob ?? new Map(),
       observations: context.observations,
       storedKeys: context.itemKeys,
     });
@@ -209,134 +205,12 @@ describe("agent and service probes", () => {
     expect(h.raised).toEqual([]);
   });
 
-  it("raises nothing for motis-staging stopped between builds, a batch stop, or an admin stop whose job was pruned", async () => {
+  it("raises nothing for motis-staging stopped between builds", async () => {
     const h = harness();
     await h.sweeps(40, () => ({
       inspect: inspectWith({ serviceId: "motis-staging", state: "stopped" }),
     }));
-    const batch = harness();
-    // As reported for a service.batch.run row that stopped photon.
-    await batch.sweeps(40, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: new Map([
-        ["photon", { type: "service.stop", status: "succeeded", finishedAt: START_ISO }],
-      ]),
-    }));
-    await batch.sweeps(40, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: new Map(),
-    }));
-    expect([...h.raised, ...batch.raised]).toEqual([]);
-    expect(batch.observation("service-stopped:photon")?.data).toMatchObject({
-      stoppedByAdminAt: expect.any(String),
-    });
-  });
-
-  it("forgets an admin stop once the service is started again", async () => {
-    const h = harness({
-      observations: [
-        {
-          key: "service-stopped:photon",
-          badCount: 0,
-          goodCount: 3,
-          data: { stoppedByAdminAt: START_ISO },
-        },
-      ],
-    });
-    const startedAfter = new Map([
-      [
-        "photon",
-        {
-          type: "service.start",
-          status: "succeeded",
-          finishedAt: minutesFromStart(1).toISOString(),
-        },
-      ],
-    ]);
-    await h.sweeps(31, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: startedAfter,
-    }));
-    expect(h.raisedKeys()).toEqual(["service-stopped:photon"]);
-    expect(h.observation("service-stopped:photon")?.data).toEqual({
-      stoppedByAdminAt: null,
-      runningAt: null,
-    });
-  });
-
-  it("reports a crash after a stop that a batch restart ended, with or without the stop's job row", async () => {
-    const stop = new Map([
-      ["photon", { type: "service.stop", status: "succeeded", finishedAt: START_ISO }],
-    ]);
-    for (const afterRestart of [stop, new Map<string, LifecycleJob>()]) {
-      const h = harness();
-      await h.sweep({
-        inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-        lastLifecycleJob: stop,
-      });
-      // A batch restart brings photon back; its row is not the newest one read here.
-      await h.sweeps(3, () => ({
-        inspect: inspectWith({ serviceId: "photon", state: "running" }),
-        lastLifecycleJob: stop,
-      }));
-      await h.sweeps(31, () => ({
-        inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-        lastLifecycleJob: afterRestart,
-      }));
-      expect(h.raisedKeys()).toEqual(["service-stopped:photon"]);
-    }
-  });
-
-  it("keeps a stop that finished after the service was last seen running", async () => {
-    const h = harness();
-    await h.sweep({ inspect: inspectWith({ serviceId: "photon", state: "running" }) });
-    const stop = new Map([
-      [
-        "photon",
-        {
-          type: "service.stop",
-          status: "succeeded",
-          finishedAt: minutesFromStart(0.5).toISOString(),
-        },
-      ],
-    ]);
-    await h.sweeps(40, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: stop,
-    }));
-    await h.sweeps(5, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: new Map(),
-    }));
     expect(h.raised).toEqual([]);
-  });
-
-  it("resolves an unhealthy item once an administrator stops the service", async () => {
-    const h = harness();
-    await h.sweeps(3, () => ({
-      inspect: inspectWith({ serviceId: "valhalla", state: "running", health: "unhealthy" }),
-    }));
-    expect(h.raisedKeys()).toEqual(["service-unhealthy:valhalla"]);
-    const stop = new Map([
-      [
-        "valhalla",
-        {
-          type: "service.stop",
-          status: "succeeded",
-          finishedAt: minutesFromStart(3.5).toISOString(),
-        },
-      ],
-    ]);
-    await h.sweeps(3, () => ({
-      inspect: inspectWith({ serviceId: "valhalla", state: "stopped" }),
-      lastLifecycleJob: stop,
-    }));
-    expect(h.resolved).toEqual(["service-unhealthy:valhalla"]);
-    const crashed = harness({ items: ["service-unhealthy:valhalla"] });
-    await crashed.sweeps(5, () => ({
-      inspect: inspectWith({ serviceId: "valhalla", state: "stopped" }),
-    }));
-    expect(crashed.resolved).toEqual([]);
   });
 
   it("clears ops-agent-unreachable when the agent answers again during the pause that raised it", async () => {
@@ -414,7 +288,7 @@ describe("agent and service probes", () => {
     expect(h.resolved).toContain("service-unhealthy:valhalla");
   });
 
-  it("raises a stopped core service after two readings, another service after thirty minutes, and nothing after an admin stop", async () => {
+  it("raises a stopped core service after two readings and another service after thirty minutes", async () => {
     const h = harness();
     await h.sweeps(2, () => ({ inspect: inspectWith({ serviceId: "postgis", state: "stopped" }) }));
     expect(h.raisedSeverity("service-stopped:postgis")).toBe("critical");
@@ -422,14 +296,6 @@ describe("agent and service probes", () => {
     expect(h.raisedKeys()).not.toContain("service-stopped:photon");
     await h.sweep({ inspect: inspectWith({ serviceId: "photon", state: "stopped" }) });
     expect(h.raisedSeverity("service-stopped:photon")).toBe("info");
-    const stopped = harness();
-    await stopped.sweeps(40, () => ({
-      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
-      lastLifecycleJob: new Map([
-        ["photon", { type: "service.stop", status: "succeeded", finishedAt: START_ISO }],
-      ]),
-    }));
-    expect(stopped.raised).toEqual([]);
   });
 
   it("raises unverified after two readings", async () => {
@@ -584,7 +450,6 @@ describe("agentProbeReadings", () => {
     pause: NOT_PAUSED,
     inspect: INSPECT_OK,
     services: [],
-    lastLifecycleJob: new Map(),
     observations: new Map(),
     storedKeys: new Set(),
     ...overrides,
@@ -645,7 +510,6 @@ describe("serviceProbeReadings", () => {
         { serviceId: "otp", state: "unknown" },
       ]),
       services: DEFAULT_SERVICES,
-      lastLifecycleJob: new Map(),
       observations: new Map(),
       storedKeys: new Set(),
     });
@@ -683,43 +547,6 @@ describe("suppressedServiceIds", () => {
         START,
       ),
     ).toEqual(new Set());
-  });
-});
-
-describe("newestLifecycleJobs", () => {
-  it("takes the later of a service's own job and a batch over all services", () => {
-    const at = (minutes: number) => minutesFromStart(minutes);
-    const ms = (minutes: number) => at(minutes).getTime();
-    const jobs = newestLifecycleJobs(
-      [
-        { service: "photon", type: "service.start", status: "succeeded", finished_ms: ms(1) },
-        { service: "otp", type: "service.start", status: "succeeded", finished_ms: ms(9) },
-      ],
-      [{ type: "service.stop", status: "succeeded", finished_ms: ms(5) }],
-      ["photon", "otp", "valhalla"],
-    );
-    expect(Object.fromEntries(jobs)).toEqual({
-      photon: { type: "service.stop", status: "succeeded", finishedAt: at(5).toISOString() },
-      otp: { type: "service.start", status: "succeeded", finishedAt: at(9).toISOString() },
-      valhalla: { type: "service.stop", status: "succeeded", finishedAt: at(5).toISOString() },
-    });
-  });
-
-  it("leaves out services nobody asked for, whether a batch or their own job names them", () => {
-    const at = (minutes: number) => minutesFromStart(minutes);
-    const ms = (minutes: number) => at(minutes).getTime();
-    const jobs = newestLifecycleJobs(
-      [
-        { service: "photon", type: "service.restart", status: "succeeded", finished_ms: ms(2) },
-        { service: "valhalla", type: "service.restart", status: "succeeded", finished_ms: ms(3) },
-        { service: "otp", type: "service.stop", status: "failed", finished_ms: ms(4) },
-      ],
-      [],
-      ["photon"],
-    );
-    expect(Object.fromEntries(jobs)).toEqual({
-      photon: { type: "service.restart", status: "succeeded", finishedAt: at(2).toISOString() },
-    });
   });
 });
 

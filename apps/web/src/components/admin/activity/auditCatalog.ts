@@ -32,6 +32,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     actions: [
       "integration.credential.set",
       "integration.credential.delete",
+      "service.credential.delete",
       "credential.export",
       "credential.import.preview",
       "credential.import",
@@ -40,12 +41,6 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
   {
     group: "services",
     actions: [
-      "service.start",
-      "service.stop",
-      "service.restart",
-      "service.apply",
-      "service.build",
-      "service.config.update",
       "service.credential.set",
       "service.credential.delete",
       "service.health.check",
@@ -157,8 +152,6 @@ export const AUDIT_TARGET_TYPES: readonly AuditTargetType[] = RECORDED_TARGET_TY
 
 export const DESTRUCTIVE_AUDIT_ACTIONS: ReadonlySet<string> = new Set<AuditAction>([
   "integration.credential.delete",
-  "service.stop",
-  "service.credential.delete",
   "backup.delete",
   "ambient_places.discard",
   "extension.remove",

@@ -116,33 +116,16 @@ export const serviceLifecycleFailureEvidenceSchema = z.strictObject({
 });
 export type ServiceLifecycleFailureEvidence = z.infer<typeof serviceLifecycleFailureEvidenceSchema>;
 
-export const SERVICE_ACTIONS = [
-  "start",
-  "stop",
-  "restart",
-  "update",
-  "build",
-  "logs",
-  "pull",
-  "apply",
-] as const;
-export type ServiceAction = (typeof SERVICE_ACTIONS)[number];
+/** What the agent decides for each service operation it admits. */
+export type ServiceAction = "start" | "logs" | "pull" | "apply";
 export const serviceActionDecisionSchema = z
   .strictObject({
     available: z.boolean(),
     execution: z.enum(["direct", "workflow", "host"]),
     reason: z
-      .enum([
-        "disabled",
-        "not_owned",
-        "not_running",
-        "control_plane",
-        "host_only",
-        "unavailable",
-        "not_buildable",
-      ])
+      .enum(["disabled", "not_owned", "not_running", "control_plane", "host_only", "unavailable"])
       .nullable(),
-    workflow: z.enum(["core-restart", "system-update", "coordinator-apply"]).nullable(),
+    workflow: z.enum(["coordinator-apply"]).nullable(),
   })
   .refine((decision) =>
     decision.available
@@ -154,13 +137,5 @@ export const serviceActionDecisionSchema = z
         (decision.execution !== "host" || decision.reason === "host_only"),
   );
 export type ServiceActionDecision = z.infer<typeof serviceActionDecisionSchema>;
-export const serviceActionsSchema = z.strictObject({
-  start: serviceActionDecisionSchema,
-  stop: serviceActionDecisionSchema,
-  restart: serviceActionDecisionSchema,
-  update: serviceActionDecisionSchema,
-  build: serviceActionDecisionSchema,
-  logs: serviceActionDecisionSchema,
-  pull: serviceActionDecisionSchema,
-  apply: serviceActionDecisionSchema,
-});
+/** The decisions a service's inspection reports: whether its logs can be read. */
+export const serviceActionsSchema = z.strictObject({ logs: serviceActionDecisionSchema });

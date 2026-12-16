@@ -536,7 +536,11 @@ describe("execution journal", () => {
       "@openmapx/core/ops"
     );
     const path = join(root(), "jobs.json");
-    const operation = { kind: "service.build" as const, serviceId: "valhalla" };
+    const operation = {
+      kind: "service.pull" as const,
+      serviceId: "valhalla",
+      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    };
     const operationFingerprint = opsOperationFingerprint(operation);
     const admittedAt = Date.parse("2026-08-23T18:00:00.000Z");
     const operationKey = "opk1_abcdefghijklmnop";
@@ -553,7 +557,7 @@ describe("execution journal", () => {
       ...normalized,
       operationFingerprint,
       requestedDeadlineAt: admittedAt + 1000,
-      deploymentBudgetMs: 12 * 3600_000,
+      deploymentBudgetMs: 15 * 60_000,
       operation,
       operationKey,
       operationId: "job1_abcdefghijklmnop",
@@ -578,7 +582,7 @@ describe("execution journal", () => {
     const retained = recovered.records()[0];
     if (!retained) throw new Error("Missing retained execution");
     await expect(
-      recovered.replace([{ ...retained, deploymentBudgetMs: 6 * 3600_000 }]),
+      recovered.replace([{ ...retained, deploymentBudgetMs: 10 * 60_000 }]),
     ).rejects.toThrow("Retained execution identity is immutable");
     const extended = normalizeExecutionAdmission({
       operationFingerprint,
@@ -601,7 +605,11 @@ describe("execution journal", () => {
 
 it("reloads strict failed evidence and rejects it on a successful record", async () => {
   const { normalizeExecutionAdmission } = await import("@openmapx/core/ops");
-  const operation = { kind: "service.build", serviceId: "valhalla" } as const;
+  const operation = {
+    kind: "service.pull",
+    serviceId: "valhalla",
+    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+  } as const;
   const operationKey = "opk1_retainedFailure123";
   const operationFingerprint = opsOperationFingerprint(operation);
   const admittedAt = Date.parse("2026-10-23T12:00:00.000Z");
@@ -632,7 +640,7 @@ it("reloads strict failed evidence and rejects it on a successful record", async
     ...normalized,
     executionVersion: 1,
     requestVersion: 1,
-    deploymentBudgetMs: 12 * 3600_000,
+    deploymentBudgetMs: 15 * 60_000,
     state: "failed",
     errorClass: "runtime",
     terminalAt: "2026-10-23T12:00:01.000Z",
@@ -650,7 +658,18 @@ it("reloads strict failed evidence and rejects it on a successful record", async
   });
   await expect(
     reopened.replace([
-      { ...record, state: "succeeded", errorClass: undefined, result: { completed: true } },
+      {
+        ...record,
+        state: "succeeded",
+        errorClass: undefined,
+        result: {
+          changed: true,
+          revisionId: `cfg1_${"a".repeat(43)}`,
+          imageReference: "redis:8",
+          imageId: `sha256:${"b".repeat(64)}`,
+          releaseSelectionDigest: null,
+        },
+      },
     ]),
   ).rejects.toThrow();
 });

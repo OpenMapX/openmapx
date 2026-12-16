@@ -20,14 +20,6 @@ export const SERVICE_READ_TIMEOUT_MS = 30_000;
 /** Only declared diagnostics enter UI text. Never stringify submitted values or evidence. */
 export function serviceErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiClientError)) return fallback;
-  const validation = sdk.adminServiceValidationErrorSchema.safeParse(error.payload);
-  if (validation.success)
-    return (
-      validation.data.errors
-        .slice(0, 8)
-        .map((s) => s.slice(0, 512))
-        .join("; ") || fallback
-    );
   return sdk.adminErrorMessage(error, fallback);
 }
 export async function serviceOrThrow<R extends { status: number; headers: Headers; data: unknown }>(
@@ -196,13 +188,6 @@ export async function invalidateServiceAdministration(
   await queryClient.invalidateQueries(filters);
 }
 
-const TRANSIT_SYNC_PREPARED = new Set(["motis", "motis-staging"]);
-
-/** Services whose data the transit sync prepares, so Build has nothing to do for them. */
-export function isPreparedByTransitSync(serviceId: string): boolean {
-  return TRANSIT_SYNC_PREPARED.has(serviceId);
-}
-
 /** Display the same decision used by the server, without inferring permission from status. */
 export function serviceActionReason(
   decision: import("@openmapx/core/ops").ServiceActionDecision | undefined,
@@ -220,8 +205,6 @@ export function serviceActionReason(
       return t("actionReasonControlPlane");
     case "host_only":
       return t("actionReasonHostOnly");
-    case "not_buildable":
-      return t("actionReasonNotBuildable");
     default:
       return t("actionReasonUnavailable");
   }

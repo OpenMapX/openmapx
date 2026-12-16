@@ -28,7 +28,6 @@ import {
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
-import { readLastLifecycleJobs } from "./operations-probes/service-probes";
 import { runOperationsSweep, type SweepHooks } from "./operations-sweep";
 import { createWatchdogHooks, watchdogReceipts } from "./operations-watchdog";
 
@@ -727,103 +726,6 @@ dbDescribe("stored attention list", () => {
       ).toEqual(["pending-old", "sent-recent"]);
     });
 
-    it("finds the newest finished lifecycle job of each service, batches included", async () => {
-      const finished = async (
-        type: string,
-        status: string,
-        payload: unknown,
-        minutesAgo: number,
-      ) => {
-        const id = await insertJob({ type, status: "running", payload });
-        await fixture.sql`
-          UPDATE admin_job SET status = ${status},
-            finished_at = now() - ${`${minutesAgo} minutes`}::interval
-          WHERE id = ${id}`;
-      };
-      await finished("service.stop", "succeeded", { service: "photon" }, 50);
-      await finished("service.start", "failed", { service: "photon" }, 40);
-      await finished(
-        "service.batch.run",
-        "succeeded",
-        { action: "stop", serviceIds: ["photon", "otp"], all: false },
-        30,
-      );
-      await finished("service.restart", "succeeded", { service: "otp" }, 20);
-      await finished(
-        "service.batch.run",
-        "succeeded",
-        { action: "restart", serviceIds: ["valhalla"], all: false },
-        10,
-      );
-      await finished(
-        "service.batch.run",
-        "succeeded",
-        { action: "stop", serviceIds: [], all: true },
-        5,
-      );
-      await insertJob({ type: "service.start", status: "running", payload: { service: "redis" } });
-
-      const jobs = await readLastLifecycleJobs(["photon", "otp", "redis", "web"], fixture.db);
-      expect(
-        Object.fromEntries(
-          [...jobs].map(([service, job]) => [service, `${job.type}:${job.status}`]),
-        ),
-      ).toEqual({
-        photon: "service.stop:succeeded",
-        otp: "service.stop:succeeded",
-        redis: "service.stop:succeeded",
-        web: "service.stop:succeeded",
-      });
-      await fixture.sql`DELETE FROM admin_job WHERE payload -> 'all' = 'true'::jsonb`;
-      const withoutAll = await readLastLifecycleJobs(["photon", "otp", "redis"], fixture.db);
-      expect(
-        Object.fromEntries(
-          [...withoutAll].map(([service, job]) => [service, `${job.type}:${job.status}`]),
-        ),
-      ).toEqual({ photon: "service.stop:succeeded", otp: "service.restart:succeeded" });
-      expect(withoutAll.get("photon")?.finishedAt).toMatch(/Z$/);
-    });
-
-    it("counts the services a failed batch completed, and batch restarts and starts", async () => {
-      const finished = async (payload: unknown, status: string, result: unknown, ago: number) => {
-        const id = await insertJob({
-          type: "service.batch.run",
-          status: "running",
-          payload,
-          result,
-        });
-        await fixture.sql`
-          UPDATE admin_job SET status = ${status},
-            finished_at = now() - ${`${ago} minutes`}::interval
-          WHERE id = ${id}`;
-      };
-      await finished(
-        { action: "stop", serviceIds: ["web", "redis"], all: false },
-        "failed",
-        { action: "stop", completedServiceIds: ["web"], failedServiceIds: [] },
-        30,
-      );
-      await finished(
-        { action: "restart", serviceIds: ["photon"], all: false },
-        "succeeded",
-        {},
-        20,
-      );
-      await finished({ action: "start", serviceIds: ["otp"], all: false }, "succeeded", {}, 10);
-
-      const jobs = await readLastLifecycleJobs(["web", "redis", "photon", "otp"], fixture.db);
-      expect(
-        Object.fromEntries(
-          [...jobs].map(([service, job]) => [service, `${job.type}:${job.status}`]),
-        ),
-      ).toEqual({
-        web: "service.stop:succeeded",
-        redis: "service.stop:failed",
-        photon: "service.restart:succeeded",
-        otp: "service.start:succeeded",
-      });
-    });
-
     /** A job that ran and ended `status` the given minutes ago. */
     async function finishedJob(
       type: string,
@@ -877,15 +779,15 @@ dbDescribe("stored attention list", () => {
         service: "photon",
         initiator: "watchdog",
       });
-      await finishedJob("service.start", "succeeded", 8 * 24 * 60, { service: "photon" });
+      await finishedJob("compose.render", "succeeded", 8 * 24 * 60, {});
       const parked = await insertJob({
         type: "service.apply",
         status: "running",
         payload: { service: "otp" },
         result: { observation: { reason: "recovery_required" } },
       });
-      await insertJob({ type: "service.stop", status: "running", payload: { service: "otp" } });
-      await insertJob({ type: "service.stop", status: "queued", payload: { service: "web" } });
+      await insertJob({ type: "compose.render", status: "running", payload: {} });
+      await insertJob({ type: "service.apply", status: "queued", payload: { service: "web" } });
 
       await fixture.sql`DELETE FROM data_manager.job`;
       let dataJobs = 0;

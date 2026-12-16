@@ -275,7 +275,6 @@ async function main(): Promise<void> {
             authorityServices.map((service) => ({
               serviceId: service.serviceId,
               isBuiltIn: service.isBuiltIn,
-              buildable: !!service.selectionAuthority.manifest.buildCommand,
               creationDependencies: services.serviceCreationDependencyIds(
                 authorityServices.map((value) => value.selectionAuthority),
                 [service.serviceId],

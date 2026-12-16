@@ -12,7 +12,7 @@ const label = <T,>(hook: () => T) => renderHook(hook).result.current;
 describe("server code labels", () => {
   it("word known job types, including data-manager kinds", () => {
     const jobType = label(useJobTypeLabel);
-    expect(jobType("service.core.restart")).toBe("Restart core service");
+    expect(jobType("service.restart")).toBe("Restart service");
     expect(jobType("transit-sync")).toBe("Sync transit");
   });
 

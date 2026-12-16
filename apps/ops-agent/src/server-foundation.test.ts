@@ -287,7 +287,7 @@ describe("ops-agent async foundation", () => {
     let idByte = 31;
     const dispatch = vi.fn(
       async (submittedOperation: OpsOperation, _runtime: unknown, context: OpsExecutionContext) => {
-        if (submittedOperation.kind === "service.restart") {
+        if (submittedOperation.kind === "service.remove") {
           context.signal.addEventListener("abort", () => {
             restartAborted = true;
           });
@@ -373,7 +373,7 @@ describe("ops-agent async foundation", () => {
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind: "service.restart", serviceId: "redis" },
+          { kind: "service.remove", serviceId: "redis" },
           `ops1_restartAttempt${String(restartAttempt).padStart(4, "0")}`,
           key("opk1_restartAdmission00"),
         ),
@@ -486,7 +486,7 @@ describe("ops-agent async foundation", () => {
           url: "/v1/operations",
           headers: auth(),
           payload: request(
-            { kind: "service.restart", serviceId: "redis" },
+            { kind: "service.remove", serviceId: "redis" },
             "ops1_cancelPersistBusy00",
             key("opk1_cancelPersistBusy00"),
           ),
@@ -739,26 +739,6 @@ describe("ops-agent async foundation", () => {
     expect(sync.statusCode).toBe(500);
     expect(sync.json().error.class).toBe("runtime");
 
-    const admitted = await app.inject({
-      method: "POST",
-      url: "/v1/operations",
-      headers: auth(),
-      payload: request(
-        { kind: "services.buildAll" },
-        "ops1_asyncOverflow0000",
-        key("opk1_asyncOverflow0000"),
-      ),
-    });
-    const operationId = admitted.json().result.operationId as string;
-    const completed = await eventually(
-      async () =>
-        app.inject({ method: "GET", url: `/v1/operations/${operationId}`, headers: auth() }),
-      (response) => response.json().result.state === "succeeded",
-    );
-    // 256 ids of the maximum length: the largest receipt a build-all can produce.
-    const completedIds = completed.json().result.result.completedServiceIds as string[];
-    expect(completedIds).toHaveLength(256);
-    expect(completedIds.every((id) => id.length === 48)).toBe(true);
     await app.close();
   });
 
@@ -803,7 +783,7 @@ describe("ops-agent async foundation", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        { kind: "service.restart", serviceId: "redis" },
+        { kind: "service.remove", serviceId: "redis" },
         "ops1_retainedFull00000",
         key("opk1_retainedSecond000"),
       ),
@@ -826,7 +806,7 @@ describe("ops-agent async foundation", () => {
       headers: auth(),
       payload: {
         ...request(
-          { kind: "service.restart", serviceId: "redis" },
+          { kind: "service.remove", serviceId: "redis" },
           "ops1_afterRetention000",
           controlTestKey("after-retention", nowMs + 3600_000),
         ),
@@ -849,19 +829,19 @@ describe("ops-agent async foundation", () => {
       randomBytes: () => Buffer.alloc(18, randomValue++),
       maxJobEntries: 2,
       dispatch: async (operation) => {
-        if (operation.kind === "service.stop")
+        if ("serviceId" in operation && operation.serviceId === "redis")
           throw new OpsExecutionFailure("recovery_required", {});
         return { changed: true };
       },
     });
-    // A stop that needs recovery keeps its target leased; new work uses another one.
-    const submit = (kind: "service.stop" | "service.restart", name: string) =>
+    // A removal that needs recovery keeps its target leased; new work uses another one.
+    const submit = (serviceId: "redis" | "osrm", name: string) =>
       app.inject({
         method: "POST",
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind, serviceId: kind === "service.stop" ? "redis" : "osrm" },
+          { kind: "service.remove", serviceId },
           `ops1_${name}`,
           key(`opk1_${name}`),
         ),
@@ -871,24 +851,23 @@ describe("ops-agent async foundation", () => {
         async () => app.inject({ method: "GET", url: `/v1/operations/${id}`, headers: auth() }),
         (response) => ["succeeded", "failed"].includes(response.json().result.state),
       );
-    const stuck = (await submit("service.stop", "recoveryCapStuck0")).json().result
-      .operationId as string;
+    const stuck = (await submit("redis", "recoveryCapStuck0")).json().result.operationId as string;
     expect((await finish(stuck)).json().result.errorClass).toBe("recovery_required");
-    const first = await submit("service.restart", "recoveryCapFirst0");
+    const first = await submit("osrm", "recoveryCapFirst0");
     expect(first.statusCode).toBe(202);
     await finish(first.json().result.operationId);
     // Two retained entries, one of them needing recovery: new work still fits.
-    const second = await submit("service.restart", "recoveryCapSecond");
+    const second = await submit("osrm", "recoveryCapSecond");
     expect(second.statusCode).toBe(202);
     await finish(second.json().result.operationId);
-    expect((await submit("service.restart", "recoveryCapThird0")).statusCode).toBe(429);
+    expect((await submit("osrm", "recoveryCapThird0")).statusCode).toBe(429);
     expect((await finish(stuck)).json().result.errorClass).toBe("recovery_required");
     await app.close();
   });
 });
 
 describe("one admission path for target effects", () => {
-  it("answers busy for a restart or removal of a held target and audits the holder", async () => {
+  it("answers busy for a removal of a held target and audits the holder", async () => {
     const control = await import("@openmapx/core/build-artifacts");
     const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -917,7 +896,7 @@ describe("one admission path for target effects", () => {
       leaseStore,
       audit: (event) => audit.push(event),
       dispatch: async (operation) => {
-        if (operation.kind === "service.stop") await blocked;
+        if (operation.kind === "service.remove") await blocked;
         return { changed: true };
       },
     });
@@ -934,7 +913,7 @@ describe("one admission path for target effects", () => {
             expiresAt: new Date(Date.now() + 20_000).toISOString(),
           },
         });
-      const stop = await submit({ kind: "service.stop", serviceId: "redis" }, "leasedStop00000");
+      const stop = await submit({ kind: "service.remove", serviceId: "redis" }, "leasedStop00000");
       expect(stop.statusCode).toBe(202);
       await eventually(
         async () => leaseStore.list(),
@@ -944,14 +923,14 @@ describe("one admission path for target effects", () => {
       assert.isDefined(heldLease);
       const holder = heldLease.owner.operationKey;
       for (const [operation, name] of [
-        [{ kind: "service.restart", serviceId: "redis" }, "leasedRestart00"],
+        [{ kind: "service.remove", serviceId: "redis" }, "leasedRestart00"],
         [{ kind: "service.remove", serviceId: "redis" }, "leasedRemove000"],
       ] as const) {
         const refused = await submit(operation, name);
         expect(refused.statusCode).toBe(409);
         expect(refused.json().error).toEqual({
           class: "busy",
-          message: `Target redis is busy: held by ops-agent operation ${holder} (service.stop, held). See \`openmapx control status\`.`,
+          message: `Target redis is busy: held by ops-agent operation ${holder} (service.remove, held). See \`openmapx control status\`.`,
         });
       }
       // A refusal records nothing: the leases are unchanged and no job exists.
@@ -961,16 +940,15 @@ describe("one admission path for target effects", () => {
           .filter((event) => event.heldBy?.includes(holder))
           .map((event) => [event.kind, event.result]),
       ).toEqual([
-        ["service.restart", "denied"],
+        ["service.remove", "denied"],
         ["service.remove", "denied"],
       ]);
       // Another target is free, and admits while a refusal still spends its grace.
-      const graced = submit({ kind: "service.restart", serviceId: "redis" }, "leasedGrace0000");
+      const graced = submit({ kind: "service.remove", serviceId: "redis" }, "leasedGrace0000");
       await new Promise((resolve) => setTimeout(resolve, 200));
       const started = Date.now();
       expect(
-        (await submit({ kind: "service.restart", serviceId: "osrm" }, "leasedOther0000"))
-          .statusCode,
+        (await submit({ kind: "service.remove", serviceId: "osrm" }, "leasedOther0000")).statusCode,
       ).toBe(202);
       expect(Date.now() - started).toBeLessThan(2_000);
       expect((await graced).statusCode).toBe(409);
@@ -980,7 +958,7 @@ describe("one admission path for target effects", () => {
         (leases) => !leases.some((lease) => lease.targets.includes("redis")),
       );
       expect(
-        (await submit({ kind: "service.restart", serviceId: "redis" }, "leasedAfter0000"))
+        (await submit({ kind: "service.remove", serviceId: "redis" }, "leasedAfter0000"))
           .statusCode,
       ).toBe(202);
     } finally {
@@ -1116,7 +1094,7 @@ describe("one admission path for target effects", () => {
         ["redis", "reportedStop000"],
         ["osrm", "killedStop00000"],
       ] as const) {
-        expect((await submit({ kind: "service.stop", serviceId }, name)).statusCode).toBe(202);
+        expect((await submit({ kind: "service.remove", serviceId }, name)).statusCode).toBe(202);
       }
       let settled = leaseStore.list();
       for (

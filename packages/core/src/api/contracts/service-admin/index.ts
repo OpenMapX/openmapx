@@ -40,7 +40,6 @@ import {
   adminServiceIdempotencyHeadersSchema,
   adminServiceOkSchema,
   adminServiceParamsSchema,
-  adminServiceValidationErrorSchema,
 } from "./common";
 import {
   adminBackupDownloadHeadersSchema,
@@ -60,18 +59,14 @@ import {
   adminOperationsSchema,
 } from "./operations";
 import {
-  adminServiceActionSchema,
   adminServiceConfigSchema,
-  adminServiceConfigUpdateSchema,
   adminServiceCredentialChangedSchema,
   adminServiceCredentialManagedSchema,
   adminServiceCredentialSetSchema,
   adminServiceCredentialsSchema,
   adminServiceDetailSchema,
   adminServiceLogsQuerySchema,
-  adminServicePresetsSchema,
   adminServiceStatsSchema,
-  adminServicesBulkActionSchema,
   adminServicesCheckedSchema,
   adminServicesSchema,
 } from "./services";
@@ -105,16 +100,6 @@ export const serviceAdminOperations = {
   ...systemAdminOperations,
   ...coverageAdminOperations,
   ...platformAdminOperations,
-  listAdminServicePresets: {
-    method: "GET",
-    path: "/api/admin/services/presets",
-    auth: "admin",
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServicePresetsSchema),
-      503: adminJson(httpErrorSchema),
-    },
-  },
   listAdminServices: {
     method: "GET",
     path: "/api/admin/services",
@@ -154,25 +139,6 @@ export const serviceAdminOperations = {
       ...adminCommonResponses,
       200: adminJson(adminServiceConfigSchema),
       404: adminJson(httpErrorSchema),
-    },
-  },
-  updateAdminServiceConfig: {
-    method: "POST",
-    path: "/api/admin/services/:id/config",
-    auth: "admin",
-    request: {
-      params: adminServiceParamsSchema,
-      body: adminServiceConfigUpdateSchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceOkSchema),
-      409: adminJson(
-        z.union([managedByExtensionSettingSchema, httpErrorSchema, configurationSourceOwnedSchema]),
-      ),
-      404: adminJson(httpErrorSchema),
-      400: adminJson(z.union([httpErrorSchema, adminServiceValidationErrorSchema])),
     },
   },
   getAdminServiceCredentials: {
@@ -247,34 +213,6 @@ export const serviceAdminOperations = {
       404: adminJson(httpErrorSchema),
       409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
       503: adminJson(httpErrorSchema),
-    },
-  },
-  runAdminServiceAction: {
-    method: "POST",
-    path: "/api/admin/services/:id/action",
-    auth: "admin",
-    request: {
-      headers: adminServiceIdempotencyHeadersSchema,
-      params: adminServiceParamsSchema,
-      body: adminServiceActionSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(httpErrorSchema),
-      404: adminJson(httpErrorSchema),
-      503: adminJson(httpErrorSchema),
-    },
-  },
-  runAdminServicesBulkAction: {
-    method: "POST",
-    path: "/api/admin/services/bulk-action",
-    auth: "admin",
-    request: { headers: adminServiceIdempotencyHeadersSchema, body: adminServicesBulkActionSchema },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(httpErrorSchema),
     },
   },
   checkAdminServices: {

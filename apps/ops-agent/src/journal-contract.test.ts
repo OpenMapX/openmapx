@@ -78,7 +78,6 @@ describe("agent journal version 1", () => {
     expect(journal.records().map((job) => job.operation.kind)).toEqual([
       "configurationMaintenance.prepare",
       "service.pull",
-      "services.buildAll",
     ]);
     const prepare = journal.records()[0];
     if (!prepare) throw Error("Fixture row missing");
@@ -92,8 +91,8 @@ describe("agent journal version 1", () => {
     expect(prepare.execution?.reservations.map((slot) => slot.phase)).toEqual(["release-handoff"]);
     expect(prepare.execution?.progress.children).toHaveLength(1);
     expect(journal.records()[1]?.state).toBe("succeeded");
-    expect(journal.records()[2]).toMatchObject({ state: "failed", errorClass: "busy" });
-    expect(journal.foreignRecords()).toEqual([]);
+    // This release no longer has `services.buildAll`: its row is another release's.
+    expect(journal.foreignRecords()).toMatchObject([{ state: "failed", recoveryRequired: false }]);
   });
 
   // The agent no longer admits `release.finish` or `release.revert`; the host
@@ -153,7 +152,6 @@ describe("agent journal version 1", () => {
         observe: async () => undefined,
         settle: async (input) => ({ state: input.state, updates: input.updates }),
         cancel: async () => {},
-        dropsFailureResultOnSuccess: () => false,
       },
     });
     await table.persist();

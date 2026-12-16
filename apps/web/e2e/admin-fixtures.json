@@ -66,7 +66,10 @@
         "source": "operations",
         "title": "Service photon is unhealthy",
         "detail": null,
-        "action": { "label": "Open service", "href": "/admin/system/services/photon" },
+        "action": {
+          "label": "Open service",
+          "href": "/admin/system/services/photon"
+        },
         "clearance": "condition",
         "acknowledgedAt": null,
         "raisedAt": "2026-11-19T07:58:00.000Z",
@@ -109,7 +112,7 @@
         "actorId": "admin-ada",
         "targetId": "valhalla",
         "targetType": "service",
-        "action": "service.restart",
+        "action": "service.log.read",
         "details": {},
         "ipAddress": null,
         "userAgent": null,
@@ -405,7 +408,10 @@
     "revocationDataStale": false,
     "revocationCheckedAt": "2026-11-12T09:00:00.000Z",
     "revocationCheckEnabled": true,
-    "catalogSource": { "mode": "latest", "read": "latest" },
+    "catalogSource": {
+      "mode": "latest",
+      "read": "latest"
+    },
     "entries": [
       {
         "id": "openmapx/charging-stations",
@@ -812,49 +818,7 @@
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": "current",
         "actions": {
-          "start": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "stop": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "restart": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "update": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "build": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
           "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "pull": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "apply": {
             "available": true,
             "execution": "direct",
             "reason": null,
@@ -884,49 +848,7 @@
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": "image",
         "actions": {
-          "start": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "stop": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "restart": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "update": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "build": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
           "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "pull": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "apply": {
             "available": true,
             "execution": "direct",
             "reason": null,
@@ -950,49 +872,7 @@
         "startedAt": "2026-11-25T09:30:00.000Z",
         "drift": null,
         "actions": {
-          "start": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "stop": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "restart": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "update": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "build": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
           "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "pull": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "apply": {
             "available": true,
             "execution": "direct",
             "reason": null,
@@ -1022,49 +902,7 @@
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": null,
         "actions": {
-          "start": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "stop": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "restart": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "update": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "build": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
           "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "pull": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "apply": {
             "available": true,
             "execution": "direct",
             "reason": null,
@@ -1088,22 +926,10 @@
         "startedAt": "2026-11-25T09:30:00.000Z",
         "drift": "current",
         "actions": {
-          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "build": {
-            "available": false,
+          "logs": {
+            "available": true,
             "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
-          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "apply": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
+            "reason": null,
             "workflow": null
           }
         }
@@ -1124,22 +950,10 @@
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": null,
         "actions": {
-          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "build": {
-            "available": false,
+          "logs": {
+            "available": true,
             "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
-          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-          "apply": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
+            "reason": null,
             "workflow": null
           }
         }
@@ -1160,49 +974,7 @@
         "startedAt": null,
         "drift": null,
         "actions": {
-          "start": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "stop": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "restart": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_running",
-            "workflow": null
-          },
-          "update": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "build": {
-            "available": false,
-            "execution": "direct",
-            "reason": "not_buildable",
-            "workflow": null
-          },
           "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "pull": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          },
-          "apply": {
             "available": true,
             "execution": "direct",
             "reason": null,
@@ -1258,24 +1030,12 @@
     "startedAt": "2026-11-25T08:00:00.000Z",
     "drift": "current",
     "actions": {
-      "start": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
-      },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+      }
     }
   },
   "/api/admin/services/api/stats": {
@@ -1311,24 +1071,12 @@
     "startedAt": "2026-11-25T08:00:00.000Z",
     "drift": "image",
     "actions": {
-      "start": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
-      },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+      }
     }
   },
   "/api/admin/services/valhalla/stats": {
@@ -1364,24 +1112,12 @@
     "startedAt": "2026-11-25T09:30:00.000Z",
     "drift": null,
     "actions": {
-      "start": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
-      },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+      }
     }
   },
   "/api/admin/services/motis": {
@@ -1411,24 +1147,12 @@
     "startedAt": "2026-11-25T08:00:00.000Z",
     "drift": null,
     "actions": {
-      "start": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
-      },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+      }
     }
   },
   "/api/admin/services/osrm": {
@@ -1458,22 +1182,10 @@
     "startedAt": "2026-11-25T09:30:00.000Z",
     "drift": "current",
     "actions": {
-      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
       }
     }
@@ -1505,47 +1217,13 @@
     "startedAt": "2026-11-25T08:00:00.000Z",
     "drift": null,
     "actions": {
-      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "build": {
-        "available": false,
+      "logs": {
+        "available": true,
         "execution": "direct",
-        "reason": "not_buildable",
-        "workflow": null
-      },
-      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
-      "apply": {
-        "available": false,
-        "execution": "direct",
-        "reason": "not_running",
+        "reason": null,
         "workflow": null
       }
     }
-  },
-  "/api/admin/services/presets": {
-    "presets": [
-      {
-        "id": "minimal",
-        "rootIds": ["api"],
-        "effectiveIds": ["api"],
-        "missingIds": []
-      },
-      {
-        "id": "routing",
-        "rootIds": ["api", "valhalla"],
-        "effectiveIds": ["api", "valhalla"],
-        "missingIds": []
-      },
-      {
-        "id": "full",
-        "rootIds": ["api", "valhalla", "pelias", "motis", "photon"],
-        "effectiveIds": ["api", "valhalla", "pelias", "motis"],
-        "missingIds": ["photon"]
-      }
-    ]
   },
   "/api/admin/services/selection": {
     "source": "file",
@@ -1695,7 +1373,7 @@
         "actorId": "admin-ada",
         "targetId": "valhalla",
         "targetType": "service",
-        "action": "service.restart",
+        "action": "service.log.read",
         "details": {},
         "ipAddress": "192.0.2.10",
         "userAgent": "Mozilla/5.0",
@@ -1908,7 +1586,9 @@
       }
     ],
     "update": null,
-    "drift": { "count": 0 },
+    "drift": {
+      "count": 0
+    },
     "environmentChanged": false,
     "revertEnvironmentChanged": null,
     "lastCheck": {
@@ -2409,9 +2089,15 @@
         "release": "2026.11.1",
         "purpose": "scheduled",
         "scope": "instance",
-        "labels": { "openmapx.purpose": "scheduled" },
+        "labels": {
+          "openmapx.purpose": "scheduled"
+        },
         "components": [
-          { "kind": "database", "serviceId": "postgis", "sizeBytes": 6442450944 },
+          {
+            "kind": "database",
+            "serviceId": "postgis",
+            "sizeBytes": 6442450944
+          },
           {
             "kind": "volume",
             "serviceId": "valhalla",
@@ -2424,11 +2110,20 @@
             "volumeId": "motis-data",
             "sizeBytes": 1610612736
           },
-          { "kind": "recovery-kit", "sizeBytes": 8192 },
-          { "kind": "extension-state", "sizeBytes": 524288 }
+          {
+            "kind": "recovery-kit",
+            "sizeBytes": 8192
+          },
+          {
+            "kind": "extension-state",
+            "sizeBytes": 524288
+          }
         ],
         "checks": {
-          "integrity": { "at": "2026-11-19T05:02:00.000Z", "ok": true },
+          "integrity": {
+            "at": "2026-11-19T05:02:00.000Z",
+            "ok": true
+          },
           "restoreTest": {
             "at": "2026-11-19T06:10:00.000Z",
             "ok": true,
@@ -2437,7 +2132,12 @@
           }
         },
         "restorable": true,
-        "extensions": [{ "id": "example-extension", "version": "1.2.0" }],
+        "extensions": [
+          {
+            "id": "example-extension",
+            "version": "1.2.0"
+          }
+        ],
         "serviceCount": 3,
         "volumeCount": 2,
         "totalBytes": 18790481920
@@ -2459,7 +2159,10 @@
           }
         ],
         "checks": {
-          "integrity": { "at": "2026-11-18T16:52:00.000Z", "ok": true },
+          "integrity": {
+            "at": "2026-11-18T16:52:00.000Z",
+            "ok": true
+          },
           "restoreTest": null
         },
         "restorable": true,
@@ -2475,12 +2178,25 @@
         "release": "2026.10.3",
         "purpose": "pre-update",
         "scope": "services",
-        "labels": { "openmapx.purpose": "pre-update", "openmapx.targetRelease": "2026.11.1" },
+        "labels": {
+          "openmapx.purpose": "pre-update",
+          "openmapx.targetRelease": "2026.11.1"
+        },
         "components": [
-          { "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 },
-          { "kind": "future-kind", "sizeBytes": 1024 }
+          {
+            "kind": "database",
+            "serviceId": "postgis",
+            "sizeBytes": 6174015488
+          },
+          {
+            "kind": "future-kind",
+            "sizeBytes": 1024
+          }
         ],
-        "checks": { "integrity": null, "restoreTest": null },
+        "checks": {
+          "integrity": null,
+          "restoreTest": null
+        },
         "restorable": false,
         "extensions": [],
         "serviceCount": 1,
@@ -2521,7 +2237,10 @@
       "totalBytes": 1099511627776,
       "level": "ok"
     },
-    "lastPrune": { "at": "2026-11-19T05:00:00.000Z", "ok": true },
+    "lastPrune": {
+      "at": "2026-11-19T05:00:00.000Z",
+      "ok": true
+    },
     "stale": null,
     "slotHolder": null,
     "verifying": false,

@@ -14,7 +14,7 @@ import {
 
 const admittedAt = 1_000_000;
 const base = {
-  kind: "service.build",
+  kind: "service.remove",
   operationKey: "opk1_abcdefghijklmnop",
   operationFingerprint: "a".repeat(64),
   admittedAt,
@@ -43,7 +43,7 @@ describe("immutable execution admission", () => {
   });
   it("normalizes from original admission, body, deadline and parent, never today's clock", () => {
     const first = normalizeExecutionAdmission(base);
-    expect(first.deadlineAt).toBe(admittedAt + opsExecutionBudget("service.build").processMs);
+    expect(first.deadlineAt).toBe(admittedAt + opsExecutionBudget("service.remove").processMs);
     expect(normalizeExecutionAdmission(base)).toEqual(first);
     expect(
       normalizeExecutionAdmission({ ...base, requestedDeadlineAt: first.deadlineAt + 1 }),

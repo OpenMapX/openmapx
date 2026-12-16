@@ -85,9 +85,9 @@ import {
   pruneExpiredVerifications,
 } from "./services/activity-retention";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
-import { handleDataOperationJob, handleServiceBulkJob } from "./services/admin-job-handlers";
+import { handleDataOperationJob } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
-import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
+import { serviceApply } from "./services/admin-ops";
 import { installedIntegrationTrust, readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
@@ -585,26 +585,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // Register job handlers
   validateAdminOperationCatalog();
-  jobRunner.register("service.start", async (ctx) => {
-    const service = ctx.payload.service as string;
-    await serviceStart(service, ctx);
-    return { service, action: "start" };
-  });
-
-  jobRunner.register("service.stop", async (ctx) => {
-    const service = ctx.payload.service as string;
-    await serviceStop(service, ctx);
-    return { service, action: "stop" };
-  });
-
-  jobRunner.register("service.restart", (ctx) =>
-    serviceRestart(ctx.payload.service as string, ctx),
-  );
-  jobRunner.register("service.core.restart", async (ctx) => {
-    const { runCoreServiceMaintenance } = await import("./services/core-service-maintenance");
-    return runCoreServiceMaintenance(ctx);
-  });
-
   jobRunner.register("service.apply", async (ctx) => {
     const service = ctx.payload.service as string;
     const result = await serviceApply(service, ctx);
@@ -613,7 +593,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
-  jobRunner.register("service.batch.run", handleServiceBulkJob);
   jobRunner.register("compose.render", handleComposeRenderJob);
   jobRunner.register("system.update", handleSystemUpdateJob);
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);

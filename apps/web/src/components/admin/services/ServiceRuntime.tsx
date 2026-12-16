@@ -41,14 +41,14 @@ const AGE_TICK_MS = 15_000;
  */
 export function ServiceDriftChip({
   drift,
-  actionLabel,
+  serviceId,
 }: {
   drift: AdminServiceDrift | null;
-  actionLabel?: string;
+  serviceId: string;
 }) {
   const t = useTranslations("adminServices.runtime");
   if (!drift || drift === "current") return null;
-  const hint = actionLabel ? t("driftHint", { drift, actionLabel }) : t("driftListHint", { drift });
+  const hint = t("driftHint", { drift, serviceId });
   return (
     <Tooltip title={hint} describeChild>
       <Chip
@@ -94,14 +94,7 @@ function isMissingReading(error: unknown): boolean {
  * The container's start time, restarts and resource use. Statistics are read
  * when the card opens and on Refresh; each reading says how old it is.
  */
-export function ServiceRuntimeCard({
-  service,
-  actionLabel,
-}: {
-  service: AdminServiceDetail;
-  /** The label of the page's start or apply button, which recreates the container. */
-  actionLabel: string;
-}) {
+export function ServiceRuntimeCard({ service }: { service: AdminServiceDetail }) {
   const t = useTranslations("adminServices.runtime");
   const format = useAdminFormat();
   const locale = useLocale();
@@ -188,7 +181,9 @@ export function ServiceRuntimeCard({
             </Button>
           </Stack>
           {service.status === "unverified" && (
-            <CompactAlert severity="warning">{t("unverified", { actionLabel })}</CompactAlert>
+            <CompactAlert severity="warning">
+              {t("unverified", { serviceId: service.manifest.id })}
+            </CompactAlert>
           )}
           <MetaRow
             label={t("started")}

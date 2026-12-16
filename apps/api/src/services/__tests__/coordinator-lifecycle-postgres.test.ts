@@ -85,6 +85,19 @@ vi.mock("../../utils/require-admin", async (actual) =>
   (await import("../../test/admin-session")).testAdminSessionModule(await actual()),
 );
 
+/** Queues the data-manager Apply that an extension change queues, for its administrator. */
+async function applyCoordinator() {
+  const { jobRunner } = await import("../job-runner");
+  const { mockAdminSession } = await import("../../test/auth");
+  const jobId = await jobRunner.enqueueMaintenance(
+    "service.apply",
+    { service: "data-manager" },
+    mockAdminSession().user.id,
+    randomUUID(),
+  );
+  return { statusCode: 200, json: () => ({ jobId }) };
+}
+
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "actual coordinator lifecycle API / production agent / PostgreSQL",
   () => {
@@ -319,15 +332,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const { initServiceRegistry } = await import("../service-registry");
       await initServiceRegistry({ strict: true });
       const { jobRunner } = await import("../job-runner"),
-        { serviceApply } = await import("../admin-ops"),
-        { handleServiceBulkJob } = await import("../admin-job-handlers");
+        { serviceApply } = await import("../admin-ops");
       // Exact current server registration wrapper, with the actual production
       // serviceApply and JobRunner; no agent handler/authority is substituted.
       jobRunner.register("service.apply", async (ctx) => {
         const result = await serviceApply(ctx.payload.service as string, ctx);
         return { service: ctx.payload.service, action: "apply", ...result };
       });
-      jobRunner.register("service.batch.run", handleServiceBulkJob);
       api = Fastify({ logger: false });
       api.setErrorHandler((await import("../../server-wiring")).uniformErrorHandler);
       const { initIntegrations } = await import("../../integration-host");
@@ -489,15 +500,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       120000,
     );
     it("guards the actual existing coordinator Apply entry even with empty links", async () => {
-      const response = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/data-manager/action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "apply" },
-      });
+      const response = await applyCoordinator();
       expect(response.statusCode).toBe(200);
       const row = await finished(response.json().jobId);
       expect(
@@ -536,7 +539,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           },
           payload: { action: "update", serviceIds },
         });
-        expect(reply.statusCode, reply.body).toBe(400);
+        expect(reply.statusCode, reply.body).toBe(404);
       }
       expect(await fixture.db.select().from(schema.adminJob)).toEqual([]);
       expect(observe()).toEqual(before);
@@ -800,15 +803,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       it("starts an initially stopped coordinator for its Apply using only its original old-revision helper", async () => {
         expect(posts.get("configurationMaintenance.prepare") ?? 0).toBe(0);
         await expect(fetch(dm.baseUrl + "/health")).rejects.toThrow();
-        const reply = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/data-manager/action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "apply" },
-        });
+        const reply = await applyCoordinator();
         expect(reply.statusCode).toBe(200);
         const row = await finished(reply.json().jobId);
         expect(row.status, row.error ?? "No public error").toBe("succeeded");
@@ -828,15 +823,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     });
     it("refuses a coordinator Apply candidate before any start or maintenance while the host has not selected it", async () => {
       services.writeServiceSelectionFile(host.infraDir, ["motis"]);
-      const reply = await api.inject({
-        method: "POST",
-        url: "/api/admin/services/data-manager/action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "apply" },
-      });
+      const reply = await applyCoordinator();
       expect(reply.statusCode).toBe(200);
       const id = reply.json().jobId,
         until = Date.now() + 45000;
@@ -864,16 +851,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       services.writeServiceSelectionFile(host.infraDir, ["data-manager", "motis"]);
       // A new operator request after correcting the selection comes from
       // another client. The first client still has a per-service rate limit.
-      const next = await api.inject({
-        method: "POST",
-        remoteAddress: "198.51.100.12",
-        url: "/api/admin/services/data-manager/action",
-        headers: {
-          "idempotency-key": randomUUID(),
-          cookie: TEST_ADMIN_COOKIE,
-        },
-        payload: { action: "apply" },
-      });
+      const next = await applyCoordinator();
       expect(next.statusCode).toBe(200);
       expect((await finished(next.json().jobId)).status).toBe("succeeded");
       const [unchanged] = await fixture.db
@@ -887,15 +865,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     describe("with the API's decision write refused", () => {
       scenario({ refuseDecisionWrite: true });
       it("settles the authenticated unused OLD runtime after a real acknowledged API SQL rollback of an Apply", async () => {
-        const reply = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/data-manager/action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "apply" },
-        });
+        const reply = await applyCoordinator();
         expect(reply.statusCode).toBe(200);
         const row = await finished(reply.json().jobId);
         expect(refusedDecisionWrites).toBe(1);
@@ -952,15 +922,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         vi.setSystemTime(Date.now() + 6 * 60000);
       };
       try {
-        const reply = await api.inject({
-          method: "POST",
-          url: "/api/admin/services/data-manager/action",
-          headers: {
-            "idempotency-key": randomUUID(),
-            cookie: TEST_ADMIN_COOKIE,
-          },
-          payload: { action: "apply" },
-        });
+        const reply = await applyCoordinator();
         expect(reply.statusCode).toBe(200);
         const id = reply.json().jobId,
           until = performance.now() + 45000;

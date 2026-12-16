@@ -30,11 +30,7 @@ import {
   TrustedConfigurationUpgradeRequired,
 } from "./trusted-config-outcome";
 
-type ConfigurationKind =
-  | "stack.render"
-  | "serviceSelection.apply"
-  | "serviceConfig.apply"
-  | "vault.apply";
+type ConfigurationKind = "stack.render" | "serviceSelection.apply" | "vault.apply";
 
 export interface ApplyTrustedConfigurationOptions {
   kind: ConfigurationKind;

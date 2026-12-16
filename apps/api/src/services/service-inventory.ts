@@ -3,24 +3,14 @@ import type {
   AdminServiceStatus,
   AdminServices,
 } from "@openmapx/core/api-contracts";
-import {
-  type ReceivedOpsResultFor,
-  SERVICE_ACTIONS,
-  serviceActionsSchema,
-} from "@openmapx/core/ops";
+import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { readCachedServicesInspect } from "./agent-read-cache";
 import { getServiceRegistry } from "./service-registry";
 
-const unavailableActions = () =>
-  serviceActionsSchema.parse(
-    Object.fromEntries(
-      SERVICE_ACTIONS.map((action) => [
-        action,
-        { available: false, execution: "direct", reason: "unavailable", workflow: null },
-      ]),
-    ),
-  );
+const unavailableActions = () => ({
+  logs: { available: false, execution: "direct", reason: "unavailable", workflow: null } as const,
+});
 
 export async function readServiceInventory(): Promise<AdminServices> {
   return (await readServiceInventoryReading()).inventory;

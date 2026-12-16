@@ -77,10 +77,6 @@ export const PROTECTED_CONFIGURATION_SERVICE_IDS = [
  */
 export const CONTROL_PLANE_SERVICE_IDS = [opsAgent, api, traefik] as const;
 
-/** Control-plane services an administrator may restart through the core-restart workflow. */
-export const CORE_RESTART_SERVICE_IDS = [api, traefik] as const;
-export type CoreRestartServiceId = (typeof CORE_RESTART_SERVICE_IDS)[number];
-
 /**
  * Services that are stopped between uses as a matter of course, with no admin
  * job recording it: the staging MOTIS is stopped by the operations agent after

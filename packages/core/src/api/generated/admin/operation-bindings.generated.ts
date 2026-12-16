@@ -741,13 +741,6 @@ export async function listAdminServiceBackupsRequest<T>(
 ): Promise<T> {
   return listAdminServiceBackupsBound<T>(url, options);
 }
-const listAdminServicePresetsBound = bindAdminOperation("listAdminServicePresets");
-export async function listAdminServicePresetsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return listAdminServicePresetsBound<T>(url, options);
-}
 const listAdminServicesBound = bindAdminOperation("listAdminServices");
 export async function listAdminServicesRequest<T>(
   url: string,
@@ -1008,20 +1001,6 @@ export async function runAdminOperationRequest<T>(
 ): Promise<T> {
   return runAdminOperationBound<T>(url, options);
 }
-const runAdminServiceActionBound = bindAdminOperation("runAdminServiceAction");
-export async function runAdminServiceActionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return runAdminServiceActionBound<T>(url, options);
-}
-const runAdminServicesBulkActionBound = bindAdminOperation("runAdminServicesBulkAction");
-export async function runAdminServicesBulkActionRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return runAdminServicesBulkActionBound<T>(url, options);
-}
 const runAdminSystemDiagnosticsBound = bindAdminOperation("runAdminSystemDiagnostics");
 export async function runAdminSystemDiagnosticsRequest<T>(
   url: string,
@@ -1128,13 +1107,6 @@ export async function updateAdminExtensionSettingsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return updateAdminExtensionSettingsBound<T>(url, options);
-}
-const updateAdminServiceConfigBound = bindAdminOperation("updateAdminServiceConfig");
-export async function updateAdminServiceConfigRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return updateAdminServiceConfigBound<T>(url, options);
 }
 const updateAdminSettingsBound = bindAdminOperation("updateAdminSettings");
 export async function updateAdminSettingsRequest<T>(

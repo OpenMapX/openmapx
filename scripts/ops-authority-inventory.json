@@ -58,7 +58,6 @@
       "configurationMaintenance.inspect",
       "configurationMaintenance.prepare",
       "configurationMaintenance.settle",
-      "coreService.restart",
       "data.clean",
       "data.convertOverpass",
       "data.downloadFonts",
@@ -90,29 +89,23 @@
       "release.inspect",
       "release.resolve",
       "release.status",
-      "service.build",
       "service.logs",
       "service.logs.follow",
       "service.pull",
       "service.recreate",
       "service.recreateIsolated",
       "service.remove",
-      "service.restart",
       "service.start",
-      "service.stop",
-      "serviceConfig.apply",
       "serviceRepository.inspect",
       "serviceRepository.publish",
       "serviceRepository.remove",
       "serviceRepository.settle",
       "serviceSelection.apply",
       "serviceSelection.inspect",
-      "services.buildAll",
       "services.inspect",
       "services.stats",
       "stack.render",
       "stack.status",
-      "stack.stop",
       "system.diagnostics",
       "system.inspect",
       "vault.apply"
@@ -127,7 +120,6 @@
   },
   "trustedDataSourceKinds": [
     "serviceSelection.apply",
-    "serviceConfig.apply",
     "vault.apply",
     "backup.export.open",
     "data.generateApiKeys"
@@ -147,12 +139,6 @@
       "overture-pull",
       "overture-ingest",
       "overture-extract"
-    ],
-    "apps/api/src/services/service-batch-action.ts#BulkServiceAction": [
-      "start",
-      "stop",
-      "restart",
-      "build"
     ]
   },
   "businessEffects": [
@@ -199,20 +185,10 @@
       "typedKinds": ["backup.list"]
     },
     {
-      "id": "api.admin-cli.bulk-service",
+      "id": "api.extension-service-start",
       "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/service-batch-action.ts#BulkServiceAction",
-        "apps/ops-agent/src/core-service-runtime.ts"
-      ],
-      "typedKinds": [
-        "service.start",
-        "service.stop",
-        "service.restart",
-        "service.build",
-        "services.buildAll",
-        "coreService.restart"
-      ]
+      "semanticSources": ["apps/api/src/services/admin-ops.ts#serviceStart"],
+      "typedKinds": ["service.start"]
     },
     {
       "id": "api.configuration-hardlinks",
@@ -243,7 +219,6 @@
       "typedKinds": [
         "docker.status",
         "stack.status",
-        "stack.stop",
         "service.recreate",
         "service.recreateIsolated",
         "service.pull",
@@ -346,7 +321,6 @@
       "typedKinds": [
         "configuration.inspect",
         "serviceSelection.apply",
-        "serviceConfig.apply",
         "vault.apply",
         "configuration.sources.inspect",
         "configuration.candidate.retain",

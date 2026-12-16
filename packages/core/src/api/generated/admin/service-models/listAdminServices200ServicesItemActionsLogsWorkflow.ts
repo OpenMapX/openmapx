@@ -6,7 +6,5 @@ export type ListAdminServices200ServicesItemActionsLogsWorkflow =
   | null;
 
 export const ListAdminServices200ServicesItemActionsLogsWorkflow = {
-  "core-restart": "core-restart",
-  "system-update": "system-update",
   "coordinator-apply": "coordinator-apply",
 } as const;

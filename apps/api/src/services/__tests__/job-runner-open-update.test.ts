@@ -55,33 +55,13 @@ afterEach(() => {
   readReleaseStatus.mockReset();
 });
 
-describe.each(["update", "pull", "stage", "apply"])("a forged %s batch", (action) => {
-  const payload = { action, serviceIds: ["data-manager"] };
-  it("is refused before checking the host or recording a job", async () => {
-    readReleaseStatus.mockResolvedValue({ open: false });
-    await expect(jobRunner.enqueue("service.batch.run", payload, "admin")).rejects.toThrow(
-      "Unsupported bulk service action",
-    );
-    expect(readReleaseStatus).not.toHaveBeenCalled();
-    expect(store.inserts).toEqual([]);
-  });
-
-  it("is refused before taking a maintenance request lock", async () => {
-    await expect(
-      jobRunner.enqueueMaintenance("service.batch.run", payload, "admin", "invalid-batch-key-01"),
-    ).rejects.toThrow("Unsupported bulk service action");
-    expect(store.transactions).toBe(0);
-    expect(store.inserts).toEqual([]);
-  });
-});
-
 describe.each([
   ["open", () => readReleaseStatus.mockResolvedValue(openUpdate), UpdateOpenConflict],
   ["unknown", () => readReleaseStatus.mockResolvedValue({ unavailable: true }), UpdateOpenUnknown],
 ] as const)("while an update is %s", (_state, arrange, refusal) => {
   it("enqueue refuses a route's host change and writes nothing", async () => {
     arrange();
-    await expect(jobRunner.enqueue("service.restart", {}, "admin")).rejects.toBeInstanceOf(refusal);
+    await expect(jobRunner.enqueue("service.apply", {}, "admin")).rejects.toBeInstanceOf(refusal);
     expect(store.inserts).toEqual([]);
   });
 
