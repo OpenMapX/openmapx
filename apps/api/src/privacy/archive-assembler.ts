@@ -490,7 +490,7 @@ export function buildSubjectArchiveEntries(
     });
   }
 
-  // Managed sources may provide fixed, already validated entries.  The
+  // Collectors may provide fixed, already validated entries.  The
   // archive writer maps their logical IDs to paths; no collector can inject a
   // path or filename.  Source parts stay streams where possible.
   for (const sourceEntries of [

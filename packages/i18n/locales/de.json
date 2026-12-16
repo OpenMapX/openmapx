@@ -2277,7 +2277,7 @@
     "deviceCleanupIncomplete": "Dein Konto ist gelöscht, aber einige Daten auf diesem Gerät konnten nicht entfernt werden. Schließe alle anderen OpenMapX-Tabs oder lösche die Websitedaten in den Browsereinstellungen.",
     "privacyData": {
       "title": "Ihre Daten und Ihr Auskunftsantrag",
-      "description": "Laden Sie eine Kopie der personenbezogenen Daten herunter, die OpenMapX über Sie verarbeitet. Das Archiv enthält Live-Daten von OpenMapX und, sofern verfügbar, verbundene Dawarich-Daten. Dafür ist eine erneute Anmeldung erforderlich; das Archiv wird direkt an Sie gesendet und nicht auf dem Server gespeichert.",
+      "description": "Melden Sie sich erneut an, um Ihre OpenMapX-Daten herunterzuladen. Der Server sendet Ihnen das Archiv direkt und behält keine Kopie. Bei einem verwalteten Dawarich-Dienst bearbeitet der Betreiber Ihre Anfrage zum Standortverlauf separat. Bei einem externen Dienst fordern Sie den Verlauf dort an.",
       "downloadDevice": "Browserdaten herunterladen",
       "noRequests": "Sie haben keine Auskunftsanträge.",
       "loadFailed": "Datenauskünfte sind vorübergehend nicht verfügbar.",
@@ -4067,7 +4067,7 @@
         "managed-dawarich": {
           "category": "Verlaufsdaten",
           "purpose": "Den verbundenen Verlaufsdienst bereitstellen",
-          "source": "Von Ihnen verbundener verwalteter Dawarich-Dienst",
+          "source": "Der Betreiber prüft verwaltete Dawarich-Daten separat mit der Exportfunktion von Dawarich",
           "retention": "Nach Dienst- und Fallregeln",
           "safeRepresentation": "Zugangsdaten und Integrationsgeheimnisse fehlen",
           "portabilityExclusion": "Abgeleitete Analysen sind nur zur Auskunft",

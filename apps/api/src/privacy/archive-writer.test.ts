@@ -20,9 +20,6 @@ describe("PrivacyArchiveWriter", () => {
     expect(archivePathForLogicalId("backup-openmapx-auth-accounts")).toBeNull();
     expect(archivePathForLogicalId("supplements-manifest")).toBeNull();
     expect(archivePathForLogicalId("supplement-1")).toBeNull();
-    expect(archivePathForLogicalId("dawarich-account")).toBe(
-      "openmapx-data-export/article-15/timeline/dawarich/account.json",
-    );
   });
 
   it("streams a bounded ZIP64 archive straight into the sink", async () => {
@@ -66,15 +63,9 @@ describe("PrivacyArchiveWriter", () => {
     ).rejects.toThrow("duplicate");
   });
 
-  it("maps content-addressed Dawarich files into fixed namespaces", () => {
-    const id = `dawarich-import-file-${"a".repeat(64)}.json`;
-    expect(archivePathForLogicalId(id)).toBe(
-      `openmapx-data-export/article-15/timeline/dawarich/import-files/${"a".repeat(64)}.json`,
-    );
-    expect(archivePathForLogicalId(`dawarich-portable-points-2026-09`)).toBe(
-      "openmapx-data-export/portable/timeline/dawarich/points/2026/09.jsonl",
-    );
-    expect(archivePathForLogicalId("dawarich-import-file-../secret.bin")).toBeNull();
+  it("rejects managed timeline members outside the OpenMapX connection record", () => {
+    expect(archivePathForLogicalId("dawarich-account")).toBeNull();
+    expect(archivePathForLogicalId("dawarich-portable-points-2026-09")).toBeNull();
   });
 
   it("aborts backpressured source streams when the client goes away", async () => {

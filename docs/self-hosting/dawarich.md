@@ -231,8 +231,7 @@ the web process, but only when `SIDEKIQ_EMBEDDED=true`, which the managed app
 does not set, so jobs never run twice. Redis 8.10 reads the data Redis 7.4 saved,
 so queued jobs survive the update.
 
-The privacy collectors accept only the 1.19.0 schema. A backup taken on 1.15.3
-records the `dawarich-1.15.3` contract, and the backup subject export refuses it.
+For [privacy requests](../docs/administration/data-subject-requests.md#operator-held-sources), verify the account and use Dawarich’s own export. Check [retained backups](../docs/administration/backup-and-restore.md#manual-backup-export-for-a-privacy-request) separately in an isolated environment.
 
 The same update moves the four Dawarich containers off the `openmapx` network
 (see [Network isolation](#network-isolation-and-user-supplied-urls)). Compose

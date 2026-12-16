@@ -8,7 +8,7 @@
   "automerge": false,
   "packageRules": [
     {
-      "description": "Dawarich is coupled to the audited privacy-export schema and ownership graph",
+      "description": "Review managed Dawarich database migrations and background jobs before changing versions",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["freikin/dawarich"],
       "allowedVersions": "1.19.0"

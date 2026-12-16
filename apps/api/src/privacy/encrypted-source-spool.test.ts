@@ -27,7 +27,7 @@ describe("EncryptedSourceSpool", () => {
     let yielded = 0;
     const spool = await EncryptedSourceSpool.create({ parentDirectory: parent });
     const entry = await spool.write({
-      logicalId: "dawarich-points-2026-01",
+      logicalId: "saved-content",
       mediaType: "application/jsonl",
       bytes: plaintext.byteLength,
       content: (async function* () {
@@ -63,7 +63,7 @@ describe("EncryptedSourceSpool", () => {
     const spool = await EncryptedSourceSpool.create({ parentDirectory: parent });
     await expect(
       spool.write({
-        logicalId: "dawarich-points-2026-01",
+        logicalId: "saved-content",
         mediaType: "application/jsonl",
         bytes: 2,
         content: (async function* () {
@@ -97,7 +97,7 @@ describe("EncryptedSourceSpool", () => {
     const [first, second] = await Promise.all(
       ["first", "second"].map((value, index) =>
         spool.write({
-          logicalId: `dawarich-${value}`,
+          logicalId: `source-${value}`,
           mediaType: "application/json",
           bytes: value.length,
           content: (async function* () {
@@ -124,7 +124,7 @@ describe("EncryptedSourceSpool", () => {
     const parent = await parentDirectory();
     const spool = await EncryptedSourceSpool.create({ parentDirectory: parent });
     await spool.write({
-      logicalId: "dawarich-test",
+      logicalId: "source-test",
       mediaType: "application/json",
       bytes: 1,
       content: (async function* () {

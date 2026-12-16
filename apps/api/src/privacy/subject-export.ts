@@ -7,10 +7,6 @@ import { dataDisclosureEvent, type dataSubjectRequest } from "../db/schema.js";
 import { readOfflinePackagePrincipalKeyFile } from "../services/offline-package-principal.js";
 import { buildSubjectArchiveEntries } from "./archive-assembler.js";
 import { PrivacyArchiveWriter } from "./archive-writer.js";
-import {
-  collectManagedDawarich,
-  type ManagedDawarichCollectorContext,
-} from "./collectors/dawarich.js";
 import { PrivacyRequestError } from "./errors.js";
 import {
   collectExtensionSubjectData,
@@ -41,10 +37,6 @@ export interface PrepareSubjectExportOptions {
   database?: typeof defaultDb;
   now?: () => Date;
   openmapx?: Omit<OpenMapxCollectorContext, "userId" | "cutoffAt" | "database">;
-  dawarich?: Omit<ManagedDawarichCollectorContext, "userId" | "cutoffAt" | "database">;
-  /** Collect the managed Dawarich timeline. The manual backup export runs
-   * against a scratch database with no ops-agent, so it leaves it out. */
-  includeManagedTimeline?: boolean;
   /** Refuse an export with an unavailable source. The manual backup export
    * lists such sources in its report for the operator to review instead. */
   requireAllSources?: boolean;
@@ -95,11 +87,9 @@ async function legalFacts(database: typeof defaultDb) {
  * Collect everything an export needs and build every archive member before a
  * single byte is sent, so every failure that can be reported still can be.
  *
- * No transaction is held here: the database snapshot uses its own short
- * read-only transaction, and the managed Dawarich call runs after it. Large
- * sources wait in the short-lived encrypted spool under the temporary
- * directory until `write` streams them into the response, and `dispose`
- * removes them. Nothing else is written to disk.
+ * The database snapshot uses its own short read-only transaction. Large
+ * sources wait in the encrypted spool until `write` streams them into the
+ * response and `dispose` removes them. Nothing else is written to disk.
  */
 export async function prepareSubjectExport(
   options: PrepareSubjectExportOptions,
@@ -130,15 +120,6 @@ export async function prepareSubjectExport(
     });
     if (open.disposeSources) disposers.add(open.disposeSources);
     const parts = [...open.parts];
-    if (options.includeManagedTimeline !== false)
-      parts.push(
-        await collectManagedDawarich({
-          userId: subjectUserId,
-          cutoffAt,
-          database,
-          ...(options.dawarich ?? {}),
-        }),
-      );
     for (const part of parts) if (part.disposeSources) disposers.add(part.disposeSources);
     // Extensions are asked last; what one cannot give is listed in the
     // archive instead of refusing the whole export.

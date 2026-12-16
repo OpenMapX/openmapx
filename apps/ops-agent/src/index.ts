@@ -18,10 +18,6 @@ import { CommunityRepositoryStore } from "./community-repositories";
 import { loadOpsAgentConfig } from "./config";
 import { configurationCandidateSource } from "./configuration-candidate-source";
 import { configurationPayloadSource } from "./configuration-payload-source";
-import {
-  createDockerDawarichCollector,
-  createDockerDawarichRuntimeInspector,
-} from "./dawarich-subject-export";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
 import { recoverInterruptedTrafficMaintenance, runContainedProcess } from "./docker-runtime";
 import { dockerHostPathProbe } from "./extension-resources-runtime";
@@ -197,23 +193,6 @@ async function main(): Promise<void> {
     for (const { integrationId, problem } of initialAuthority.integrationProblems ?? []) {
       process.stderr.write(`Integration "${integrationId}" is not loaded: ${problem}\n`);
     }
-    // The managed timeline endpoint is registered only when the trusted
-    // service selection explicitly enables `dawarich-app`.  Its request path,
-    // container name and collector script remain fixed; every call re-checks
-    // the running image digest/revision before sending a subject locator.
-    const managedDawarichEnabled = initialAuthority.services.some(
-      (service) =>
-        service.manifest.id === "dawarich-app" &&
-        service.enabled &&
-        service.manifest.subjectData?.strategy === "collector" &&
-        service.manifest.subjectData.registrationIds?.includes("managed-dawarich"),
-    );
-    const dawarichInspector = managedDawarichEnabled
-      ? createDockerDawarichRuntimeInspector()
-      : undefined;
-    const dawarichCollector = dawarichInspector
-      ? createDockerDawarichCollector({ inspect: dawarichInspector })
-      : undefined;
     const administrativeCli = createDefaultFixedCli(config.rootDir);
     const runtime = await createProductionOpsRuntime({
       rootDir: config.rootDir,
@@ -306,15 +285,6 @@ async function main(): Promise<void> {
         backupClaims: backupReads.claims,
         ...(backupReads.streams ? { backupStreams: backupReads.streams } : {}),
         audit: (event) => process.stdout.write(`${JSON.stringify(event)}\n`),
-        ...(dawarichCollector && dawarichInspector
-          ? {
-              dawarichExport: {
-                enabled: true,
-                inspectRuntime: dawarichInspector,
-                runCollector: dawarichCollector,
-              },
-            }
-          : {}),
       },
       releaseEffects,
       { host: config.host, port: config.port },

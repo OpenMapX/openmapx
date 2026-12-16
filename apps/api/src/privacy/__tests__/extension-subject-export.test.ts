@@ -25,7 +25,7 @@ import { buildPrivacyResponseReport } from "../response-report";
 import { prepareSubjectExport } from "../subject-export";
 
 const collectors = vi.hoisted(() => ({
-  disposeTimeline: undefined as undefined | (() => Promise<void>),
+  disposePlatform: undefined as undefined | (() => Promise<void>),
   platformOutcome: "included" as CollectorSourcePart["outcome"],
 }));
 
@@ -54,6 +54,7 @@ vi.mock("../report-settings.js", () => ({
 
 vi.mock("../openmapx-collectors.js", () => ({
   collectOpenMapxDataSnapshot: async () => ({
+    disposeSources: collectors.disposePlatform,
     snapshotAt: new Date("2026-01-01T00:03:00.000Z"),
     parts: [
       {
@@ -66,18 +67,6 @@ vi.mock("../openmapx-collectors.js", () => ({
       },
     ],
     entries: [],
-  }),
-}));
-
-vi.mock("../collectors/dawarich.js", () => ({
-  collectManagedDawarich: async () => ({
-    disposeSources: collectors.disposeTimeline,
-    registrationId: "managed-dawarich",
-    category: "timeline",
-    records: [],
-    outcome: "not_applicable",
-    warningCodes: [],
-    capturedAt: "2026-01-01T00:03:00.000Z",
   }),
 }));
 
@@ -648,23 +637,23 @@ describe("extension export parts", () => {
 });
 
 describe("subject export with extensions", () => {
-  it("removes the managed timeline spool when the extension inventory fails", async () => {
+  it("removes the OpenMapX spool when the extension inventory fails", async () => {
     const parentDirectory = await mkdtemp(join(tmpdir(), "openmapx-export-test-"));
     try {
       const spool = await EncryptedSourceSpool.create({ parentDirectory });
       await spool.write({
-        logicalId: "timeline",
+        logicalId: "saved-content",
         mediaType: "application/json",
         content: Readable.from([Buffer.from("[]")]),
       });
-      collectors.disposeTimeline = () => spool.dispose();
+      collectors.disposePlatform = () => spool.dispose();
       const database = {
         $client: vi.fn().mockRejectedValue(new Error("inventory unavailable")),
       } as unknown as ReturnType<typeof databaseListing>;
       await expect(exportArchive([], { database })).rejects.toThrow("inventory unavailable");
       expect(await readdir(parentDirectory)).toEqual([]);
     } finally {
-      collectors.disposeTimeline = undefined;
+      collectors.disposePlatform = undefined;
       await rm(parentDirectory, { recursive: true, force: true });
     }
   });

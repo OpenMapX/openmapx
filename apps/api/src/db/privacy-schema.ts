@@ -279,7 +279,7 @@ export const dataSubjectRequestPreservation = pgTable(
     ),
     check(
       "data_subject_request_preservation_status_check",
-      sql`${table.status} in ('held', 'source_capture_pending', 'action_required', 'captured', 'released')`,
+      sql`${table.status} in ('held', 'action_required', 'captured', 'released')`,
     ),
   ],
 );

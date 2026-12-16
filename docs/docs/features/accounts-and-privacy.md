@@ -36,6 +36,8 @@ Account authentication and review-key protection are separate. Resetting your Op
 
 The server creates a new archive for each download. It retains the request record without a reusable copy of the archive. Wait for one download to finish before starting another. If a download times out, try again.
 
+The archive includes your timeline connection details if you connected [Dawarich](./personal-timeline.md). The operator handles managed location history separately. For a timeline on another instance, contact that service directly.
+
 The archive excludes passwords and private signing keys. [Back up a local review key separately](./reviews.md#advanced-encrypted-local-signing).
 
 **Withdraw request** ends an active request; it is recorded as completed at your request.

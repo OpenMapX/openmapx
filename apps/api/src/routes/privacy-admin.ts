@@ -46,7 +46,7 @@ export interface PrivacyAdminRouteOptions {
   service?: PrivacyRequestService;
   database?: typeof db;
   /** Collector settings for the export; tests replace the external sources. */
-  exportSources?: Pick<PrepareSubjectExportOptions, "openmapx" | "dawarich">;
+  exportSources?: Pick<PrepareSubjectExportOptions, "openmapx">;
 }
 
 function eventProjection(row: {

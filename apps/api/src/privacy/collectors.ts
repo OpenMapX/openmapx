@@ -11,7 +11,6 @@ export interface CollectorSourcePartEntry {
   logicalId: string;
   source: Buffer | Uint8Array | AsyncIterable<Uint8Array>;
   mediaType: string;
-  /** Known while streaming; required for a source-manifest-backed entry. */
   bytes?: number;
   sha256?: string;
   recordCount?: number;
@@ -39,7 +38,7 @@ export interface CollectorSourcePart {
   blocking?: boolean;
   /** The extension whose subject-data handler a part asked. */
   extension?: { integrationId: string; name: string };
-  /** Optional fixed archive members supplied by a managed-source collector. */
+  /** Optional fixed archive members supplied by a collector. */
   entries?: CollectorSourcePartEntry[];
   /** Removes encrypted transient source material after assembly or failure. */
   disposeSources?: () => void | Promise<void>;

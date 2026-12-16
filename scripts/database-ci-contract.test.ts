@@ -103,20 +103,6 @@ describe("required database test gate", () => {
       'run: pnpm test:database "${TEST_DB_GROUP}" "${TEST_DB_PART}/${TEST_DB_TOTAL}"',
     );
     expect(databaseJob).not.toContain("continue-on-error:");
-    const exportSteps = databaseJob.slice(databaseJob.indexOf("      # Docker Hub"));
-    for (const command of [
-      "DAWARICH_SUPPORTED_IMAGE_DIGEST",
-      "OPENMAPX_RUN_DAWARICH_EXPORT_TESTS=1",
-    ]) {
-      const step = parsed.jobs.database.steps.find((step: { run?: string }) =>
-        step.run?.includes(command),
-      );
-      expect(step, command).toBeDefined();
-      expect(step.if).toBe("matrix.group == 'export-restore'");
-    }
-    expect(exportSteps).toContain(
-      "OPENMAPX_RUN_DAWARICH_EXPORT_TESTS=1 pnpm exec vitest run --project node apps/ops-agent/src/dawarich-subject-export.integration.test.ts",
-    );
     // Retained backups are handled manually by the operator; no CI step
     // builds a per-subject backup extraction fixture.
     expect(workflow).not.toContain("OPENMAPX_REAL_BACKUP_FIXTURE");
@@ -421,12 +407,8 @@ describe("required database test gate", () => {
     expect(inventory.length).toBeGreaterThan(0);
     for (const { suite, flag, source } of inventory) {
       expect(flag, `${suite}: obsolete or unknown database opt-in`).toMatch(
-        /^OPENMAPX_RUN_(DATABASE|RESTORE_DATABASE|DAWARICH_EXPORT)_TESTS$/,
+        /^OPENMAPX_RUN_(DATABASE|RESTORE_DATABASE)_TESTS$/,
       );
-      if (flag === "OPENMAPX_RUN_DAWARICH_EXPORT_TESTS") {
-        expect(suite).toBe("apps/ops-agent/src/dawarich-subject-export.integration.test.ts");
-        continue;
-      }
       const owners = Object.entries(groups).flatMap(([group, selectors]) =>
         selectors.filter((selector) => matchesGlob(suite, selector)).map(() => group),
       );
@@ -442,13 +424,7 @@ describe("required database test gate", () => {
     const registered = Object.values(groups).flat();
     expect(registered.length).toBe(new Set(registered).size);
     expect(registered.slice().sort()).toEqual(
-      [
-        ...new Set(
-          inventory
-            .filter(({ flag }) => flag !== "OPENMAPX_RUN_DAWARICH_EXPORT_TESTS")
-            .map(({ suite }) => suite),
-        ),
-      ].sort(),
+      [...new Set(inventory.map(({ suite }) => suite))].sort(),
     );
   });
 

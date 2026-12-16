@@ -13,7 +13,7 @@
     "storesPersonalData": true,
     "strategy": "operator_task",
     "registrationIds": ["managed-dawarich"],
-    "operatorInstructions": "Review managed Dawarich worker-held records through the pinned collector."
+    "operatorInstructions": "Check pending Dawarich jobs for the verified subject separately from Dawarich’s own export."
   },
   "container": {
     "image": "freikin/dawarich",
@@ -45,7 +45,6 @@
       "OIDC_PROVIDER_NAME": "OpenMapX",
       "OIDC_AUTO_REGISTER": "true",
       "OIDC_PKCE_ENABLED": "true",
-      "OPENMAPX_DAWARICH_COMMIT": "752641768f37fdc07d5a23e0559fa7c5ff8fae0f",
       "ALLOW_EMAIL_PASSWORD_REGISTRATION": "false",
       "ALLOW_EMAIL_PASSWORD_LOGIN": "true",
       "BACKGROUND_PROCESSING_CONCURRENCY": "3"
@@ -147,12 +146,6 @@
       "OIDC_PKCE_ENABLED": {
         "type": "string",
         "title": "OIDC PKCE requirement"
-      },
-      "OPENMAPX_DAWARICH_COMMIT": {
-        "type": "string",
-        "title": "Pinned Dawarich collector revision",
-        "description": "Internal compatibility marker for the privacy export collector.",
-        "readOnly": true
       },
       "OPENMAPX_PROVISIONING_GENERATION": {
         "type": "string",
