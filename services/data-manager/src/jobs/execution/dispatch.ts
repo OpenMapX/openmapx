@@ -6,7 +6,7 @@ import type {
   DataExecutionResult,
 } from "@openmapx/core/data-manager-contracts";
 import type postgres from "postgres";
-import { cleanData, linkCurrent } from "../../data-operations.js";
+import { cleanData, cleanupTypes, currentPlan, linkCurrent } from "../../data-operations.js";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
 import { convertPbfToBz2ForRegion } from "../convert-overpass.js";
@@ -109,6 +109,9 @@ export function createDataExecutionDispatcher(deps: {
     switch (input.kind) {
       case "link-current":
       case "clean-data": {
+        if (input.kind === "link-current")
+          currentPlan(input.revisionId, deps.configurationInfraDir);
+        else cleanupTypes(input.target, deps.state);
         await context.assertForward();
         await retainDataPublication();
         await context.assertForward();

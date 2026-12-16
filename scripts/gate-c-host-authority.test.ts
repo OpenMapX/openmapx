@@ -153,7 +153,6 @@ describe("Gate C — host authority", () => {
     expect(reaching.filter((entry) => !entry.startsWith(`${AUTHORITY_SERVICE} `))).toEqual([
       "api ./state/ops-agent/custom-integrations",
       "api ./state/ops-agent/integrations",
-      "data-manager ./state/ops-agent/configuration",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);
@@ -175,7 +174,7 @@ describe("Gate C — host authority", () => {
     ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
     expect(services["data-manager"]?.volumes).toContain(
-      "./state/ops-agent/configuration:/var/lib/openmapx/state/ops-agent/configuration:ro",
+      "./state/data-manager/applied:/var/lib/openmapx/state/data-manager/applied:ro",
     );
   });
 
@@ -306,18 +305,20 @@ describe("Gate C — host authority", () => {
     },
   );
 
-  it("refuses writable access to the configuration generation from Data Manager", () => {
+  it.each([
+    ["@infra:state/ops-agent/configuration", true],
+    ["@infra:state/data-manager/applied", false],
+  ] as const)("refuses unsafe Data Manager access to %s", (source, readOnly) => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {
       const dir = join(root, "services", "data-manager");
       mkdirSync(dir, { recursive: true });
-      const source = "@infra:state/ops-agent/configuration";
       writeFileSync(
         join(dir, "service.json"),
         JSON.stringify({
           id: "data-manager",
           bindMounts: [
-            { source, target: "/var/lib/openmapx/state/ops-agent/configuration", readOnly: false },
+            { source, target: "/var/lib/openmapx/state/data-manager/applied", readOnly },
           ],
         }),
       );
@@ -449,7 +450,7 @@ describe("Gate C — host authority", () => {
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
   // biome-ignore-start lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
-  it("lets data-manager mount only its own private records and the lease directory under the state directory", () => {
+  it("lets data-manager mount only its private records, the applied plan and the lease directory under the state directory", () => {
     withManifests(
       {
         "data-manager": {

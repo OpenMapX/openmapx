@@ -226,8 +226,8 @@
       "optional": true
     },
     {
-      "source": "@infra:state/ops-agent/configuration",
-      "target": "/var/lib/openmapx/state/ops-agent/configuration",
+      "source": "@infra:state/data-manager/applied",
+      "target": "/var/lib/openmapx/state/data-manager/applied",
       "readOnly": true
     },
     {

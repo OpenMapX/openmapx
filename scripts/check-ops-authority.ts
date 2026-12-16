@@ -353,7 +353,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
       }
       // The agent's own state (job journal, configuration candidates, privacy
       // scratch, stores). The API reads the integration store and its records, Traefik its own
-      // files, web the update status and Data Manager the configuration generation.
+      // files, web the update status and Data Manager only its non-secret applied plan.
       if (source !== "@docker-socket") {
         const path = checkoutPath(serviceId, source);
         if (path === null) {
@@ -373,7 +373,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           !(
             serviceId === "data-manager" &&
             readOnly &&
-            path === `${AGENT_STATE}/ops-agent/configuration`
+            path === `${AGENT_STATE}/data-manager/applied`
           ) &&
           !(serviceId === "data-manager" && DATA_MANAGER_STATE.has(path))
         ) {

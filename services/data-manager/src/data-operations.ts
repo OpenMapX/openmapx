@@ -1,25 +1,35 @@
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { AnchoredDirectory, loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
 import {
-  AnchoredDirectory,
-  loadConfiguredResourceAuthority,
-  readGenerationHardlinkPlan,
-} from "@openmapx/core/build-artifacts";
-import type { DatasetType } from "@openmapx/core/data-manager-contracts";
-import { services } from "@openmapx/core/server";
+  type DatasetType,
+  dataRevisionSchema,
+  generationHardlinksPlanSchema,
+  regionSchema,
+} from "@openmapx/core/data-manager-contracts";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import type { StateStore } from "./state.js";
 
 const CONFIGURATION_ROOT = "/var/lib/openmapx";
+function readPlan(infraDir: string) {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(infraDir, "state/data-manager/applied/plan.json"), "utf8"),
+    );
+    return {
+      revisionId: dataRevisionSchema.parse(raw.revisionId),
+      region: regionSchema.nullable().parse(raw.region),
+      plan: generationHardlinksPlanSchema.shape.plan.parse(raw.plan),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
 export function dataOperationDefaults(countries: string[], infraDir = CONFIGURATION_ROOT) {
-  const revisionId = services.currentConfigurationGeneration(infraDir);
-  const saved = services.readAppliedPlatformConfiguration(infraDir);
-  const region =
-    services.resolvePlatformConfiguration({
-      saved,
-      env: { OPENMAPX_REGION: process.env.OPENMAPX_REGION || "europe/germany" },
-    }).values.defaultRegion || null;
-  if (services.currentConfigurationGeneration(infraDir) !== revisionId)
-    throw Error("Configuration changed");
+  const current = readPlan(infraDir);
+  const revisionId = current?.revisionId ?? null;
+  const region = current?.region || process.env.OPENMAPX_REGION || "europe/germany";
   return {
     region,
     revisionId,
@@ -28,9 +38,14 @@ export function dataOperationDefaults(countries: string[], infraDir = CONFIGURAT
   };
 }
 
+export function currentPlan(revisionId: string, infraDir = CONFIGURATION_ROOT) {
+  const current = readPlan(infraDir);
+  if (current?.revisionId !== revisionId) throw Error("Hardlink generation conflict");
+  return current.plan;
+}
 export function linkCurrent(dataRoot: string, revisionId: string, infraDir = CONFIGURATION_ROOT) {
-  const { plan, prune } = readGenerationHardlinkPlan(infraDir, revisionId);
-  const { linked, skipped, pruned } = applyHardlinkPlan(plan, { rootDir: dataRoot, prune });
+  const plan = currentPlan(revisionId, infraDir);
+  const { linked, skipped, pruned } = applyHardlinkPlan(plan, { rootDir: dataRoot, prune: true });
   return {
     applied: true as const,
     entries: plan.length,
@@ -63,7 +78,7 @@ const aliases: Record<string, Target[]> = {
   mbtiles: ["tile-mbtiles"],
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
-export function cleanData(dataRoot: string, target: string, state: StateStore) {
+export function cleanupTypes(target: string, state: StateStore) {
   const types =
     target === "all"
       ? (Object.keys(paths) as Target[])
@@ -75,6 +90,10 @@ export function cleanData(dataRoot: string, target: string, state: StateStore) {
   if (!types) throw Error("Unknown cleanup target");
   if (state.getLoadDiagnostics().status === "corrupt")
     throw Error("Cannot clean datasets with unreadable state");
+  return types;
+}
+export function cleanData(dataRoot: string, target: string, state: StateStore) {
+  const types = cleanupTypes(target, state);
   const root = new AnchoredDirectory(dataRoot, undefined, "shared-data");
   try {
     for (const type of types) {
