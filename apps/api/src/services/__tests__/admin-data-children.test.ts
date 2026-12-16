@@ -167,16 +167,48 @@ it("replays a checkpointed but unsent step under the original identity", async (
     expect.objectContaining({ method: "GET" }),
   );
 });
-it("settles cancellation before POST without starting the missing step", async () => {
+const expired = async () =>
+  Response.json({ error: "Expired", code: "DATA_EXECUTION_EXPIRED" }, { status: 404 });
+it("retains a missing attempt until Data Manager confirms expiry under its admission guard", async () => {
   const { ctx, send } = await restartBeforePost();
-  send.mockImplementationOnce(missing);
-  expect(
-    await cancelAdminDataChildren(ctx.checkpointResult, {
+  send.mockImplementationOnce(missing).mockImplementationOnce(expired);
+  const cancel = () =>
+    cancelAdminDataChildren(ctx.checkpointResult, {
       onEvidence: async (patch) => {
         ctx.checkpointResult = { ...ctx.checkpointResult, ...patch };
       },
-    }),
-  ).toBe("canceled");
+    });
+  expect(await cancel()).toBe("pending");
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(true);
+  expect(await cancel()).toBe("canceled");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
+});
+it("keeps a competing submission through a cancellation miss and cancels the original once visible", async () => {
+  const { ctx, send, resume, receipt } = await restartBeforePost();
+  const original = receipt();
+  send
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(async () =>
+      Response.json({ error: "Busy", code: "DATA_ADMISSION_IN_PROGRESS" }, { status: 409 }),
+    )
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(async () => Response.json(original))
+    .mockImplementationOnce(async () => Response.json({ ...original, status: "cancelled" }));
+  await expect(resume()).rejects.toMatchObject({ reason: "transport" });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("pending");
+  expect(receipt()).toEqual(original);
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("canceled");
+  expect(send).toHaveBeenLastCalledWith(
+    expect.stringContaining(original.id),
+    expect.objectContaining({ method: "POST" }),
+  );
+});
+it("ends recovery without resubmitting an expired attempt", async () => {
+  const { ctx, send, resume } = await restartBeforePost();
+  send.mockImplementationOnce(expired);
+  await expect(resume()).rejects.toThrow("expired before admission");
   expect(send).toHaveBeenCalledTimes(1);
   expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
 });
@@ -230,7 +262,12 @@ it("logs the execution and a sanitized failure reason", async () => {
         ...receipt(),
         status: "failed",
         diagnostics: {
-          tail: [{ stream: "stderr", message: "Cannot sync password=private-secret" }],
+          tail: [
+            {
+              stream: "stderr",
+              message: "Cannot sync /Users/private/account password=private-secret",
+            },
+          ],
           truncated: false,
         },
       },
@@ -244,7 +281,7 @@ it("logs the execution and a sanitized failure reason", async () => {
     expect.anything(),
   );
   expect(ctx.log).toHaveBeenCalledWith(
-    expect.stringContaining("Cannot sync"),
+    expect.stringContaining("Cannot sync [host-path]"),
     "stderr",
     expect.anything(),
   );
@@ -260,7 +297,8 @@ it("reports an explicit pre-admission 503 without retaining the attempted child"
   send.mockImplementationOnce(async () =>
     Response.json(
       {
-        error: "Durable data execution receiver is unavailable",
+        error:
+          "Durable data execution receiver is unavailable /Users/private/account password=private-secret",
         code: "DATA_RECEIVER_UNAVAILABLE",
       },
       { status: 503 },
@@ -268,9 +306,10 @@ it("reports an explicit pre-admission 503 without retaining the attempted child"
   );
   await expect(resume()).rejects.toThrow("HTTP 503");
   expect(ctx.log).toHaveBeenCalledWith(
-    expect.stringContaining("receiver is unavailable"),
+    expect.stringContaining("receiver is unavailable [host-path]"),
     "stderr",
   );
+  expect(ctx.log).not.toHaveBeenCalledWith(expect.stringContaining("private-secret"), "stderr");
   expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
   expect(send).toHaveBeenCalledTimes(1);
 });

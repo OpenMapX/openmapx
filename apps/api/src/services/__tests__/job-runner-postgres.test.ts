@@ -370,18 +370,26 @@ describe.skipIf(
           { status: 404 },
         );
       if (mode === "cancel") {
+        const deadlineAt = Number(saved?.deadlineAt);
         fetch.mockImplementation(async (url) => {
           if (!String(url).includes("/executions/by-key/")) throw Error("Unexpected request");
-          return missing();
+          return Date.now() >= deadlineAt
+            ? Response.json({ error: "Expired", code: "DATA_EXECUTION_EXPIRED" }, { status: 404 })
+            : missing();
         });
         await jobRunner.requestCancellation(job.id);
+        expect((await row(job.id)).status).toBe("cancel_pending");
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(deadlineAt + 1);
         await jobRunner.reconcile();
         expect((await row(job.id)).status).toBe("cancelled");
+        const lookup = [
+          expect.stringContaining(String(saved?.operationKey)),
+          expect.objectContaining({ method: "GET" }),
+        ];
         expect(fetch.mock.calls.filter(([url]) => String(url).includes("/executions"))).toEqual([
-          [
-            expect.stringContaining(String(saved?.operationKey)),
-            expect.objectContaining({ method: "GET" }),
-          ],
+          lookup,
+          lookup,
         ]);
         return;
       }

@@ -1265,10 +1265,13 @@ it.each([false, true])(
       vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
       vi.stubGlobal("fetch", fetcher);
       const reconciled = context();
-      reconciled.jobType = "data.operation.run";
+      reconciled.jobType = "extension.remove";
       reconciled.observationOnly = true;
       reconciled.payload = { name: "newer-state" };
-      reconciled.checkpointResult = durable;
+      reconciled.checkpointResult = {
+        ...durable,
+        _completion: { operationKey: admitted.operationKey, result: { removed: ["original"] } },
+      };
       reconciled.protocol = durableProtocol;
       const recovery = resumeAdminJobObservation(reconciled);
       if (failed)
@@ -1974,16 +1977,16 @@ describe("settleRemainingAdminJobOperations", () => {
   });
 });
 
-describe("resumed single-effect backup jobs", () => {
+describe("resumed single-effect diagnostics jobs", () => {
   function resumed(
     jobType: JobContext["jobType"],
     result: Record<string, unknown> | null,
   ): JobContext {
-    const key = "opk1_scheduledBackup00001";
+    const key = "opk1_diagnostics00000001";
     const ctx = context();
     ctx.jobType = jobType;
     ctx.observationOnly = true;
-    ctx.payload = { slot: "2026-12-01T04:23:00.000Z" };
+    ctx.payload = {};
     ctx.protocol = {
       execution: ctx.execution,
       operations: {
@@ -1994,9 +1997,9 @@ describe("resumed single-effect backup jobs", () => {
         truncated: false,
         operations: {
           [key]: {
-            kind: "extensionNetworks.remove",
+            kind: "system.diagnostics",
             operationKey: key,
-            operationId: "job1_scheduledBackup00001",
+            operationId: "job1_diagnostics00000001",
             fingerprint: "f".repeat(64),
             deadlineAt: Date.now() + 60_000,
             phase: "terminal",
@@ -2045,7 +2048,7 @@ describe("resumed single-effect backup jobs", () => {
   it("keeps the handler outcome when the closer recorded a late failure", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
-      const ctx = resumed("data.operation.run", null);
+      const ctx = resumed("system.diagnostics.collect", null);
       ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
     } finally {
@@ -2057,8 +2060,8 @@ describe("resumed single-effect backup jobs", () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {
       await expect(
-        resumeAdminJobObservation(resumed("data.operation.run", { backupId: "s1" })),
-      ).resolves.toMatchObject({ backupId: "s1" });
+        resumeAdminJobObservation(resumed("system.diagnostics.collect", { ok: true, checks: [] })),
+      ).resolves.toMatchObject({ ok: true, checks: [] });
     } finally {
       vi.unstubAllEnvs();
     }

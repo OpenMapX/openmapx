@@ -1,10 +1,11 @@
 /// <reference lib="es2024" />
 // The real API job handler uses the API workspace’s ES2024 standard library.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { inspectDataInventory, unwrapDataManagerResponse } from "@openmapx/core/data-manager-sdk";
+import { createControlRootOperationKey } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
 import postgres from "postgres";
@@ -24,7 +25,7 @@ import { createDataConfigurationMaintenance } from "./configuration-maintenance"
 import { createDataExecutionDispatcher } from "./dispatch";
 import { createDataExecutionReceiver } from "./receiver";
 import { createDataExecutionRuntime } from "./runtime";
-import { createPostgresDataExecutionStore } from "./store";
+import { createPostgresDataExecutionStore, DATA_ADMISSION_LOCK } from "./store";
 import { publishDataChange, retainDataPublication } from "./worker-scope";
 
 it.skipIf(
@@ -211,6 +212,34 @@ it.skipIf(
       await expect.poll(() => heldTargets(host.infraDir)).toEqual([]);
       await expect(run("download-osm", { region: "europe/france" })).rejects.toThrow("HTTP 403");
       expect(await ownRows()).toHaveLength(6);
+      // A lost submission may still hold the admission lock past its deadline.
+      const headers = { authorization: `Bearer ${agentToken}-api` };
+      const requestedDeadlineAt = Date.now() + 60_000;
+      const operationKey = createControlRootOperationKey({
+        notAfter: requestedDeadlineAt,
+        nonce: randomBytes(16),
+      });
+      const expiredKey = createControlRootOperationKey({
+        notAfter: Date.now() - 1,
+        nonce: randomBytes(16),
+      });
+      const lookup = () =>
+        app.inject({ method: "GET", url: `/executions/by-key/${expiredKey}`, headers });
+      await sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(${DATA_ADMISSION_LOCK[0]},${DATA_ADMISSION_LOCK[1]})`;
+        const competing = await app.inject({
+          method: "POST",
+          url: "/executions",
+          headers,
+          payload: { operationKey, requestedDeadlineAt, input: { kind: "download-fonts" } },
+        });
+        expect(competing.statusCode).toBe(409);
+        expect(competing.json()).toMatchObject({ code: "DATA_ADMISSION_IN_PROGRESS" });
+        expect((await lookup()).statusCode).toBe(503);
+      });
+      const expired = await lookup();
+      expect(expired.statusCode).toBe(404);
+      expect(expired.json()).toMatchObject({ code: "DATA_EXECUTION_EXPIRED" });
       // A host switch between defaults and dispatch refuses the stale revision
       // before marking any possible publication.
       const path = join(host.infraDir, "state/data-manager/applied/plan.json");

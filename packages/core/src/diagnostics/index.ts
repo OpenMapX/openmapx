@@ -31,6 +31,7 @@ export {
   updateSummarySchema,
 } from "./report";
 export {
+  dataExecutionDiagnostic,
   type PersonalDataContext,
   removeLinks,
   safeProcessDiagnostic,

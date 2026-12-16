@@ -9,7 +9,11 @@ import {
   ordinaryDataExecutionInputSchema,
 } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
-import { safeProcessDiagnostic, scrubPersonalData } from "@openmapx/core/diagnostics";
+import {
+  dataExecutionDiagnostic,
+  safeProcessDiagnostic,
+  scrubPersonalData,
+} from "@openmapx/core/diagnostics";
 import {
   canonicalJson,
   createControlRootOperationKey,
@@ -74,13 +78,10 @@ function match(child: Child, value: unknown): DataExecutionStatus {
 async function lookup(child: Child, signal?: AbortSignal) {
   try {
     const response = await dm.lookupDataExecution(child.operationKey, dataManagerOptions(signal));
-    if (
-      !child.id &&
-      child.state === "attempted" &&
-      response.status === 404 &&
-      response.data.code === "DATA_EXECUTION_NOT_FOUND"
-    )
-      return null;
+    if (!child.id && child.state === "attempted" && response.status === 404) {
+      if (response.data.code === "DATA_EXECUTION_EXPIRED") return "expired" as const;
+      if (response.data.code === "DATA_EXECUTION_NOT_FOUND") return null;
+    }
     return match(child, dm.unwrapDataManagerResponse(response));
   } catch (error) {
     if (error instanceof JobObservationPending) throw error;
@@ -88,7 +89,9 @@ async function lookup(child: Child, signal?: AbortSignal) {
   }
 }
 function diagnostic(message: string) {
-  return scrubPersonalData(safeProcessDiagnostic(message), {}).replace(/\s+/g, " ").slice(0, 1024);
+  return scrubPersonalData(safeProcessDiagnostic(dataExecutionDiagnostic(message).message), {})
+    .replace(/\s+/g, " ")
+    .slice(0, 1024);
 }
 function steps(operation: DataOperation, defaults: z.infer<typeof defaultsSchema>) {
   const { kind, failFast: _failFast, ...input } = operation;
@@ -186,14 +189,17 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       deadlineAt,
       state: "attempted",
     };
-    let status = prior ? await lookup(child, ctx.signal) : null;
+    const recovered = prior ? await lookup(child, ctx.signal) : null;
+    if (recovered === "expired") {
+      children.pop();
+      await save();
+      throw new AdminJobFailure("Data operation expired before admission", {});
+    }
+    let status = recovered;
     if (!status) {
       if (ctx.signal.aborted) throw new JobObservationPending("transport");
       if (ctx.protocol?.cancelRequestedAt || Date.now() >= deadlineAt) {
-        if (prior) {
-          children.pop();
-          await save();
-        }
+        if (prior) throw new JobObservationPending("transport");
         throw new AdminJobFailure("Data operation stopped before the next step", {});
       }
       if (!prior) {
@@ -212,6 +218,8 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
         // A transport failure can follow admission. Look up this identity first.
       }
       if (response?.status === 202) status = match(child, response.data);
+      else if (response?.status === 409 && response.data.code === "DATA_ADMISSION_IN_PROGRESS")
+        throw new JobObservationPending("transport");
       else if (
         response &&
         (response.status < 500 ||
@@ -228,8 +236,11 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
         await ctx.log(message, "stderr");
         throw new AdminJobFailure(message, {});
       }
-      status ??= await lookup(child, ctx.signal);
-      if (!status) throw new JobObservationPending("transport");
+      if (!status) {
+        const observed = await lookup(child, ctx.signal);
+        if (!observed || observed === "expired") throw new JobObservationPending("transport");
+        status = observed;
+      }
     }
     if (!isDataExecutionTerminal(status)) {
       await save();
@@ -290,7 +301,8 @@ export async function cancelAdminDataChildren(
   const child = children.at(-1);
   if (!child) return "canceled";
   let status = await lookup(child, options.signal);
-  if (!status) {
+  if (!status) return "pending";
+  if (status === "expired") {
     children.pop();
     await options.onEvidence?.({ _dataExecutions: children });
     return "canceled";

@@ -9,18 +9,21 @@ import { repoPaths } from "./paths";
 export const engineDocker: coreServices.DockerRunner = async (args) =>
   (await execa("docker", args, cliProcessOptions(60_000))).stdout;
 
-export async function dockerCompose(
-  args: string[],
-  rootDir?: string,
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+function runCompose(args: string[], rootDir?: string) {
   const paths = repoPaths(rootDir);
-  const result = await execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
+  return execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
     ...cliProcessOptions(),
     cwd: paths.infraDir,
     env: coreServices.composeEnvironment(),
     extendEnv: false,
     reject: false,
   });
+}
+export async function dockerCompose(
+  args: string[],
+  rootDir?: string,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const result = await runCompose(args, rootDir);
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
@@ -136,18 +139,15 @@ export async function dockerDaemonReachable(): Promise<boolean> {
   return result.exitCode === 0;
 }
 
-/**
- * Return the subset of the given compose-service ids that have a container
- * currently running. Uses `docker compose ps` against the generated compose
- * file; services that aren't in the file or don't have a running container
- * are omitted. Silently returns an empty array when docker is unavailable or
- * the compose file hasn't been rendered yet — callers treat this as "we
- * couldn't verify, proceed with a warning".
- */
-export async function runningComposeServices(serviceIds: string[]): Promise<string[]> {
+/** Query the whole deployment. A consumer omitted from this deployment
+ * must not cause Compose to reject the other names. */
+export async function runningComposeServices(
+  serviceIds: string[],
+  rootDir?: string,
+): Promise<string[]> {
   if (serviceIds.length === 0) return [];
-  const result = await dockerCompose(["ps", "--status=running", "--services", ...serviceIds]);
-  if (result.exitCode !== 0) return [];
+  const result = await runCompose(["ps", "--status=running", "--services"], rootDir);
+  if (result.exitCode !== 0) throw Error("Compose inspection failed");
   return result.stdout
     .split("\n")
     .map((line) => line.trim())

@@ -1,13 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readBuildRecord } from "../src/lib/build-artifacts";
 import {
   buildServices,
   planServiceBuilds,
   type ServiceBuildHandler,
 } from "../src/lib/service-builds";
+
+vi.mock("../src/lib/docker", async (original) => ({
+  ...(await original<typeof import("../src/lib/docker")>()),
+  runningComposeServices: async () => [],
+}));
 
 let tmp: string;
 

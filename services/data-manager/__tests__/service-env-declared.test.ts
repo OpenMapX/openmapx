@@ -23,9 +23,10 @@ function scannedEnvironmentNames(): Set<string> {
     /["'`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)["'`]/g,
   ];
 
-  // The daemon resolves transit acquisition and operations policy in this shared module.
+  // Include shared readers of the daemon’s resource allow-lists and transit policy.
   const files = [
     ...sourceFiles(sourceRoot),
+    join(process.cwd(), "packages/core/src/build-artifacts/configured-resource-authority.ts"),
     join(process.cwd(), "packages/transitous-core/src/constants.ts"),
     join(process.cwd(), "packages/transitous-core/src/operations-profile.ts"),
   ];
@@ -52,6 +53,10 @@ const NOT_ENV_LITERALS = new Set([
   "CATALOG_NOT_CLONED",
   "CONFIGURATION_MAINTENANCE_BUSY",
   "COVERAGE_UNAVAILABLE",
+  "DATA_ADMISSION_IN_PROGRESS",
+  "DATA_EXECUTION_EXPIRED",
+  "DATA_EXECUTION_NOT_FOUND",
+  "DATA_RECEIVER_UNAVAILABLE",
   "DUPLICATE_IDEMPOTENCY_KEY",
   "EXPIRED",
   "GENERATION_FAILED",

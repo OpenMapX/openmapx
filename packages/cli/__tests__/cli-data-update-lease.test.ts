@@ -5,16 +5,13 @@ import { expect, it, vi } from "vitest";
 import { ownedServiceHost } from "../../../apps/ops-agent/src/__fixtures__/owned-service-host";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { runCliDataUpdate } from "../src/lib/data-update-command";
-import { runningComposeServices } from "../src/lib/docker";
 
-vi.mock("../src/lib/docker", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/docker")>()),
-  runningComposeServices: vi.fn(),
-}));
+const native = vi.hoisted(() => vi.fn());
+vi.mock("execa", () => ({ execa: native }));
 
-it.each([false, true])(
-  "releases all host update targets when a consumer is running (starts during acquisition: %s)",
-  async (race) => {
+it.each([false, true].flatMap((race) => [0, 1, undefined].map((exitCode) => ({ race, exitCode }))))(
+  "releases host targets on a consumer or inspection refusal (after lease: $race, exit: $exitCode)",
+  async ({ race, exitCode }) => {
     const host = await ownedServiceHost({ withCoordinator: true, extraServiceIds: ["osrm"] });
     try {
       vi.stubEnv("OPENMAPX_ROOT_DIR", host.root);
@@ -27,9 +24,11 @@ it.each([false, true])(
         }),
       );
       const held: string[][] = [];
-      vi.mocked(runningComposeServices).mockImplementation(async () => {
+      native.mockImplementation(async (command: string, args: string[]) => {
+        if (command !== "docker" || !args.includes("ps")) throw Error("Unexpected command");
         held.push(heldTargets(host.infraDir));
-        return race && held.length === 1 ? [] : ["osrm"];
+        if (race && held.length === 1) return { exitCode: 0, stdout: "unrelated" };
+        return { exitCode, stdout: exitCode === 0 ? "unrelated\nosrm" : "" };
       });
       const receipts = new Map();
       const transport = createDataManagerTransport({
@@ -74,6 +73,8 @@ it.each([false, true])(
           failFast: true,
         }),
       ).rejects.toMatchObject({ cause: { message: expect.stringContaining("Refusing to build") } });
+      for (const [, args] of native.mock.calls)
+        expect(args.slice(-3)).toEqual(["ps", "--status=running", "--services"]);
       expect(held).toEqual(race ? [[], expect.arrayContaining(["osrm"])] : [[]]);
       expect(heldTargets(host.infraDir)).toEqual([]);
     } finally {

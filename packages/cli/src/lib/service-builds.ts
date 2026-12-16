@@ -380,11 +380,18 @@ export async function planServiceBuilds(
   return planServiceBuildsWithRegistry(registry, getServiceBuildHandlers(opts.handlers), opts);
 }
 
-export class RunningBuildConsumers extends Error {}
-export async function assertBuildConsumersStopped(plannedIds: readonly string[]) {
-  const running = await runningComposeServices(consumersBlockingBuild(plannedIds));
+export class BuildConsumerCheckFailed extends Error {}
+export async function assertBuildConsumersStopped(plannedIds: readonly string[], rootDir?: string) {
+  let running: string[];
+  try {
+    running = await runningComposeServices(consumersBlockingBuild(plannedIds), rootDir);
+  } catch {
+    throw new BuildConsumerCheckFailed(
+      "Refusing to build: could not inspect running services with Docker Compose",
+    );
+  }
   if (running.length > 0) {
-    throw new RunningBuildConsumers(
+    throw new BuildConsumerCheckFailed(
       `Refusing to build: ${running.join(", ")} ${running.length === 1 ? "is" : "are"} running. ` +
         `Stop first with \`openmapx services stop ${running.join(" ")}\` — live rebuilds ` +
         `leave the consumer reading stale data until it's restarted.`,
@@ -423,7 +430,7 @@ export async function buildServices(
 
   log.info(`Build plan: ${plannedIds.join(", ")}`);
 
-  await assertBuildConsumersStopped(plannedIds);
+  await assertBuildConsumersStopped(plannedIds, rootDir);
 
   for (const [index, item] of plan.entries()) {
     let attempted = false;

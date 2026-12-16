@@ -20,9 +20,9 @@ import { log } from "./output";
 import { repoPaths } from "./paths";
 import {
   assertBuildConsumersStopped,
+  BuildConsumerCheckFailed,
   buildServices,
   planServiceBuilds,
-  RunningBuildConsumers,
   ServiceBuildExecutionError,
 } from "./service-builds";
 
@@ -170,7 +170,7 @@ export async function runCliDataUpdate(options: {
             ordinaryFailure = batch.outcome !== "success";
             return batch;
           } catch (error) {
-            if (error instanceof RunningBuildConsumers) ordinaryFailure = true;
+            if (error instanceof BuildConsumerCheckFailed) ordinaryFailure = true;
             if (error instanceof ServiceBuildExecutionError && !error.interrupted) {
               ordinaryFailure = true;
               return error.result.serviceBatch;

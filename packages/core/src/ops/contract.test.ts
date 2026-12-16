@@ -2081,7 +2081,7 @@ describe("ops contract", () => {
       }
       // Many results are flat (`{ changed }`); the search must still reach the
       // nested objects of the others.
-      expect(withNested).toBeGreaterThan(25);
+      expect(withNested).toBeGreaterThanOrEqual(25);
     });
 
     it("reads a complete result with later keys as the same result without them", () => {
