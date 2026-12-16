@@ -247,26 +247,45 @@ describe.skipIf(
       mkdirSync(graph, { recursive: true });
       writeFileSync(join(graph, "traffic-engine.json"), "{}");
       const admitted = await h.admit(runtime, inputs["traffic-maintenance"], () =>
-        requestTrafficMaintenance({ plan: "refreshWaysToEdges" }),
+        requestTrafficMaintenance({ plan: "rebuild-extract" }),
       );
       const request = join(graph, ".traffic-request.json");
       await expect
         .poll(() => readdirSync(graph), { timeout: 10000 })
         .toContain(".traffic-request.json");
       const { operationId } = JSON.parse(readFileSync(request, "utf8"));
+      const fence = join(graph, ".traffic-maintenance.json");
+      writeFileSync(fence, readFileSync(request));
+      writeFileSync(
+        join(graph, ".traffic-result.json"),
+        JSON.stringify({ operationId, ok: false }),
+      );
       await runtime.requestCancel({
         id: admitted.id,
         operationKey: admitted.operationKey,
         fingerprint: admitted.fingerprint,
       });
       try {
+        await new Promise((resolve) => setTimeout(resolve, 1300));
         expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
         expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
       } finally {
+        const generation = "a".repeat(64);
+        writeFileSync(
+          join(graph, "traffic-generations.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            graphGeneration: generation,
+            extractGeneration: generation,
+            waysToEdgesGeneration: generation,
+            completedAt: new Date().toISOString(),
+          }),
+        );
         writeFileSync(
           join(graph, ".traffic-result.json"),
-          JSON.stringify({ operationId, ok, graphGeneration: null }),
+          JSON.stringify({ operationId, ok, graphGeneration: generation }),
         );
+        rmSync(fence);
       }
       expect(await h.terminal(runtime, admitted.id)).toMatchObject({
         status: "cancelled",
@@ -277,7 +296,7 @@ describe.skipIf(
     60000,
   );
 
-  it.each(["answered", "missing", "unhealthy"])(
+  it.each(["answered", "missing", "unhealthy", "failed-fenced"])(
     "reconciles an abandoned traffic execution without resubmitting (%s)",
     async (outcome) => {
       const expired = outcome !== "answered";
@@ -318,6 +337,11 @@ describe.skipIf(
       const original = readFileSync(request, "utf8");
       const fence = join(graph, ".traffic-maintenance.json");
       if (expired) writeFileSync(fence, original);
+      if (outcome === "failed-fenced")
+        writeFileSync(
+          join(graph, ".traffic-result.json"),
+          JSON.stringify({ operationId: JSON.parse(original).operationId, ok: false }),
+        );
       if (outcome === "unhealthy")
         writeFileSync(
           join(graph, ".traffic-result.json"),
@@ -342,7 +366,9 @@ describe.skipIf(
           status: "failed",
           publication: "committed",
         });
-        expect(readFileSync(request, "utf8")).toBe(original);
+        if (outcome === "missing")
+          expect(JSON.parse(readFileSync(request, "utf8")).withdrawn).toBe(true);
+        else expect(readFileSync(request, "utf8")).toBe(original);
         await expect.poll(() => h.leases()).toEqual([]);
       } finally {
         gone.resolve();

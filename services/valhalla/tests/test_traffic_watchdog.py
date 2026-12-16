@@ -987,6 +987,66 @@ class TrafficWatchdogTest(unittest.TestCase):
                 path.write_text(raw)
                 self.assertIsNone(watchdog.pending_request(graph))
 
+    def test_expiry_wins_before_fence_confirmation_even_if_watchdog_restarts(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            graph_tiles(graph)
+            request = dict(operationId="a"*64, plan="rebuild-extract",
+                           expectedGeneration=None, deadlineAt=int(time.time()*1000)+60000)
+            path = graph / ".traffic-request.json"
+            fence = graph / watchdog.MAINTENANCE_FENCE
+            previous = graph / ".traffic-previous"
+            previous.mkdir()
+            (graph / "traffic.tar").write_bytes(b"untouched")
+            atomic = watchdog.atomic_json
+
+            def withdraw(target, value):
+                if target == fence:
+                    atomic(path, dict(request, withdrawn=True))
+                atomic(target, value)
+
+            atomic(path, request)
+            with patch.object(watchdog, "atomic_json", withdraw), patch.object(
+                    subprocess, "run", side_effect=AssertionError("unexpected tool")):
+                self.assertFalse(watchdog.rebuild(graph, request, graph / "state"))
+            self.assertFalse(fence.exists())
+            self.assertTrue(previous.exists())
+            self.assertEqual((graph / "traffic.tar").read_bytes(), b"untouched")
+            self.assertFalse((graph / ".traffic-result.json").exists())
+            atomic(fence, dict(request, admitting=True))
+            with patch.object(watchdog, "serve", return_value=0):
+                self.assertEqual(watchdog.supervise(["false"], graph, graph / "state"), 0)
+            self.assertFalse(fence.exists())
+            self.assertIsNone(watchdog.pending_request(graph))
+
+    def test_confirmed_fence_resumes_after_withdrawal_and_unreadable_result(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            generation = watchdog.tile_generation(graph_tiles(graph))
+            request = dict(operationId="a"*64, plan="rebuild-extract",
+                           expectedGeneration=None, deadlineAt=1)
+            fence = graph / watchdog.MAINTENANCE_FENCE
+            watchdog.atomic_json(fence, request)
+            watchdog.atomic_json(graph / ".traffic-request.json", dict(request, withdrawn=True))
+            watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST,
+                                 dict(manifest(generation), operationId=request["operationId"]))
+            result = graph / ".traffic-result.json"
+            result.write_text("{")
+            self.assertEqual(watchdog.pending_request(graph), request)
+            watchdog.finish_request(graph, request, False)
+            self.assertIsNone(watchdog.pending_request(graph))
+            result.unlink()  # operator retries the same fenced request
+            handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+            try:
+                with patch.object(watchdog, "backend_serving", return_value=True), patch.object(
+                        subprocess, "run", side_effect=AssertionError("repeated tools")):
+                    self.assertEqual(watchdog.supervise(["true"], graph, graph / "state"), 0)
+            finally:
+                for sig, handler in handlers.items():
+                    signal.signal(sig, handler)
+            self.assertFalse(fence.exists())
+            self.assertTrue(watchdog.read_json(result)["ok"])
+
     def test_expired_request_is_refused_unless_already_fenced(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
@@ -1119,6 +1179,7 @@ class TrafficWatchdogTest(unittest.TestCase):
                        "preparedGeneration": prepared, "expectedGeneration": generation, "deadlineAt": int(time.time()*1000)+60000}
             (graph / "traffic.tar").write_bytes(fixture())
 
+            watchdog.atomic_json(graph / ".traffic-request.json", request)
             copies = []
 
             def tool(argv, **kwargs):

@@ -30,6 +30,10 @@ export async function optionalStat(path: string) {
 async function read(path: string) {
   return (await optionalStat(path)) ? boundedJson(path) : null;
 }
+async function readResult(directory: string) {
+  const result = await boundedJson(join(directory, RESULT)).catch(() => null);
+  return typeof result?.ok === "boolean" ? result : null;
+}
 export async function currentGeneration(directory: string) {
   let manifest: Record<string, unknown> | null;
   try {
@@ -79,16 +83,28 @@ export async function trafficRequestState(
   context: Pick<DataExecutionContext, "execution" | "dataRoot">,
 ) {
   const directory = graphDirectory(context.dataRoot);
-  const request = await read(join(directory, REQUEST));
+  const fence = join(directory, ".traffic-maintenance.json");
+  const request = (await read(join(directory, REQUEST))) ?? (await read(fence));
   if (!request || request.operationId !== id(context.execution.fingerprint, String(request.plan)))
     return "absent";
-  const result = await read(join(directory, RESULT));
-  const matching = result?.operationId === request.operationId;
-  if (matching && result?.ok === false) return "failed";
-  if (await optionalStat(join(directory, ".traffic-maintenance.json"))) return "pending";
+  let result = await readResult(directory);
+  if (await optionalStat(fence)) return "pending";
+  if (!result || result.operationId !== request.operationId) {
+    if (!expired(request)) return "pending";
+    // Replace the offer by durable rename, retaining its identity for settlement.
+    // The watchdog publishes its fence before checking for withdrawal.
+    if (!request.withdrawn)
+      await atomicWriteFile(
+        join(directory, REQUEST),
+        JSON.stringify({ ...request, withdrawn: true }),
+        { durability: "full" },
+      );
+    if (await optionalStat(fence)) return "pending";
+    result = await readResult(directory);
+    if (!result || result.operationId !== request.operationId) return "failed";
+  }
+  if (!result.ok) return "failed";
   if (
-    !matching ||
-    result?.ok !== true ||
     !(await serving()) ||
     (await optionalStat(join(directory, "traffic-generations.unverified.json")))
   )
@@ -117,7 +133,7 @@ export async function requestTrafficMaintenance(plan: Plan) {
     if (
       previous &&
       !expired(previous) &&
-      (await read(join(directory, RESULT)))?.operationId !== previous.operationId
+      (await readResult(directory))?.operationId !== previous.operationId
     )
       throw Error("Unfinished traffic request");
     if (
@@ -133,7 +149,7 @@ export async function requestTrafficMaintenance(plan: Plan) {
       throw Error("Valhalla graph is being verified");
     const expectedGeneration = await currentGeneration(directory);
     if (plan.plan === "apply-predicted-and-rebuild") {
-      const result = await read(join(directory, RESULT));
+      const result = await readResult(directory);
       if (
         !expectedGeneration ||
         result?.operationId !== id(context.execution.fingerprint, "refreshWaysToEdges") ||

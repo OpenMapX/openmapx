@@ -818,6 +818,11 @@ def optional_json(path):
 def pending_request(graph):
     try:
         request = optional_json(graph / ".traffic-request.json")
+        fence = optional_json(graph / MAINTENANCE_FENCE)
+        if request is None or (isinstance(request, dict) and request.get("withdrawn") is True):
+            # A confirmed fence holds the full request, even if Data Manager
+            # withdrew its offer concurrently with admission.
+            request = fence
     except ValueError:
         return None
     if not isinstance(request, dict):
@@ -825,9 +830,15 @@ def pending_request(graph):
     operation = request.get("operationId")
     if not isinstance(operation, str) or not SHA256_PATTERN.fullmatch(operation):
         return None
-    result = optional_json(graph / ".traffic-result.json")
+    try:
+        result = optional_json(graph / ".traffic-result.json")
+    except (ValueError, OSError):
+        result = None
     if isinstance(result, dict) and result.get("operationId") == operation:
-        return None
+        # A failed fenced run needs operator repair. A success with its fence
+        # still present was interrupted before the final unlink.
+        if result.get("ok") is False or (result.get("ok") is True and fence is None):
+            return None
     plan = request.get("plan")
     expected = request.get("expectedGeneration")
     deadline = request.get("deadlineAt")
@@ -841,12 +852,9 @@ def pending_request(graph):
             or type(deadline) is not int or not 0 < deadline <= 2**53 - 1):
         finish_request(graph, request, False)
         return None
-    if time.time() * 1000 >= deadline and not (graph / MAINTENANCE_FENCE).exists():
-        # A crash can land between clearing the fence and publishing success.
-        if (not current_generation(graph) or
-                read_json(graph / GENERATIONS_MANIFEST).get("operationId") != operation):
-            finish_request(graph, request, False)
-            return None
+    if time.time() * 1000 >= deadline and fence is None:
+        finish_request(graph, request, False)
+        return None
     return request
 
 
@@ -893,11 +901,18 @@ def rebuild(graph, request, state_path):
             raise ValueError("Traffic graph changed")
         if predicted and tile_generation(tiles) != generation:
             raise ValueError("Prepared rows belong to different tiles")
-        if previous.exists():
-            shutil.rmtree(previous)
         # Hashing the tiles can outlast the remaining admission window.
         if time.time() * 1000 >= request["deadlineAt"]:
             raise ValueError("Expired traffic request")
+        # Publish before checking for withdrawal. A crash before confirmation
+        # must never turn a late fence into permission to mutate on restart.
+        atomic_json(fence, dict(request, admitting=True))
+        if optional_json(graph / ".traffic-request.json") != request:
+            fence.unlink()
+            fsync_directory(graph)
+            return False
+        if previous.exists():
+            shutil.rmtree(previous)
         atomic_json(fence, request)
     # A writer already past its fence check can still hold the old tar.
     # Drain that writer. Later writers recheck the fence under the same lock.
@@ -945,6 +960,7 @@ def rebuild(graph, request, state_path):
         "completedAt": iso_timestamp(int(time.time() * 1000)),
         "operationId": request["operationId"],
     })
+    return True
 
 
 def restore_way_map(graph):
@@ -963,12 +979,16 @@ def supervise(command, graph_dir=Path("/custom_files"), state_dir=Path("/traffic
               proxy_address=None, backend_address=("127.0.0.1", 8004)):
     graph = Path(graph_dir)
     restore_way_map(graph)
+    fence = graph / MAINTENANCE_FENCE
+    provisional = optional_json(fence)
+    if isinstance(provisional, dict) and provisional.get("admitting") is True:
+        fence.unlink()
+        fsync_directory(graph)
     while True:
         if (graph / ".traffic-disable.json").exists():
             raise RuntimeError("Traffic supervisor disabled serving")
         request = pending_request(graph)
         offline = request and request["plan"] != "refreshWaysToEdges"
-        fence = graph / MAINTENANCE_FENCE
         if offline:
             try:
                 # The manifest is the commit point. A crash before the result
@@ -979,8 +999,8 @@ def supervise(command, graph_dir=Path("/custom_files"), state_dir=Path("/traffic
                 if generation and read_json(graph / GENERATIONS_MANIFEST).get("operationId") == request["operationId"]:
                     if tile_generation(graph / "valhalla_tiles") != generation:
                         raise ValueError("Committed graph changed before restart")
-                else:
-                    rebuild(graph, request, Path(state_dir) / "live-state.json")
+                elif not rebuild(graph, request, Path(state_dir) / "live-state.json"):
+                    continue
             except TimeoutError:
                 # The Data Manager supervisor reaps abandoned writer locks.
                 # A killed watchdog may itself have left one during the drain.
@@ -1082,13 +1102,14 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
                 return 78
             manifest = read_json(graph_dir / GENERATIONS_MANIFEST)
             generation = valid_generations(manifest)
+            fence = graph_dir / MAINTENANCE_FENCE
             if (not generation or manifest.get("operationId") != maintenance["operationId"]
-                    or optional_json(graph_dir / ".traffic-request.json") != maintenance
-                    or optional_json(graph_dir / MAINTENANCE_FENCE) not in (maintenance, None)):
+                    or (optional_json(fence) or optional_json(graph_dir / ".traffic-request.json")) != maintenance):
                 raise ValueError("Traffic request changed before admission")
-            (graph_dir / MAINTENANCE_FENCE).unlink(missing_ok=True)
-            fsync_directory(graph_dir)
+            # Leave no interval in which settlement sees neither fence nor result.
             finish_request(graph_dir, maintenance, True, generation)
+            fence.unlink(missing_ok=True)
+            fsync_directory(graph_dir)
             prepared = maintenance.get("preparedGeneration")
             csv_root = graph_dir / "predicted-csv"
             if valid_uuid(prepared) and not csv_root.is_symlink():

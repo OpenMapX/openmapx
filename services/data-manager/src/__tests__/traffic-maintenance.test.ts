@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { withLoopbackServer } from "../../__tests__/helpers/loopback-server.js";
 import type { DataExecutionContext } from "../jobs/execution/runtime.js";
 import { withDataExecutionScope } from "../jobs/execution/worker-scope.js";
 import { requestTrafficMaintenance, trafficRequestState } from "../jobs/traffic/maintenance.js";
+import * as atomic from "../utils/atomic-write.js";
 
 let graph: string;
 const generation = "a".repeat(64);
@@ -24,6 +26,7 @@ beforeEach(async () => {
   await writeFile(join(graph, "traffic-engine.json"), "{}");
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(graph, { recursive: true, force: true });
 });
@@ -110,8 +113,11 @@ it("bounds missing results and unserved successes, but waits through an admitted
   await writeFile(fence, "{}");
   await writeFile(request, JSON.stringify({ ...original, deadlineAt: 1 }));
   expect(await trafficRequestState(owner)).toBe("pending");
+  await writeFile(join(graph, ".traffic-result.json"), "{");
   await rm(fence);
   await expect(waiting).rejects.toThrow("did not succeed");
+  expect(JSON.parse(await readFile(request, "utf8")).withdrawn).toBe(true);
+  expect(await trafficRequestState(owner)).toBe("failed");
   vi.stubEnv("TRAFFIC_VALHALLA_URL", "http://127.0.0.1:1");
   await writeFile(
     join(graph, ".traffic-result.json"),
@@ -126,3 +132,58 @@ it("bounds missing results and unserved successes, but waits through an admitted
     ),
   ).resolves.toEqual({ changed: false });
 }, 13000);
+
+it.each(["fence", "result"])(
+  "rechecks a racing %s after durably withdrawing an expired request",
+  async (evidence) => {
+    const owner = context();
+    const request = join(graph, ".traffic-request.json");
+    const plan = "rebuild-extract";
+    const original = {
+      operationId: createHash("sha256")
+        .update(owner.execution.fingerprint + plan)
+        .digest("hex"),
+      plan,
+      expectedGeneration: null,
+      deadlineAt: 1,
+    };
+    await writeFile(request, JSON.stringify(original));
+    await writeFile(join(graph, ".traffic-result.json"), "{");
+    const fence = join(graph, ".traffic-maintenance.json");
+    const write = atomic.atomicWriteFile;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    vi.spyOn(atomic, "atomicWriteFile").mockImplementationOnce(async (path, data, options) => {
+      expect(options.durability).toBe("full");
+      if (evidence === "fence") await writeFile(fence, JSON.stringify(original));
+      else {
+        await writeFile(
+          join(graph, "traffic-generations.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            graphGeneration: generation,
+            extractGeneration: generation,
+            waysToEdgesGeneration: generation,
+            completedAt: new Date().toISOString(),
+          }),
+        );
+        await writeFile(
+          join(graph, ".traffic-result.json"),
+          JSON.stringify({
+            operationId: original.operationId,
+            ok: true,
+            graphGeneration: generation,
+          }),
+        );
+      }
+      await write(path, data, options);
+    });
+    const expected = evidence === "fence" ? "pending" : "succeeded";
+    expect(await trafficRequestState(owner)).toBe(expected);
+    expect(JSON.parse(await readFile(request, "utf8")).withdrawn).toBe(true);
+    expect(await trafficRequestState(context())).toBe(expected);
+    if (evidence === "fence") {
+      await rm(request);
+      expect(await trafficRequestState(context())).toBe("pending");
+    }
+  },
+);
