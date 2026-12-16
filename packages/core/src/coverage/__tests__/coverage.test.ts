@@ -73,6 +73,33 @@ describe("a request area against a provider's coverage", () => {
     [west, north],
     [west, south],
   ];
+  it("includes each side of an outer ring", () => {
+    const coverage = [{ outer: [square(0, 0, 10, 10)], exclusions: [] }];
+    expect(
+      relateRouteCoverage(coverage, [
+        [0, 5],
+        [5, 10],
+        [10, 5],
+        [5, 0],
+      ]),
+    ).toBe("covered");
+    expect(relateCoverage(coverage, [0, 0, 10, 10])).toBe("covered");
+  });
+  it("detects an exclusion with all vertices touching the viewport edges", () => {
+    const polygon: CoveragePolygon = {
+      outer: [square(0, 0, 10, 10)],
+      exclusions: [
+        [
+          [4, 5],
+          [5, 6],
+          [6, 5],
+          [5, 4],
+          [4, 5],
+        ],
+      ],
+    };
+    expect(relateCoverage([polygon], [4, 4, 6, 6])).toBe("partial");
+  });
   const fiji: CoveragePolygon = {
     outer: [square(177, -21, 180, -12), square(-180, -21, -178, -12)],
     exclusions: [],

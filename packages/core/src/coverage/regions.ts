@@ -238,6 +238,15 @@ function relateBox(polygon: CoveragePolygon, box: Wgs84Bounds): CoverageAnswer {
     ring.some(([lon, lat]) => lon > west && lon < east && lat > south && lat < north),
   );
   if (!boundaryInBox && inside.every(Boolean)) {
+    // A diamond-shaped hole can touch all four sides without a vertex strictly inside.
+    if (
+      polygon.exclusions.some(
+        (ring) =>
+          ring.length > 0 &&
+          ring.every(([x, y]) => x >= west && x <= east && y >= south && y <= north),
+      )
+    )
+      return "partial";
     return corners.every((corner, i) => {
       const previous = corners.at(i - 1);
       return previous && legCovered(polygon, previous, corner);
