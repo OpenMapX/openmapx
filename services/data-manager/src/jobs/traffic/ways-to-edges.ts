@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { readGraphGeneration } from "./graph-generation.js";
-import { requestTrafficMaintenance } from "./maintenance.js";
+import { graphDirectory, requestTrafficMaintenance } from "./maintenance.js";
 import {
   buildShortcutIndex,
   defaultShortcutIndexPath,
@@ -72,15 +72,7 @@ export interface RefreshWaysToEdgesResult {
  * it covers every routable way and is far too large to hold as a string.
  */
 export function defaultWayEdgesPath(): string {
-  return join(defaultGraphDirectory(), "valhalla_tiles", WAY_EDGES_FILENAME);
-}
-
-/** The directory holding `traffic.tar`, the graph tiles and the generation record. */
-function defaultGraphDirectory(): string {
-  return dirname(
-    process.env.TRAFFIC_TAR_PATH?.trim() ||
-      join(process.env.DATA_DIR ?? "/data", "valhalla", "osm-pbf", "traffic.tar"),
-  );
+  return join(graphDirectory(), "valhalla_tiles", WAY_EDGES_FILENAME);
 }
 
 async function* defaultReadWayEdgesLines(path: string): AsyncGenerator<string> {
@@ -140,7 +132,17 @@ export async function refreshWaysToEdges(
   deps: RefreshWaysToEdgesDeps = {},
 ): Promise<RefreshWaysToEdgesResult> {
   await requestTrafficMaintenance({ plan: "refreshWaysToEdges" });
+  return filterWaysToEdges(coveredWayIds, deps);
+}
+
+/** Filter the raw map already published by the watchdog for this graph. */
+export async function filterWaysToEdges(
+  coveredWayIds: Set<number>,
+  deps: RefreshWaysToEdgesDeps = {},
+): Promise<RefreshWaysToEdgesResult> {
   const wayEdgesPath = defaultWayEdgesPath();
+  const graphGeneration = deps.readGraphGeneration ?? (() => readGraphGeneration(graphDirectory()));
+  const generation = await graphGeneration();
 
   const result: Record<number, WayEdge[]> = {};
   let edgeCount = 0;
@@ -152,7 +154,7 @@ export async function refreshWaysToEdges(
   }
 
   const outputPath = deps.outputPath ?? defaultOutputPath();
-  const json = JSON.stringify(result);
+  const json = JSON.stringify({ graphGeneration: generation, ways: result });
 
   // The shortcut index goes first and names the map and the graph it belongs
   // to, so a reader never pairs a new map with the previous map's shortcuts:
@@ -160,12 +162,7 @@ export async function refreshWaysToEdges(
   // matching index.
   let shortcutCount: number | null = null;
   const shortcutIndexPath = deps.shortcutIndexPath ?? defaultShortcutIndexPath();
-  const graphGeneration =
-    deps.readGraphGeneration ?? (() => readGraphGeneration(defaultGraphDirectory()));
   try {
-    // The tiles are read between two looks at the graph's generation: tiles
-    // replaced meanwhile would be recovered as a graph that never existed.
-    const generation = await graphGeneration();
     const coveredEdges = Object.values(result).flat();
     const index = await (
       deps.buildShortcutIndex ??
@@ -192,6 +189,8 @@ export async function refreshWaysToEdges(
     );
   }
 
+  if ((await graphGeneration()) !== generation)
+    throw new Error("The graph changed while its tiles were read");
   // The map is rebuildable; readers need atomic visibility without blocking on fsync.
   await atomicWriteFile(outputPath, json, {
     durability: "visibility",
@@ -203,38 +202,42 @@ export async function refreshWaysToEdges(
   return { wayCount, edgeCount, shortcutCount };
 }
 
-function parseWaysToEdges(raw: string): Map<number, WayEdge[]> {
-  const parsed = JSON.parse(raw) as Record<string, WayEdge[]>;
-  return new Map(Object.entries(parsed).map(([wayId, edges]) => [Number(wayId), edges]));
+function parseWaysToEdges(raw: string, generation: string): Map<number, WayEdge[]> {
+  const parsed = JSON.parse(raw) as { graphGeneration: string; ways: Record<string, WayEdge[]> };
+  if (parsed.graphGeneration !== generation) throw Error("Way map belongs to a different graph");
+  return new Map(Object.entries(parsed.ways).map(([wayId, edges]) => [Number(wayId), edges]));
 }
 
 /** Reads the JSON map written by `refreshWaysToEdges` back into a `Map`. */
 export async function loadWaysToEdges(
   deps: { path?: string } = {},
 ): Promise<Map<number, WayEdge[]>> {
-  return parseWaysToEdges(await readFile(deps.path ?? defaultOutputPath(), "utf8"));
+  return parseWaysToEdges(
+    await readFile(deps.path ?? defaultOutputPath(), "utf8"),
+    await readGraphGeneration(graphDirectory()),
+  );
 }
 
 /**
  * The map together with the shortcut index built for exactly that map from
  * the graph that is current. `shortcuts` is `null` when no index matches both:
  * none was written yet, the last refresh could not read the graph tiles, the
- * graph has changed since, its generation is unknown, or the file is
- * unreadable.
+ * file is unreadable, or the index is stale. A stale map fails the whole read.
  */
 export async function loadWaysToEdgesWithShortcuts(
   deps: { path?: string; shortcutIndexPath?: string; graphDirectory?: string } = {},
 ): Promise<{ waysToEdges: Map<number, WayEdge[]>; shortcuts: ShortcutEdges[] | null }> {
   const raw = await readFile(deps.path ?? defaultOutputPath(), "utf8");
-  const waysToEdges = parseWaysToEdges(raw);
+  const generation = await readGraphGeneration(deps.graphDirectory ?? graphDirectory());
+  const waysToEdges = parseWaysToEdges(raw, generation);
   let shortcuts: ShortcutEdges[] | null = null;
   try {
     shortcuts = await loadShortcutIndex(deps.shortcutIndexPath ?? defaultShortcutIndexPath(), {
       waysToEdgesDigest: waysToEdgesDigest(raw),
-      graphGeneration: await readGraphGeneration(deps.graphDirectory ?? defaultGraphDirectory()),
+      graphGeneration: generation,
     });
   } catch {
-    // An unreadable index or generation is no index; the map must still load.
+    // An unreadable index is no index; the map must still load.
   }
   return { waysToEdges, shortcuts };
 }

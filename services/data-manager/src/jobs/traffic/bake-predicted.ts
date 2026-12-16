@@ -13,6 +13,7 @@ import {
 import { PredictedTrafficInputError } from "./predicted-input-error.js";
 import { readProfiles } from "./road-conditions-documents.js";
 import {
+  filterWaysToEdges,
   loadWaysToEdges as loadWaysToEdgesDefault,
   type RefreshWaysToEdgesResult,
   refreshWaysToEdges as refreshWaysToEdgesDefault,
@@ -352,6 +353,10 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
     plan: "apply-predicted-and-rebuild",
     preparedGeneration,
   });
+
+  // Baking changes the tile hash. Use the raw map built during maintenance
+  // without requesting another online tool run.
+  await filterWaysToEdges(coveredWayIds, { logger: deps.logger });
 
   const result: BakePredictedResult = {
     ...counts,

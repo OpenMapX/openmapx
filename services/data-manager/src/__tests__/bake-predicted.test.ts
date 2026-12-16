@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../jobs/traffic/ways-to-edges.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../jobs/traffic/ways-to-edges.js")>()),
+  filterWaysToEdges: vi.fn(async () => opsOrder.push("filterWaysToEdges")),
+}));
 const opsCalls: unknown[] = [];
 // Shared with the per-test `callOrder` so watchdog requests and the remaining
 // local steps can be ordered against each other.
@@ -273,6 +277,7 @@ describe("bakePredicted", () => {
     const refreshIndex = callOrder.indexOf("refreshWaysToEdges");
     expect(refreshIndex).toBe(0);
     expect(refreshIndex).toBeLessThan(maintenanceIndex);
+    expect(opsOrder.indexOf("filterWaysToEdges")).toBeGreaterThan(maintenanceIndex);
   });
 
   it("aborts before any docker call when the pre-bake map refresh fails", async () => {
