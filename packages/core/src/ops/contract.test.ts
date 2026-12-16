@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
+import { dataInspectionResultSchema } from "../services/data-manager/contracts/inventory";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
   recordedInventoryBytes,
@@ -351,31 +352,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     revisionId: "vault_20260823",
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
-  "data.inspect": { kind: "data.inspect" },
-  "data.downloadOsm": { kind: "data.downloadOsm", regionId: "europe/germany" },
-  "data.downloadFonts": { kind: "data.downloadFonts" },
-  "data.update": { kind: "data.update", countryCodes: ["DE"], failFast: true },
-  "data.convertOverpass": { kind: "data.convertOverpass", regionId: "europe/germany" },
-  "data.link": { kind: "data.link" },
-  "data.clean": { kind: "data.clean", dataTypeId: "osm" },
-  "data.generateApiKeys": {
-    kind: "data.generateApiKeys",
-    catalogRevisionId: "catalog_20260823",
-  },
-  "data.overtureSync": { kind: "data.overtureSync", regionId: "europe/germany" },
-  "data.overturePull": { kind: "data.overturePull", regionId: "europe/germany" },
-  "data.overtureIngest": { kind: "data.overtureIngest", regionId: "europe/germany" },
-  "data.overtureExtract": { kind: "data.overtureExtract", regionId: "europe/germany" },
-  "data.overtureConflate": {
-    kind: "data.overtureConflate",
-    regionId: "europe/germany",
-    restart: true,
-  },
-  "data.searchIndexBuild": {
-    kind: "data.searchIndexBuild",
-    regionId: "europe/germany",
-  },
-  "data.notablePlacesBuild": { kind: "data.notablePlacesBuild" },
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
 };
 
@@ -564,10 +540,6 @@ describe("ops contract", () => {
       // Take the role from the policy table rather than re-deriving it from a
       // kind prefix: a prefix list silently omits every kind added later.
       const role: OpsRole = OPS_KIND_POLICIES[operation.kind].role;
-      if (operation.kind === "data.generateApiKeys") {
-        expect(() => parseOpsRequest(request(operation), { role })).toThrow(/not permitted/);
-        continue;
-      }
       // An apply's payload travels beside it and must match its digest.
       if (isTrustedConfigurationApplyOperation(operation)) {
         expect(() => parseOpsRequest(request(operation), { role })).toThrow(/Invalid/);
@@ -1008,16 +980,7 @@ describe("ops contract", () => {
   });
 
   it("accepts bounded data inventory paging and validates its typed result", () => {
-    expect(parseOpsRequest(request({ kind: "data.inspect" }), { role: "api" }).operation).toEqual({
-      kind: "data.inspect",
-    });
-    for (const field of ["path", "environment", "argv", "url"]) {
-      expect(() =>
-        parseOpsRequest(request({ kind: "data.inspect", [field]: "/host/data" }), {
-          role: "api",
-        }),
-      ).toThrow();
-    }
+    expect(OPS_OPERATION_KINDS.filter((k) => k.startsWith("data."))).toEqual([]);
     const inventory = {
       osm: {
         items: [
@@ -1090,13 +1053,13 @@ describe("ops contract", () => {
         },
       },
     };
-    expect(parseOpsResult("data.inspect", inventory)).toEqual(inventory);
+    expect(dataInspectionResultSchema.parse(inventory)).toEqual(inventory);
     const fullPage = {
       ...inventory,
       osm: {
         items: Array.from({ length: 500 }, (_, i) => ({
           artifactId: i.toString(16).padStart(64, "0"),
-          filename: "f".repeat(220) + ".osm.pbf",
+          filename: `${"f".repeat(220)}.osm.pbf`,
           region: "r".repeat(220),
           sizeBytes: 42,
           modifiedAt: "2026-08-23T18:00:00.000Z",
@@ -1109,9 +1072,9 @@ describe("ops contract", () => {
         unavailable: false,
       },
     };
-    expect(() => parseBoundedOpsResult("data.inspect", fullPage)).not.toThrow();
+    expect(() => dataInspectionResultSchema.parse(fullPage)).not.toThrow();
     expect(() =>
-      parseOpsResult("data.inspect", { ...inventory, dataRoot: "/host/data" }),
+      dataInspectionResultSchema.parse({ ...inventory, dataRoot: "/host/data" }),
     ).toThrow();
   });
 

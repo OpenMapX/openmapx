@@ -14,7 +14,6 @@
     "@fastify/rate-limit": "11.2.2",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
-    "@openmapx/transitous-core": "workspace:^",
     "fastify": "^5.12.7",
     "zod": "^4.6.5"
   },

@@ -16,16 +16,6 @@ import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 const requiredKinds = [
   "service.logs.follow",
   "service.remove",
-  "data.downloadOsm",
-  "data.downloadFonts",
-  "data.update",
-  "data.convertOverpass",
-  "data.link",
-  "data.clean",
-  "data.generateApiKeys",
-  "data.overtureSync",
-  "data.overtureConflate",
-  "data.searchIndexBuild",
   "serviceRepository.inspect",
   "serviceRepository.publish",
   "serviceRepository.settle",
@@ -56,17 +46,6 @@ describe("reviewed ops foundation contract", () => {
     const extendedBudgets: Record<string, number> = {
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
-      "data.downloadOsm": 24 * 3600_000,
-      "data.downloadFonts": 24 * 3600_000,
-      "data.update": 24 * 3600_000,
-      "data.convertOverpass": 24 * 3600_000,
-      "data.overtureSync": 24 * 3600_000,
-      "data.overturePull": 24 * 3600_000,
-      "data.overtureIngest": 24 * 3600_000,
-      "data.overtureExtract": 24 * 3600_000,
-      "data.overtureConflate": 24 * 3600_000,
-      "data.searchIndexBuild": 24 * 3600_000,
-      "data.notablePlacesBuild": 24 * 3600_000,
     };
     for (const [kind, timeoutMs] of Object.entries(extendedBudgets))
       expect(OPS_KIND_POLICIES[kind as keyof typeof OPS_KIND_POLICIES].timeoutMs).toBe(timeoutMs);

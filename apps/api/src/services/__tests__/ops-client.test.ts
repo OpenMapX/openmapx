@@ -800,7 +800,7 @@ describe("independent observation deadlines", () => {
     const admission = {
       execution: "async" as const,
       ...identity,
-      kind: "data.update" as const,
+      kind: "system.diagnostics" as const,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
       state: "running" as const,
@@ -814,17 +814,18 @@ describe("independent observation deadlines", () => {
         submittedAt: new Date(0).toISOString(),
         updatedAt: new Date(now).toISOString(),
         state: ++polls === 1 ? "running" : "succeeded",
-        ...(polls === 1 ? {} : { result: { completed: true } }),
+        ...(polls === 1 ? {} : { result: { ok: true, checks: [] } }),
       }),
     });
     await expect(
       waitForOpsResult(client, admission.kind, admission, {
         now: () => now,
+        observerDeadlineAt: admission.deadlineAt,
         sleep: async () => {
           now = 31 * 60_000;
         },
       }),
-    ).resolves.toEqual({ completed: true });
+    ).resolves.toEqual({ ok: true, checks: [] });
     expect(client.cancel).not.toHaveBeenCalled();
     expect(client.execute).not.toHaveBeenCalled();
   });
@@ -833,7 +834,7 @@ describe("independent observation deadlines", () => {
     const admission = {
       execution: "async" as const,
       ...identity,
-      kind: "data.update" as const,
+      kind: "system.diagnostics" as const,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
       state: "running" as const,
@@ -858,7 +859,7 @@ it("bounds an inflight status read by the observer deadline without canceling ex
   const admission = {
     execution: "async" as const,
     ...identity,
-    kind: "data.update" as const,
+    kind: "system.diagnostics" as const,
     operationId: "job1_abcdefghijklmnop",
     operationKey: "opk1_abcdefghijklmnop",
     state: "running" as const,

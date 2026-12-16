@@ -2,16 +2,7 @@ import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
 const runCliMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const runAdminOperationMock = vi.hoisted(() =>
-  vi
-    .fn()
-    .mockImplementation(async (_ctx, operation) =>
-      "backupId" in operation
-        ? { backupId: operation.backupId }
-        : { completed: true, resourceId: operation.regionId ?? operation.dataTypeId },
-    ),
-);
-
+const runAdminOperationMock = vi.hoisted(() => vi.fn());
 // Stub the heavy import chain so the argv-guard tests don't bring in the real
 // service registry, postgres client, or CLI runner. We only exercise pure
 // validation helpers.
@@ -28,8 +19,8 @@ vi.mock("../admin-cli", () => ({
   assertValidBackupName: vi.fn(),
   runOpenmapxCliJobCommand: runCliMock,
 }));
-vi.mock("../admin-job-ops", () => ({
-  executeAdminJobOperation: runAdminOperationMock,
+vi.mock("../admin-data-children", () => ({
+  runAdminDataOperation: runAdminOperationMock,
 }));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
@@ -76,14 +67,14 @@ describe("admin job handlers", () => {
       [
         { region: "europe/germany", countries: "de, at", failFast: true },
         {
-          kind: "data.update",
-          regionId: "europe/germany",
-          countryCodes: ["DE", "AT"],
+          kind: "update",
+          region: "europe/germany",
+          countries: ["DE", "AT"],
           failFast: true,
         },
       ],
-      [{ countries: "  , " }, { kind: "data.update" }],
-      [{}, { kind: "data.update" }],
+      [{ countries: "  , " }, { kind: "update" }],
+      [{}, { kind: "update" }],
     ])("executes actual update route payload %j exactly once", async (raw, effect) => {
       enqueue.mockClear();
       audit.mockClear();
@@ -107,7 +98,7 @@ describe("admin job handlers", () => {
         const payload = enqueue.mock.calls[0]?.[1];
         const ctx = dataCtx(payload);
         await handleDataOperationJob(ctx);
-        expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect, "admin-job.data.update"]]);
+        expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect]]);
         expect(payload).toEqual({ operation: "update", version: 1, input: raw });
         expect(audit.mock.calls[0]?.[0].details).toEqual(preview.json().input);
       } finally {
@@ -116,27 +107,27 @@ describe("admin job handlers", () => {
     });
 
     it.each([
-      ["download-osm", { region: "  " }, { kind: "data.downloadOsm" }],
+      ["download-osm", { region: "  " }, { kind: "download-osm" }],
       [
         "convert-overpass",
         { region: " europe/germany " },
-        { kind: "data.convertOverpass", regionId: "europe/germany" },
+        { kind: "convert-overpass", region: "europe/germany" },
       ],
-      ["clean", { target: " osm " }, { kind: "data.clean", dataTypeId: "osm" }],
+      ["clean", { target: " osm " }, { kind: "clean", target: "osm" }],
       [
         "overture-sync",
         { region: " europe/germany " },
-        { kind: "data.overtureSync", regionId: "europe/germany" },
+        { kind: "overture-sync", region: "europe/germany" },
       ],
       [
         "overture-conflate",
         { region: " europe/germany " },
-        { kind: "data.overtureConflate", regionId: "europe/germany" },
+        { kind: "overture-conflate", region: "europe/germany" },
       ],
       [
         "search-index-build",
         { region: " europe/germany " },
-        { kind: "data.searchIndexBuild", regionId: "europe/germany" },
+        { kind: "search-index-build", region: "europe/germany" },
       ],
     ])("round trips other transforming catalogue input %s", async (id, raw, effect) => {
       enqueue.mockClear();
@@ -162,7 +153,7 @@ describe("admin job handlers", () => {
         if (id === "overture-sync")
           expect(result).toEqual({ operation: "overture-sync", resourceId: "europe/germany" });
         expect(runCliMock).not.toHaveBeenCalled();
-        expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect, `admin-job.data.${id}`]]);
+        expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect]]);
         if (id === "overture-conflate")
           expect(audit.mock.calls[0]?.[0].details).toEqual({
             region: "europe/germany",
@@ -192,7 +183,7 @@ describe("admin job handlers", () => {
         expect(payload).toEqual({ operation: "download-fonts", version: 1, input: {} });
         await handleDataOperationJob(dataCtx(payload));
         expect(runAdminOperationMock.mock.calls.map((call) => call[1])).toEqual([
-          { kind: "data.downloadFonts" },
+          { kind: "download-fonts" },
         ]);
       } finally {
         await app.close();
@@ -255,15 +246,11 @@ describe("admin job handlers", () => {
           input: { region: "europe/germany", restart },
         });
         await handleDataOperationJob(ctx);
-        expect(runAdminOperationMock).toHaveBeenLastCalledWith(
-          ctx,
-          {
-            kind: "data.overtureConflate",
-            regionId: "europe/germany",
-            ...(restart ? { restart: true } : {}),
-          },
-          "admin-job.data.overture-conflate",
-        );
+        expect(runAdminOperationMock).toHaveBeenLastCalledWith(ctx, {
+          kind: "overture-conflate",
+          region: "europe/germany",
+          ...(restart ? { restart: true } : {}),
+        });
       }
     });
 

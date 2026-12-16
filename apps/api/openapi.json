@@ -129867,6 +129867,8 @@
                               "enum": [
                                 "catalog.validate",
                                 "catalog.activate",
+                                "link-current",
+                                "clean-data",
                                 "download-osm",
                                 "download-fonts",
                                 "convert-overpass",
@@ -130070,6 +130072,81 @@
                                     "outcome",
                                     "generationId",
                                     "reason"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "link-current"
+                                      ]
+                                    },
+                                    "hardlinks": {
+                                      "type": "object",
+                                      "properties": {
+                                        "applied": {
+                                          "type": "boolean"
+                                        },
+                                        "linked": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "skipped": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "pruned": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "entries": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "via": {
+                                          "type": "string",
+                                          "enum": [
+                                            "data-manager",
+                                            "local",
+                                            "none"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "applied",
+                                        "linked",
+                                        "skipped",
+                                        "pruned",
+                                        "entries"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "hardlinks"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "clean-data"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -132041,6 +132118,8 @@
                       "enum": [
                         "catalog.validate",
                         "catalog.activate",
+                        "link-current",
+                        "clean-data",
                         "download-osm",
                         "download-fonts",
                         "convert-overpass",
@@ -132244,6 +132323,81 @@
                             "outcome",
                             "generationId",
                             "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "link-current"
+                              ]
+                            },
+                            "hardlinks": {
+                              "type": "object",
+                              "properties": {
+                                "applied": {
+                                  "type": "boolean"
+                                },
+                                "linked": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "skipped": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "pruned": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "entries": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "via": {
+                                  "type": "string",
+                                  "enum": [
+                                    "data-manager",
+                                    "local",
+                                    "none"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "applied",
+                                "linked",
+                                "skipped",
+                                "pruned",
+                                "entries"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "hardlinks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "clean-data"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
                           ],
                           "additionalProperties": false
                         },
@@ -134153,6 +134307,8 @@
                       "enum": [
                         "catalog.validate",
                         "catalog.activate",
+                        "link-current",
+                        "clean-data",
                         "download-osm",
                         "download-fonts",
                         "convert-overpass",
@@ -134356,6 +134512,81 @@
                             "outcome",
                             "generationId",
                             "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "link-current"
+                              ]
+                            },
+                            "hardlinks": {
+                              "type": "object",
+                              "properties": {
+                                "applied": {
+                                  "type": "boolean"
+                                },
+                                "linked": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "skipped": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "pruned": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "entries": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "via": {
+                                  "type": "string",
+                                  "enum": [
+                                    "data-manager",
+                                    "local",
+                                    "none"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "applied",
+                                "linked",
+                                "skipped",
+                                "pruned",
+                                "entries"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "hardlinks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "clean-data"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
                           ],
                           "additionalProperties": false
                         },

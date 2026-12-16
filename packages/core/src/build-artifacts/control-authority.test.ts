@@ -4,17 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createControlRootOperationKey } from "@openmapx/core/ops";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { hostDataCommandFingerprint } from "./data-update-records";
 
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omx-control-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
 });
+
+import { opsOperationFingerprint } from "../ops/fingerprint";
+
 it("renewal refuses an expired timed root after all original identity details were reclaimed", async () => {
   const c = await api();
   const { randomUUID } = await import("node:crypto");
   const { executionFingerprint } = await import("../ops/execution-identity");
-  const { opsOperationFingerprint } = await import("../ops/fingerprint");
+
   await c.provisionControlDirectories(root);
   const installation = c.openControlInstallation({
     infraDir: root,
@@ -71,13 +75,12 @@ it("provisions each role's private records under its own state directory", async
     expect(existsSync(a.controlPrivateRoot(root, role))).toBe(true);
   expect(existsSync(join(root, "secrets"))).toBe(false);
 });
-it("lets data-manager admit a deadline-only child only from the agent's token", async () => {
+it("lets data-manager admit a deadline-only child only from the host CLI token", async () => {
   const f = await deadlineFamily();
   try {
     const delegation = await f.grant();
-    // data-manager trusts the agent's token and the child it states.
     expect(f.admit(delegation)).toMatchObject({ operationKey: f.execution.operationKey });
-    expect(() => f.c.inspectRemoteDelegation(f.dm, delegation, "host-cli")).toThrow(/mismatch/);
+    expect(() => f.c.inspectRemoteDelegation(f.dm, delegation, "ops-agent")).toThrow(/mismatch/);
     expect(() =>
       f.c.inspectRemoteDelegation(f.dm, { ...delegation, phase: "hardlinks" }, "ops-agent"),
     ).toThrow(/mismatch/);
@@ -98,145 +101,16 @@ it("service manifests mount no control keys and data-manager mounts only its own
     readOnly: false,
   });
 });
-it("lets a fixed CLI child without a lease follow its parent's lifecycle", async () => {
-  const c = await api();
-  const { randomUUID } = await import("node:crypto");
-  const { executionFingerprint } = await import("../ops/execution-identity");
-  const { opsOperationFingerprint } = await import("../ops/fingerprint");
-  await c.provisionControlDirectories(root);
-  const agent = c.openControlInstallation({
-    infraDir: root,
-    role: "ops-agent",
-    serviceIds: ["osrm"],
-  });
-  const dm = c.openControlInstallation({
-    infraDir: root,
-    role: "data-manager",
-    serviceIds: ["osrm"],
-  });
-  const deadlineAt = Date.now() + 60000;
-  const operation = { kind: "data.update" as const };
-  const hash = opsOperationFingerprint(operation);
-  const execution = {
-    executor: "ops-agent" as const,
-    principal: "api" as const,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
-    operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
-    operationFingerprint: hash,
-    deadlineAt,
-    fingerprint: executionFingerprint({
-      kind: operation.kind,
-      operationFingerprint: hash,
-      deadlineAt,
-    }),
-  };
-  const cli = {
-    executor: "host-cli" as const,
-    principal: "host-cli" as const,
-    executionId: randomUUID(),
-    operationKey: c.controlChildOperationKey(execution.operationKey, "data-workflow", 0),
-    operationFingerprint: hash,
-    deadlineAt,
-    fingerprint: executionFingerprint({
-      kind: operation.kind,
-      operationFingerprint: hash,
-      deadlineAt,
-      parent: c.retainedControlParent(execution),
-    }),
-  };
-  const body = { kind: "download-osm", regionId: "europe/germany" };
-  const childHash = c.controlDigest(body);
-  const child = {
-    executor: "data-manager" as const,
-    principal: "data-manager" as const,
-    executionId: randomUUID(),
-    operationKey: c.controlChildOperationKey(cli.operationKey, "osm", 0),
-    operationFingerprint: childHash,
-    deadlineAt,
-    fingerprint: executionFingerprint({
-      kind: body.kind,
-      operationFingerprint: childHash,
-      deadlineAt,
-      parent: c.retainedControlParent(cli),
-    }),
-  };
-  const planned = {
-    phase: "data-workflow" as const,
-    ordinal: 0,
-    kind: operation.kind,
-    execution: cli,
-    serviceIds: ["osrm"],
-    recipient: "fixed-cli" as const,
-  };
-  const leaf = {
-    phase: "osm" as const,
-    ordinal: 0,
-    kind: body.kind,
-    execution: child,
-    serviceIds: ["osrm"],
-    recipient: "data-manager" as const,
-  };
-  const authority = await c.retainAdmittedControlExecution(agent, {
-    requestedDeadlineAt: execution.deadlineAt,
-    execution,
-    kind: operation.kind,
-    operation,
-    admittedAt: deadlineAt - 60000,
-    serviceIds: ["osrm"],
-    plan: [planned],
-  });
-  const id = randomUUID();
-  const args = c.fixedCliArguments(operation);
-  await c.retainFixedCliSpawnIntent(authority, {
-    childKey: id,
-    execution: cli,
-    operation,
-    args,
-    plan: [leaf],
-  });
-  const delegation = await c.attestParentExecution(authority, { ...planned, childKey: id });
-  expect(delegation).toMatchObject({ leaseId: null, childKey: id });
-  const fixed = c.openFixedChildInstallation({
-    infraDir: root,
-    child: { leaseId: null, childKey: id },
-  });
-  expect(c.controlIdentity(fixed)).toBe(id);
-  const intent = c.readFixedCliSpawnIntent(fixed, cli, args);
-  const parent = await c.verifiedRetainedControlParent(fixed, intent.parent);
-  const cliAuthority = await c.retainAdmittedControlExecution(fixed, {
-    requestedDeadlineAt: cli.deadlineAt,
-    execution: cli,
-    kind: operation.kind,
-    operation,
-    admittedAt: intent.admittedAt,
-    parent,
-    serviceIds: intent.serviceIds,
-    plan: intent.plan,
-  });
-  const next = await c.attestParentExecution(cliAuthority, leaf);
-  const remoteParent = () => c.inspectRemoteDelegation(dm, next, "ops-agent").parent;
-  expect(remoteParent()).toMatchObject({ operationKey: cli.operationKey });
-  await c.cancelControlExecution(authority);
-  await expect(c.assertControlExecutionForward(cliAuthority)).rejects.toThrow(
-    /ancestor|observation/,
-  );
-  // An exact retry of the admitted child stays readable after the cancellation.
-  expect(remoteParent()).toMatchObject({ operationKey: cli.operationKey });
-  c.closeControlInstallation(fixed);
-  c.closeControlInstallation(dm);
-  c.closeControlInstallation(agent);
-});
-
 async function deadlineFamily() {
   const c = await api();
   const phase = await import("./test-fixtures/control");
   const { randomUUID } = await import("node:crypto");
   const { executionFingerprint } = await import("../ops/execution-identity");
-  const { opsOperationFingerprint } = await import("../ops/fingerprint");
+
   await c.provisionControlDirectories(root);
   const agent = c.openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "host-cli",
     serviceIds: ["osrm"],
   });
   const dm = c.openControlInstallation({
@@ -246,11 +120,11 @@ async function deadlineFamily() {
   });
   const operation = { kind: "data.update" as const };
   const deadlineAt = Date.now() + 60000;
-  const operationFingerprint = opsOperationFingerprint(operation);
+  const operationFingerprint = hostDataCommandFingerprint(operation);
   const execution = {
-    executor: "ops-agent" as const,
-    principal: "api" as const,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    executor: "host-cli" as const,
+    principal: "host-cli" as const,
+    executionId: randomUUID(),
     operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
     operationFingerprint,
     deadlineAt,
@@ -266,7 +140,7 @@ async function deadlineFamily() {
     operationFingerprint: c.controlDigest({ kind: "download-osm", regionId: "europe/germany" }),
     execution: {
       executor: "data-manager" as const,
-      principal: "data-manager" as const,
+      principal: "host-cli" as const,
       executionId: randomUUID(),
       operationKey: c.controlChildOperationKey(execution.operationKey, "osm", 0),
     },
@@ -285,7 +159,7 @@ async function deadlineFamily() {
     return (await phase.issueControlChildPhase(authority, { phase: "osm", ordinal: 0 })).delegation;
   };
   const admit = (delegation: Awaited<ReturnType<typeof grant>>) =>
-    c.inspectRemoteDelegation(dm, delegation, "ops-agent").parent;
+    c.inspectRemoteDelegation(dm, delegation, "host-cli").parent;
   return { c, agent, dm, authority, execution, grant, admit };
 }
 it("terminal deadline-only parent cannot mint an unattempted child", async () => {
@@ -334,7 +208,7 @@ it("expired exact deadline-only adoption stays observable without renewing one-u
       await expect(f.grant()).rejects.toThrow(/Expired|observation/);
       expect(
         existsSync(
-          join(root, `state/ops-agent/control/executions/${f.execution.operationKey}.json`),
+          join(root, `state/host-cli/control/executions/${f.execution.operationKey}.json`),
         ),
       ).toBe(true);
     } finally {

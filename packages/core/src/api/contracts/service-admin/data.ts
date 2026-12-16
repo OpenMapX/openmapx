@@ -1,13 +1,13 @@
 import z from "zod/v4";
 import { ACTIVE_JOB_STATUSES, BACKUP_JOB_TYPES } from "../../../jobs/vocabulary";
-import { dataInspectionResultSchema } from "../../../ops/data-inventory-records";
 import { BACKUP_PURPOSES } from "../../../services/backup-labels";
+import {
+  dataInspectionQuerySchema,
+  dataInspectionResultSchema,
+} from "../../../services/data-manager/contracts/inventory";
 import { adminCountSchema, adminTimestampSchema } from "../admin";
 
-export const adminServiceDataQuerySchema = z.strictObject({
-  osmLimit: z.coerce.number().int().min(1).max(500).optional(),
-  osmOffset: z.coerce.number().int().min(0).max(1000000).optional(),
-});
+export const adminServiceDataQuerySchema = dataInspectionQuerySchema;
 export const adminServiceDataSchema = dataInspectionResultSchema.extend({
   /**
    * How current the OSM extract on disk is, from its header as data-manager

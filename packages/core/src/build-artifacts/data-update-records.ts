@@ -1,34 +1,58 @@
 /** Frozen Full Update graph data. Constructors issue no authority. */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { opsOperationSchema } from "../ops/contract";
 import { executionRefSchema } from "../ops/execution-ref";
-import { opsOperationFingerprint } from "../ops/fingerprint";
 import {
   normalizeDataExecutionInput,
   ordinaryDataExecutionInputSchema,
 } from "../services/data-manager/contracts/executions";
 import { controlDigest } from "./control-records";
-import {
-  type ControlChildReservation,
-  controlChildOperationKey,
-  controlChildReservationSchema,
-} from "./lease-store";
+
+const regionIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
+const countryCodeSchema = z.string().regex(/^[A-Z]{2,3}$/);
+/** Only the host CLI retains these roots to bind its Data Manager children. */
+export const hostDataCommandSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("data.downloadOsm"), regionId: regionIdSchema.optional() }),
+  z.strictObject({ kind: z.literal("data.downloadFonts") }),
+  z.strictObject({
+    kind: z.literal("data.update"),
+    regionId: regionIdSchema.optional(),
+    countryCodes: z.array(countryCodeSchema).max(64).optional(),
+    failFast: z.boolean().optional(),
+  }),
+  z.strictObject({ kind: z.literal("data.convertOverpass"), regionId: regionIdSchema.optional() }),
+  z.strictObject({ kind: z.literal("data.overtureSync"), regionId: regionIdSchema }),
+  z.strictObject({ kind: z.literal("data.overturePull"), regionId: regionIdSchema }),
+  z.strictObject({ kind: z.literal("data.overtureIngest"), regionId: regionIdSchema }),
+  z.strictObject({ kind: z.literal("data.overtureExtract"), regionId: regionIdSchema }),
+  z.strictObject({
+    kind: z.literal("data.overtureConflate"),
+    regionId: regionIdSchema,
+    restart: z.boolean().optional(),
+  }),
+  z.strictObject({ kind: z.literal("data.searchIndexBuild"), regionId: regionIdSchema }),
+  z.strictObject({ kind: z.literal("data.notablePlacesBuild") }),
+]);
+export type HostDataCommand = z.infer<typeof hostDataCommandSchema>;
+export const hostDataCommandFingerprint = (command: HostDataCommand) =>
+  controlDigest(hostDataCommandSchema.parse(command));
+
+import { controlChildOperationKey, controlChildReservationSchema } from "./lease-store";
 export const dataUpdatePlanSchema = z.strictObject({
   version: z.literal(1),
   parent: executionRefSchema,
-  operation: opsOperationSchema,
+  operation: hostDataCommandSchema,
   region: z.string().min(1).max(256),
   countries: z.array(z.string().regex(/^[A-Z]{2,3}$/)).max(256),
   domain: z.string().min(1).max(253),
   revisionId: z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
   sourcesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   finalRevisionId: z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
-  dataReservation: controlChildReservationSchema,
-  finalizationReservation: controlChildReservationSchema,
   dataChildren: z.array(controlChildReservationSchema).length(3),
-  dataDelegationId: z.uuid(),
-  finalizationDelegationId: z.uuid(),
 });
 export type DataUpdatePlan = z.infer<typeof dataUpdatePlanSchema>;
 export function dataUpdateAddress(key: string, purpose: string) {
@@ -49,35 +73,12 @@ export function createDataUpdatePlan(
 ): DataUpdatePlan {
   if (options.operation.kind !== "data.update") throw Error("Full Update operation required");
   const targets = [...options.serviceIds].sort(),
-    root = options.parent,
-    opfp = opsOperationFingerprint(options.operation);
-  const slot = (phase: "data-workflow" | "data-finalization"): ControlChildReservation => ({
-    version: 1,
-    phase,
-    ordinal: phase === "data-workflow" ? 0 : 1,
-    kind: "data.update",
-    recipient: "fixed-cli",
-    serviceIds: targets,
-    operationFingerprint: opfp,
-    execution: {
-      executor: "host-cli",
-      principal: root.principal,
-      executionId: dataUpdateAddress(root.operationKey, phase),
-      operationKey: controlChildOperationKey(
-        root.operationKey,
-        phase,
-        phase === "data-workflow" ? 0 : 1,
-      ),
-    },
-  });
-  const dataReservation = slot("data-workflow"),
-    finalizationReservation = slot("data-finalization");
+    root = options.parent;
   const inputs = [
     { phase: "osm" as const, input: { kind: "download-osm", region: options.region } },
     { phase: "transit" as const, input: { kind: "transit-sync", countries: options.countries } },
     { phase: "fonts" as const, input: { kind: "download-fonts" } },
   ];
-  const dataParent = root.executor === "host-cli" ? root : dataReservation.execution;
   const dataChildren = inputs.map(({ phase, input }, ordinal) =>
     controlChildReservationSchema.parse({
       version: 1,
@@ -93,7 +94,7 @@ export function createDataUpdatePlan(
         executor: "data-manager",
         principal: "host-cli",
         executionId: dataUpdateAddress(root.operationKey, phase),
-        operationKey: controlChildOperationKey(dataParent.operationKey, phase, ordinal),
+        operationKey: controlChildOperationKey(root.operationKey, phase, ordinal),
       },
     }),
   );
@@ -102,14 +103,10 @@ export function createDataUpdatePlan(
   const plan = dataUpdatePlanSchema.parse({
     ...body,
     version: 1,
-    dataReservation,
-    finalizationReservation,
     dataChildren,
     finalRevisionId,
-    dataDelegationId: dataUpdateAddress(root.operationKey, "data-grant"),
-    finalizationDelegationId: dataUpdateAddress(root.operationKey, "finalization-grant"),
   });
   if (Buffer.byteLength(JSON.stringify(plan)) > 48 * 1024)
-    throw Error("Full Update plan exceeds fixed spawn capacity");
+    throw Error("Full Update plan exceeds capacity");
   return plan;
 }

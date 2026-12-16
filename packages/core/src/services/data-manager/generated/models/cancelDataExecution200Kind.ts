@@ -7,6 +7,8 @@ export type CancelDataExecution200Kind =
 export const CancelDataExecution200Kind = {
   catalogvalidate: "catalog.validate",
   catalogactivate: "catalog.activate",
+  "link-current": "link-current",
+  "clean-data": "clean-data",
   "download-osm": "download-osm",
   "download-fonts": "download-fonts",
   "convert-overpass": "convert-overpass",

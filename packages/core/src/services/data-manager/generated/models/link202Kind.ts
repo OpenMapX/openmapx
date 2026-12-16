@@ -6,6 +6,8 @@ export type Link202Kind = (typeof Link202Kind)[keyof typeof Link202Kind];
 export const Link202Kind = {
   catalogvalidate: "catalog.validate",
   catalogactivate: "catalog.activate",
+  "link-current": "link-current",
+  "clean-data": "clean-data",
   "download-osm": "download-osm",
   "download-fonts": "download-fonts",
   "convert-overpass": "convert-overpass",

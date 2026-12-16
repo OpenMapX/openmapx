@@ -30,7 +30,7 @@ function definition(
     input: z.strictObject({}),
     fields: [],
     defaults: {},
-    effect: () => ({ kind: "data.downloadFonts" }),
+    effect: () => ({ kind: "download-fonts" }),
     preview: () => ["Download fonts"],
     ...overrides,
   } as AnyAdminOperationDefinition;
@@ -75,16 +75,16 @@ describe("validateAdminOperationCatalog", () => {
 
   it("rejects an effect outside the data operation family", () => {
     const drifted = definition({
-      effect: () => ({ kind: "service.remove", serviceId: "valhalla" }),
+      effect: () => ({ kind: "service.remove", serviceId: "valhalla" }) as never,
     });
-    expect(() => validateAdminOperationCatalog([drifted])).toThrow(/data\./);
+    expect(() => validateAdminOperationCatalog([drifted])).toThrow(/catalog ID/);
   });
 
   it("rejects an unknown effect within the data operation family", () => {
     const drifted = definition({
       effect: () => ({ kind: "data.nonexistent" }) as never,
     });
-    expect(() => validateAdminOperationCatalog([drifted])).toThrow(/known data\./);
+    expect(() => validateAdminOperationCatalog([drifted])).toThrow(/catalog ID/);
   });
 
   it("rejects an invalid version", () => {
@@ -94,53 +94,49 @@ describe("validateAdminOperationCatalog", () => {
 
 describe("shipped operation effects", () => {
   it.each([
-    ["download-osm", {}, { kind: "data.downloadOsm" }],
+    ["download-osm", {}, { kind: "download-osm" }],
     [
       "download-osm",
       { region: "europe/germany" },
-      { kind: "data.downloadOsm", regionId: "europe/germany" },
+      { kind: "download-osm", region: "europe/germany" },
     ],
-    ["download-fonts", {}, { kind: "data.downloadFonts" }],
+    ["download-fonts", {}, { kind: "download-fonts" }],
     [
       "update",
       { region: "europe/germany", countries: "de, at", failFast: true },
       {
-        kind: "data.update",
-        regionId: "europe/germany",
-        countryCodes: ["DE", "AT"],
+        kind: "update",
+        region: "europe/germany",
+        countries: ["DE", "AT"],
         failFast: true,
       },
     ],
-    ["update", { region: "", countries: "", failFast: false }, { kind: "data.update" }],
-    [
-      "convert-overpass",
-      { region: "germany" },
-      { kind: "data.convertOverpass", regionId: "germany" },
-    ],
-    ["link", {}, { kind: "data.link" }],
-    ["clean", { target: "osm" }, { kind: "data.clean", dataTypeId: "osm" }],
+    ["update", { region: "", countries: "", failFast: false }, { kind: "update" }],
+    ["convert-overpass", { region: "germany" }, { kind: "convert-overpass", region: "germany" }],
+    ["link", {}, { kind: "link" }],
+    ["clean", { target: "osm" }, { kind: "clean", target: "osm" }],
     [
       "overture-sync",
       { region: "europe/germany" },
-      { kind: "data.overtureSync", regionId: "europe/germany" },
+      { kind: "overture-sync", region: "europe/germany" },
     ],
     [
       "overture-conflate",
       { region: "europe/germany", restart: true },
-      { kind: "data.overtureConflate", regionId: "europe/germany", restart: true },
+      { kind: "overture-conflate", region: "europe/germany", restart: true },
     ],
     [
       "overture-conflate",
       { region: "europe/germany" },
-      { kind: "data.overtureConflate", regionId: "europe/germany" },
+      { kind: "overture-conflate", region: "europe/germany" },
     ],
     [
       "search-index-build",
       { region: "europe/germany" },
-      { kind: "data.searchIndexBuild", regionId: "europe/germany" },
+      { kind: "search-index-build", region: "europe/germany" },
     ],
-    ["notable-places-build", {}, { kind: "data.notablePlacesBuild" }],
-  ])("%s maps %j to a typed agent operation", (id, raw, expected) => {
+    ["notable-places-build", {}, { kind: "notable-places-build" }],
+  ])("%s maps %j to a typed data operation", (id, raw, expected) => {
     const operation = getAdminOperation(id);
     if (!operation) throw new Error(`missing ${id}`);
     const parsed = parseAdminOperationInput(operation, raw);
@@ -202,9 +198,9 @@ describe("guarded Overture recovery catalogue", () => {
     });
   });
   it.each([
-    ["overture-pull", "data.overturePull"],
-    ["overture-ingest", "data.overtureIngest"],
-    ["overture-extract", "data.overtureExtract"],
+    ["overture-pull", "overture-pull"],
+    ["overture-ingest", "overture-ingest"],
+    ["overture-extract", "overture-extract"],
   ])("offers the fixed %s command without caller paths or releases", (id, kind) => {
     const operation = getAdminOperation(id);
     expect(operation).toBeDefined();
@@ -212,7 +208,7 @@ describe("guarded Overture recovery catalogue", () => {
     const parsed = parseAdminOperationInput(operation, { region: "europe/germany" });
     expect(parsed.ok).toBe(true);
     if (parsed.ok)
-      expect(operation.effect(parsed.input)).toEqual({ kind, regionId: "europe/germany" });
+      expect(operation.effect(parsed.input)).toEqual({ kind, region: "europe/germany" });
     expect(
       parseAdminOperationInput(operation, {
         region: "europe/germany",

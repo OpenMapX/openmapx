@@ -153,6 +153,7 @@ describe("Gate C — host authority", () => {
     expect(reaching.filter((entry) => !entry.startsWith(`${AUTHORITY_SERVICE} `))).toEqual([
       "api ./state/ops-agent/custom-integrations",
       "api ./state/ops-agent/integrations",
+      "data-manager ./state/ops-agent/configuration",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);
@@ -173,6 +174,9 @@ describe("Gate C — host authority", () => {
       ),
     ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
+    expect(services["data-manager"]?.volumes).toContain(
+      "./state/ops-agent/configuration:/var/lib/openmapx/state/ops-agent/configuration:ro",
+    );
   });
 
   it("mounts each service's release files from its own store tree, read-only, in a generation", () => {
@@ -301,6 +305,29 @@ describe("Gate C — host authority", () => {
       }
     },
   );
+
+  it("refuses writable access to the configuration generation from Data Manager", () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+    try {
+      const dir = join(root, "services", "data-manager");
+      mkdirSync(dir, { recursive: true });
+      const source = "@infra:state/ops-agent/configuration";
+      writeFileSync(
+        join(dir, "service.json"),
+        JSON.stringify({
+          id: "data-manager",
+          bindMounts: [
+            { source, target: "/var/lib/openmapx/state/ops-agent/configuration", readOnly: false },
+          ],
+        }),
+      );
+      expect(findAuthorityViolations(root).map((v) => v.detail)).toContain(
+        `service "data-manager" mounts the operations agent's state (${source})`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("refuses the removed shared admission directory anywhere in code, tests or scripts", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));

@@ -60,8 +60,6 @@ export interface OpsExecutionContext {
   claim: OpsTrustedClaim;
   /** Unfinished operations other than this one; replacing the agent would end them. */
   otherActiveOperations?(): number;
-  checkpointDataWorkflow?(result: import("@openmapx/core/ops").DataWorkflowReceipt): Promise<void>;
-  ownDataFinalizationLease?(lease: ArtifactTargetLease): Promise<void>;
 }
 
 export interface OpsTrustedClaim {

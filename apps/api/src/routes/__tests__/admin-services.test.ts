@@ -493,21 +493,15 @@ describe("GET /admin/services", () => {
 });
 
 describe("GET /admin/services/data", () => {
-  it("loads a kind-only inventory from ops-agent without passing a host path", async () => {
+  it("loads inventory from Data Manager without passing a host path", async () => {
     const inventory = serviceDataFixture;
-    mockExecuteAndWait.mockResolvedValueOnce(inventory);
 
     const response = await app.inject({ method: "GET", url: "/admin/services/data" });
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject(inventory);
     expect(response.json().fetchedAt).toEqual(expect.any(String));
-    expect(mockExecuteAndWait).toHaveBeenCalledWith(
-      mockOpsClient,
-      { kind: "data.inspect" },
-      expect.stringMatching(/^opk1_/),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
+    expect(inspectInventory).toHaveBeenCalledWith({});
   });
 });
 
@@ -1575,4 +1569,13 @@ it("forwards exact snapshot and duration options through the registered log rout
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({
   ...(await actual<typeof import("../../services/retained-maintenance-job")>()),
   lookupMaintenanceJob: (...args: unknown[]) => mockLookupMaintenanceJob(...args),
+}));
+
+const inspectInventory = vi.hoisted(() => vi.fn());
+vi.mock("@openmapx/core/data-manager-sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core/data-manager-sdk")>()),
+  inspectDataInventory: (query: unknown) => {
+    inspectInventory(query);
+    return Promise.resolve({ status: 200, data: serviceDataFixture });
+  },
 }));

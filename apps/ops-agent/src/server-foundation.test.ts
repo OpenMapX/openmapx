@@ -36,8 +36,6 @@ const allowAllResources: OpsResourcePolicy = {
   allowGlobal: () => true,
   allowService: () => true,
   allowBackup: () => true,
-  allowRegion: () => true,
-  allowDataType: () => true,
   allowTrustedRevision: () => true,
 };
 

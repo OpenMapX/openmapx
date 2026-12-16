@@ -1,24 +1,14 @@
 /** Fixed administrative data-command plans and private write-ahead receipts. */
-import { createHash } from "node:crypto";
-import { z } from "zod";
-import { type OpsOperation, opsOperationSchema } from "../ops/contract";
-import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
-import { canonicalJson, opsOperationFingerprint } from "../ops/fingerprint";
+import { canonicalJson } from "../ops/canonical-json";
 import {
   type DataChildAttempt,
   type DataExecutionInput,
   dataChildAttemptSchema,
   normalizeDataExecutionInput,
-  ordinaryDataExecutionInputSchema,
 } from "../services/data-manager/contracts/executions";
 import { controlDigest } from "./control-records";
 import { assertDataManagerTerminal } from "./data-manager-terminal";
 import { type ExecutionHandle, lookupControlChildPhase } from "./execution-record";
-import {
-  type ControlChildReservation,
-  controlChildOperationKey,
-  controlChildReservationSchema,
-} from "./lease-store";
 import { readPrivateRecord, writePrivateRecord } from "./private-records";
 
 const fixedDataKinds = [
@@ -33,156 +23,11 @@ const fixedDataKinds = [
   "data.searchIndexBuild",
   "data.notablePlacesBuild",
 ];
-export function isFixedSingleDataCommand(kind: string): boolean {
+function isFixedSingleDataCommand(kind: string): boolean {
   return fixedDataKinds.includes(kind);
-}
-function uuidFor(key: string, purpose: string) {
-  const bytes = createHash("sha256")
-    .update(`openmapx-fixed-data-address-v1\0${key}\0${purpose}`)
-    .digest()
-    .subarray(0, 16);
-  bytes[6] = ((bytes[6] ?? 0) & 15) | 64;
-  bytes[8] = ((bytes[8] ?? 0) & 63) | 128;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export const fixedDataBodyFingerprint = (input: DataExecutionInput) =>
   controlDigest(normalizeDataExecutionInput(input));
-export function fixedDataCommandInput(
-  operation: OpsOperation,
-  defaultRegion?: string,
-): DataExecutionInput {
-  const region = "regionId" in operation ? (operation.regionId ?? defaultRegion) : defaultRegion;
-  switch (operation.kind) {
-    case "data.downloadOsm":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "download-osm", region });
-    case "data.downloadFonts":
-      return { kind: "download-fonts" };
-    case "data.convertOverpass":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "convert-overpass", region });
-    case "data.overtureSync":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "overture-sync", region });
-    case "data.overturePull":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "overture-pull", region });
-    case "data.overtureIngest":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "overture-ingest", region });
-    case "data.overtureExtract":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "overture-extract", region });
-    case "data.overtureConflate":
-      return ordinaryDataExecutionInputSchema.parse({
-        kind: "overture-conflate",
-        region,
-        restart: operation.restart,
-      });
-    case "data.searchIndexBuild":
-      return ordinaryDataExecutionInputSchema.parse({ kind: "search-index-build", region });
-    case "data.notablePlacesBuild":
-      return { kind: "notable-places-build" };
-    default:
-      throw Error("Only an existing matching single data command is supported");
-  }
-}
-const bundleSchema = z.strictObject({
-  version: z.literal(1),
-  parent: executionRefSchema,
-  operation: opsOperationSchema,
-  input: ordinaryDataExecutionInputSchema,
-  rootReservation: controlChildReservationSchema,
-  cliReservations: z.array(controlChildReservationSchema).length(1),
-  delegationId: z.uuid(),
-});
-export function planFixedSingleDataCommand(
-  parent: ExecutionRef,
-  operation: OpsOperation,
-  serviceIds: readonly string[],
-  defaultRegion?: string,
-) {
-  const input = fixedDataCommandInput(operation, defaultRegion),
-    cliId = uuidFor(parent.operationKey, "cli"),
-    cliKey = controlChildOperationKey(parent.operationKey, "data-workflow", 0),
-    targets = [...serviceIds].sort();
-  const rootReservation: ControlChildReservation = {
-    version: 1,
-    phase: "data-workflow",
-    ordinal: 0,
-    kind: operation.kind,
-    recipient: "fixed-cli",
-    serviceIds: targets,
-    operationFingerprint: opsOperationFingerprint(operation),
-    execution: {
-      executor: "host-cli",
-      principal: parent.principal,
-      executionId: cliId,
-      operationKey: cliKey,
-    },
-  };
-  const cliReservations: ControlChildReservation[] = [
-    {
-      version: 1,
-      phase: "data-step",
-      ordinal: 0,
-      kind: input.kind,
-      recipient: "data-manager",
-      serviceIds: targets,
-      operationFingerprint: fixedDataBodyFingerprint(input),
-      execution: {
-        executor: "data-manager",
-        principal: "host-cli",
-        executionId: uuidFor(parent.operationKey, "dm"),
-        operationKey: controlChildOperationKey(cliKey, "data-step", 0),
-      },
-    },
-  ];
-  return bundleSchema.parse({
-    version: 1,
-    parent,
-    operation,
-    input,
-    rootReservation,
-    cliReservations,
-    delegationId: uuidFor(parent.operationKey, "challenge"),
-  });
-}
-export function retainFixedSingleDataPlan(
-  authority: ExecutionHandle,
-  plan: ReturnType<typeof planFixedSingleDataCommand>,
-): void {
-  const s = authority,
-    body = bundleSchema.parse(plan);
-  if (
-    s.installation.installation.role !== "ops-agent" ||
-    s.installation.fixedChildId ||
-    controlDigest(body.parent) !== controlDigest(s.execution) ||
-    opsOperationFingerprint(body.operation) !== s.execution.operationFingerprint ||
-    !s.reservations.some((slot) => canonicalJson(slot) === canonicalJson(body.rootReservation))
-  )
-    throw Error("Original fixed data admission plan required");
-  writePrivateRecord(
-    s.installation,
-    "observations",
-    `data-plan-${s.execution.operationKey}.json`,
-    body,
-    true,
-  );
-}
-export function readFixedSingleDataPlan(authority: ExecutionHandle) {
-  const s = authority,
-    body = bundleSchema.parse(
-      readPrivateRecord(
-        s.installation,
-        "observations",
-        `data-plan-${s.execution.operationKey}.json`,
-        8192,
-      ),
-    );
-  if (
-    controlDigest(body.parent) !== controlDigest(s.execution) ||
-    opsOperationFingerprint(body.operation) !== s.execution.operationFingerprint ||
-    !s.reservations.some((slot) => canonicalJson(slot) === canonicalJson(body.rootReservation))
-  )
-    throw Error("Retained fixed command plan changed");
-  return body;
-}
 export function readCliDataAttempt(
   authority: ExecutionHandle,
   key: string,

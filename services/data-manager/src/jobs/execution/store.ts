@@ -32,6 +32,7 @@ import {
 } from "@openmapx/core/ops";
 import type postgres from "postgres";
 import z from "zod/v4";
+import { DATA_MANAGER_CONTROL_SERVICE_IDS } from "../../control-targets.js";
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 export const DATA_ADMISSION_LOCK = DATA_ADVISORY_LOCKS.dataAdmission;
 export class DataExecutionConflict extends Error {
@@ -90,9 +91,11 @@ export function dataExecutionInputFingerprint(value: unknown): string {
     .update(canonicalJson(normalizeDataExecutionInput(value)))
     .digest("hex");
 }
-/** Traffic maintenance leases Valhalla alone. Other jobs target data-manager and for transit work
+/** Link and cleanup lease all data consumers. Traffic maintenance leases Valhalla alone. Other jobs target data-manager and for transit work
  * the primary MOTIS, its staging slot and the feed proxy. */
 export function dataExecutionTargetIds(input: DataExecutionInput): string[] {
+  if (input.kind === "clean-data" || input.kind === "link-current")
+    return [...DATA_MANAGER_CONTROL_SERVICE_IDS].sort();
   if (input.kind === "traffic-maintenance" || input.kind === "traffic-predicted")
     return ["valhalla"];
   return ["transit-sync", "catalog.validate", "catalog.activate"].includes(input.kind)

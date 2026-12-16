@@ -268,8 +268,6 @@ const execute = vi.fn(
         kind: operation.kind,
         value: { revisionId: null },
       };
-    if (operation.kind === "data.inspect")
-      return { execution: "sync", kind: operation.kind, value: serviceDataFixture };
     if (operation.kind === "backup.list")
       return { execution: "sync", kind: operation.kind, value: backupInventory };
     if (operation.kind !== "service.logs.follow" || !options.operationKey)
@@ -433,10 +431,7 @@ describe("actual service producers through final exported SDK", () => {
     try {
       const result = await sdk.getAdminServiceData({ osmLimit: 2, osmOffset: 50 }, options);
       expect(result.status).toBe(200);
-      expect(execute).toHaveBeenLastCalledWith(
-        expect.objectContaining({ kind: "data.inspect", osmLimit: 2, osmOffset: 50 }),
-        expect.anything(),
-      );
+      expect(inspectInventory).toHaveBeenLastCalledWith({ osmLimit: 2, osmOffset: 50 });
       const before = execute.mock.calls.length;
       expect((await sdk.getAdminServiceData({ osmLimit: 501 }, options)).status).toBe(400);
       expect(execute.mock.calls.length).toBe(before);
@@ -613,7 +608,9 @@ it("retains structured domain failures through SDK validation", async () => {
         issues: expect.arrayContaining([{ path: expect.any(String), message: expect.any(String) }]),
       },
     });
-    execute.mockRejectedValueOnce(Error("synthetic-secret must be redacted"));
+    inspectInventory.mockImplementationOnce(() => {
+      throw Error("synthetic-secret must be redacted");
+    });
     const failed = await sdk.getAdminServiceData(undefined, options);
     expect(failed).toMatchObject({ status: 500, data: { error: "Service administration failed" } });
     expect(() => sdk.unwrapAdminResponse(failed)).toThrow("API request failed with status 500");
@@ -1197,4 +1194,13 @@ vi.mock("../../services/backup-job-reads", () => ({
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({
   ...(await actual<typeof import("../../services/retained-maintenance-job")>()),
   lookupMaintenanceJob: vi.fn(async () => null),
+}));
+
+const inspectInventory = vi.hoisted(() => vi.fn());
+vi.mock("@openmapx/core/data-manager-sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core/data-manager-sdk")>()),
+  inspectDataInventory: (query: unknown) => {
+    inspectInventory(query);
+    return Promise.resolve({ status: 200, data: serviceDataFixture });
+  },
 }));

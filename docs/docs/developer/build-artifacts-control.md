@@ -17,7 +17,7 @@ Use this guide when changing service operations in the API, CLI, operations agen
 | Data-manager         | Job records and `data_manager.configuration_fence` | Whether data preparation can proceed during maintenance        |
 | Update helper        | Handoff and progress records                       | Which recreation steps completed while replacing the agent     |
 
-Target leases are one shared record in `infra/docker/state/leases`. The host CLI, the agent and data-manager each open it and claim their targets before changing a service or the data it serves. Data-manager mounts only this directory. It takes leases for its own data jobs on the services it prepares data for, never a release or maintenance lease, and changes only leases it owns.
+Target leases are one shared record in `infra/docker/state/leases`. The host CLI, the agent and data-manager each open it and claim their targets before changing a service or the data it serves. Data Manager mounts the lease directory for writing and the host configuration directory read-only. It takes leases for its own data jobs on the services it prepares data for, never a release or maintenance lease, and changes only leases it owns.
 
 Keep Docker operations and registry credentials in the agent. Authenticate requests by role and bind each operation to its permitted resources. Derive the target set from the actual effects, including dependencies and helper processes. A child's key, deadline, body and target grant must agree with the parent's record.
 
@@ -65,6 +65,10 @@ The applied pointer rename is the commit point. Preserve `committed` even if `fo
 A maintenance operation prepares its lease and data fence before changes. Commit configuration before hardlinks, service recreation and the final handoff. Drain active work before self-replacement and recreate the agent last. The restarted agent must observe the helper's recorded progress before deciding whether a step completed.
 
 ## Data-manager admission
+
+Admin submits data operations to Data Manager with the API service token. Keep the operation key, input fingerprint and deadline in the private job checkpoint before sending a request. Recover a lost response by looking up that key. Check the identity before canceling and wait for a terminal status with a known publication outcome. Inventory reads use the same service connection.
+
+The host selects services and renders configuration. For an Admin sync or the last step of a refresh, Data Manager reads the hardlink plan for the requested current revision and refuses a changed generation. Link and cleanup jobs lease the affected data services before changing files. Cleanup accepts named datasets under the data root. See [Preparing data](../install/preparing-data.md) for the scope of each command.
 
 Fence preparation shares the advisory lock used to admit jobs. An outstanding or unknown publication blocks preparation. A prepared fence blocks new jobs. An exact repeated prepare or settle returns the recorded answer. A different body or settlement outcome must conflict.
 

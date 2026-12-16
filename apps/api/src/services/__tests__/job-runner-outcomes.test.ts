@@ -180,7 +180,7 @@ it("merges AdminJobFailure evidence into DB/SSE without publishing the runner's 
 
 it("publishes unknown observation without a terminal event and retains the original identity", async () => {
   const identity = {
-    kind: "data.update" as const,
+    kind: "system.diagnostics" as const,
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
@@ -1249,30 +1249,3 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
   );
   expect(events.some((event) => event.status === "cancelled")).toBe(false);
 });
-
-async function recoverWithoutOperation(
-  payload: Record<string, unknown>,
-  type: string,
-  status = "running",
-) {
-  const protocol = { execution };
-  store.rows = [{ id: jobId, type, payload, status, result: {}, protocol }];
-  const events: Array<{ status?: string; error?: string | null }> = [];
-  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
-    if (event.type === "status") events.push(event);
-  });
-  try {
-    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
-      jobId,
-      type,
-      payload,
-      { observation: { state: "unknown", reason: "transport" } },
-      protocol,
-      new AbortController().signal,
-      true,
-    );
-  } finally {
-    stop();
-  }
-  return events;
-}

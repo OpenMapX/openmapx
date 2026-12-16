@@ -52,7 +52,7 @@ import {
   targetSchema,
   uuid,
 } from "./control-records";
-import { dataUpdatePlanSchema } from "./data-update-records";
+import { hostDataCommandSchema } from "./data-update-records";
 import {
   type ChildCell,
   type ControlPlannedChild,
@@ -268,6 +268,18 @@ function requestedAdmission(
       opsOperationFingerprint(parsed.data) !== execution.operationFingerprint
     )
       throw Error("Admitted operation body mismatch");
+  } else if (input.kind.startsWith("data.")) {
+    const command = hostDataCommandSchema.parse(input.operation);
+    if (
+      installation.role !== "host-cli" ||
+      state.fixedChildId ||
+      execution.principal !== "host-cli" ||
+      input.parent ||
+      input.leaseChild ||
+      command.kind !== input.kind ||
+      controlDigest(command) !== execution.operationFingerprint
+    )
+      throw Error("Expected a host data command");
   } else if (input.kind === "service.update") {
     // The host operator's own `openmapx services update`: no operation of the
     // agent's protocol, so never an execution of the agent, a child it starts,
@@ -288,6 +300,8 @@ function requestedAdmission(
   } else if (
     ![
       "transit-sync",
+      "link-current",
+      "clean-data",
       "download-osm",
       "download-fonts",
       "convert-overpass",
@@ -452,8 +466,8 @@ export const leaseChildRefSchema = z.strictObject({ leaseId: uuid, childKey: uui
  */
 export type ControlDelegation = DataControlDelegation;
 /**
- * The child data-manager received from the agent or the host CLI. The
- * caller's token says who sent it; data-manager never reads the lease store.
+ * Data Manager accepts configuration fences from the agent and data steps
+ * from the host CLI. Each requires its issuer’s own token.
  * A child without a lease runs under its parent's deadline only.
  */
 export function inspectRemoteDelegation(
@@ -474,10 +488,9 @@ export function inspectRemoteDelegation(
         delegation.targets.length !== 0 ||
         controlDigest(delegation.owner) !== controlDigest(delegation.parent)
       : delegation.targets.length === 0) ||
-    !(
-      (transportPrincipal === "ops-agent" && (issuer === "ops-agent" || issuer === "host-cli")) ||
-      (transportPrincipal === "host-cli" && issuer === "host-cli")
-    )
+    (delegation.phase === "configuration-fence"
+      ? transportPrincipal !== "ops-agent" || issuer !== "ops-agent"
+      : transportPrincipal !== "host-cli" || issuer !== "host-cli")
   )
     throw Error("Delegation caller mismatch");
   const verifiedParent = Object.freeze(
@@ -811,7 +824,14 @@ function receiptSettlement(
       receipt.result =
         handle.kind === "artifactTransfer.import"
           ? artifactPublicationResultSchema.parse(receipt.result)
-          : parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
+          : handle.kind === "data.update"
+            ? z
+                .strictObject({
+                  completed: z.literal(true),
+                  dataWorkflow: dataWorkflowReceiptSchema,
+                })
+                .parse(receipt.result)
+            : parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
       const result = receipt.result as { outcome?: string };
       // A restored import published nothing.
       if (handle.kind === "artifactTransfer.import" && result.outcome === "not_committed")
@@ -1084,8 +1104,7 @@ export async function cancelControlExecution(
   });
 }
 /**
- * Issues a child that runs only under this execution's deadline: the fixed
- * CLI's data workflow, or a data-manager data phase. The parent holds no
+ * Issues a Data Manager step under the host CLI command's deadline. The parent holds no
  * lease; the reserved phase records the child before it is sent.
  */
 export async function attestParentExecution(
@@ -1105,19 +1124,15 @@ export async function attestParentExecution(
   if (await handle.installation.leases.read(rootLeaseId(handle.execution)))
     throw Error("Deadline-only parent must not hold targets");
   if (
-    child.recipient === "fixed-cli"
-      ? child.phase !== "data-workflow" || handle.installation.installation.role !== "ops-agent"
-      : child.recipient !== "data-manager" ||
-        !["osm", "transit", "fonts", "data-step"].includes(child.phase)
+    handle.installation.installation.role !== "host-cli" ||
+    child.recipient !== "data-manager" ||
+    !["osm", "transit", "fonts", "data-step"].includes(child.phase)
   )
     throw Error("Unauthorized deadline-only edge");
   if (["osm", "transit", "fonts"].includes(child.phase) && handle.kind !== "data.update")
     throw Error("Only Full Update may delegate data phases");
   verifyDeadlineEdge(handle.kind, child.phase, child.recipient, plan.kind);
-  const childKey =
-    child.recipient === "fixed-cli"
-      ? fixedChildSpawn(handle.installation, uuid.parse(child.childKey), child.execution).childKey
-      : randomUUID();
+  const childKey = randomUUID();
   const delegation = dataControlDelegationSchema.parse({
     leaseId: null,
     childKey,
@@ -1154,13 +1169,6 @@ export function verifyDeadlineEdge(
     "data.searchIndexBuild": "search-index-build",
     "data.notablePlacesBuild": "notable-places-build",
   };
-  if (
-    recipient === "fixed-cli" &&
-    phase === "data-workflow" &&
-    childKind === parentKind &&
-    childPhaseKinds[phase].includes(parentKind)
-  )
-    return;
   if (
     recipient === "data-manager" &&
     ((["osm", "transit", "fonts"].includes(phase) && parentKind === "data.update") ||
@@ -1210,8 +1218,6 @@ const spawnIntentSchema = z.strictObject({
   reservations: z.array(controlChildReservationSchema).max(64).optional(),
   execution: executionRefSchema,
   operation: opsOperationSchema,
-  dataUpdatePlan: dataUpdatePlanSchema.optional(),
-  dataWorkflowInitial: dataWorkflowReceiptSchema.optional(),
   args: z.array(z.string().max(4096)).max(64),
   serviceIds: targetSchema,
   admittedAt: z.number().int().nonnegative().safe(),
@@ -1238,8 +1244,6 @@ export async function retainFixedCliSpawnIntent(
     args: readonly string[];
     plan?: readonly ControlPlannedChild[];
     reservations?: readonly ControlChildReservation[];
-    dataUpdatePlan?: import("./data-update-records").DataUpdatePlan;
-    dataWorkflowInitial?: import("../ops/job-evidence").DataWorkflowReceipt;
   },
 ): Promise<void> {
   if (handle.installation.installation.role !== "ops-agent" || handle.installation.fixedChildId)
@@ -1271,8 +1275,6 @@ export async function retainFixedCliSpawnIntent(
       parent: handle.execution,
       execution: input.execution,
       operation,
-      ...(input.dataUpdatePlan ? { dataUpdatePlan: input.dataUpdatePlan } : {}),
-      ...(input.dataWorkflowInitial ? { dataWorkflowInitial: input.dataWorkflowInitial } : {}),
       args: input.args,
       serviceIds: plan.serviceIds,
       admittedAt: Date.now(),
@@ -1292,45 +1294,6 @@ export function fixedCliArguments(operation: import("../ops/contract").OpsOperat
         "--expected-configuration-revision",
         operation.expectedConfigurationRevisionId,
       ];
-    case "data.link":
-      return ["data", "link"];
-    case "data.clean":
-      return ["data", "clean", operation.dataTypeId];
-    case "data.update":
-      return [
-        "data",
-        "update",
-        ...(operation.regionId ? [operation.regionId] : []),
-        ...(operation.countryCodes?.length
-          ? ["--countries", operation.countryCodes.join(",")]
-          : []),
-        ...(operation.failFast ? ["--fail-fast"] : []),
-      ];
-    case "data.overtureConflate":
-      return [
-        "data",
-        "overture-conflate",
-        operation.regionId,
-        ...(operation.restart ? ["--restart"] : []),
-      ];
-    case "data.downloadOsm":
-      return ["data", "download", "osm", ...(operation.regionId ? [operation.regionId] : [])];
-    case "data.downloadFonts":
-      return ["data", "download", "fonts"];
-    case "data.convertOverpass":
-      return ["data", "convert", "overpass", ...(operation.regionId ? [operation.regionId] : [])];
-    case "data.overtureSync":
-      return ["data", "overture-sync", operation.regionId];
-    case "data.overturePull":
-      return ["data", "overture-pull", operation.regionId];
-    case "data.overtureIngest":
-      return ["data", "overture-ingest", operation.regionId];
-    case "data.overtureExtract":
-      return ["data", "overture-extract", operation.regionId];
-    case "data.searchIndexBuild":
-      return ["data", "search-index", "build", operation.regionId];
-    case "data.notablePlacesBuild":
-      return ["data", "notable-places", "build"];
     default:
       throw Error("This fixed CLI control consumer is unavailable");
   }
@@ -1464,9 +1427,8 @@ export function validateControlChildReservations(input: {
     )
       throw Error("Invalid immutable child reservation");
     if (
-      (slot.recipient === "fixed-cli" && slot.phase === "data-workflow") ||
-      (slot.recipient === "data-manager" &&
-        ["osm", "transit", "fonts", "data-step"].includes(slot.phase))
+      slot.recipient === "data-manager" &&
+      ["osm", "transit", "fonts", "data-step"].includes(slot.phase)
     )
       verifyDeadlineEdge(input.kind, slot.phase, slot.recipient, slot.kind);
     else verifyFiniteControlEdge(input.role, input.kind, slot.phase, slot.recipient);

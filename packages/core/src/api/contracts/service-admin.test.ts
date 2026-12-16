@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { serviceManifestSchema } from "@openmapx/extension-contracts/service";
 import { describe, expect, it } from "vitest";
 import { OPS_RESULT_SCHEMAS, RELEASE_ROOT_HOLD_REASONS } from "../../ops/contract";
+import { dataInspectionResultSchema } from "../../services/data-manager/contracts/inventory";
 import { routeJsonSchema } from "../schema";
 import type { AdminOperation } from "./admin";
 import * as contracts from "./index";
@@ -449,8 +450,8 @@ describe("canonical complete service administration contracts", () => {
       expect(statusFields.engineHolds.safeParse([wider]).success).toBe(false);
     }
   });
-  it("derives complete data inventory from actual ops schemas and keeps public backup count names", () => {
-    expect(OPS_RESULT_SCHEMAS["data.inspect"].parse(data)).toEqual(data);
+  it("derives complete data inventory from the Data Manager schema and keeps public backup count names", () => {
+    expect(dataInspectionResultSchema.parse(data)).toEqual(data);
     expect(response("getAdminServiceData", 200, { ...data, fetchedAt: at })).toEqual({
       ...data,
       fetchedAt: at,

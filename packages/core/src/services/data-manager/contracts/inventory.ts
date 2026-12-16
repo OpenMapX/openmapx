@@ -126,3 +126,9 @@ export const dataInspectionResultSchema = z.strictObject({
     .max(10),
   motisTransitous: motisTransitousInventory,
 });
+
+export type DataInventory = z.infer<typeof dataInspectionResultSchema>;
+export const dataInspectionQuerySchema = z.strictObject({
+  osmLimit: z.coerce.number().int().min(1).max(500).optional(),
+  osmOffset: z.coerce.number().int().min(0).max(1000000).optional(),
+});

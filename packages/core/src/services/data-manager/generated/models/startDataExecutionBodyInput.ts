@@ -24,6 +24,16 @@ export type StartDataExecutionBodyInput =
       acknowledgeLicenseChanges: boolean;
     }
   | {
+      kind: "link-current";
+      /** @pattern ^cfg1_[A-Za-z0-9_-]{43}$ */
+      revisionId: string;
+    }
+  | {
+      kind: "clean-data";
+      /** @pattern ^[a-z0-9][a-z0-9-]{0,63}$ */
+      target: string;
+    }
+  | {
       kind: "download-osm";
       /**
        * @minLength 1

@@ -1,33 +1,17 @@
-/** Wiring acceptance: real production agent/default registered CLI/HTTP/SQL and
- * signed containment. Synthetic download workers and native Docker I/O keep
- * this test independent of public downloads and graph-container images. */
-import { randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+/// <reference lib="es2024" />
+// The real API job handler uses the API workspace’s ES2024 standard library.
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
-import { createControlRootOperationKey, OpsClient, type OpsOperation } from "@openmapx/core/ops";
+import { inspectDataInventory, unwrapDataManagerResponse } from "@openmapx/core/data-manager-sdk";
 import { services } from "@openmapx/core/server";
-import { build } from "esbuild";
 import Fastify from "fastify";
 import postgres from "postgres";
-import { assert, expect, it } from "vitest";
+import { expect, it } from "vitest";
+import { handleDataOperationJob } from "../../../../../apps/api/src/services/admin-job-handlers";
+import { dataManagerOptions } from "../../../../../apps/api/src/services/data-manager-options";
 import { ownedServiceHost } from "../../../../../apps/ops-agent/src/__fixtures__/owned-service-host";
-import { configurationPayloadSource } from "../../../../../apps/ops-agent/src/configuration-payload-source";
-import { configurationPolicyRevision } from "../../../../../apps/ops-agent/src/configured-resource-authority";
-import { openOpsJobJournal } from "../../../../../apps/ops-agent/src/journal";
-import { createProductionRegistryResourceClaimer } from "../../../../../apps/ops-agent/src/policy";
-import { dispatchOpsOperation } from "../../../../../apps/ops-agent/src/runtime";
-import { buildOpsAgentServer } from "../../../../../apps/ops-agent/src/server";
 import { heldTargets } from "../../../../../packages/core/src/build-artifacts/__fixtures__/held-targets";
 import { dataJobsSince } from "../../../__tests__/helpers/job-rows";
 import { registerApi } from "../../api";
@@ -47,92 +31,32 @@ it.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )(
-  "awaits the original transit child before native graph commands and generation, after a lost admission response",
+  "runs Admin Full Update, inventory, link and clean without an agent after losing the transit admission response",
   async () => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Owned PostgreSQL required");
-    const bundle = mkdtempSync(join(tmpdir(), "omx-full-update-bundle-"));
-    // The bundled GTFS decoder's createRequire resolves from this entry.
-    symlinkSync(
-      resolve("packages/mobility-formats/node_modules"),
-      join(bundle, "node_modules"),
-      "dir",
-    );
-    await build({
-      entryPoints: [resolve("packages/cli/__tests__/fixtures/single-data-cli-process.ts")],
-      outfile: join(bundle, "cli.mjs"),
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      target: "node24",
-      tsconfig: resolve("packages/cli/tsconfig.json"),
-      banner: {
-        js: `import {createRequire as fixtureCreateRequire} from 'node:module';const require=fixtureCreateRequire(${JSON.stringify(resolve("packages/cli/package.json"))});`,
-      },
-    });
-    const host = await ownedServiceHost({
-        withHardlinks: true,
-        extraServiceIds: ["osrm", "motis-feed-proxy", "motis-staging"],
-        defaultCliEntry: join(bundle, "agent.mjs"),
-      }),
+    const host = await ownedServiceHost({ withHardlinks: true }),
       data = join(host.infraDir, "data"),
       sql = postgres(url, { max: 4 });
     const keys = [
-        "OPENMAPX_ROOT_DIR",
-        "DATA_MANAGER_URL",
-        "OPENMAPX_TEST_FIXED_DM_TARGET",
-        "NODE_OPTIONS",
-        "DATA_MANAGER_TOKEN_FILE",
-        "POSTGRES_PASSWORD",
-        "BETTER_AUTH_SECRET",
-        "DOMAIN",
-        "PATH",
-      ] as const,
-      prior = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-    process.env.DOMAIN = "example.test";
-    process.env.OPENMAPX_ROOT_DIR = host.root;
-    // The fixed CLI the agent runs presents the agent's own token.
-    const agentToken = "synthetic-full-update-token-" + "d".repeat(32);
-    process.env.DATA_MANAGER_TOKEN_FILE = join(bundle, "data-manager-ops-agent-token");
-    writeFileSync(process.env.DATA_MANAGER_TOKEN_FILE, agentToken, { mode: 0o600 });
-    process.env.POSTGRES_PASSWORD = "synthetic-full-update-password-" + "p".repeat(32);
-    process.env.BETTER_AUTH_SECRET = "synthetic-full-update-secret-" + "s".repeat(32);
-    const service = host.loaded.find((s) => s.manifest.id === "osrm");
-    assert.isDefined(service);
-    service.manifest.buildCommand = "openmapx services build osrm";
-    writeFileSync(join(service.directory, "service.json"), JSON.stringify(service.manifest));
-    const docker = join(bundle, "docker"),
-      commands = join(bundle, "docker-commands.jsonl");
-    writeFileSync(
-      docker,
-      `#!${process.execPath}\nconst fs=require('node:fs'),path=require('node:path'),a=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(commands)},JSON.stringify(a)+'\\n');if(a[0]==='run'){const m=a[a.indexOf('-v')+1];if(m&&m.endsWith(':/data'))fs.writeFileSync(path.join(m.slice(0,-6),'region.osrm.mldgr'),'synthetic-graph');}if(a.includes('ps'))process.stdout.write('');\n`,
-      { mode: 0o700 },
-    );
-    chmodSync(docker, 0o700);
-    process.env.PATH = `${bundle}:${process.env.PATH}`;
+      "DATA_MANAGER_URL",
+      "DATA_MANAGER_TOKEN_FILE",
+      "OPENMAPX_ALLOWED_REGIONS",
+      "OPENMAPX_ALLOWED_COUNTRIES",
+    ] as const;
+    const prior = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    const agentToken = "t".repeat(43);
+    process.env.DATA_MANAGER_TOKEN_FILE = join(host.root, "api-token");
+    writeFileSync(process.env.DATA_MANAGER_TOKEN_FILE, `${agentToken}-api`, { mode: 0o600 });
+    process.env.OPENMAPX_ALLOWED_REGIONS = "europe/germany";
+    process.env.OPENMAPX_ALLOWED_COUNTRIES = "DE";
     const dm = control.openControlInstallation({
         infraDir: host.infraDir,
         role: "data-manager",
         serviceIds: DATA_MANAGER_CONTROL_SERVICE_IDS,
       }),
-      agentInstallation = control.openControlInstallation({
-        infraDir: host.infraDir,
-        role: "ops-agent",
-        serviceIds: host.loaded.map((s) => s.manifest.id).sort(),
-      }),
       journal = control.createDataExecutionControlJournal(dm, sql),
       fence = createDataConfigurationMaintenance(sql, dm);
-    const publicationFailures: Record<string, string> = {};
-    const publishContained = journal.verifyContainedTerminal;
-    journal.verifyContainedTerminal = async (execution) => {
-      try {
-        return await publishContained(execution);
-      } catch (error) {
-        publicationFailures[execution.operationKey] =
-          error instanceof Error ? (error.stack ?? error.message) : String(error);
-        throw error;
-      }
-    };
     await fence.startup();
     // Job rows are shared by every fixture; this test's are those admitted since it began.
     const startedAt = Date.now(),
@@ -153,6 +77,7 @@ it.skipIf(
     const effects: string[] = [];
     const dispatcher = createDataExecutionDispatcher({
       dataDir: data,
+      configurationInfraDir: host.infraDir,
       state: new StateStore(data),
       sql,
       singleFlight,
@@ -187,7 +112,7 @@ it.skipIf(
             await retainDataPublication();
             return { kind: input.kind, completed: true };
           }
-          throw Error("Unexpected synthetic download worker");
+          return dispatcher.dispatch(input, context);
         },
       }),
       receiver = createDataExecutionReceiver({
@@ -198,14 +123,9 @@ it.skipIf(
         operationsPolicy,
       }),
       app = Fastify();
-    const responses: { status: number; payload: string }[] = [];
     let admissions = 0;
     app.addHook("onSend", async (request, reply, payload) => {
       if (request.method === "POST" && request.url === "/executions") {
-        responses.push({
-          status: reply.statusCode,
-          payload: typeof payload === "string" ? payload.slice(0, 1000) : "non-string",
-        });
         admissions++;
         if (admissions === 2) reply.raw.destroy();
       }
@@ -218,6 +138,7 @@ it.skipIf(
     });
     registerApi(app, {
       dataDir: data,
+      configurationInfraDir: host.infraDir,
       operationsPolicy,
       executionReceiver: receiver,
     });
@@ -225,187 +146,64 @@ it.skipIf(
     const address = app.server.address();
     if (!address || typeof address === "string") throw Error("DM address missing");
     process.env.DATA_MANAGER_URL = `http://127.0.0.1:${address.port}`;
-    process.env.OPENMAPX_TEST_FIXED_DM_TARGET = process.env.DATA_MANAGER_URL;
-    process.env.NODE_OPTIONS =
-      `${process.env.NODE_OPTIONS ?? ""} --import=${new URL("../../../../../apps/ops-agent/src/test-fixtures/fixed-cli-data-manager-preload.mjs", import.meta.url).href}`.trim();
-    const agentJournal = await openOpsJobJournal(services.agentStatePaths(host.infraDir).journal),
-      token = "a".repeat(43),
-      tokenFile = join(bundle, "token");
-    writeFileSync(tokenFile, token, { mode: 0o600 });
-    let actualFailure: unknown;
-    const agent = buildOpsAgentServer({
-      dispatch: async (op, runtime, context) => {
-        try {
-          return await dispatchOpsOperation(runtime, op, context);
-        } catch (error) {
-          actualFailure = error;
-          throw error;
-        }
-      },
-      runtime: host.runtime,
-      journal: agentJournal,
-      controlInstallation: agentInstallation,
-      tokens: { api: token, "data-manager": "d".repeat(43) },
-      resourceClaimer: createProductionRegistryResourceClaimer({
-        services: host.loaded.map((s) => ({
-          serviceId: s.manifest.id,
-          enabled: s.enabled,
-          isBuiltIn: s.isBuiltIn,
-          selectionAuthority: s,
-        })),
-        loadAuthority: async () => {
-          const a = await host.loadAuthority();
-          return {
-            revisionId: configurationPolicyRevision(a.revisionId),
-            configurationAuthorityRevision: a.revisionId,
-            services: a.services.map((s) => ({
-              serviceId: s.manifest.id,
-              enabled: s.enabled,
-              isBuiltIn: s.isBuiltIn,
-              selectionAuthority: s,
-            })),
-          };
+    const run = async (operation: string, input: Record<string, unknown> = {}) => {
+      const context = {
+        jobId: randomUUID(),
+        payload: { operation, version: 1, input },
+        signal: AbortSignal.timeout(25000),
+        checkpointResult: {} as Record<string, unknown>,
+        log: async () => {},
+        setProgress: async () => {},
+        checkpoint: async (value: Record<string, unknown>) => {
+          context.checkpointResult = structuredClone(value);
         },
-        enabledServiceIds: () => new Set(["data-manager", "motis", "osrm"]),
-        trustedData: configurationPayloadSource,
-        ownedServices: host.owned,
-        resourceAuthority: {
-          allowRegion: (kind, id) => kind === "data.update" && id === "europe/germany",
-          allowCountry: (kind, id) => kind === "data.update" && id === "DE",
-        },
-      }),
-    });
-    await agent.listen({ host: "127.0.0.1", port: 0 });
-    const agentAddress = agent.server.address();
-    if (!agentAddress || typeof agentAddress === "string") throw Error("Agent address missing");
-    const client = new OpsClient({ baseUrl: `http://127.0.0.1:${agentAddress.port}`, tokenFile });
-    let operationId: string | undefined, rootOperationKey: string | undefined;
+      };
+      return handleDataOperationJob(context);
+    };
     try {
-      const operation: OpsOperation = {
-          kind: "data.update",
-          regionId: "europe/germany",
-          countryCodes: ["DE"],
-        },
-        deadlineAt = Date.now() + 240000,
-        key = createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
-        admitted = await client.execute(operation, {
-          operationKey: key,
-          execution: { requestedDeadlineAt: deadlineAt },
-        });
-      if (admitted.execution !== "async") throw Error("Async Full Update required");
-      const admittedId = admitted.operationId;
-      operationId = admittedId;
-      rootOperationKey = key;
-      let transitStartTimeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          started,
-          new Promise((_, reject) => {
-            transitStartTimeout = setTimeout(() => reject(Error("Transit did not start")), 60000);
-          }),
-        ]);
-      } finally {
-        clearTimeout(transitStartTimeout);
-      }
+      await expect(run("update", { countries: "fr" })).rejects.toThrow("allow-list");
+      expect(admissions).toBe(0);
+      const update = run("update", { region: "europe/germany" });
+      await Promise.race([started, update]);
       expect(effects).toEqual(["download-osm", "transit-sync"]);
-      expect(services.currentConfigurationGeneration(host.infraDir)).toBe(host.initial.revisionId);
-      expect(existsSync(commands) ? readFileSync(commands, "utf8") : "").not.toContain(
-        "osrm-extract",
-      );
-      expect(heldTargets(dirname(data)).includes("osrm")).toBe(false);
       releaseTransit();
-      const until = Date.now() + 90000;
-      let terminal = await client.status(operation.kind, admittedId);
-      while (
-        !["succeeded", "failed", "timed_out", "terminated"].includes(terminal.state) &&
-        !actualFailure &&
-        Date.now() < until
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        terminal = await client.status(operation.kind, admittedId);
-      }
-      expect(terminal).toMatchObject({
-        state: "succeeded",
-        result: {
-          completed: true,
-          dataWorkflow: { phase: "complete", completedBuildIds: ["osrm"] },
-        },
-      });
-      expect(admissions).toBe(3);
-      expect(effects).toEqual(["download-osm", "transit-sync", "download-fonts"]);
-      // The final generation's plan went through /link under the update's own
-      // lease: data-manager took no lease of its own for it.
-      const links = await sql<{ status: string; execution_input: { leaseId: string | null } }[]>`
-        SELECT status, execution_input FROM data_manager.job WHERE kind = 'generation-link'`;
-      expect(links).toHaveLength(1);
-      expect(links[0]).toMatchObject({ status: "succeeded" });
-      expect(links[0]?.execution_input.leaseId).toEqual(expect.any(String));
-      expect(readFileSync(commands, "utf8")).toContain("osrm-extract");
-      expect(existsSync(join(data, "osrm-graph/region.osrm.mldgr"))).toBe(true);
-      expect(services.currentConfigurationGeneration(host.infraDir)).not.toBe(
-        host.initial.revisionId,
+      await update;
+      expect(admissions).toBe(4);
+      expect(effects).toEqual(["download-osm", "transit-sync", "download-fonts", "link-current"]);
+      const inventory = unwrapDataManagerResponse(
+        await inspectDataInventory({}, dataManagerOptions()),
       );
-      expect(heldTargets(dirname(data)).includes("osrm")).toBe(false);
-    } catch (error) {
-      const witnessProblems: Record<string, string> = {};
-      for (const row of await ownRows()) {
-        try {
-          control.assertDataManagerTerminal(row.execution, row.status);
-          witnessProblems[row.input.kind] = "verified";
-        } catch (problem) {
-          witnessProblems[row.input.kind] =
-            problem instanceof Error ? (problem.stack ?? problem.message) : String(problem);
-        }
-      }
-      if (operationId)
-        console.info(
-          "Full Update synthetic diagnostics",
-          {
-            effects,
-            admissions,
-            responses,
-            witnessProblems,
-            publicationFailures,
-            actualFailure: actualFailure instanceof Error ? actualFailure.stack : actualFailure,
-            rows: (await ownRows()).map((row) => ({
-              kind: row.input.kind,
-              status: row.status,
-              finishedAt: row.finishedAt,
-            })),
-            commands: existsSync(commands) ? readFileSync(commands, "utf8") : "",
-          },
-          await client.status("data.update", operationId),
-          await client.events(operationId),
-        );
-      throw error;
+      expect(inventory.osm.total).toBe(1);
+      const source = join(data, "source-osm/input.pbf"),
+        target = join(data, "motis/osm-pbf/input.pbf");
+      expect(statSync(target).ino).toBe(statSync(source).ino);
+      await run("link");
+      expect(services.currentConfigurationGeneration(host.infraDir)).toBe(host.initial.revisionId);
+      await run("clean", { target: "osm" });
+      expect(existsSync(join(data, "osm"))).toBe(false);
+      expect(existsSync(source)).toBe(true);
+      const rows = await ownRows();
+      expect(rows).toHaveLength(6);
+      expect(
+        rows.every((r) => r.trigger === "api" && r.status.status === "succeeded" && !r.parent),
+      ).toBe(true);
+      await expect.poll(() => heldTargets(host.infraDir)).toEqual([]);
+      await expect(run("download-osm", { region: "europe/france" })).rejects.toThrow("HTTP 403");
+      expect(await ownRows()).toHaveLength(6);
     } finally {
       releaseTransit();
-      agent.server.closeAllConnections();
-      await agent.close();
+      await runtime.close();
       app.server.closeAllConnections();
       await app.close();
-      await runtime.close();
-      for (const row of await dataJobsSince(sql, store, 0))
-        if (
-          row.status.admittedAt >= startedAt ||
-          (rootOperationKey &&
-            row.parent &&
-            "execution" in row.parent &&
-            [
-              control.controlChildOperationKey(rootOperationKey, "data-workflow", 0),
-              control.controlChildOperationKey(rootOperationKey, "data-finalization", 1),
-            ].includes(row.parent.execution.operationKey))
-        )
-          await sql`DELETE FROM data_manager.job WHERE id=${row.status.id} AND operation_key=${row.status.operationKey}`;
+      for (const row of await ownRows())
+        await sql`DELETE FROM data_manager.job WHERE id=${row.status.id}`;
       control.closeControlInstallation(dm);
-      control.closeControlInstallation(agentInstallation);
       await sql.end();
       for (const key of keys) {
         if (prior[key] === undefined) delete process.env[key];
         else process.env[key] = prior[key];
       }
       rmSync(host.cleanupRoot, { recursive: true, force: true });
-      rmSync(bundle, { recursive: true, force: true });
     }
   },
   180000,

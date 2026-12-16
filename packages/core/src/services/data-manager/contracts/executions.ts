@@ -30,6 +30,11 @@ const ordinaryInputs = [
     diffDigest: dataFingerprintSchema,
     acknowledgeLicenseChanges: z.boolean(),
   }),
+  z.strictObject({ kind: z.literal("link-current"), revisionId: dataRevisionSchema }),
+  z.strictObject({
+    kind: z.literal("clean-data"),
+    target: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  }),
   regional("download-osm"),
   z.strictObject({ kind: z.literal("download-fonts") }),
   regional("convert-overpass"),
@@ -154,6 +159,8 @@ export const dataExecutionResultSchema = z
       generationId: dataFingerprintSchema.nullable(),
       reason: z.string().max(1024).nullable(),
     }),
+    z.strictObject({ kind: z.literal("link-current"), hardlinks: hardlinkApplySummarySchema }),
+    z.strictObject({ kind: z.literal("clean-data") }),
     regional("download-osm").extend({
       sizeBytes: dataEpochSchema,
       md5: z
@@ -205,6 +212,8 @@ export const dataExecutionStatusSchema = z
     kind: z.enum([
       "catalog.validate",
       "catalog.activate",
+      "link-current",
+      "clean-data",
       "download-osm",
       "download-fonts",
       "convert-overpass",

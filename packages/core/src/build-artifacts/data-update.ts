@@ -3,9 +3,7 @@
 import { dirname } from "node:path";
 import { z } from "zod";
 import { canonicalJson } from "../ops/canonical-json";
-import type { OpsOperation } from "../ops/contract";
 import type { ExecutionRef } from "../ops/execution-ref";
-import { opsOperationFingerprint } from "../ops/fingerprint";
 import { dataWorkflowReceiptSchema } from "../ops/job-evidence";
 import {
   currentConfigurationGeneration,
@@ -13,29 +11,23 @@ import {
 } from "../services/configuration-generation";
 import type { DataManagerTransport } from "../services/data-manager/transport";
 import { resolvePlatformConfiguration } from "../services/platform-configuration";
-import type { ControlInstallation } from "./control-records";
 import { controlDigest } from "./control-records";
 import { readDataManagerTerminal } from "./data-manager-terminal";
 import {
   createDataUpdatePlan,
   type DataUpdatePlan,
   dataUpdatePlanSchema,
+  type HostDataCommand,
+  hostDataCommandFingerprint,
 } from "./data-update-records";
 import { dataUpdateHostDefaults, dataUpdateSourcesDigest } from "./data-update-sources";
-import {
-  type ExecutionHandle,
-  lookupControlChildPhase,
-  lookupControlChildPhaseAttempt,
-  openFixedChildInstallation,
-  restoreAdmittedControlExecution,
-  verifyControlEffectSettlement,
-} from "./execution-record";
-import { closeControlInstallation, readPrivateRecord, writePrivateRecord } from "./private-records";
+import { type ExecutionHandle, lookupControlChildPhase } from "./execution-record";
+import { readPrivateRecord, writePrivateRecord } from "./private-records";
 
 export function planDataUpdate(options: {
   infraDir: string;
   parent: ExecutionRef;
-  operation: Extract<OpsOperation, { kind: "data.update" }>;
+  operation: Extract<HostDataCommand, { kind: "data.update" }>;
   serviceIds: readonly string[];
   defaultRegion?: string;
   defaultCountries?: string;
@@ -82,24 +74,14 @@ function validate(authority: ExecutionHandle, plan: DataUpdatePlan) {
   const s = authority;
   if (
     s.kind !== "data.update" ||
-    opsOperationFingerprint(plan.operation) !== s.execution.operationFingerprint
+    hostDataCommandFingerprint(plan.operation) !== s.execution.operationFingerprint
   )
     throw Error("Original Full Update authority required");
-  const ownRoot = controlDigest(plan.parent) === controlDigest(s.execution);
-  const child = [plan.dataReservation, plan.finalizationReservation].find(
-    (r) =>
-      r.execution.operationKey === s.execution.operationKey &&
-      r.execution.executionId === s.execution.executionId,
-  );
-  if (!ownRoot && !child) throw Error("Foreign Full Update plan");
-  const expected = ownRoot
-    ? s.execution.executor === "host-cli"
-      ? plan.dataChildren
-      : [plan.dataReservation, plan.finalizationReservation]
-    : child === plan.dataReservation
-      ? plan.dataChildren
-      : [];
-  if (canonicalJson(s.reservations) !== canonicalJson(expected))
+  if (
+    s.execution.executor !== "host-cli" ||
+    controlDigest(plan.parent) !== controlDigest(s.execution) ||
+    canonicalJson(s.reservations) !== canonicalJson(plan.dataChildren)
+  )
     throw Error("Full Update phase plan changed");
 }
 export function retainDataUpdatePlan(authority: ExecutionHandle, value: DataUpdatePlan): void {
@@ -171,55 +153,34 @@ export async function verifyDataUpdatePrerequisites(
     infraDir = dirname(handle.installation.dataRoot);
   if (
     controlDigest(plan.parent) !== controlDigest(handle.execution) ||
-    opsOperationFingerprint(plan.operation) !== handle.execution.operationFingerprint ||
+    hostDataCommandFingerprint(plan.operation) !== handle.execution.operationFingerprint ||
     currentConfigurationGeneration(infraDir) !== plan.revisionId ||
     dataUpdateSourcesDigest(infraDir) !== plan.sourcesDigest
   )
     throw Error("Original Full Update sources changed");
-  let childInstallation: ControlInstallation | undefined;
-  try {
-    let dataHandle = handle;
-    if (handle.execution.executor === "ops-agent") {
-      const attempt = await lookupControlChildPhaseAttempt(handle, {
-        phase: "data-workflow",
-        ordinal: 0,
-      });
-      if (!attempt) throw Error("Full Update data phase not admitted");
-      childInstallation = openFixedChildInstallation({
-        infraDir,
-        child: { leaseId: attempt.leaseId, childKey: attempt.childKey },
-      });
-      dataHandle = await restoreAdmittedControlExecution(childInstallation, attempt.execution);
-      const settlement = await verifyControlEffectSettlement(childInstallation, attempt.execution);
-      if (settlement.outcome !== "committed" || settlement.publication !== "committed")
-        throw Error("Full Update data phase unsettled");
-    }
-    const receipt = readDataWorkflowProgress(dataHandle);
+  const receipt = readDataWorkflowProgress(handle);
+  if (
+    receipt.phase !== "build" ||
+    receipt.children.length !== 3 ||
+    receipt.children.some((c) => c.status !== "succeeded")
+  )
+    throw Error("Full Update data checkpoint missing");
+  if (!transport) throw Error("Full Update prerequisites are read from data-manager");
+  for (const [index, slot] of plan.dataChildren.entries()) {
+    const bound = await lookupControlChildPhase(handle, slot);
+    if (!bound) throw Error("Full Update prerequisite missing");
+    const child = receipt.children[index],
+      terminal = await readDataManagerTerminal(bound.execution, transport, signal);
     if (
-      receipt.phase !== "build" ||
-      receipt.children.length !== 3 ||
-      receipt.children.some((c) => c.status !== "succeeded")
+      !child ||
+      child.operationKey !== bound.execution.operationKey ||
+      child.jobId !== bound.execution.executionId ||
+      child.fingerprint !== bound.execution.fingerprint ||
+      child.deadlineAt !== bound.execution.deadlineAt ||
+      terminal.status !== "succeeded" ||
+      terminal.publication !== "committed"
     )
-      throw Error("Full Update data checkpoint missing");
-    if (!transport) throw Error("Full Update prerequisites are read from data-manager");
-    for (const [index, slot] of plan.dataChildren.entries()) {
-      const bound = await lookupControlChildPhase(dataHandle, slot);
-      if (!bound) throw Error("Full Update prerequisite missing");
-      const child = receipt.children[index],
-        terminal = await readDataManagerTerminal(bound.execution, transport, signal);
-      if (
-        !child ||
-        child.operationKey !== bound.execution.operationKey ||
-        child.jobId !== bound.execution.executionId ||
-        child.fingerprint !== bound.execution.fingerprint ||
-        child.deadlineAt !== bound.execution.deadlineAt ||
-        terminal.status !== "succeeded" ||
-        terminal.publication !== "committed"
-      )
-        throw Error("Full Update prerequisite did not complete");
-    }
-    return receipt;
-  } finally {
-    if (childInstallation) closeControlInstallation(childInstallation);
+      throw Error("Full Update prerequisite did not complete");
   }
+  return receipt;
 }

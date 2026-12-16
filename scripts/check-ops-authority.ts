@@ -353,10 +353,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
       }
       // The agent's own state (job journal, configuration candidates, privacy
       // scratch, stores). The API reads the integration store and its records, Traefik its own
-      // files and web the update status, and nothing else; every other
-      // service, data-manager above all, must not be able to reach
-      // it, by whichever form of source. A source this gate cannot resolve is
-      // refused rather than assumed to be safe.
+      // files, web the update status and Data Manager the configuration generation.
       if (source !== "@docker-socket") {
         const path = checkoutPath(serviceId, source);
         if (path === null) {
@@ -373,6 +370,11 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           ) &&
           !(serviceId === "traefik" && AGENT_TRAEFIK_FILES.has(path) && readOnly) &&
           !(serviceId === WEB_SERVICE && path === UPDATE_STATUS_STATE && readOnly) &&
+          !(
+            serviceId === "data-manager" &&
+            readOnly &&
+            path === `${AGENT_STATE}/ops-agent/configuration`
+          ) &&
           !(serviceId === "data-manager" && DATA_MANAGER_STATE.has(path))
         ) {
           violations.push({

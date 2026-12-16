@@ -3,17 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { hostDataCommandFingerprint } from "../../build-artifacts";
 import { retainAdmittedControlExecution } from "../../build-artifacts/execution-record";
 import {
   closeControlInstallation,
   openControlInstallation,
   provisionControlDirectories,
 } from "../../build-artifacts/private-records";
-import {
-  createControlRootOperationKey,
-  executionFingerprint,
-  opsOperationFingerprint,
-} from "../../ops";
+import { createControlRootOperationKey, executionFingerprint } from "../../ops";
 import { openAdminDataWorkflow } from "../admin-data-workflow";
 
 const roots: string[] = [];
@@ -37,7 +34,7 @@ async function fixture() {
   };
   const admittedAt = Date.now(),
     deadlineAt = admittedAt + 60000,
-    operationFingerprint = opsOperationFingerprint(operation);
+    operationFingerprint = hostDataCommandFingerprint(operation);
   const execution = {
     executor: "host-cli" as const,
     principal: "host-cli" as const,

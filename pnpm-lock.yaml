@@ -553,9 +553,6 @@ importers:
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
-      '@openmapx/transitous-core':
-        specifier: workspace:^
-        version: link:../../packages/transitous-core
       fastify:
         specifier: ^5.12.7
         version: 5.12.8

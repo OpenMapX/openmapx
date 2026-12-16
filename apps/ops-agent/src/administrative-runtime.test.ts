@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
-import { type OpsOperation, parseOpsResult, type ServiceBatchResult } from "@openmapx/core/ops";
+import { parseOpsResult, type ServiceBatchResult } from "@openmapx/core/ops";
 import { services as coreServices, services } from "@openmapx/core/server";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
@@ -22,15 +22,13 @@ import {
   createDefaultFixedCli,
   createDefaultReleaseEffects,
   inspectBackupAuthority,
-  inspectDataTypeAuthority,
-  inspectRegionAuthority,
   loadConfiguredResourceAuthority,
   readBackupLabels,
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
 import { BackupClaims } from "./backup-claims";
-import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
+import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";
 
 // The descriptor-anchored readers need `/proc/self/fd`. Elsewhere each opened
 // descriptor is linked into a temporary anchor directory under its path, so
@@ -38,8 +36,8 @@ import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } f
 // read file contents.
 const descriptorAnchors = vi.hoisted((): string[] => []);
 const beforeList = vi.hoisted(() => vi.fn<(components: readonly string[]) => void>());
-vi.mock("./descriptor-file", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./descriptor-file")>();
+vi.mock("@openmapx/core/build-artifacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@openmapx/core/build-artifacts")>();
   const { mkdtempSync: makeAnchor, symlinkSync } = await import("node:fs");
   const { tmpdir: temporaryDirectory } = await import("node:os");
   const { join: joinPath } = await import("node:path");
@@ -1221,26 +1219,6 @@ describe("the fixed CLI", () => {
 });
 
 describe("administrative data runtime", () => {
-  it("validates region and data-type IDs against agent-owned authority", () => {
-    expect(inspectRegionAuthority("europe/germany")).toBe(true);
-    expect(inspectRegionAuthority("europe/invented")).toBe(false);
-    expect(inspectRegionAuthority("../etc")).toBe(false);
-    expect(inspectRegionAuthority("--region")).toBe(false);
-    const services = [
-      {
-        manifest: {
-          produces: [{ type: "osm-pbf" }],
-          consumes: [{ type: "tile-fonts" }],
-        },
-      },
-    ];
-    expect(inspectDataTypeAuthority(services, "osm-pbf")).toBe(true);
-    expect(inspectDataTypeAuthority(services, "osm")).toBe(true);
-    expect(inspectDataTypeAuthority(services, "all")).toBe(true);
-    expect(inspectDataTypeAuthority(services, "unknown")).toBe(false);
-    expect(inspectDataTypeAuthority(services, "--all")).toBe(false);
-  });
-
   it("loads exact canonical region/country authority with a revision that changes on refresh", () => {
     const first = loadConfiguredResourceAuthority({
       OPENMAPX_ALLOWED_REGIONS: "europe/germany,planet",
@@ -1261,105 +1239,6 @@ describe("administrative data runtime", () => {
         OPENMAPX_ALLOWED_REGIONS: "europe/germany,europe/germany",
       }),
     ).toThrow("Resource authority configuration rejected");
-  });
-
-  it("requires owned data workflows and maps only the remaining legacy CLI leaves", async () => {
-    const rootDir = temporaryRoot();
-    const calls: string[][] = [];
-    const runtime = createUnavailableRuntime();
-    createAdministrativeRuntime(runtime, {
-      rootDir,
-      runFixedCli: async (args) => {
-        calls.push([...args]);
-      },
-    });
-    const operations: OpsOperation[] = [
-      { kind: "data.downloadOsm", regionId: "europe/germany" },
-      { kind: "data.downloadFonts" },
-      {
-        kind: "data.update",
-        regionId: "europe/germany",
-        countryCodes: ["DE", "AT"],
-        failFast: true,
-      },
-      { kind: "data.convertOverpass", regionId: "europe/germany" },
-      { kind: "data.link" },
-      { kind: "data.clean", dataTypeId: "osm" },
-      { kind: "data.generateApiKeys", catalogRevisionId: "transitous-fixed-v1" },
-      { kind: "data.overtureSync", regionId: "europe/germany" },
-      { kind: "data.overturePull", regionId: "europe/germany" },
-      { kind: "data.overtureIngest", regionId: "europe/germany" },
-      { kind: "data.overtureExtract", regionId: "europe/germany" },
-      { kind: "data.overtureConflate", regionId: "europe/germany", restart: true },
-      { kind: "data.searchIndexBuild", regionId: "europe/germany" },
-    ];
-    const owned = new Set([
-      "data.downloadOsm",
-      "data.downloadFonts",
-      "data.update",
-      "data.convertOverpass",
-      "data.overtureSync",
-      "data.overturePull",
-      "data.overtureIngest",
-      "data.overtureExtract",
-      "data.overtureConflate",
-      "data.searchIndexBuild",
-    ]);
-    for (const operation of operations) {
-      if (owned.has(operation.kind))
-        await expect(
-          dispatchOpsOperation(runtime, operation, context(operation.kind)),
-        ).rejects.toThrow("Host update required");
-      else if (operation.kind === "data.generateApiKeys")
-        await expect(
-          dispatchOpsOperation(runtime, operation, context(operation.kind)),
-        ).rejects.toThrow("Typed adapter is not wired");
-      else await dispatchOpsOperation(runtime, operation, context(operation.kind));
-    }
-    expect(calls).toEqual([
-      ["data", "link"],
-      ["data", "clean", "osm"],
-    ]);
-    expect(calls.flat()).not.toContain("transitous-fixed-v1");
-  });
-
-  it("returns bounded data inventory from the agent-owned root without a host path", async () => {
-    const rootDir = temporaryRoot();
-    const dataRoot = join(rootDir, "infra", "docker", "data");
-    mkdirSync(join(dataRoot, "osm"), { recursive: true, mode: 0o700 });
-    mkdirSync(join(dataRoot, "valhalla"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(dataRoot, "osm", "germany-latest.osm.pbf"), "pbf", { mode: 0o600 });
-    const runtime = createUnavailableRuntime();
-    createAdministrativeRuntime(runtime, {
-      rootDir,
-      runFixedCli: async () => undefined,
-    });
-
-    const result = await dispatchOpsOperation(
-      runtime,
-      { kind: "data.inspect" },
-      context("data.inspect"),
-    );
-    expect(result.osm).toMatchObject({
-      items: [
-        {
-          filename: "germany-latest.osm.pbf",
-          sizeBytes: 3,
-          region: null,
-          fingerprintState: "missing",
-        },
-      ],
-      total: 1,
-      unavailable: false,
-    });
-    expect(result.builds).toContainEqual(
-      expect.objectContaining({ target: "valhalla", built: false, readiness: "unknown" }),
-    );
-    expect(result.motisTransitous).toMatchObject({
-      configFound: false,
-      capabilityState: "missing",
-    });
-    expect(JSON.stringify(result)).not.toContain(rootDir);
   });
 });
 
@@ -2431,7 +2310,7 @@ describe("fixed CLI execution context", () => {
     let settled = false;
     const completion = createDefaultFixedCli(root, join(root, "agent.mjs"))([], {
       execution,
-      operationKind: "data.update",
+      operationKind: "configurationMaintenance.apply",
       signal: new AbortController().signal,
       emitLog: () => undefined,
     });

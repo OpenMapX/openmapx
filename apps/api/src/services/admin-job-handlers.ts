@@ -1,4 +1,4 @@
-import { executeAdminJobOperation } from "./admin-job-ops";
+import { runAdminDataOperation } from "./admin-data-children";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import type { JobContext } from "./job-runner";
 
@@ -25,11 +25,9 @@ export async function handleDataOperationJob(ctx: JobContext): Promise<Record<st
   if (!parsed.ok) throw new Error(`Invalid input for data operation ${id}: ${parsed.error}`);
 
   const operation = definition.effect(parsed.input);
-  const result: unknown = await executeAdminJobOperation(ctx, operation, `admin-job.data.${id}`);
+  await runAdminDataOperation(ctx, operation);
   const resourceId =
-    typeof result === "object" && result !== null && "resourceId" in result
-      ? result.resourceId
-      : undefined;
+    operation.kind === "update" ? undefined : (operation.region ?? operation.target);
   return {
     operation: id,
     ...(typeof resourceId === "string" && resourceId ? { resourceId } : {}),

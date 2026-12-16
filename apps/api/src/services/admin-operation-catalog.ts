@@ -1,4 +1,3 @@
-import { OPS_OPERATION_KINDS, type OpsOperation } from "@openmapx/core/ops";
 import { z } from "zod";
 import {
   countriesSchema,
@@ -12,7 +11,7 @@ import {
  *
  * One entry describes everything the browser form, the request validation,
  * the audit trail, and the job handler need. The effect is fixed trusted
- * code: it maps validated input onto an ops-agent operation and can never
+ * code: it maps validated input onto a Data Manager request and can never
  * introduce commands, paths, environment variables, or URLs of its own.
  */
 
@@ -65,10 +64,18 @@ export interface AdminOperationContract {
   defaults: Readonly<Record<string, AdminOperationFormValue>>;
 }
 
+export type DataOperation = {
+  kind: AdminOperationId;
+  region?: string;
+  countries?: string[];
+  failFast?: boolean;
+  target?: string;
+  restart?: boolean;
+};
 export interface AdminOperationDefinition<S extends z.ZodObject> extends AdminOperationContract {
   input: S;
-  /** Fixed trusted effect. Pure: validated input to an agent operation. */
-  effect: (input: z.output<S>) => OpsOperation;
+  /** Fixed trusted effect. Pure: validated input to a data operation. */
+  effect: (input: z.output<S>) => DataOperation;
   /** Redacted, human-readable lines shown before confirmation. Pure. */
   preview: (input: z.output<S>) => string[];
   /** Redacted audit details. Defaults to the validated input. Pure. */
@@ -121,8 +128,8 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [regionField("Leave empty to use the configured default region.")],
     defaults: { region: "" },
     effect: (input) => ({
-      kind: "data.downloadOsm",
-      ...(input.region ? { regionId: input.region } : {}),
+      kind: "download-osm",
+      ...(input.region ? { region: input.region } : {}),
     }),
     preview: (input) => [withRegion("Download OSM extract for", input.region)],
   }),
@@ -136,7 +143,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     input: z.strictObject({}),
     fields: [],
     defaults: {},
-    effect: () => ({ kind: "data.downloadFonts" }),
+    effect: () => ({ kind: "download-fonts" }),
     preview: () => ["Download map glyphs into the data directory"],
   }),
   defineOperation({
@@ -144,7 +151,8 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     version: 1,
     group: "osm",
     title: "Full Update Pipeline",
-    description: "Refreshes OSM data, then runs the dependent build and link steps.",
+    description:
+      "Refreshes OSM, transit and map glyphs, then syncs hardlinks. Run prepared service builds on the host.",
     risk: "normal",
     input: z.strictObject({
       region: optionalRegionSchema,
@@ -169,13 +177,13 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     ],
     defaults: { region: "", countries: "", failFast: false },
     effect: (input) => ({
-      kind: "data.update",
-      ...(input.region ? { regionId: input.region } : {}),
-      ...(input.countries ? { countryCodes: input.countries } : {}),
+      kind: "update",
+      ...(input.region ? { region: input.region } : {}),
+      ...(input.countries ? { countries: input.countries } : {}),
       ...(input.failFast ? { failFast: true } : {}),
     }),
     preview: (input) => [
-      withRegion("Update OSM data and dependent builds for", input.region),
+      withRegion("Refresh OSM, transit and map glyphs and sync hardlinks for", input.region),
       input.countries
         ? `Limit transit imports to ${input.countries.join(", ")}`
         : "Import transit for all configured countries",
@@ -193,8 +201,8 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [regionField("Leave empty to use the configured default region.")],
     defaults: { region: "" },
     effect: (input) => ({
-      kind: "data.convertOverpass",
-      ...(input.region ? { regionId: input.region } : {}),
+      kind: "convert-overpass",
+      ...(input.region ? { region: input.region } : {}),
     }),
     preview: (input) => [withRegion("Convert OSM extract for Overpass:", input.region)],
   }),
@@ -208,7 +216,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     input: z.strictObject({}),
     fields: [],
     defaults: {},
-    effect: () => ({ kind: "data.link" }),
+    effect: () => ({ kind: "link" }),
     preview: () => ["Apply the hardlink plan and prune stale links"],
   }),
   defineOperation({
@@ -235,7 +243,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
       },
     ],
     defaults: { target: "all" },
-    effect: (input) => ({ kind: "data.clean", dataTypeId: input.target }),
+    effect: (input) => ({ kind: "clean", target: input.target }),
     preview: (input) => [
       `Remove local data files for target ${input.target}`,
       "Services depending on that data need a rebuild afterwards",
@@ -252,7 +260,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [requiredRegionField("Region whose Overture partition is imported.")],
     defaults: { region: "" },
     example: { region: "europe/germany" },
-    effect: (input) => ({ kind: "data.overtureSync", regionId: input.region }),
+    effect: (input) => ({ kind: "overture-sync", region: input.region }),
     preview: (input) => [`Sync Overture Places for ${input.region}`],
   }),
   defineOperation({
@@ -268,7 +276,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [requiredRegionField("Region for this recovery step.")],
     defaults: { region: "" },
     example: { region: "europe/germany" },
-    effect: (input) => ({ kind: "data.overturePull", regionId: input.region }),
+    effect: (input) => ({ kind: "overture-pull", region: input.region }),
     preview: (input) => [
       "Download the current release partition for this region without changing installed Places.",
       `Region: ${input.region}`,
@@ -292,7 +300,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [requiredRegionField("Region for this recovery step.")],
     defaults: { region: "" },
     example: { region: "europe/germany" },
-    effect: (input) => ({ kind: "data.overtureIngest", regionId: input.region }),
+    effect: (input) => ({ kind: "overture-ingest", region: input.region }),
     preview: (input) => [
       "Validate and atomically install the latest completed local release partition for this region.",
       `Region: ${input.region}`,
@@ -316,7 +324,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [requiredRegionField("Region for this recovery step.")],
     defaults: { region: "" },
     example: { region: "europe/germany" },
-    effect: (input) => ({ kind: "data.overtureExtract", regionId: input.region }),
+    effect: (input) => ({ kind: "overture-extract", region: input.region }),
     preview: (input) => [
       "Replace the OSM extraction workspace for the installed region using its downloaded PBF.",
       `Region: ${input.region}`,
@@ -348,8 +356,8 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     defaults: { region: "", restart: false },
     example: { region: "europe/germany" },
     effect: (input) => ({
-      kind: "data.overtureConflate",
-      regionId: input.region,
+      kind: "overture-conflate",
+      region: input.region,
       ...(input.restart ? { restart: true } : {}),
     }),
     preview: (input) => [
@@ -368,7 +376,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     fields: [requiredRegionField("Region whose OSM extract feeds the index.")],
     defaults: { region: "" },
     example: { region: "europe/germany" },
-    effect: (input) => ({ kind: "data.searchIndexBuild", regionId: input.region }),
+    effect: (input) => ({ kind: "search-index-build", region: input.region }),
     preview: (input) => [`Build the search index for ${input.region}`],
   }),
   defineOperation({
@@ -382,7 +390,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     input: z.strictObject({}),
     fields: [],
     defaults: {},
-    effect: () => ({ kind: "data.notablePlacesBuild" }),
+    effect: () => ({ kind: "notable-places-build" }),
     preview: () => ["Rebuild the notable-places index from Wikidata"],
   }),
 ];
@@ -457,13 +465,7 @@ export function validateAdminOperationCatalog(
       throw new Error(`${label} needs an example that satisfies its schema: ${sample.error}`);
     }
     const effect = definition.effect(sample.input);
-    if (
-      typeof effect.kind !== "string" ||
-      !effect.kind.startsWith("data.") ||
-      !OPS_OPERATION_KINDS.includes(effect.kind)
-    ) {
-      throw new Error(`${label} effect must use a known data. operation kind`);
-    }
+    if (effect.kind !== definition.id) throw new Error(`${label} effect must match its catalog ID`);
     if (definition.preview(sample.input).length === 0) {
       throw new Error(`${label} preview must produce at least one line`);
     }

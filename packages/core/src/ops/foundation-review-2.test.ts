@@ -4,46 +4,9 @@ import {
   OPS_MAX_RESULT_BYTES,
   parseOpsEventBatch,
   parseOpsJobStatusForKind,
-  parseOpsResult,
 } from "./contract";
 
 describe("second reviewed ops protocol", () => {
-  it("accepts safe slash region IDs in results and retained statuses", () => {
-    expect(
-      parseOpsResult("data.overtureSync", {
-        completed: true,
-        resourceId: "europe/germany",
-      }),
-    ).toEqual({ completed: true, resourceId: "europe/germany" });
-    expect(
-      parseOpsJobStatusForKind("data.overtureSync", {
-        version: 1,
-        admittedAt: 100,
-        deadlineAt: 1000,
-        fingerprint: "a".repeat(64),
-        operationId: "job1_regionOperation00",
-        operationKey: "opk1_regionOperation00",
-        kind: "data.overtureSync",
-        resourceId: "europe/germany",
-        state: "succeeded",
-        submittedAt: "2026-08-23T18:00:00.000Z",
-        updatedAt: "2026-08-23T18:00:01.000Z",
-        result: { completed: true, resourceId: "europe/germany" },
-      }),
-    ).toMatchObject({ resourceId: "europe/germany" });
-    for (const invalid of [
-      "/europe/germany",
-      "europe/../germany",
-      "europe/./germany",
-      "europe//germany",
-      "../germany",
-    ]) {
-      expect(() =>
-        parseOpsResult("data.overtureSync", { completed: true, resourceId: invalid }),
-      ).toThrow();
-    }
-  });
-
   it("reserves strict envelope overhead above the largest valid result", () => {
     expect(OPS_MAX_HTTP_RESPONSE_BYTES).toBeGreaterThan(OPS_MAX_RESULT_BYTES);
     expect(OPS_MAX_HTTP_RESPONSE_BYTES - OPS_MAX_RESULT_BYTES).toBeGreaterThanOrEqual(8 * 1024);

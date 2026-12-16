@@ -1,12 +1,12 @@
 import { DEFAULT_CATALOG_BRANCH } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
 import { ACTIVE_JOB_STATUSES, type DataJobStatus } from "@openmapx/core/jobs";
-import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import { and, asc, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { db } from "../db/index.js";
 import { dataManagerFeedState, dataManagerJob, dataManagerJobStage } from "../db/schema.js";
+import { dataManagerOptions } from "../services/data-manager-options";
 import { actorUserIdOrNull } from "../utils/actor.js";
 import { writeAuditLog } from "../utils/audit-log.js";
 import { systemMaintenanceLimit } from "../utils/rate-limit.js";
@@ -31,9 +31,6 @@ import { registerDataManagerAdminRoute } from "./data-manager-admin-contract.js"
  *     CI runner with a long-lived token.
  */
 
-const DATA_MANAGER_URL_DEFAULT = "http://localhost:4000";
-const DATA_MANAGER_PROXY_TIMEOUT_MS = 15_000;
-const DATA_MANAGER_PROXY_MAX_BYTES = 4 * 1024 * 1024;
 /** The job kind the durable transit pipeline writes for each sync. */
 const TRANSIT_SYNC_JOB_KIND = "transit-sync";
 /** Durable job statuses that have not finished yet. */
@@ -106,17 +103,6 @@ function authenticateDataManager(req: FastifyRequest): Promise<AuthResult> {
   const result = resolveDataManagerAuthentication(req);
   authenticatedRequests.set(req, result);
   return result;
-}
-
-function dataManagerOptions() {
-  return {
-    transport: dm.createDataManagerTransport({
-      baseUrl: envString("DATA_MANAGER_URL", DATA_MANAGER_URL_DEFAULT),
-      authToken: readDataManagerToken(),
-      requestTimeoutMs: DATA_MANAGER_PROXY_TIMEOUT_MS,
-      maxJsonBytes: DATA_MANAGER_PROXY_MAX_BYTES,
-    }),
-  };
 }
 
 interface LockSummary {

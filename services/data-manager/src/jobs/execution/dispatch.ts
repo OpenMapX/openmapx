@@ -6,6 +6,7 @@ import type {
   DataExecutionResult,
 } from "@openmapx/core/data-manager-contracts";
 import type postgres from "postgres";
+import { cleanData, linkCurrent } from "../../data-operations.js";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
 import { convertPbfToBz2ForRegion } from "../convert-overpass.js";
@@ -68,6 +69,7 @@ import {
 type Event = Record<string, unknown>;
 export function createDataExecutionDispatcher(deps: {
   dataDir: string;
+  configurationInfraDir?: string;
   state: StateStore;
   sql: postgres.Sql;
   singleFlight: SingleFlightController;
@@ -105,6 +107,19 @@ export function createDataExecutionDispatcher(deps: {
         emit(context.execution.executionId, { event: "progress", message }),
     };
     switch (input.kind) {
+      case "link-current":
+      case "clean-data": {
+        await context.assertForward();
+        await retainDataPublication();
+        await context.assertForward();
+        if (input.kind === "link-current")
+          return {
+            kind: input.kind,
+            hardlinks: linkCurrent(context.dataRoot, input.revisionId, deps.configurationInfraDir),
+          };
+        cleanData(context.dataRoot, input.target, deps.state);
+        return { kind: input.kind };
+      }
       case "download-osm": {
         const result = await downloadOsm({
           ...common,

@@ -86,6 +86,13 @@ export async function getDataExecutionRequest<T>(
 ): Promise<T> {
   return getDataExecutionBound<T>(url, options);
 }
+const getDataOperationDefaultsBound = bindDataManagerOperation("getDataOperationDefaults");
+export async function getDataOperationDefaultsRequest<T>(
+  url: string,
+  options?: DataManagerRequestOptions,
+): Promise<T> {
+  return getDataOperationDefaultsBound<T>(url, options);
+}
 const getDatasetsBound = bindDataManagerOperation("getDatasets");
 export async function getDatasetsRequest<T>(
   url: string,
@@ -241,6 +248,13 @@ export async function inspectDataConfigurationFenceRequest<T>(
   options?: DataManagerRequestOptions,
 ): Promise<T> {
   return inspectDataConfigurationFenceBound<T>(url, options);
+}
+const inspectDataInventoryBound = bindDataManagerOperation("inspectDataInventory");
+export async function inspectDataInventoryRequest<T>(
+  url: string,
+  options?: DataManagerRequestOptions,
+): Promise<T> {
+  return inspectDataInventoryBound<T>(url, options);
 }
 const inspectTransitSyncPreflightBound = bindDataManagerOperation("inspectTransitSyncPreflight");
 export async function inspectTransitSyncPreflightRequest<T>(

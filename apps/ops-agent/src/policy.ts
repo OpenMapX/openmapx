@@ -68,10 +68,7 @@ export function createRegistryResourcePolicy(options: {
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
   trustedData: TrustedOpsDataSource;
-  resourceAuthority?: Pick<
-    OpsResourcePolicy,
-    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
-  >;
+  resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
 }): OpsResourcePolicy {
   const services = new Set(options.serviceIds);
   return {
@@ -101,10 +98,6 @@ export function createRegistryResourcePolicy(options: {
       return decision.available && decision.execution === "direct";
     },
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
-    allowRegion: options.resourceAuthority?.allowRegion ?? (() => false),
-    allowCountry: options.resourceAuthority?.allowCountry ?? (() => false),
-    allowDataType: options.resourceAuthority?.allowDataType ?? (() => false),
-    allowCatalogRevision: options.resourceAuthority?.allowCatalogRevision ?? (() => false),
     allowTrustedRevision: () => false,
   };
 }
@@ -137,20 +130,6 @@ function claimedResourcePolicy(
       operation.kind === "backup.export.open" &&
       kind === operation.kind &&
       id === operation.backupId,
-    allowRegion: (kind, id) =>
-      "regionId" in operation &&
-      operation.regionId !== undefined &&
-      kind === operation.kind &&
-      id === operation.regionId,
-    allowCountry: (kind, id) =>
-      operation.kind === "data.update" &&
-      kind === operation.kind &&
-      (operation.countryCodes ?? []).includes(id),
-    allowDataType: (id) => operation.kind === "data.clean" && id === operation.dataTypeId,
-    allowCatalogRevision: (kind, id) =>
-      operation.kind === "data.generateApiKeys" &&
-      kind === operation.kind &&
-      id === operation.catalogRevisionId,
     allowTrustedRevision: (kind, id) => kind === operation.kind && revisions.has(id),
   };
 }
@@ -159,9 +138,6 @@ function registryPreflightPolicy(ordinary: OpsResourcePolicy): OpsResourcePolicy
   return {
     ...ordinary,
     allowBackup: () => true,
-    allowRegion: () => true,
-    allowDataType: () => true,
-    allowCatalogRevision: () => true,
     allowTrustedRevision: () => true,
   };
 }
@@ -211,10 +187,7 @@ export function createRegistryResourceClaimer(options: {
   retiredServiceIds?: ReadonlySet<string>;
   trustedData: TrustedOpsDataSource;
   registryRevision?: string;
-  resourceAuthority?: Pick<
-    OpsResourcePolicy,
-    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
-  >;
+  resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
 }): OpsResourceClaimer {
   const registeredServiceIds = new Set(options.serviceIds);
   const policy = createRegistryResourcePolicy({ ...options, serviceIds: registeredServiceIds });
@@ -347,10 +320,7 @@ export function createProductionRegistryResourceClaimer<
     creationDependencies?: readonly string[];
   }[];
   trustedData: TrustedOpsDataSource;
-  resourceAuthority?: Pick<
-    OpsResourcePolicy,
-    "allowBackup" | "allowRegion" | "allowCountry" | "allowDataType" | "allowCatalogRevision"
-  >;
+  resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
   enabledServiceIds?: (
     services: readonly Service[],
     retiredServiceIds: ReadonlySet<string>,

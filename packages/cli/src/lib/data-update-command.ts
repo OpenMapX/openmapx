@@ -1,4 +1,4 @@
-/** Concrete Full Update adapter shared by standalone and fixed CLI entrypoints. */
+/** Concrete Full Update adapter for the host operator. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -47,12 +47,12 @@ export async function runCliDataUpdate(options: {
     const operation = {
         kind: "data.update" as const,
         ...(options.region ? { regionId: options.region } : {}),
-        countryCodes: options.countries,
+        countryCodes: options.countries.map((country) => country.toUpperCase()),
         failFast: options.failFast,
       },
       admittedAt = Date.now(),
       deadlineAt = admittedAt + ops.opsExecutionBudget(operation.kind).processMs,
-      operationFingerprint = ops.opsOperationFingerprint(operation);
+      operationFingerprint = control.hostDataCommandFingerprint(operation);
     const execution = {
       executor: "host-cli" as const,
       principal: "host-cli" as const,
@@ -95,13 +95,7 @@ export async function runCliDataUpdate(options: {
     }
   }
   const { authority } = context,
-    plan = control.readDataUpdatePlan(authority),
-    managed = context.dataUpdatePlan;
-  const stage = managed
-    ? authority.execution.operationKey === plan.dataReservation.execution.operationKey
-      ? "data"
-      : "finalize"
-    : undefined;
+    plan = control.readDataUpdatePlan(authority);
   const store = await services.openAdminDataWorkflow({
     dataRoot: join(paths.infraDir, "data"),
     operationKey: authority.execution.operationKey,
@@ -118,12 +112,9 @@ export async function runCliDataUpdate(options: {
         failFast: plan.operation.kind === "data.update" && plan.operation.failFast === true,
         execution: authority.execution,
         signal: cliAcquisitionOptions().signal,
-        stage,
-        ...(context.dataWorkflowInitial ? { initialReceipt: context.dataWorkflowInitial } : {}),
       },
       {
         checkpoint: (receipt) => store.checkpoint(receipt),
-        checkpointAttempt: async (attempt) => control.retainCliDataAttempt(authority, attempt),
         runDataStep: (phase, input) => {
           let last = "";
           return runOwnedDataStep(input, options.transport, phase, async (status) => {
@@ -140,6 +131,7 @@ export async function runCliDataUpdate(options: {
             lease = await control.acquireArtifactTargetLease({
               serviceIds: control.controlRegisteredServiceIds(context.installation),
               owner: authority,
+              dataManager: options.transport,
               signal: cliAcquisitionOptions().signal,
             });
           try {
@@ -208,19 +200,17 @@ export async function runCliDataUpdate(options: {
         },
       },
     );
-    if (!managed) {
-      await control.retainControlEffectReceipt(authority, {
-        outcome: "committed",
-        publication: "committed",
-        receipt: { kind: "ops-result", result: { completed: true, dataWorkflow: receipt } },
-      });
-      if (lease) {
-        await control.settleArtifactTargetLeaseChild(
-          lease,
-          await control.verifyControlEffectSettlement(context.installation, authority.execution),
-        );
-        await releaseOwned(lease);
-      }
+    await control.retainControlEffectReceipt(authority, {
+      outcome: "committed",
+      publication: "committed",
+      receipt: { kind: "ops-result", result: { completed: true, dataWorkflow: receipt } },
+    });
+    if (lease) {
+      await control.settleArtifactTargetLeaseChild(
+        lease,
+        await control.verifyControlEffectSettlement(context.installation, authority.execution),
+      );
+      await releaseOwned(lease);
     }
     return receipt;
   } catch (error) {

@@ -5,9 +5,9 @@ import {
   sameDataFile,
   withDataDirectory,
 } from "@openmapx/core/build-artifacts";
-import type { OpsResultFor } from "@openmapx/core/ops";
+import type { DataInventory } from "@openmapx/core/data-manager-contracts";
 
-type Inventory = OpsResultFor<"data.inspect">["osm"];
+type Inventory = DataInventory["osm"];
 export function inspectOsmInventory(
   dataRoot: string,
   options: { osmLimit?: number; osmOffset?: number } = {},
@@ -78,7 +78,7 @@ export function inspectOsmInventory(
             sourceFingerprint = evidence.sha256;
             region = evidence.region;
           }
-        } catch (error) {
+        } catch (_error) {
           fingerprintState = "stale";
         }
         return {

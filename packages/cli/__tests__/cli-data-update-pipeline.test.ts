@@ -63,7 +63,6 @@ function status(step: "osm" | "transit" | "fonts", input: DataExecutionInput) {
 function effects() {
   const e = {
     checkpoint: vi.fn<DataUpdateEffects["checkpoint"]>(async () => {}),
-    checkpointAttempt: vi.fn<DataUpdateEffects["checkpointAttempt"]>(async () => {}),
     runDataStep: vi.fn(async (step: "osm" | "transit" | "fonts", input: DataExecutionInput) =>
       status(step, input),
     ),

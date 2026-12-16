@@ -8,7 +8,7 @@ import { getServiceRegistry } from "./service-registry";
 // variants serve the operation catalog. Both agree on the same shapes.
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/i;
-/** Mirrors the ops-contract `regionIdSchema`, which the agent enforces. */
+/** Region IDs are path segments under the configured deployment allow-list. */
 export const REGION_ID_RE = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
 /** Comma-separated ISO-3166 alpha-2/3 codes. */
 export const COUNTRIES_RE = /^[a-zA-Z]{2,3}(,[a-zA-Z]{2,3})*$/;
@@ -120,5 +120,6 @@ export const countriesSchema = z.preprocess(
       "Use comma-separated ISO country codes such as de,at,ch",
     )
     .transform((value) => value.toUpperCase().split(","))
+    .pipe(z.array(z.string()).max(64))
     .optional(),
 );

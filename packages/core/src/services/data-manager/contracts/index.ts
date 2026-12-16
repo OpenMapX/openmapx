@@ -6,6 +6,7 @@ export * from "./datasets";
 export * from "./executions";
 export * from "./headers";
 export * from "./indexes";
+export * from "./inventory";
 export * from "./offline";
 export * from "./operations";
 export * from "./overture";

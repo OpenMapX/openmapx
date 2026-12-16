@@ -199,69 +199,6 @@ describe("operation-specific authority policy", () => {
     expect(trustedClaims).toEqual([]);
   });
 
-  it("uses independent agent authority for typed data IDs without a caller snapshot", async () => {
-    const trustedClaims: string[] = [];
-    const claimer = createRegistryResourceClaimer({
-      serviceIds: ["valhalla"],
-      resourceAuthority: {
-        allowRegion: (_kind, regionId) => regionId === "europe/germany",
-        allowCountry: (_kind, countryCode) => ["DE", "AT"].includes(countryCode),
-        allowDataType: (dataTypeId) => dataTypeId === "osm",
-        allowCatalogRevision: (kind, revisionId) =>
-          kind === "data.generateApiKeys" && revisionId === "transitous-fixed-v1",
-      },
-      trustedData: {
-        claim: async (operation) => {
-          trustedClaims.push(operation.kind);
-          return null;
-        },
-      },
-    });
-    const signal = new AbortController().signal;
-    await expect(
-      claimer.claim(
-        { kind: "data.downloadOsm", regionId: "europe/germany" },
-        "a".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "data.update", regionId: "europe/germany", countryCodes: ["DE", "AT"] },
-        "h".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "data.update", regionId: "europe/germany", countryCodes: ["ZZ"] },
-        "i".repeat(64),
-        signal,
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      claimer.claim({ kind: "data.clean", dataTypeId: "osm" }, "b".repeat(64), signal),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "data.generateApiKeys", catalogRevisionId: "transitous-fixed-v1" },
-        "c".repeat(64),
-        signal,
-      ),
-    ).resolves.not.toBeNull();
-    await expect(
-      claimer.claim({ kind: "data.clean", dataTypeId: "unknown" }, "d".repeat(64), signal),
-    ).resolves.toBeNull();
-    await expect(
-      claimer.claim(
-        { kind: "data.overtureSync", regionId: "europe/germany/../../etc" } as never,
-        "e".repeat(64),
-        signal,
-      ),
-    ).resolves.toBeNull();
-    expect(trustedClaims).toEqual([]);
-  });
-
   it("refreshes custom service authority without restarting the agent", async () => {
     let enabled = new Set(["worker"]);
     let authority = {

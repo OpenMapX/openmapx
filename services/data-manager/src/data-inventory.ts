@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readlinkSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { OpsResultFor } from "@openmapx/core/ops";
+import type { DescriptorWriteModeOption } from "@openmapx/core/build-artifacts";
+import { readDescriptorAnchoredUtf8 } from "@openmapx/core/build-artifacts";
+import type { DataInventory } from "@openmapx/core/data-manager-contracts";
 import {
   type MotisConfigExpectations,
   parseMotisConfigExpectations,
 } from "@openmapx/transitous-core";
-import type { DescriptorWriteModeOption } from "./descriptor-file";
-import { readDescriptorAnchoredUtf8 } from "./descriptor-file";
 import { inspectOsmInventory } from "./osm-inventory";
 import { inspectPreparedInventory } from "./prepared-inventory";
 
@@ -16,7 +16,6 @@ const MAX_DIRECTORY_ENTRIES = 1024;
 const MAX_GBFS_SOURCES = 500;
 const MAX_TEXT = 2_048;
 
-type DataInventory = OpsResultFor<"data.inspect">;
 type MotisInventory = DataInventory["motisTransitous"];
 
 interface MobilityCapabilitySnapshot {
@@ -348,7 +347,7 @@ async function inspectMotis(dataRoot: string): Promise<MotisInventory> {
       capacity.freeDiskBytes >= 0
         ? capacity.freeDiskBytes
         : null,
-    // Catalog proposals belong to Data Manager; the agent no longer reads them.
+    // Catalog proposals have a separate review endpoint.
     pinProposalPending: false,
     crowdsourceState: "disabled-pending-review" as const,
     gbfsCatalog: inspectGbfsCatalog(dataRoot, motisDir),
@@ -441,11 +440,9 @@ async function inspectMotis(dataRoot: string): Promise<MotisInventory> {
 }
 
 export async function inspectDataInventory(
-  rootDir: string,
+  dataRoot: string,
   options: { osmLimit?: number; osmOffset?: number } = {},
 ): Promise<DataInventory> {
-  const infraDir = join(rootDir, "infra", "docker");
-  const dataRoot = join(infraDir, "data");
   const osm = inspectOsmInventory(dataRoot, options);
   return {
     osm,

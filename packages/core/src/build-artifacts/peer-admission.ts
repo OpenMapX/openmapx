@@ -5,7 +5,7 @@ import {
   type ControlTransportPrincipal,
   inspectRemoteDelegation,
 } from "./execution-record";
-/** Data-manager's receiver for executions the agent or the host CLI issued.
+/** Data-manager's receiver for data steps the host CLI issued.
  * The caller's token says who sent them; the delegation names them. */
 export function inspectDataExecutionAdmission(
   installation: ControlInstallation,

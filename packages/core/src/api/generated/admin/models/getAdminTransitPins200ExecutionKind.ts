@@ -7,6 +7,8 @@ export type GetAdminTransitPins200ExecutionKind =
 export const GetAdminTransitPins200ExecutionKind = {
   catalogvalidate: "catalog.validate",
   catalogactivate: "catalog.activate",
+  "link-current": "link-current",
+  "clean-data": "clean-data",
   "download-osm": "download-osm",
   "download-fonts": "download-fonts",
   "convert-overpass": "convert-overpass",

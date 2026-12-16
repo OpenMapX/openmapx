@@ -133,6 +133,14 @@ import type {
   GetDataExecution429,
   GetDataExecution500,
   GetDataExecution503,
+  GetDataOperationDefaults200,
+  GetDataOperationDefaults400,
+  GetDataOperationDefaults401,
+  GetDataOperationDefaults403,
+  GetDataOperationDefaults413,
+  GetDataOperationDefaults415,
+  GetDataOperationDefaults429,
+  GetDataOperationDefaults500,
   GetDatasets200,
   GetDatasets400,
   GetDatasets401,
@@ -320,6 +328,15 @@ import type {
   InspectDataConfigurationFence500,
   InspectDataConfigurationFence503,
   InspectDataConfigurationFenceParams,
+  InspectDataInventory200,
+  InspectDataInventory400,
+  InspectDataInventory401,
+  InspectDataInventory403,
+  InspectDataInventory413,
+  InspectDataInventory415,
+  InspectDataInventory429,
+  InspectDataInventory500,
+  InspectDataInventoryParams,
   InspectTransitSyncPreflight200,
   InspectTransitSyncPreflight400,
   InspectTransitSyncPreflight401,
@@ -487,6 +504,7 @@ import type {
   StartDataExecution409,
   StartDataExecution413,
   StartDataExecution415,
+  StartDataExecution422,
   StartDataExecution429,
   StartDataExecution500,
   StartDataExecution503,
@@ -517,6 +535,7 @@ import {
   getAppliedTrafficConditionsRequest,
   getCoverageEvidenceRequest,
   getDataExecutionRequest,
+  getDataOperationDefaultsRequest,
   getDatasetsRequest,
   getLiveRequest,
   getNotablePlacesStatusRequest,
@@ -539,6 +558,7 @@ import {
   headOfflinePackageArchiveRequest,
   inspectCatalogReviewRequest,
   inspectDataConfigurationFenceRequest,
+  inspectDataInventoryRequest,
   inspectTransitSyncPreflightRequest,
   linkRequest,
   lookupDataExecutionRequest,
@@ -591,6 +611,11 @@ export type startDataExecutionResponse415 = {
   status: 415;
 };
 
+export type startDataExecutionResponse422 = {
+  data: StartDataExecution422;
+  status: 422;
+};
+
 export type startDataExecutionResponse429 = {
   data: StartDataExecution429;
   status: 429;
@@ -616,6 +641,7 @@ export type startDataExecutionResponseError = (
   | startDataExecutionResponse409
   | startDataExecutionResponse413
   | startDataExecutionResponse415
+  | startDataExecutionResponse422
   | startDataExecutionResponse429
   | startDataExecutionResponse500
   | startDataExecutionResponse503
@@ -3161,6 +3187,169 @@ export const getStatus = async (
     ...options,
     method: "GET",
   });
+};
+
+export type inspectDataInventoryResponse200 = {
+  data: InspectDataInventory200;
+  status: 200;
+};
+
+export type inspectDataInventoryResponse400 = {
+  data: InspectDataInventory400;
+  status: 400;
+};
+
+export type inspectDataInventoryResponse401 = {
+  data: InspectDataInventory401;
+  status: 401;
+};
+
+export type inspectDataInventoryResponse403 = {
+  data: InspectDataInventory403;
+  status: 403;
+};
+
+export type inspectDataInventoryResponse413 = {
+  data: InspectDataInventory413;
+  status: 413;
+};
+
+export type inspectDataInventoryResponse415 = {
+  data: InspectDataInventory415;
+  status: 415;
+};
+
+export type inspectDataInventoryResponse429 = {
+  data: InspectDataInventory429;
+  status: 429;
+};
+
+export type inspectDataInventoryResponse500 = {
+  data: InspectDataInventory500;
+  status: 500;
+};
+
+export type inspectDataInventoryResponseSuccess = inspectDataInventoryResponse200 & {
+  headers: Headers;
+};
+export type inspectDataInventoryResponseError = (
+  | inspectDataInventoryResponse400
+  | inspectDataInventoryResponse401
+  | inspectDataInventoryResponse403
+  | inspectDataInventoryResponse413
+  | inspectDataInventoryResponse415
+  | inspectDataInventoryResponse429
+  | inspectDataInventoryResponse500
+) & {
+  headers: Headers;
+};
+
+export type inspectDataInventoryResponse =
+  | inspectDataInventoryResponseSuccess
+  | inspectDataInventoryResponseError;
+
+export const getInspectDataInventoryUrl = (params?: InspectDataInventoryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/datasets/inventory?${stringifiedParams}`
+    : `/datasets/inventory`;
+};
+
+export const inspectDataInventory = async (
+  params?: InspectDataInventoryParams,
+  options?: Parameters<typeof inspectDataInventoryRequest>[1],
+): Promise<inspectDataInventoryResponse> => {
+  return inspectDataInventoryRequest<inspectDataInventoryResponse>(
+    getInspectDataInventoryUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export type getDataOperationDefaultsResponse200 = {
+  data: GetDataOperationDefaults200;
+  status: 200;
+};
+
+export type getDataOperationDefaultsResponse400 = {
+  data: GetDataOperationDefaults400;
+  status: 400;
+};
+
+export type getDataOperationDefaultsResponse401 = {
+  data: GetDataOperationDefaults401;
+  status: 401;
+};
+
+export type getDataOperationDefaultsResponse403 = {
+  data: GetDataOperationDefaults403;
+  status: 403;
+};
+
+export type getDataOperationDefaultsResponse413 = {
+  data: GetDataOperationDefaults413;
+  status: 413;
+};
+
+export type getDataOperationDefaultsResponse415 = {
+  data: GetDataOperationDefaults415;
+  status: 415;
+};
+
+export type getDataOperationDefaultsResponse429 = {
+  data: GetDataOperationDefaults429;
+  status: 429;
+};
+
+export type getDataOperationDefaultsResponse500 = {
+  data: GetDataOperationDefaults500;
+  status: 500;
+};
+
+export type getDataOperationDefaultsResponseSuccess = getDataOperationDefaultsResponse200 & {
+  headers: Headers;
+};
+export type getDataOperationDefaultsResponseError = (
+  | getDataOperationDefaultsResponse400
+  | getDataOperationDefaultsResponse401
+  | getDataOperationDefaultsResponse403
+  | getDataOperationDefaultsResponse413
+  | getDataOperationDefaultsResponse415
+  | getDataOperationDefaultsResponse429
+  | getDataOperationDefaultsResponse500
+) & {
+  headers: Headers;
+};
+
+export type getDataOperationDefaultsResponse =
+  | getDataOperationDefaultsResponseSuccess
+  | getDataOperationDefaultsResponseError;
+
+export const getGetDataOperationDefaultsUrl = () => {
+  return `/datasets/defaults`;
+};
+
+export const getDataOperationDefaults = async (
+  options?: Parameters<typeof getDataOperationDefaultsRequest>[1],
+): Promise<getDataOperationDefaultsResponse> => {
+  return getDataOperationDefaultsRequest<getDataOperationDefaultsResponse>(
+    getGetDataOperationDefaultsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export type getDatasetsResponse200 = {
