@@ -13,8 +13,9 @@ import {
   integrationBindingRevision,
   systemSetting,
 } from "../../db/schema";
-import { reloadIntegrations } from "../../integration-host";
+import { failedIntegrationLoads, reloadIntegrations } from "../../integration-host";
 import { processLogger } from "../../process-logger";
+import { invalidateMapSettings } from "../../utils/map-settings";
 import { JobOwnershipLost, jobOwnership, mergeJobCheckpoint } from "../admin-job-state";
 import {
   withAdministrativeConfigurationJob,
@@ -22,13 +23,17 @@ import {
   withConfigurationWriteTransaction,
 } from "../administrative-configuration-writer-owner";
 import { upsertBinding } from "../capability-bindings";
-import { parseOverlay } from "../configuration-overlay";
-import { mergeOverlay } from "../configuration-preview";
 import { saveIntegrationConfigRow, saveIntegrationSecretRow } from "../configuration-row-store";
+import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../data-use-policy";
 import type { JobContext } from "../job-runner";
 import { withOsmQuerySettingsWrite } from "../osm-query-engine-state";
 import { type CredentialPlan, prepareCredentialPlan } from "./credential-preview";
-import { type MigrationPlan, prepareMigrationPlan, previewConfigurationMigration } from "./preview";
+import {
+  type MigrationPlan,
+  mergeTransferRows,
+  prepareMigrationPlan,
+  previewConfigurationMigration,
+} from "./preview";
 import { consumeMigrationStage, MigrationConflict, readMigrationStage } from "./staging";
 
 type MigrationProof = { sessionId: string; nonce: Buffer; importProofToken: string };
@@ -85,10 +90,11 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
       status: "pending",
     });
   const migration: MigrationResult = { operationId: ctx.jobId, outcome: "partial", steps };
+  const updates = Object.entries(settings).map(([key, value]) => ({ key, value }));
   await withOsmQuerySettingsWrite(
     Object.keys(settings),
-    () =>
-      withAdministrativeConfigurationJob(ctx, () =>
+    async () => {
+      await withAdministrativeConfigurationJob(ctx, () =>
         withAdministrativeConfigurationWriter(
           {
             actorId: input.actorId,
@@ -131,7 +137,7 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
                   tx,
                 );
               }
-              const rows = await mergeOverlay(read, parseOverlay(refreshed.overlay));
+              const rows = await mergeTransferRows(read, refreshed.overlay);
               for (const change of refreshed.overlay.changes) {
                 if (change.kind === "integration-config")
                   await saveIntegrationConfigRow(tx, change, rows, read);
@@ -184,17 +190,25 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
               if (!owned) throw new JobOwnershipLost();
             }),
         ),
-      ),
+      );
+      if (updates.length) {
+        invalidateMapSettings();
+        invalidateDataUsePolicy(updates);
+      }
+    },
     (error) =>
       processLogger.warn(
         { err: error },
         "OSM query settings could not be reloaded after the configuration migration",
       ),
   );
+  if (updates.length) await refreshDataUsePolicy();
   if (integrationIds.length) {
     try {
       await reloadIntegrations();
-      for (const step of steps) if (step.scope.startsWith("integration-")) step.status = "applied";
+      const failed = new Set(failedIntegrationLoads(integrationIds).map(({ id }) => id));
+      for (const step of steps)
+        if (step.scope.startsWith("integration-") && !failed.has(step.id)) step.status = "applied";
     } catch {
       processLogger.warn("Imported settings saved but integration reload failed");
     }

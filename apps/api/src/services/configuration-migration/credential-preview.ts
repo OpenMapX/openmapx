@@ -14,7 +14,7 @@ import {
   decryptCredentialTransfer,
   encryptCredentialTransfer,
 } from "./credential-transfer";
-import type { TransferOverlay } from "./preview";
+import { mergeTransferRows, type TransferOverlay } from "./preview";
 import {
   MigrationConflict,
   type MigrationStage,
@@ -154,6 +154,16 @@ export function credentialPlanPreview(
       plan.overlay.changes.length > 0,
   };
 }
+async function previewCredentialPlan(
+  payload: CredentialTransferPayload,
+  choices?: CredentialImportChoices,
+) {
+  const plan = await prepareCredentialPlan(payload, choices);
+  if (plan.overlay.changes.length && !plan.entries.some((e) => e.status === "denied"))
+    await withAdministrativeConfigurationRead({}, (read) => mergeTransferRows(read, plan.overlay));
+  return plan;
+}
+
 export async function previewCredentialTransfer(input: {
   actorId: string;
   envelope: unknown;
@@ -161,7 +171,7 @@ export async function previewCredentialTransfer(input: {
   choices?: CredentialImportChoices;
 }) {
   const payload = await decryptCredentialTransfer(input.actorId, input.envelope, input.passphrase),
-    plan = await prepareCredentialPlan(payload, input.choices),
+    plan = await previewCredentialPlan(payload, input.choices),
     stage = await retainMigrationStage({
       actorId: input.actorId,
       kind: "credentials",
@@ -177,7 +187,7 @@ export async function chooseCredentialTransferFields(input: {
 }) {
   const stage = await readMigrationStage({ ...input, kind: "credentials" }),
     old = stage.value as CredentialPlan,
-    plan = await prepareCredentialPlan(old.payload, input.choices),
+    plan = await previewCredentialPlan(old.payload, input.choices),
     next = await replaceMigrationStage({ ...input, kind: "credentials", value: plan });
   return credentialPlanPreview(next, plan);
 }

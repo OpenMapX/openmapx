@@ -18,6 +18,12 @@ import {
 } from "../../account/auth-policy";
 import { systemSetting } from "../../db/schema";
 import {
+  type AdministrativeConfigurationReadContext,
+  closeAdministrativeConfigurationRead,
+  openAdministrativeConfigurationRead,
+  withAdministrativeConfigurationReadScope,
+} from "../administrative-configuration-context";
+import {
   type AdministrativeConfigurationWriter,
   administrativeConfigurationState,
   withAdministrativeConfigurationRead,
@@ -25,6 +31,7 @@ import {
 import { type Overlay, parseOverlay } from "../configuration-overlay";
 import { integrationOwnershipSnapshot } from "../configuration-ownership-view";
 import { mergeOverlay } from "../configuration-preview";
+import { resolveIntegrationSnapshot } from "../configuration-source-fingerprint";
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingTargets } from "../extension-settings";
 import { bindingContentRevision, capturedBindingState } from "../integration-binding-state";
 import { isSetInEnvironment, matchesDeclaredType, SETTING_DEFS } from "../settings";
@@ -218,6 +225,24 @@ export async function prepareMigrationPlan(
     };
   });
 }
+/** Validate the resulting values, including overrides and secrets, before staging or saving. */
+export async function mergeTransferRows(
+  context: AdministrativeConfigurationReadContext,
+  overlay: TransferOverlay,
+) {
+  const rows = await mergeOverlay(context, parseOverlay(overlay));
+  if (!overlay.changes.length) return rows;
+  const proposed = openAdministrativeConfigurationRead(rows);
+  try {
+    await withAdministrativeConfigurationReadScope(proposed, () =>
+      resolveIntegrationSnapshot(proposed),
+    );
+    return rows;
+  } finally {
+    closeAdministrativeConfigurationRead(proposed);
+  }
+}
+
 export async function previewConfigurationMigration(
   raw: unknown,
   actorId: string,
@@ -225,9 +250,7 @@ export async function previewConfigurationMigration(
 ) {
   const plan = await prepareMigrationPlan(raw, writer);
   if (!plan.denials.length)
-    await withAdministrativeConfigurationRead({}, (read) =>
-      mergeOverlay(read, parseOverlay(plan.overlay)),
-    );
+    await withAdministrativeConfigurationRead({}, (read) => mergeTransferRows(read, plan.overlay));
   const stage = plan.denials.length
     ? {
         previewId: uuidv7(),

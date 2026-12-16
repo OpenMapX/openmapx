@@ -124,6 +124,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             configSchema: {
               properties: {
                 value: { type: "string", default: "default" },
+                providerOrder: { type: "array", items: { type: "string" } },
+                mode: { type: "string", enum: ["auto", "manual"] },
                 token: { type: "string", "x-openmapx-secret": true },
               },
             },
@@ -218,27 +220,52 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     });
 
-    it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
-      await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
+    async function stageDocument(imported: ConfigurationMigrationDocument) {
       const { jobRunner } = await import("../job-runner");
-      const original = services.readAppliedConfiguration(host.infraDir);
-      const imported = document("migrated");
-      imported.settings["osmQuery.primaryEngine"] = "overpass";
       const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
         actorId: "migration-admin",
         operationKey: createDurableOpsKey("migration.test.preview", randomUUID()),
         document: imported,
       });
       expect(preview.denials).toEqual([]);
-      expect(await state.fixture.db.select().from(integrationConfig)).toHaveLength(0);
-      const input = {
+      return {
+        actorId: "migration-admin",
+        operationKey: createDurableOpsKey("migration.test.apply", randomUUID()),
+        previewId: preview.previewId,
+        fingerprint: preview.fingerprint,
+        kind: "migration" as const,
+      };
+    }
+
+    it.each([
+      ["enabled", "false"],
+      ["providerOrder", ["one", 2]],
+      ["mode", "invalid"],
+    ] as const)("rejects an invalid %s before retaining a preview", async (key, value) => {
+      const { jobRunner } = await import("../job-runner");
+      const imported = document("invalid");
+      Object.assign(itemAt(imported.integrations, 0).config, { [key]: value });
+      await expect(
+        jobRunner.runImmediateConfigurationMigrationPreview({
           actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.apply", randomUUID()),
-          previewId: preview.previewId,
-          fingerprint: preview.fingerprint,
-          kind: "migration" as const,
-        },
-        result = await jobRunner.runImmediateConfigurationMigration(input);
+          operationKey: createDurableOpsKey("migration.test.invalid", randomUUID()),
+          document: imported,
+        }),
+      ).rejects.toThrow("Configuration acquisition unavailable");
+      expect(await state.fixture.sql`SELECT id FROM configuration_migration_preview`).toHaveLength(
+        0,
+      );
+    });
+
+    it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
+      await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
+      const { jobRunner } = await import("../job-runner");
+      const original = services.readAppliedConfiguration(host.infraDir);
+      const imported = document("migrated");
+      imported.settings["osmQuery.primaryEngine"] = "overpass";
+      const input = await stageDocument(imported);
+      expect(await state.fixture.db.select().from(integrationConfig)).toHaveLength(0);
+      const result = await jobRunner.runImmediateConfigurationMigration(input);
       expect(result.outcome).toBe("applied");
       expect(services.readAppliedConfiguration(host.infraDir)).toEqual(original);
       expect(
@@ -247,6 +274,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         )?.value,
       ).toBe("overpass");
       expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(result);
+      await expect(
+        jobRunner.runImmediateConfigurationMigration({
+          ...input,
+          operationKey: createDurableOpsKey("migration.test.duplicate", randomUUID()),
+        }),
+      ).rejects.toThrow();
       expect(
         (await state.fixture.db.select().from(integrationConfig)).map((r) => r.config.value),
       ).toEqual(["migrated", "migrated"]);
@@ -278,6 +311,117 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(JSON.stringify(portable)).not.toContain("***");
       expect(JSON.stringify(portable)).not.toContain("OPENMAPX_SECRETS_KEY");
     }, 90000);
+    it("validates the proposed rows again inside the apply transaction", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const { readMigrationStage, replaceMigrationStage } = await import("./staging");
+      const before = await state.fixture.db
+        .select()
+        .from(integrationConfig)
+        .orderBy(integrationConfig.integrationId);
+      const input = await stageDocument(document("invalid-at-apply"));
+      const stage = await readMigrationStage(input);
+      const plan = structuredClone(stage.value) as import("./preview").MigrationPlan;
+      const change = itemAt(plan.overlay.changes, 0);
+      if (change.kind !== "integration-config") throw Error("Missing integration settings");
+      change.set.enabled = "false";
+      itemAt(plan.document.integrations, 0).config.enabled = "false";
+      const { fingerprint } = await replaceMigrationStage({ ...input, value: plan });
+      await expect(
+        jobRunner.runImmediateConfigurationMigration({ ...input, fingerprint }),
+      ).rejects.toMatchObject({ failure: { message: "Configuration acquisition unavailable" } });
+      expect(
+        await state.fixture.db
+          .select()
+          .from(integrationConfig)
+          .orderBy(integrationConfig.integrationId),
+      ).toEqual(before);
+    });
+
+    it("refreshes cached map and data-use settings even without an integration change", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const { getDataUsePolicy } = await import("../data-use-policy");
+      const { loadMapSettings } = await import("../../utils/map-settings");
+      const input = await stageDocument({
+        ...document("unused"),
+        integrations: [],
+        settings: {
+          "basemap.provider": "openfreemap",
+          "dataUse.allowGreyArea": false,
+          "dataUse.allowNonCommercial": false,
+        },
+      });
+      expect((await loadMapSettings()).hostedBasemapProvider).toBe("auto");
+      expect((await getDataUsePolicy()).allowGreyArea).toBe(true);
+      expect((await jobRunner.runImmediateConfigurationMigration(input)).outcome).toBe("applied");
+      expect((await loadMapSettings()).hostedBasemapProvider).toBe("openfreemap");
+      expect(await getDataUsePolicy()).toEqual({ allowGreyArea: false, allowNonCommercial: false });
+    });
+
+    it("keeps committed rows but leaves the failed integration pending", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const input = await stageDocument(document("partial"));
+      const runtime = await import("../../integration-host");
+      const lookup = vi
+        .spyOn(runtime, "failedIntegrationLoads")
+        .mockReturnValueOnce([{ id: "alpha", phase: "setup", message: "Synthetic setup failure" }]);
+      try {
+        const result = await jobRunner.runImmediateConfigurationMigration(input);
+        expect(lookup).toHaveBeenCalledWith(["alpha", "beta"]);
+        expect(result.outcome).toBe("partial");
+        expect(result.steps).toContainEqual({
+          scope: "integration-config",
+          id: "alpha",
+          status: "pending",
+        });
+        expect(result.steps).toContainEqual({
+          scope: "integration-config",
+          id: "beta",
+          status: "applied",
+        });
+        expect(
+          (await state.fixture.db.select().from(integrationConfig)).map((r) => r.config.value),
+        ).toEqual(["partial", "partial"]);
+      } finally {
+        lookup.mockRestore();
+      }
+    });
+
+    it("recovers the committed checkpoint without repeating writes after an interrupted report", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const input = await stageDocument(document("interrupted"));
+      const { sql } = state.fixture;
+      await sql.unsafe(`CREATE FUNCTION refuse_report() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'synthetic report failure'; END $$`);
+      await sql.unsafe(`CREATE TRIGGER refuse_report BEFORE UPDATE ON admin_job FOR EACH ROW
+        WHEN (OLD.result ? 'migration' AND NEW.status = 'succeeded') EXECUTE FUNCTION refuse_report()`);
+      try {
+        await expect(jobRunner.runImmediateConfigurationMigration(input)).rejects.toThrow();
+      } finally {
+        await sql.unsafe("DROP TRIGGER refuse_report ON admin_job");
+      }
+      const job = itemAt(
+        await sql`SELECT result FROM admin_job WHERE type='configuration.migration.apply' AND status='running'`,
+        0,
+      );
+      expect(job.result.migration).toMatchObject({ outcome: "partial" });
+      const rows = () =>
+        sql`SELECT xmin::text, config FROM integration_config ORDER BY integration_id`;
+      const before = await rows();
+      expect(before.map((r) => r.config.value)).toEqual(["interrupted", "interrupted"]);
+      // Make both the ownership lease and the retry delay expire.
+      await sql`UPDATE admin_job SET
+        protocol=jsonb_set(protocol,'{observationLeaseUntil}','"2000-01-01T00:00:00.000Z"'),
+        result=jsonb_set(result,'{observation,nextCheckAt}','"2000-01-01T00:00:00.000Z"')
+        WHERE type='configuration.migration.apply' AND status='running'`;
+      expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(
+        job.result.migration,
+      );
+      expect(await rows()).toEqual(before);
+      expect(
+        await sql`SELECT action FROM admin_audit_log WHERE target_id=${input.previewId}`,
+      ).toHaveLength(1);
+    });
+
     it("refuses imported backup schedules and copy limits even without host overrides", async () => {
       const { jobRunner } = await import("../job-runner");
       const controls = {
@@ -482,14 +626,43 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           previewId: credentialPreview.previewId,
           intentFingerprint: credentialPreview.intentFingerprint,
           importProofToken: importProof,
-        },
-        imported = unwrapAdminResponse(
-          await applyAdminCredentialTransfer(
-            importBody,
-            { "idempotency-key": importKey },
-            { client },
-          ),
+        };
+      const snapshot = async () => ({
+        rows: await state.fixture.db.select().from(schema.integrationSecret),
+        proofs: await state.fixture.db.select().from(schema.adminActionReauthentication),
+        previews: await state.fixture.db.select().from(schema.configurationMigrationPreview),
+        audit: await state.fixture.db.select().from(schema.adminAuditLog),
+      });
+      const before = await snapshot();
+      const store = await import("../configuration-row-store");
+      const save = store.saveIntegrationSecretRow;
+      let wrote = false;
+      const fault = vi
+        .spyOn(store, "saveIntegrationSecretRow")
+        .mockImplementationOnce(async (...args) => {
+          await save(...args);
+          wrote = true;
+          throw Error("synthetic failure after secret write");
+        });
+      try {
+        const failed = await applyAdminCredentialTransfer(
+          importBody,
+          { "idempotency-key": randomUUID() },
+          { client },
         );
+        expect(wrote).toBe(true);
+        expect(failed.status).toBe(503);
+        expect(await snapshot()).toEqual(before);
+      } finally {
+        fault.mockRestore();
+      }
+      const imported = unwrapAdminResponse(
+        await applyAdminCredentialTransfer(
+          importBody,
+          { "idempotency-key": importKey },
+          { client },
+        ),
+      );
       expect(imported.outcome).toBe("applied");
       expect(
         unwrapAdminResponse(

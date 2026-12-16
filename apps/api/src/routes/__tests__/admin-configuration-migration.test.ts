@@ -5,6 +5,7 @@ import { mockAdminSession } from "../../test/auth";
 const mocks = vi.hoisted(() => ({
   session: null as unknown,
   preview: vi.fn(),
+  apply: vi.fn(),
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mocks.session } } }));
 vi.mock("../../services/configuration-migration/inventory", () => ({
@@ -13,7 +14,7 @@ vi.mock("../../services/configuration-migration/inventory", () => ({
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     runImmediateConfigurationMigrationPreview: mocks.preview,
-    runImmediateConfigurationMigration: vi.fn(),
+    runImmediateConfigurationMigration: mocks.apply,
   },
 }));
 
@@ -50,7 +51,19 @@ afterEach(async () => {
 it.each([
   { platform: { version: 1, domain: { source: "database", value: "other.example" } } },
   { serviceConfigs: [{ serviceId: "dawarich-app", config: { TIME_ZONE: "Europe/Berlin" } }] },
-])("refuses deployment values before staging a preview", async (extra) => {
+])("refuses deployment values in preview and apply requests", async (extra) => {
   expect((await preview(extra)).statusCode).toBe(400);
   expect(mocks.preview).not.toHaveBeenCalled();
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/admin/configuration-migration/apply",
+    headers: { "idempotency-key": "migration-apply-key-01" },
+    payload: {
+      previewId: "0199f402-a901-7000-8000-000000000001",
+      fingerprint: "a".repeat(64),
+      ...extra,
+    },
+  });
+  expect(response.statusCode).toBe(400);
+  expect(mocks.apply).not.toHaveBeenCalled();
 });
