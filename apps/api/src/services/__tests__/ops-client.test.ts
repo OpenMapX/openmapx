@@ -202,7 +202,7 @@ describe("bounded async ops helpers", () => {
     await expect(
       submitOpsOperationWithRecovery(
         fakeClient({ execute, lookup }),
-        { kind: "communityServices.inspect" },
+        { kind: "services.inspect" },
         "opk1_syncNotJournaled00000",
       ),
     ).rejects.toMatchObject({ errorClass: "runtime" });

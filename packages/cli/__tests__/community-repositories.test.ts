@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseOpsResult } from "@openmapx/core/ops";
+
 import type { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { classify } from "../../../apps/ops-agent/src/admission";
@@ -197,6 +197,20 @@ describe("community repository store", () => {
     );
     expect(inspected).toMatchObject({ valid: true, missingHostPaths: ["/srv/missing"] });
     expect(asked).toEqual(["/srv/missing", "/srv/present"]);
+  });
+
+  it("checks a pinned host preview without creating the installed store", async () => {
+    const { store, community, root } = fixture({ [FIRST]: firstSnapshot });
+    const scratch = join(root, "scratch");
+    mkdirSync(scratch, { mode: 0o700 });
+    const inspected = await store.inspect(
+      { kind: "serviceRepository.inspect", url: URL, ref: FIRST, serviceIds: ["community-live"] },
+      signal(),
+      scratch,
+    );
+    expect(inspected).toMatchObject({ valid: true, commit: FIRST });
+    expect(readdirSync(scratch)).toEqual([]);
+    expect(existsSync(community)).toBe(false);
   });
 
   it("inspects a repository without installing it and explains problems", async () => {
@@ -795,7 +809,6 @@ describe("a repository this release cannot run", () => {
         extensionId: "live-bundle",
         requiredPlatform: "9.0",
         reason: "platform",
-        hasContainer: true,
       },
     ]);
     const runtime = createUnavailableRuntime();
@@ -858,38 +871,5 @@ describe("a repository this release cannot run", () => {
     expect(inspected.problems).toEqual([
       'Service id "community-live" is already used by another service',
     ]);
-  });
-
-  it("reports retired services with their container state", async () => {
-    const { store } = await retiredRepository();
-    const runtime = createUnavailableRuntime();
-    let failing = false;
-    let containers: ReturnType<typeof container>[] = [container("community-live")];
-    installCommunityRepositoryRuntime(runtime, store, {
-      inspectOwnedServices: async () => {
-        if (failing) throw new Error("Owned service inventory unavailable");
-        return containers;
-      },
-    });
-    const inspect = () =>
-      runtime["communityServices.inspect"]({ kind: "communityServices.inspect" }, {
-        signal: signal(),
-      } as Parameters<(typeof runtime)["communityServices.inspect"]>[1]);
-    const result = await inspect();
-    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
-    expect(result.incompatible).toEqual([
-      {
-        repository: REPOSITORY,
-        serviceId: "community-live",
-        extensionId: "live-bundle",
-        requiredPlatform: "9.0",
-        reason: "platform",
-        hasContainer: true,
-      },
-    ]);
-    containers = [];
-    expect((await inspect()).incompatible[0]?.hasContainer).toBe(false);
-    failing = true;
-    expect((await inspect()).incompatible[0]?.hasContainer).toBe(true);
   });
 });

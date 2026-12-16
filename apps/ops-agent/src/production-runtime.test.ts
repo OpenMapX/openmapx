@@ -895,16 +895,10 @@ describe("assembled production service authority", () => {
     expect(host.calls.slice(before).some((args) => args[0] === "rm")).toBe(false);
     const status = await dispatchOpsOperation(
       runtime,
-      { kind: "communityServices.inspect" },
-      await host.context({ kind: "communityServices.inspect" }),
+      { kind: "services.inspect" },
+      await host.context({ kind: "services.inspect" }),
     );
-    expect(
-      status.incompatible.map(({ serviceId, hasContainer }) => [serviceId, hasContainer]),
-    ).toEqual([
-      ["old-svc", false],
-      ["older-svc", true],
-    ]);
-
+    expect(status.retiredContainerIds).toEqual(["older-svc"]);
     // Nothing else is admitted or carried out for a retired service.
     const startOld = {
       kind: "service.start",

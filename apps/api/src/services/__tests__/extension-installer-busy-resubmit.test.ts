@@ -431,6 +431,19 @@ function makeCtx(
   return ctx;
 }
 
+function writeSelectionView(ids: string[], revisionId = `cfg1_${"d".repeat(43)}`) {
+  const directory = join(tmp, "infra", "docker", "state", "api", "selection");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "desired.json"),
+    JSON.stringify({ revisionId, source: "file", roots: ids }),
+  );
+  writeFileSync(
+    join(directory, "applied.json"),
+    JSON.stringify({ revisionId, enabledServiceIds: ids, osmQueryEngines: [] }),
+  );
+}
+
 function installApplyTrustedStub(
   getServiceRegistry: () => { applyEnabledIds(ids: Set<string>): void },
   revisionPad = "a",
@@ -449,6 +462,7 @@ function installApplyTrustedStub(
     if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
       enabledServiceIds = [...new Set(opts.selectedRoots)];
     }
+    writeSelectionView(enabledServiceIds, revisionId);
     getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
     if (opts.ctx) {
       const outcome = {
@@ -589,6 +603,7 @@ beforeEach(() => {
   writeFileSync(join(tmp, "pnpm-workspace.yaml"), "packages: []\n");
   writeBuiltInManifest(tmp, "api");
   writeBuiltInManifest(tmp, "postgis");
+  writeSelectionView(enabledServiceIds);
   process.chdir(join(tmp, "apps", "api"));
 
   process.env.OPS_AGENT_URL = "http://ops-agent:8787";
@@ -711,7 +726,8 @@ describe("extension install busy start resubmission", () => {
     await expect(installExtension(ctx1, installOpts)).rejects.toBeInstanceOf(OpsObservationPending);
     expect(fakeOps.attemptsFor("svc-one")).toBe(1);
 
-    // Simulate an API container restart: fresh module state, stale boot env.
+    // Restart against a generation that lacks the job’s committed IDs.
+    writeSelectionView(["api", "postgis"]);
     vi.resetModules();
     currentAdminJobTable = (await import("../../db/schema")).adminJob;
     const restartedRegistry = await import("../service-registry");
@@ -890,6 +906,7 @@ describe("extension install busy start resubmission", () => {
 
     // The configuration stub still targets the old process. Only the job's
     // recorded outcome can enable these services in the restarted registry.
+    writeSelectionView(["api", "postgis"]);
     vi.resetModules();
     currentAdminJobTable = (await import("../../db/schema")).adminJob;
     const restarted = await import("../service-registry");
@@ -921,6 +938,7 @@ describe("extension install busy start resubmission", () => {
     const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
     const { restoreAppliedSelectionFromJob } = await import("../extension-installer");
     await initServiceRegistry({ strict: true });
+    writeSelectionView(["api", "postgis", "svc-two"]);
     getServiceRegistry().applyEnabledIds(new Set(["api", "postgis", "svc-two"]));
     const ctx = makeCtx({
       configuration: { outcome: "committed", enabledServiceIds: ["svc-one"] },
@@ -936,6 +954,7 @@ describe("extension install busy start resubmission", () => {
     currentAdminJobTable = (await import("../../db/schema")).adminJob;
     writeBuiltInManifest(tmp, "redis");
     process.env.OPENMAPX_APPLIED_SERVICES = "api,postgis,redis";
+    writeSelectionView(["api", "postgis", "redis"]);
     communityServicesRef.services = ["svc-one", "svc-two"].map((id) => ({
       repository: REPO_HASH,
       directory: `/srv/openmapx/infra/docker/state/ops-agent/community/${REPO_HASH}/${id}`,

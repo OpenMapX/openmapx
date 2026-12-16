@@ -29,5 +29,4 @@ export function installCommunityRepositoryRuntime(
     // The agent holds the lease on every registered service while this runs.
     return store.remove(operation, context.signal, owned, ids);
   };
-  runtime["communityServices.inspect"] = (_operation, context) => store.list(owned, context.signal);
 }

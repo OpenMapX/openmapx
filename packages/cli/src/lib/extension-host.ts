@@ -1,8 +1,12 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type AdminExtensionInstallRequest,
   type AdminExtensionPreviewRequest,
   HOST_EXTENSION_REQUEST_BYTES,
   HOST_EXTENSION_RESPONSE_BYTES,
+  type HostExtensionInspections,
   type HostExtensionRequest,
   type HostExtensionResponse,
   hostExtensionRequestSchema,
@@ -10,13 +14,16 @@ import {
 } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
+import { CommunityRepositoryStore } from "./community-repositories";
 import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
+import { dockerHostPathProbe } from "./extension-resources";
 import { hostOnlyRefusal } from "./host-only";
 import {
   installedCommandContainer,
   withInstalledCommandSignals,
 } from "./installed-command-container";
+import { IntegrationStore } from "./integration-store";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
@@ -66,6 +73,7 @@ async function send(request: HostExtensionRequest) {
   const input = JSON.stringify(parsed.data);
   if (Buffer.byteLength(input) > HOST_EXTENSION_REQUEST_BYTES)
     throw new HostExtensionError(REFUSALS.invalid);
+  const readOnly = request.action === "preview" || request.action === "resolve";
   const action = `extension.${request.action}`;
   let infraDir: string;
   let id: string;
@@ -84,7 +92,7 @@ async function send(request: HostExtensionRequest) {
         "Too little time remains for the extension request. Nothing was sent.",
       );
     }
-    if (request.action !== "preview") appendControlAudit(infraDir, { action, phase: "requested" });
+    if (!readOnly) appendControlAudit(infraDir, { action, phase: "requested" });
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
     throw new HostExtensionError(
@@ -92,7 +100,7 @@ async function send(request: HostExtensionRequest) {
     );
   }
   const recordFailure = (reason?: keyof typeof REFUSALS) => {
-    if (request.action === "preview") return;
+    if (readOnly) return;
     try {
       appendControlAudit(
         infraDir,
@@ -142,13 +150,14 @@ async function send(request: HostExtensionRequest) {
     response = hostExtensionResponseSchema.parse(JSON.parse(result.stdout));
     if (
       response.outcome !== "refused" &&
-      response.outcome !== (request.action === "preview" ? "preview" : "queued")
+      response.outcome !==
+        (request.action === "resolve" ? "resolved" : readOnly ? "preview" : "queued")
     )
       throw new Error();
   } catch {
     recordFailure();
     // The request may already have committed. Never retry a lost response.
-    throw new HostExtensionError(request.action === "preview" ? REFUSALS.unavailable : UNKNOWN);
+    throw new HostExtensionError(readOnly ? REFUSALS.unavailable : UNKNOWN);
   }
   if (response.outcome === "refused") {
     recordFailure(response.reason);
@@ -156,7 +165,7 @@ async function send(request: HostExtensionRequest) {
       throw new HostExtensionError(
         "This extension is still installed. To remove it and delete its data, use openmapx ext remove <id> --remove-data.",
       );
-    if (request.action === "preview" && response.reason === "review")
+    if (readOnly && response.reason === "review")
       throw new HostExtensionError(
         "The host refused this extension. Check its source and compatibility.",
       );
@@ -164,12 +173,160 @@ async function send(request: HostExtensionRequest) {
   }
   return response;
 }
-export async function previewHostExtension(target: AdminExtensionPreviewRequest) {
-  const result = await send({ action: "preview", target });
-  if (result.outcome !== "preview") throw new HostExtensionError(REFUSALS.unavailable);
-  return result.preview;
+type Resolved = Extract<HostExtensionResponse, { outcome: "resolved" }>;
+
+/** Inspect in disposable staging directories. Never publish or recover a store here. */
+async function inspectLocally(
+  resolved: Resolved,
+  stagingRoot: string,
+): Promise<HostExtensionInspections> {
+  const { root, infraDir } = repoPaths();
+  const { manifest } = resolved;
+  const uid = process.geteuid?.() ?? 0;
+  const options = cliProcessOptions(180_000);
+  const timeout = AbortSignal.timeout(options.timeout ?? 180_000);
+  const signal = options.cancelSignal ? AbortSignal.any([options.cancelSignal, timeout]) : timeout;
+  const result: HostExtensionInspections = {
+    identity: services.extensionReviewIdentity(resolved),
+    repositories: [],
+    integrations: [],
+  };
+  const store = new CommunityRepositoryStore({
+    rootDir: root,
+    uid,
+    loadAuthority: async () => {
+      const release = await services.captureReleaseServiceAuthority(root);
+      const recorded = services.loadRecordedCommunityState(root);
+      return {
+        revisionId: release.digest,
+        services: [...release.services, ...recorded.services.map((entry) => entry.service)],
+        retiredServices: recorded.incompatible.flatMap(({ serviceIds, ...repo }) =>
+          serviceIds.map((serviceId) => ({ ...repo, serviceId })),
+        ),
+      };
+    },
+    hostPathExists: dockerHostPathProbe(
+      async (file, args, { signal, timeout, maxBuffer }) => {
+        const { stdout, stderr } = await execa(file, args, {
+          cancelSignal: signal,
+          timeout,
+          maxBuffer,
+        });
+        return { stdout, stderr };
+      },
+      infraDir,
+      services.serviceContainerName("api"),
+    ),
+  });
+  const declared = manifest.services ?? [];
+  for (const component of declared) {
+    if (result.repositories.some((repo) => repo.url === component.repo)) continue;
+    const {
+      url,
+      valid,
+      commit,
+      missingHostPaths,
+      services: entries,
+    } = await store.inspect(
+      {
+        kind: "serviceRepository.inspect",
+        url: component.repo,
+        ref: component.ref,
+        serviceIds: declared.filter((s) => s.repo === component.repo).map((s) => s.service),
+      },
+      signal,
+      stagingRoot,
+    );
+    if (!valid || url !== component.repo) throw new HostExtensionError(REFUSALS.review);
+    result.repositories.push({ url, commit, missingHostPaths, services: entries });
+  }
+  const integrations = new IntegrationStore({
+    rootDir: root,
+    uid,
+    builtInIds: () =>
+      new Set(
+        (
+          services.embeddedBuiltInIntegrationManifests() ??
+          services.checkoutBuiltInIntegrationManifests(root)
+        ).ids,
+      ),
+  });
+  for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
+    const checked = await integrations.inspect(
+      { kind: "catalogIntegration.inspect", source: { kind: "artifact", url: artifact, sha256 } },
+      signal,
+      stagingRoot,
+    );
+    if (!checked.valid || checked.integrationId !== id || !checked.manifest)
+      throw new HostExtensionError(REFUSALS.review);
+    const { backend, frontend, configSchema } = checked.manifest;
+    const hasEntry = (section: unknown) =>
+      typeof (section as { entry?: unknown } | null)?.entry === "string";
+    result.integrations.push({
+      id,
+      sha256,
+      backend: hasEntry(backend),
+      web: hasEntry(frontend),
+      ...(configSchema && typeof configSchema === "object"
+        ? { configSchema: configSchema as Record<string, unknown> }
+        : {}),
+    });
+  }
+  return result;
 }
-async function enqueue(request: Exclude<HostExtensionRequest, { action: "preview" }>) {
+
+export async function previewHostExtension(target: AdminExtensionPreviewRequest) {
+  const resolved = await send({ action: "resolve", target });
+  if (resolved.outcome !== "resolved") throw new HostExtensionError(REFUSALS.unavailable);
+  try {
+    // An agent restart cleans its own staging names. A host review must
+    // neither race that cleanup nor write into an installed store.
+    const scratch = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-preview-"));
+    let inspections: HostExtensionInspections;
+    try {
+      inspections = await inspectLocally(resolved, scratch);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    const { inspected, integrations, repositories } = services.checkedExtensionInspections(
+      resolved,
+      inspections,
+    );
+    const result = await send({ action: "preview", target, inspections });
+    if (result.outcome !== "preview") throw new HostExtensionError(REFUSALS.unavailable);
+    const { preview } = result;
+    const { manifest } = resolved;
+    const components = services.extensionReviewComponents(inspected, integrations, repositories);
+    const settings = services.describeExtensionSettings(
+      manifest,
+      new Map([...inspected].map(([id, entry]) => [id, entry.manifest])),
+      new Map(),
+      new Set(),
+    );
+    // The API alone knows the other providers and stored keys. Rebuild
+    // everything the local bytes determine, including credential recipients.
+    const expected = services.extensionReviewFingerprint(resolved, {
+      ...components,
+      settings,
+      providedCapabilities: preview.providedCapabilities,
+    });
+    if (
+      preview.extension.id !== manifest.id ||
+      preview.extension.name !== manifest.name ||
+      preview.extension.version !== manifest.version ||
+      preview.sourceTrust !== resolved.sourceTrust ||
+      preview.sourceUrl !== (resolved.sourceUrl ?? null) ||
+      expected !== services.extensionReviewFingerprint(resolved, preview) ||
+      (preview.confirmation !== null && preview.confirmation !== expected)
+    )
+      throw new HostExtensionError(REFUSALS.review);
+    return preview;
+  } catch (error) {
+    if (error instanceof HostExtensionError) throw error;
+    throw new HostExtensionError(REFUSALS.unavailable);
+  }
+}
+async function enqueue(request: Exclude<HostExtensionRequest, { action: "preview" | "resolve" }>) {
   const result = await send(request);
   if (result.outcome !== "queued") throw new HostExtensionError(UNKNOWN);
   const { jobId } = result;

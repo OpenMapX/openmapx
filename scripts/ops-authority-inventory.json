@@ -44,7 +44,6 @@
     "api": [
       "backup.export.open",
       "backup.list",
-      "communityServices.inspect",
       "configuration.hardlinks.apply",
       "configuration.failure.inspect",
       "configuration.candidate.retain",
@@ -65,7 +64,6 @@
       "extensionVolumes.inspect",
       "extensionVolumes.remove",
       "host.storage.inspect",
-      "installedIntegrations.inspect",
       "catalogIntegration.inspect",
       "catalogIntegration.publish",
       "catalogIntegration.remove",
@@ -85,7 +83,6 @@
       "serviceRepository.remove",
       "serviceRepository.settle",
       "serviceSelection.apply",
-      "serviceSelection.inspect",
       "services.inspect",
       "services.stats",
       "stack.render",
@@ -190,7 +187,6 @@
         "apps/api/src/services/community-repositories.ts#publishServiceRepository",
         "apps/api/src/services/community-repositories.ts#settleServiceRepository",
         "apps/api/src/services/community-repositories.ts#removeServiceRepository",
-        "apps/api/src/services/community-service-inventory.ts#readCommunityServices",
         "apps/api/src/services/extension-data-removal.ts#provisionExtensionDatabase",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionDatabase",
         "apps/api/src/services/extension-data-removal.ts#readExtensionVolumes",
@@ -207,7 +203,6 @@
         "serviceRepository.publish",
         "serviceRepository.settle",
         "serviceRepository.remove",
-        "communityServices.inspect",
         "extensionDatabase.provision",
         "extensionDatabase.remove",
         "extensionVolumes.inspect",
@@ -223,7 +218,6 @@
         "apps/api/src/services/agent-integrations.ts#publishIntegration",
         "apps/api/src/services/agent-integrations.ts#settleIntegration",
         "apps/api/src/services/agent-integrations.ts#removeIntegration",
-        "apps/api/src/services/agent-integrations.ts#readInstalledIntegrations",
         "apps/api/src/services/agent-integrations.ts#recoverAgentIntegrations",
         "apps/api/src/services/extension-installer.ts#installExtension",
         "apps/api/src/services/extension-installer.ts#removeExtension",
@@ -234,8 +228,7 @@
         "catalogIntegration.inspect",
         "catalogIntegration.publish",
         "catalogIntegration.remove",
-        "catalogIntegration.settle",
-        "installedIntegrations.inspect"
+        "catalogIntegration.settle"
       ]
     },
     {
@@ -259,12 +252,6 @@
         "configuration.candidate.read",
         "configuration.candidate.discard"
       ]
-    },
-    {
-      "id": "api.service-selection-read",
-      "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/desired-selection.ts#readDesiredSelection"],
-      "typedKinds": ["serviceSelection.inspect"]
     },
     {
       "id": "data-manager.fixed-docker-effects",

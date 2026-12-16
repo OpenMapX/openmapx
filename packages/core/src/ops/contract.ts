@@ -6,17 +6,15 @@ import {
   approvedGrantsSchema,
   DATABASE_ROLE_NAME_PATTERN,
   DATABASE_SCHEMA_NAME_PATTERN,
-  grantIdSchema,
   HOST_PATH_MAX_LENGTH,
   HOST_PATH_PATTERN,
-  MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
 import { MAX_DATABASE_ROLE_SCHEMAS } from "@openmapx/extension-contracts/service";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
 import { backupRecipientsSchema } from "../services/backup-recipients";
 import { RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
-import { MAX_RECORDED_FILES } from "../services/integration-records";
+
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import {
   RELEASE_REFUSAL_CODES,
@@ -161,7 +159,6 @@ export const OPS_OPERATION_KINDS = [
   "serviceRepository.publish",
   "serviceRepository.settle",
   "serviceRepository.remove",
-  "communityServices.inspect",
   "extensionDatabase.provision",
   "extensionDatabase.remove",
   "extensionVolumes.inspect",
@@ -171,9 +168,7 @@ export const OPS_OPERATION_KINDS = [
   "catalogIntegration.publish",
   "catalogIntegration.settle",
   "catalogIntegration.remove",
-  "installedIntegrations.inspect",
   "serviceSelection.apply",
-  "serviceSelection.inspect",
   "postgis.capacity.inspect",
 ] as const;
 
@@ -258,7 +253,6 @@ export const OPS_KIND_POLICIES = {
   "serviceRepository.publish": asyncEffect("api", 10 * 60_000),
   "serviceRepository.settle": asyncEffect("api", 5 * 60_000),
   "serviceRepository.remove": asyncEffect("api", 5 * 60_000),
-  "communityServices.inspect": sync("api", 15_000, 1024 * 1024),
   "extensionDatabase.provision": asyncEffect("api", 2 * 60_000),
   "extensionDatabase.remove": asyncEffect("api", 10 * 60_000),
   "extensionVolumes.inspect": sync("api", 30_000),
@@ -268,9 +262,7 @@ export const OPS_KIND_POLICIES = {
   "catalogIntegration.publish": asyncEffect("api", 10 * 60_000),
   "catalogIntegration.settle": asyncEffect("api", 5 * 60_000),
   "catalogIntegration.remove": asyncEffect("api", 5 * 60_000),
-  "installedIntegrations.inspect": sync("api", 15_000, 1024 * 1024),
   "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "serviceSelection.inspect": sync("api", 15_000),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
@@ -357,11 +349,6 @@ export const integrationSourceSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("upload"), sha256: sha256Schema }),
 ]);
-const integrationFileSchema = z.strictObject({
-  path: z.string().min(1).max(1_024),
-  sha256: sha256Schema,
-});
-
 const kindOnly = <T extends OpsOperationKind>(kind: T) => z.strictObject({ kind: z.literal(kind) });
 const serviceOperation = <T extends OpsOperationKind>(kind: T) =>
   z.strictObject({ kind: z.literal(kind), serviceId: serviceIdSchema });
@@ -371,7 +358,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
   kindOnly("services.stats"),
-  kindOnly("configuration.inspect").extend({ includeServiceSelection: z.literal(true).optional() }),
+  kindOnly("configuration.inspect"),
   kindOnly("configuration.sources.inspect"),
   configurationMaintenancePrepareSchema,
   configurationMaintenanceInspectSchema,
@@ -502,7 +489,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     repository: repositoryIdSchema,
     extensionId: serviceIdSchema,
   }),
-  kindOnly("communityServices.inspect"),
   // The resources of one extension. No input names a privilege, a schema, a
   // volume or a network to act on: the agent reads them from its records and
   // from Docker labels, so nothing the admin did not approve can be asked for.
@@ -554,9 +540,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     integrationId: serviceIdSchema,
     extensionId: serviceIdSchema.optional(),
   }),
-  kindOnly("installedIntegrations.inspect"),
   serviceSelectionApplyOperationSchema,
-  kindOnly("serviceSelection.inspect"),
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
@@ -863,12 +847,6 @@ const backupInventoryEntry = z
       });
     }
   });
-const repositoryPending = z.strictObject({
-  transactionId: repositoryTransactionIdSchema,
-  phase: z.enum(["published", "rolledBack"]),
-  previousCommit: gitCommitSchema.nullable(),
-  recovery: repositoryRecoverySchema,
-});
 
 export {
   type ConfigurationApplyResult,
@@ -997,45 +975,6 @@ const serviceRepositoryInspectResultSchema = z.strictObject({
     .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
     .max(64),
 });
-const communityServiceEntrySchema = z.strictObject({
-  repository: repositoryIdSchema,
-  directory: z.string().min(1).max(4_096),
-  manifest: serviceManifestObjectSchema,
-  // Reported per service, so a transaction in progress never pairs one
-  // side's services with the other side's approvals.
-  extensionId: serviceIdSchema.nullable(),
-  approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
-});
-const communityServicesInspectResultSchema = z.strictObject({
-  revisionId: stableIdSchema,
-  repositories: z
-    .array(
-      z.strictObject({
-        repository: repositoryIdSchema,
-        url: gitRepositoryUrlSchema.nullable(),
-        commit: gitCommitSchema.nullable(),
-        extensionId: serviceIdSchema.nullable(),
-        pending: repositoryPending.nullable(),
-      }),
-    )
-    .max(256),
-  services: z.array(communityServiceEntrySchema).max(256),
-  // Services of recorded repositories this release cannot run. Only their
-  // removal is accepted; `hasContainer` is also true when the agent cannot
-  // tell, so the caller keeps removing.
-  incompatible: z
-    .array(
-      z.strictObject({
-        repository: repositoryIdSchema,
-        serviceId: serviceIdSchema,
-        extensionId: serviceIdSchema.nullable(),
-        requiredPlatform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
-        reason: z.enum(["platform", "rules"]),
-        hasContainer: z.boolean(),
-      }),
-    )
-    .max(256),
-});
 
 export {
   DIAGNOSTIC_CHECK_ID_PATTERN,
@@ -1052,6 +991,8 @@ export const OPS_RESULT_SCHEMAS = {
     version: z.string().max(128).optional(),
   }),
   "services.inspect": z.strictObject({
+    /** Retired containers still present or with unverifiable ownership. */
+    retiredContainerIds: serviceIdListSchema.optional(),
     /** When a host CLI restore or release command took its active lease. */
     monitoringPausedSince: timestampSchema.optional(),
     services: z
@@ -1150,19 +1091,6 @@ export const OPS_RESULT_SCHEMAS = {
     missingSettings: missingServiceSettingsSchema.nullable(),
   }),
   "configuration.inspect": z.strictObject({
-    serviceSelection: z
-      .strictObject({
-        enabledServiceIds: serviceIdListSchema,
-        osmQueryEngines: z
-          .array(
-            z.strictObject({
-              serviceId: serviceIdSchema,
-              port: z.number().int().min(1).max(65535),
-            }),
-          )
-          .max(256),
-      })
-      .optional(),
     revisionId: configurationGenerationRevisionSchema.nullable(),
     platform: platformConfigurationSchema.optional(),
   }),
@@ -1345,7 +1273,6 @@ export const OPS_RESULT_SCHEMAS = {
     repository: repositoryIdSchema,
     removed: z.boolean(),
   }),
-  "communityServices.inspect": communityServicesInspectResultSchema,
   // A refusal an operator must read is a successful result with a non-empty
   // list: a failed operation reaches the API only as its error class.
   "extensionDatabase.provision": z.strictObject({
@@ -1409,28 +1336,7 @@ export const OPS_RESULT_SCHEMAS = {
     integrationId: serviceIdSchema,
     removed: z.boolean(),
   }),
-  "installedIntegrations.inspect": z.strictObject({
-    integrations: z
-      .array(
-        z.strictObject({
-          integrationId: serviceIdSchema,
-          extensionId: serviceIdSchema.nullable(),
-          status: z.enum(["ok", "needs_reinstall"]),
-          reason: z.string().max(1_024).nullable(),
-          source: integrationSourceSchema.nullable(),
-          files: z.array(integrationFileSchema).max(MAX_RECORDED_FILES),
-          pending: z.strictObject({ transactionId: integrationTransactionIdSchema }).nullable(),
-        }),
-      )
-      .max(256),
-    // Directories in the integration store the agent holds no record of.
-    unrecorded: z.array(serviceIdSchema).max(256),
-  }),
   "serviceSelection.apply": revision,
-  "serviceSelection.inspect": z.strictObject({
-    source: z.enum(["env", "file", "default"]),
-    roots: z.array(serviceIdSchema).max(256),
-  }),
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 
@@ -1507,17 +1413,6 @@ const receivedResultSchemas = {
   }),
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
-  }),
-  "communityServices.inspect": communityServicesInspectResultSchema.extend({
-    services: z
-      .array(
-        communityServiceEntrySchema.extend({
-          extensionId: communityServiceEntrySchema.shape.extensionId.default(null),
-          approvedGrants: communityServiceEntrySchema.shape.approvedGrants.default([]),
-        }),
-      )
-      .max(256),
-    incompatible: communityServicesInspectResultSchema.shape.incompatible.default([]),
   }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 export const OPS_RECEIVED_RESULT_SCHEMAS = Object.fromEntries(

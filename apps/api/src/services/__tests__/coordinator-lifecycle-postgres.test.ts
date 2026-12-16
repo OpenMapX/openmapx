@@ -787,14 +787,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           trace: trace(),
           generation: services.currentConfigurationGeneration(host.infraDir),
         }).toEqual(before);
-        // Each native start reads the community services once while loading its
-        // service registry. The refused producer itself asks the agent nothing.
-        const startupRead = (counts: Record<string, number>) => ({
-          ...counts,
-          "communityServices.inspect": (counts["communityServices.inspect"] ?? 0) + forged.length,
-        });
-        expect(Object.fromEntries(arrivals)).toEqual(startupRead(arrivedBefore));
-        expect(Object.fromEntries(posts)).toEqual(startupRead(postedBefore));
+        // Registry startup reads the mounts. Even a fresh process makes no agent request.
+        expect(Object.fromEntries(arrivals)).toEqual(arrivedBefore);
+        expect(Object.fromEntries(posts)).toEqual(postedBefore);
       } finally {
         for (const child of children)
           if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

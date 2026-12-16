@@ -1,3 +1,4 @@
+import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withLocalDeadline } from "../src/lib/execution-deadline";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../src/lib/extension-host";
 
 const mocks = vi.hoisted(() => ({
+  inspect: vi.fn(),
   list: vi.fn(),
   docker: vi.fn(),
   run: vi.fn(),
@@ -18,24 +20,34 @@ const mocks = vi.hoisted(() => ({
   pin: vi.fn(),
   open: vi.fn(),
 }));
+vi.mock("../src/lib/integration-store", () => ({
+  IntegrationStore: class {
+    inspect = mocks.inspect;
+  },
+}));
 vi.mock("../src/lib/paths", () => ({
-  repoPaths: () => ({ infraDir: "/installation/infra/docker" }),
+  repoPaths: () => ({ root: "/installation", infraDir: "/installation/infra/docker" }),
 }));
 vi.mock("../src/lib/agent-integrations", () => ({ runsInAgent: mocks.agent }));
 vi.mock("../src/lib/control-audit", () => ({ appendControlAudit: mocks.audit }));
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.list }));
 vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
 vi.mock("execa", () => ({ execa: mocks.run }));
-vi.mock("@openmapx/core/server", () => ({
-  services: {
-    currentConfigurationGeneration: mocks.current,
-    openReleaseUpdate: mocks.open,
-    configurationGenerationComposeFile: () => import.meta.filename,
-    configurationImageReference: () => "api:local",
-    readServiceReleaseImageSelection: mocks.pin,
-    composeEnvironment: () => ({ PATH: "safe" }),
-  },
-}));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...actual,
+    services: {
+      ...actual.services,
+      currentConfigurationGeneration: mocks.current,
+      openReleaseUpdate: mocks.open,
+      configurationGenerationComposeFile: () => import.meta.filename,
+      configurationImageReference: () => "api:local",
+      readServiceReleaseImageSelection: mocks.pin,
+      composeEnvironment: () => ({ PATH: "safe" }),
+    },
+  };
+});
 const jobId = "28a72fd3-d742-499e-9478-dcc24cd390d5";
 const accepted = JSON.stringify({ outcome: "queued", jobId });
 const id = "example";
@@ -48,12 +60,12 @@ const api = {
   revisionId: "previous",
 };
 const preview = {
-  extension: { id, name: "Example", version: "2" },
-  sourceTrust: "community",
+  extension: { id, name: "Example", version: "2.0.0" },
+  sourceTrust: "community" as const,
   sourceUrl: null,
   changelog: null,
-  code: { backend: false, web: false },
-  integrations: [],
+  code: { backend: true, web: false },
+  integrations: [{ id: "demo", sha256: "c".repeat(64), backend: true, web: false }],
   services: [],
   databaseRoles: [],
   missingHostPaths: [],
@@ -123,14 +135,50 @@ describe("operator admission through the installed API", () => {
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(target.confirmation);
     expect(JSON.stringify(mocks.audit.mock.calls)).toContain(jobId);
   });
-  it("sends a review without a mutation and returns the typed preview", async () => {
-    mocks.run.mockResolvedValue({
-      stdout: JSON.stringify({ outcome: "preview", preview }),
-      exitCode: 0,
-    });
-    await expect(previewHostExtension({ id })).resolves.toEqual(preview);
-    expect(mocks.audit).not.toHaveBeenCalled();
-  });
+  it.each([false, true])(
+    "recomputes the reviewed digest from a local archive (changed %s)",
+    async (changed) => {
+      const resolved = {
+        outcome: "resolved",
+        sourceTrust: "community" as const,
+        installedVersion: null,
+        manifest: {
+          ...preview.extension,
+          platform: "1.0",
+          integrations: [
+            { id: "demo", artifact: "https://example.test/demo.tar.gz", sha256: "c".repeat(64) },
+          ],
+        },
+      };
+      mocks.inspect.mockResolvedValue({
+        valid: true,
+        integrationId: "demo",
+        manifest: { backend: { entry: "index.js" } },
+      });
+      const shown = {
+        ...preview,
+        integrations: changed
+          ? preview.integrations.map((entry) => ({ ...entry, sha256: "d".repeat(64) }))
+          : preview.integrations,
+      };
+      shown.confirmation = services.extensionReviewFingerprint(resolved, shown);
+      mocks.run
+        .mockResolvedValueOnce({ stdout: JSON.stringify(resolved), exitCode: 0 })
+        .mockResolvedValueOnce({
+          stdout: JSON.stringify({ outcome: "preview", preview: shown }),
+          exitCode: 0,
+        });
+      const result = previewHostExtension({ id });
+      if (changed) await expect(result).rejects.toThrow("Review the extension again");
+      else await expect(result).resolves.toEqual(shown);
+      expect(mocks.inspect).toHaveBeenCalledOnce();
+      expect(mocks.run.mock.calls.map((call) => JSON.parse(call[2].input).action)).toEqual([
+        "resolve",
+        "preview",
+      ]);
+      expect(mocks.audit).not.toHaveBeenCalled();
+    },
+  );
   it("allows a checked development image and sends an update", async () => {
     mocks.pin.mockReturnValue({ imageReference: null });
     await expect(updateHostExtension(target)).resolves.toEqual({ jobId });

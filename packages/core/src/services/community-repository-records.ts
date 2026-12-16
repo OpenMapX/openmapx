@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   openSync,
   readdirSync,
   readSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { type ApprovedGrants, approvedGrantsSchema } from "@openmapx/extension-contracts/grants";
 import {
   platformVersionSchema,
@@ -630,4 +631,51 @@ export function loadRecordedCommunityState(
     if (error instanceof CommunityServiceRecordsError) throw error;
     throw new CommunityServiceRecordsError();
   }
+}
+
+/** Include unrecorded checkouts and unsettled changes for ownership and recovery. */
+export function communityInventory(
+  community: string,
+  loaded: readonly LoadedService[],
+  uid?: number,
+) {
+  const services = loaded
+    .filter((service) => !service.isBuiltIn)
+    .map((service) => ({
+      repository: relative(community, service.directory).split(sep)[0] ?? "",
+      directory: service.directory,
+      manifest: service.manifest,
+      extensionId: service.extension?.id ?? null,
+      approvedGrants: [...(service.extension?.approvedGrants ?? [])],
+    }));
+  const repositories = new Set<string>();
+  if (existsSync(community)) {
+    for (const name of readdirSync(community)) {
+      if (REPOSITORY.test(name)) repositories.add(name);
+      const record = communityRecordRepository(name);
+      if (record) repositories.add(record);
+    }
+  }
+  return {
+    repositories: [...repositories].sort().map((repository) => {
+      const record = readCommunityRepositoryRecord(community, repository, uid);
+      const pending =
+        record?.pending && record.pending.phase !== "prepared" ? record.pending : null;
+      return {
+        repository,
+        url: record?.url ?? null,
+        commit: record?.commit ?? null,
+        extensionId: record?.extensionId ?? null,
+        pending: pending
+          ? {
+              transactionId: pending.transactionId,
+              phase: pending.phase as "published" | "rolledBack",
+              previousCommit: pending.previous?.commit ?? null,
+              recovery: pending.recovery,
+            }
+          : null,
+      };
+    }),
+    services,
+  };
 }

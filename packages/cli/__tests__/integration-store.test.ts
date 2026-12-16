@@ -197,6 +197,21 @@ describe("integration store", () => {
     });
   });
 
+  it("checks a pinned archive outside the installed stores for a host preview", async () => {
+    const f = fixture();
+    const scratch = join(f.root, "scratch");
+    mkdirSync(scratch, { mode: 0o700 });
+    const source = await artifact(f, "intg-demo");
+    const result = await f.store.inspect(
+      { kind: "catalogIntegration.inspect", source },
+      signal,
+      scratch,
+    );
+    expect(result).toMatchObject({ valid: true, integrationId: "intg-demo" });
+    expect(readdirSync(scratch)).toEqual([]);
+    expect(readdirSync(join(f.root, "infra", "docker", "state", "ops-agent"))).toEqual([]);
+  });
+
   it("does not expose provider redirect locators in inspection problems", async () => {
     const secretRedirect = "https://redirect.example.test/archive.tgz?token=sentinel-secret";
     const f = fixture({

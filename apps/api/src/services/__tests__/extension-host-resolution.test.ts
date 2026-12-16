@@ -196,7 +196,12 @@ function review(input: { manifest: typeof manifest; sourceTrust: string; sourceU
 }
 
 type Selector = { id: string } | { manifestUrl: string };
-const preview = (target: Selector) => admitHostExtension({ action: "preview", target });
+const preview = (target: Selector) =>
+  admitHostExtension({
+    action: "preview",
+    target,
+    inspections: { identity: "c".repeat(64), repositories: [], integrations: [] },
+  });
 const install = (target: Selector, confirmation = CONFIRMATION) =>
   admitHostExtension({ action: "install", target: { ...target, confirmation } });
 const update = (id = manifest.id, confirmation = CONFIRMATION) =>
@@ -264,7 +269,7 @@ describe("host admission over the real resolver", () => {
       sourceTrust: "community",
     });
     expect(await preview({ id: manifest.id })).toMatchObject({ outcome: "preview" });
-    expect(ports.review).toHaveBeenLastCalledWith(identity);
+    expect(ports.review).toHaveBeenLastCalledWith(identity, expect.anything());
     expect(await install({ id: manifest.id })).toEqual({ outcome: "queued", jobId: JOB_ID });
     expect(ports.enqueue).toHaveBeenLastCalledWith("extension.install", identity, null, fakeTx);
     installed();
@@ -290,7 +295,7 @@ describe("host admission over the real resolver", () => {
       catalogUrl: LATEST_CATALOG_URL,
     });
     expect(await preview({ id: manifest.id })).toMatchObject({ outcome: "preview" });
-    expect(ports.review).toHaveBeenLastCalledWith(identity);
+    expect(ports.review).toHaveBeenLastCalledWith(identity, expect.anything());
     installed();
     expect(await update()).toEqual({ outcome: "queued", jobId: JOB_ID });
     expect(ports.enqueue).toHaveBeenCalledWith("extension.install", identity, null, fakeTx);
@@ -300,7 +305,7 @@ describe("host admission over the real resolver", () => {
   it("resolves a direct manifest by its own identity with community trust", async () => {
     expect(await preview({ manifestUrl: url })).toMatchObject({ outcome: "preview" });
     const direct = expect.objectContaining({ manifest, sourceUrl: url, sourceTrust: "community" });
-    expect(ports.review).toHaveBeenLastCalledWith(direct);
+    expect(ports.review).toHaveBeenLastCalledWith(direct, expect.anything());
     expect(await install({ manifestUrl: url })).toEqual({ outcome: "queued", jobId: JOB_ID });
     expect(ports.enqueue).toHaveBeenCalledWith("extension.install", direct, null, fakeTx);
     expect(ports.enqueue.mock.calls[0]?.[1]).not.toHaveProperty("catalogUrl");

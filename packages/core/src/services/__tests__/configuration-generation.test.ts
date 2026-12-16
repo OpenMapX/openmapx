@@ -52,6 +52,7 @@ import {
   GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
+  readServiceSelectionView,
   SERVICE_SELECTION_FILE,
   serviceSelectionPath,
   stackComposeArgs,
@@ -295,6 +296,56 @@ describe("configuration generations", () => {
     expect(() => readAppliedServiceIds(infraDir, services)).toThrow(
       /generations but none is current/,
     );
+  });
+
+  it("exposes only the matching desired and applied selection across switches and rollback", async () => {
+    const { infraDir } = checkout();
+    const api = service("api");
+    api.manifest.bindMounts = [
+      {
+        source: "@infra:state/api/selection",
+        target: "/app/infra/docker/state/api/selection",
+        readOnly: true,
+      },
+    ];
+    const read = () => readServiceSelectionView(infraDir);
+    expect(read).toThrow("unavailable");
+    const commit = () =>
+      commitConfigurationGeneration({
+        infraDir,
+        services: [...services, api],
+        input: input({
+          selectedRoots: ["alpha", "api"],
+          serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: "synthetic-secret" } }],
+        }),
+      });
+    const first = await commit();
+    const current = join(infraDir, CURRENT_CONFIGURATION);
+    const compose = parseYaml(readFileSync(join(current, GENERATED_COMPOSE_FILE), "utf8"));
+    const mount = join(
+      current,
+      compose.services.api.volumes.find((v: string) => v.includes("/api/selection:")).split(":")[0],
+    );
+    expect(
+      readFileSync(join(current, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
+    ).toContain("synthetic-secret");
+    expect(readdirSync(mount).sort()).toEqual(["applied.json", "desired.json"]);
+    for (const name of readdirSync(mount))
+      expect(readFileSync(join(mount, name), "utf8")).not.toContain("synthetic-secret");
+    expect(read().applied.revisionId).toBe(first.revisionId);
+    writeServiceSelectionFile(infraDir, ["beta"]);
+    expect(read().desired).toEqual({ source: "file", roots: ["beta"] });
+    const file = join(mount, "applied.json");
+    const stale = readFileSync(file);
+    const second = await commit();
+    expect(read().applied.revisionId).toBe(second.revisionId);
+    writeFileSync(file, stale);
+    expect(read).toThrow("unavailable");
+    rmSync(file);
+    expect(read).toThrow("unavailable");
+    await makeGenerationCurrent(infraDir, first.revisionId);
+    expect(read().applied.revisionId).toBe(first.revisionId);
+    expect(read().desired.roots).toEqual(["alpha", "api"]);
   });
 
   it("only exposes the applied plan to Data Manager across commits and rollback", async () => {

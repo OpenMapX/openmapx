@@ -156,6 +156,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         tokenFile = join(host.root, "api-token");
       writeFileSync(tokenFile, host.token, { mode: 0o600 });
       for (const [key, value] of Object.entries({
+        OPENMAPX_ROOT_DIR: host.root,
         OPS_AGENT_URL: baseUrl,
         OPS_AGENT_TOKEN_FILE: tokenFile,
         OPENMAPX_SECRETS_KEY: Buffer.alloc(32, 0x71).toString("base64url"),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockerHostPathProbe } from "./extension-resources-runtime";
+import { dockerHostPathProbe } from "../src/lib/extension-resources";
 
 describe("the host directory probe", () => {
   const image = `sha256:${"e".repeat(64)}`;
@@ -66,6 +66,11 @@ describe("the host directory probe", () => {
       return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
     }, "/opt/openmapx/infra/docker");
     await expect(exists("/srv/slow", controller.signal)).rejects.toThrow();
+    const labels = calls
+      .filter(({ args }) => args[1] === "create")
+      .map(({ args }) => args.find((a) => a.startsWith("org.openmapx.probe-id=")));
+    expect(labels[1]).toBeDefined();
+    expect(labels[1]).not.toBe(labels[0]);
     const cleanup = calls.filter(({ args }) => args[1] === "ls" || args[1] === "rm");
     expect(cleanup.map(({ args }) => args)).toContainEqual([
       "container",
@@ -74,7 +79,7 @@ describe("the host directory probe", () => {
       "--quiet",
       "--no-trunc",
       "--filter",
-      "label=org.openmapx.probe=host-path",
+      `label=${labels[1]}`,
     ]);
     expect(cleanup.map(({ args }) => args)).toContainEqual(["container", "rm", "-f", leftover]);
     expect(cleanup.every(({ aborted }) => !aborted)).toBe(true);

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { services as coreServices } from "@openmapx/core/server";
+import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema";
@@ -111,13 +111,16 @@ const demoManifest = (id: string) => ({
   id,
   name: id,
   version: "1.0.0",
+  platform: "1.0",
   quality: "community",
   container: {
     image: `registry.example.test/${id}`,
     tag: "1.0.0",
+    memory: "256m",
     digest: `sha256:${"b".repeat(64)}`,
   },
   configSchema: {
+    type: "object",
     properties: {
       DEMO_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
       DEMO_INSTANCE_ID: { type: "string" },
@@ -128,6 +131,7 @@ const demoManifest = (id: string) => ({
   },
 });
 vi.mock("./community-repositories", () => ({
+  hashUrl: () => "1111111111111111",
   inspectServiceRepository: async (request: { url: string; serviceIds?: readonly string[] }) => ({
     url: request.url,
     repository: "1111111111111111",
@@ -737,7 +741,25 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
         Readable.from([Buffer.from(JSON.stringify(request))]),
         join(import.meta.dirname, "../db/migrations"),
       );
-    const reviewed = await run({ action: "preview", target });
+    const resolved = await run({ action: "resolve", target });
+    expect(resolved).toMatchObject({ outcome: "resolved", installedVersion: null });
+    if (resolved.outcome !== "resolved") throw Error("no resolution");
+    const reviewed = await run({
+      action: "preview",
+      target,
+      inspections: {
+        identity: coreServices.extensionReviewIdentity(resolved),
+        repositories: [
+          {
+            url: "https://github.com/example/operator-demo.git",
+            commit: "d".repeat(40),
+            services: [{ manifest: demoManifest("operator-demo"), path: "operator-demo" }],
+            missingHostPaths: [],
+          },
+        ],
+        integrations: [],
+      },
+    });
     expect(reviewed).toMatchObject({
       outcome: "preview",
       preview: { problems: [], extension: { id: "operator-ext" } },

@@ -520,10 +520,10 @@ function lookupValues(file: string, name: string): string[] {
 }
 
 const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
-  // The host handles preview, install and update separately before change().
+  // The host handles resolve, preview, install and update separately before change().
   "apps/api/src/services/extension-host-admission.ts `extension.${request.action}` as const": () =>
     zodLiterals(hostExtensionRequestSchema, "action")
-      .filter((action) => !["preview", "install", "update"].includes(action))
+      .filter((action) => !["resolve", "preview", "install", "update"].includes(action))
       .map((action) => `extension.${action}`),
   "apps/api/src/routes/ambient-places.ts audited[action]": (file) => lookupValues(file, "audited"),
   "apps/api/src/account/account-provisioning.ts ASSISTED_ACTION_AUDIT[input.action]": (file) =>

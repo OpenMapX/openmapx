@@ -34,6 +34,7 @@ vi.mock("../extension-component-ownership", () => ({
   assertComponentOwnership: async () => undefined,
 }));
 vi.mock("../community-repositories", () => ({
+  hashUrl: () => "1111111111111111",
   inspectServiceRepository: vi.fn(
     async (request: { url: string; serviceIds?: readonly string[] }) => {
       state.inspectedRepositories.push(request);
@@ -173,6 +174,43 @@ afterEach(() => {
 state.services = new Map([["demo", demoService()]]);
 
 describe("previewExtensionInstall", () => {
+  it("binds local bytes to the same confirmation as the job and refuses stale identity", async () => {
+    const { services } = await import("@openmapx/core/server");
+    const { reviewExtensionInstallRequest, normalizedInstallOptions } = await import(
+      "../extension-preview"
+    );
+    const opts = normalizedInstallOptions(options());
+    const raw = demoService({
+      platform: "1.0",
+      configSchema: { type: "object", ...(demoService().configSchema as object) },
+      container: { ...(demoService().container as object), memory: "256m" },
+    });
+    expect(services.communityServiceManifestProblems(raw)).toEqual([]);
+    state.services.set("demo", raw);
+    const job = await previewExtensionInstall(opts);
+    const local = {
+      identity: services.extensionReviewIdentity(opts),
+      repositories: [
+        {
+          url: opts.manifest.services?.[0]?.repo ?? REPO,
+          commit: "d".repeat(40),
+          missingHostPaths: [],
+          services: [{ path: "demo", manifest: raw }],
+        },
+      ],
+      integrations: [],
+    };
+    const review = await reviewExtensionInstallRequest(opts, local);
+    expect(review.preview.confirmation).toMatch(/^[a-f0-9]{64}$/);
+    expect(review.preview.confirmation).toBe(job.confirmation);
+    expect(state.inspectedRepositories).toHaveLength(1);
+    await expect(
+      reviewExtensionInstallRequest(
+        { ...opts, sourceUrl: "https://other.example/extension.json" },
+        local,
+      ),
+    ).rejects.toThrow("do not match");
+  });
   it("describes grants, code and settings and binds them into the confirmation", async () => {
     const preview = await previewExtensionInstall(options());
     expect(preview.services[0]?.grants.map((grant) => grant.id)).toEqual([

@@ -352,7 +352,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
         });
       }
       // The agent's own state (job journal, configuration candidates, privacy
-      // scratch, stores). The API reads the integration store and its records, Traefik its own
+      // scratch, stores). The API reads integration files, records, community manifests and selection, Traefik its own
       // files, web the update status and Data Manager only its non-secret applied plan.
       if (source !== "@docker-socket") {
         const path = checkoutPath(serviceId, source);
@@ -365,7 +365,10 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           reachesAgentState(path) &&
           !(
             serviceId === API_SERVICE &&
-            (path === AGENT_INTEGRATION_STORE || path === AGENT_INTEGRATION_RECORDS) &&
+            (path === AGENT_INTEGRATION_STORE ||
+              path === AGENT_INTEGRATION_RECORDS ||
+              path === `${AGENT_STATE}/ops-agent/community` ||
+              path === `${AGENT_STATE}/api/selection`) &&
             readOnly
           ) &&
           !(serviceId === "traefik" && AGENT_TRAEFIK_FILES.has(path) && readOnly) &&

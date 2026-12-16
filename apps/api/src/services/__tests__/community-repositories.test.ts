@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { writeRecordedRepository } from "../../../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 import { createDbMock, type DbMock } from "../../test/db.js";
+import * as inventory from "../community-service-inventory";
 
 const dbMock: DbMock = createDbMock();
 
@@ -255,55 +260,31 @@ describe("publishServiceRepository", () => {
 });
 
 describe("readCommunityServices", () => {
-  it("drops reported services the community rules reject and reports why", async () => {
-    executeMock.mockResolvedValueOnce({
-      ...snapshot([]),
-      services: [
-        {
-          repository: "1".repeat(16),
-          directory: "/x/a",
-          manifest: manifest("svc-one"),
-          extensionId: "bundle-x",
-          approvedGrants: ["gpu"],
-        },
-        {
-          repository: "1".repeat(16),
-          directory: "/x/b",
-          manifest: manifest("svc-two", { container: { image: "x", tag: "latest" } }),
-          extensionId: "bundle-x",
-          approvedGrants: [],
-        },
-      ],
-    } as never);
-
-    const result = await repositories.readCommunityServices();
-
-    expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
-    expect(result.services[0]).toMatchObject({ extensionId: "bundle-x", approvedGrants: ["gpu"] });
-    expect(result.problems).toEqual([
-      expect.stringContaining(`Community service in repository ${"1".repeat(16)} was rejected`),
-    ]);
-    expect(result.reportedServiceIds).toEqual(["svc-one", "svc-two"]);
-  });
-
-  it("reports the services the agent cannot run, so that their removal is still asked for", async () => {
-    const incompatible = [
-      {
-        repository: "2".repeat(16),
-        serviceId: "old-svc",
+  it("verifies mounted manifests and keeps retired service IDs without a Docker observation", async () => {
+    const root = mkdtempSync(join(tmpdir(), "community-api-"));
+    vi.stubEnv("OPENMAPX_ROOT_DIR", root);
+    try {
+      const current = writeRecordedRepository(root, {
+        extensionId: "bundle-x",
+        services: [{ id: "svc-one", manifest: manifest("svc-one") }],
+      });
+      writeRecordedRepository(root, {
         extensionId: "old-extension",
-        requiredPlatform: "9.0",
-        reason: "platform" as const,
-        hasContainer: true,
-      },
-    ];
-    executeMock.mockResolvedValueOnce({ ...snapshot([]), incompatible } as never);
-
-    const result = await repositories.readCommunityServices();
-
-    expect(result.services).toEqual([]);
-    expect(result.incompatible).toEqual(incompatible);
-    expect(result.reportedServiceIds).toEqual(["old-svc"]);
+        services: [{ id: "old-svc", manifest: manifest("old-svc", { platform: "9.0" }) }],
+      });
+      const result = await repositories.readCommunityServices();
+      expect(result.services.map((s) => s.manifest.id)).toEqual(["svc-one"]);
+      expect(result.incompatible).toMatchObject([
+        { serviceId: "old-svc", extensionId: "old-extension", reason: "platform" },
+      ]);
+      expect(result.reportedServiceIds).toEqual(["svc-one", "old-svc"]);
+      writeFileSync(join(current.checkout, "svc-one", "service.json"), "{}");
+      await expect(repositories.readCommunityServices()).rejects.toThrow("no longer matches");
+      expect(executeMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -354,6 +335,9 @@ describe("reconcileCommunityRepositoryTransactions", () => {
         operation: { kind: "serviceRepository.publish", url, commit: COMMIT },
       };
     }
+    vi.spyOn(inventory, "readCommunityServices").mockResolvedValue(
+      snapshot(repositoriesList) as never,
+    );
     recoveryContext.protocol = { operations: { steps, operations } };
     executeMock.mockImplementation(async (_client, operation) => {
       const request = operation as {
@@ -362,7 +346,7 @@ describe("reconcileCommunityRepositoryTransactions", () => {
         outcome?: string;
         url?: string;
       };
-      if (request.kind === "communityServices.inspect") return snapshot(repositoriesList) as never;
+
       if (request.kind === "serviceRepository.publish") {
         assert.isDefined(request.url, "the publish request has no URL");
         const id = repositories.hashUrl(request.url);

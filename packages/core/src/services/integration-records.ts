@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -352,4 +353,55 @@ export function acceptedManifestDigests(record: IntegrationRecord): Set<string> 
     if (next) digests.add(next);
   }
   return digests;
+}
+
+/** Inspect the same verified records used at load time, including unsettled publishes. */
+export function installedIntegrationInventory(reading: IntegrationRecordsReading, custom: string) {
+  const { records, unreadable } = reading;
+  const integrations = [...records.values()].map((record) => {
+    let status: "ok" | "needs_reinstall" = record.status;
+    let reason = record.reason;
+    if (status === "ok") {
+      const accepted = acceptedManifestDigests(record);
+      let actual: string | null = null;
+      try {
+        const fd = openSync(
+          join(join(custom, record.integrationId), "manifest.json"),
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
+        try {
+          if (fstatSync(fd).isFile()) actual = sha256Hex(readFileSync(fd));
+        } finally {
+          closeSync(fd);
+        }
+      } catch {
+        actual = null;
+      }
+      if (!actual || !accepted.has(actual)) {
+        status = "needs_reinstall";
+        reason = "Its manifest.json no longer matches what the operations agent installed.";
+      }
+    }
+    return {
+      integrationId: record.integrationId,
+      extensionId: record.extensionId,
+      status,
+      reason,
+      source: record.source,
+      files: record.files,
+      pending:
+        record.pending?.phase === "published"
+          ? { transactionId: record.pending.transactionId }
+          : null,
+    };
+  });
+  const unrecorded: string[] = [];
+  if (existsSync(custom)) {
+    for (const entry of readdirSync(custom, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !COMPONENT_ID_PATTERN.test(entry.name)) continue;
+      if (!records.has(entry.name)) unrecorded.push(entry.name);
+    }
+  }
+  for (const id of unreadable) if (!unrecorded.includes(id)) unrecorded.push(id);
+  return { integrations, unrecorded: unrecorded.sort().slice(0, 256) };
 }

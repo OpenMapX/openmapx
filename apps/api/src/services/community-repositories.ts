@@ -14,11 +14,8 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-c
 /**
  * Community service repositories, as the operations agent holds them.
  *
- * The agent owns the checkouts in its community store: it
- * fetches and validates repositories, swaps checkouts in, keeps the previous
- * checkout until a change is settled, and reports what is installed. The API
- * decides what to install and records it; nothing here touches the host
- * filesystem.
+ * The agent validates, publishes and settles checkouts. The API reads
+ * their records and verified manifests through the read-only mount.
  */
 
 /** Directory name of a repository's checkout: the first 16 hex digits of the SHA-256 of its canonical URL. */

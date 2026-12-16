@@ -961,7 +961,15 @@ describe("review, install and update on the host", () => {
         for (const supplied of ["wrong", "c".repeat(64)]) {
           reviewedBy(preview);
           vi.mocked(console.error).mockClear();
-          await expectHostFailure([action, "synthetic", "--confirmation", supplied]);
+          await expectHostFailure([
+            action,
+            "synthetic",
+            "--confirmation",
+            supplied,
+            "--set-file",
+            `relayToken=${sessionDir}/missing`,
+          ]);
+          expect(stderr()).not.toContain("cannot be read");
           expect(stderr()).toMatch(/preview/);
           expect(stderr()).toMatch(/inspect|review/i);
           expect(stderr()).not.toContain(fingerprint);
@@ -1020,8 +1028,9 @@ describe("review, install and update on the host", () => {
     });
 
     it.each(["install", "update"])(
-      "%s refuses a settings file larger than a value can be, or one that is not a file, before asking the host",
+      "%s refuses an oversized or non-regular settings file before a change",
       async (action) => {
+        reviewedBy(withSecret, withSecret);
         const large = join(sessionDir, "large");
         writeFileSync(large, "x".repeat(SETTING_FILE_MAX_BYTES + 1));
         const args = [action, "synthetic", "--confirmation", fingerprint, "--set-file"];
@@ -1032,7 +1041,7 @@ describe("review, install and update on the host", () => {
         process.exitCode = 0;
         await expectHostFailure([...args, `relayToken=${sessionDir}`]);
         expect(stderr()).toContain("The file for --set-file relayToken is not a regular file");
-        expect(hostPreview).not.toHaveBeenCalled();
+        expect(hostPreview).toHaveBeenCalledTimes(2);
         expectNoHostChange();
       },
     );

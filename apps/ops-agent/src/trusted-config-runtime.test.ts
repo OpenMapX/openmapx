@@ -1292,23 +1292,6 @@ describe("ops-agent trusted configuration runtime", () => {
     ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
     expect(readFileSync(services.serviceSelectionPath(paths.infraDir), "utf8")).toContain("alpha");
     expect(existsSync(paths.current)).toBe(false);
-    await expect(
-      dispatchOpsOperation(
-        runtime,
-        { kind: "serviceSelection.inspect" },
-        {
-          execution: testExecution(),
-          signal: new AbortController().signal,
-          emitLog: vi.fn(),
-          claim: {
-            fingerprint: "f".repeat(64),
-            operation: { kind: "serviceSelection.inspect" },
-            source: "registry",
-            capability: { revisionId: "registry-v1", values: {} },
-          },
-        },
-      ),
-    ).resolves.toEqual({ source: "env", roots: ["alpha"] });
   });
 
   describe("configuration.hardlinks.inspect", () => {

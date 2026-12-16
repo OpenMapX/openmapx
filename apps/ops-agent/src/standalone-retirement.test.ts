@@ -3,7 +3,7 @@
  * Neither the API's nor data-manager's credential reaches one: every retired
  * `integration.*` kind, and an `integration-artifact` upload stage, is refused
  * at admission before any job, lease or runtime call. The installer the API
- * loads from stays admitted: `catalogIntegration.*`, `installedIntegrations.inspect`
+ * loads from stays admitted: `catalogIntegration.*`,
  * and ordinary artifact uploads.
  */
 import { createHash } from "node:crypto";
@@ -108,7 +108,7 @@ async function serve(): Promise<Served> {
   // A handler for every retired kind as well, so only admission decides.
   const runtime: Record<string, ReturnType<typeof vi.fn>> = {
     ...Object.fromEntries(RETIRED_OPERATIONS.map(({ kind }) => [kind, handler({})])),
-    "installedIntegrations.inspect": handler({ integrations: [], unrecorded: [] }),
+
     "catalogIntegration.inspect": handler({
       integrationId: null,
       valid: false,
@@ -212,11 +212,8 @@ describe("the retired standalone integration installer at the agent's admission"
     );
   });
 
-  it("still admits the API's catalog integration inspection and installed inventory", async () => {
+  it("still admits the API's catalog integration inspection", async () => {
     const served = await serve();
-    const inventory = await served.submit({ kind: "installedIntegrations.inspect" }, "inventory");
-    expect(inventory.statusCode).toBe(200);
-    expect(served.runtime["installedIntegrations.inspect"]).toHaveBeenCalledTimes(1);
     const inspect = await served.submit(
       {
         kind: "catalogIntegration.inspect",
@@ -228,12 +225,5 @@ describe("the retired standalone integration installer at the agent's admission"
     await vi.waitFor(() =>
       expect(served.runtime["catalogIntegration.inspect"]).toHaveBeenCalledTimes(1),
     );
-    const refused = await served.submit(
-      { kind: "installedIntegrations.inspect" },
-      "dmInventory",
-      "data-manager",
-    );
-    expect(refused.statusCode).toBe(403);
-    expect(refused.json().error?.class).toBe("authorization");
   });
 });

@@ -229,7 +229,6 @@ describe("trusted configuration ownership and outcomes", () => {
     });
     const operation = {
       kind: "configuration.inspect" as const,
-      includeServiceSelection: true as const,
     };
     let settled = false;
     const observation = dispatchOpsOperation(runtime, operation, {
@@ -255,7 +254,11 @@ describe("trusted configuration ownership and outcomes", () => {
     }
     const result = await bounded(observation);
     expect(result.revisionId).toBe(coreServices.currentConfigurationGeneration(f.infraDir));
-    expect(result.serviceSelection).toEqual({ enabledServiceIds: ["alpha"], osmQueryEngines: [] });
+    expect(coreServices.readServiceSelectionView(f.infraDir).applied).toEqual({
+      revisionId: result.revisionId,
+      enabledServiceIds: ["alpha"],
+      osmQueryEngines: [],
+    });
     expect(result).not.toHaveProperty("integrationConfigDigests");
     expect(JSON.stringify(result)).not.toContain("previous-applied");
     expect(result).not.toHaveProperty("serviceConfigs");

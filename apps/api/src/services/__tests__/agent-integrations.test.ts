@@ -14,6 +14,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createDbMock, type DbMock } from "../../test/db.js";
 import type { JobContext } from "../job-runner";
 
+const inventory = vi.hoisted(() => vi.fn());
+vi.mock("@openmapx/core/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@openmapx/core/server")>();
+  return {
+    ...original,
+    services: { ...original.services, installedIntegrationInventory: inventory },
+  };
+});
 const dbMock: DbMock = createDbMock();
 
 vi.mock("../../db/index.js", () => ({ db: dbMock.db }));
@@ -126,13 +134,9 @@ interface Request {
 /** Answer every operation; inspections come from `snapshots` in turn. */
 function agentAnswers(snapshots: Array<ReturnType<typeof snapshot>>) {
   let read = 0;
+  inventory.mockReset().mockImplementation(() => snapshots[Math.min(read++, snapshots.length - 1)]);
   executeMock.mockImplementation(async (_client, operation) => {
     const request = operation as Request;
-    if (request.kind === "installedIntegrations.inspect") {
-      const answer = snapshots[Math.min(read, snapshots.length - 1)];
-      read += 1;
-      return answer as never;
-    }
     if (request.kind === "catalogIntegration.publish")
       return {
         integrationId: request.integrationId,
@@ -308,7 +312,7 @@ describe("recoverAgentIntegrations", () => {
       "rollback",
     ]);
     // The report reads what the rollback left.
-    expect(requests("installedIntegrations.inspect")).toHaveLength(2);
+    expect(inventory).toHaveBeenCalledTimes(2);
     expect(outcome.rolledBack).toEqual(["intg-one"]);
   });
 
@@ -325,11 +329,7 @@ describe("recoverAgentIntegrations", () => {
     await integrations.recoverAgentIntegrations({ ctx: jobContext(), log: silentLog() });
 
     const kinds = executeMock.mock.calls.map(([, operation]) => (operation as Request).kind);
-    expect(kinds).toEqual([
-      "installedIntegrations.inspect",
-      "catalogIntegration.publish",
-      "catalogIntegration.settle",
-    ]);
+    expect(kinds).toEqual(["catalogIntegration.publish", "catalogIntegration.settle"]);
   });
 
   it("reports every database row missing from the installed store", async () => {
@@ -356,8 +356,8 @@ describe("recoverAgentIntegrations", () => {
       'Integration "local-only" is not recorded by the operations agent; it is not loaded until it is reinstalled',
       'Integration "local-elsewhere" is not recorded by the operations agent; it is not loaded until it is reinstalled',
     ]);
-    expect(requests("installedIntegrations.inspect")).toHaveLength(1);
-    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(inventory).toHaveBeenCalledTimes(1);
+    expect(executeMock).not.toHaveBeenCalled();
   });
 
   it("reports unrecorded directories no row names", async () => {
@@ -406,13 +406,15 @@ describe("installedIntegrationTrust", () => {
     expect(records).toEqual([
       { source: "@infra:state/ops-agent/integrations", target, readOnly: true },
     ]);
-    // Nothing else of the agent's state but its integration store and these records.
+    // Only the two stores, records and the non-secret selection projection.
     expect(
       manifest.bindMounts
         .filter((mount) => mount.source.startsWith("@infra:state/"))
         .map((mount) => mount.source)
         .sort(),
     ).toEqual([
+      "@infra:state/api/selection",
+      "@infra:state/ops-agent/community",
       "@infra:state/ops-agent/custom-integrations",
       "@infra:state/ops-agent/integrations",
     ]);

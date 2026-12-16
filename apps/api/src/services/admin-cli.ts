@@ -26,7 +26,7 @@ const SELECTION_FILE_PATH = coreServices.serviceSelectionPath("infra/docker");
 
 /**
  * The operator's selection, as the CLI's `services selected` reports it: the
- * ops-agent reads it from the deployment, which this container cannot see.
+ * host publishes the roots and their source separately from the generation.
  */
 export async function getServiceSelectionSummary(
   registry: InstanceType<typeof coreServices.ServiceRegistry>,

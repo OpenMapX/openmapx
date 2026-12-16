@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { services } from "@openmapx/core/server";
+import { findRepoRoot, services } from "@openmapx/core/server";
 import { expect, it } from "vitest";
 
 const overpass = "http://openmapx-overpass:80";
@@ -12,10 +12,11 @@ async function restart(applied: string, seed: string, infraDir?: string) {
   const fixture = join(import.meta.dirname, "fixtures/osm-query-restart.mjs");
   const loader = createRequire(import.meta.url).resolve("tsx/esm");
   const args = ["--import", loader, fixture];
-  if (infraDir) args.push(infraDir);
+
   const { stdout } = await promisify(execFile)(process.execPath, args, {
     env: {
       ...process.env,
+      ...(infraDir ? { OPENMAPX_ROOT_DIR: join(infraDir, "..", "..") } : {}),
       OPENMAPX_APPLIED_SERVICES: applied,
       OPENMAPX_OSM_QUERY_ENGINES: seed,
       OVERPASS_URL: seed ? overpass : "https://overpass-api.de",
@@ -34,6 +35,7 @@ it.each([true, false])(
     const root = mkdtempSync(join(tmpdir(), "osm-query-restart-"));
     const infraDir = join(root, "infra", "docker");
     try {
+      symlinkSync(join(findRepoRoot(), "services"), join(root, "services"));
       await services.commitConfigurationGeneration({
         infraDir,
         services: ["api", "overpass", "community"].map((id) => ({

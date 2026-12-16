@@ -1,9 +1,10 @@
-import type { OpsResultFor } from "@openmapx/core/ops";
-import { createApiOpsClient } from "./ops-client";
+import { join } from "node:path";
+import { findRepoRoot, services } from "@openmapx/core/server";
 
-/** The selection a render applies, as the ops-agent reads it from the deployment. */
-export async function readDesiredSelection(): Promise<OpsResultFor<"serviceSelection.inspect">> {
-  const submitted = await createApiOpsClient().execute({ kind: "serviceSelection.inspect" }, {});
-  if (submitted.execution !== "sync") throw new Error("Service selection unavailable");
-  return submitted.value;
+/** The desired roots may differ from the last successful render. */
+export async function readDesiredSelection(): Promise<services.DesiredSelection> {
+  const infraDir = join(findRepoRoot(), "infra", "docker");
+  return process.env.NODE_ENV === "production" || process.env.OPS_AGENT_URL?.trim()
+    ? services.readServiceSelectionView(infraDir).desired
+    : services.readDesiredSelection(infraDir);
 }

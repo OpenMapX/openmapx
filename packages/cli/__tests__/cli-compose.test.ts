@@ -788,7 +788,7 @@ describe("renderComposeForRepo", () => {
     expect(statSync(secretPath).mode & 0o777).toBe(0o444);
   });
 
-  it("creates the agent's stores before mounting its integration store read-only into the API", async () => {
+  it("creates the stores and selection view before mounting them read-only into the API", async () => {
     for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
@@ -815,10 +815,14 @@ describe("renderComposeForRepo", () => {
     expect(yaml).not.toContain("/custom_integrations:${");
     // The agent's integration records, at a fixed path no setting moves, never writable.
     expect(api.volumes).toContain("../../integrations:/var/lib/openmapx/integration-records:ro");
-    // Of the agent's state (inside infra/docker/state/ops-agent), only these two.
+    expect(api.volumes).toContain(
+      "../../../api/selection:/app/infra/docker/state/api/selection:ro",
+    );
+    // No other agent state, especially the generation and its secret files.
     expect(api.volumes?.filter((mount) => /^\.\.\/\.\.\/[^.]/.test(mount))).toEqual([
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
       "../../integrations:/var/lib/openmapx/integration-records:ro",
+      "../../community:/app/infra/docker/state/ops-agent/community:ro",
     ]);
   });
 

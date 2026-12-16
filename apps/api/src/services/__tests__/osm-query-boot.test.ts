@@ -4,6 +4,19 @@ import {
 } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, expect, it, vi } from "vitest";
 
+vi.mock("@openmapx/core/server", async (original) => {
+  const core = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...core,
+    services: {
+      ...core.services,
+      readServiceSelectionView() {
+        throw new Error("Service selection unavailable");
+      },
+    },
+  };
+});
+
 const read = vi.hoisted(() => vi.fn());
 vi.mock("../settings", () => ({ resolveSettingValues: read }));
 
@@ -38,5 +51,7 @@ it.each([
   expect(state.engines.map((engine) => engine.serviceId)).toEqual(expected);
   expect(state.allowPublicOverpass).toBe(readable);
   expect(state.selectionVerified).toBe(false);
-  expect(getServiceRegistryWarnings().join(" ")).toContain("OPS_AGENT_URL");
+  expect(getServiceRegistryWarnings().join(" ")).toContain(
+    "Committed service selection unavailable",
+  );
 });

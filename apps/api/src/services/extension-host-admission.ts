@@ -240,10 +240,25 @@ function installPayload(
 }
 
 async function preview(
-  target: Extract<HostExtensionRequest, { action: "preview" }>["target"],
+  request: Extract<HostExtensionRequest, { action: "resolve" | "preview" }>,
 ): Promise<HostExtensionResponse> {
-  const resolved = await resolveInstallRequest(selector(target));
-  return { outcome: "preview", preview: (await reviewExtensionInstallRequest(resolved)).preview };
+  const resolved = await resolveInstallRequest(selector(request.target));
+  if (request.action === "resolve") {
+    const { manifest, sourceUrl, catalogUrl } = normalizeExtensionInstallPayload({ ...resolved });
+    const installed = await installedExtensionRecord(manifest.id);
+    return {
+      outcome: "resolved",
+      manifest,
+      sourceUrl,
+      catalogUrl,
+      sourceTrust: resolved.sourceTrust,
+      installedVersion: installed?.installedVersion ?? null,
+    };
+  }
+  return {
+    outcome: "preview",
+    preview: (await reviewExtensionInstallRequest(resolved, request.inspections)).preview,
+  };
 }
 
 async function install(target: InstallTarget): Promise<HostExtensionResponse> {
@@ -428,7 +443,8 @@ export async function admitHostExtension(
   if (!parsed.success) return { outcome: "refused", reason: "invalid" };
   try {
     const admitted = parsed.data;
-    if (admitted.action === "preview") return await preview(admitted.target);
+    if (admitted.action === "resolve" || admitted.action === "preview")
+      return await preview(admitted);
     if (admitted.action === "install") return await install(admitted.target);
     if (admitted.action === "update") return await update(admitted.target);
     return await change(admitted);

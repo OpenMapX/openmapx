@@ -6,10 +6,7 @@
  * needs nothing but the rows and the set of registered components.
  */
 import { randomBytes } from "node:crypto";
-import {
-  type ExtensionConfigTarget,
-  getProvidedCapabilityNames,
-} from "@openmapx/core/api-contracts";
+import { getProvidedCapabilityNames } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "../db";
@@ -46,24 +43,9 @@ function properties(schema: Record<string, unknown> | undefined): Record<string,
   return declared && typeof declared === "object" ? declared : {};
 }
 
-function requiredKeys(schema: Record<string, unknown> | undefined): string[] {
-  return Array.isArray(schema?.required)
-    ? schema.required.filter((key): key is string => typeof key === "string")
-    : [];
-}
+const { requiredKeys, componentTarget, entryRequired, describeExtensionSettings } = coreServices;
 
-/** A component target split into its kind, component id and key; null for a capability. */
-function componentTarget(
-  target: ExtensionConfigTarget,
-): { kind: "service" | "integration"; id: string; key: string } | null {
-  if ("capability" in target) return null;
-  const separator = target.component.indexOf(":");
-  return {
-    kind: target.component.startsWith("service:") ? "service" : "integration",
-    id: target.component.slice(separator + 1),
-    key: target.key,
-  };
-}
+export { describeExtensionSettings };
 
 const isSecretField = (definition: FieldDefinition | undefined) =>
   definition?.["x-openmapx-secret"] === true;
@@ -198,54 +180,6 @@ export function extensionSettingProblems(
     }
   }
   return problems;
-}
-
-/** Whether a human must enter a value: no generated or default value, and a non-optional service requires a target. */
-function entryRequired(
-  manifest: ExtensionManifest,
-  entry: ExtensionConfigEntry,
-  services: ReadonlyMap<string, ServiceManifest>,
-): boolean {
-  if (entry.generated === true || entry.default !== undefined) return false;
-  const nonOptional = new Set(
-    (manifest.services ?? [])
-      .filter((component) => component.optional !== true)
-      .map((component) => component.service),
-  );
-  return entry.targets.some((target) => {
-    const component = componentTarget(target);
-    return (
-      component?.kind === "service" &&
-      nonOptional.has(component.id) &&
-      requiredKeys(services.get(component.id)?.configSchema as Record<string, unknown>).includes(
-        component.key,
-      )
-    );
-  });
-}
-
-/** What a human must or may enter, for the review. */
-export function describeExtensionSettings(
-  manifest: ExtensionManifest,
-  services: ReadonlyMap<string, ServiceManifest>,
-  _integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
-  stored: ReadonlySet<string>,
-): Array<{
-  key: string;
-  secret: boolean;
-  generated: boolean;
-  required: boolean;
-  hasValue: boolean;
-  targets: ExtensionConfigTarget[];
-}> {
-  return (manifest.config ?? []).map((entry) => ({
-    key: entry.key,
-    secret: entry.secret === true,
-    generated: entry.generated === true,
-    required: entryRequired(manifest, entry, services),
-    hasValue: stored.has(entry.key),
-    targets: entry.targets,
-  }));
 }
 
 /**

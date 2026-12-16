@@ -5,11 +5,6 @@ import type z from "zod/v4";
 import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import { dataInspectionResultSchema } from "../services/data-manager/contracts/inventory";
 import {
-  MAX_RECORDED_INVENTORY_BYTES,
-  recordedInventoryBytes,
-  recordedSourceBytes,
-} from "../services/integration-records";
-import {
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
   BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
@@ -40,7 +35,6 @@ import {
   opsOperationSchema,
   opsResourceId,
   parseBoundedOpsResult,
-  parseBoundedReceivedOpsResult,
   parseOpsAdmission,
   parseOpsEventBatch,
   parseOpsJobStatus,
@@ -298,7 +292,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     repository: "0123456789abcdef",
     extensionId: "maps-bundle",
   },
-  "communityServices.inspect": { kind: "communityServices.inspect" },
   "extensionDatabase.provision": { kind: "extensionDatabase.provision", extensionId: "demo-ext" },
   "extensionDatabase.remove": {
     kind: "extensionDatabase.remove",
@@ -333,7 +326,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     integrationId: "weather-radar",
     extensionId: "maps-bundle",
   },
-  "installedIntegrations.inspect": { kind: "installedIntegrations.inspect" },
   "serviceSelection.apply": {
     expectedCurrentRevisionId: null,
     expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
@@ -342,7 +334,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     revisionId: "selection_20260823",
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
-  "serviceSelection.inspect": { kind: "serviceSelection.inspect" },
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
 };
 
@@ -1224,7 +1215,6 @@ describe("ops contract", () => {
         outcome: "discard",
       },
       { kind: "serviceRepository.remove", repository: "../services", extensionId: "maps-bundle" },
-      { kind: "communityServices.inspect", repository: "0123456789abcdef" },
     ]) {
       expect(
         () => parseOpsRequest(request(operation), { role: "api" }),
@@ -1383,80 +1373,8 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
-  it("reports each installed community service with its extension and approved grants", () => {
-    const service = {
-      repository: "0123456789abcdef",
-      directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
-      manifest: { id: "maps-tiles" },
-      extensionId: "maps-bundle",
-      approvedGrants: ["gpu", "privileged"],
-    };
-    const result = {
-      revisionId: `authority1_${"a".repeat(43)}`,
-      repositories: [],
-      services: [service, { ...service, extensionId: null, approvedGrants: [] }],
-      incompatible: [],
-    };
-    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
-    for (const entry of [
-      { ...service, extensionId: undefined },
-      { ...service, approvedGrants: undefined },
-      { ...service, extensionId: "Bad_Id" },
-      { ...service, approvedGrants: ["root"] },
-      { ...service, approvedGrants: Array.from({ length: 65 }, (_, i) => `device:/dev/d${i}`) },
-    ]) {
-      expect(
-        () => parseOpsResult("communityServices.inspect", { ...result, services: [entry] }),
-        JSON.stringify(entry),
-      ).toThrow();
-    }
-  });
-
-  it("reports the services of recorded repositories this release cannot run", () => {
-    const retired = {
-      repository: "0123456789abcdef",
-      serviceId: "old-svc",
-      extensionId: "example",
-      requiredPlatform: "9.0",
-      reason: "platform",
-      hasContainer: true,
-    };
-    const result = {
-      revisionId: `authority1_${"a".repeat(43)}`,
-      repositories: [],
-      services: [],
-      incompatible: [retired, { ...retired, extensionId: null, reason: "rules" }],
-    };
-    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
-    expect(() =>
-      parseOpsResult("communityServices.inspect", { ...result, incompatible: undefined }),
-    ).toThrow();
-    for (const entry of [
-      { ...retired, reason: "webPlatform" },
-      { ...retired, hasContainer: undefined },
-      { ...retired, serviceId: "Bad_Id" },
-      { ...retired, requiredPlatform: "9".repeat(34) },
-      { ...retired, directory: "/srv" },
-    ])
-      expect(
-        () => parseOpsResult("communityServices.inspect", { ...result, incompatible: [entry] }),
-        JSON.stringify(entry),
-      ).toThrow();
-  });
-
   describe("reading a result from an agent of the previous release", () => {
     // Exactly what that agent sends: none of the fields this release added.
-    const previousCommunityServices = {
-      revisionId: `authority1_${"a".repeat(43)}`,
-      repositories: [],
-      services: [
-        {
-          repository: "0123456789abcdef",
-          directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
-          manifest: { id: "maps-tiles" },
-        },
-      ],
-    };
     const previousRepositoryInspection = {
       url: "https://github.com/example/maps-services",
       repository: "0123456789abcdef",
@@ -1475,18 +1393,6 @@ describe("ops contract", () => {
         },
       ],
     };
-
-    it("reads missing community service fields as nothing approved and nothing incompatible", () => {
-      expect(
-        parseReceivedOpsResult("communityServices.inspect", previousCommunityServices),
-      ).toEqual({
-        ...previousCommunityServices,
-        services: [
-          { ...previousCommunityServices.services[0], extensionId: null, approvedGrants: [] },
-        ],
-        incompatible: [],
-      });
-    });
 
     it("leaves unchecked host paths absent instead of reading them as present", () => {
       const read = parseReceivedOpsResult(
@@ -1922,33 +1828,11 @@ describe("ops contract", () => {
       expect(parseOpsJobStatusForKind("serviceRepository.inspect", status).result).toEqual(
         previousRepositoryInspection,
       );
-      expect(
-        parseBoundedReceivedOpsResult("communityServices.inspect", previousCommunityServices)
-          .incompatible,
-      ).toEqual([]);
     });
 
     it("still requires the producing agent to send every field", () => {
       expect(() =>
-        parseOpsResult("communityServices.inspect", previousCommunityServices),
-      ).toThrow();
-      expect(() =>
         parseOpsResult("serviceRepository.inspect", previousRepositoryInspection),
-      ).toThrow();
-    });
-
-    it("still refuses a value no release sends", () => {
-      expect(() =>
-        parseReceivedOpsResult("communityServices.inspect", {
-          ...previousCommunityServices,
-          services: [{ ...previousCommunityServices.services[0], approvedGrants: ["root"] }],
-        }),
-      ).toThrow();
-      expect(() =>
-        parseReceivedOpsResult("communityServices.inspect", {
-          ...previousCommunityServices,
-          incompatible: null,
-        }),
       ).toThrow();
     });
   });
@@ -2068,7 +1952,7 @@ describe("ops contract", () => {
       }
       // Many results are flat (`{ changed }`); the search must still reach the
       // nested objects of the others.
-      expect(withNested).toBeGreaterThanOrEqual(25);
+      expect(withNested).toBe(23);
     });
 
     it("reads a complete result with later keys as the same result without them", () => {
@@ -2106,74 +1990,6 @@ describe("ops contract", () => {
           },
         ],
       });
-      const community = {
-        revisionId: `authority1_${"a".repeat(43)}`,
-        repositories: [
-          {
-            repository: "0123456789abcdef",
-            url: null,
-            commit: null,
-            extensionId: "maps",
-            pending: null,
-            [LATER]: "x",
-          },
-        ],
-        services: [],
-        incompatible: [
-          {
-            repository: "0123456789abcdef",
-            serviceId: "maps-tiles",
-            extensionId: "maps",
-            requiredPlatform: "9.0",
-            reason: "platform",
-            hasContainer: true,
-            [LATER]: true,
-          },
-        ],
-        [LATER]: 1,
-      };
-      const status = {
-        version: 1,
-        admittedAt: 1,
-        deadlineAt: 2,
-        fingerprint: "f".repeat(64),
-        operationId: `job1_${"a".repeat(16)}`,
-        operationKey: `opk1_${"b".repeat(16)}`,
-        kind: "communityServices.inspect",
-        resourceId: "0123456789abcdef",
-        state: "succeeded",
-        submittedAt: "2026-08-23T18:00:00.000Z",
-        updatedAt: "2026-08-23T18:00:01.000Z",
-        result: community,
-      };
-      const received = parseOpsJobStatusForKind("communityServices.inspect", status).result;
-      expect(parseOpsJobStatus(status).result).toEqual(received);
-      expect(received).toEqual({
-        revisionId: community.revisionId,
-        repositories: [
-          {
-            repository: "0123456789abcdef",
-            url: null,
-            commit: null,
-            extensionId: "maps",
-            pending: null,
-          },
-        ],
-        services: [],
-        incompatible: [
-          {
-            repository: "0123456789abcdef",
-            serviceId: "maps-tiles",
-            extensionId: "maps",
-            requiredPlatform: "9.0",
-            reason: "platform",
-            hasContainer: true,
-          },
-        ],
-      });
-      expect(
-        parseBoundedReceivedOpsResult("communityServices.inspect", community).incompatible,
-      ).toHaveLength(1);
     });
 
     it("still refuses a known key with a value no release sends", () => {
@@ -2184,38 +2000,6 @@ describe("ops contract", () => {
         }),
       ).toThrow();
     });
-  });
-
-  it("reports the largest set of installed integrations the agent admits in one inspection", () => {
-    // 256 integrations with the longest ids, reason and artifact URL, each with
-    // one file of quotes so that the inventory budget is used to the byte.
-    const id = (prefix: string, i: number) => `${prefix.repeat(44)}${String(i).padStart(4, "0")}`;
-    const url = `https://artifacts.example.test/${"u".repeat(2048 - 31)}`;
-    const integrations = Array.from({ length: 256 }, (_, i) => ({
-      integrationId: id("a", i),
-      extensionId: id("e", i),
-      status: "needs_reinstall" as const,
-      reason: "r".repeat(1_024),
-      source: { kind: "artifact" as const, url, sha256: "0".repeat(64) },
-      files: [{ path: '"'.repeat(207), sha256: "0".repeat(64) }],
-      pending: { transactionId: `itx1_${"0".repeat(24)}` },
-    }));
-    expect(
-      integrations.reduce(
-        (total, entry) =>
-          total + recordedInventoryBytes(entry.files) + recordedSourceBytes(entry.source),
-        0,
-      ),
-    ).toBe(MAX_RECORDED_INVENTORY_BYTES);
-    const result = {
-      integrations,
-      unrecorded: Array.from({ length: 256 }, (_, i) => id("d", i)),
-    };
-    const bytes = new TextEncoder().encode(
-      JSON.stringify(parseOpsResult("installedIntegrations.inspect", result)),
-    ).byteLength;
-    expect(bytes).toBeLessThan(OPS_KIND_POLICIES["installedIntegrations.inspect"].maxResultBytes);
-    expect(() => parseBoundedOpsResult("installedIntegrations.inspect", result)).not.toThrow();
   });
 });
 
@@ -2408,25 +2192,8 @@ it("bounds every protocol number an agent reports by the length of the longest v
       { extensionId: "maps", kind: "service", id: "maps-tiles", reason: "platform", required },
     ],
   });
-  const community = (requiredPlatform: string) => ({
-    revisionId: `authority1_${"a".repeat(43)}`,
-    repositories: [],
-    services: [],
-    incompatible: [
-      {
-        repository: "0123456789abcdef",
-        serviceId: "maps-tiles",
-        extensionId: "maps",
-        requiredPlatform,
-        reason: "platform",
-        hasContainer: true,
-      },
-    ],
-  });
   expect(() => parseOpsResult("release.inspect", release(longest))).not.toThrow();
-  expect(() => parseOpsResult("communityServices.inspect", community(longest))).not.toThrow();
   expect(() => parseOpsResult("release.inspect", release(`${longest}0`))).toThrow();
-  expect(() => parseOpsResult("communityServices.inspect", community(`${longest}0`))).toThrow();
 });
 
 it("refuses a request body of another protocol version", () => {

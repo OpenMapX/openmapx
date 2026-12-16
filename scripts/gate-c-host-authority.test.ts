@@ -153,6 +153,7 @@ describe("Gate C — host authority", () => {
     expect(reaching.filter((entry) => !entry.startsWith(`${AUTHORITY_SERVICE} `))).toEqual([
       "api ./state/ops-agent/custom-integrations",
       "api ./state/ops-agent/integrations",
+      "api ./state/ops-agent/community",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);
@@ -172,6 +173,12 @@ describe("Gate C — host authority", () => {
         volume.startsWith("./state/ops-agent/integrations:"),
       ),
     ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
+    expect(services.api?.volumes).toEqual(
+      expect.arrayContaining([
+        "./state/ops-agent/community:/app/infra/docker/state/ops-agent/community:ro",
+        "./state/api/selection:/app/infra/docker/state/api/selection:ro",
+      ]),
+    );
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
     expect(services["data-manager"]?.volumes).toContain(
       "./state/data-manager/applied:/var/lib/openmapx/state/data-manager/applied:ro",
@@ -273,37 +280,39 @@ describe("Gate C — host authority", () => {
     }
   });
 
-  it.each(["@infra:state/ops-agent/custom-integrations", "@infra:state/ops-agent/integrations"])(
-    "allows only read-only API access to %s",
-    (store) => {
-      const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
-      try {
-        const manifest = (id: string, mounts: Array<{ source: string; readOnly?: boolean }>) => {
-          mkdirSync(join(root, "services", id), { recursive: true });
-          writeFileSync(
-            join(root, "services", id, "service.json"),
-            JSON.stringify({
-              id,
-              bindMounts: mounts.map((mount) => ({ ...mount, target: `/mnt/${id}` })),
-            }),
-          );
-        };
-        manifest("api", [{ source: store, readOnly: true }, { source: store }]);
-        manifest("web", [{ source: store, readOnly: true }]);
-        manifest("data-manager", [{ source: store, readOnly: false }]);
-        expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
-          `service "data-manager" mounts the operations agent's state (${store})`,
-          `service "web" mounts the operations agent's state (${store})`,
-        ]);
-        manifest("api", [{ source: store, readOnly: false }]);
-        expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
-          `service "api" mounts the operations agent's state (${store})`,
+  it.each([
+    "@infra:state/ops-agent/custom-integrations",
+    "@infra:state/ops-agent/integrations",
+    "@infra:state/ops-agent/community",
+    "@infra:state/api/selection",
+  ])("allows only read-only API access to %s", (store) => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+    try {
+      const manifest = (id: string, mounts: Array<{ source: string; readOnly?: boolean }>) => {
+        mkdirSync(join(root, "services", id), { recursive: true });
+        writeFileSync(
+          join(root, "services", id, "service.json"),
+          JSON.stringify({
+            id,
+            bindMounts: mounts.map((mount) => ({ ...mount, target: `/mnt/${id}` })),
+          }),
         );
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-  );
+      };
+      manifest("api", [{ source: store, readOnly: true }, { source: store }]);
+      manifest("web", [{ source: store, readOnly: true }]);
+      manifest("data-manager", [{ source: store, readOnly: false }]);
+      expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
+        `service "data-manager" mounts the operations agent's state (${store})`,
+        `service "web" mounts the operations agent's state (${store})`,
+      ]);
+      manifest("api", [{ source: store, readOnly: false }]);
+      expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
+        `service "api" mounts the operations agent's state (${store})`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it.each([
     ["@infra:state/ops-agent/configuration", true],

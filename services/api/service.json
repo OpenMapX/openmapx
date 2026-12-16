@@ -268,6 +268,16 @@
       "source": "@infra:state/ops-agent/integrations",
       "target": "/var/lib/openmapx/integration-records",
       "readOnly": true
+    },
+    {
+      "source": "@infra:state/ops-agent/community",
+      "target": "/app/infra/docker/state/ops-agent/community",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:state/api/selection",
+      "target": "/app/infra/docker/state/api/selection",
+      "readOnly": true
     }
   ],
   "volumes": [

@@ -67,6 +67,8 @@ import {
   configurationGenerationBasePath,
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
+  invalidateAppliedSelection,
+  publishAppliedSelection,
   readConfigurationGenerationBase,
   readDeploymentSetting,
   readOwnedStateFile,
@@ -1526,7 +1528,6 @@ export function readGenerationConfiguration(
  */
 export function inspectAppliedConfiguration(
   infraDir: string,
-  options: { includeServiceSelection?: boolean } = {},
 ): OpsResultFor<"configuration.inspect"> {
   const revisionId = currentConfigurationGeneration(infraDir);
   if (revisionId === null) return { revisionId };
@@ -1538,9 +1539,6 @@ export function inspectAppliedConfiguration(
   );
   return {
     revisionId,
-    ...(options.includeServiceSelection
-      ? { serviceSelection: readAppliedComposeSelection(infraDir, revisionId) }
-      : {}),
     ...(resolved.platform
       ? { platform: platformConfigurationSchema.parse(resolved.platform) }
       : {}),
@@ -2216,6 +2214,7 @@ export async function makeGenerationCurrent(
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const nonce = randomUUID().replaceAll("-", "");
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      invalidateAppliedSelection(infraDir);
       await invalidateDataPlan(infraDir);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       try {
@@ -2230,6 +2229,11 @@ export async function makeGenerationCurrent(
     await publishDataPlan(infraDir, revisionId);
     if (!parseServiceIdList((options.env ?? process.env)[SERVICE_SELECTION_ENV]))
       writeServiceSelectionFile(infraDir, roots);
+    publishAppliedSelection(
+      infraDir,
+      { revisionId, ...readAppliedComposeSelection(infraDir, revisionId) },
+      options.env,
+    );
     if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
@@ -2559,6 +2563,7 @@ async function commitOwnedConfigurationFiles(
     if (currentRevisionId !== revisionId) {
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      invalidateAppliedSelection(infraDir);
       await invalidateDataPlan(infraDir);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       renameSync(pointerTemporary, pointer);
@@ -2581,6 +2586,11 @@ async function commitOwnedConfigurationFiles(
       };
     }
     await publishDataPlan(infraDir, revisionId);
+    publishAppliedSelection(
+      infraDir,
+      { revisionId, ...readAppliedComposeSelection(infraDir, revisionId) },
+      options.env,
+    );
     committed.serviceFileReport.push(
       ...describeServiceFiles({
         release,

@@ -10,5 +10,4 @@ export function installIntegrationRuntime(runtime: OpsRuntime, store: Integratio
     store.settle(operation, context.signal);
   runtime["catalogIntegration.remove"] = (operation, context) =>
     store.remove(operation, context.signal);
-  runtime["installedIntegrations.inspect"] = () => store.list();
 }
