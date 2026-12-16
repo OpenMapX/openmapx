@@ -33,10 +33,10 @@ it("names the services and settings a refused apply lacks, in the reader's langu
     { serviceId: "ingest", keys: ["INSTANCE_ID", "API_TOKEN"] },
   ]);
   expect(textIn("en")(wrapped, "Save failed")).toBe(
-    "Required settings have no value: ingest (INSTANCE_ID, API_TOKEN). Set them in the service's settings or credentials, then apply again.",
+    "Set the missing values in infra/docker/.env on the host and apply again. Missing settings: ingest (INSTANCE_ID, API_TOKEN).",
   );
   expect(textIn("de")(wrapped, "Speichern fehlgeschlagen")).toContain(
-    "Erforderliche Einstellungen haben keinen Wert: ingest (INSTANCE_ID, API_TOKEN).",
+    "auf dem Host in infra/docker/.env ein und wende die Änderungen erneut an. Fehlende Einstellungen: ingest (INSTANCE_ID, API_TOKEN).",
   );
 });
 
