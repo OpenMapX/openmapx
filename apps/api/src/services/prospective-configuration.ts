@@ -19,15 +19,12 @@ import {
   type PreparedConfigurationRecord,
   parseControlRootOperationKey,
   prepareConfigurationCandidate,
-  protectedConfigurationServiceIdSchema,
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "../db/schema";
-import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
 import {
   executeAdminJobOperation,
@@ -47,7 +44,6 @@ import {
   writeAdminJobCandidate,
 } from "./admin-job-state";
 import {
-  type AdministrativeConfigurationReadContext,
   closeAdministrativeConfigurationRead,
   openAdministrativeConfigurationRead,
   withAdministrativeConfigurationReadScope,
@@ -74,38 +70,19 @@ import {
   findConfigurationCandidate,
   retainConfigurationCandidate,
 } from "./configuration-candidate-store";
-import type { MigrationResult } from "./configuration-migration/apply";
-import { migrationCompletionResult } from "./configuration-migration/completion";
 import {
-  assertStagedMigrationOverlay,
-  isStagedMigrationParticipant,
-  retainedStagedMigration,
-  retainedStagedMigrationSource,
-  stagedMigrationHasPlatform,
-  stagedMigrationOsmSettings,
-} from "./configuration-migration/participant";
-import {
-  componentIdSchema,
   type Overlay,
-  type PlatformConfigurationPatch,
   type ProspectiveConfigurationOverlay,
   parseOverlay,
 } from "./configuration-overlay";
 import { mergeOverlay } from "./configuration-preview";
-import { assertRowReceiptBudget, savedRowIntents } from "./configuration-row-plan";
-import { persistOverlay } from "./configuration-row-store";
-import type { ConfigurationSavedRow } from "./configuration-saved-rows";
-import {
-  configurationSourceFingerprint,
-  resolveIntegrationSnapshot,
-} from "./configuration-source-fingerprint";
+import { configurationSourceFingerprint } from "./configuration-source-fingerprint";
 import {
   assertCoordinatorLifecycleIntent,
   assertRetainedCoordinatorLifecycleProvenance,
   type CoordinatorLifecycleIntent,
 } from "./coordinator-lifecycle";
 import { canActivateServices, EXTENSION_SERVICE_DISABLED } from "./extension-service-guard";
-import { capturedBindingState } from "./integration-binding-state";
 import type { JobContext } from "./job-runner";
 import {
   ApiOpsError,
@@ -114,22 +91,12 @@ import {
   executeAndWait,
   OpsSettledByOtherRelease,
 } from "./ops-client";
-import {
-  assertPlatformConfigurationOverlay,
-  assertPlatformConfigurationSource,
-  retainedPlatformConfigurationIntent,
-  retainedPlatformConfigurationSource,
-} from "./platform-configuration-participant";
 import { getServiceRegistry } from "./service-registry";
 import {
-  completeTrustedConfigurationApply,
   parseTrustedConfigurationApplyOutcome,
   type TrustedConfigurationApplyOutcome,
 } from "./trusted-config-outcome";
 
-export type BoundedConfigValue =
-  TrustedConfigurationPayload["serviceConfigs"][number]["values"][string];
-export type PlatformField<T> = coreServices.PlatformField<T>;
 export type ProspectiveConfigurationReceipt = {
   candidateId: string;
   revisionId: string;
@@ -139,16 +106,9 @@ export type ProspectiveConfigurationReceipt = {
 /** A preparation this close to its deadline is not saved under: its apply could
  * not be admitted any more, and the rows would wait for a maintenance that ends. */
 const MAINTENANCE_APPLY_MARGIN_MS = 60_000;
-/** Purposes whose save runs a participant's commit; only the forward path has it. */
-const PARTICIPANT_PURPOSES = ["migration", "platform"];
 /** A refusal known before any maintenance admission: nothing to settle. */
 class CandidateRefused extends Error {}
 
-/** The source a candidate was prepared from, where its record keeps one. */
-function retainedSource(record: PreparedConfigurationRecord) {
-  return record.privateCoordinatorSource ?? record.privatePlatformIntent?.sourceSnapshot ?? null;
-}
-/** A job the API ran for an HTTP request; only its intent's digest is kept. */
 function isImmediateJob(job: JobContext): boolean {
   return readAdminJobProtocol(job.protocol).immediate !== undefined;
 }
@@ -158,7 +118,6 @@ function protocolCandidate(job: JobContext): AdminJobCandidate | undefined {
 function candidateProtocol(
   candidate: ValidatedConfigurationCandidate,
   phase: CandidatePhase,
-  rowVersions?: ConfigurationSavedRow[],
 ): AdminJobCandidate {
   const { record, overlay, preview } = candidate.state;
   return {
@@ -171,7 +130,6 @@ function candidateProtocol(
     maintenanceId: record.maintenanceId,
     coordinatorMode: overlay.coordinatorMode,
     ...(preview ? { preview } : {}),
-    ...(rowVersions ? { rowVersions } : {}),
   };
 }
 /** Moves the candidate to its next phase (outside the rows' transaction). */
@@ -180,13 +138,13 @@ async function writePhase(
   phase: CandidatePhase,
 ): Promise<void> {
   const state = candidate.state,
-    { job, connection } = administrativeConfigurationState(state.writer),
-    rowVersions = protocolCandidate(job)?.rowVersions as ConfigurationSavedRow[] | undefined;
+    { job, connection } = administrativeConfigurationState(state.writer);
+
   job.protocol = await writeAdminJobCandidate(
     connection,
     job.jobId,
     job.execution,
-    candidateProtocol(candidate, phase, rowVersions),
+    candidateProtocol(candidate, phase),
   );
   state.phase = phase;
 }
@@ -213,25 +171,10 @@ async function restoreCandidate(
     revisionId: snapshot.revisionId,
     overlay: parseOverlay(record.privateOverlay),
     phase: retained.phase,
-    source: retainedSource(record),
     preview:
       retained.preview === undefined
         ? undefined
         : configurationHardlinksPreviewSchema.parse(retained.preview),
-  });
-}
-/** The rows a restored candidate saves: its overlay over the current rows. The
- * save checks the sources are still the ones it was prepared from. */
-async function loadCandidateRows(candidate: ValidatedConfigurationCandidate): Promise<void> {
-  const state = candidate.state;
-  await withAdministrativeConfigurationRead({}, async (context) => {
-    state.rows = await mergeOverlay(context, state.overlay, state.source ?? undefined);
-    state.sourceRows = {
-      serviceRows: context.serviceRows,
-      integrationRows: context.integrationRows,
-      serviceSecretRows: context.serviceSecretRows,
-      integrationSecretRows: context.integrationSecretRows,
-    };
   });
 }
 function notCommitted(reason: "conflict" | "failed" | "busy"): TrustedConfigurationApplyOutcome {
@@ -327,16 +270,11 @@ export async function persistAndApplyProspectiveConfiguration(
   const state = validatedConfigurationCandidateState(candidate),
     owner = administrativeConfigurationState(state.writer),
     { job } = owner;
-  if (
-    options.coordinatorMode !== state.overlay.coordinatorMode ||
-    owner.participant?.mode === "preview"
-  )
+  if (options.coordinatorMode !== state.overlay.coordinatorMode)
     throw Error("Configuration candidate persistence refused");
   if (state.phase === "candidate_prepared") {
     if (cancelRequestedAt(job.protocol) !== undefined) return abandonCandidate(candidate, "failed");
     if (state.stale) return abandonCandidate(candidate, "conflict");
-    if (PARTICIPANT_PURPOSES.includes(state.overlay.purpose) && !owner.participant)
-      throw Error("Configuration commit participant unavailable");
     if (state.record.maintenanceId) {
       try {
         await prepareMaintenance(candidate);
@@ -363,15 +301,6 @@ export async function persistAndApplyProspectiveConfiguration(
         });
       }
     }
-    // A participant whose intent went stale since the preparation refuses with
-    // its own conflict before the save; nothing is saved.
-    if (owner.participant)
-      try {
-        await owner.participant.verify(candidate, state.writer);
-      } catch (error) {
-        await abandonCandidate(candidate, "conflict");
-        throw error;
-      }
     if (!(await savePhase(candidate))) return abandonCandidate(candidate, "conflict");
   }
   if (state.phase === "rows_saved") await applyPhase(candidate);
@@ -380,20 +309,12 @@ export async function persistAndApplyProspectiveConfiguration(
       candidate.operationKey
     ],
   );
-  const followUpPending =
-    completeTrustedConfigurationApply(application) &&
-    (!!state.record.privateStagedMigration ||
-      (!state.record.maintenanceId && state.record.apiFollowUp !== "none"));
-  if (state.phase === "generation_applied" && !followUpPending)
-    await retireSettledProspectiveConfiguration(candidate);
-  const rowVersions = (protocolCandidate(job)?.rowVersions ?? []) as unknown[];
+  if (state.phase === "generation_applied") await retireSettledProspectiveConfiguration(candidate);
   return {
     candidateId: candidate.candidateId,
     revisionId: candidate.revisionId,
-    saved:
-      state.record.privateCoordinatorLifecycle || rowVersions.length === 0
-        ? "unchanged"
-        : "committed",
+    saved: "unchanged",
+
     application,
   };
 }
@@ -422,15 +343,6 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
     owner = administrativeConfigurationState(state.writer),
     { job } = owner,
     record = state.record;
-  // The host copy omits integration changes. It can recover a committed import,
-  // but must never be enough to save only the remaining service settings.
-  if (
-    state.overlay.purpose === "migration" &&
-    record.privateStagedMigration?.overlayDigest !==
-      apiKeyedDigest("migration-overlay", state.overlay)
-  )
-    return false;
-  if (!state.rows || !state.sourceRows) await loadCandidateRows(candidate);
   let saved: Awaited<ReturnType<typeof writeAdminJobCandidate>> | undefined;
   try {
     await withConfigurationWriteTransaction(state.writer, async (tx, context) => {
@@ -463,13 +375,11 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
         )
           throw Error("Configuration maintenance preparation no longer holds");
       }
-      await owner.participant?.commit(candidate, state.writer, tx);
-      const rowVersions = await persistOverlay(tx, candidate);
       saved = await writeAdminJobCandidate(
         tx,
         job.jobId,
         job.execution,
-        candidateProtocol(candidate, "rows_saved", rowVersions),
+        candidateProtocol(candidate, "rows_saved"),
         ["running"],
       );
     });
@@ -582,16 +492,6 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
           },
         }
       : {}),
-    ...(record.privatePlatformIntent
-      ? {
-          platformConfiguration: {
-            previewFingerprint: record.privatePlatformIntent.previewFingerprint,
-            handoffId: record.privatePlatformIntent.handoffId,
-            revisionId: candidate.revisionId,
-            followUp,
-          },
-        }
-      : {}),
   });
   await writePhase(candidate, "generation_applied");
   // A generation committed with a follow-up that did not complete, as after a
@@ -604,33 +504,12 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
   }
 }
 
-/** Finishes an applied candidate: a platform preview is retired and the agent
- * drops the record. Repeating it changes nothing. */
 export async function retireSettledProspectiveConfiguration(
   candidate: ValidatedConfigurationCandidate,
 ): Promise<void> {
-  const state = validatedConfigurationCandidateState(candidate),
-    { job } = administrativeConfigurationState(state.writer),
-    fixed = state.record.privatePlatformIntent;
+  const state = validatedConfigurationCandidateState(candidate);
+
   if (state.phase !== "generation_applied") throw Error("Applied configuration candidate required");
-  if (fixed)
-    await withConfigurationWriteTransaction(state.writer, async (tx) => {
-      const [retired] = await tx
-        .update(schema.platformConfigurationPreview)
-        .set({
-          retiredAt: sql`coalesce(${schema.platformConfigurationPreview.retiredAt},greatest(${schema.platformConfigurationPreview.consumedAt},${new Date().toISOString()}::timestamptz))`,
-        })
-        .where(
-          and(
-            eq(schema.platformConfigurationPreview.id, fixed.previewId),
-            eq(schema.platformConfigurationPreview.actorUserId, state.writer.actorId),
-            eq(schema.platformConfigurationPreview.previewFingerprint, fixed.previewFingerprint),
-            eq(schema.platformConfigurationPreview.consumedByJobId, job.jobId),
-          ),
-        )
-        .returning({ id: schema.platformConfigurationPreview.id });
-      if (!retired) throw new JobObservationPending("recovery_required");
-    });
   await discardConfigurationCandidate(state.record.operationKey);
 }
 
@@ -670,217 +549,14 @@ export async function resumeConfigurationCandidate(): Promise<Record<string, unk
   const state = candidate.state;
   if (
     state.phase === "candidate_prepared" &&
-    (isImmediateJob(job) ||
-      PARTICIPANT_PURPOSES.includes(state.overlay.purpose) ||
-      cancelRequestedAt(job.protocol) !== undefined)
+    (isImmediateJob(job) || cancelRequestedAt(job.protocol) !== undefined)
   )
     return { configuration: (await abandonCandidate(candidate, "conflict")).application };
   const receipt = await persistAndApplyProspectiveConfiguration(candidate, {
     coordinatorMode: state.overlay.coordinatorMode,
     signal: job.signal,
   });
-  return completeRecoveredFollowUp(candidate, receipt.application);
-}
-
-/** The follow-ups an ordinary apply leaves to the API: a credential recreate,
- * or a staged migration's reload and completion. */
-async function completeRecoveredFollowUp(
-  candidate: ValidatedConfigurationCandidate,
-  application: TrustedConfigurationApplyOutcome,
-): Promise<Record<string, unknown>> {
-  const state = candidate.state,
-    { job } = administrativeConfigurationState(state.writer),
-    record = state.record;
-  if (!completeTrustedConfigurationApply(application)) return { configuration: application };
-  if (!record.privateStagedMigration) return { configuration: application };
-  // An interrupted reload is not permission to run setup again. Only an
-  // unattempted reload may begin; a completed one is copied.
-  const original = job.checkpointResult?.integrationReload as Record<string, unknown> | undefined;
-  if (
-    original &&
-    (original.state !== "complete" ||
-      original.candidateId !== candidate.candidateId ||
-      original.revisionId !== candidate.revisionId)
-  )
-    throw new JobObservationPending("recovery_required");
-  if (!original) {
-    await job.checkpoint({
-      ...job.checkpointResult,
-      integrationReload: {
-        state: "attempted",
-        candidateId: candidate.candidateId,
-        revisionId: candidate.revisionId,
-      },
-    });
-    let reloaded: { message: string; reloaded: number; enabled: number };
-    try {
-      reloaded = await reloadProspectiveIntegrations(candidate, application);
-    } catch {
-      throw new JobObservationPending("recovery_required");
-    }
-    await job.checkpoint({
-      ...job.checkpointResult,
-      integrationReload: {
-        state: "complete",
-        candidateId: candidate.candidateId,
-        revisionId: candidate.revisionId,
-        result: reloaded,
-      },
-    });
-  }
-  const migration = migrationCompletionResult({
-    operationId: job.jobId,
-    steps: (job.checkpointResult?._migrationSteps ?? []) as MigrationResult["steps"],
-    pendingServiceIds: z
-      .array(componentIdSchema)
-      .max(256)
-      .optional()
-      .parse(job.checkpointResult?._migrationPendingServiceIds),
-    application,
-  });
-  if (migration.outcome === "unknown") throw new JobObservationPending("recovery_required");
-  await job.checkpoint({ ...job.checkpointResult, migration });
-  await retireSettledProspectiveConfiguration(candidate);
-  return { configuration: application, migration };
-}
-
-/** The integration locks a resumed candidate needs, read from its record. */
-export async function retainedConfigurationIntegrationIds(
-  job: JobContext,
-  operationKey: string,
-): Promise<string[]> {
-  const retained = readAdminJobProtocol(job.protocol).candidate;
-  if (!retained || retained.operationKey !== operationKey) return [];
-  const found = await findConfigurationCandidate(retained.candidateId);
-  if (!found) return [];
-  return retainedIntegrationIds(found.record, parseOverlay(found.record.privateOverlay));
-}
-
-/** A staged migration preview prepares a candidate only to drop it again. */
-export async function discardStagedMigrationPreview(candidate: ValidatedConfigurationCandidate) {
-  const state = validatedConfigurationCandidateState(candidate),
-    owner = administrativeConfigurationState(state.writer);
-  if (
-    owner.participant?.mode !== "preview" ||
-    !isStagedMigrationParticipant(owner.participant, state.writer)
-  )
-    throw Error("Original staged preview required");
-  await discardConfigurationCandidate(state.record.operationKey);
-}
-
-/** Bind the approved service definitions, integrations, settings and bindings
- * to a keyed digest. Re-resolve the values in memory from the committed rows. */
-async function migrationReload(read: AdministrativeConfigurationReadContext) {
-  const values = await resolveIntegrationSnapshot(read);
-  const bindings = Object.fromEntries(
-    read.integrations.map(({ id }) => [
-      id,
-      read.integrationBindingSnapshot
-        ? (read.integrationBindingSnapshot[id] ?? {})
-        : capturedBindingState(read, id).bindings,
-    ]),
-  );
-  const digest = apiKeyedDigest("migration-reload", {
-    // Applying a generation synchronizes the registry to its service selection.
-    // Verify the live flags against that generation below. The preview can be stale.
-    services: read.services.map(({ enabled: _enabled, ...definition }) => definition),
-    integrations: read.integrations.map(({ id, directory, manifest, isBuiltIn }) => ({
-      id,
-      directory,
-      manifest,
-      isBuiltIn,
-    })),
-    values,
-    bindings,
-  });
-  return { digest, values, bindings };
-}
-
-export async function reloadProspectiveIntegrations(
-  candidate: ValidatedConfigurationCandidate,
-  application: TrustedConfigurationApplyOutcome,
-) {
-  const state = validatedConfigurationCandidateState(candidate);
-  const retained = state.record.privateStagedMigration;
-  if (
-    state.phase !== "generation_applied" ||
-    !retained ||
-    application.outcome !== "committed" ||
-    application.revisionId !== candidate.revisionId ||
-    !completeTrustedConfigurationApply(application)
-  )
-    throw Error("Applied configuration candidate required");
-  const enabled = new Set(application.enabledServiceIds);
-  return withAdministrativeConfigurationRead({}, async (read) => {
-    if (read.services.some((service) => service.enabled !== enabled.has(service.manifest.id)))
-      throw Error("Integration source changed");
-    const { digest, values, bindings } = await migrationReload(read);
-    if (digest !== retained.reloadDigest) throw Error("Integration source changed");
-    if (read.integrations.length === 0)
-      return { message: "No integration providers", reloaded: 0, enabled: 0 };
-    const { reloadIntegrations } = await import("../integration-host");
-    freeze(values);
-    freeze(bindings);
-    const captured = openAdministrativeConfigurationRead({
-      ...read,
-      integrationReloadSnapshot: values,
-      integrationBindingSnapshot: bindings,
-    });
-    try {
-      return await withAdministrativeConfigurationReadScope(captured, () =>
-        reloadIntegrations(captured),
-      );
-    } finally {
-      closeAdministrativeConfigurationRead(captured);
-    }
-  });
-}
-function retainedIntegrationIds(record: PreparedConfigurationRecord, overlay: Overlay): string[] {
-  const staged = record.privateStagedMigration;
-  if (overlay.purpose !== "migration" && !staged && record.apiFollowUp !== "integration-reload")
-    return [];
-  if (
-    overlay.purpose !== "migration" ||
-    !staged ||
-    !["integration-reload", "platform-apply"].includes(record.apiFollowUp ?? "") ||
-    canonicalJson(staged.integrationIds) !==
-      canonicalJson([...new Set(staged.integrationIds)].sort()) ||
-    overlay.changes.some((change) => "integrationId" in change)
-  )
-    throw new JobObservationPending("recovery_required");
-  return staged.integrationIds;
-}
-function validateOverlay(overlay: Overlay, writer: AdministrativeConfigurationWriter): void {
-  const state = administrativeConfigurationState(writer);
-  // Integration settings are the application's own (integration-settings-application.ts).
-  if (overlay.purpose.startsWith("integration-"))
-    throw Error("Integration settings are applied without a host candidate");
-  if (overlay.purpose === "migration") {
-    if (!state.participant || !isStagedMigrationParticipant(state.participant, writer))
-      throw Error("Configuration commit participant unavailable");
-    assertStagedMigrationOverlay(writer, overlay);
-  }
-  if (
-    overlay.purpose === "migration" &&
-    !["configuration-migration", "credential-import"].includes(state.participant?.kind ?? "")
-  )
-    throw Error("Configuration commit participant unavailable");
-  if (overlay.purpose === "platform") assertPlatformConfigurationOverlay(writer, overlay);
-  if (
-    overlay.changes.some((change) => change.kind === "platform") &&
-    overlay.purpose !== "platform" &&
-    !(
-      overlay.purpose === "migration" &&
-      state.participant &&
-      isStagedMigrationParticipant(state.participant, writer) &&
-      stagedMigrationHasPlatform(writer)
-    )
-  )
-    throw Error("Platform configuration participant required");
-  for (const change of overlay.changes) {
-    if ("integrationId" in change && !writer.integrationIds.includes(change.integrationId))
-      throw Error("Configuration integration lock unavailable");
-  }
+  return { configuration: receipt.application };
 }
 
 export async function prepareProspectiveConfiguration(input: {
@@ -915,15 +591,8 @@ export async function prepareProspectiveConfiguration(input: {
     : null;
   input.signal?.throwIfAborted();
   const overlay = parseOverlay(input.overlay);
-  const platformIntent =
-    overlay.purpose === "platform" ||
-    (overlay.purpose === "migration" &&
-      owner.participant &&
-      isStagedMigrationParticipant(owner.participant, writer) &&
-      stagedMigrationHasPlatform(writer))
-      ? retainedPlatformConfigurationIntent(writer)
-      : undefined;
-  validateOverlay(overlay, writer);
+  if (overlay.purpose !== "render" && overlay.purpose !== "selection")
+    throw Error("Host configuration requires a render or selection");
   if (
     coordinator &&
     (input.expectedCurrentRevisionId === null ||
@@ -931,34 +600,27 @@ export async function prepareProspectiveConfiguration(input: {
         canonicalJson({ purpose: "render", coordinatorMode: "ensure-running", changes: [] }))
   )
     throw Error("Fixed unchanged coordinator render required");
-  const source = platformIntent
-    ? retainedPlatformConfigurationSource(writer)
-    : overlay.purpose === "migration" &&
-        owner.participant &&
-        isStagedMigrationParticipant(owner.participant, writer)
-      ? retainedStagedMigrationSource(writer)
-      : await executeAndWait(
-          createApiOpsClient(),
-          { kind: "configuration.sources.inspect" },
-          createDurableOpsKey("configuration.sources.inspect", input.operationKey),
-          { signal: input.signal },
-        );
+  const source = await executeAndWait(
+    createApiOpsClient(),
+    { kind: "configuration.sources.inspect" },
+    createDurableOpsKey("configuration.sources.inspect", input.operationKey),
+    { signal: input.signal },
+  );
   if (source.revisionId !== input.expectedCurrentRevisionId)
     throw Error("Configuration revision conflict");
   const result = await withAdministrativeConfigurationRead(
     { signal: input.signal },
     async (context) => {
       const fingerprint = await configurationSourceFingerprint(context);
-      const merged = await mergeOverlay(context, overlay, source);
+      const merged = await mergeOverlay(context, overlay);
       const read = openAdministrativeConfigurationRead(merged);
       try {
         const { buildConfigurationInput } = await import("./configuration-input");
         const selection = overlay.changes.find((change) => change.kind === "selection");
         const payload = trustedConfigurationPayloadSchema.parse({
           ...(await withAdministrativeConfigurationReadScope(read, () =>
-            buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
+            buildConfigurationInput(read, source.platform),
           )),
-          ...(overlay.purpose === "migration" ? stagedMigrationOsmSettings(writer) : {}),
           ...(selection?.kind === "selection"
             ? {
                 selectedRoots: selection.selectedRoots,
@@ -966,25 +628,6 @@ export async function prepareProspectiveConfiguration(input: {
               }
             : {}),
         });
-        if (platformIntent)
-          assertPlatformConfigurationSource(writer, source, {
-            services: context.services,
-            env: context.env,
-            resolvedServiceConfigs: new Map(
-              payload.serviceConfigs.map((entry) => [entry.serviceId, entry.values]),
-            ),
-          });
-        const migration =
-          overlay.purpose === "migration"
-            ? {
-                ...retainedStagedMigration(writer),
-                overlayDigest: apiKeyedDigest("migration-overlay", overlay),
-                reloadDigest: await withAdministrativeConfigurationReadScope(
-                  read,
-                  async () => (await migrationReload(read)).digest,
-                ),
-              }
-            : undefined;
         if ((await configurationSourceFingerprint(context)) !== fingerprint)
           throw Error("Configuration source changed during preparation");
         for (const entry of payload.serviceConfigs) {
@@ -1004,50 +647,15 @@ export async function prepareProspectiveConfiguration(input: {
             payload,
             fingerprint,
             source,
-            rows: merged,
-            sourceRows: context,
-            migration,
           }));
         if (reused) return reused;
         const candidateId = coordinator?.candidateId ?? randomUUID();
-        const affectedServiceIds = platformIntent
-          ? [...platformIntent.affectedServiceIds]
-          : coordinator
-            ? ["data-manager"]
-            : [
-                ...new Set(
-                  overlay.changes.flatMap((change) =>
-                    change.kind !== "integration-binding" &&
-                    "serviceId" in change &&
-                    change.serviceId &&
-                    (overlay.purpose !== "migration" ||
-                      context.services.some((s) => s.manifest.id === change.serviceId && s.enabled))
-                      ? [change.serviceId]
-                      : [],
-                  ),
-                ),
-              ].sort();
+        const affectedServiceIds = coordinator ? ["data-manager"] : [];
         const kind = overlay.purpose === "selection" ? "serviceSelection.apply" : "stack.render";
-        const maintenanceId =
-          platformIntent ||
-          coordinator ||
-          (overlay.purpose === "migration" &&
-            owner.participant &&
-            isStagedMigrationParticipant(owner.participant, writer) &&
-            affectedServiceIds.length > 0)
-            ? randomUUID()
-            : null;
-        // An import or platform change can recreate services
-        // without using the service action routes. Refuse before staging rows.
+        const maintenanceId = coordinator ? randomUUID() : null;
         if (maintenanceId && !(await canActivateServices(context.services, affectedServiceIds)))
           throw new AdminJobFailure(EXTENSION_SERVICE_DISABLED, {});
-        const apiFollowUp = platformIntent
-          ? "platform-apply"
-          : coordinator
-            ? "coordinator-apply"
-            : migration
-              ? "integration-reload"
-              : "none";
+        const apiFollowUp = coordinator ? "coordinator-apply" : "none";
         const root = maintenanceId
           ? prepareAdminJobOperationRoot(
               owner.job,
@@ -1127,14 +735,7 @@ export async function prepareProspectiveConfiguration(input: {
           expectedSourceRevision: source.sourceRevision,
           snapshot: sealed.snapshot,
           payload,
-          // An unsaved import is abandoned on recovery. Once saved, its integration
-          // rows are authoritative and the host has no use for a second copy.
-          privateOverlay: migration
-            ? {
-                ...overlay,
-                changes: overlay.changes.filter((change) => !("integrationId" in change)),
-              }
-            : overlay,
+          privateOverlay: overlay,
           apiJobId: owner.job.jobId,
           actorId: writer.actorId,
           parentOperationKey: root.parent.operationKey,
@@ -1142,7 +743,6 @@ export async function prepareProspectiveConfiguration(input: {
           parentDeadlineAt: root.parent.deadlineAt,
           affectedServiceIds,
           apiFollowUp,
-          ...(platformIntent ? { privatePlatformIntent: platformIntent } : {}),
           ...(coordinatorLifecycle
             ? {
                 privateCoordinatorLifecycle: coordinatorLifecycle,
@@ -1152,7 +752,6 @@ export async function prepareProspectiveConfiguration(input: {
           maintenanceId,
           prepareOperationKey: maintenanceId ? root.operationKey : null,
           coordinatorPrerequisite,
-          ...(migration ? { privateStagedMigration: migration } : {}),
         };
         const candidate = createCandidate({
           writer,
@@ -1162,23 +761,9 @@ export async function prepareProspectiveConfiguration(input: {
           revisionId: sealed.revisionId,
           overlay,
           phase: "candidate_prepared",
-          source,
-          rows: merged,
-          sourceRows: {
-            serviceRows: context.serviceRows,
-            integrationRows: context.integrationRows,
-            serviceSecretRows: context.serviceSecretRows,
-            integrationSecretRows: context.integrationSecretRows,
-          },
         });
         const state = candidate.state;
-        await verifyConfigurationCommitParticipant(candidate);
-        assertRowReceiptBudget(
-          savedRowIntents(state).map((row) => ({
-            ...row,
-            rowVersion: row.state === "present" ? "4294967295" : null,
-          })),
-        );
+        await verifyCoordinatorProvenance(candidate);
         await retainConfigurationCandidate(record);
         let preflightStage: "preview" | "coordinator" | "capacity" = "preview";
         try {
@@ -1198,7 +783,7 @@ export async function prepareProspectiveConfiguration(input: {
           preflightStage = "coordinator";
           if (
             overlay.coordinatorMode === "require-running" &&
-            (state.preview.entries || coordinator || platformIntent) &&
+            (state.preview.entries || coordinator) &&
             state.preview.coordinatorState !== "running"
           )
             throw Error("Configuration coordinator prerequisite unavailable");
@@ -1234,8 +819,7 @@ export async function prepareProspectiveConfiguration(input: {
       }
     },
   );
-  // A migration preview prepares a candidate only to drop it again.
-  if (owner.participant?.mode !== "preview" && result.candidateId !== own?.candidateId)
+  if (result.candidateId !== own?.candidateId)
     owner.job.protocol = await writeAdminJobCandidate(
       owner.connection,
       owner.job.jobId,
@@ -1245,9 +829,7 @@ export async function prepareProspectiveConfiguration(input: {
   return result;
 }
 
-/** One verification at preparation: the participant still holds its intent and
- * the overlay is the one it authorized. The save's transaction checks the rest. */
-async function verifyConfigurationCommitParticipant(
+async function verifyCoordinatorProvenance(
   candidate: ValidatedConfigurationCandidate,
 ): Promise<void> {
   const state = candidate.state,
@@ -1261,25 +843,6 @@ async function verifyConfigurationCommitParticipant(
     if (!actual) throw Error("Actual coordinator job unavailable");
     assertRetainedCoordinatorLifecycleProvenance(actual, state.record);
   }
-  if (state.overlay.purpose === "migration") {
-    if (!owner.participant || !isStagedMigrationParticipant(owner.participant, writer))
-      throw Error("Configuration commit participant unavailable");
-    assertStagedMigrationOverlay(writer, state.overlay);
-  }
-  if (state.overlay.purpose === "platform") {
-    assertPlatformConfigurationOverlay(writer, state.overlay);
-    const intent = retainedPlatformConfigurationIntent(writer);
-    if (
-      !state.record.maintenanceId ||
-      state.record.apiFollowUp !== "platform-apply" ||
-      state.source?.sourceRevision !== intent.sourceRevision ||
-      canonicalJson(state.payload.platform) !== canonicalJson(intent.configuration) ||
-      canonicalJson({ ...state.record.privatePlatformIntent, authorization: undefined }) !==
-        canonicalJson({ ...intent, authorization: undefined })
-    )
-      throw Error("Original platform candidate required");
-  }
-  await owner.participant?.verify(candidate, writer);
 }
 
 /** A rerun of a job step before its rows were saved continues with the
@@ -1293,33 +856,19 @@ async function reusePreparedCandidate(input: {
   payload: TrustedConfigurationPayload;
   fingerprint: string;
   source: ConfigurationSourcesInspection;
-  rows: NonNullable<CandidateState["rows"]>;
-  sourceRows: NonNullable<CandidateState["sourceRows"]>;
-  migration: PreparedConfigurationRecord["privateStagedMigration"];
 }): Promise<ValidatedConfigurationCandidate | undefined> {
   const candidate = await restoreCandidate(input.writer, input.retained);
   if (!candidate) return undefined;
   const state = candidate.state;
-  state.source = input.source;
-  state.rows = input.rows;
-  state.sourceRows = {
-    serviceRows: input.sourceRows.serviceRows,
-    integrationRows: input.sourceRows.integrationRows,
-    serviceSecretRows: input.sourceRows.serviceSecretRows,
-    integrationSecretRows: input.sourceRows.integrationSecretRows,
-  };
   state.stale =
     state.record.sourceFingerprint !== input.fingerprint ||
     state.record.expectedSourceRevision !== input.source.sourceRevision ||
-    (input.migration
-      ? canonicalJson(state.record.privateStagedMigration) !== canonicalJson(input.migration)
-      : canonicalJson(state.record.privateOverlay) !== canonicalJson(input.overlay)) ||
+    canonicalJson(state.record.privateOverlay) !== canonicalJson(input.overlay) ||
     canonicalJson(state.payload) !== canonicalJson(input.payload);
   if (!state.stale) {
-    // Only the original authenticated request supplies the full import overlay.
     freeze(input.overlay);
     state.overlay = input.overlay;
-    await verifyConfigurationCommitParticipant(candidate);
+    await verifyCoordinatorProvenance(candidate);
   }
   return candidate;
 }
@@ -1335,16 +884,8 @@ export function assertMaintenanceIntentCapacity(
   if (!record.maintenanceId || !record.prepareOperationKey) return;
   const projection = readProjection(protocol),
     keys = new Set<string>([record.prepareOperationKey]);
-  const platform = record.privatePlatformIntent;
-  const targets = record.affectedServiceIds;
-  const recreate = platform
-    ? targets.filter((id) => !protectedConfigurationServiceIdSchema.safeParse(id).success)
-    : record.privateCoordinatorLifecycle || record.privateStagedMigration
-      ? record.affectedServiceIds
-      : [];
-  const handoff =
-    !!platform && targets.some((id) => protectedConfigurationServiceIdSchema.safeParse(id).success);
-  const count = 1 + (state.preview?.entries ? 1 : 0) + recreate.length + (handoff ? 1 : 0);
+  const recreate = record.affectedServiceIds;
+  const count = 1 + (state.preview?.entries ? 1 : 0) + recreate.length;
   if (count > 32) throw Error("Prospective maintenance effect capacity exceeded");
   keys.add(controlChildOperationKey(record.prepareOperationKey, "configuration-commit", 0));
   let ordinal = 1;
@@ -1355,10 +896,6 @@ export function assertMaintenanceIntentCapacity(
   for (const _service of recreate)
     keys.add(
       controlChildOperationKey(record.prepareOperationKey, "maintenance-recreate", ordinal++),
-    );
-  if (handoff)
-    keys.add(
-      controlChildOperationKey(record.prepareOperationKey, "maintenance-handoff", ordinal++),
     );
   if (
     record.coordinatorPrerequisite &&
@@ -1484,11 +1021,7 @@ async function prepareConfigurationMaintenance(
     revisionId: candidate.revisionId,
     expectedSourceRevision: record.expectedSourceRevision,
     coordinatorMode: state.overlay.coordinatorMode,
-    followUp: record.privatePlatformIntent
-      ? "platform-apply"
-      : record.privateCoordinatorLifecycle || record.privateStagedMigration
-        ? "service-apply"
-        : "render-only",
+    followUp: "service-apply",
   });
   const prepared = ownRecord(
     job,
@@ -1627,7 +1160,7 @@ async function settleJobMaintenance(
 }
 
 /** Applies a saved maintenance candidate: every step at the agent, then, once
- * the handoff (if any) ended, the settlement. A cancel stops the maintenance
+ * the settlement. A cancel stops the maintenance
  * after the step in flight; the job then ends without success. */
 async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurationCandidate) {
   const state = validatedConfigurationCandidateState(candidate),
@@ -1706,7 +1239,7 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
   return { applied: { generation }, settled };
 }
 
-export type { PlatformConfigurationPatch, ProspectiveConfigurationOverlay };
+export type { ProspectiveConfigurationOverlay };
 export {
   type CandidateState,
   type ValidatedConfigurationCandidate,

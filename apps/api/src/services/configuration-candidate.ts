@@ -1,6 +1,5 @@
 import {
   type ConfigurationHardlinksPreview,
-  type ConfigurationSourcesInspection,
   type MaintenanceRecord,
   type OpsOperation,
   opsOperationSchema,
@@ -9,7 +8,6 @@ import {
 } from "@openmapx/core/ops";
 import type { CandidatePhase } from "./admin-job-state";
 import {
-  type AdministrativeConfigurationReadContext,
   type AdministrativeConfigurationWriter,
   administrativeConfigurationState,
   currentAdministrativeConfigurationWriter,
@@ -31,23 +29,6 @@ export interface ValidatedConfigurationCandidate {
   readonly affectedServiceIds: readonly string[];
   readonly state: CandidateState;
 }
-type CandidateRows = Pick<
-  AdministrativeConfigurationReadContext,
-  | "services"
-  | "integrations"
-  | "env"
-  | "serviceRows"
-  | "integrationRows"
-  | "serviceSecretRows"
-  | "integrationSecretRows"
-  | "bindingRows"
-  | "bindingRevisionRows"
-  | "integrationBindingSnapshot"
->;
-type CandidateSourceRows = Pick<
-  AdministrativeConfigurationReadContext,
-  "serviceRows" | "integrationRows" | "serviceSecretRows" | "integrationSecretRows"
->;
 export interface CandidateState {
   writer: AdministrativeConfigurationWriter;
   overlay: Overlay;
@@ -55,11 +36,7 @@ export interface CandidateState {
   /** The apply operation sealed with the payload. */
   operation: OpsOperation;
   record: PreparedConfigurationRecord;
-  source: ConfigurationSourcesInspection | null;
   preview?: ConfigurationHardlinksPreview;
-  /** The desired rows to save and the rows they replace (with row versions). */
-  rows: CandidateRows | null;
-  sourceRows: CandidateSourceRows | null;
   phase: CandidatePhase;
   /** A rerun found the sources changed since the candidate was prepared. */
   stale?: boolean;
@@ -92,10 +69,7 @@ export function createCandidate(input: {
   revisionId: string;
   overlay: Overlay;
   phase: CandidatePhase;
-  source: ConfigurationSourcesInspection | null;
   preview?: ConfigurationHardlinksPreview;
-  rows?: CandidateRows | null;
-  sourceRows?: CandidateSourceRows | null;
 }): ValidatedConfigurationCandidate {
   const operation = opsOperationSchema.parse(input.record.operation);
   freeze(input.record);
@@ -117,10 +91,7 @@ export function createCandidate(input: {
       payload: input.payload,
       operation,
       record: input.record,
-      source: input.source,
       preview: input.preview,
-      rows: input.rows ?? null,
-      sourceRows: input.sourceRows ?? null,
       phase: input.phase,
     },
   });

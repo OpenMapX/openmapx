@@ -106,7 +106,6 @@ function requiresTrustedSource(operation: OpsOperation): boolean {
   switch (operation.kind) {
     case "stack.render":
     case "serviceSelection.apply":
-    case "vault.apply":
       return true;
     default:
       return false;

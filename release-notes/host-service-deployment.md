@@ -4,9 +4,9 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-The host operator chooses services, downloads and updates images, and starts or stops the whole stack. Admin shows the selection, the Compose preview and host commands. Administrators can still generate configuration.
+The host operator chooses services, downloads and updates images, and starts or stops the whole stack. Admin shows the selection and host commands.
 
-The Admin API and SDK no longer offer service selection writes, image staging or Compose up and down. Platform previews reject `reconcileServiceIds`.
+The Admin API and SDK no longer offer service selection writes, image staging or Compose up and down.
 
 ## Who is affected
 

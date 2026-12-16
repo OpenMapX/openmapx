@@ -4,14 +4,6 @@ export * from "./backup-prune";
 export * from "./backup-stream-capability";
 export * from "./backup-stream-client";
 export * from "./client";
-export {
-  type ConfigurationHandoffIntent,
-  configurationHandoffIntentSchema,
-  configurationHandoffPrepareOperationSchema,
-  type HandoffProgress,
-  handoffProgressSchema,
-  protectedConfigurationServiceIdSchema,
-} from "./configuration-handoff-records";
 export * from "./configuration-maintenance";
 export * from "./configuration-maintenance-record";
 export * from "./configuration-preparation";

@@ -14,7 +14,6 @@ import {
   type ExecutionRef,
   type OpsOperation,
   opsOperationFingerprint,
-  protectedConfigurationServiceIdSchema,
   RELEASE_HELPER_CONTAINER_LABEL,
   type RetainedParentExecution,
 } from "@openmapx/core/ops";
@@ -29,7 +28,7 @@ import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-r
 import type { DockerRuntimeOptions } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import { readMaintenance } from "./maintenance";
-import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
+import type { OwnedServiceResolver } from "./owned-services";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import { renderCoordinatorCandidate } from "./service-pull-runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -108,7 +107,7 @@ function maintenanceStepOf(
 /** The commit step of the running maintenance, before its generation exists. */
 export function assertMaintenanceGenerationStep(
   context: OpsExecutionContext,
-  operation: Extract<OpsOperation, { kind: "stack.render" | "vault.apply" }>,
+  operation: Extract<OpsOperation, { kind: "stack.render" }>,
 ) {
   const { file, step } = maintenanceStepOf(context, operation);
   if (step.phase !== "configuration-commit" || file.record.generation !== "not_started")
@@ -186,33 +185,6 @@ async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promi
   throw refusal;
 }
 
-/**
- * The configuration handoff of a platform apply's protected services, each
- * expected to run the image its running container runs; none without such a service.
- */
-function protectedHandoff(
-  platform: { handoffId: string; previewFingerprint: string },
-  serviceIds: readonly string[],
-  originalContainers: readonly (Pick<OwnedServiceSnapshot, "serviceId" | "state"> & {
-    provenance: Pick<OwnedServiceSnapshot["provenance"], "imageId">;
-  })[],
-) {
-  if (!serviceIds.length) return undefined;
-  return {
-    handoffId: platform.handoffId,
-    previewFingerprint: platform.previewFingerprint,
-    serviceIds: [...serviceIds],
-    expectedImageIdentities: Object.fromEntries(
-      serviceIds.map((id) => {
-        const old = originalContainers.find((value) => value.serviceId === id);
-        if (old?.state !== "running") throw Error("Original handoff target unavailable");
-        return [id, old.provenance.imageId];
-      }),
-    ),
-    mode: { kind: "configuration" as const },
-  };
-}
-
 /** Plans a configuration maintenance from the API's retained candidate and the host. */
 export async function planConfigurationMaintenance(
   runtime: OpsRuntime,
@@ -249,34 +221,13 @@ export async function planConfigurationMaintenance(
     original.expectedCurrentRevisionId !== input.operation.expectedCurrentRevisionId ||
     original.expectedSourceRevision !== input.operation.expectedSourceRevision ||
     original.coordinatorMode !== input.operation.coordinatorMode ||
-    !["stack.render", "serviceSelection.apply", "vault.apply"].includes(original.kind)
+    !["stack.render", "serviceSelection.apply"].includes(original.kind)
   )
     throw Error("Original candidate/parent maintenance binding conflict");
-  const platform = candidate.record.privatePlatformIntent;
-  if (
-    platform &&
-    (candidate.record.apiFollowUp !== "platform-apply" ||
-      original.kind !== "stack.render" ||
-      platform.sourceRevision !== input.operation.expectedSourceRevision ||
-      platform.expectedCurrentRevisionId !== input.operation.expectedCurrentRevisionId ||
-      canonicalJson(platform.configuration) !== canonicalJson(candidate.payload.platform) ||
-      canonicalJson(platform.affectedServiceIds) !==
-        canonicalJson(candidate.record.affectedServiceIds))
-  )
-    throw Error("Original platform candidate binding conflict");
-  // A platform change recreates the services it affects; it never applies or
-  // converges a release, which the candidate's strict record cannot carry.
-  const recreateServiceIds = platform
-    ? candidate.record.affectedServiceIds.filter(
-        (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
-      )
-    : candidate.record.privateCoordinatorLifecycle || candidate.record.privateStagedMigration
-      ? candidate.record.affectedServiceIds
-      : [];
-  if (
-    (platform ? "platform-apply" : recreateServiceIds.length ? "service-apply" : "render-only") !==
-    input.operation.followUp
-  )
+  const recreateServiceIds = candidate.record.privateCoordinatorLifecycle
+    ? candidate.record.affectedServiceIds
+    : [];
+  if ((recreateServiceIds.length ? "service-apply" : "render-only") !== input.operation.followUp)
     throw Error("Configuration maintenance continuation unavailable");
   const authority = await source.loadAuthority();
   const coordinator = candidate.record.privateCoordinatorLifecycle
@@ -358,31 +309,6 @@ export async function planConfigurationMaintenance(
       releaseSelectionDigest: coordinator.releaseSelectionDigest,
     };
   }
-  if (!coordinator && recreateServiceIds.includes("data-manager")) {
-    verifyConfigurationSourceWitness({
-      installation: input.installation,
-      infraDir: source.infraDir,
-      sourceRevision: input.operation.expectedSourceRevision,
-      expectedCurrentRevisionId: input.operation.expectedCurrentRevisionId,
-      authorityRevision: authority.revisionId,
-    });
-    const selected = services.readServiceReleaseImageSelection(source.infraDir, "data-manager"),
-      imageReference =
-        selected.imageReference ??
-        services.configurationImageReference(rendered.rendered.composeYaml, "data-manager");
-    const actual = await source.execFile(
-      "docker",
-      ["image", "inspect", "--format", "{{.Id}}", imageReference],
-      { signal: input.signal, timeout: 15000, maxBuffer: 4096 },
-    );
-    coordinatorImage = {
-      action: "apply",
-      noDeps: false,
-      imageReference,
-      imageId: actual.stdout.trim(),
-      releaseSelectionDigest: selected.releaseSelectionDigest,
-    };
-  }
   // The containers as the maintenance finds them; each recreate replaces one.
   const originalContainers = await source.ownedServices.inspectOwnedServices(input.signal);
   if (
@@ -391,14 +317,6 @@ export async function planConfigurationMaintenance(
     throw Error("Settled ready coordinator prerequisite required before maintenance");
   await assertConfigurationCoordinatorReady(input.signal);
   const previewDigest = maintenancePreviewDigest(input.operation, plan);
-  const protectedIds = !platform
-    ? []
-    : platform.affectedServiceIds.filter(
-        (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-      );
-  const handoff = platform
-    ? protectedHandoff(platform, protectedIds, originalContainers)
-    : undefined;
   const frozen = buildFixedConfigurationMaintenancePlan({
     prepare: input.execution,
     operation: input.operation,
@@ -412,7 +330,6 @@ export async function planConfigurationMaintenance(
     hardlinkPlan: { plan, prune: true },
     serviceIds,
     recreateServiceIds,
-    ...(handoff ? { handoff } : {}),
     ...(coordinatorImage ? { coordinatorImage } : {}),
   });
   if (

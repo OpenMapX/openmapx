@@ -84,7 +84,6 @@ export interface AdminJobCandidate {
   maintenanceId: string | null;
   coordinatorMode: "ensure-running" | "require-running";
   preview?: unknown;
-  rowVersions?: unknown[];
 }
 /** Whether the job carries a candidate whose apply has not concluded. */
 export function hasOpenCandidate(protocol: AdminJobProtocol | undefined): boolean {

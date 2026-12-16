@@ -37,9 +37,7 @@ const MAX_KEY_LIFETIME_MS = 7 * 24 * 3600_000;
 /** Namespaces swept by name. The execution row goes last; `configuration-maintenance` goes with its preparation. */
 const NAMESPACES = ["observations", "spawns", "spawn-started"] as const;
 const MAX_ENTRIES = 65536;
-const operationIdsSchema = z
-  .object({ maintenanceId: z.uuid().optional(), handoffId: z.uuid().optional() })
-  .catch({});
+const operationIdsSchema = z.object({ maintenanceId: z.uuid().optional() }).catch({});
 const spawnSchema = z.object({ parent: z.object({ operationKey: z.string() }) }).passthrough();
 const lifecycleReceiptSchema = z.object({
   seed: z.object({ root: z.object({ operationKey: z.string() }) }),
@@ -160,7 +158,6 @@ async function prunable(
   for (const child of [...admitted.plan, ...admitted.reservations])
     if (!(await local.rows.read(child.execution.operationKey)))
       add(["*"], child.execution.operationKey);
-  if (operation.handoffId) add(["observations"], operation.handoffId);
   // Fixed children it started: their spawn records.
   for (const id of spawns().get(key) ?? []) add(["spawns", "spawn-started"], id);
   // As a child under another holder's lease: that lease must be released.
@@ -272,7 +269,6 @@ export async function pruneControlRecords(
       for (const { ownerRecord } of found)
         if (ownerRecord) {
           optional(() => dir.removeFile(ownerRecord));
-          optional(() => dir.removeFile(ownerRecord.replace(/\.json$/, ".handoff.json")));
         }
     });
     // A namespace read only in part may still hold records of these

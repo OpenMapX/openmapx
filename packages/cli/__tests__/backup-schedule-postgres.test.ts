@@ -135,7 +135,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(create).not.toHaveBeenCalled();
     });
 
-    it.each(["platform.apply", "extension.install", "extension.remove"])(
+    it.each(["extension.install", "extension.remove"])(
       "defers for %s without consuming the slot",
       async (type) => {
         await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'running')`;
@@ -475,21 +475,18 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(lstatSync(join(infra, "backups", NAME)).isDirectory()).toBe(true);
       });
 
-      it.each(["platform.apply", "extension.install", "extension.remove"])(
-        "waits for an active %s",
-        async (type) => {
-          configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
-          for (const day of [13, 14]) daily(day);
-          await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'queued')`;
-          await run();
-          expect(remove).not.toHaveBeenCalled();
-          expect(restoreTest).not.toHaveBeenCalled();
-          await db.sql`UPDATE admin_job SET status='succeeded'`;
-          await run();
-          expect(store()).toEqual(["d14"]);
-          expect(restoreTest).toHaveBeenCalledTimes(1);
-        },
-      );
+      it.each(["extension.install", "extension.remove"])("waits for an active %s", async (type) => {
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
+        for (const day of [13, 14]) daily(day);
+        await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'queued')`;
+        await run();
+        expect(remove).not.toHaveBeenCalled();
+        expect(restoreTest).not.toHaveBeenCalled();
+        await db.sql`UPDATE admin_job SET status='succeeded'`;
+        await run();
+        expect(store()).toEqual(["d14"]);
+        expect(restoreTest).toHaveBeenCalledTimes(1);
+      });
 
       it("leaves the backup an active copy reads and starts no test beside it", async () => {
         configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);

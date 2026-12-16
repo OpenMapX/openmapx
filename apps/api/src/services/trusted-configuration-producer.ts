@@ -86,14 +86,11 @@ export async function applyTrustedConfigurationWithEvidence(
     retained.phase !== "generation_applied"
   ) {
     const ctx = options.ctx;
-    const { retainedConfigurationIntegrationIds, resumeConfigurationCandidate } = await import(
-      "./prospective-configuration"
-    );
+    const { resumeConfigurationCandidate } = await import("./prospective-configuration");
     const actorId = options.actorId ?? ctx.jobId;
-    const integrationIds = await retainedConfigurationIntegrationIds(ctx, options.operationKey);
     await withAdministrativeConfigurationJob(ctx, () =>
       withAdministrativeConfigurationWriter(
-        { actorId, operationKey: options.operationKey, integrationIds, signal: ctx.signal },
+        { actorId, operationKey: options.operationKey, integrationIds: [], signal: ctx.signal },
         () => resumeConfigurationCandidate(),
       ),
     );

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { type AdminReauthPurpose, adminReauthStartSchema } from "@openmapx/core/api-contracts";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  authPolicyState,
   adminActionReauthentication as challenge,
   sessionAuthAssurance,
   session as sessions,
@@ -17,8 +16,6 @@ import {
   type ReauthenticationSession,
 } from "../privacy/session-assurance";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
-import { loadAuthPolicy } from "./auth-policy";
-import { isDomainRecoveryAssuranceSufficient } from "./domain-recovery-assurance";
 export const ADMIN_REAUTH_COOKIE_NAME = "__Host-openmapx-admin-reauth";
 export class AdminReauthenticationError extends Error {
   constructor(readonly code = "REAUTHENTICATION_FAILED") {
@@ -72,14 +69,6 @@ export class AdminActionReauthentication {
       deny();
     return { ...row, assurance };
   }
-  private async policy(tx: AuthDatabase, lockRows = true) {
-    // The table lock also protects the not-yet-activated singleton from an INSERT.
-    if (lockRows) {
-      await tx.execute(sql`LOCK TABLE auth_policy_state IN SHARE MODE`);
-      await tx.select().from(authPolicyState).where(eq(authPolicyState.id, 1)).for("share");
-    }
-    return loadAuthPolicy(tx);
-  }
   async start(input: {
     actorId: string;
     startingSessionId: string;
@@ -114,9 +103,7 @@ export class AdminActionReauthentication {
           if (
             prior.purpose !== input.purpose ||
             prior.targetId !== input.targetId ||
-            prior.intentFingerprint !==
-              (input.intentFingerprint ??
-                (input.purpose === "platform.domain.apply" ? input.targetId : null)) ||
+            prior.intentFingerprint !== (input.intentFingerprint ?? null) ||
             prior.status !== "pending" ||
             prior.expiresAt <= now ||
             !input.nonce ||
@@ -157,7 +144,6 @@ export class AdminActionReauthentication {
             family.length ? eq(challenge.purpose, input.purpose) : sql`true`,
           ),
         );
-      const policy = input.purpose === "platform.domain.apply" ? await this.policy(tx) : null;
       const [created] = await tx
         .insert(challenge)
         .values({
@@ -165,12 +151,9 @@ export class AdminActionReauthentication {
           startingSessionId: input.startingSessionId,
           purpose: input.purpose,
           targetId: input.targetId,
-          intentFingerprint:
-            input.intentFingerprint ??
-            (input.purpose === "platform.domain.apply" ? input.targetId : null),
+          intentFingerprint: input.intentFingerprint ?? null,
           nonceDigest: digestReauthenticationNonce(nonce),
           requestKey: key,
-          authPolicyRevision: policy?.revision ?? null,
           expiresAt,
           createdAt: now,
           updatedAt: now,
@@ -207,12 +190,6 @@ export class AdminActionReauthentication {
       mfaConfigured: live.user.twoFactorEnabled === true,
     };
     if (!isAssuranceSufficient(proof.method, proof.mfaConfigured)) deny();
-    if (
-      row.purpose === "platform.domain.apply" &&
-      (!isDomainRecoveryAssuranceSufficient(proof, a.originIndependentPasswordLogin) ||
-        (await this.policy(tx, lockRows)).revision !== row.authPolicyRevision)
-    )
-      deny();
     return proof;
   }
   async complete(input: {
@@ -266,9 +243,7 @@ export class AdminActionReauthentication {
       row.completedMethod !== proof.method ||
       row.purpose !== input.purpose ||
       row.targetId !== input.targetId ||
-      row.intentFingerprint !==
-        (input.intentFingerprint ??
-          (input.purpose === "platform.domain.apply" ? input.targetId : null))
+      row.intentFingerprint !== (input.intentFingerprint ?? null)
     )
       deny();
     if (consume)

@@ -1,9 +1,6 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// The data-manager's answer to the fence settle is lost. Re-targeted (W04):
-// updates no longer settle the data fence; the Admin platform configuration
-// change still does, through the agent.
 crashScenario({
   title: "a lost data-fence settle reply",
   name: "settles idempotently, reopens data admission and completes the change",
@@ -14,10 +11,9 @@ crashScenario({
       method: "POST",
       path: /\/configuration-maintenance\/[^/]+\/settle$/,
     });
-    const submitted = await host.changeDefaultRegion("europe/austria");
-    expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
+    const jobId = await host.queueDataManagerApply();
     await lost;
-    const job = await host.waitForJob(submitted.jobId as string);
+    const job = await host.waitForJob(jobId);
     expect(job.status).toBe("succeeded");
     expect((await host.submitDataJob()).status).toBe(200);
   },

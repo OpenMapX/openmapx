@@ -4281,7 +4281,6 @@ export const StartAdminReauthenticationBodyPurpose = {
   userinvitationsend: "user.invitation.send",
   credentialexport: "credential.export",
   credentialimport: "credential.import",
-  platformdomainapply: "platform.domain.apply",
   privacyexport: "privacy.export",
 } as const;
 

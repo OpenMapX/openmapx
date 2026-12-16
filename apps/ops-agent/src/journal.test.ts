@@ -300,9 +300,8 @@ describe("durable ops job journal", () => {
 });
 
 describe("settlement of a configuration apply", () => {
-  const vaultApply = {
-    kind: "vault.apply",
-    serviceId: "api",
+  const stackRender = {
+    kind: "stack.render",
     revisionId: "vault-1",
     payloadDigest: "c".repeat(64),
     expectedCurrentRevisionId: null,
@@ -322,7 +321,7 @@ describe("settlement of a configuration apply", () => {
     writeJournal(path, []);
     const journal = await openOpsJobJournal(path);
     const succeeded = job({
-      operation: vaultApply,
+      operation: stackRender,
       state: "succeeded",
       result: applied,
       terminalAt: "2026-08-23T18:00:01.000Z",
@@ -348,7 +347,7 @@ describe("settlement of a configuration apply", () => {
     writeJournal(path, [
       {
         ...job({
-          operation: vaultApply,
+          operation: stackRender,
           state: "succeeded",
           result: applied,
           terminalAt: "2026-08-23T18:00:01.000Z",

@@ -3,7 +3,6 @@ import { coordinatorModeSchema, trustedConfigurationPayloadSchema } from "@openm
 import { services as coreServices } from "@openmapx/core/server";
 import { z } from "zod";
 
-export type PlatformConfigurationPatch = Omit<coreServices.PlatformConfiguration, "version">;
 export const componentIdSchema = z.string().regex(COMPONENT_ID_PATTERN);
 const key = z
   .string()
@@ -31,17 +30,11 @@ const overlaySchema = z.strictObject({
     "integration-secret",
     "integration-binding",
     "migration",
-    "platform",
   ]),
   coordinatorMode: coordinatorModeSchema,
   changes: z
     .array(
       z.union([
-        z.strictObject({
-          kind: z.literal("service-config"),
-          serviceId: componentIdSchema,
-          ...ordinary,
-        }),
         z.strictObject({
           kind: z.literal("integration-config"),
           integrationId: componentIdSchema,
@@ -80,34 +73,19 @@ const overlaySchema = z.strictObject({
           selectedRoots: z.array(componentIdSchema).max(256),
           defaultSelection: z.literal(true).optional(),
         }),
-        z.strictObject({
-          kind: z.literal("platform"),
-          patch: coreServices.platformConfigurationSchema.omit({ version: true }),
-        }),
       ]),
     )
     .max(512),
 });
+export type ProspectiveConfigurationOverlay = Overlay;
 export type Overlay = z.infer<typeof overlaySchema>;
-export type ProspectiveConfigurationOverlay = Omit<Overlay, "changes"> & {
-  changes: (
-    | Exclude<Overlay["changes"][number], { kind: "platform" }>
-    | { kind: "platform"; patch: PlatformConfigurationPatch }
-  )[];
-};
 
 /** Structural invariants shared by fresh writes and sealed candidate recovery.
- * Authorization still belongs to the current writer and its participant. */
+ * Authorization still belongs to the current writer. */
 function assertOverlayShape(overlay: Overlay): void {
   const fields = new Set<string>();
   for (const change of overlay.changes) {
-    if (change.kind === "platform") continue;
-    const target =
-      "serviceId" in change
-        ? change.serviceId
-        : "integrationId" in change
-          ? change.integrationId
-          : "selection";
+    const target = "integrationId" in change ? change.integrationId : "selection";
     const keys =
       change.kind === "integration-binding"
         ? [change.capability]
@@ -122,24 +100,18 @@ function assertOverlayShape(overlay: Overlay): void {
       fields.add(identity);
     }
   }
-  const serviceIds = new Set(
-    overlay.changes.flatMap((change) =>
-      change.kind !== "integration-binding" && "serviceId" in change && change.serviceId
-        ? [change.serviceId]
-        : [],
-    ),
-  );
   const integrationIds = new Set(
     overlay.changes.flatMap((change) => ("integrationId" in change ? [change.integrationId] : [])),
   );
   if (
+    (overlay.purpose === "migration" && overlay.changes.some((c) => c.kind === "selection")) ||
     (overlay.purpose === "render" && overlay.changes.length) ||
     (overlay.purpose === "selection" &&
       (overlay.changes.length !== 1 || overlay.changes[0]?.kind !== "selection")) ||
     (["integration-config", "integration-secret", "integration-binding"].includes(
       overlay.purpose,
     ) &&
-      (integrationIds.size !== 1 || serviceIds.size > 0))
+      integrationIds.size !== 1)
   )
     throw Error("Configuration purpose conflicts with overlay");
   const permitted = {
@@ -147,11 +119,8 @@ function assertOverlayShape(overlay: Overlay): void {
     "integration-secret": "integration-secret",
     "integration-binding": "integration-binding",
     selection: "selection",
-    platform: "platform",
   } as const;
   const kind = permitted[overlay.purpose as keyof typeof permitted];
-  if (overlay.purpose === "platform" && overlay.changes.length !== 1)
-    throw Error("Single fixed platform intent required");
   if (kind && overlay.changes.some((change) => change.kind !== kind))
     throw Error("Configuration purpose conflicts with overlay");
 }

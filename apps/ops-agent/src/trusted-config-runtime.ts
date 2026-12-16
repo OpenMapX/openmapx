@@ -13,7 +13,6 @@ import {
   canonicalJson,
   type OpsOperation,
   opsOperationFingerprint,
-  protectedConfigurationServiceIdSchema,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
@@ -26,7 +25,6 @@ import {
   readConfigurationCandidateRecord,
   retainConfigurationCandidate,
 } from "./configuration-candidate-source";
-import { inspectConfigurationHandoffPrerequisite } from "./configuration-handoff";
 import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-runtime";
 import { configurationPolicyRevision } from "./configured-resource-authority";
 import {
@@ -38,7 +36,6 @@ import {
 import { assertMaintenanceGenerationStep, readMaintenancePlan } from "./maintenance-source";
 import type { OwnedServiceResolver } from "./owned-services";
 import type { OpsExecutionContext, OpsRuntime, OpsTrustedClaim } from "./runtime";
-import { OpsHostUpdateRequiredError } from "./runtime";
 import { agentLogLine } from "./service-files-at-start";
 import { renderCoordinatorCandidate } from "./service-pull-runtime";
 
@@ -81,7 +78,7 @@ const PLAN_STALE = "Another configuration was applied before its hardlinks";
 type TrustedConfigurationOperation = Extract<
   OpsOperation,
   {
-    kind: "stack.render" | "serviceSelection.apply" | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply";
   }
 >;
 
@@ -218,10 +215,7 @@ async function commitGeneration(
           closeControlInstallation(installation);
         }
         const env = options.env ?? process.env;
-        if (
-          (operation.kind === "stack.render" || operation.kind === "vault.apply") &&
-          operation.maintenanceId
-        )
+        if (operation.kind === "stack.render" && operation.maintenanceId)
           assertMaintenanceGenerationStep(executionContext, operation);
         // Capture cleanup retention before selection effects under the same writer.
         const inventory = options.ownedServices?.inspectInventory
@@ -521,40 +515,11 @@ export function installTrustedConfigurationRuntime(
       );
     if (candidate.record.maintenanceId) {
       if (!options.ownedServices) throw Error("Actual maintenance ownership inventory unavailable");
-      const originalContainers = await options.ownedServices.inspectOwnedServices(context.signal);
-      if (
-        candidate.record.privatePlatformIntent &&
-        candidate.record.affectedServiceIds.some(
-          (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-        )
-      ) {
-        const agent = originalContainers.find((value) => value.serviceId === "ops-agent");
-        const execFile = options.execFile;
-        if (!options.rootDir || !execFile || !agent || agent.state !== "running")
-          throw new OpsHostUpdateRequiredError();
-        await inspectConfigurationHandoffPrerequisite({
-          rootDir: options.rootDir,
-          containerId: agent.containerId,
-          imageId: agent.provenance.imageId,
-          signal: context.signal,
-          runDocker: async (args, command) =>
-            (
-              await execFile("docker", args, {
-                signal: command.signal,
-                timeout: 15000,
-                maxBuffer: 65536,
-              })
-            ).stdout,
-        });
-      }
+      await options.ownedServices.inspectOwnedServices(context.signal);
     }
     if (plan.length > 256) throw Error("Configuration preview budget exceeded");
     let coordinatorState: ConfigurationHardlinksPreview["coordinatorState"] = "not_required";
-    if (
-      plan.length ||
-      candidate.record.privateCoordinatorLifecycle ||
-      candidate.record.privatePlatformIntent
-    ) {
+    if (plan.length || candidate.record.privateCoordinatorLifecycle) {
       const dm = rendered.resolved.enabled.find(
         (service) => service.manifest.id === "data-manager",
       );
@@ -670,20 +635,6 @@ export function installTrustedConfigurationRuntime(
       failures,
       context,
     );
-  runtime["vault.apply"] = async (operation, context) => {
-    const payload = trustedPayload(operation, context);
-    if (!payload.serviceSecrets.some((entry) => entry.serviceId === operation.serviceId))
-      throw new Error(FAILED);
-    return commitGeneration(
-      options,
-      operation,
-      payload,
-      context.claim,
-      context.signal,
-      failures,
-      context,
-    );
-  };
   runtime["serviceSelection.inspect"] = async () => {
     try {
       return coreServices.readDesiredSelection(options.infraDir, options.env ?? process.env);

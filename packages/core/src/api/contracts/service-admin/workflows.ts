@@ -8,20 +8,6 @@ export const adminServiceDeploymentSchema = z.strictObject({
   composeRendered: z.boolean(),
   infraDir: z.string(),
 });
-export const ADMIN_COMPOSE_REVISION_HEADER = "x-openmapx-current-configuration";
-export const adminComposeRenderInputSchema = z.strictObject({
-  expectedCurrentRevisionId: z
-    .string()
-    .regex(/^cfg1_[A-Za-z0-9_-]{43}$/)
-    .nullable(),
-  confirmed: z.literal(true),
-});
-export const adminComposePreviewHeadersSchema = z.object({
-  [ADMIN_COMPOSE_REVISION_HEADER]: z.union([
-    z.literal("none"),
-    z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
-  ]),
-});
 export const adminServiceSharedMobilityCategorySchema = z.enum(["bike", "scooter", "car"]);
 export const adminServiceSharedMobilityDecisionSchema = z.strictObject({
   local: z.enum(["healthy", "partial", "error"]),

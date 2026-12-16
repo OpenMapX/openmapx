@@ -29,8 +29,7 @@ function input(): PlanInput & { apply: NonNullable<PlanInput["apply"]> } {
     assertionDigest: "b".repeat(64),
   };
   const apply = {
-    kind: "vault.apply" as const,
-    serviceId: "data-manager",
+    kind: "stack.render" as const,
     maintenanceId: "33333333-3333-4333-8333-333333333333",
     candidateId: "44444444-4444-4444-8444-444444444444",
     revisionId: `cfg1_${"a".repeat(43)}`,
@@ -207,98 +206,14 @@ it("plans a complete 13-service stack's release in one step and refuses a handof
     },
     mode: { kind: "configuration" as const },
   };
-  expect(() => buildFixedConfigurationMaintenancePlan({ ...source, handoff })).toThrow();
-  expect(() =>
-    assertFixedConfigurationMaintenancePlan({ ...structuredClone(plan), handoff }),
-  ).toThrow();
-});
-
-it("freezes protected handoff after the original generation and ordinary children", async () => {
-  const source = input();
-  const { serviceId: _serviceId, ...ordinary } = source.apply as Extract<
-    typeof source.apply,
-    { kind: "vault.apply" }
-  >;
-  const apply = { ...ordinary, kind: "stack.render" as const };
-  const operation = {
-    ...source.operation,
-    followUp: "platform-apply" as const,
-    applyOperationFingerprint: opsOperationFingerprint(apply),
-  };
-  const operationFingerprint = opsOperationFingerprint(operation);
-  const prepare = {
-    ...source.prepare,
-    operationFingerprint,
-    fingerprint: executionFingerprint({
-      kind: operation.kind,
-      operationFingerprint,
-      deadlineAt: source.prepare.deadlineAt,
-      parent: source.apiParent,
-    }),
-  };
-  const handoff = {
-    handoffId: "77777777-7777-4777-8777-777777777777",
-    previewFingerprint: "e".repeat(64),
-    serviceIds: ["api", "ops-agent"],
-    expectedImageIdentities: {
-      api: `sha256:${"1".repeat(64)}`,
-      "ops-agent": `sha256:${"2".repeat(64)}`,
-    },
-    mode: { kind: "configuration" as const },
-  };
-  const args = {
-    ...source,
-    apply,
-    operation,
-    prepare,
-    serviceIds: ["api", "data-manager", "motis", "ops-agent"],
-    handoff,
-  };
-  const plan = buildFixedConfigurationMaintenancePlan(args);
-  expect(plan.steps.map((s) => s.phase)).toEqual([
-    "configuration-commit",
-    "maintenance-hardlinks",
-    "maintenance-recreate",
-    "maintenance-handoff",
-  ]);
-  const step = plan.steps.at(-1);
-  assert.isDefined(step);
-  expect(step.operation).toMatchObject({
-    kind: "configurationHandoff.prepare",
-    handoffId: handoff.handoffId,
-    expectedCurrentRevisionId: operation.revisionId,
-    maintenanceId: operation.maintenanceId,
-    candidateId: operation.candidateId,
-    planDigest: plan.planDigest,
-    mode: { kind: "configuration" },
-  });
-  expect(step.prerequisites).toEqual([2]);
-  expect(plan.nestedHandoff).toMatchObject({
-    phase: "configuration-handoff",
-    ordinal: 0,
-    kind: "configuration-helper",
-    recipient: "configuration-helper",
-    serviceIds: handoff.serviceIds,
-  });
-  expect(plan.handoff).toEqual(handoff);
-  expect(plan.nestedHandoff?.execution.operationKey).toBe(
-    controlChildOperationKey(step.operationKey, "configuration-handoff", 0),
-  );
-  expect(() => assertFixedConfigurationMaintenancePlan(plan)).not.toThrow();
-  const changed = structuredClone(plan);
-  assert.exists(changed.handoff);
-  changed.handoff.expectedImageIdentities.api = `sha256:${"3".repeat(64)}`;
-  expect(() => assertFixedConfigurationMaintenancePlan(changed)).toThrow();
+  const invalid = { ...structuredClone(plan), handoff };
+  expect(() => assertFixedConfigurationMaintenancePlan(invalid)).toThrow();
 });
 
 /** A platform-apply prepare of `stack.render` and a checked release, without a handoff. */
 function releaseInput(): PlanInput {
   const source = input(),
-    { serviceId: _serviceId, ...ordinary } = source.apply as Extract<
-      typeof source.apply,
-      { kind: "vault.apply" }
-    >,
-    apply = { ...ordinary, kind: "stack.render" as const },
+    apply = source.apply,
     operation = {
       ...source.operation,
       followUp: "platform-apply" as const,

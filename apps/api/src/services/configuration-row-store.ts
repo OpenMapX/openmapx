@@ -1,152 +1,21 @@
 import { and, eq, sql } from "drizzle-orm";
 import * as schema from "../db/schema";
-import {
-  administrativeConfigurationState,
-  type ConfigurationWriteTransaction,
+import type {
+  AdministrativeConfigurationReadContext,
+  ConfigurationWriteTransaction,
 } from "./administrative-configuration-writer";
-import {
-  type CandidateState,
-  guaranteed,
-  type ValidatedConfigurationCandidate,
-  validatedConfigurationCandidateState,
-} from "./configuration-candidate";
-import { assertRowReceiptBudget, rowVersion, savedRowIntents } from "./configuration-row-plan";
-import type { ConfigurationSavedRow } from "./configuration-saved-rows";
+import { guaranteed } from "./configuration-candidate";
 import { ownerExtensionOf } from "./extension-component-ownership";
-import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
 
-async function readSavedRowVersions(
-  tx: ConfigurationWriteTransaction,
-  state: CandidateState,
-): Promise<ConfigurationSavedRow[]> {
-  // Same transaction/physical connection as the writes. No values or secret
-  // hashes enter the checkpoint; versions belong to this actual SQL outcome.
-  // Each row is identified by its natural key: the owner, and for a secret its key.
-  const serviceRows = await tx
-    .select({
-      ownerId: schema.serviceConfig.serviceId,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.serviceConfig);
-  const integrationRows = await tx
-    .select({
-      ownerId: schema.integrationConfig.integrationId,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.integrationConfig);
-  const serviceSecrets = await tx
-    .select({
-      ownerId: schema.serviceSecret.serviceId,
-      key: schema.serviceSecret.key,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.serviceSecret);
-  const integrationSecrets = await tx
-    .select({
-      ownerId: schema.integrationSecret.integrationId,
-      key: schema.integrationSecret.key,
-      rowVersion: sql<string>`xmin::text`,
-    })
-    .from(schema.integrationSecret);
-  const intents = savedRowIntents(state);
-  const platformRows = intents.some((row) => row.kind === "platform")
-    ? await tx
-        .select({
-          ownerId: sql<string>`'platform'`,
-          rowVersion: sql<string>`xmin::text`,
-        })
-        .from(schema.systemSetting)
-        .where(eq(schema.systemSetting.key, PLATFORM_CONFIGURATION_SETTING))
-    : [];
-  const receipts = intents.map((intent) => {
-    const rows =
-      intent.kind === "platform"
-        ? platformRows
-        : intent.kind === "service-config"
-          ? serviceRows
-          : intent.kind === "integration-config"
-            ? integrationRows
-            : intent.kind === "service-secret"
-              ? serviceSecrets
-              : integrationSecrets;
-    const key = intent.key;
-    const matches = rows.filter(
-      (row) => row.ownerId === intent.ownerId && (!key || ("key" in row && row.key === key)),
-    );
-    if (intent.state === "absent") {
-      if (matches.length) throw Error("Configuration deletion receipt conflict");
-      return { ...intent, rowVersion: null };
-    }
-    const [match] = matches;
-    if (matches.length !== 1 || !match || !/^\d{1,10}$/.test(match.rowVersion))
-      throw Error("Configuration saved row receipt conflict");
-    return { ...intent, rowVersion: match.rowVersion };
-  });
-  assertRowReceiptBudget(receipts);
-  return receipts;
-}
-
-export async function persistOverlay(
-  tx: ConfigurationWriteTransaction,
-  candidate: ValidatedConfigurationCandidate,
-) {
-  const state = validatedConfigurationCandidateState(candidate);
-  const writer = administrativeConfigurationState(state.writer);
-  const context = writer.transactionContext;
-  if (!context || writer.connection !== tx || writer.transactionMode !== "write")
-    throw Error("Configuration write transaction unavailable");
-  if (!state.rows || !state.sourceRows) throw Error("Original prospective desired state required");
-  const one = (rows: unknown[]) => {
-    if (rows.length !== 1) throw Error("Configuration row ownership conflict");
-  };
-  const touched = new Set<string>();
-  for (const change of state.overlay.changes) {
-    if (change.kind === "service-config") {
-      const row = guaranteed(
-        state.rows.serviceRows.find((row) => row.serviceId === change.serviceId),
-        "service row",
-      );
-      if (touched.has(`s:${row.serviceId}`)) continue;
-      touched.add(`s:${row.serviceId}`);
-      const prior = state.sourceRows.serviceRows.find((item) => item.serviceId === row.serviceId);
-      if (prior)
-        one(
-          await tx
-            .update(schema.serviceConfig)
-            .set({ config: row.config, updatedAt: new Date() })
-            .where(
-              and(
-                eq(schema.serviceConfig.serviceId, prior.serviceId),
-                sql`xmin::text = ${rowVersion(prior)}`,
-              ),
-            )
-            .returning({ serviceId: schema.serviceConfig.serviceId }),
-        );
-      else
-        one(
-          await tx
-            .insert(schema.serviceConfig)
-            .values({
-              serviceId: row.serviceId,
-              config: row.config,
-              ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
-            })
-            .onConflictDoNothing()
-            .returning({ serviceId: schema.serviceConfig.serviceId }),
-        );
-    } else if (change.kind === "integration-config") {
-      if (touched.has(`i:${change.integrationId}`)) continue;
-      touched.add(`i:${change.integrationId}`);
-      await saveIntegrationConfigRow(tx, change, state.rows, state.sourceRows);
-    } else if (change.kind === "integration-secret") {
-      await saveIntegrationSecretRow(tx, change, state.rows, state.sourceRows);
-    }
-  }
-  return readSavedRowVersions(tx, state);
+function rowVersion(row: object): string {
+  const version = (row as { _rowVersion?: unknown })._rowVersion;
+  if (typeof version !== "string" || !/^\d{1,10}$/.test(version))
+    throw Error("Configuration row version unavailable");
+  return version;
 }
 
 type IntegrationRows = Pick<
-  NonNullable<CandidateState["sourceRows"]>,
+  AdministrativeConfigurationReadContext,
   "integrationRows" | "integrationSecretRows"
 >;
 /** A row changed since it was read: the save is a conflict, never a partial write. */

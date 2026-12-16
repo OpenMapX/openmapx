@@ -1,5 +1,4 @@
 import { createApiClient } from "@openmapx/core";
-import { ADMIN_COMPOSE_REVISION_HEADER } from "@openmapx/core/api-contracts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, createTestQueryClient, nth, renderHookWithQuery, waitFor } from "@/test";
@@ -31,7 +30,6 @@ const reads = [
   "data",
   "sharedMobility",
   "operations",
-  "compose",
   "deployment",
 ] as const;
 function read(q: ReturnType<typeof queries>, name: (typeof reads)[number]) {
@@ -68,7 +66,6 @@ describe("service administration query acquisition", () => {
         detail: [...root, "detail", "demo"],
         config: [...root, "config", "demo"],
         credentials: [...root, "credentials", "demo"],
-        compose: [...root, "compose"],
         deployment: [...root, "deployment"],
         overview: ["admin", "overview", apiUrl, "status"],
         runtime: ["integrations", "http://admin.test", "status"],
@@ -186,8 +183,7 @@ describe("service administration query acquisition", () => {
           }),
           {
             headers: {
-              "content-type": name === "compose" ? "text/yaml" : "application/json",
-              ...(name === "compose" ? { [ADMIN_COMPOSE_REVISION_HEADER]: "none" } : {}),
+              "content-type": "application/json",
             },
           },
         );

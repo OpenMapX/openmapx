@@ -669,7 +669,6 @@ describe("the operations agent image labels", () => {
     const runner = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
     expect(runner).toContain(" AS runner\n");
     expect(runner).toContain('LABEL openmapx.release-helper.versions="1"\n');
-    expect(runner).toContain('LABEL openmapx.configuration-handoff.version="1"\n');
   });
 
   it("bundles the release helper at the entry the launch runs, and copies it into the image", async () => {

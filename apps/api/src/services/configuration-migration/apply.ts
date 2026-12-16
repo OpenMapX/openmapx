@@ -1,31 +1,37 @@
+import { auditEntry } from "@openmapx/core/api-contracts";
+import { canonicalJson } from "@openmapx/core/ops";
+import { sql } from "drizzle-orm";
 import {
   type ConfigurationMigrationDocument,
   configurationMigrationDocumentSchema,
 } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
+import { AdminActionReauthentication } from "../../account/admin-reauthentication";
 import { authPolicyKeys } from "../../account/auth-policy";
+import {
+  adminAuditLog,
+  adminJob,
+  integrationBindingRevision,
+  systemSetting,
+} from "../../db/schema";
+import { reloadIntegrations } from "../../integration-host";
 import { processLogger } from "../../process-logger";
-import { JobObservationPending } from "../admin-job-failure";
+import { JobOwnershipLost, jobOwnership, mergeJobCheckpoint } from "../admin-job-state";
 import {
   withAdministrativeConfigurationJob,
   withAdministrativeConfigurationWriter,
+  withConfigurationWriteTransaction,
 } from "../administrative-configuration-writer-owner";
-import { withConfigurationCommitParticipant } from "../configuration-commit-participant";
+import { upsertBinding } from "../capability-bindings";
+import { parseOverlay } from "../configuration-overlay";
+import { mergeOverlay } from "../configuration-preview";
+import { saveIntegrationConfigRow, saveIntegrationSecretRow } from "../configuration-row-store";
 import type { JobContext } from "../job-runner";
 import { withOsmQuerySettingsWrite } from "../osm-query-engine-state";
-import {
-  discardStagedMigrationPreview,
-  persistAndApplyProspectiveConfiguration,
-  prepareProspectiveConfiguration,
-  reloadProspectiveIntegrations,
-  retireSettledProspectiveConfiguration,
-} from "../prospective-configuration";
-import { completeTrustedConfigurationApply } from "../trusted-config-outcome";
-import { migrationCompletionResult } from "./completion";
-import type { CredentialPlan } from "./credential-preview";
-import { type MigrationProof, prepareStagedMigrationParticipant } from "./participant";
-import { type MigrationPlan, previewConfigurationMigration } from "./preview";
-import { MigrationConflict, readMigrationStage } from "./staging";
+import { type CredentialPlan, prepareCredentialPlan } from "./credential-preview";
+import { type MigrationPlan, prepareMigrationPlan, previewConfigurationMigration } from "./preview";
+import { consumeMigrationStage, MigrationConflict, readMigrationStage } from "./staging";
 
+type MigrationProof = { sessionId: string; nonce: Buffer; importProofToken: string };
 export type MigrationResult = {
   operationId: string;
   outcome: "applied" | "partial" | "failed" | "unknown";
@@ -37,9 +43,7 @@ export type MigrationApplicationInput = {
   previewId: string;
   fingerprint: string;
   kind: "migration" | "credentials";
-  expectedCurrentRevisionId?: string | null;
   proof?: MigrationProof;
-  platformAuthorization?: import("./participant").MigrationPlatformAuthorization;
 };
 export async function runConfigurationMigrationPreview(
   ctx: JobContext,
@@ -56,188 +60,145 @@ export async function runConfigurationMigrationPreview(
     withAdministrativeConfigurationWriter(
       { ...input, integrationIds, signal: ctx.signal },
       async (writer) => {
-        const preview = await previewConfigurationMigration(document, input.actorId, writer);
-        if (!preview.denials.length) {
-          const stage = await readMigrationStage({
-              actorId: input.actorId,
-              previewId: preview.previewId,
-              fingerprint: preview.fingerprint,
-              kind: "migration",
-            }),
-            scope = await prepareStagedMigrationParticipant({ stage, writer, mode: "preview" });
-          await withConfigurationCommitParticipant(writer, scope.participant, async () => {
-            const candidate = await prepareProspectiveConfiguration({
-              actorId: input.actorId,
-              operationKey: input.operationKey,
-              expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
-              overlay: scope.overlay,
-              signal: ctx.signal,
-            });
-            await discardStagedMigrationPreview(candidate);
-          });
-        }
-        return preview;
+        return previewConfigurationMigration(document, input.actorId, writer);
       },
     ),
   );
 }
+
+/** Only application rows change. Consume the actor's exact preview, proof and
+ * audit record in the same transaction, before reloading the saved providers. */
 export async function runConfigurationMigration(ctx: JobContext, input: MigrationApplicationInput) {
-  const stage = await readMigrationStage(input),
-    plan = stage.value as MigrationPlan | CredentialPlan;
-  if (
-    input.expectedCurrentRevisionId !== undefined &&
-    input.expectedCurrentRevisionId !== plan.expectedCurrentRevisionId
-  )
-    throw new MigrationConflict();
-  const integrationIds = [
-    ...new Set(
-      plan.overlay.changes.flatMap((c) => ("integrationId" in c ? [c.integrationId] : [])),
-    ),
-  ];
-  return withAdministrativeConfigurationJob(ctx, () =>
-    withAdministrativeConfigurationWriter(
-      { ...input, integrationIds, signal: ctx.signal },
-      async (writer) => {
-        const scope = await prepareStagedMigrationParticipant({
-          stage,
-          writer,
-          mode: "apply",
-          proof: input.proof,
-          platformAuthorization: input.platformAuthorization,
-        });
-        return withConfigurationCommitParticipant(writer, scope.participant, async () => {
-          const steps: MigrationResult["steps"] = scope.overlay.changes.map((c) => ({
-            scope: c.kind,
-            id:
-              "integrationId" in c ? c.integrationId : "serviceId" in c ? c.serviceId : "platform",
-            status: "pending",
-          }));
-          if (stage.kind === "migration")
-            for (const key of Object.keys((plan as MigrationPlan).settings))
-              steps.push({
-                scope: authPolicyKeys.includes(key) ? "pending-auth" : "settings",
-                id: key,
-                status: "pending",
-              });
-          await ctx.checkpoint({
-            ...ctx.checkpointResult,
-            _migrationSteps: steps,
-            _migrationPendingServiceIds: plan.pendingServiceIds ?? [],
-            _migrationStage: {
-              id: stage.previewId,
-              kind: stage.kind,
-              fingerprint: stage.fingerprint,
-            },
-          });
-          const candidate = await prepareProspectiveConfiguration({
+  const stage = await readMigrationStage(input);
+  const plan = stage.value as MigrationPlan | CredentialPlan;
+  const integrationIds = [...new Set(plan.overlay.changes.map((c) => c.integrationId))];
+  const settings = "settings" in plan ? plan.settings : {};
+  const steps: MigrationResult["steps"] = plan.overlay.changes.map((c) => ({
+    scope: c.kind,
+    id: c.integrationId,
+    status: "pending",
+  }));
+  for (const key of Object.keys(settings))
+    steps.push({
+      scope: authPolicyKeys.includes(key) ? "pending-auth" : "settings",
+      id: key,
+      status: "pending",
+    });
+  const migration: MigrationResult = { operationId: ctx.jobId, outcome: "partial", steps };
+  await withOsmQuerySettingsWrite(
+    Object.keys(settings),
+    () =>
+      withAdministrativeConfigurationJob(ctx, () =>
+        withAdministrativeConfigurationWriter(
+          {
             actorId: input.actorId,
             operationKey: input.operationKey,
-            expectedCurrentRevisionId: plan.expectedCurrentRevisionId,
-            overlay: scope.overlay,
+            integrationIds,
             signal: ctx.signal,
-          });
-          const osmSettings = stage.kind === "migration" ? (plan as MigrationPlan).settings : {};
-          const receipt = await withOsmQuerySettingsWrite(
-            Object.keys(osmSettings),
-            () =>
-              persistAndApplyProspectiveConfiguration(candidate, {
-                coordinatorMode: scope.overlay.coordinatorMode,
-                signal: ctx.signal,
-              }),
-            (error) =>
-              processLogger.warn(
-                { err: error },
-                "OSM query settings could not be reloaded after the configuration migration",
-              ),
-          );
-          let outcome: MigrationResult["outcome"];
-          if (completeTrustedConfigurationApply(receipt.application)) {
-            await ctx.checkpoint({
-              ...ctx.checkpointResult,
-              integrationReload: {
-                state: "attempted",
-                candidateId: candidate.candidateId,
-                revisionId: candidate.revisionId,
-              },
-            });
-            let failurePhase: "reload" | "retirement" = "reload";
-            try {
-              const reloaded = await reloadProspectiveIntegrations(candidate, receipt.application);
-              await ctx.checkpoint({
-                ...ctx.checkpointResult,
-                integrationReload: {
-                  state: "complete",
-                  candidateId: candidate.candidateId,
-                  revisionId: candidate.revisionId,
-                  result: reloaded,
+          },
+          (writer) =>
+            withConfigurationWriteTransaction(writer, async (tx, read) => {
+              if ("document" in plan) {
+                await tx.execute(sql`LOCK TABLE system_setting IN SHARE ROW EXCLUSIVE MODE`);
+                await tx.execute(sql`LOCK TABLE auth_policy_state IN SHARE MODE`);
+              }
+              const refreshed =
+                "document" in plan
+                  ? await prepareMigrationPlan(plan.document, writer, plan.bindingVersions)
+                  : await prepareCredentialPlan(plan.payload, plan.choices);
+              if (
+                refreshed.guard !== plan.guard ||
+                canonicalJson(refreshed.overlay) !== canonicalJson(plan.overlay) ||
+                ("denials" in refreshed
+                  ? refreshed.denials.length
+                  : !refreshed.choices ||
+                    !refreshed.overlay.changes.length ||
+                    refreshed.entries.some((e) => e.status === "denied"))
+              )
+                throw new MigrationConflict();
+              await consumeMigrationStage(stage, ctx.jobId, tx);
+              if (stage.kind === "credentials") {
+                if (!input.proof) throw new MigrationConflict();
+                await new AdminActionReauthentication(tx).consume(
+                  {
+                    challengeId: input.proof.importProofToken,
+                    purpose: "credential.import",
+                    targetId: stage.previewId,
+                    intentFingerprint: stage.fingerprint,
+                    sessionId: input.proof.sessionId,
+                    nonce: input.proof.nonce,
+                  },
+                  tx,
+                );
+              }
+              const rows = await mergeOverlay(read, parseOverlay(refreshed.overlay));
+              for (const change of refreshed.overlay.changes) {
+                if (change.kind === "integration-config")
+                  await saveIntegrationConfigRow(tx, change, rows, read);
+                if (change.kind === "integration-secret")
+                  await saveIntegrationSecretRow(tx, change, rows, read);
+              }
+              if ("document" in refreshed) {
+                for (const [key, value] of Object.entries(refreshed.settings))
+                  await tx
+                    .insert(systemSetting)
+                    .values({ key, value })
+                    .onConflictDoUpdate({
+                      target: systemSetting.key,
+                      set: { value, updatedAt: new Date() },
+                    });
+                for (const binding of refreshed.document.bindings) await upsertBinding(tx, binding);
+                for (const [integrationId, version] of Object.entries(refreshed.bindingVersions))
+                  await tx
+                    .insert(integrationBindingRevision)
+                    .values({ integrationId, version })
+                    .onConflictDoUpdate({
+                      target: integrationBindingRevision.integrationId,
+                      set: { version, updatedAt: new Date() },
+                    });
+              }
+              await tx.insert(adminAuditLog).values({
+                actorUserId: writer.actorId,
+                ...auditEntry(
+                  stage.kind === "credentials"
+                    ? "credential.import"
+                    : "configuration.migration.apply",
+                ),
+                targetId: stage.previewId,
+                details: {
+                  jobId: ctx.jobId,
+                  selected: refreshed.overlay.changes.map((c) => ({
+                    kind: c.kind,
+                    id: c.integrationId,
+                    keys: "set" in c ? Object.keys(c.set) : "key" in c ? [c.key] : [c.capability],
+                  })),
                 },
               });
-              const completed = migrationCompletionResult({
-                operationId: ctx.jobId,
-                steps,
-                pendingServiceIds: plan.pendingServiceIds ?? [],
-                application: receipt.application,
-              });
-              steps.splice(0, steps.length, ...completed.steps);
-              outcome = completed.outcome;
-              await ctx.checkpoint({ ...ctx.checkpointResult, migration: completed });
-              failurePhase = "retirement";
-              await retireSettledProspectiveConfiguration(candidate);
-            } catch (error) {
-              // Dropping the applied candidate is repeated by the job's recovery;
-              // the completed migration stands.
-              if (failurePhase === "retirement")
-                throw new JobObservationPending("recovery_required");
-              const known = new Set([
-                "Integration source changed",
-                "Applied configuration candidate required",
-              ]);
-              await ctx.checkpoint({
-                ...ctx.checkpointResult,
-                _migrationFailure: {
-                  phase: failurePhase,
-                  reason:
-                    error instanceof Error && known.has(error.message)
-                      ? error.message
-                      : "activation_or_retirement_unknown",
-                },
-              });
-              for (const step of steps) if (step.scope !== "pending-auth") step.status = "unknown";
-              outcome = "unknown";
-            }
-          } else {
-            outcome =
-              receipt.application.outcome === "unknown"
-                ? "unknown"
-                : receipt.saved === "committed"
-                  ? "partial"
-                  : "failed";
-            for (const step of steps)
-              step.status =
-                outcome === "unknown" ? "unknown" : outcome === "failed" ? "failed" : "pending";
-          }
-          const value: MigrationResult = { operationId: ctx.jobId, outcome, steps };
-          if (outcome === "unknown") {
-            await ctx.checkpoint({
-              ...ctx.checkpointResult,
-              migration: value,
-              configuration: receipt.application,
-            });
-            throw new JobObservationPending("recovery_required");
-          }
-          return {
-            value,
-            result: {
-              ...ctx.checkpointResult,
-              migration: value,
-              configuration: receipt.application,
-            },
-            failed:
-              outcome === "failed" ||
-              (outcome === "partial" && !completeTrustedConfigurationApply(receipt.application)),
-          };
-        });
-      },
-    ),
+              for (const step of steps) if (step.scope === "settings") step.status = "applied";
+              // If interrupted after commit, report pending activation and never replay writes.
+              const [owned] = await tx
+                .update(adminJob)
+                .set(mergeJobCheckpoint({ migration }))
+                .where(jobOwnership(ctx.jobId, ctx.execution))
+                .returning({ id: adminJob.id });
+              if (!owned) throw new JobOwnershipLost();
+            }),
+        ),
+      ),
+    (error) =>
+      processLogger.warn(
+        { err: error },
+        "OSM query settings could not be reloaded after the configuration migration",
+      ),
   );
+  if (integrationIds.length) {
+    try {
+      await reloadIntegrations();
+      for (const step of steps) if (step.scope.startsWith("integration-")) step.status = "applied";
+    } catch {
+      processLogger.warn("Imported settings saved but integration reload failed");
+    }
+  }
+  if (steps.every((s) => s.status === "applied")) migration.outcome = "applied";
+  return { value: migration, result: { ...ctx.checkpointResult, migration } };
 }

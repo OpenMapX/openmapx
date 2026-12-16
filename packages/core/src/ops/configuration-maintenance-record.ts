@@ -33,7 +33,6 @@ export const maintenanceStepPhaseSchema = z.enum([
   "configuration-commit",
   "maintenance-hardlinks",
   "maintenance-recreate",
-  "maintenance-handoff",
   "release-handoff",
 ]);
 /** The data-manager fence outcome a settlement sends. */
@@ -88,11 +87,10 @@ const maintenanceRecordObjectSchema = z.strictObject({
   serviceIds: ids,
   steps: z.array(maintenanceRecordStepSchema).min(1).max(32),
   fence: dataConfigurationFenceReceiptSchema.nullable(),
-  handoff: z
-    .strictObject({ handoffId: z.uuid(), containerId: z.string().max(128).nullable() })
-    .nullable(),
   /** Set in a release maintenance once its helper was launched; null in a configuration one. */
   release: releaseMaintenanceSchema.nullable(),
+  // The shared release record format reserves this slot. Configuration jobs never launch a helper.
+  handoff: z.null(),
   /** Why a release maintenance's helper launch was refused before any update
    * record was written; absent otherwise. */
   releaseRefusal: z.string().min(1).max(1024).nullable().optional(),
@@ -127,7 +125,6 @@ function checkMaintenancePlan(
     (release
       ? value.steps.length !== 1 ||
         value.steps[0]?.prerequisites.length !== 0 ||
-        value.handoff !== null ||
         (value.release?.outcome != null && value.steps[0]?.state !== "terminal")
       : value.steps[0]?.phase !== "configuration-commit" ||
         value.release !== null ||
@@ -135,11 +132,9 @@ function checkMaintenancePlan(
         value.settlementRefusedAt !== null ||
         value.steps.some((step) => step.phase === "release-handoff")) ||
     value.steps.filter((step) => step.phase === "configuration-commit").length > 1 ||
-    value.steps.filter((step) => step.phase === "maintenance-handoff").length > 1 ||
     value.steps.some(
       (step, index) =>
         step.ordinal !== index ||
-        (step.phase === "maintenance-handoff" && index !== value.steps.length - 1) ||
         new Set(step.prerequisites).size !== step.prerequisites.length ||
         step.prerequisites.some((prior) => prior >= index) ||
         (step.state === "terminal") !== (step.outcome !== undefined) ||
@@ -214,8 +209,6 @@ export type MaintenanceEvent =
       /** A release launch's refusal message, when it was refused before any update record. */
       refusal?: string;
     }
-  | { type: "handoff_launched"; containerId: string | null }
-  | { type: "helper_exited"; outcome: MaintenanceStepOutcome }
   | { type: "cancel" }
   | { type: "settle_complete" }
   | { type: "fence_settled"; fence: DataConfigurationFenceReceipt }
@@ -270,7 +263,6 @@ export type MaintenanceEffect =
   | { type: "apply_succeeded"; handoff: "running" | null }
   | { type: "apply_failed"; outcome: MaintenanceStepOutcome }
   | { type: "settle_fence"; outcome: MaintenanceFenceOutcome }
-  | { type: "watch_helper" }
   | { type: "cancel_lease" }
   | { type: "reopen_admissions" }
   /** The agent restarted with the release helper's step attempted: observe the update. */
@@ -298,8 +290,6 @@ function refuse(reason: MaintenanceRefusal): never {
   throw new MaintenanceTransitionRefused(reason);
 }
 const unresolved = (step: MaintenanceRecordStep) => step.state === "attempted";
-const handoffStep = (record: MaintenanceRecord) =>
-  record.steps.find((step) => step.phase === "maintenance-handoff");
 /** Whether the record is a release maintenance: one step, the release helper's. */
 export const isReleaseMaintenance = (record: Pick<MaintenanceRecord, "steps">) =>
   record.steps[0]?.phase === "release-handoff";
@@ -448,11 +438,6 @@ export function transitionMaintenance(
           effects.push({ type: "watch_release_helper" });
           return { record: input, effects, changed: false };
         }
-        const handoff = handoffStep(record);
-        if (handoff?.state === "attempted") {
-          effects.push({ type: "watch_helper" });
-          return { record: input, effects, changed: false };
-        }
         if (record.steps.some(unresolved)) {
           record.state = "recovery_required";
           break;
@@ -506,11 +491,6 @@ export function transitionMaintenance(
       if (record.state !== "applying" || record.cancelRequestedAt) refuse("conflict");
       if (nextRunnable(record)?.ordinal !== target.ordinal) refuse("conflict");
       target.state = "attempted";
-      if (target.phase === "maintenance-handoff") {
-        const { handoffId } = target.operation as { handoffId?: string };
-        if (!handoffId) refuse("conflict");
-        record.handoff = { handoffId, containerId: null };
-      }
       effects.push({ type: "dispatch_step", ordinal: target.ordinal });
       break;
     }
@@ -518,7 +498,6 @@ export function transitionMaintenance(
       const target = step(event.ordinal);
       if (target.state === "terminal" && target.outcome === event.outcome) return unchanged();
       if (record.state !== "applying" || target.state !== "attempted") refuse("conflict");
-      if (target.phase === "maintenance-handoff") refuse("conflict");
       if (target.phase === "release-handoff") {
         // Only a launch refused before any update record was written ends here;
         // every launched attempt ends with the helper's outcome.
@@ -563,33 +542,6 @@ export function transitionMaintenance(
         record.followUp = "contained";
         effects.push({ type: "apply_failed", outcome: "contained" });
       }
-      break;
-    }
-    case "handoff_launched": {
-      const handoff = handoffStep(record);
-      const launched = record.handoff;
-      if (record.state !== "applying" || handoff?.state !== "attempted" || !launched)
-        refuse("conflict");
-      if (launched.containerId === event.containerId) return unchanged();
-      record.handoff = { ...launched, containerId: event.containerId };
-      effects.push({ type: "apply_succeeded", handoff: "running" });
-      break;
-    }
-    case "helper_exited": {
-      const handoff = handoffStep(record);
-      if (handoff?.state === "terminal" && handoff.outcome === event.outcome) return unchanged();
-      if (!handoff || record.state !== "applying" || handoff.state !== "attempted")
-        refuse("conflict");
-      handoff.state = "terminal";
-      handoff.outcome = event.outcome;
-      record.followUp =
-        event.outcome === "committed"
-          ? "complete"
-          : event.outcome === "unknown"
-            ? "unknown"
-            : "contained";
-      if (event.outcome === "unknown") record.state = "recovery_required";
-      effects.push({ type: "reopen_admissions" });
       break;
     }
     case "cancel":

@@ -8,14 +8,13 @@ import {
 import { withAdministrativeConfigurationRead } from "../administrative-configuration-writer-owner";
 import { integrationOwnershipSnapshot } from "../configuration-ownership-view";
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingTargets } from "../extension-settings";
-import type { ProspectiveConfigurationOverlay } from "../prospective-configuration";
 import { decrypt, secretAad } from "../secrets";
 import {
   type CredentialTransferPayload,
   decryptCredentialTransfer,
   encryptCredentialTransfer,
 } from "./credential-transfer";
-import { migrationSources } from "./sources";
+import type { TransferOverlay } from "./preview";
 import {
   MigrationConflict,
   type MigrationStage,
@@ -23,19 +22,12 @@ import {
   replaceMigrationStage,
   retainMigrationStage,
 } from "./staging";
-
 export type CredentialPlan = {
   payload: CredentialTransferPayload;
   choices?: CredentialImportChoices;
-  expectedCurrentRevisionId: string | null;
-  sourceRevision: string;
-  sourceSnapshot: import("@openmapx/core/ops").ConfigurationSourcesInspection;
   guard: string;
-  overlay: ProspectiveConfigurationOverlay;
+  overlay: TransferOverlay;
   entries: CredentialImportPreview["entries"];
-  platformPreview?: import("@openmapx/core/api-contracts").AdminPlatformPreview;
-  additionalServiceIds?: string[];
-  pendingServiceIds?: string[];
 };
 const identity = (field: { scope: string; id: string; key: string }) =>
   `${field.scope}:${field.id}:${field.key}`;
@@ -69,8 +61,7 @@ export async function prepareCredentialPlan(
   choices: CredentialImportChoices | undefined,
 ): Promise<CredentialPlan> {
   if (choices) choices = credentialImportChoicesSchema.parse(choices);
-  const source = await migrationSources(),
-    selected = new Map<string, "import" | "skip">();
+  const selected = new Map<string, "import" | "skip">();
   for (const choice of choices?.entries ?? []) {
     const id = identity(choice);
     if (selected.has(id) || !payload.entries.some((e) => identity(e) === id))
@@ -78,7 +69,7 @@ export async function prepareCredentialPlan(
     selected.set(id, choice.action);
   }
   return withAdministrativeConfigurationRead({}, async (read) => {
-    const changes: ProspectiveConfigurationOverlay["changes"] = [],
+    const changes: TransferOverlay["changes"] = [],
       entries: CredentialImportPreview["entries"] = [],
       observations: unknown[] = [],
       bySetting = managedSettingTargets(read.extensionSettingRows ?? []);
@@ -133,11 +124,7 @@ export async function prepareCredentialPlan(
     const guard = createHash("sha256")
       .update(
         canonicalJson({
-          sourceOwnership: source.services,
-          platformOwnership: source.platform ?? null,
-          services: read.serviceRows,
           integrations: read.integrationRows,
-          serviceSecrets: read.serviceSecretRows,
           integrationSecrets: read.integrationSecretRows,
           observations,
         }),
@@ -146,9 +133,6 @@ export async function prepareCredentialPlan(
     return {
       payload,
       ...(choices ? { choices } : {}),
-      expectedCurrentRevisionId: source.revisionId,
-      sourceRevision: source.sourceRevision,
-      sourceSnapshot: source,
       guard,
       overlay: { purpose: "migration", coordinatorMode: "ensure-running", changes },
       entries,
@@ -162,7 +146,6 @@ export function credentialPlanPreview(
   return {
     previewId: stage.previewId,
     intentFingerprint: stage.fingerprint,
-    expectedCurrentRevisionId: plan.expectedCurrentRevisionId,
     expiresAt: stage.expiresAt,
     entries: plan.entries,
     applyable:

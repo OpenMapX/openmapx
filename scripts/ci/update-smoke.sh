@@ -1827,7 +1827,6 @@ dump_diagnostics() {
       --filter "label=com.docker.compose.service=api"
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=data-manager"
-    docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"
     docker ps --all --quiet --filter "name=openmapx-release-helper-"
     launcher_containers any | cut -d" " -f1
   )

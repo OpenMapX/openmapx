@@ -23,7 +23,6 @@ export const LEASE_RECIPIENTS = [
   "fixed-cli",
   "data-manager",
   "ops-agent",
-  "configuration-helper",
   "release-helper",
 ] as const;
 export type LeaseRecipient = (typeof LEASE_RECIPIENTS)[number];

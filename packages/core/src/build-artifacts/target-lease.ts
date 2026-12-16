@@ -207,12 +207,7 @@ export async function delegateArtifactTargetLease(
     throw Error("Widened target subset");
   if (
     owner.kind === "configurationMaintenance.prepare" &&
-    [
-      "configuration-commit",
-      "maintenance-hardlinks",
-      "maintenance-recreate",
-      "maintenance-handoff",
-    ].includes(child.phase)
+    ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(child.phase)
   )
     verifyControlPreparedTerminal(owner.installation, s.execution);
   const childKey =
@@ -323,12 +318,9 @@ export async function adoptArtifactTargetLease(options: {
     !(
       issuer === "ops-agent" &&
       peer.local &&
-      [
-        "configuration-commit",
-        "maintenance-hardlinks",
-        "maintenance-recreate",
-        "maintenance-handoff",
-      ].includes(inspected.phase)
+      ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(
+        inspected.phase,
+      )
     )
   )
     throw Error("Wrong peer principal");
@@ -554,11 +546,7 @@ export function assertArtifactDelegationRootHeld(
 }
 export async function restoreConfigurationMaintenancePhaseIssuer(
   owner: ExecutionHandle,
-  phase:
-    | "configuration-commit"
-    | "maintenance-hardlinks"
-    | "maintenance-recreate"
-    | "maintenance-handoff",
+  phase: "configuration-commit" | "maintenance-hardlinks" | "maintenance-recreate",
 ): Promise<ArtifactTargetLease> {
   if (owner.kind !== "configurationMaintenance.prepare")
     throw Error("Original authorized maintenance phase issuer required");

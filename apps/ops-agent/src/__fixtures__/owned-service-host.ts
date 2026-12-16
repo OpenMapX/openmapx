@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   realpathSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +37,7 @@ import { testExecution } from "./execution";
 import { createDefaultFixedCli } from "../administrative-runtime";
 import { runContainedProcess } from "../docker-runtime";
 
-export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
+export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; selectedRoots?:string[]; inspectAgent?:boolean; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
   const withCoordinator = options.withHardlinks || options.withCoordinator;
   // Compose labels use the canonical -f path on every recreation, including
   // hosts where the system temporary directory has a symlinked ancestor.
@@ -148,9 +147,9 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
   let runtimeInspections: Record<string, unknown> = {};
   let runtimeSecretBytes: Record<string, string> = {};
   const calls: string[][] = [];
+  const inspectAgent = options.inspectAgent;
   const actualComposeConfig = options.actualComposeConfig;
   const composeConfigIO = options.composeConfigIO;
-  const configurationHelperVersion=options.configurationHelperVersion;
   let creatingProcess:
     | ((args: readonly string[], signal: AbortSignal) => Promise<void>)
     | undefined;
@@ -161,11 +160,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
   // References that are not on the host until a pull of them succeeds.
   const unpulledImages = new Set<string>();
   let registryDown = false;
-  const optionsForHelperLaunchResponseLoss = options.configurationHelperLaunchResponseLoss;
-  const helperContainers = new Map<string, { Id: string; Image: string; State: { Running: boolean; ExitCode: number }; Config: { Labels: Record<string, string> } }>();
-  // Runs the helper a `docker run` started; resolves with its exit code.
-  let helperProcess: ((env: Record<string, string>) => Promise<number>) | undefined;
-  const helperById = (id: string | undefined) => [...helperContainers.values()].find((value) => value.Id === id);
   // A fake Docker call without an argument the real CLI requires is a test bug.
   const arg = (values: readonly string[], index: number) => {
     const value = values.at(index);
@@ -244,30 +238,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       if (stopped) stopped.state = "exited";
     } else if (args[0] === "rm" && updateHelpers.has(arg(args, -1))) {
       updateHelpers.delete(arg(args, -1));
-    } else if (configurationHelperVersion !== undefined && args[0] === "run") {
-      const name = valueAfter(args, "--name"), label = valueAfter(args, "--label");
-      if (!name.startsWith("openmapx-configuration-handoff-") || !label.startsWith("openmapx.configuration-handoff=")) throw Error("Unexpected helper launch");
-      if (helperContainers.has(name)) throw Error("Duplicate helper launch");
-      const Id = "e".repeat(64);
-      const container = { Id, Image: imageId, State: { Running: helperProcess !== undefined, ExitCode: 0 }, Config: { Labels: { "openmapx.configuration-handoff": arg(label.split("="), 1) } } };
-      helperContainers.set(name, container);
-      if (helperProcess) {
-        void helperProcess(runEnvironment(args)).catch(() => 1).then((code) => {
-          container.State = { Running: false, ExitCode: code };
-        });
-      }
-      stdout = Id;
-      if (optionsForHelperLaunchResponseLoss) throw Error("Named lost Docker launch response");
-    } else if (args[0] === "ps" && args.includes("--filter")) {
-      const label = valueAfter(args, "--filter").replace(/^label=/, "").split("=");
-      stdout = [...helperContainers.values()].filter((value) => value.Config.Labels[arg(label, 0)] === label[1]).map((value) => value.Id).join("\n");
-    } else if (args[0] === "container" && args[1] === "inspect" && args[3] === "{{json .State}}" && helperById(args[4])) {
-      stdout = JSON.stringify(helperById(args[4])?.State);
-    } else if (args[0] === "rm" && helperById(args[1])) {
-      for (const [name, value] of helperContainers) if (value.Id === args[1]) helperContainers.delete(name);
-    } else if (args[0] === "container" && args[1] === "inspect" && helperContainers.has(arg(args, -1))) {
-      stdout = JSON.stringify(helperContainers.get(arg(args, -1)));
-    } else if(configurationHelperVersion!==undefined && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??""))) {
+    } else if(inspectAgent && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??""))) {
       const selected=rows.find(row=>row.Id===args[4]);
       if(!selected)throw Error("Named helper prerequisite container unavailable");
       const format=args[3];
@@ -276,9 +247,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       else if(format==="{{json .HostConfig.GroupAdd}}")stdout="[]";
       else if(format==="{{json .Mounts}}")stdout=JSON.stringify([{Type:"bind",RW:true,Destination:"/var/run/docker.sock",Source:"/var/run/docker.sock"},{Type:"bind",RW:true,Destination:root,Source:root}]);
       else throw Error("Unexpected fixed helper prerequisite format");
-    } else if(configurationHelperVersion!==undefined && args[0]==="image" && args[1]==="inspect" && args[3]?.includes("openmapx.configuration-handoff.version")) {
-      if(args.at(-1)!==imageId)throw Error("Unexpected old helper image");
-      stdout=configurationHelperVersion;
     } else if (releaseMetadata && args[0] === "image" && args[1] === "inspect" && args[3]?.includes(RELEASE_HELPER_IMAGE_LABEL)) {
       // Every candidate image speaks release-helper interface version 1.
       stdout = "1\n";
@@ -536,8 +504,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     },
     setRemovingProcess(value: typeof removingProcess) { removingProcess = value; },
     /** Runs the configuration helper each helper `docker run` starts. */
-    setHelperProcess(value: typeof helperProcess) { helperProcess = value; },
-    helperContainers: () => [...helperContainers.values()],
     /** Runs the release helper each update attempt's `docker run` starts. */
     setReleaseHelperProcess(value: typeof releaseHelperProcess) { releaseHelperProcess = value; },
     /** An update's release helper containers that were not removed. */

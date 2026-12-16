@@ -25,7 +25,6 @@ import {
   adminEmpty,
   adminJson,
   adminStream,
-  adminText,
   httpErrorSchema,
 } from "../admin";
 import { configurationSourceOwnedSchema } from "../configuration-ownership";
@@ -63,12 +62,7 @@ import {
   adminServicesCheckedSchema,
   adminServicesSchema,
 } from "./services";
-import {
-  adminComposePreviewHeadersSchema,
-  adminComposeRenderInputSchema,
-  adminServiceDeploymentSchema,
-  adminServiceSharedMobilitySchema,
-} from "./workflows";
+import { adminServiceDeploymentSchema, adminServiceSharedMobilitySchema } from "./workflows";
 
 export * from "./common";
 export * from "./data";
@@ -241,28 +235,6 @@ export const serviceAdminOperations = {
     path: "/api/admin/deployment",
     auth: "admin",
     responses: { ...adminCommonResponses, 200: adminJson(adminServiceDeploymentSchema) },
-  },
-  getAdminComposePreview: {
-    method: "GET",
-    path: "/api/admin/compose/preview",
-    auth: "admin",
-    responses: {
-      ...adminCommonResponses,
-      200: { ...adminText(z.string(), "text/yaml"), headers: adminComposePreviewHeadersSchema },
-      503: adminJson(httpErrorSchema),
-    },
-  },
-  renderAdminComposeConfiguration: {
-    method: "POST",
-    path: "/api/admin/compose/render",
-    auth: "admin",
-    request: { headers: adminServiceIdempotencyHeadersSchema, body: adminComposeRenderInputSchema },
-    responses: {
-      ...adminCommonResponses,
-      202: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(httpErrorSchema),
-      503: adminJson(httpErrorSchema),
-    },
   },
   listAdminOperations: {
     method: "GET",

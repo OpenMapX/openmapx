@@ -41,8 +41,7 @@ const prepare = {
   deadlineAt,
 };
 const generation = {
-  kind: "vault.apply" as const,
-  serviceId: "data-manager",
+  kind: "stack.render" as const,
   revisionId,
   payloadDigest: "d".repeat(64),
   maintenanceId,
@@ -52,7 +51,7 @@ const generation = {
   coordinatorMode: "ensure-running" as const,
 };
 
-function record(options: { handoff?: boolean } = {}): MaintenanceRecord {
+function record(): MaintenanceRecord {
   const serviceIds = ["data-manager", "motis"];
   const steps: MaintenanceRecord["steps"] = [
     {
@@ -80,27 +79,6 @@ function record(options: { handoff?: boolean } = {}): MaintenanceRecord {
       state: "pending",
     },
   ];
-  if (options.handoff)
-    steps.push({
-      phase: "maintenance-handoff",
-      ordinal: 2,
-      operation: {
-        kind: "configurationHandoff.prepare",
-        maintenanceId,
-        candidateId,
-        handoffId,
-        previewFingerprint: "7".repeat(64),
-        serviceIds: ["api"],
-        expectedImageIdentities: { api: `sha256:${"8".repeat(64)}` },
-        mode: { kind: "configuration" },
-        expectedCurrentRevisionId: revisionId,
-        planDigest: "1".repeat(64),
-      },
-      operationKey: "opk1_originalStep00000003",
-      serviceIds: ["api"],
-      prerequisites: [1],
-      state: "pending",
-    });
   return {
     version: 1,
     maintenanceId,
@@ -116,9 +94,9 @@ function record(options: { handoff?: boolean } = {}): MaintenanceRecord {
       revisionId,
       expectedSourceRevision: generation.expectedSourceRevision,
       coordinatorMode: "ensure-running",
-      followUp: options.handoff ? "platform-apply" : "service-apply",
+      followUp: "service-apply",
     },
-    serviceIds: options.handoff ? ["api", "data-manager", "motis"] : serviceIds,
+    serviceIds,
     steps,
     fence: null,
     handoff: null,
@@ -142,8 +120,7 @@ function run(start: MaintenanceRecord, ...events: MaintenanceEvent[]) {
   for (const event of events) current = transitionMaintenance(current.record, event, now);
   return current;
 }
-const prepared = (options?: { handoff?: boolean }) =>
-  run(record(options), { type: "fence_prepared", fence: fence("prepared") }).record;
+const prepared = () => run(record(), { type: "fence_prepared", fence: fence("prepared") }).record;
 const refusal = (start: MaintenanceRecord, event: MaintenanceEvent, at = now) => {
   try {
     transitionMaintenance(start, event, at);
@@ -205,7 +182,7 @@ describe("configuration maintenance transitions", () => {
     expect(delegated.effects).toEqual([]);
   });
 
-  it("gives recovery_required on startup with a non-handoff step attempted", () => {
+  it("gives recovery_required on startup with a configuration step attempted", () => {
     const attempted = run(
       prepared(),
       { type: "apply", apiJobId },
@@ -214,56 +191,6 @@ describe("configuration maintenance transitions", () => {
     const restarted = run(attempted.record, { type: "startup", fenceDelegated: true });
     expect(restarted.record.state).toBe("recovery_required");
     expect(refusal(restarted.record, { type: "settle_complete" })).toBe("recovery_required");
-  });
-
-  it("watches the helper on startup with the handoff attempted and changes nothing", () => {
-    const launched = run(
-      prepared({ handoff: true }),
-      { type: "apply", apiJobId },
-      { type: "step_start", ordinal: 0 },
-      { type: "step_terminal", ordinal: 0, outcome: "committed", appliedRevisionId: revisionId },
-      { type: "step_start", ordinal: 1 },
-      { type: "step_terminal", ordinal: 1, outcome: "committed" },
-      { type: "step_start", ordinal: 2 },
-    );
-    expect(launched.record.handoff).toEqual({ handoffId, containerId: null });
-    const restarted = run(launched.record, { type: "startup", fenceDelegated: true });
-    expect(restarted.changed).toBe(false);
-    expect(restarted.record.state).toBe("applying");
-    expect(restarted.effects).toEqual([{ type: "watch_helper" }]);
-  });
-
-  it("succeeds apply with the handoff running and settles only once the helper exited", () => {
-    let t = run(
-      prepared({ handoff: true }),
-      { type: "apply", apiJobId },
-      { type: "step_start", ordinal: 0 },
-      { type: "step_terminal", ordinal: 0, outcome: "committed", appliedRevisionId: revisionId },
-      { type: "step_start", ordinal: 1 },
-      { type: "step_terminal", ordinal: 1, outcome: "committed" },
-    );
-    expect(t.effects).toEqual([{ type: "start_step", ordinal: 2 }]);
-    t = run(
-      t.record,
-      { type: "step_start", ordinal: 2 },
-      { type: "handoff_launched", containerId: "c1" },
-    );
-    expect(t.effects).toEqual([{ type: "apply_succeeded", handoff: "running" }]);
-    expect(refusal(t.record, { type: "settle_complete" })).toBe("busy");
-    expect(refusal(t.record, { type: "step_terminal", ordinal: 2, outcome: "committed" })).toBe(
-      "conflict",
-    );
-    const done = run(t.record, { type: "helper_exited", outcome: "committed" });
-    expect(done.record.followUp).toBe("complete");
-    expect(done.effects).toEqual([{ type: "reopen_admissions" }]);
-    expect(run(done.record, { type: "settle_complete" }).effects).toEqual([
-      { type: "settle_fence", outcome: "applied" },
-    ]);
-    const contained = run(t.record, { type: "helper_exited", outcome: "contained" });
-    expect(contained.record).toMatchObject({ state: "applying", followUp: "contained" });
-    const unknown = run(t.record, { type: "helper_exited", outcome: "unknown" });
-    expect(unknown.record.state).toBe("recovery_required");
-    expect(unknown.effects).toEqual([{ type: "reopen_admissions" }]);
   });
 
   it("fails apply on a contained generation and leaves later steps pending", () => {
@@ -387,8 +314,6 @@ describe("configuration maintenance transitions", () => {
       { type: "abandon" },
       { type: "step_start", ordinal: 0 },
       { type: "step_terminal", ordinal: 0, outcome: "committed", appliedRevisionId: revisionId },
-      { type: "handoff_launched", containerId: "c1" },
-      { type: "helper_exited", outcome: "committed" },
       { type: "cancel" },
       { type: "settle_complete" },
       { type: "fence_settled", fence: fence("settled") },
@@ -428,16 +353,13 @@ describe("configuration maintenance transitions", () => {
     );
   });
 
-  it("never releases while a step or the helper is unfinished", () => {
+  it("never releases while a step is unfinished", () => {
     const launched = run(
-      prepared({ handoff: true }),
+      prepared(),
       { type: "apply", apiJobId },
       { type: "step_start", ordinal: 0 },
       { type: "step_terminal", ordinal: 0, outcome: "committed", appliedRevisionId: revisionId },
       { type: "step_start", ordinal: 1 },
-      { type: "step_terminal", ordinal: 1, outcome: "committed" },
-      { type: "step_start", ordinal: 2 },
-      { type: "handoff_launched", containerId: "c1" },
     ).record;
     for (const event of [
       { type: "settle_complete" },
@@ -473,9 +395,10 @@ const releaseStep: MaintenanceRecord["steps"][number] = {
 };
 
 function releaseRecord(steps: MaintenanceRecord["steps"] = [releaseStep]): MaintenanceRecord {
-  const base = record({ handoff: true });
+  const base = record();
   return {
     ...base,
+    serviceIds: ["api", "data-manager", "motis"],
     binding: { ...base.binding, followUp: "platform-apply" },
     steps: structuredClone(steps),
   };
@@ -586,7 +509,6 @@ describe("release maintenance transitions", () => {
     expect(start.effects).toEqual([{ type: "start_step", ordinal: 0 }]);
     const attempted = run(start.record, { type: "step_start", ordinal: 0 });
     expect(attempted.effects).toEqual([{ type: "dispatch_step", ordinal: 0 }]);
-    expect(attempted.record.handoff).toBeNull();
     const t = run(attempted.record, launched);
     expect(t.effects).toEqual([{ type: "apply_succeeded", handoff: "running" }]);
     expect(t.record.release).toMatchObject({
@@ -681,9 +603,6 @@ describe("release maintenance transitions", () => {
     expect(refusal(releaseRunning(), exited("committed", null))).toBe("conflict");
     expect(refusal(releaseRunning(), exited("reverted", null))).toBe("conflict");
     expect(refusal(releaseRunning(), hardlinks("applied"))).toBe("conflict");
-    expect(refusal(releaseRunning(), { type: "helper_exited", outcome: "committed" })).toBe(
-      "conflict",
-    );
   });
 
   it("ends a launch refused before any update record without effect, and settles it contained", () => {

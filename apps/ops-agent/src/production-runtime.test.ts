@@ -66,13 +66,13 @@ afterEach(() => {
 });
 
 describe("assembled production service authority", () => {
-  it.each(["1", "old", undefined])(
-    "reports guarded maintenance readiness from the actual helper image (%s)",
-    async (version) => {
+  it.each([true, false])(
+    "reports guarded maintenance readiness from the running agent and coordinator (%s)",
+    async (inspectAgent) => {
       const ids = ["motis", "data-manager", "ops-agent"];
       const host = await fixture({
         withCoordinator: true,
-        configurationHelperVersion: version,
+        inspectAgent,
         selectedRoots: ids,
       });
       host.setRows(
@@ -108,13 +108,13 @@ describe("assembled production service authority", () => {
       const io = { signal: new AbortController().signal, emitLog() {} };
       const before = services.currentConfigurationGeneration(host.infraDir);
       await expect(effects.inspectSystem(io)).resolves.toMatchObject({
-        maintenanceReady: version === "1",
+        maintenanceReady: inspectAgent,
       });
       expect(services.currentConfigurationGeneration(host.infraDir)).toBe(before);
       expect(
         host.calls.some((args) => args[0] === "run" || args.includes("up") || args[0] === "pull"),
       ).toBe(false);
-      if (version === "1") {
+      if (inspectAgent) {
         host.setServiceState("data-manager", "exited");
         await expect(effects.inspectSystem(io)).resolves.toMatchObject({ maintenanceReady: false });
         host.setServiceState("data-manager", "running");

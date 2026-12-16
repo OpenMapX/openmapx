@@ -59,7 +59,6 @@ export async function inspectMaintenanceDockerRuntime(options: {
   containers: readonly OwnedServiceSnapshot[];
   signal: AbortSignal;
   /** Interim fixed-helper check only; the final producer always checks all targets. */
-  handoffTargetId?: string;
 }) {
   // The agent and its helper see the checkout through their mounts, and host
   // paths outside it mostly not at all, such as the default Docker
@@ -87,17 +86,13 @@ export async function inspectMaintenanceDockerRuntime(options: {
       owner.record.generation === "not_committed"
         ? owner.plan.operation.expectedCurrentRevisionId
         : owner.plan.operation.revisionId,
-    allIds = [
+    ids = [
       ...new Set([
         ...owner.plan.steps
           .filter((value) => value.phase === "maintenance-recreate")
           .map((value) => ("serviceId" in value.operation ? value.operation.serviceId : "")),
-        ...(owner.plan.handoff?.serviceIds ?? []),
       ]),
-    ].sort(),
-    ids = options.handoffTargetId ? [options.handoffTargetId] : allIds;
-  if (options.handoffTargetId && !owner.plan.handoff?.serviceIds.includes(options.handoffTargetId))
-    throw Error("Original handoff target required");
+    ].sort();
   const run = async (args: string[]) => {
       signal.throwIfAborted();
       const response = await options.execFile("docker", args, {

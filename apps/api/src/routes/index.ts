@@ -5,7 +5,6 @@ import { adminActivityRoute } from "./admin-activity";
 import { adminBackupTransferRoute } from "./admin-backup-transfer";
 import { adminCacheRoute } from "./admin-cache";
 import { registerCapabilityBindingRoutes } from "./admin-capability-bindings";
-import { registerAdminComposeRoutes } from "./admin-compose";
 import { adminConfigurationMigrationRoute } from "./admin-configuration-migration";
 import { adminCoverageRoute } from "./admin-coverage";
 import { adminCredentialTransferRoute } from "./admin-credential-transfer";
@@ -146,5 +145,4 @@ export async function registerCoreRoutes(
   await server.register(attributionRoute, { prefix: "/api" });
 
   await registerCapabilityBindingRoutes(server);
-  await server.register(registerAdminComposeRoutes, { prefix: "/api" });
 }

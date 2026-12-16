@@ -17,10 +17,7 @@ import { createDurableOpsKey } from "./ops-client";
 // Service/backup additions share admission identity only. Their existing
 // operation observers and coordinator recovery remain unchanged; they are not
 // added to the finite retainedMaintenanceJob handler-replay routing list.
-export type RetainedMaintenanceJobType = Extract<
-  AdminJobType,
-  "compose.render" | "service.apply" | "backup.copy.run"
->;
+export type RetainedMaintenanceJobType = Extract<AdminJobType, "service.apply" | "backup.copy.run">;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {
   return createHash("sha256")

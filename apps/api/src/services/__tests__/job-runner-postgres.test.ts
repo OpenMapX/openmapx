@@ -1605,7 +1605,7 @@ describe.skipIf(
         },
       },
     });
-    const render = await seed("compose.render");
+    const render = await seed("service.apply");
     expect(
       await state.db
         .select({ id: adminJob.id })

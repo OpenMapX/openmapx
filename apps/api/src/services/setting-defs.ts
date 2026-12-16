@@ -53,9 +53,6 @@ export function settingEnvName(key: string): string {
   return key.split(".").map(camelToUpperSnake).join("_");
 }
 
-/** The desired platform configuration, a versioned document kept beside the settings. */
-export const PLATFORM_CONFIGURATION_SETTING = "platform.configuration";
-
 export const SMTP_SECURITY_MODES = ["starttls", "tls", "none"] as const;
 export type SmtpSecurity = (typeof SMTP_SECURITY_MODES)[number];
 
@@ -661,11 +658,10 @@ export const SETTING_DEFS: readonly SettingDef[] = [
   },
 ];
 
-/** Keys a `system_setting` row may have: every stored non-secret setting and the platform configuration. */
-export const STORED_SETTING_KEYS: readonly string[] = [
-  ...SETTING_DEFS.filter((def) => !def.secret && !def.envOnly).map((def) => def.key),
-  PLATFORM_CONFIGURATION_SETTING,
-];
+/** Keys a `system_setting` row may have: every stored non-secret setting. */
+export const STORED_SETTING_KEYS: readonly string[] = SETTING_DEFS.filter(
+  (def) => !def.secret && !def.envOnly,
+).map((def) => def.key);
 
 /** Keys a `system_secret` row may have. */
 export const SECRET_SETTING_KEYS: readonly string[] = SETTING_DEFS.filter((def) => def.secret).map(

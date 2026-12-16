@@ -52,13 +52,6 @@ export async function applyAdminCredentialTransferRequest<T>(
 ): Promise<T> {
   return applyAdminCredentialTransferBound<T>(url, options);
 }
-const applyAdminPlatformConfigurationBound = bindAdminOperation("applyAdminPlatformConfiguration");
-export async function applyAdminPlatformConfigurationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return applyAdminPlatformConfigurationBound<T>(url, options);
-}
 const cancelAdminActivityJobBound = bindAdminOperation("cancelAdminActivityJob");
 export async function cancelAdminActivityJobRequest<T>(
   url: string,
@@ -280,13 +273,6 @@ export async function getAdminBackupStatusRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminBackupStatusBound<T>(url, options);
-}
-const getAdminComposePreviewBound = bindAdminOperation("getAdminComposePreview");
-export async function getAdminComposePreviewRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminComposePreviewBound<T>(url, options);
 }
 const getAdminConfigurationMigrationInventoryBound = bindAdminOperation(
   "getAdminConfigurationMigrationInventory",
@@ -866,15 +852,6 @@ export async function previewAdminOperationRequest<T>(
 ): Promise<T> {
   return previewAdminOperationBound<T>(url, options);
 }
-const previewAdminPlatformConfigurationBound = bindAdminOperation(
-  "previewAdminPlatformConfiguration",
-);
-export async function previewAdminPlatformConfigurationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return previewAdminPlatformConfigurationBound<T>(url, options);
-}
 const proposeAdminTransitPinsBound = bindAdminOperation("proposeAdminTransitPins");
 export async function proposeAdminTransitPinsRequest<T>(
   url: string,
@@ -909,13 +886,6 @@ export async function removeAdminExtensionSourceRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return removeAdminExtensionSourceBound<T>(url, options);
-}
-const renderAdminComposeConfigurationBound = bindAdminOperation("renderAdminComposeConfiguration");
-export async function renderAdminComposeConfigurationRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return renderAdminComposeConfigurationBound<T>(url, options);
 }
 const resetAdminProviderHealthBound = bindAdminOperation("resetAdminProviderHealth");
 export async function resetAdminProviderHealthRequest<T>(

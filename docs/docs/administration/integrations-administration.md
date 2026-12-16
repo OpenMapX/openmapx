@@ -121,9 +121,9 @@ Try a pickup and destination inside the service area. Quote requests can send bo
 
 Use **Admin → System → Configuration transfer** to copy settings between instances. For disaster recovery use [Backup and restore](./backup-and-restore.md).
 
-1. Export configuration and read the omissions. The JSON file covers database-owned settings, integration and service configuration, bindings and prerequisites. Host overrides, bootstrap keys and vault credentials stay separate.
-2. On the destination, install missing extensions and resolve required credentials. Import the JSON file (up to 1 MiB), select scopes and review the preview. It expires after ten minutes or when the underlying configuration changes.
-3. Confirm any domain, sign-in or proxy prerequisites. Apply, then check **Activity** for any partial or uncertain effects. Imported authentication settings remain drafts until you apply the sign-in policy.
+1. Export configuration and read the omissions. The JSON file covers application and integration settings, provider order, bindings and prerequisites. Configure [deployment settings](../install/configuration.md#deployment-settings) and [services](../install/managing-services.md) on the destination host. Keep host overrides, bootstrap keys and vault credentials separate.
+2. On the destination, install missing extensions and resolve required credentials. Import the JSON file (up to 1 MiB), review the preview. It expires after ten minutes or when the underlying configuration changes.
+3. Apply the reviewed changes. If **Activity** reports a partial result, check the saved values and reload the affected integrations. Imported authentication settings remain drafts until you apply the sign-in policy.
 
 For integration credentials, select the effective vault entries to export, confirm a fresh administrator sign-in and use a passphrase of 12–1024 UTF-8 bytes. Protect the encrypted `openmapx-vault-transfer.json.enc` file (up to 1 MiB). If the download fails, authorize another export. Transfer the passphrase separately.
 

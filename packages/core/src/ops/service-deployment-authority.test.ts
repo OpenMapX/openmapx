@@ -25,7 +25,6 @@ import {
   provisionControlDirectories,
 } from "../build-artifacts/private-records";
 import {
-  platformConfigurationIntentSchema,
   prepareConfigurationCandidate,
   preparedConfigurationRecordSchema,
 } from "./configuration-preparation";
@@ -47,7 +46,12 @@ import { hostServiceLifecycleFingerprint } from "./fingerprint";
 const ROLES: readonly OpsRole[] = ["api", "data-manager"];
 const revision = `cfg1_${"a".repeat(43)}`;
 const candidateId = "22222222-2222-4222-8222-222222222222";
-const REMOVED_KINDS = ["stack.start", "service.update", "service.image.stage"] as const;
+const REMOVED_KINDS = [
+  "vault.apply",
+  "stack.start",
+  "service.update",
+  "service.image.stage",
+] as const;
 /** Every shape the removed deployment operations accepted, each valid before. */
 const FORMER_DEPLOYMENTS = [
   { kind: "stack.start", expectedConfigurationRevisionId: revision },
@@ -80,26 +84,6 @@ function request(operation: unknown) {
 }
 
 const sourceRevision = "55555555-5555-4555-8555-555555555555";
-const platformIntent = {
-  version: 1,
-  sourceSnapshot: { revisionId: null, sourceRevision, services: [] },
-  handoffId: "66666666-6666-4666-8666-666666666666",
-  previewId: "77777777-7777-4777-8777-777777777777",
-  previewFingerprint: "7".repeat(64),
-  authPolicyRevision: "8".repeat(64),
-  sourceRevision,
-  expectedCurrentRevisionId: null,
-  configuration: { version: 1 },
-  affectedServiceIds: [],
-  expectedDesiredRowVersion: null,
-  confirmations: {
-    domain: false,
-    dnsTls: false,
-    oauth: false,
-    passkeys: false,
-    alternateLogin: false,
-  },
-} as const;
 const payload = { domain: "maps.example.test", serviceConfigs: [], serviceSecrets: [] };
 const prepared = prepareConfigurationCandidate({
   role: "api",
@@ -203,10 +187,8 @@ describe("service deployment in the operations protocol", () => {
 
 describe("a protected reconcile or coordinator update in a prepared candidate", () => {
   it("refuses a platform intent naming protected services to reconcile", () => {
-    expect(platformConfigurationIntentSchema.safeParse(platformIntent).success).toBe(true);
     for (const reconcileServiceIds of [["ops-agent"], ["api", "web"], []]) {
-      const intent = { ...platformIntent, reconcileServiceIds };
-      expect(platformConfigurationIntentSchema.safeParse(intent).success).toBe(false);
+      const intent = { reconcileServiceIds };
       expect(
         preparedConfigurationRecordSchema.safeParse(
           candidate({ apiFollowUp: "platform-apply", privatePlatformIntent: intent }),

@@ -30,7 +30,7 @@ describe("the API's maintenance root deadline", () => {
     vi.useRealTimers();
   });
 
-  it.each(["configuration.apply", "platform.apply"] as const)(
+  it.each(["configuration.apply"] as const)(
     "limits %s to a configuration maintenance, including a request for a longer deadline",
     (type) => {
       const root = prepareApiJobRoot(job(type), "configurationMaintenance.prepare", step, {

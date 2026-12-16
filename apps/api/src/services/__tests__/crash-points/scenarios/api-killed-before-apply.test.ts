@@ -1,10 +1,6 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// The API dies after saving the new configuration, before the agent applies
-// it. Re-targeted (W04): updates no longer run through the API; the Admin
-// platform configuration change still saves a candidate and asks the agent to
-// render and apply it.
 crashScenario({
   title: "an API killed between saving and applying a configuration",
   name: "continues with the same candidate and applies the generation once",
@@ -17,19 +13,17 @@ crashScenario({
       path: /^\/v1\/operations$/,
       kind: "stack.render",
     });
-    const submitted = await host.changeDefaultRegion("europe/austria");
-    expect(submitted.status, JSON.stringify(submitted.body)).toBe(202);
+    const jobId = await host.queueDataManagerApply();
     await render.entered;
     await host.kill("api");
     // The request never reached the agent.
     render.discard();
     await host.restart("api");
     // The restarted API resumes the job once the dead owner's claim has lapsed.
-    const job = await host.waitForJob(submitted.jobId as string);
+    const job = await host.waitForJob(jobId);
     expect(job.status).toBe("succeeded");
     expect(host.agentOperations("stack.render")).toHaveLength(1);
-    // The agent brings up dependencies without recreating them, then replaces
-    // Data Manager. Only the helper can replace the agent itself.
+    // This apply recreates only the coordinator.
     const recreated = host
       .dockerEffects({ command: "compose up", since: start })
       .filter((call) => !call.args.includes("--no-recreate"));
@@ -38,7 +32,6 @@ crashScenario({
     }
     expect(recreated.map((call) => [call.caller, call.args.at(-1)])).toEqual([
       ["agent", "data-manager"],
-      ["helper", "ops-agent"],
     ]);
   },
 });

@@ -72,7 +72,6 @@ export type DataJobTrigger = (typeof DATA_JOB_TRIGGERS)[number];
 export const ADMIN_JOB_TYPES = [
   "backup.copy.run",
   "backup.schedule.run",
-  "compose.render",
   "configuration.apply",
   "configuration.migration.apply",
   "configuration.migration.preview",
@@ -85,7 +84,6 @@ export const ADMIN_JOB_TYPES = [
   "extension.remove",
   "integration.binding.apply",
   "integration.reload",
-  "platform.apply",
   "service.apply",
   "service.restart",
   "system.diagnostics.collect",

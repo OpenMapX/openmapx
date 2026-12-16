@@ -6,7 +6,6 @@ import { assertSecretsConfigured, decrypt, encrypt, secretAad } from "./secrets"
 import { SETTING_DEFS, type SettingDef, settingEnvName } from "./setting-defs";
 
 export {
-  PLATFORM_CONFIGURATION_SETTING,
   SETTING_DEFS,
   type SettingDef,
   type SmtpSecurity,

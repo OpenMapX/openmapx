@@ -1,8 +1,3 @@
-/** The agent's configuration maintenance against the host: the data-manager
- * fence, each step as a child of the maintenance's lease, the helper container
- * and the release of the lease. The record and its transitions are in
- * `maintenance.ts`; the server calls the operation handlers here. */
-import { createHash } from "node:crypto";
 import {
   type ArtifactTargetLease,
   adoptArtifactTargetLease,
@@ -43,7 +38,6 @@ import {
   canonicalJson,
   configurationApplyResultSchema,
   type ExecutionRef,
-  executionRefSchema,
   isReleaseMaintenance,
   isTrustedConfigurationApplyOperation,
   type MaintenanceRecord,
@@ -55,7 +49,6 @@ import {
   type TrustedConfigurationPayload,
   toMaintenanceResult,
 } from "@openmapx/core/ops";
-import { services } from "@openmapx/core/server";
 import {
   executionSettled,
   inspectConfigurationGenerationNonCommit,
@@ -65,17 +58,12 @@ import { readBackupLabels } from "./administrative-runtime";
 import type { BackupClaims } from "./backup-claims";
 import { readConfigurationCandidate } from "./configuration-candidate-source";
 import {
-  CONFIGURATION_HANDOFF_LABEL,
-  configurationHandoffRunArgs,
-  inspectConfigurationHandoffPrerequisite,
-} from "./configuration-handoff";
-import {
   applyAgentGenerationLinks,
   assertConfigurationCoordinatorReady,
   configurationDataManagerTransport,
 } from "./configuration-hardlinks-runtime";
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
-import { imagePullEnvironment, isReportedProcessFailure } from "./docker-runtime";
+import { isReportedProcessFailure } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import {
   ConfigurationMaintenance,
@@ -139,16 +127,8 @@ function candidateSourceOf(runtime: Parameters<typeof maintenanceSource>[0]) {
   return candidateSource;
 }
 
-/** A lease child key derived from the handoff id, so a restarted agent finds it. */
-function derivedKey(handoffId: string, purpose: string): string {
-  const d = createHash("sha256")
-    .update(`openmapx-configuration-handoff-${purpose}\0${handoffId}`)
-    .digest("hex");
-  return `${d.slice(0, 8)}-${d.slice(8, 12)}-4${d.slice(13, 16)}-8${d.slice(17, 20)}-${d.slice(20, 32)}`;
-}
-
 /** A reserved child's execution, for a child recorded in the store directly. */
-const reservedExecution = reservedChildExecution;
+const _reservedExecution = reservedChildExecution;
 
 /** Repeats one idempotent data-manager call while it answers a server error or
  * nothing, until the deadline; any other answer is final. */
@@ -200,11 +180,6 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
     );
     if (!attempt || attempt.channel !== "delegation") throw Error("Fence child was not issued");
     return attempt.delegation;
-  };
-  const handoffKeys = (file: MaintenanceFile) => {
-    const handoffId = file.plan.handoff?.handoffId;
-    if (!handoffId) throw Error("Maintenance has no handoff");
-    return { step: derivedKey(handoffId, "step"), helper: handoffId };
   };
 
   /** Settles one agent-run step child from its run, as the server settles an operation. */
@@ -563,196 +538,8 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
         closeArtifactTargetLeaseHandle(lease);
       }
     },
-    async launchHelper(file, signal) {
-      const source = maintenanceSource(deps.runtime);
-      const handoff = file.plan.handoff;
-      const nested = file.plan.nestedHandoff;
-      const agent = file.originalContainers.find((value) => value.serviceId === "ops-agent");
-      if (!handoff || !nested || !agent || agent.state !== "running" || !source.rootDir)
-        throw Error("Original running agent required for the handoff");
-      const facts = await inspectConfigurationHandoffPrerequisite({
-        runDocker: async (args, command) =>
-          (
-            await source.execFile("docker", args, {
-              signal: command.signal,
-              timeout: 15000,
-              maxBuffer: 65536,
-            })
-          ).stdout,
-        containerId: agent.containerId,
-        imageId: agent.provenance.imageId,
-        rootDir: source.rootDir,
-        signal,
-      });
-      const reservation = reservationOf(file, "maintenance-handoff");
-      const keys = handoffKeys(file);
-      const stepExecution = reservedExecution(reservation, file.plan.prepare.deadlineAt);
-      // Both children are recorded before the container exists.
-      await leaseBackend().delegate({
-        leaseId: file.record.leaseId,
-        child: {
-          key: keys.step,
-          parentKey: null,
-          parent: file.plan.prepare,
-          execution: stepExecution,
-          kind: reservation.kind,
-          phase: reservation.phase,
-          recipient: "ops-agent",
-          targets: [...reservation.serviceIds],
-        },
-      });
-      await leaseBackend().delegate({
-        leaseId: file.record.leaseId,
-        child: {
-          key: keys.helper,
-          parentKey: keys.step,
-          parent: stepExecution,
-          execution: reservedExecution(nested, file.plan.prepare.deadlineAt),
-          kind: nested.kind,
-          phase: nested.phase,
-          recipient: "configuration-helper",
-          targets: [...nested.serviceIds],
-        },
-      });
-      // Admissions are closed while the handoff runs; what still runs finishes
-      // before the helper may replace the agent.
-      while (deps.otherActiveOperations() > 0) {
-        signal.throwIfAborted();
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      // A cancel while draining starts no helper: the launch fails without effect.
-      const helperChild = leaseBackend()
-        .readSync(file.record.leaseId)
-        ?.children.find((child) => child.key === keys.helper);
-      if (
-        helperChild?.state !== "held" ||
-        readMaintenance(installation, file.record.maintenanceId).record.cancelRequestedAt
-      )
-        throw Error("Configuration handoff cancelled before launch");
-      await services.ensureImages([{ image: facts.imageId, credentials: "host" }], {
-        infraDir: source.infraDir,
-        env: imagePullEnvironment(),
-        signal,
-        run: async (args) => {
-          try {
-            await source.execFile("docker", args, { signal, timeout: 15000, maxBuffer: 65536 });
-            return { exitCode: 0, stderr: "" };
-          } catch {
-            signal.throwIfAborted();
-            return { exitCode: 1, stderr: "" };
-          }
-        },
-      });
-      const started = await source.execFile(
-        "docker",
-        configurationHandoffRunArgs(facts, source.rootDir, {
-          handoffId: handoff.handoffId,
-          maintenanceId: file.record.maintenanceId,
-          leaseId: file.record.leaseId,
-          leaseChild: keys.helper,
-        }),
-        { signal, timeout: 30000, maxBuffer: 65536 },
-      );
-      const id = started.stdout.trim();
-      return { containerId: /^[a-f0-9]{64}$/.test(id) ? id : null };
-    },
-    async findHelper(handoffId) {
-      const source = maintenanceSource(deps.runtime);
-      const listed = await source.execFile(
-        "docker",
-        [
-          "ps",
-          "-a",
-          "--no-trunc",
-          "--filter",
-          `label=${CONFIGURATION_HANDOFF_LABEL}=${handoffId}`,
-          "--format",
-          "{{.ID}}",
-        ],
-        { signal: AbortSignal.timeout(15000), timeout: 15000, maxBuffer: 65536 },
-      );
-      const ids = listed.stdout
-        .split("\n")
-        .map((value) => value.trim())
-        .filter(Boolean);
-      if (ids.length > 1) throw Error("More than one configuration helper container");
-      if (!ids[0]) return null;
-      const inspected = await source.execFile(
-        "docker",
-        ["container", "inspect", "--format", "{{json .State}}", ids[0]],
-        { signal: AbortSignal.timeout(15000), timeout: 15000, maxBuffer: 65536 },
-      );
-      const state = JSON.parse(inspected.stdout) as {
-        Running?: boolean;
-        Status?: string;
-        ExitCode?: number;
-      };
-      return {
-        id: ids[0],
-        running: state.Running === true,
-        created: state.Status === "created",
-        exitCode: typeof state.ExitCode === "number" ? state.ExitCode : null,
-      };
-    },
-    helperAdopted(record) {
-      const handoffId = record.handoff?.handoffId;
-      return (
-        leaseBackend()
-          .readSync(record.leaseId)
-          ?.children.find((child) => child.key === handoffId)?.adopted === true
-      );
-    },
     leaseHeld(file) {
       return leaseBackend().readSync(file.record.leaseId) !== undefined;
-    },
-    async removeHelper(containerId) {
-      await maintenanceSource(deps.runtime).execFile("docker", ["rm", containerId], {
-        signal: AbortSignal.timeout(15000),
-        timeout: 15000,
-        maxBuffer: 65536,
-      });
-    },
-    async settleHandoff(file, outcome) {
-      if (outcome === "unknown") return;
-      const keys = handoffKeys(file);
-      const lease = leaseBackend().readSync(file.record.leaseId);
-      const helper = lease?.children.find((child) => child.key === keys.helper);
-      const step = lease?.children.find((child) => child.key === keys.step);
-      // A helper settles its own child; one that never started, or exited
-      // before it settled, is settled here from the outcome its progress shows.
-      if (helper && helper.state !== "settled") {
-        if (helper.adopted && outcome === "failed_without_effect")
-          throw Error("A started configuration helper cannot be without effect");
-        await leaseBackend().settle({
-          leaseId: file.record.leaseId,
-          key: helper.key,
-          settlement: {
-            identity: executionRefSchema.parse(helper.execution),
-            outcome,
-            publication: outcome === "failed_without_effect" ? "not_started" : "committed",
-            terminalReceiptDigest: settlementDigest({
-              kind: "configuration-helper-outcome",
-              handoffId: keys.helper,
-              outcome,
-            }),
-          },
-        });
-      }
-      if (step && step.state !== "settled")
-        await leaseBackend().settle({
-          leaseId: file.record.leaseId,
-          key: step.key,
-          settlement: {
-            identity: executionRefSchema.parse(step.execution),
-            outcome,
-            publication: outcome === "failed_without_effect" ? "not_started" : "committed",
-            terminalReceiptDigest: settlementDigest({
-              kind: "configuration-handoff-step",
-              handoffId: keys.helper,
-              outcome,
-            }),
-          },
-        });
     },
     async cancelLease(file) {
       const lease = leaseBackend().readSync(file.record.leaseId);

@@ -177,7 +177,6 @@ export function CredentialTransferDialog({
             {
               previewId: preview.previewId,
               intentFingerprint: preview.intentFingerprint,
-              expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
               importProofToken: itemAt(proofs, 0).challengeId,
             },
             { "idempotency-key": crypto.randomUUID() },

@@ -6,7 +6,6 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  platformConfigurationIntentSchema,
   prepareConfigurationCandidate,
   preparedConfigurationRecordSchema,
 } from "./configuration-preparation";
@@ -45,26 +44,6 @@ function request(operation: unknown, extra: Record<string, unknown> = {}) {
 
 const sourceRevision = "55555555-5555-4555-8555-555555555555";
 /** A genuine platform change as the API retains it: no release and no converge. */
-const platformIntent = {
-  version: 1,
-  sourceSnapshot: { revisionId: null, sourceRevision, services: [] },
-  handoffId: "66666666-6666-4666-8666-666666666666",
-  previewId: "77777777-7777-4777-8777-777777777777",
-  previewFingerprint: "7".repeat(64),
-  authPolicyRevision: "8".repeat(64),
-  sourceRevision,
-  expectedCurrentRevisionId: null,
-  configuration: { version: 1 },
-  affectedServiceIds: [],
-  expectedDesiredRowVersion: null,
-  confirmations: {
-    domain: false,
-    dnsTls: false,
-    oauth: false,
-    passkeys: false,
-    alternateLogin: false,
-  },
-} as const;
 const FORGED_INTENTS = [
   ["a release selection", { release: { releaseId: "1.2.0", manifestDigest: "a".repeat(64) } }],
   ["a converge", { converge: true }],
@@ -86,7 +65,7 @@ const prepared = prepareConfigurationCandidate({
     coordinatorMode: "ensure-running",
   }),
 });
-function candidate(intent: Record<string, unknown>) {
+function candidate(extra: Record<string, unknown> = {}) {
   return {
     version: 1,
     candidateId: "22222222-2222-4222-8222-222222222222",
@@ -103,8 +82,8 @@ function candidate(intent: Record<string, unknown>) {
     parentFingerprint: "a".repeat(64),
     parentDeadlineAt: 1,
     affectedServiceIds: [],
-    apiFollowUp: "platform-apply",
-    privatePlatformIntent: intent,
+    apiFollowUp: "none",
+    ...extra,
     maintenanceId: "11111111-1111-4111-8111-111111111111",
     prepareOperationKey: "opk1_0123456789abcdeg",
   };
@@ -144,13 +123,10 @@ describe("release mutations in the operations protocol", () => {
   });
 });
 
-describe("a disguised release or converge in a platform candidate", () => {
-  it("keeps a genuine platform change", () => {
-    expect(platformConfigurationIntentSchema.safeParse(platformIntent).success).toBe(true);
-    expect(preparedConfigurationRecordSchema.safeParse(candidate(platformIntent)).success).toBe(
-      true,
-    );
-    const retain = { kind: "configuration.candidate.retain", record: candidate(platformIntent) };
+describe("a disguised release or converge in a configuration candidate", () => {
+  it("keeps a render candidate", () => {
+    expect(preparedConfigurationRecordSchema.safeParse(candidate()).success).toBe(true);
+    const retain = { kind: "configuration.candidate.retain", record: candidate() };
     expect(parseOpsRequest(request(retain), { role: "api" }).operation.kind).toBe(
       "configuration.candidate.retain",
     );
@@ -159,8 +135,7 @@ describe("a disguised release or converge in a platform candidate", () => {
   it.each(FORGED_INTENTS)(
     "refuses %s in the intent, the record and the retain request",
     (_name, extra) => {
-      const intent = { ...platformIntent, ...extra };
-      expect(platformConfigurationIntentSchema.safeParse(intent).success).toBe(false);
+      const intent = { privatePlatformIntent: extra };
       expect(preparedConfigurationRecordSchema.safeParse(candidate(intent)).success).toBe(false);
       for (const role of ROLES)
         expect(() =>

@@ -669,7 +669,7 @@ describe("ops client", () => {
             { status: 409 },
           ),
       });
-      await expect(client.status("vault.apply", "job1_retainedOperation0")).rejects.toMatchObject(
+      await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject(
         read ? { errorClass, settlement } : { errorClass: "runtime" },
       );
     },
@@ -825,7 +825,7 @@ describe("ops client", () => {
           { status: 409 },
         ),
     });
-    await expect(client.status("vault.apply", "job1_retainedOperation0")).rejects.toMatchObject({
+    await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject({
       errorClass: "other_release",
       settlement,
     });
@@ -854,7 +854,7 @@ describe("ops client", () => {
           { status: 409 },
         ),
     });
-    await expect(client.status("vault.apply", "job1_retainedOperation0")).rejects.toMatchObject({
+    await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject({
       errorClass: "runtime",
     });
   });

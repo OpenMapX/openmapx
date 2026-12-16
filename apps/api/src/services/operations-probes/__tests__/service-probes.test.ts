@@ -133,7 +133,7 @@ function harness(
 }
 
 describe("agent and service probes", () => {
-  it("gives no agent reading for busy, a pending handoff or a pause, and leaves open items alone", async () => {
+  it("gives no agent reading for busy, pending recovery or a pause, and leaves open items alone", async () => {
     const h = harness({ items: ["ops-agent-unreachable", "service-unhealthy:valhalla"] });
     await h.sweep({ inspect: refused("busy") });
     await h.sweep({ inspect: refused("busy") });

@@ -1,66 +1,23 @@
-import { randomUUID } from "node:crypto";
 import { createApiClient } from "@openmapx/core";
-import {
-  applyAdminPlatformConfiguration,
-  getAdminPlatformConfiguration,
-  previewAdminPlatformConfiguration,
-  unwrapAdminResponse,
-} from "@openmapx/core/api-admin-sdk";
-import { services } from "@openmapx/core/server";
+import { getAdminPlatformConfiguration, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ADMIN_REAUTH_COOKIE_NAME } from "../../account/admin-reauthentication";
-import { AdminJobFailure } from "../../services/admin-job-failure";
-import { UpdateOpenConflict, UpdateOpenUnknown } from "../../services/open-update-guard";
 import { mockAdminSession } from "../../test/auth";
 
 const mocks = vi.hoisted(() => ({
   session: null as unknown,
-  inspect: vi.fn(),
-  preview: vi.fn(),
-  apply: vi.fn(),
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mocks.session } } }));
-vi.mock("../../services/platform-configuration-view", () => ({
-  inspectPlatformConfiguration: mocks.inspect,
-  previewPlatformConfiguration: mocks.preview,
-}));
-vi.mock("../../services/job-runner", () => ({
-  jobRunner: { startPlatformConfiguration: mocks.apply },
-}));
 
 import { adminPlatformRoute } from "../admin-platform";
 
 let app: FastifyInstance;
 let client: ReturnType<typeof createApiClient>;
-const request = { expectedCurrentRevisionId: null, changes: { version: 1 as const } };
-let preview: ReturnType<typeof services.buildPlatformConfigurationPreview>;
 beforeEach(async () => {
-  vi.clearAllMocks();
   mocks.session = mockAdminSession();
-  preview = services.buildPlatformConfigurationPreview({
-    actorId: "test-admin-id",
-    previewId: randomUUID(),
-    authPolicyRevision: "a".repeat(64),
-    sourceRevision: randomUUID(),
-    currentRevisionId: null,
-    expectedCurrentRevisionId: null,
-    changes: { version: 1 },
-    env: {},
-    services: [],
-  });
-  mocks.inspect.mockResolvedValue({
-    expectedCurrentRevisionId: null,
-    configuration: { version: 1 },
-    values: preview.values,
-    sources: preview.sources,
-    pending: [],
-  });
-  mocks.preview.mockResolvedValue({
-    preview,
-    expiresAt: new Date(Date.now() + 600000).toISOString(),
-  });
-  mocks.apply.mockResolvedValue({ ok: true, jobId: randomUUID() });
+  vi.stubEnv("DOMAIN", "maps.example.org");
+  vi.stubEnv("ACME_EMAIL", "owner@example.org");
+  vi.stubEnv("OPENMAPX_REGION", "example");
   app = Fastify();
   await app.register(adminPlatformRoute, { prefix: "/api" });
   client = createApiClient({ baseUrl: await app.listen({ host: "127.0.0.1", port: 0 }) });
@@ -69,227 +26,20 @@ afterEach(async () => {
   await app.close();
   vi.unstubAllEnvs();
 });
-it("serves an administrator's effective configuration and retains a reviewed preview", async () => {
-  expect(unwrapAdminResponse(await getAdminPlatformConfiguration({ client }))).toMatchObject({
-    values: preview.values,
-  });
-  expect(
-    unwrapAdminResponse(
-      await previewAdminPlatformConfiguration(
-        request,
-        { "idempotency-key": "platform-preview-sdk-01" },
-        { client },
-      ),
-    ),
-  ).toMatchObject({ preview });
-  const current = await app.inject({ url: "/api/admin/platform/configuration" });
-  expect(current.statusCode).toBe(200);
-  expect(current.json()).toMatchObject({ configuration: { version: 1 }, values: preview.values });
-  expect(current.headers["cache-control"]).toBe("private, no-store");
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/preview",
-    headers: { "idempotency-key": "platform-preview-key-01" },
-    payload: request,
-  });
-  expect(result.statusCode).toBe(200);
-  expect(result.json().preview.previewFingerprint).toBe(preview.previewFingerprint);
-  expect(mocks.preview).toHaveBeenCalledWith(
-    expect.objectContaining({ actorId: "test-admin-id", ...request }),
-  );
-});
-it.each([
-  null,
-  { ...mockAdminSession(), user: { ...mockAdminSession().user, role: "support_admin" } },
-])("requires the actual full-administrator guard", async (session) => {
-  mocks.session = session;
-  const result = await app.inject({ url: "/api/admin/platform/configuration" });
-  expect(result.statusCode).toBe(session ? 403 : 401);
-  expect(mocks.inspect).not.toHaveBeenCalled();
-});
-it("refuses impersonated preview authority", async () => {
-  const actor = mockAdminSession();
-  actor.session.impersonatedBy = "other";
-  mocks.session = actor;
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/preview",
-    headers: { "idempotency-key": "platform-preview-key-01" },
-    payload: request,
-  });
-  expect(result.statusCode).toBe(403);
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-it("rejects unknown input and missing mutation identity before invoking a producer", async () => {
-  for (const payload of [request, { ...request, changes: { version: 1, arbitrary: true } }]) {
-    const result = await app.inject({
-      method: "POST",
-      url: "/api/admin/platform/configuration/preview",
-      ...(payload === request ? {} : { headers: { "idempotency-key": "platform-preview-key-01" } }),
-      payload,
-    });
-    expect(result.statusCode).toBe(400);
-  }
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-it("rejects attempts to choose backup recipients before previewing", async () => {
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/preview",
-    headers: { "idempotency-key": "platform-preview-key-01" },
-    payload: { ...request, changes: { version: 1, backupRecipients: { source: "host" } } },
-  });
-  expect(result.statusCode).toBe(400);
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-it("keeps host failure details out of public responses", async () => {
-  mocks.inspect.mockRejectedValue(Error("/private/host/path secret-value"));
-  const result = await app.inject({ url: "/api/admin/platform/configuration" });
-  expect(result.statusCode).toBe(503);
-  expect(result.body).not.toContain("secret-value");
-  expect(result.body).not.toContain("/private");
-});
-it("returns the durable apply identity without putting session proof material into the public body", async () => {
-  const body = {
-    expectedCurrentRevisionId: null,
-    previewFingerprint: preview.previewFingerprint,
-    confirmations: preview.requiredConfirmation,
-  };
-  const result = await applyAdminPlatformConfiguration(
-    body,
-    { "idempotency-key": "platform-apply-key-001" },
-    { client },
-  );
-  expect(result.status).toBe(202);
-  expect(unwrapAdminResponse(result)).toEqual(await mocks.apply.mock.results[0]?.value);
-  expect(mocks.apply).toHaveBeenCalledWith(
-    expect.objectContaining({ ...body, actorId: "test-admin-id" }),
-  );
-  expect(JSON.stringify(result.data)).not.toContain("session");
-});
-it("requires the bound HttpOnly nonce for a domain proof and forwards it privately", async () => {
-  const token = randomUUID(),
-    nonce = Buffer.alloc(32, 7);
-  const body = {
-    expectedCurrentRevisionId: null,
-    previewFingerprint: preview.previewFingerprint,
-    confirmations: preview.requiredConfirmation,
-    domainProofToken: token,
-  };
-  const headers = { "idempotency-key": "platform-proof-key-001" };
-  expect(
-    (
-      await app.inject({
-        method: "POST",
-        url: "/api/admin/platform/configuration/apply",
-        headers,
-        payload: body,
-      })
-    ).statusCode,
-  ).toBe(409);
-  expect(mocks.apply).not.toHaveBeenCalled();
-  const response = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/apply",
-    headers: { ...headers, cookie: `${ADMIN_REAUTH_COOKIE_NAME}=${nonce.toString("base64url")}` },
-    payload: body,
-  });
-  expect(response.statusCode).toBe(202);
-  expect(mocks.apply).toHaveBeenCalledWith(
-    expect.objectContaining({
-      proof: {
-        challengeId: token,
-        sessionId: "test-session-id",
-        nonce,
-      },
-    }),
-  );
-  expect(response.body).not.toContain(token);
-  expect(response.body).not.toContain(nonce.toString("base64url"));
-});
-it("reports a changed retained mutation as a conflict without exposing internal failure details", async () => {
-  mocks.apply.mockRejectedValue(
-    new AdminJobFailure("private internal context", { errorCode: "CONFLICT" }),
-  );
-  const result = await app.inject({
-    method: "POST",
-    url: "/api/admin/platform/configuration/apply",
-    headers: { "idempotency-key": "platform-conflict-001" },
-    payload: {
-      expectedCurrentRevisionId: null,
-      previewFingerprint: preview.previewFingerprint,
-      confirmations: preview.requiredConfirmation,
+it("serves the running API's host settings to administrators only", async () => {
+  expect(unwrapAdminResponse(await getAdminPlatformConfiguration({ client }))).toEqual({
+    values: {
+      domain: "maps.example.org",
+      acmeEmail: "owner@example.org",
+      defaultRegion: "example",
     },
   });
-  expect(result.statusCode).toBe(409);
-  expect(result.body).not.toContain("private internal");
+  mocks.session = null;
+  expect((await getAdminPlatformConfiguration({ client })).status).toBe(401);
 });
-
-it.each([
-  [
-    new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
-    "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-  ],
-  [
-    new UpdateOpenUnknown(),
-    "The operations agent did not report whether an update is open; try again.",
-  ],
-])(
-  "answers an apply refused while an update is open with 409 and its sentence (%s)",
-  async (refusal, sentence) => {
-    mocks.apply.mockRejectedValue(refusal);
-    const result = await app.inject({
-      method: "POST",
-      url: "/api/admin/platform/configuration/apply",
-      headers: { "idempotency-key": "platform-update-open-001" },
-      payload: {
-        expectedCurrentRevisionId: null,
-        previewFingerprint: preview.previewFingerprint,
-        confirmations: preview.requiredConfirmation,
-      },
-    });
-    expect(result.statusCode).toBe(409);
-    expect(result.json()).toEqual({ error: sentence });
-  },
-);
-it.each([
-  { releaseId: "checked-release-01", manifestDigest: "b".repeat(64) },
-  {
-    releaseId: "checked-release-01",
-    manifestDigest: "b".repeat(64),
-    images: { "ops-agent": "foreign:latest" },
-    path: "/host/file",
-  },
-])(
-  "refuses platform release fields before preview or apply with a session cookie (%j)",
-  async (release) => {
-    const address = app.server.address();
-    if (!address || typeof address === "string") throw Error("Fixture address unavailable");
-    const base = `http://127.0.0.1:${address.port}`;
-    for (const [action, input] of [
-      ["preview", request],
-      [
-        "apply",
-        {
-          expectedCurrentRevisionId: null,
-          previewFingerprint: preview.previewFingerprint,
-          confirmations: preview.requiredConfirmation,
-        },
-      ],
-    ] as const) {
-      const response = await fetch(`${base}/api/admin/platform/configuration/${action}`, {
-        method: "POST",
-        headers: {
-          cookie: "__Secure-better-auth.session_token=synthetic.signed",
-          origin: "https://maps.example.test",
-          "content-type": "application/json",
-          "idempotency-key": `update:synthetic-cli-${action}-0001`,
-        },
-        body: JSON.stringify({ ...input, release }),
-      });
-      expect(response.status).toBe(400);
-    }
-    expect(mocks.preview).not.toHaveBeenCalled();
-    expect(mocks.apply).not.toHaveBeenCalled();
-  },
-);
+it.each(["preview", "apply"])("has no %s route", async (action) => {
+  expect(
+    (await app.inject({ method: "POST", url: "/api/admin/platform/configuration/" + action }))
+      .statusCode,
+  ).toBe(404);
+});

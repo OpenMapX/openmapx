@@ -170,7 +170,7 @@ describe("administrative job operations broker", () => {
 
   it("checks the candidate's targets before allowing a configuration maintenance to apply", async () => {
     const ctx = context();
-    ctx.jobType = "platform.apply";
+    ctx.jobType = "service.apply";
     const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
     await expect(
       executeAdminJobOperation(

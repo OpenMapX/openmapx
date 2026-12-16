@@ -37,7 +37,6 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
       | "password_recovery"
       | "passkey"
       | "federated" = "password",
-    independent = true,
     at = new Date(clock.getTime() - 1),
   ) {
     const id = randomUUID();
@@ -54,16 +53,13 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
       userId: actorId,
       method,
       authenticatedAt: at,
-      originIndependentPasswordLogin: independent,
     });
     return { id, userId: actorId, method, authenticatedAt: at, mfaConfigured: false };
   }
-  async function ceremony(
-    purpose: "user.email.verify" | "platform.domain.apply" = "user.email.verify",
-  ) {
+  async function ceremony(purpose: "user.email.verify" = "user.email.verify") {
     const actorId = await actor(),
       old = await login(actorId);
-    const target = purpose === "platform.domain.apply" ? "a".repeat(64) : "subject-a";
+    const target = "subject-a";
     const proof = await service.start({
       actorId,
       startingSessionId: old.id,
@@ -182,32 +178,6 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
     });
     await expect(finish(f)).rejects.toThrow();
   });
-  it.each(["passkey", "federated"] as const)(
-    "denies domain recovery through %s despite a supplied boolean",
-    async (method) => {
-      const c = await ceremony("platform.domain.apply");
-      await fixture.db
-        .update(sessionAuthAssurance)
-        .set({ method, originIndependentPasswordLogin: true })
-        .where(eq(sessionAuthAssurance.sessionId, c.fresh.id));
-      await expect(finish(c)).rejects.toThrow();
-    },
-  );
-  it("requires live origin-independent password provenance and detects MFA upgrades", async () => {
-    const c = await ceremony("platform.domain.apply");
-    await fixture.db
-      .update(sessionAuthAssurance)
-      .set({ originIndependentPasswordLogin: false })
-      .where(eq(sessionAuthAssurance.sessionId, c.fresh.id));
-    await expect(finish(c)).rejects.toThrow();
-    await fixture.db
-      .update(sessionAuthAssurance)
-      .set({ originIndependentPasswordLogin: true })
-      .where(eq(sessionAuthAssurance.sessionId, c.fresh.id));
-    const input = await finish(c);
-    await fixture.db.update(user).set({ twoFactorEnabled: true }).where(eq(user.id, c.actorId));
-    await expect(fixture.db.transaction((tx) => service.consume(input, tx))).rejects.toThrow();
-  });
   it("refuses joining after completion and denies a live ban", async () => {
     const c = await ceremony();
     const input = await finish(c);
@@ -250,29 +220,5 @@ dbDescribe("durable purpose-bound administrator action proof", () => {
     await expect(
       service.complete({ challengeId: first.challengeId, nonce: first.nonce, session: fresh }),
     ).rejects.toThrow();
-  });
-  it("rejects a domain proof after the effective policy revision changes", async () => {
-    const c = await ceremony("platform.domain.apply"),
-      input = await finish(c),
-      { loadAuthPolicy, applyAuthPolicy } = await import("./auth-policy"),
-      { withAuthDatabase } = await import("./auth-database");
-    const policy = await loadAuthPolicy(fixture.db);
-    await withAuthDatabase(fixture.db, () =>
-      applyAuthPolicy(
-        {
-          settings: {
-            emailVerificationRequired: true,
-            sessionDurationHours: 167,
-            twoFaEnabled: true,
-            passwordMinLength: 8,
-          },
-          expectedRevision: policy.revision,
-          confirmed: true,
-          idempotencyKey: "synthetic-domain-policy-change-0001",
-        },
-        c.actorId,
-      ),
-    );
-    await expect(fixture.db.transaction((tx) => service.consume(input, tx))).rejects.toThrow();
   });
 });

@@ -343,15 +343,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   },
   "serviceSelection.inspect": { kind: "serviceSelection.inspect" },
-  "vault.apply": {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-    kind: "vault.apply",
-    serviceId: "motis",
-    revisionId: "vault_20260823",
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  },
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
 };
 
@@ -521,13 +512,9 @@ describe("ops contract", () => {
       expect(OPS_KIND_POLICIES[kind].timeoutMs).toBe(timeoutMs);
   });
   it("rejects attempts to apply an integration setting as a host operation", () => {
-    const { serviceId: _, ...apply } = samples["vault.apply"] as Extract<
-      OpsOperation,
-      { kind: "vault.apply" }
-    >;
     expect(
       opsOperationSchema.safeParse({
-        ...apply,
+        ...samples["stack.render"],
         kind: "integrationConfig.apply",
         integrationId: "routing",
       }).success,

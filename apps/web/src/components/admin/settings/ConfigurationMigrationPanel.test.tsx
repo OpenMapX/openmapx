@@ -56,7 +56,6 @@ it("shows a valid server preview when browser metadata storage is blocked", asyn
     data: {
       previewId: "00000000-0000-4000-8000-000000000001",
       fingerprint: "a".repeat(64),
-      expectedCurrentRevisionId: null,
       changes: [],
       prerequisites: [],
       denials: [],
@@ -93,7 +92,6 @@ it("shows a valid server preview when browser metadata storage is blocked", asyn
                 exportedAt: new Date().toISOString(),
                 settings: {},
                 integrations: [],
-                serviceConfigs: [],
                 bindings: [],
                 installations: [],
                 prerequisites: [],

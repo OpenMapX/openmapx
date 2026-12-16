@@ -1,14 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useContext } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AdminDraftContext, AdminDraftProvider } from "@/lib/admin/AdminDraftProvider";
-import { cleanup, createTestQueryClient, fireEvent, nth, render, screen, waitFor } from "@/test";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, createTestQueryClient, render, screen } from "@/test";
 import { PlatformConfiguration } from "./PlatformConfiguration";
-import { PlatformPreviewLifecycle, platformPreviewStorageKey } from "./PlatformPreviewLifecycle";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), apply: vi.fn(), job: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@openmapx/core", async () => ({
   ...(await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core")),
   authClient: {
@@ -21,9 +18,6 @@ vi.mock("@openmapx/core/api-admin-sdk", async () => ({
     "@openmapx/core/api-admin-sdk",
   )),
   getAdminPlatformConfiguration: mocks.get,
-  previewAdminPlatformConfiguration: mocks.preview,
-  applyAdminPlatformConfiguration: mocks.apply,
-  getAdminActivityJob: mocks.job,
 }));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "http://admin.test" }),
@@ -36,383 +30,25 @@ const values = {
   acmeEmail: "admin@example.test",
   defaultRegion: null,
 };
-const sources = {
-  domain: "host",
-  acmeEmail: "host",
-  defaultRegion: "host",
-};
-const initial = {
-  expectedCurrentRevisionId: null,
-  configuration: { version: 1 },
-  values,
-  sources,
-};
-const confirmations = {
-  domain: false,
-  dnsTls: false,
-  oauth: false,
-  passkeys: false,
-  alternateLogin: false,
-};
-const preview = {
-  ...initial,
-  version: 1,
-  actorId: "admin-a",
-  previewId: "17aa76e8-0359-43d1-8741-307cebb13b90",
-  authPolicyRevision: "a".repeat(64),
-  sourceRevision: "17aa76e8-0359-43d1-8741-307cebb13b90",
-  affectedServiceIds: ["ops-agent"],
-  oldOrigin: "https://maps.example.test",
-  newOrigin: "https://maps.example.test",
-  originConsumers: {
-    routingHost: values.domain,
-    corsOrigin: "https://maps.example.test",
-    authUrl: "https://maps.example.test",
-    passkeyRpId: values.domain,
-    passkeyOrigin: "https://maps.example.test",
-    webApiUrl: "https://maps.example.test",
-    tilesPublicUrl: "https://maps.example.test",
-  },
-  requiredConfirmation: confirmations,
-  warnings: [],
-  previewFingerprint: "b".repeat(64),
-};
-const caches: ReturnType<typeof createTestQueryClient>[] = [];
-function mount() {
-  const cache = createTestQueryClient();
-  caches.push(cache);
-  return render(
-    <QueryClientProvider client={cache}>
+afterEach(cleanup);
+it("names the host inputs and commands without offering deployment writes", async () => {
+  mocks.get.mockResolvedValue({ status: 200, data: { values } });
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
       <PlatformConfiguration />
     </QueryClientProvider>,
   );
-}
-beforeEach(() => {
-  vi.clearAllMocks();
-  sessionStorage.clear();
-  mocks.get.mockResolvedValue({ status: 200, data: { ...initial, pending: [] } });
-  mocks.job.mockResolvedValue({
-    status: 200,
-    data: { id: "original-job", source: "application", status: "running", finishedAt: null },
-  });
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: { preview, expiresAt: new Date(Date.now() + 600000).toISOString() },
-  });
-  mocks.apply.mockResolvedValue({ status: 202, data: { ok: true, jobId: "original-job" } });
-});
-afterEach(() => {
-  cleanup();
-  caches.splice(0).forEach((c) => {
-    c.clear();
-  });
-});
-it("locks host fields until explicit adoption, previews without saving and binds apply to that preview", async () => {
-  mount();
-  const region = await screen.findByLabelText("Default region");
-  expect(region).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Manage Default region in UI" }));
-  fireEvent.change(region, { target: { value: "europe/austria" } });
-  expect(mocks.apply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await screen.findByText("Review platform changes");
-  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
-    expectedCurrentRevisionId: null,
-    changes: { version: 1, defaultRegion: { source: "database", value: "europe/austria" } },
-  });
-  expect(mocks.apply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }));
-  await waitFor(() => expect(mocks.apply).toHaveBeenCalledTimes(1));
-  expect(nth(mocks.apply.mock.calls, 0)[0]).toEqual({
-    expectedCurrentRevisionId: null,
-    previewFingerprint: preview.previewFingerprint,
-    confirmations,
-  });
-  expect(await screen.findByText("Job original-job")).toBeVisible();
-});
-it("shows the host status commands through the openmapx launcher", async () => {
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Host recovery commands" }));
-  expect(screen.getByLabelText("Host status commands")).toHaveValue(
-    "openmapx services status\nopenmapx services logs ops-agent --tail 200",
-  );
-});
-it("refuses a preview that also changes the backup age", async () => {
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: {
-      preview: { ...preview, values: { ...values, backupRetentionDays: 30 } },
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
-    },
-  });
-  mount();
-  await screen.findByLabelText("Domain");
-  expect(screen.getAllByRole("button", { name: /^Manage .* in UI$/ })).toHaveLength(3);
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await screen.findByText(/Preview unavailable/);
-  expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-});
-it("exposes only deployment fields, with no release selection", async () => {
-  mount();
-  await screen.findByLabelText("Domain");
-  expect(screen.getByLabelText("ACME contact email")).toBeDisabled();
-  expect(screen.getByLabelText("Default region")).toBeDisabled();
-  expect(screen.queryByLabelText("Backup retention (days)")).toBeNull();
-  expect(screen.queryByText(/release/i)).toBeNull();
-  expect(
-    screen.queryAllByRole("link").filter((link) => link.getAttribute("href")?.includes("updates")),
-  ).toEqual([]);
-});
-it("refuses a deployment preview that would also select a release", async () => {
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: {
-      preview: { ...preview, release: { selector: "stable" } },
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
-    },
-  });
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
-  await screen.findByText(/Preview unavailable/);
-  expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-  expect(
-    sessionStorage.getItem(platformPreviewStorageKey("http://admin.test", "admin-a")),
-  ).toBeNull();
-});
-it("does not preview an empty adopted default region", async () => {
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Manage Default region in UI" }));
-  expect(screen.getByLabelText("Default region")).toHaveValue("");
-  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-it("does not start a platform write after leaving during the fresh-baseline read", async () => {
-  let resolve!: (value: unknown) => void;
-  let reads = 0;
-  mocks.get.mockImplementation(() =>
-    ++reads === 1
-      ? Promise.resolve({ status: 200, data: { ...initial, pending: [] } })
-      : new Promise((done) => {
-          resolve = done;
-        }),
-  );
-  const view = mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
-  view.unmount();
-  resolve({ status: 200, data: { ...initial, pending: [] } });
-  await new Promise((done) => setTimeout(done, 0));
-  expect(mocks.preview).not.toHaveBeenCalled();
-});
-it("reuses the same apply intent after an unconfirmed transport outcome", async () => {
-  mocks.apply.mockRejectedValueOnce(Error("offline"));
-  mount();
-  await screen.findByLabelText("Domain");
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed changes" }));
-  await screen.findByText(/Apply was not confirmed/);
-  fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }));
-  await waitFor(() => expect(mocks.apply).toHaveBeenCalledTimes(2));
-  const headers = nth(mocks.apply.mock.calls, 0)[1] as Record<string, unknown>;
-  expect(headers["idempotency-key"]).toMatch(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-  );
-  expect(nth(mocks.apply.mock.calls, 0)[1]).toEqual(nth(mocks.apply.mock.calls, 1)[1]);
-});
-it("copies the fresh full baseline before overlaying a region edit", async () => {
-  const fresh = {
-    ...initial,
-    pending: [],
-    configuration: { version: 1, domain: { source: "database", value: "fresh.example.test" } },
-    values: { ...values, domain: "fresh.example.test" },
-    sources: { ...sources, domain: "database" },
-  };
-  let reads = 0;
-  mocks.get.mockImplementation(async () => ({
-    status: 200,
-    data: ++reads === 1 ? { ...initial, pending: [] } : fresh,
-  }));
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: {
-      preview: {
-        ...preview,
-        ...fresh,
-        configuration: {
-          ...fresh.configuration,
-          defaultRegion: { source: "database", value: "europe/austria" },
-        },
-        oldOrigin: "https://fresh.example.test",
-        newOrigin: "https://fresh.example.test",
-      },
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
-    },
-  });
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Manage Default region in UI" }));
-  fireEvent.change(screen.getByLabelText("Default region"), {
-    target: { value: "europe/austria" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await screen.findByText("Review platform changes");
-  expect((nth(mocks.preview.mock.calls, 0)[0] as { changes: unknown }).changes).toEqual({
-    ...fresh.configuration,
-    defaultRegion: { source: "database", value: "europe/austria" },
-  });
-});
-it("invalidates a preview on edit and preserves the draft on conflict", async () => {
-  mocks.preview.mockResolvedValue({ status: 409, data: { error: "changed" } });
-  mount();
-  await screen.findByLabelText("Domain");
-  fireEvent.click(screen.getByRole("button", { name: "Manage Domain in UI" }));
-  fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "new.example.test" } });
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  expect(await screen.findByText(/Preview unavailable/)).toBeVisible();
-  expect(screen.getByLabelText("Domain")).toHaveValue("new.example.test");
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: { preview, expiresAt: new Date(Date.now() + 600000).toISOString() },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await screen.findByText("Review platform changes");
-  fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "other.example.test" } });
-  expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-  expect(mocks.apply).not.toHaveBeenCalled();
-});
-it("reconnects to pending work and does not offer another apply", async () => {
-  mocks.get.mockResolvedValue({
-    status: 200,
-    data: { ...initial, pending: [{ jobId: "retained-job", status: "running" }] },
-  });
-  mount();
-  expect(await screen.findByText("Job retained-job")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
-});
-
-it("requires all origin acknowledgments and the exact preview sign-in proof", async () => {
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: {
-      preview: {
-        ...preview,
-        requiredConfirmation: {
-          domain: true,
-          dnsTls: true,
-          oauth: true,
-          passkeys: true,
-          alternateLogin: true,
-        },
-        newOrigin: "https://new.example.test",
-      },
-      expiresAt: new Date(Date.now() + 600000).toISOString(),
-    },
-  });
-  mount();
-  await screen.findByLabelText("Domain");
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  const apply = await screen.findByRole("button", { name: "Apply reviewed changes" });
-  expect(apply).toBeDisabled();
-  for (const checkbox of screen.getAllByRole("checkbox")) fireEvent.click(checkbox);
-  expect(apply).toBeDisabled();
-  expect(screen.getByRole("link", { name: "Open reviewed admin address" })).toHaveAttribute(
-    "href",
-    "https://new.example.test/admin",
-  );
-  expect(mocks.apply).not.toHaveBeenCalled();
-});
-it("cannot apply an expired preview", async () => {
-  mocks.preview.mockResolvedValue({
-    status: 200,
-    data: { preview, expiresAt: new Date(Date.now() - 1000).toISOString() },
-  });
-  mount();
-  await screen.findByLabelText("Domain");
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  expect(await screen.findByText(/This preview expired/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Apply reviewed changes" })).toBeDisabled();
-});
-
-it("retains the exact unexpired actor-bound preview across the alternate-login return", async () => {
-  mount();
-  await screen.findByLabelText("Domain");
-  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-  await screen.findByText("Review platform changes");
-  cleanup();
-  mount();
-  expect(await screen.findByText("Review platform changes")).toBeVisible();
-  expect(mocks.preview).toHaveBeenCalledTimes(1);
-});
-
-it.each([false, true])(
-  "clears retained platform previews on global discard while the form is hidden=%s",
-  async (hide) => {
-    function Discard() {
-      const store = useContext(AdminDraftContext);
-      return (
-        <button type="button" onClick={() => store?.discard()}>
-          Discard all
-        </button>
-      );
-    }
-    const cache = createTestQueryClient();
-    caches.push(cache);
-    const tree = (show: boolean) => (
-      <QueryClientProvider client={cache}>
-        <AdminDraftProvider>
-          <PlatformPreviewLifecycle apiUrl="http://admin.test" actorId="admin-a" />
-          <Discard />
-          {show && <PlatformConfiguration />}
-        </AdminDraftProvider>
-      </QueryClientProvider>
-    );
-    const view = render(tree(true));
-    fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
-    await screen.findByText("Review platform changes");
-    const key = "openmapx:admin:platform-preview:http://admin.test:admin-a:deployment";
-    expect(sessionStorage.getItem(key)).not.toBeNull();
-    if (hide) view.rerender(tree(false));
-    fireEvent.click(screen.getByRole("button", { name: "Discard all" }));
-    expect(sessionStorage.getItem(key)).toBeNull();
-    if (hide) view.rerender(tree(true));
-    expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-  },
-);
-it("does not revive a preview that arrives after global discard", async () => {
-  let resolve!: (value: unknown) => void;
-  mocks.preview.mockImplementation(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  );
-  function Discard() {
-    const store = useContext(AdminDraftContext);
-    return (
-      <button type="button" onClick={() => store?.discard()}>
-        Discard all
-      </button>
-    );
-  }
-  const cache = createTestQueryClient();
-  caches.push(cache);
-  render(
-    <QueryClientProvider client={cache}>
-      <AdminDraftProvider>
-        <Discard />
-        <PlatformConfiguration />
-      </AdminDraftProvider>
-    </QueryClientProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Preview changes" }));
-  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
-  fireEvent.click(screen.getByRole("button", { name: "Discard all" }));
-  resolve({
-    status: 200,
-    data: { preview, expiresAt: new Date(Date.now() + 600000).toISOString() },
-  });
-  await new Promise((done) => setTimeout(done, 0));
-  expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
-  expect(
-    sessionStorage.getItem("openmapx:admin:platform-preview:http://admin.test:admin-a:deployment"),
-  ).toBeNull();
+  expect(await screen.findByText(values.domain)).toBeTruthy();
+  expect(screen.getByText(values.acmeEmail)).toBeTruthy();
+  for (const name of [
+    "DOMAIN",
+    "ACME_EMAIL",
+    "OPENMAPX_REGION",
+    "infra/docker/.env",
+    "openmapx compose render",
+    "openmapx system converge",
+  ])
+    expect(document.body.textContent).toContain(name);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
 });

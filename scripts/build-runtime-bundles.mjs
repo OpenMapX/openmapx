@@ -44,7 +44,6 @@ export const RUNTIME_BUNDLES = {
     outdir: "apps/ops-agent/dist",
     entries: {
       agent: "apps/ops-agent/src/index.ts",
-      "configuration-handoff-main": "apps/ops-agent/src/configuration-handoff-main.ts",
       cli: "packages/cli/src/index.ts",
       // A candidate's release helper, which an installed release runs from this image.
       "release-helper": "packages/cli/src/release-helper/main.ts",

@@ -142,8 +142,6 @@ export const secretAad = {
   personalTimelineConnection: (userId: string) => `personal_timeline_connection:${userId}`,
   configurationMigrationPreview: (id: string) => `configuration_migration_preview:${id}`,
   dataSubjectRequestLocator: (id: string) => `data_subject_request:${id}:locator`,
-  platformConfigurationAuthorization: (jobId: string, operationKey: string) =>
-    `platform_configuration_intent:${jobId}:${operationKey}`,
 } as const;
 
 export function encrypt(

@@ -84,7 +84,6 @@ import {
   pruneDataManagerJobs,
   pruneExpiredVerifications,
 } from "./services/activity-retention";
-import { handleComposeRenderJob } from "./services/admin-compose-render";
 import { handleDataOperationJob } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply } from "./services/admin-ops";
@@ -593,7 +592,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
-  jobRunner.register("compose.render", handleComposeRenderJob);
   jobRunner.register("system.update", handleSystemUpdateJob);
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
 

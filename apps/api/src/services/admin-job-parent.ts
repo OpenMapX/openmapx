@@ -68,8 +68,7 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
       opsExecutionBudget("release.inspect").processMs +
       60_000
     );
-  if (ctx.jobType === "platform.apply" || kind === "configurationMaintenance.prepare")
-    return CONFIGURATION_MAINTENANCE_BUDGET_MS;
+  if (kind === "configurationMaintenance.prepare") return CONFIGURATION_MAINTENANCE_BUDGET_MS;
   if (ctx.jobType === "service.apply") {
     // Fixed current workflow: render, inspect, start the coordinator, await its
     // one-minute readiness window, apply hardlinks, then recreate the service.

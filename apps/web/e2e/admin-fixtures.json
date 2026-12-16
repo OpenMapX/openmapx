@@ -2310,31 +2310,11 @@
     }
   },
   "/api/admin/platform/configuration": {
-    "expectedCurrentRevisionId": "cfg1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-    "configuration": {
-      "version": 1,
-      "domain": {
-        "source": "host"
-      },
-      "acmeEmail": {
-        "source": "database",
-        "value": "ops@example.test"
-      },
-      "defaultRegion": {
-        "source": "host"
-      }
-    },
     "values": {
       "domain": "maps.example.test",
       "acmeEmail": "ops@example.test",
       "defaultRegion": "europe/germany/berlin"
-    },
-    "sources": {
-      "domain": "host",
-      "acmeEmail": "database",
-      "defaultRegion": "host"
-    },
-    "pending": []
+    }
   },
   "/api/admin/safe-mode": {
     "active": false,

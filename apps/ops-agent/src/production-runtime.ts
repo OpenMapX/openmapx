@@ -15,6 +15,7 @@ import {
   createDefaultReleaseEffects,
   type FixedCliRunner,
 } from "./administrative-runtime";
+import { inspectAgentContainer } from "./agent-container";
 import { BackupClaims } from "./backup-claims";
 import { BackupStreams } from "./backup-streams/store";
 import {
@@ -22,7 +23,6 @@ import {
   installCommunityRepositoryRuntime,
 } from "./community-repositories";
 import type { ConfigurationCandidateSource } from "./configuration-candidate-source";
-import { inspectConfigurationHandoffPrerequisite } from "./configuration-handoff";
 import { installConfigurationHardlinksRuntime } from "./configuration-hardlinks-runtime";
 import {
   createDockerRuntime,
@@ -150,12 +150,8 @@ function installReleaseCapabilityBoundary(
             agent = containers.find((row) => row.serviceId === "ops-agent"),
             coordinator = containers.find((row) => row.serviceId === "data-manager");
           if (agent?.state === "running" && coordinator?.state === "running") {
-            await inspectConfigurationHandoffPrerequisite({
-              rootDir,
-              containerId: agent.containerId,
-              imageId: agent.provenance.imageId,
-              signal: context.signal,
-              runDocker: async (args, io) =>
+            const facts = await inspectAgentContainer(
+              async (args, io) =>
                 (
                   await execFile("docker", args, {
                     signal: io.signal,
@@ -163,8 +159,11 @@ function installReleaseCapabilityBoundary(
                     maxBuffer: 1024 * 1024,
                   })
                 ).stdout,
-            });
-            maintenanceReady = true;
+              agent.containerId,
+              rootDir,
+              context.signal,
+            );
+            maintenanceReady = facts.imageId === agent.provenance.imageId;
           }
         } catch {
           // Availability is a read-only observation. The actual candidate

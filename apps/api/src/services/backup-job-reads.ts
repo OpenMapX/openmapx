@@ -154,7 +154,7 @@ export async function readRecentCopyRuns(
   }));
 }
 
-/** The newest finished copy that no restart, update or handoff cut short, or null. */
+/** The newest finished copy that no restart or update cut short, or null. */
 export async function readLastCopyRun(): Promise<{
   jobId: string;
   name: string | null;

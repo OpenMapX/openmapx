@@ -154,19 +154,14 @@ function newestCopyable(
   return newest;
 }
 
-/**
- * What holds a copy back: another copy (one runs at a time), or a
- * configuration handoff, which would cut the copy's stream.
- */
 function holdsCopyBack(job: TickJob): boolean {
-  return job.type === "backup.copy.run" || job.type === "platform.apply";
+  return job.type === "backup.copy.run";
 }
 
 /**
  * The copy step: the newest instance backup without a matching copy
- * on the target is copied, unless a copy, an update or a
- * configuration handoff is active, or two copies of it failed. Copies a
- * restart, an update, a handoff or a deletion cut short do not
+ * on the target is copied, unless a copy or update is active or two copies failed. Copies a
+ * restart, an update or a deletion cut short do not
  * count; the next day's backup is copied once two failed.
  */
 async function enqueueCopy(

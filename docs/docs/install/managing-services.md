@@ -79,9 +79,9 @@ Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for buil
 
 ## Rendering the stack
 
-**System → Deployment → Compose and host recovery** previews the generated configuration. **Generate configuration** commits the reviewed revision and applies prepared hardlinks without restarting containers. If links fail after the configuration is committed, check **Activity** and complete the link operation with Data Manager running before starting consumers.
+From the instance directory, run `openmapx compose render` to write a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. Never edit generated YAML. Rendering leaves running containers alone.
 
-`openmapx compose render` writes a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. The CLI preserves settings and credentials from the last published configuration. It cannot retrieve an unpublished database edit. Never edit generated YAML.
+Run `openmapx system converge` to recreate running services that differ from the applied configuration. If data links fail after the configuration is committed, check `openmapx control status` and make sure Data Manager is running before retrying. Complete the link operation before starting consumers.
 
 To start the whole selection, run `openmapx compose up` on the host. This can recreate containers whose configuration changed. Check `openmapx services status` afterwards. To stop the stack, use `openmapx compose down`. Avoid `--volumes` unless you intend to destroy persistent data.
 

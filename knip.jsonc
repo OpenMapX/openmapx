@@ -123,7 +123,6 @@
         // Runtime bundle entries from scripts/build-runtime-bundles.mjs: the
         // agent itself and the configuration helper.
         "src/index.ts!",
-        "src/configuration-handoff-main.ts!",
         // Concurrency tests spawn these writer processes by path.
         "src/__fixtures__/*.mjs",
         // Native recovery tests bundle or execute these isolated children by path.

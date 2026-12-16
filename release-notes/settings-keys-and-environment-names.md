@@ -43,8 +43,7 @@ upgrades the connection and refuses to send without encryption, `tls` (port 465)
 
 Removed: the unread settings Instance URL (`PUBLIC_URL`), Default Locale
 (`DEFAULT_LOCALE`) and Default Map Center, the unread `LEGAL_JURISDICTION_CITY`,
-and Instance Name (`INSTANCE_NAME`), which only titled the test email. The
-desired platform configuration is stored as `platform.configuration`.
+and Instance Name (`INSTANCE_NAME`), which only titled the test email.
 
 ## Who is affected
 

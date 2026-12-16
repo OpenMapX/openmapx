@@ -172,7 +172,7 @@ async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy
       SELECT 'backup.schedule.run','running',jsonb_build_object('slot',${at}::text),now()
       FROM due WHERE ${ready} AND NOT EXISTS (
         SELECT FROM public.admin_job WHERE ${active}
-          AND type IN ('platform.apply','extension.install','extension.remove')
+          AND type IN ('extension.install','extension.remove')
       )
       ON CONFLICT DO NOTHING RETURNING id
     )
@@ -243,7 +243,7 @@ async function adminWork(ctx: ComposeContext) {
         ctx,
         `SELECT json_build_object(
       'busy', EXISTS (SELECT FROM public.admin_job WHERE ${active}
-        AND type IN ('platform.apply','extension.install','extension.remove')),
+        AND type IN ('extension.install','extension.remove')),
       'reading', COALESCE((SELECT json_agg(payload->>'name') FROM public.admin_job WHERE ${active}
         AND type='backup.copy.run'), '[]'::json))::text`,
       ),

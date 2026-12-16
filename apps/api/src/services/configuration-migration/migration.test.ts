@@ -29,13 +29,6 @@ vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationRead: async (_options: unknown, run: (read: unknown) => unknown) =>
     run(state.read),
 }));
-vi.mock("./sources", () => ({
-  migrationSources: async () => ({
-    revisionId: null,
-    sourceRevision: "00000000-0000-4000-8000-000000000001",
-    services: [],
-  }),
-}));
 vi.mock("../standalone-integrations/ownership", () => ({
   standaloneInventory: async () => ({ entries: [] }),
 }));
@@ -123,7 +116,6 @@ describe("portable migration boundary", () => {
       exportedAt: new Date().toISOString(),
       settings: {},
       integrations: [],
-      serviceConfigs: [],
       bindings: [],
       installations: [],
       prerequisites: [],

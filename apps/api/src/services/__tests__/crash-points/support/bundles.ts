@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 
 export interface RuntimeBundles {
-  /** Directory holding `agent.mjs`, `configuration-handoff-main.mjs`, `cli.mjs` and `release-helper.mjs`. */
+  /** Directory holding `agent.mjs`, `cli.mjs` and `release-helper.mjs`. */
   opsAgent: string;
   /** Directory holding `supervisor.mjs` and the service's worker modules. */
   dataManager: string;
@@ -39,7 +39,7 @@ export function runtimeBundles(repo: string): Promise<RuntimeBundles> {
     const opsAgent = await build("ops-agent", "apps/ops-agent");
     // An installed release launches its configuration helper from this bundle,
     // and the launcher runs the operator's CLI from it.
-    for (const entry of ["configuration-handoff-main.mjs", "release-helper.mjs", "cli.mjs"])
+    for (const entry of ["release-helper.mjs", "cli.mjs"])
       if (!existsSync(join(opsAgent, entry))) throw new Error(`The agent bundle lacks ${entry}`);
     return {
       opsAgent,

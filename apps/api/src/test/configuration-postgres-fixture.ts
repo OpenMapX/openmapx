@@ -34,7 +34,7 @@ export async function createConfigurationPostgresFixture(
       "service_secret",
       "integration_secret",
       ...(options.withConfigurationMigration
-        ? ["configuration_migration_preview", "system_secret", "platform_configuration_preview"]
+        ? ["configuration_migration_preview", "system_secret"]
         : []),
       ...(options.withAccountAdministration
         ? [

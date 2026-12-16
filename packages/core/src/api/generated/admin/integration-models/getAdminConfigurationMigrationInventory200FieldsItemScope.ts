@@ -6,7 +6,5 @@ export type GetAdminConfigurationMigrationInventory200FieldsItemScope =
 
 export const GetAdminConfigurationMigrationInventory200FieldsItemScope = {
   integration: "integration",
-  service: "service",
-  platform: "platform",
   account: "account",
 } as const;

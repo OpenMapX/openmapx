@@ -179,7 +179,7 @@ services:
 
 - `ops-agent-unreachable` (warning, critical from the fifth reading) after two
   minutes in which the agent could not be asked, timed out or refused the API's
-  token or release. A busy agent or a pending configuration handoff is not
+  token or release. A busy agent or pending recovery is not
   counted. During an update, converge, revert or restore the agent is judged
   again once the job has run for an hour and the agent has not answered for
   thirty minutes, and an answer clears the item even while the job still runs.

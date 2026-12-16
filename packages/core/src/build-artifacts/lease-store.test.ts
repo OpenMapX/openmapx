@@ -377,7 +377,6 @@ describe("the release lease tree", () => {
     ).toEqual([]);
     for (const [role, kind, phase, recipient] of [
       ["ops-agent", "configurationMaintenance.prepare", "release-helper", "release-helper"],
-      ["ops-agent", "release-helper", "configuration-handoff", "release-helper"],
       ["ops-agent", "service.update", "release-handoff", "ops-agent"],
       ["data-manager", "release.finish", "release-handoff", "ops-agent"],
       ["host-cli", "release.revert", "release-handoff", "ops-agent"],

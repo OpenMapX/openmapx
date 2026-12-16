@@ -1,23 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApiClient } from "@openmapx/core";
-import { renderAdminComposeConfiguration } from "@openmapx/core/api-admin-sdk";
-import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
-import { services } from "@openmapx/core/server";
+import type { services } from "@openmapx/core/server";
 import { eq, inArray } from "drizzle-orm";
-import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
-import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
-import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adminJob, attentionItem, user } from "../../db/schema";
-import {
-  createAdminTestApp,
-  installAdminRouteMocks,
-} from "../../routes/__tests__/admin-test-helpers";
+import { installAdminRouteMocks } from "../../routes/__tests__/admin-test-helpers";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
 const state = vi.hoisted(() => ({
@@ -230,92 +220,7 @@ dbDescribe("retained finite maintenance requests", () => {
       await db.delete(adminJob).where(inArray(adminJob.id, [jobId, id]));
     }
   });
-  it("generates configuration only through the actual retained API job and production agent", async () => {
-    const host = await ownedServiceHost();
-    state.services = host.loaded;
-    const installation = openControlInstallation({
-        infraDir: host.infraDir,
-        role: "ops-agent",
-        serviceIds: host.loaded.map((service) => service.manifest.id),
-      }),
-      journal = await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json")),
-      agent = buildOpsAgentServer({
-        runtime: host.runtime,
-        resourceClaimer: host.claimer,
-        journal,
-        controlInstallation: installation,
-        tokens: { api: host.token, "data-manager": "d".repeat(43) },
-      });
-    const tokenFile = join(host.root, "render-api-token");
-    writeFileSync(tokenFile, host.token, { mode: 0o600 });
-    vi.stubEnv("OPS_AGENT_URL", await agent.listen({ host: "127.0.0.1", port: 0 }));
-    vi.stubEnv("OPS_AGENT_TOKEN_FILE", tokenFile);
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x71).toString("base64url"));
-    const { jobRunner } = await import("../job-runner"),
-      { handleComposeRenderJob } = await import("../admin-compose-render"),
-      { registerAdminComposeRoutes } = await import("../../routes/admin-compose");
-    jobRunner.register("compose.render", handleComposeRenderJob);
-    const api = await createAdminTestApp(registerAdminComposeRoutes, { prefix: "/api" }),
-      url = await api.listen({ host: "127.0.0.1", port: 0 }),
-      options = { client: createApiClient({ baseUrl: url }) };
-    const request = {
-        expectedCurrentRevisionId: host.initial.revisionId,
-        confirmed: true as const,
-      },
-      key = { "idempotency-key": "actual-compose-render-retained-001" };
-    try {
-      const accepted = await renderAdminComposeConfiguration(request, key, options);
-      expect(accepted.status).toBe(202);
-      if (accepted.status !== 202) throw Error("Render unavailable");
-      await vi.waitFor(
-        async () => {
-          const [row] = await state.fixture.db
-            .select()
-            .from(adminJob)
-            .where(eq(adminJob.id, accepted.data.jobId));
-          expect(row?.status, JSON.stringify({ error: row?.error, result: row?.result })).toBe(
-            "succeeded",
-          );
-          expect(row?.result).toMatchObject({
-            configuration: { outcome: "committed", followUp: "complete", restartRequired: true },
-          });
-        },
-        { timeout: 20000, interval: 100 },
-      );
-      const rendered = services.currentConfigurationGeneration(host.infraDir);
-      expect(rendered).not.toBe(host.initial.revisionId);
-      expect(
-        host.calls.some(
-          (args) =>
-            args.includes("up") ||
-            args.includes("stop") ||
-            args.includes("restart") ||
-            args.includes("pull"),
-        ),
-      ).toBe(false);
-      expect((await renderAdminComposeConfiguration(request, key, options)).data).toEqual(
-        accepted.data,
-      );
-      expect(services.currentConfigurationGeneration(host.infraDir)).toBe(rendered);
-      expect(journal.records().filter((job) => job.operation.kind === "stack.render")).toHaveLength(
-        1,
-      );
-    } finally {
-      await api.close();
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      const worker = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };
-      await vi.waitFor(() => {
-        expect(worker.active.size).toBe(0);
-        expect(worker.pumping).toBe(false);
-      });
-      await agent.close();
-      closeControlInstallation(installation);
-      state.services = [];
-      rmSync(host.cleanupRoot, { recursive: true, force: true });
-      vi.stubEnv("OPS_AGENT_TOKEN_FILE", join(root, "token"));
-    }
-  }, 60000);
-  it.each(["compose.render", "service.apply", "backup.copy.run"] as const)(
+  it.each(["service.apply", "backup.copy.run"] as const)(
     "serializes %s requests and preserves terminal duplicates",
     async (type) => {
       const request = body,

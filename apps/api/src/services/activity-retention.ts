@@ -6,7 +6,6 @@ import {
   appLog,
   configurationMigrationPreview,
   dataManagerJob,
-  platformConfigurationPreview,
   verification,
 } from "../db/schema";
 import {
@@ -15,7 +14,6 @@ import {
 } from "../privacy/preservation.js";
 import { processLogger } from "../process-logger";
 import { noUnsettledManagedOperation } from "./admin-job-state";
-import { prunePlatformConfigurationPreviews } from "./platform-preview-store";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -67,7 +65,6 @@ export async function pruneCompletedJobs(days: number): Promise<number> {
   const cutoff = new Date(Date.now() - days * MS_PER_DAY);
   // adminJobLog has ON DELETE CASCADE so deleting parent rows clears logs.
   const result = await withPreservationRetentionLock(db, async (tx) => {
-    await prunePlatformConfigurationPreviews(tx);
     return tx
       .delete(adminJob)
       .where(
@@ -75,7 +72,6 @@ export async function pruneCompletedJobs(days: number): Promise<number> {
           lt(adminJob.finishedAt, cutoff),
           noUnsettledManagedOperation(),
           sql`NOT EXISTS (SELECT 1 FROM ${configurationMigrationPreview} WHERE ${configurationMigrationPreview.consumedByJobId} = ${adminJob.id})`,
-          sql`NOT EXISTS (SELECT 1 FROM ${platformConfigurationPreview} WHERE ${platformConfigurationPreview.consumedByJobId} = ${adminJob.id})`,
           sql`(coalesce(${adminJob.protocol}->'operations'->>'version','') <> '1' OR${adminJob.finishedAt} < ${new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString()}::timestamptz)`,
           preservationAllowsDeletion({
             registrationId: "admin-jobs-attribution",

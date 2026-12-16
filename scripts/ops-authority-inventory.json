@@ -91,12 +91,11 @@
       "stack.render",
       "stack.status",
       "system.diagnostics",
-      "system.inspect",
-      "vault.apply"
+      "system.inspect"
     ],
     "data-manager": ["postgis.capacity.inspect"]
   },
-  "trustedDataSourceKinds": ["serviceSelection.apply", "vault.apply", "backup.export.open"],
+  "trustedDataSourceKinds": ["serviceSelection.apply", "backup.export.open"],
   "sourceUnions": {},
   "businessEffects": [
     {
@@ -255,7 +254,6 @@
       "typedKinds": [
         "configuration.inspect",
         "serviceSelection.apply",
-        "vault.apply",
         "configuration.sources.inspect",
         "configuration.candidate.retain",
         "configuration.candidate.read",

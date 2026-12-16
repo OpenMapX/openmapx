@@ -1,6 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { currentFactorEntryHadSession } from "../account/factor-entry-context";
 import { db as defaultDb } from "../db/index.js";
 import type { SessionAuthMethod } from "../db/privacy-auth-schema.js";
 import { sessionAuthAssurance } from "../db/schema.js";
@@ -41,7 +40,6 @@ export async function recordSessionAuthAssurance(input: {
   userId: string;
   method: SessionAuthMethod;
   authenticatedAt?: Date;
-  originIndependentPasswordLogin?: boolean;
 }): Promise<void> {
   const database = input.database ?? defaultDb;
   const authenticatedAt = input.authenticatedAt ?? new Date();
@@ -52,7 +50,6 @@ export async function recordSessionAuthAssurance(input: {
       userId: input.userId,
       method: input.method,
       authenticatedAt,
-      originIndependentPasswordLogin: input.originIndependentPasswordLogin === true,
       createdAt: authenticatedAt,
     })
     .onConflictDoUpdate({
@@ -61,7 +58,6 @@ export async function recordSessionAuthAssurance(input: {
         userId: input.userId,
         method: input.method,
         authenticatedAt,
-        originIndependentPasswordLogin: input.originIndependentPasswordLogin === true,
       },
     });
 }
@@ -101,10 +97,6 @@ export async function recordSessionFromAuthContext(
     userId: session.userId,
     method,
     authenticatedAt: session.createdAt ?? new Date(),
-    originIndependentPasswordLogin:
-      method === "password" ||
-      ((method === "password_totp" || method === "password_recovery") &&
-        currentFactorEntryHadSession() === false),
   });
   return true;
 }

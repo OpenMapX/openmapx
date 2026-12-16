@@ -31,7 +31,6 @@ const requiredKinds = [
   "catalogIntegration.remove",
   "installedIntegrations.inspect",
   "serviceSelection.apply",
-  "vault.apply",
   "release.status",
   "services.stats",
 ] as const;

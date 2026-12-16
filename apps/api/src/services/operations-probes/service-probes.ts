@@ -137,7 +137,7 @@ function agentData(observation: StoredObservation | undefined): AgentData {
 
 /**
  * The agent probe's readings: an answer is good, an unreachable agent is bad,
- * and a busy agent or a pending configuration handoff gives no reading.
+ * and a busy agent or a pending recovery gives no reading.
  * The pause comes from a successful inspection. An answer can still clear an
  * alert. If a later read fails in the same sweep, bound its suppression by
  * both the age of the lease and the time since the agent last answered.

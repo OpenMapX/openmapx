@@ -9,8 +9,6 @@ import {
   writePrivateRecord,
 } from "@openmapx/core/build-artifacts";
 import {
-  type HandoffProgress,
-  handoffProgressSchema,
   isReleaseMaintenance,
   type MaintenanceEffect,
   type MaintenanceEvent,
@@ -25,7 +23,6 @@ import {
   toMaintenanceResult,
   transitionMaintenance,
 } from "@openmapx/core/ops";
-import { z } from "zod";
 import {
   maintenanceFileName as fileName,
   type MaintenanceFile,
@@ -73,20 +70,6 @@ export interface MaintenanceAdapters {
     signal: AbortSignal,
     emitLog: (stream: "stdout" | "stderr", message: string) => void,
   ): Promise<MaintenanceStepResult>;
-  /** Starts the helper container; returns its id when Docker answered. */
-  launchHelper(file: MaintenanceFile, signal: AbortSignal): Promise<{ containerId: string | null }>;
-  /** The helper container; `created` when Docker created it and never started it. */
-  findHelper(handoffId: string): Promise<{
-    id: string;
-    running: boolean;
-    created: boolean;
-    exitCode: number | null;
-  } | null>;
-  removeHelper(containerId: string): Promise<void>;
-  /** Whether the helper adopted its lease child, which it does before its first effect. */
-  helperAdopted(record: MaintenanceRecord): boolean;
-  /** Settles the handoff's lease children from the helper's known outcome. */
-  settleHandoff(file: MaintenanceFile, outcome: MaintenanceStepOutcome): Promise<void>;
   cancelLease(file: MaintenanceFile): Promise<void>;
   /** Whether the maintenance's lease is still in the store. */
   leaseHeld(file: MaintenanceFile): boolean;
@@ -175,8 +158,6 @@ function refusalMessage(error: unknown): string | undefined {
     : undefined;
 }
 
-const progressName = (maintenanceId: string) => `${z.uuid().parse(maintenanceId)}.handoff.json`;
-
 export function readMaintenance(
   installation: ControlInstallation,
   maintenanceId: string,
@@ -187,20 +168,14 @@ export function readMaintenance(
   );
 }
 
-/** Maintenances whose helper was launched and has not exited, a configuration
- * helper or a release helper: other admissions are closed meanwhile, except
- * reads and their own requests. */
 export function pendingHandoffs(installation: ControlInstallation): ReadonlySet<string> {
   return new Set(
     listMaintenance(installation)
       .filter(
         ({ record }) =>
           record.state === "applying" &&
-          ((record.handoff !== null &&
-            record.steps.some(
-              (step) => step.phase === "maintenance-handoff" && step.state === "attempted",
-            )) ||
-            (isReleaseMaintenance(record) && record.steps[0]?.state === "attempted")),
+          isReleaseMaintenance(record) &&
+          record.steps[0]?.state === "attempted",
       )
       .map((file) => file.record.maintenanceId),
   );
@@ -255,33 +230,6 @@ function writeMaintenance(
   );
 }
 
-/** Written by the helper only; undefined when the helper never wrote it. */
-export function readHandoffProgress(
-  installation: ControlInstallation,
-  maintenanceId: string,
-): HandoffProgress | undefined {
-  try {
-    const progress = handoffProgressSchema.parse(
-      readPrivateRecord(installationState(installation), NAMESPACE, progressName(maintenanceId)),
-    );
-    if (progress.maintenanceId !== maintenanceId) throw Error("Handoff progress identity changed");
-    return progress;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-export function writeHandoffProgress(installation: ControlInstallation, progress: HandoffProgress) {
-  const value = handoffProgressSchema.parse(progress);
-  writePrivateRecord(
-    installationState(installation),
-    NAMESPACE,
-    progressName(value.maintenanceId),
-    value,
-  );
-}
-
 /**
  * The new record of an admitted preparation, before any child is recorded.
  * The containers are recorded by what identifies them: Docker's health, start
@@ -331,8 +279,8 @@ export function createMaintenance(
         state: "pending",
       })),
       fence: null,
-      handoff: null,
       release: null,
+      handoff: null,
       state: "preparing",
       generation: "not_started",
       appliedRevisionId: null,
@@ -347,52 +295,6 @@ export function createMaintenance(
   });
   writeMaintenance(installation, file, true);
   return file;
-}
-
-/** The helper's outcome once its container exited; "running" while it runs. */
-export async function readHandoffOutcome(
-  installation: ControlInstallation,
-  adapters: Pick<MaintenanceAdapters, "findHelper" | "removeHelper" | "helperAdopted">,
-  record: MaintenanceRecord,
-): Promise<MaintenanceStepOutcome | "running"> {
-  if (!record.handoff) throw Error("Configuration handoff was not started");
-  let container = await adapters.findHelper(record.handoff.handoffId);
-  // A running helper still writes its progress: nothing is read, pruned or settled.
-  if (container?.running) return "running";
-  const adopted = adapters.helperAdopted(record);
-  // An interrupted launch can leave a container Docker created and never
-  // started; once removed it never runs, so the launch counts as not made.
-  if (container?.created && !adopted) {
-    await adapters.removeHelper(container.id);
-    container = null;
-  }
-  const progress = readHandoffProgress(installation, record.maintenanceId);
-  // A helper adopts its lease child before anything else: without that, a
-  // container or progress, it never started.
-  if (!container && !progress && !adopted) return "failed_without_effect";
-  if (
-    progress &&
-    (progress.handoffId !== record.handoff.handoffId ||
-      progress.maintenanceId !== record.maintenanceId)
-  )
-    return "unknown";
-  if (
-    container?.exitCode === 0 &&
-    progress?.phase === "applied" &&
-    progress.targets.every((target) => target.phase === "verified")
-  )
-    return "committed";
-  // A cancelled helper stopped between targets; a failed one that replaced
-  // nothing left every target as it was.
-  if (
-    progress &&
-    ((progress.phase === "cancelled" &&
-      progress.targets.every((target) => target.phase !== "recreate_attempted")) ||
-      (progress.phase === "failed" &&
-        progress.targets.every((target) => target.phase === "pending")))
-  )
-    return "contained";
-  return "unknown";
 }
 
 const locks = new Map<string, Promise<unknown>>();
@@ -432,7 +334,6 @@ function waitWithSignal(promise: Promise<void>, signal: AbortSignal): Promise<vo
 export class ConfigurationMaintenance {
   /** Maintenances whose helper launch runs in this process: not observed meanwhile. */
   private readonly launching = new Set<string>();
-  private readonly observing = new Map<string, Promise<MaintenanceStepOutcome | "running">>();
   private readonly observingRelease = new Map<string, Promise<void>>();
   private readonly settling = new Map<string, Promise<void>>();
   /** Release settlements the agent's check re-drives, one at a time per maintenance. */
@@ -515,29 +416,6 @@ export class ConfigurationMaintenance {
             queue.unshift(...(await this.launchRelease(maintenanceId, file, signal)));
             break;
           }
-          if (step.phase === "maintenance-handoff") {
-            this.launching.add(maintenanceId);
-            try {
-              let launched: { containerId: string | null };
-              try {
-                launched = await this.adapters.launchHelper(file, signal);
-              } catch {
-                // The attempt is recorded; its outcome is read from the container.
-                launched = { containerId: null };
-              }
-              queue.unshift(
-                ...(
-                  await this.change(maintenanceId, {
-                    type: "handoff_launched",
-                    containerId: launched.containerId,
-                  })
-                ).effects,
-              );
-            } finally {
-              this.launching.delete(maintenanceId);
-            }
-            break;
-          }
           let result: MaintenanceStepResult;
           try {
             result = await this.adapters.runStep(file, effect.ordinal, signal, emitLog);
@@ -582,9 +460,6 @@ export class ConfigurationMaintenance {
           break;
         case "cancel_lease":
           await this.adapters.cancelLease(file);
-          break;
-        case "watch_helper":
-          await this.observeHelper(maintenanceId);
           break;
         case "watch_release_helper":
           await this.observeRelease(maintenanceId, signal);
@@ -659,7 +534,7 @@ export class ConfigurationMaintenance {
         result.value ??
         (record.state === "recovery_required"
           ? "unknown"
-          : (record.handoff || isReleaseMaintenance(record)) && !record.steps.at(-1)?.outcome
+          : isReleaseMaintenance(record) && !record.steps.at(-1)?.outcome
             ? "running"
             : record.followUp === "complete"
               ? "committed"
@@ -798,8 +673,7 @@ export class ConfigurationMaintenance {
       }
       return current;
     }
-    if (current.handoff && current.state === "applying") await this.observeHelper(maintenanceId);
-    else if (isReleaseMaintenance(current) && current.state === "applying")
+    if (isReleaseMaintenance(current) && current.state === "applying")
       await this.observeRelease(maintenanceId, signal);
     const observed = this.read(maintenanceId).record;
     if (
@@ -828,44 +702,8 @@ export class ConfigurationMaintenance {
     return this.read(maintenanceId).record;
   }
 
-  /** The record as the API sees it, after recording a helper that exited. */
   async inspect(maintenanceId: string): Promise<MaintenanceRecord> {
-    const current = this.read(maintenanceId).record;
-    if (current.state === "applying" && current.handoff) await this.observeHelper(maintenanceId);
     return this.read(maintenanceId).record;
-  }
-
-  /** Records the helper's outcome once its container exited, then removes the
-   * container. One observation per maintenance runs at a time. */
-  async observeHelper(maintenanceId: string): Promise<MaintenanceStepOutcome | "running"> {
-    if (this.launching.has(maintenanceId)) return "running";
-    const running = this.observing.get(maintenanceId);
-    if (running) return running;
-    const observation = this.observeOnce(maintenanceId).finally(() =>
-      this.observing.delete(maintenanceId),
-    );
-    this.observing.set(maintenanceId, observation);
-    return observation;
-  }
-
-  private async observeOnce(maintenanceId: string): Promise<MaintenanceStepOutcome | "running"> {
-    const file = this.read(maintenanceId);
-    const { record } = file;
-    const step = record.steps.find((value) => value.phase === "maintenance-handoff");
-    if (!step || step.state !== "attempted" || !record.handoff) return step?.outcome ?? "running";
-    const outcome = await readHandoffOutcome(this.installation, this.adapters, record);
-    if (outcome === "running") return outcome;
-    // The lease children settle before the record names the outcome: a restart
-    // in between reads the same outcome again and settles what is left.
-    await this.adapters.settleHandoff(file, outcome);
-    await this.change(maintenanceId, { type: "helper_exited", outcome });
-    try {
-      const container = await this.adapters.findHelper(record.handoff.handoffId);
-      if (container && !container.running) await this.adapters.removeHelper(container.id);
-    } catch (error) {
-      console.warn("Configuration helper container removal failed", maintenanceId, error);
-    }
-    return outcome;
   }
 
   private releaseAdapters(): ReleaseMaintenanceAdapters {
@@ -1218,8 +1056,7 @@ export class ConfigurationMaintenance {
       const maintenanceId = record.maintenanceId;
       if (this.settling.has(maintenanceId) || this.redriving.has(maintenanceId)) continue;
       try {
-        if (record.state === "applying" && record.handoff) await this.observeHelper(maintenanceId);
-        else if (
+        if (
           isReleaseMaintenance(record) &&
           record.state === "applying" &&
           record.steps[0]?.state === "attempted"

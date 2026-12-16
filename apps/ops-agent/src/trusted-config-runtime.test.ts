@@ -879,8 +879,7 @@ describe("ops-agent trusted configuration runtime", () => {
     const first = {
       ...(await configurationSource(runtime, paths.infraDir)),
       expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "vault.apply" as const,
-      serviceId: "alpha",
+      kind: "stack.render" as const,
       revisionId: firstRevision,
       payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     };
@@ -903,8 +902,7 @@ describe("ops-agent trusted configuration runtime", () => {
     const second = {
       ...(await configurationSource(runtime, paths.infraDir)),
       expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
-      kind: "vault.apply" as const,
-      serviceId: "alpha",
+      kind: "stack.render" as const,
       revisionId: secondRevision,
       payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     };
