@@ -137,6 +137,8 @@ it("retains proposals immutably against the current base", async () => {
   ).toThrow(/Immutable/);
   expect(readCatalogProposal({ pinsDir, proposalId: input.proposalId })).toEqual(retained);
   expect(readCatalogProposal({ pinsDir, proposalId: randomUUID() })).toBeNull();
+  // A temporary left by a crash mid-write is not a proposal.
+  writeFileSync(join(pinsDir, "proposals", `.write-${randomUUID()}`), "{", { mode: 0o600 });
   expect(listCatalogProposals({ pinsDir }).proposals.map((entry) => entry.proposalId)).toEqual([
     input.proposalId,
   ]);

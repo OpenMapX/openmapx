@@ -51,6 +51,7 @@ export const run: StageFn = async (ctx) => {
     }
     const manifest = await verifyCandidateManifestAsync(ctx.motisStagingDataDir, ctx.abortSignal);
 
+    ctx.state.stagingStarted = true;
     try {
       const started = await serveTransitSlot(ctx, "staging", inactiveSlot(ctx.slotLayout), {
         until: "acted",

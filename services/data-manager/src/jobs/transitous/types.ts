@@ -103,6 +103,8 @@ export interface JobState {
   proxyTransaction?: ProxyTransactionState;
   /** The request the staging container was started with; motis-health waits for it. */
   stagingRequest?: string;
+  /** Set before staging is asked to start, so a failed run stops it even when the start timed out. */
+  stagingStarted?: boolean;
   /** The catalog lock prepare enforced; the capability snapshot records it. */
   transitousLock?: TransitousLock;
   catalogPins?: CatalogPinSet;

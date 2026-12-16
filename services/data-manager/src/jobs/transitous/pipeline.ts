@@ -167,7 +167,7 @@ export async function runTransitousPipeline(
       }
     }
   } finally {
-    if (hardStopError && ctx.state.stagingRequest) {
+    if (hardStopError && ctx.state.stagingStarted) {
       // Staging may still serve the refused candidate; nothing may run on the
       // inactive slot once this run ends.
       try {

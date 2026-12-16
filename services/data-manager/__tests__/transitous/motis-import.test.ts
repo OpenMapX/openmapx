@@ -124,5 +124,8 @@ describe("motis-import stage", () => {
     const result = await motisImportRun(ctx);
     expect(result.status).toBe("failed");
     expect(result.message).toMatch(/openmapx-motis-staging did not start the import/);
+    // The pipeline's end-of-run cleanup still stops staging.
+    expect(ctx.state.stagingStarted).toBe(true);
+    expect(ctx.state.stagingRequest).toBeUndefined();
   });
 });

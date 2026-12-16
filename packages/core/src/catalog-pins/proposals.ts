@@ -85,7 +85,8 @@ export function retainCatalogProposal(input: {
     const bytes = canonicalJson({ version: 1, proposal: retained });
     if (Buffer.byteLength(bytes, "utf8") > MAX_CATALOG_PROPOSAL_BYTES)
       throw Error("Catalog proposal exceeds its byte limit");
-    directory.write(name, bytes, true);
+    // A temporary write then a rename, so a crash never leaves a torn record.
+    directory.write(name, bytes);
     return retained;
   });
 }
@@ -96,7 +97,10 @@ export function listCatalogProposals(input: { pinsDir: string; offset?: number }
     throw Error("Invalid catalog proposal offset");
   try {
     return withProposalDirectory(input.pinsDir, false, (directory) => {
-      const ids = directory.listBounded(4096).sort();
+      const ids = directory
+        .listBounded(4096)
+        .filter((name) => !name.startsWith("."))
+        .sort();
       const proposals = ids.slice(offset, offset + 100).map((name) => {
         const id = catalogProposalInputSchema.shape.proposalId.parse(name.replace(/\.json$/, ""));
         if (name !== `${id}.json`) throw Error("Unexpected catalog proposal record");

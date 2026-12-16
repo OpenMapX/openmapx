@@ -1,9 +1,9 @@
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
   existsSync,
   fstatSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -13,12 +13,11 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
-  writeSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import z from "zod/v4";
-import { atomicWriteJsonSync } from "../../utils/atomic-write.js";
+import { atomicWriteFileSync, atomicWriteJsonSync } from "../../utils/atomic-write.js";
 
 const rollbackRecordSchema = z.strictObject({
   proposalId: z.uuid(),
@@ -133,8 +132,8 @@ export function readMotisSlotState(dataDir: string): MotisSlotRecord | null {
 }
 
 function replaceAlias(alias: string, target: string): void {
-  const temporary = `${alias}.tmp-${process.pid}`;
-  rmSync(temporary, { force: true, recursive: true });
+  // A fresh random name: symlinkSync never follows or replaces an existing entry.
+  const temporary = `${alias}.tmp-${process.pid}-${randomUUID()}`;
   symlinkSync(relative(dirname(alias), target), temporary, "dir");
   renameSync(temporary, alias);
 }
@@ -248,10 +247,10 @@ export function requestMotisSlot(
   request: string,
 ): void {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(request)) throw Error("Invalid MOTIS request identifier");
-  const requestPath = join(layout.root, `restart-${role}.request`);
-  const temporary = `${requestPath}.tmp-${process.pid}`;
-  writeRequest(temporary, request);
-  renameSync(temporary, requestPath);
+  atomicWriteFileSync(join(layout.root, `restart-${role}.request`), `${request}\n`, {
+    durability: "full",
+    mode: 0o644,
+  });
   const alias = role === "live" ? layout.liveAlias : layout.stagingAlias;
   if (slot) replaceAlias(alias, layout.slots[slot]);
   else if (slot === null) rmSync(alias, { force: true });
@@ -300,14 +299,5 @@ export async function awaitMotisSlot(
         `MOTIS ${role} did not confirm ${slot ? `slot ${slot}` : "stopping"} for request ${options.request}`,
       );
     await delay(options.pollMs ?? 1000, undefined, { signal: options.signal });
-  }
-}
-function writeRequest(path: string, request: string) {
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o644);
-  try {
-    writeSync(fd, `${request}\n`);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
   }
 }
