@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { extensionRoleHelper } from "../src/lib/extension-role-helper";
+import { restoreExtensionRoleHelper } from "../src/commands/backup-restore-instance";
 
 const docker = vi.hoisted(() => vi.fn());
 vi.mock("execa", () => ({ execa: docker }));
@@ -7,7 +7,7 @@ vi.mock("execa", () => ({ execa: docker }));
 it("passes the verifier to the restore process on stdin and preserves its failure diagnostic", async () => {
   docker.mockResolvedValueOnce({ exitCode: 2, stderr: " helper refused the request\n" });
   await expect(
-    extensionRoleHelper().run(["provision", "demo_writer"], {
+    restoreExtensionRoleHelper().run(["provision", "demo_writer"], {
       stdin: "verifier\n",
       timeoutMs: 12000,
     }),

@@ -226,6 +226,22 @@ function operatorFiles(): string[] {
   );
 }
 
+export function restoreExtensionRoleHelper(): coreServices.ExtensionRoleHelper {
+  return extensionRoleHelper(async (args, options) => {
+    const result = await execa("docker", args, {
+      ...cliProcessOptions(options.timeout),
+      reject: false,
+      maxBuffer: options.maxBuffer,
+      ...(options.stdin === undefined ? {} : { input: options.stdin }),
+    });
+    if (result.exitCode !== 0)
+      throw new Error(
+        `The database role helper failed (exit ${result.exitCode}): ${String(result.stderr ?? "").trim()}`,
+      );
+    return String(result.stdout ?? "");
+  });
+}
+
 export function defaultDeps(rootDir: string): RestoreInstanceDeps {
   return {
     docker: async (args) => {
@@ -281,7 +297,7 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
       coreServices.provisionExtensionDatabaseRoles(
         join(rootDir, "infra", "docker"),
         extensionId,
-        extensionRoleHelper(),
+        restoreExtensionRoleHelper(),
       ),
     withBackupStoreLock: (run) =>
       coreServices.withBackupStoreLock(join(rootDir, "infra", "docker"), run),
