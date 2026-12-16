@@ -141,6 +141,13 @@
       "when": 1797388300414,
       "tag": "0019_retire_service_action_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797433647482,
+      "tag": "0020_retire_managed_source_capture",
+      "breakpoints": true
     }
   ]
 }

@@ -50,6 +50,8 @@ Before restoring, isolate the instance, match service versions, check pending da
 
 ### Disconnect or retire the service
 
+For [privacy requests](../administration/data-subject-requests.md#operator-held-sources), use Dawarich’s own export for the verified account. OpenMapX exports the connection record separately.
+
 Disconnecting removes the OpenMapX connection and key. Source history remains in Dawarich until removed through its account or import tools or the managed privacy process. Backups have separate retention.
 
 To stop collection without deleting data, stop all four services, deselect `dawarich-app` and check that none remain independently selected. Preserve the volumes until you have verified a backup and identified which data may be removed. Avoid `compose down --volumes`, which can delete unrelated services' data.

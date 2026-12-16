@@ -11,9 +11,9 @@
   "documentation": "https://dawarich.app/docs/self-hosting/",
   "subjectData": {
     "storesPersonalData": true,
-    "strategy": "collector",
+    "strategy": "operator_task",
     "registrationIds": ["managed-dawarich"],
-    "operatorInstructions": null
+    "operatorInstructions": "Verify the OpenMapX OIDC subject, use Dawarich’s own export and review shared records and secrets before secure delivery."
   },
   "container": {
     "image": "freikin/dawarich",
@@ -46,7 +46,6 @@
       "OIDC_PROVIDER_NAME": "OpenMapX",
       "OIDC_AUTO_REGISTER": "true",
       "OIDC_PKCE_ENABLED": "true",
-      "OPENMAPX_DAWARICH_COMMIT": "752641768f37fdc07d5a23e0559fa7c5ff8fae0f",
       "ALLOW_EMAIL_PASSWORD_REGISTRATION": "false",
       "ALLOW_EMAIL_PASSWORD_LOGIN": "true"
     },
@@ -147,12 +146,6 @@
         "type": "string",
         "title": "OIDC PKCE requirement"
       },
-      "OPENMAPX_DAWARICH_COMMIT": {
-        "type": "string",
-        "title": "Pinned Dawarich collector revision",
-        "description": "Internal compatibility marker for the privacy export collector.",
-        "readOnly": true
-      },
       "OPENMAPX_PROVISIONING_GENERATION": {
         "type": "string",
         "title": "OpenMapX managed provisioning generation",
@@ -199,14 +192,14 @@
         "title": "Container memory limit (MiB)",
         "minimum": 16,
         "maximum": 1048576,
-        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
       },
       "OPENMAPX_CPU_LIMIT": {
         "type": "number",
         "title": "Container CPU limit",
         "minimum": 0.125,
         "maximum": 256,
-        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
       }
     }
   },
@@ -234,16 +227,6 @@
     {
       "source": "scripts/openmapx-entrypoint.sh",
       "target": "/usr/local/bin/openmapx-entrypoint.sh",
-      "readOnly": true
-    },
-    {
-      "source": "scripts/openmapx-subject-export.rb",
-      "target": "/opt/openmapx/subject-export/openmapx-subject-export.rb",
-      "readOnly": true
-    },
-    {
-      "source": "scripts/subject_export/schema.rb",
-      "target": "/opt/openmapx/subject-export/subject_export/schema.rb",
       "readOnly": true
     }
   ],

@@ -85,7 +85,6 @@ try {
     },
     subjectUserId: subject,
     database: database as never,
-    includeManagedTimeline: false,
     requireAllSources: false,
   });
   try {

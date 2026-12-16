@@ -62,7 +62,7 @@ describe("subject archive assembler", () => {
           records: [],
           entries: [
             {
-              logicalId: "dawarich-account",
+              logicalId: "timeline-connections",
               source: Buffer.from("{}"),
               mediaType: "application/json",
               bytes: 2,
@@ -204,22 +204,22 @@ describe("subject archive assembler", () => {
   it.each([
     [
       "access",
-      ["authentication", "dawarich-account", "dawarich-settings"],
-      ["portable-places", "dawarich-portable-areas"],
+      ["authentication", "timeline-connections", "activity"],
+      ["portable-places", "portable-vehicles"],
     ],
     [
       "portability",
-      ["portable-places", "dawarich-portable-areas"],
-      ["authentication", "dawarich-account", "dawarich-settings", "processing-information"],
+      ["portable-places", "portable-vehicles"],
+      ["authentication", "timeline-connections", "activity", "processing-information"],
     ],
     [
       "access_and_portability",
       [
         "authentication",
         "portable-places",
-        "dawarich-account",
-        "dawarich-portable-areas",
-        "dawarich-settings",
+        "timeline-connections",
+        "portable-vehicles",
+        "activity",
       ],
       [],
     ],
@@ -250,19 +250,19 @@ describe("subject archive assembler", () => {
         ],
         sourceEntries: [
           {
-            logicalId: "dawarich-account",
-            source: Buffer.from("{}"),
-            mediaType: "application/json",
-          },
-          {
-            logicalId: "dawarich-portable-areas",
+            logicalId: "timeline-connections",
             source: Buffer.from("{}"),
             mediaType: "application/jsonl",
           },
           {
-            logicalId: "dawarich-settings",
+            logicalId: "portable-vehicles",
             source: Buffer.from("{}"),
             mediaType: "application/json",
+          },
+          {
+            logicalId: "activity",
+            source: Buffer.from("{}"),
+            mediaType: "application/jsonl",
           },
         ],
       });
@@ -291,7 +291,7 @@ describe("subject archive assembler", () => {
         expect(schemaOf("processing-information")).toBe("processing-information-1");
       }
       if (kind !== "access") expect(schemaOf("portable-places")).toBe("portable-places-1");
-      expect(schemaOf("dawarich-account") ?? null).toBeNull();
+      expect(schemaOf("timeline-connections") ?? null).toBeNull();
       if (kind === "access_and_portability") {
         for (const [logicalId, filename, schemaId] of [
           ["manifest-schema", "export-manifest.schema.json", "export-manifest-1"],

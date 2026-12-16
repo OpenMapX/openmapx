@@ -129,7 +129,7 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
   data_subject_request_preservation_status_check: {
     table: "data_subject_request_preservation",
     column: "status",
-    values: ["held", "source_capture_pending", "action_required", "captured", "released"],
+    values: ["held", "action_required", "captured", "released"],
   },
   feed_state_status_check: {
     table: "feed_state",

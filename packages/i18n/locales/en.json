@@ -2277,7 +2277,7 @@
     "deviceCleanupIncomplete": "Your account is deleted, but some data on this device could not be removed. Close every other OpenMapX tab, or clear this site's data in your browser settings.",
     "privacyData": {
       "title": "Your data and access request",
-      "description": "Download a copy of the personal data OpenMapX processes about you. The archive includes live OpenMapX data and connected Dawarich data when available. A fresh sign-in is required, and the archive is sent straight to you; nothing is stored on the server.",
+      "description": "Sign in again to download your OpenMapX data. The server sends the archive directly to you without keeping a copy. For a managed Dawarich timeline, the operator handles location history separately. For an external timeline, request your history from that service.",
       "downloadDevice": "Download browser data",
       "noRequests": "You have no data-access requests.",
       "loadFailed": "Data requests are temporarily unavailable.",
@@ -4067,7 +4067,7 @@
         "managed-dawarich": {
           "category": "Managed timeline data",
           "purpose": "Provide your connected timeline service",
-          "source": "You connected the managed Dawarich service",
+          "source": "The operator checks managed Dawarich data separately using Dawarich’s own export",
           "retention": "According to the connected service and case rules",
           "safeRepresentation": "Credentials and integration secrets are withheld",
           "portabilityExclusion": "Derived analytics are access-only",

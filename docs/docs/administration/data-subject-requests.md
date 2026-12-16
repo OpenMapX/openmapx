@@ -21,7 +21,7 @@ The account holder selects **Download my data** in account settings. The app req
 
 OpenMapX streams the ZIP directly to the browser. Large sources can use a temporary encrypted file during collection. The server keeps case records without retaining the archive. An interruption leaves the case in progress so the person can try again.
 
-The archive includes account-owned OpenMapX data, disclosure information and connected managed Dawarich data when available. It excludes other people's case details, sharing tokens and traffic or hazard reports signed in the browser without an account link. **Download browser data** creates a separate local JSON file with selected preferences and offline-map metadata. It excludes credentials, sessions and raw maps.
+The archive includes account-owned OpenMapX data, disclosure information and the timeline connection record when present. The operator checks managed location history separately. It excludes other people's case details, sharing tokens and traffic or hazard reports signed in the browser without an account link. **Download browser data** creates a separate local JSON file with selected preferences and offline-map metadata. It excludes credentials, sessions and raw maps.
 
 ### Working a case in Privacy requests
 
@@ -36,6 +36,10 @@ Requesters with an account receive acknowledgment and status notifications. Admi
 ### Operator-held sources
 
 Check application logs, Redis controls, data job attribution, [retained backups](./backup-and-restore.md#manual-backup-export-for-a-privacy-request), off-host processors and pending extension erasures. The archive identifies sources you need to check independently. Review collection failures such as `limit_exceeded` before responding.
+
+For `managed-dawarich`, check whether the instance holds a [managed timeline](../guides/dawarich.md) for the person, even if they have disconnected it. If there is no match, record the reason on the task. An external Dawarich account belongs with its own operator.
+
+For a match, verify the OpenMapX account ID against the OpenID Connect subject in Dawarich. An email address alone is insufficient. Preserve relevant records for the request, use Dawarich’s own export for that account and check the result against the request scope and cutoff. Review pending jobs, attachments and shared or family records separately. Withhold credentials, webhook secrets, private URLs and other people’s data. For portability, supply the eligible records as JSON Lines, as listed in the OpenMapX report. Deliver the reviewed files through the agreed secure channel and record the outcome before closing the task. Keep location data out of case notes.
 
 A task named `extension:<id>` means the export omitted that extension. Check the archive's README and the case reason. An extension can be disabled or absent, lack an export handler, fail, time out after 30 seconds or exceed 8 MiB. Repair it and let the person download again, or provide the verified account's data through an authorized review of the extension's `ext_<id>` schema. A later incomplete export can reopen the task and a completed case, restoring retention holds.
 

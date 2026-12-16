@@ -3,7 +3,6 @@ import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ZipArchive } from "@archiver/archiver";
 import { isComponentId } from "@openmapx/core/component-id";
-import { type DawarichSourceEntryId, dawarichSourcePathForEntryId } from "@openmapx/core/privacy";
 import { EXTENSION_LOGICAL_ID_PREFIX } from "./extension-handlers.js";
 
 export const ARCHIVE_PATHS = Object.freeze({
@@ -33,55 +32,11 @@ export const ARCHIVE_PATHS = Object.freeze({
   "portable-places-schema": "openmapx-data-export/schemas/portable-places.schema.json",
   "processing-information-schema":
     "openmapx-data-export/schemas/processing-information.schema.json",
-  "dawarich-source-manifest":
-    "openmapx-data-export/article-15/timeline/dawarich/source-manifest.json",
-  "dawarich-account": "openmapx-data-export/article-15/timeline/dawarich/account.json",
-  "dawarich-settings": "openmapx-data-export/article-15/timeline/dawarich/settings.json",
-  "dawarich-areas": "openmapx-data-export/article-15/timeline/dawarich/areas.jsonl",
-  "dawarich-places": "openmapx-data-export/article-15/timeline/dawarich/places.jsonl",
-  "dawarich-tags": "openmapx-data-export/article-15/timeline/dawarich/tags.jsonl",
-  "dawarich-taggings": "openmapx-data-export/article-15/timeline/dawarich/taggings.jsonl",
-  "dawarich-imports": "openmapx-data-export/article-15/timeline/dawarich/imports.jsonl",
-  "dawarich-export-records":
-    "openmapx-data-export/article-15/timeline/dawarich/export-records.jsonl",
-  "dawarich-trips": "openmapx-data-export/article-15/timeline/dawarich/trips.jsonl",
-  "dawarich-notifications": "openmapx-data-export/article-15/timeline/dawarich/notifications.jsonl",
-  "dawarich-points": "openmapx-data-export/article-15/timeline/dawarich/points.jsonl",
-  "dawarich-visits": "openmapx-data-export/article-15/timeline/dawarich/visits.jsonl",
-  "dawarich-stats": "openmapx-data-export/article-15/timeline/dawarich/stats.jsonl",
-  "dawarich-tracks": "openmapx-data-export/article-15/timeline/dawarich/tracks.jsonl",
-  "dawarich-track-segments":
-    "openmapx-data-export/article-15/timeline/dawarich/track-segments.jsonl",
-  "dawarich-digests": "openmapx-data-export/article-15/timeline/dawarich/digests.jsonl",
-  "dawarich-raw-archives": "openmapx-data-export/article-15/timeline/dawarich/raw-archives.jsonl",
-  "dawarich-flights": "openmapx-data-export/article-15/timeline/dawarich/flights.jsonl",
-  "dawarich-notes": "openmapx-data-export/article-15/timeline/dawarich/notes.jsonl",
-  "dawarich-posters": "openmapx-data-export/article-15/timeline/dawarich/posters.jsonl",
-  "dawarich-shared-links": "openmapx-data-export/article-15/timeline/dawarich/shared-links.jsonl",
-  "dawarich-attachments": "openmapx-data-export/article-15/timeline/dawarich/attachments.jsonl",
-  "dawarich-rich-text": "openmapx-data-export/article-15/timeline/dawarich/rich-text.jsonl",
-  "dawarich-family": "openmapx-data-export/article-15/timeline/dawarich/family.jsonl",
-  "dawarich-portable-areas": "openmapx-data-export/portable/timeline/dawarich/areas.jsonl",
-  "dawarich-portable-places": "openmapx-data-export/portable/timeline/dawarich/places.jsonl",
-  "dawarich-portable-imports": "openmapx-data-export/portable/timeline/dawarich/imports.jsonl",
-  "dawarich-portable-points": "openmapx-data-export/portable/timeline/dawarich/points.jsonl",
-  "dawarich-portable-raw-archives":
-    "openmapx-data-export/portable/timeline/dawarich/raw-archives.jsonl",
-  "dawarich-portable-flights": "openmapx-data-export/portable/timeline/dawarich/flights.jsonl",
-  "dawarich-portable-notes": "openmapx-data-export/portable/timeline/dawarich/notes.jsonl",
 } as const);
 
 export type ArchiveLogicalId = keyof typeof ARCHIVE_PATHS | string;
 
-const DYNAMIC_DAWARICH_PREFIXES = [
-  { logicalPrefix: "dawarich-", archivePrefix: "openmapx-data-export/article-15/timeline/" },
-  { logicalPrefix: "dawarich-portable-", archivePrefix: "openmapx-data-export/portable/timeline/" },
-] as const;
-
-/** Return the only archive path permitted for a logical member. Dynamic
- * Dawarich members retain the source contract's reviewed relative path while
- * selecting a fixed Article 15/20 namespace. An extension's member is named
- * by its integration id, which cannot leave the directory. */
+/** Only fixed paths and validated extension IDs can name archive members. */
 export function archivePathForLogicalId(logicalId: string): string | null {
   const fixed = ARCHIVE_PATHS[logicalId as keyof typeof ARCHIVE_PATHS];
   if (fixed) return fixed;
@@ -90,12 +45,6 @@ export function archivePathForLogicalId(logicalId: string): string | null {
     return isComponentId(integrationId)
       ? `openmapx-data-export/extensions/${integrationId}.json`
       : null;
-  }
-  for (const { logicalPrefix, archivePrefix } of DYNAMIC_DAWARICH_PREFIXES) {
-    if (!logicalId.startsWith(logicalPrefix)) continue;
-    const sourceId = logicalId.slice(logicalPrefix.length) as DawarichSourceEntryId;
-    const sourcePath = dawarichSourcePathForEntryId(sourceId);
-    if (sourcePath) return `${archivePrefix}${sourcePath}`;
   }
   return null;
 }

@@ -75,12 +75,12 @@ Filesystem-heavy tests can time out under high parallelism on macOS. To reproduc
 
 ```bash
 git archive HEAD | docker run --rm -i "node:$(cat .nvmrc)-bookworm" bash -ec '
-  apt-get update && apt-get install -y --no-install-recommends ruby python3
+  apt-get update && apt-get install -y --no-install-recommends python3
   corepack enable
   mkdir /home/node/repo
   tar -xf - -C /home/node/repo
   chown -R node:node /home/node/repo
-  su - node -c "cd repo && gem --version && pnpm install --frozen-lockfile && pnpm test"
+  su - node -c "cd repo && pnpm install --frozen-lockfile && pnpm test"
 '
 ```
 
@@ -96,7 +96,7 @@ For upstream schema refreshes, see the Entur [GraphQL](packages/mobility-formats
 
 Give each contract a clear test owner. Prefer a real public entry point with controlled external dependencies; a fake should not implement the behavior the test claims to verify. Keep distinct security, persistence, lifecycle, wire and platform risks, including static checks that enforce operational contracts. Combine repeated scenarios and carry their unique assertions into the surviving owner before deleting them. For repaired or transferred regression coverage, confirm that a temporary production defect makes the intended assertion fail, restore the source, and rerun the owner. Test size and coverage overlap alone do not establish redundancy.
 
-Run the repository suite from the root. `vitest.config.ts` defines two projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom. Privacy archive tests require `python3` and `ruby` with RubyGems on `PATH`. Check individual package scripts for additional suites.
+Run the repository suite from the root. `vitest.config.ts` defines two projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom. Check individual package scripts for additional suites.
 
 ```bash
 pnpm test                            # whole suite
@@ -134,14 +134,6 @@ Run the export group with:
 
 ```bash
 pnpm test:database export-restore
-```
-
-CI also runs the separate exact-image Dawarich export test in that group. Pull the reviewed Dawarich image before running it:
-
-```bash
-image="freikin/dawarich@$(node --input-type=module -e 'const { DAWARICH_SUPPORTED_IMAGE_DIGEST } = await import("./packages/core/src/privacy/dawarich-contract.ts"); console.log(DAWARICH_SUPPORTED_IMAGE_DIGEST)')"
-docker pull "$image"
-OPENMAPX_RUN_DAWARICH_EXPORT_TESTS=1 pnpm exec vitest run --project node apps/ops-agent/src/dawarich-subject-export.integration.test.ts
 ```
 
 ### Crash-point suite

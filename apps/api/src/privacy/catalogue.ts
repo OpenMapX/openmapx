@@ -684,9 +684,7 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     version: 1,
     category: "timeline",
     source: "managed-service",
-    strategy: "collector",
-    collectorId: "managed-dawarich-v1",
-    collectorVersion: 1,
+    strategy: "operator_task",
     locators: [
       { type: "managed_oidc_subject", field: "dawarich.users.uid", provider: "openid_connect" },
     ],

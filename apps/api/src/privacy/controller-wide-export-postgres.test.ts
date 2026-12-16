@@ -5,13 +5,7 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
 import { inflateRawSync } from "node:zlib";
-import {
-  DAWARICH_EXPECTED_SCHEMA_FINGERPRINT,
-  DAWARICH_SUPPORTED_COMMIT,
-  DAWARICH_SUPPORTED_IMAGE_DIGEST,
-} from "@openmapx/core/privacy";
 import { and, eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,13 +15,13 @@ import {
   dataDisclosureEvent,
   dataSubjectRequest,
   dataSubjectRequestEvent,
+  dataSubjectRequestTask,
   personalTimelineConnection,
   savedList,
   session,
   sessionAuthAssurance,
   user,
 } from "../db/schema.js";
-import { tar } from "./__tests__/fixtures/source-tar.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { EncryptedSourceSpool } from "./encrypted-source-spool.js";
 import { PrivacyRequestService } from "./request-service.js";
@@ -48,63 +42,6 @@ const { privacyRequestsRoute } = await import("../routes/privacy-requests.js");
 
 function sha256(value: Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-/** A managed Dawarich export; `pointBytes` makes the archive large enough to
- * interrupt mid-stream. */
-function dawarichTar(subjectId: string, cutoff: string, pointBytes = 0): Buffer {
-  const accountRow = Buffer.from('{"id":41,"email":"subject@example.test","role":"user"}\n');
-  const pointLines = [
-    '{"id":501,"timestamp":"2026-09-01T10:00:00.000Z","latitude":52.5,"longitude":13.4}',
-  ];
-  for (let id = 502; pointLines.join("\n").length < pointBytes; id += 1)
-    pointLines.push(
-      JSON.stringify({ id, note: randomBytes(512).toString("hex"), latitude: 52, longitude: 13 }),
-    );
-  const points = Buffer.from(`${pointLines.join("\n")}\n`);
-  const declarations = [
-    {
-      id: "account",
-      path: "dawarich/account.json",
-      content: accountRow,
-      records: 1,
-      portability: false,
-    },
-    {
-      id: "points-2026-09",
-      path: "dawarich/points/2026/09.jsonl",
-      content: points,
-      records: pointLines.length,
-      portability: true,
-    },
-  ];
-  const manifest = Buffer.from(
-    JSON.stringify({
-      version: 1,
-      image: "freikin/dawarich:1.19.0",
-      imageDigest: DAWARICH_SUPPORTED_IMAGE_DIGEST,
-      upstreamCommit: DAWARICH_SUPPORTED_COMMIT,
-      subjectUserIdDigest: sha256(Buffer.from(subjectId)),
-      collectorContract: "openmapx-subject-export-v1",
-      cutoff,
-      snapshotAt: "2026-09-04T00:00:00.000Z",
-      schemaFingerprint: DAWARICH_EXPECTED_SCHEMA_FINGERPRINT,
-      entries: declarations.map(({ id, content, records, portability }) => ({
-        id,
-        bytes: content.byteLength,
-        sha256: sha256(content),
-        records,
-        article15: true,
-        portability,
-        redactionCodes: [],
-      })),
-      warnings: [],
-    }),
-  );
-  return tar([
-    ...declarations.map(({ path, content }) => [path, content] as [string, Buffer]),
-    ["dawarich/source-manifest.json", manifest],
-  ]);
 }
 
 function zipMembers(zip: Buffer): Map<string, Buffer> {
@@ -253,17 +190,13 @@ async function signInFreshly(authenticatedAt = new Date()) {
     });
 }
 
-async function exportApp(pointBytes = 0) {
+async function exportApp() {
   const app = Fastify();
   await app.register(privacyRequestsRoute, {
     prefix: "/api",
     database: db,
     exportSources: {
       openmapx: { offlinePrincipalKey: Buffer.alloc(32, 11) },
-      dawarich: {
-        fetchExport: async ({ request: source }) =>
-          Readable.from([dawarichTar(SUBJECT_ID, source.cutoff, pointBytes)]),
-      },
     },
   });
   return app;
@@ -405,7 +338,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect([...outcomes.keys()].sort()).toEqual(
           SUBJECT_DATA_CATALOGUE.map((item) => item.id).sort(),
         );
-        expect(outcomes.get("managed-dawarich")).toBe("included");
+        expect(outcomes.get("managed-dawarich")).toBe("operator_check");
+        expect(outcomes.get("timeline-connections")).toBe("included");
+        expect(
+          members.get("openmapx-data-export/article-15/timeline/connections.jsonl")?.toString(),
+        ).toContain("Managed timeline");
+        expect([...members.keys()].some((path) => path.includes("/dawarich/"))).toBe(false);
         for (const id of OPERATOR_SOURCES) expect(outcomes.get(id), id).toBe("operator_check");
         expect(manifest.request.rights).toEqual({ access: true, portability: true });
         for (const member of manifest.members)
@@ -485,6 +423,18 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         }
         // No archive was written anywhere: the temporary directory holds no file.
         expect(await filesUnder(temporary)).toEqual([]);
+
+        const tasks = await db
+          .select()
+          .from(dataSubjectRequestTask)
+          .where(eq(dataSubjectRequestTask.requestId, row.id));
+        expect(tasks).toContainEqual(
+          expect.objectContaining({
+            registrationId: "managed-dawarich",
+            status: "open",
+            source: "managed-service",
+          }),
+        );
 
         // A second download reuses the same active request.
         const again = await app.inject({ method: "POST", url: "/api/privacy/export", payload: {} });
@@ -613,7 +563,16 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 60_000);
 
     it("leaves the request in progress when the client aborts after the headers", async () => {
-      const app = await exportApp(8 * 1024 * 1024);
+      // Keep the response larger than the socket buffer so the disconnect
+      // reaches the server while it is still writing the archive.
+      await db.insert(savedList).values(
+        Array.from({ length: 1024 }, () => ({
+          userId: SUBJECT_ID,
+          name: randomUUID(),
+          icon: randomBytes(8192).toString("base64"),
+        })),
+      );
+      const app = await exportApp();
       try {
         await signInFreshly();
         await app.listen({ port: 0, host: "127.0.0.1" });

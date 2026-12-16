@@ -39,10 +39,6 @@ import {
 import { BACKUP_STREAM_SOCKET_IDLE_MS, type BackupClaims } from "./backup-claims";
 import { registerBackupStreamRoutes } from "./backup-streams/routes";
 import type { BackupStreams } from "./backup-streams/store";
-import {
-  type DawarichSubjectExportRouteOptions,
-  registerDawarichSubjectExportRoute,
-} from "./dawarich-subject-export";
 import { registerOpsIngressRateLimit } from "./ingress-rate-limit";
 import { createJobRunner, type OpsAuditResult } from "./job-run";
 import { DEFAULT_JOB_ENTRIES, type JobRecord, JobTable } from "./job-table";
@@ -108,8 +104,6 @@ export interface BuildOpsAgentServerOptions {
   maxJobEntries?: number;
   jobRetentionMs?: number;
   claimTimeoutMs?: number;
-  /** Dedicated streaming managed-Dawarich collector; absent in minimal/dev agents. */
-  dawarichExport?: Omit<DawarichSubjectExportRouteOptions, "apiToken">;
 }
 
 export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): FastifyInstance {
@@ -146,12 +140,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     request.raw.once("aborted", clear);
     reply.raw.once("close", clear);
   });
-  if (options.dawarichExport) {
-    registerDawarichSubjectExportRoute(app, {
-      ...options.dawarichExport,
-      apiToken: options.tokens.api,
-    });
-  }
   if (options.backupStreams)
     registerBackupStreamRoutes(app, {
       streams: options.backupStreams,

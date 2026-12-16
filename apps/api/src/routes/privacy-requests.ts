@@ -21,7 +21,6 @@ import {
   type PrepareSubjectExportOptions,
   prepareSubjectExport,
 } from "../privacy/subject-export.js";
-import { bindRequestAbort, withDeadline } from "../utils/request-abort.js";
 import { getUserId, requireAuthHook } from "../utils/require-auth.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
@@ -32,19 +31,12 @@ export interface PrivacyRequestsRouteOptions {
   service?: PrivacyRequestService;
   database?: typeof db;
   /** Collector settings for the export; tests replace the external sources. */
-  exportSources?: Pick<PrepareSubjectExportOptions, "openmapx" | "dawarich">;
+  exportSources?: Pick<PrepareSubjectExportOptions, "openmapx">;
   /** Export slots; tests pass their own so cases stay independent. */
   exportAdmission?: RollingStreamBudget;
   /** Download deadlines; tests shorten them. */
   exportStreamLimits?: ExportStreamLimits;
 }
-
-/**
- * Longest time collecting an export may take before the managed timeline
- * transfer is stopped. The operations agent ends its own export after 15
- * minutes, so this never cuts a transfer the agent still considers healthy.
- */
-const EXPORT_PREPARATION_DEADLINE_MS = 20 * 60_000;
 
 function publicRequest(row: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -132,25 +124,13 @@ export const privacyRequestsRoute: FastifyPluginAsync<PrivacyRequestsRouteOption
         ...body,
       });
       requestId = row.id;
-      // The managed timeline is fetched through the operations agent, which
-      // takes the cancellation signal. A client that leaves, or a collection
-      // that outlasts the deadline, stops that transfer and fails preparation.
-      const disconnect = bindRequestAbort(request, reply);
-      try {
-        prepared = await prepareSubjectExport({
-          request: row,
-          subjectUserId: row.userId,
-          database,
-          recordExtensionsLeftOut: (leftOut) => service.recordExtensionsLeftOut(row.id, leftOut),
-          ...(options.exportSources ?? {}),
-          dawarich: {
-            ...(options.exportSources?.dawarich ?? {}),
-            signal: withDeadline(disconnect.signal, EXPORT_PREPARATION_DEADLINE_MS),
-          },
-        });
-      } finally {
-        disconnect.dispose();
-      }
+      prepared = await prepareSubjectExport({
+        request: row,
+        subjectUserId: row.userId,
+        database,
+        recordExtensionsLeftOut: (leftOut) => service.recordExtensionsLeftOut(row.id, leftOut),
+        ...(options.exportSources ?? {}),
+      });
       await database.transaction((tx) => service.assertExportDelivery(tx, row.id));
     } catch (error) {
       await prepared?.dispose().catch(() => undefined);

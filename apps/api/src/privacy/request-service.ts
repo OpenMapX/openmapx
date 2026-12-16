@@ -370,12 +370,7 @@ export class PrivacyRequestService {
             startedAt: now,
             ...(operatorTask
               ? { status: "action_required", outcomeCode: publicCode }
-              : registration.source === "managed-service"
-                ? {
-                    status: "source_capture_pending",
-                    outcomeCode: "managed-source-capture-required",
-                  }
-                : { status: "held" }),
+              : { status: "held" }),
           });
         }
         // The signed-in session already proves who asks, so self-service work
@@ -1012,7 +1007,6 @@ export class PrivacyRequestService {
               status: sql`case
               when ${dataSubjectRequestPreservation.capturedAt} is not null then 'captured'
               when ${dataSubjectRequestPreservation.outcomeCode} like '%-preservation-action-required' then 'action_required'
-              when ${dataSubjectRequestPreservation.outcomeCode} = 'managed-source-capture-required' then 'source_capture_pending'
               else 'held'
             end`,
             })

@@ -39,24 +39,6 @@ export function embeddedBuiltInServiceFiles(): EmbeddedServiceFiles | null {
         ),
       },
       {
-        serviceId: "dawarich-app",
-        path: "scripts/openmapx-subject-export.rb",
-        executable: false,
-        url: new URL(
-          "../../../../services/dawarich-app/scripts/openmapx-subject-export.rb",
-          import.meta.url,
-        ),
-      },
-      {
-        serviceId: "dawarich-app",
-        path: "scripts/subject_export/schema.rb",
-        executable: false,
-        url: new URL(
-          "../../../../services/dawarich-app/scripts/subject_export/schema.rb",
-          import.meta.url,
-        ),
-      },
-      {
         serviceId: "dawarich-sidekiq",
         path: "scripts/openmapx-entrypoint.sh",
         executable: true,
