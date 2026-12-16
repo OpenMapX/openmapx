@@ -877,7 +877,8 @@ export function setup(ctx: HostIntegrationContext): void {
           // The Overpass instance that answered, credited with the alerts.
           return {
             alerts: mapAlertElements(elements),
-            complete: true,
+            // An answer from an engine holding only part of the box is not cached.
+            complete: data.partial === undefined,
             ...(data.contributors ? { contributors: data.contributors } : {}),
           };
         },
@@ -946,7 +947,8 @@ export function setup(ctx: HostIntegrationContext): void {
                 ...(data.contributors ? { contributors: data.contributors } : {}),
               };
               fetched.set(index, result);
-              await writer.set(key, result, JUNCTION_CACHE_TTL_SECONDS);
+              // An answer from an engine holding only part of the area is not cached.
+              if (!data.partial) await writer.set(key, result, JUNCTION_CACHE_TTL_SECONDS);
             }),
           );
         }
@@ -999,7 +1001,8 @@ export function setup(ctx: HostIntegrationContext): void {
                 ...(data.contributors ? { contributors: data.contributors } : {}),
               };
               fetched.set(index, result);
-              await writer.set(key, result, LANDMARK_CACHE_TTL_SECONDS);
+              // An answer from an engine holding only part of the area is not cached.
+              if (!data.partial) await writer.set(key, result, LANDMARK_CACHE_TTL_SECONDS);
             }),
           );
         }

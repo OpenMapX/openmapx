@@ -5587,7 +5587,7 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
-    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
     "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
@@ -6832,7 +6832,7 @@
         },
         "allowPublicOverpass": {
           "label": "Öffentliche Overpass-API erlauben",
-          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
+          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
         }
       },
       "dataUse": {

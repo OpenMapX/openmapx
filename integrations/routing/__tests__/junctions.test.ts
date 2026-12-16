@@ -399,6 +399,19 @@ describe("POST /navigation/junctions", () => {
     expect(cache.set).not.toHaveBeenCalled();
   });
 
+  it("answers but does not cache an answer from an engine holding only part of the area", async () => {
+    overpassQuerySafe.mockResolvedValue({ elements: [APPROACH_WAY], partial: "area" });
+    const { env, cache } = environment();
+    const reply = createRoutingTestReply();
+    await env.getHandler("/navigation/junctions")(
+      { body: { points: [point()] }, query: {} },
+      reply,
+    );
+    const body = reply.body as { junctions: { approach: unknown[] }[] };
+    expect(nth(body.junctions, 0).approach).toHaveLength(1);
+    expect(cache.set).not.toHaveBeenCalled();
+  });
+
   it("queries only the points that are not cached yet", async () => {
     overpassQuerySafe.mockResolvedValue({ elements: [APPROACH_WAY] });
     const { env } = environment();

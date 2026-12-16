@@ -282,7 +282,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "osmQuery.allowPublicOverpass",
     label: "Allow public Overpass API",
     description:
-      "When no self-hosted OSM query engine is enabled or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL.",
+      "When no self-hosted OSM query engine is enabled, covers the whole queried area or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL.",
     type: "boolean",
     env: true,
     default: true,

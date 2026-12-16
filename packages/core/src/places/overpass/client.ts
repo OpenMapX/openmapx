@@ -240,6 +240,9 @@ export function isOverpassRuntimeLimit(remark: string | undefined): boolean {
 /** All attempts share one deadline, including queries using only public hosts. */
 const OVERPASS_CHAIN_DEADLINE_MS = 45_000;
 
+/** What the chain keeps for an engine holding only part of the area, asked last. */
+const LAST_RESORT_RESERVE_MS = 15_000;
+
 /** A place a query can go: a self-hosted engine (by service ID) or a public instance (by host). */
 interface OverpassHop {
   id: string;
@@ -379,6 +382,10 @@ export async function overpassQuery(
     throw new OverpassUnavailableError();
   }
   const deadline = Date.now() + OVERPASS_CHAIN_DEADLINE_MS;
+  // The hops before a partly covering engine leave it time to answer.
+  const beforeLastResort = hops.some((hop) => hop.lastResort)
+    ? deadline - LAST_RESORT_RESERVE_MS
+    : deadline;
   // A busy local engine or redirect rules out the public leg for the whole query.
   let localOnlyNow = false;
   let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;
@@ -396,7 +403,10 @@ export async function overpassQuery(
     if (isPublic && !getOsmQueryEngineState().allowPublicOverpass) {
       throw previous?.error ?? new OverpassUnavailableError();
     }
-    const budget = Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now());
+    const budget = Math.min(
+      OVERPASS_REQUEST_TIMEOUT_MS,
+      (hop.lastResort ? deadline : beforeLastResort) - Date.now(),
+    );
     try {
       const answer = await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
       // The engine holds only part of the area: its answer may miss the rest.
@@ -419,13 +429,18 @@ export async function overpassQuery(
       let nextIndex = index + 1;
       let next = hops[nextIndex];
       let reason = next ? fallbackReason(error, next) : null;
-      if (!reason) {
+      if (
+        !next ||
+        !reason ||
+        (localOnlyNow && !next.local) ||
+        (!next.lastResort && Date.now() >= beforeLastResort)
+      ) {
         // An engine holding part of the area is asked whenever nothing before it answered.
         nextIndex = hops.findIndex((later, at) => at > index && later.lastResort);
         next = hops[nextIndex];
-        if (next) reason = "unavailable";
+        reason = next ? (reason ?? "unavailable") : null;
       }
-      if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
+      if (!next || !reason || Date.now() >= deadline) throw error;
       previous = { id: hop.id, reason, error };
       index = nextIndex;
     }

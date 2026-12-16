@@ -662,5 +662,28 @@ describe("an engine's coverage", () => {
         expect(urls).toEqual(expected);
       },
     );
+
+    it.each([
+      ["a duplicate query", () => new Response(errorPage(DUPLICATE_QUERY))],
+      ["a redirect", () => failed(302)],
+    ])("asks it after the public instance answers with %s", async (_, publicReply) => {
+      setCoveredEngines(true, [GERMANY]);
+      const urls = dispatch((url) => (url === REGOL ? answered() : publicReply()));
+      await expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
+        partial: "area",
+      });
+      expect(urls).toEqual([PUBLIC, REGOL]);
+    });
+
+    it("keeps time for it when the public instance does not answer", async () => {
+      vi.useFakeTimers();
+      setCoveredEngines(true, [GERMANY]);
+      const urls = dispatch((url, init) => (url === REGOL ? answered() : hang(url, init)));
+      const result = expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
+        partial: "area",
+      });
+      await Promise.all([result, vi.runAllTimersAsync()]);
+      expect(urls).toEqual([PUBLIC, REGOL]);
+    });
   });
 });
