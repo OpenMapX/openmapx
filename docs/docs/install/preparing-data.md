@@ -79,16 +79,39 @@ Use **Credentials** to review required and unused keys. A blank input preserves 
 
 ## Building on another host
 
-Move prepared data between instances with host commands. Use matching releases and runtime images and stop all consumers on both hosts. Build and export on the larger host.
+Move prepared data between instances with host commands. Use matching releases and runtime images and stop all consumers on both hosts. Build and export on the larger host. Export works on a build that is already linked into its consumers.
 
 ```bash
 openmapx services build osrm --region europe/monaco
 openmapx data export osrm monaco.tar
 ```
 
-Transfer `monaco.tar` to the serving instance directory. With Data Manager running and consumers stopped, run `openmapx data import monaco.tar`. Check the original job before starting OSRM. Import validates contents, checksums and runtime compatibility. It uses the current configuration without pulling images or starting consumers. Plan space on the data filesystem for both the old and the new outputs. If publication succeeded but linking failed or is uncertain, keep consumers stopped until the original operation is resolved.
+Transfer `monaco.tar` to the serving instance directory. With Data Manager running and consumers stopped, run `openmapx data import monaco.tar`, then start the consumers named in its output. Import uses the current configuration without pulling images or starting consumers.
 
-Bundles support the four build targets above. For MOTIS, run transit sync on the serving host. A dataset promoted by transit sync has no portable build record. An imported MOTIS bundle needs matching catalog pins, destination credentials, stopped slots and fresh local health checks. Valhalla, Nominatim, Overpass and regol have no bundle workflow.
+Import refuses the bundle before anything changes when:
+
+- a file is truncated, altered, added or missing compared with the checksummed manifest;
+- the bundle was built for different runtime images than this host uses;
+- a consumer is running;
+- the data filesystem has less free space than the unpacked bundle plus a small margin. The command names both sizes.
+
+### Keep and restore the previous data
+
+Import keeps the data it replaces as the previous generation in `infra/docker/data/.openmapx-previous/<service>/`. One previous generation is kept per service. While an import runs, the data filesystem holds the kept generation, the served data and the unpacked bundle; once the new data is in place, the oldest of them is removed. A local `services build` replaces its output without keeping one.
+
+If the new data does not serve, stop its consumers and restore the previous generation:
+
+```bash
+openmapx services stop osrm
+openmapx data rollback osrm
+openmapx services start osrm
+```
+
+Rollback checks the kept files against their recorded checksums and runtime images, publishes them the same way as an import and keeps the data it replaces as the previous generation. Running it again returns to the newer data. If a kept file changed or cannot be read, rollback refuses and leaves both generations as they were. To free space at the cost of the rollback, delete `infra/docker/data/.openmapx-previous/<service>/` while no import or rollback runs.
+
+When an import or rollback reports that its data was not committed, the served data and the kept previous generation are unchanged and you can retry. If it reports that publication succeeded but linking failed, or that the outcome is uncertain, keep consumers stopped until the original operation is resolved with `openmapx control status` and `openmapx control resolve`. An import killed while reading its bundle leaves a partial `infra/docker/data/.openmapx-import-<id>/` directory behind; delete it once no import or rollback runs. A killed rollback can leave the kept generation in such a directory, so resolve its operation before deleting anything.
+
+Bundles support the four build targets above. For MOTIS, run transit sync on the serving host; it keeps its previous dataset in [its own slots](../administration/motis-operations-profiles.md#two-slot-activation-and-recovery). A dataset promoted by transit sync has no portable build record. An imported MOTIS bundle needs matching catalog pins, destination credentials, stopped slots and fresh local health checks. Valhalla, Nominatim, Overpass and regol have no bundle workflow.
 
 ## Cleaning up
 

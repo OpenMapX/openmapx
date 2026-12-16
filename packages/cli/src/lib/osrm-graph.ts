@@ -21,6 +21,9 @@ import { repoPaths } from "./paths";
 export const OSRM_GRAPH_DIR = "osrm-graph";
 export const OSRM_INPUT_FILENAME = "region.osm.pbf";
 export const OSRM_GRAPH_BASENAME = "region.osrm";
+/** The last stage's output. OSRM names its files after the base name and
+ * writes no file with the base name itself. */
+export const OSRM_CUSTOMIZED_FILENAME = `${OSRM_GRAPH_BASENAME}.mldgr`;
 export const DEFAULT_OSRM_PROFILE = "/opt/car.lua";
 /**
  * Per-edge speed overrides consumed by `osrm-customize --segment-speed-file`.
@@ -48,6 +51,7 @@ export interface BuildOsrmGraphOptions {
 export interface BuildOsrmGraphResult {
   sourcePbf: string;
   graphDir: string;
+  /** The base path OSRM's files share, as `osrm-routed` takes it; no file has this name. */
   graphPath: string;
   image: string;
   profile: string;
@@ -149,7 +153,7 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
   const newHash = `${opts.image}|${profile}|${await hashPbf(sourcePbf)}|traffic:${trafficHash}`;
   const hashPath = join(graphDir, PBF_HASH_FILE);
   const graphPath = join(graphDir, OSRM_GRAPH_BASENAME);
-  if (existsSync(hashPath) && existsSync(graphPath)) {
+  if (existsSync(hashPath) && existsSync(join(graphDir, OSRM_CUSTOMIZED_FILENAME))) {
     try {
       const previous = readFileSync(hashPath, "utf-8").trim();
       if (previous === newHash) {
@@ -200,8 +204,8 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
       ]),
       { cwd, stdio: "inherit" },
     );
-    if (!existsSync(join(nextDir, OSRM_GRAPH_BASENAME))) {
-      throw new Error(`OSRM build finished but did not create ${OSRM_GRAPH_BASENAME}`);
+    if (!existsSync(join(nextDir, OSRM_CUSTOMIZED_FILENAME))) {
+      throw new Error(`OSRM build finished but did not create ${OSRM_CUSTOMIZED_FILENAME}`);
     }
     writeFileSync(join(nextDir, PBF_HASH_FILE), `${newHash}\n`, "utf-8");
   });

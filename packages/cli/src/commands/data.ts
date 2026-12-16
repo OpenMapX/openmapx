@@ -8,6 +8,7 @@ import {
   buildArtifactSpec,
   exportBuildBundle,
   importBuildBundle,
+  rollbackBuild,
 } from "../lib/build-artifacts";
 import { completeCliCommand } from "../lib/control-context";
 import { runCliDataStep } from "../lib/data-execution";
@@ -243,7 +244,7 @@ export function registerDataCommands(program: Command): void {
   data
     .command("import <bundle>")
     .description(
-      "Verify and journal-publish prepared data under its original target lease, then apply the current configuration's hardlinks without starting consumers (`-` reads stdin)",
+      "Verify and journal-publish prepared data under its original target lease, then apply the current configuration's hardlinks without starting consumers; the replaced data is kept as the previous generation (`-` reads stdin)",
     )
     .action(async (bundle: string) => {
       let manifest: Awaited<ReturnType<typeof importBuildBundle>>;
@@ -263,6 +264,40 @@ export function registerDataCommands(program: Command): void {
       log.ok(
         `Imported ${manifest.service} (${manifest.files.length} files, built ${manifest.builtAt}${typeof manifest.release === "string" ? ` with release ${manifest.release.slice(0, 128)}` : ""}${manifest.revision ? ` at ${manifest.revision.slice(0, 12)}` : ""})`,
       );
+      log.info(
+        `Start the consumers with \`openmapx services start ${buildArtifactSpec(manifest.service).consumers.join(" ")}\``,
+      );
+      if (manifest.service !== "motis")
+        log.info(
+          `If the new data does not serve, stop the consumers and run \`openmapx data rollback ${manifest.service}\``,
+        );
+    });
+
+  data
+    .command("rollback <service>")
+    .description(
+      `Publish the service's kept previous generation again, like an import, and keep the replaced data as the previous generation (service: ${Object.keys(
+        BUILD_ARTIFACTS,
+      )
+        .filter((id) => id !== "motis")
+        .join(" | ")})`,
+    )
+    .action(async (serviceId: string) => {
+      let manifest: Awaited<ReturnType<typeof rollbackBuild>>;
+      try {
+        manifest = await rollbackBuild({
+          serviceId,
+          runningServices: runningComposeServicesStrict,
+        });
+      } catch (err) {
+        log.err(
+          err instanceof ArtifactImportCommittedError
+            ? err.message
+            : `rollback failed: ${(err as Error).message}`,
+        );
+        completeCliCommand(1);
+      }
+      log.ok(`Restored the previous ${manifest.service} data, built ${manifest.builtAt}`);
       log.info(
         `Start the consumers with \`openmapx services start ${buildArtifactSpec(manifest.service).consumers.join(" ")}\``,
       );

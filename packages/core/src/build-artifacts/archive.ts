@@ -512,6 +512,9 @@ export async function writeBuildBundle(options: {
   target: Writable;
   limits: ArtifactArchiveLimits;
   signal: AbortSignal;
+  /** The current generation's hardlink plan: a file may also be linked at the
+   * consumer targets it names inside the data root, and nowhere else. */
+  consumerLinks?: readonly { source: string; target: string; targetFilename?: string }[];
 }): Promise<ValidatedBuildBundle> {
   const { limits, signal, target } = options;
   checkLimits(limits);
@@ -551,6 +554,38 @@ export async function writeBuildBundle(options: {
   const linkedMotisInput = (path: string) =>
     options.serviceId === "motis" &&
     /^motis\/(?:live|slots\/[AB])\/[^/]+\.(?:gtfs\.zip|netex\.zip|osm\.pbf)$/.test(path);
+  // Plan paths are relative to the Compose project, inside `data/`.
+  const inData = (path: string) => (path.startsWith("data/") ? path.slice(5) : "");
+  const consumerTargets = (path: string) =>
+    new Set(
+      (options.consumerLinks ?? []).flatMap((entry) => {
+        const source = inData(entry.source),
+          target = inData(entry.target);
+        if (!source || !target || !path.startsWith(`${source}/`)) return [];
+        const rest = path.slice(source.length + 1);
+        if (entry.targetFilename && rest.includes("/")) return [];
+        const linked = `${target}/${entry.targetFilename ?? rest}`;
+        return safeArtifactPath(linked) ? [linked] : [];
+      }),
+    );
+  const sameFileAt = (path: string, stat: Stats) => {
+    const parts = path.split("/"),
+      leaf = parts.pop() ?? "";
+    try {
+      return withDirectories(root, parts, false, (d) => {
+        const found = lstatSync(d.name(leaf));
+        return found.isFile() && found.dev === stat.dev && found.ino === stat.ino;
+      });
+    } catch {
+      return false;
+    }
+  };
+  // A file's other links must all be found at its consumer targets inside the
+  // data root, so no exported file is shared with anything outside it.
+  const ownLinks = (path: string, stat: Stats) =>
+    stat.nlink === 1 ||
+    linkedMotisInput(path) ||
+    stat.nlink === 1 + [...consumerTargets(path)].filter((p) => sameFileAt(p, stat)).length;
   const fileRead = async (path: string, read: (fd: number, stat: Stats) => Promise<void>) => {
     const parts = path.split("/");
     const leaf = parts.pop();
@@ -566,8 +601,8 @@ export async function writeBuildBundle(options: {
       const name = parent.name(leaf);
       fd = openSync(name, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
       const before = fstatSync(fd);
-      if (!before.isFile() || (before.nlink !== 1 && !linkedMotisInput(path)))
-        throw Error("Refusing non-regular or hardlinked build artifact");
+      if (!before.isFile() || !ownLinks(path, before))
+        throw Error("Refusing non-regular build artifact or one linked outside its consumers");
       await read(fd, before);
       const after = fstatSync(fd);
       parent.check();
@@ -608,9 +643,12 @@ export async function writeBuildBundle(options: {
       const entries = withDirectories(root, physical.split("/"), false, (d) => d.list().sort());
       for (const name of entries) await visit(`${rel}/${name}`, `${physical}/${name}`);
     } else {
-      if (!stat.isFile() || (stat.nlink !== 1 && !linkedMotisInput(physical)))
-        throw Error(`Refusing non-regular or hardlinked build artifact: ${rel}`);
+      // Excluded build inputs, such as a linked source extract, are never read.
       if (excluded(rel, false, spec.exclude)) return;
+      if (!stat.isFile() || !ownLinks(physical, stat))
+        throw Error(
+          `Refusing non-regular build artifact or one linked outside its consumers: ${rel}`,
+        );
       let sha256 = "";
       await fileRead(physical, async (fd, s) => {
         if (s.size > limits.maxEntryBytes) throw Error("Archive entry size limit");

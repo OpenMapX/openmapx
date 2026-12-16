@@ -19,6 +19,7 @@ import {
 } from "./execution-record";
 import { AnchoredDirectory, type FileIdentity, identity, sameInode } from "./filesystem";
 import {
+  artifactFingerprint,
   BUILD_RECORD_DIR,
   buildArtifactSpec,
   buildRecordSchema,
@@ -33,7 +34,12 @@ import {
   motisPublicationLayoutSchema,
   readMotisPublicationLayout,
 } from "./motis-publication";
-import { capturePreparedBuildEvidence, incompletePreparedLayout } from "./prepared-evidence";
+import {
+  capturePreparedBuildEvidence,
+  excludedArtifactPath,
+  incompletePreparedLayout,
+  preparedBuildEvidenceSchema,
+} from "./prepared-evidence";
 import { readPrivateRecord, writePrivateRecord } from "./private-records";
 import {
   assertArtifactTargetLeaseExecution,
@@ -515,6 +521,147 @@ function cleanup(backups: AnchoredDirectory, journal: Journal) {
     }
   return failed;
 }
+/** Each service's one retained previous generation, `<dir>/<service>/`, holds
+ * its artifact directories and its two build records as they were published. */
+export const PREVIOUS_GENERATION_DIR = ".openmapx-previous";
+function removeExcluded(dir: AnchoredDirectory, path: string, exclude: readonly string[]) {
+  for (const name of dir.listBounded(10000)) {
+    const child = `${path}/${name}`,
+      stat = lstatSync(dir.name(name), { bigint: true });
+    if (stat.isDirectory() && excludedArtifactPath(child, true, exclude))
+      removeTree(dir, name, identity(stat));
+    else if (stat.isDirectory()) {
+      const below = dir.directory(name, false, false);
+      try {
+        removeExcluded(below, child, exclude);
+      } finally {
+        below.close();
+      }
+    } else if (excludedArtifactPath(child, false, exclude)) dir.removeFile(name);
+  }
+}
+/** Keeps the generation a committed publication replaced as the service's one
+ * previous generation, removing the one kept before it. MOTIS keeps its own
+ * previous dataset in its A/B slots. Returns whether anything was left behind. */
+function retainPrevious(root: AnchoredDirectory, backups: AnchoredDirectory, journal: Journal) {
+  if (journal.motisLayout) return cleanup(backups, journal);
+  let failed = false;
+  try {
+    const previous = root.directory(PREVIOUS_GENERATION_DIR, true, false),
+      spec = buildArtifactSpec(journal.serviceId);
+    try {
+      const older = dirIdentity(previous, journal.serviceId);
+      if (older) removeTree(previous, journal.serviceId, older);
+      // Only a complete recorded generation can be restored.
+      if (journal.directories.every((d) => d.old) && journal.records.every((r) => r.old)) {
+        const kept = previous.directory(journal.serviceId, true, false);
+        try {
+          for (const entry of journal.directories) {
+            if (entry.old) moveDirectory(backups, entry.backup, kept, entry.path, entry.old);
+            const placed = directoryAt(kept, entry.path);
+            try {
+              removeExcluded(placed.dir, entry.path, spec.exclude);
+            } finally {
+              placed.close();
+            }
+          }
+          for (const entry of journal.records)
+            if (entry.old) moved(backups, entry.backup, kept, entry.name, entry.old, false);
+        } finally {
+          kept.close();
+        }
+      }
+    } finally {
+      previous.close();
+    }
+  } catch {
+    failed = true;
+  }
+  // On failure the replaced generation stays in staging for the operator.
+  return failed || cleanup(backups, journal);
+}
+/**
+ * The retained previous generation of a service, as the bundle an import of it
+ * publishes: its recorded files and hashes, which publication verifies again
+ * before the swap. With no archive, the digest of this manifest stands in for
+ * the archive digest the import is admitted for. Null when none is retained.
+ */
+export function previousGenerationBundle(
+  dataRoot: string,
+  serviceId: string,
+): ValidatedBuildBundle | null {
+  if (serviceId === "motis")
+    throw Error("MOTIS keeps its previous dataset in its own slots; use transit recovery");
+  const spec = buildArtifactSpec(serviceId),
+    root = new AnchoredDirectory(dataRoot);
+  try {
+    if (!dirIdentity(root, `${PREVIOUS_GENERATION_DIR}/${serviceId}`)) return null;
+    const kept = directoryAt(root, `${PREVIOUS_GENERATION_DIR}/${serviceId}`);
+    try {
+      const evidence = preparedBuildEvidenceSchema.parse(
+        JSON.parse(
+          kept.dir.read(`${serviceId}.evidence.json`, MAX_METADATA, false).toString("utf8"),
+        ),
+      );
+      const directories = spec.dirs.flatMap((path) => {
+        const d = directoryAt(kept.dir, path);
+        try {
+          const tree = inspectArtifactTree(d.dir, TREE_LIMITS);
+          return [path, ...tree.directories.map((name) => `${path}/${name}`)];
+        } finally {
+          d.close();
+        }
+      });
+      const files = evidence.files.map(({ path, sizeBytes, sha256 }) => ({
+        path,
+        sizeBytes,
+        sha256,
+      }));
+      const text = JSON.stringify({ ...evidence.record, dirs: spec.dirs, directories, files });
+      const manifest = parseBundleManifest(text),
+        digest = hash(text);
+      return {
+        manifest,
+        archiveSha256: digest,
+        manifestSha256: digest,
+        expandedBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0),
+        artifactFingerprint: artifactFingerprint(files),
+      };
+    } finally {
+      kept.close();
+    }
+  } finally {
+    root.close();
+  }
+}
+/** Moves the retained previous generation to the staging path of the import
+ * that publishes it again (`stage`), or back when that import did not commit (`keep`). */
+export function movePreviousGeneration(
+  dataRoot: string,
+  serviceId: string,
+  stageId: string,
+  direction: "stage" | "keep",
+) {
+  buildArtifactSpec(serviceId);
+  const staging = `.openmapx-import-${stageId}`,
+    root = new AnchoredDirectory(dataRoot);
+  try {
+    const previous = root.directory(PREVIOUS_GENERATION_DIR, true, false);
+    try {
+      const [from, fromName, to, toName] =
+        direction === "stage"
+          ? [previous, serviceId, root, staging]
+          : [root, staging, previous, serviceId];
+      const found = dirIdentity(from, fromName);
+      if (!found) throw Error(`The previous ${serviceId} data is missing`);
+      moved(from, fromName, to, toName, found, true);
+    } finally {
+      previous.close();
+    }
+  } finally {
+    root.close();
+  }
+}
 
 export async function publishValidatedBuild(
   input: ArtifactPublicationInput,
@@ -792,7 +939,7 @@ export async function publishValidatedBuild(
           return { outcome: "not_committed", reason: "failed", cleanupFailed: false };
         }
       }
-      journal.cleanupFailed = cleanup(backups, journal);
+      journal.cleanupFailed = retainPrevious(root, backups, journal);
       writeJournal(owner, journal);
       return {
         outcome: "committed",
