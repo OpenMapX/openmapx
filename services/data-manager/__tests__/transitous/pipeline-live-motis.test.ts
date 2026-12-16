@@ -710,6 +710,16 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
       cwd: dataDir,
       stdio: "pipe",
     });
+    // `up -d` returns once the containers started, not once nginx listens on
+    // the published port. The pipeline's GBFS validation fetches the fixture
+    // within a second or two and counts a refused connection as a failed
+    // source, so wait until the address it uses answers.
+    if (!(await probeOk(`${gbfsBaseUrl}/gbfs.json`, Date.now() + 30_000))) {
+      const logs = await execa("docker", ["logs", GBFS_FIXTURE_SERVICE], { reject: false });
+      throw new Error(
+        `GBFS fixture did not answer at ${gbfsBaseUrl}/gbfs.json\n${logs.stdout}\n${logs.stderr}`,
+      );
+    }
   }, 90_000);
 
   afterAll(async () => {
