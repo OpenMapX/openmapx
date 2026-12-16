@@ -257,6 +257,45 @@ describe("regional directions", () => {
     expect(local).not.toHaveBeenCalled();
     expect(hosted).toHaveBeenCalledOnce();
   });
+  it("skips a throwing coverage getter, records the failure and bypasses cache", async () => {
+    const recordProviderCall = vi.fn(),
+      local = vi.fn(),
+      withCache = vi.fn();
+    const service = createRoutingHandlerEnvironment({
+      routingProviders: [
+        {
+          integrationId: "routing-local",
+          providerId: "local",
+          getCoverage() {
+            throw new Error("boundary unavailable");
+          },
+          getRoute: local,
+        },
+        {
+          integrationId: "routing-hosted",
+          providerId: "hosted",
+          getRoute: async () => createDirectionsResult([]),
+        },
+      ],
+      metricsRecorder: { recordProviderCall } as never,
+      contextOverrides: {
+        getProviderOrder: () => ["routing-local", "routing-hosted"],
+        cache: { withCache } as never,
+      },
+    });
+    const reply = createRoutingTestReply();
+    await service.getHandler("/directions")(
+      { query: { waypoints: berlin, mode: "driving" } },
+      reply,
+    );
+    expect(reply.body).toMatchObject({ provider: "routing-hosted" });
+    expect(recordProviderCall).toHaveBeenCalledWith(
+      { providerId: "routing-local", method: "getCoverage", outcome: "error" },
+      expect.any(Number),
+    );
+    expect(local).not.toHaveBeenCalled();
+    expect(withCache).not.toHaveBeenCalled();
+  });
   it("stops on a covered empty, then re-evaluates order and coverage", async () => {
     const { request, local, hosted, order, withCache, moveBoundary } = environment();
     expect(await request(berlin)).toMatchObject({ provider: "routing-local", routes: [] });

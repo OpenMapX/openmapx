@@ -94,20 +94,6 @@ function providerOverlapsBbox(p: TransitProvider, bbox: BBox): boolean {
   return coverageOverlaps(bbox, pBbox);
 }
 
-/** A declared rectangle is convex, so checking every waypoint (or two
- * opposite corners) suffices. Live extract polygons take precedence. */
-function transitCoverage(provider: TransitProvider, points: LngLat[], bbox?: BBox): CoverageAnswer {
-  const polygons = provider.getCoverage?.();
-  if (polygons?.length)
-    return bbox ? relateCoverage(polygons, bbox) : relateRouteCoverage(polygons, points);
-  const bounds = getProviderBbox(provider);
-  if (!bounds) return "unknown";
-  const [west, south, east, north] = bounds;
-  return points.every(([x, y]) => x >= west && y >= south && x <= east && y <= north)
-    ? "covered"
-    : "partial";
-}
-
 function providerRole(
   provider: TransitProvider,
 ): "baseline" | "fallback" | "enrichment" | "regional" {
@@ -531,48 +517,70 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     return filterHealthy(providersOverlapping(bbox));
   }
 
-  async function firstBoxAnswer<T>(
-    bbox: BBox,
-    method: "getRoutesInBbox" | "getStopsInBbox" | "getVehicleRadar",
-    call: (provider: TransitProvider) => (() => Promise<MobilityResult<T[]>>) | undefined,
-  ): Promise<MobilityResult<T[]>> {
-    const [west, south, east, north] = bbox;
-    const matches = (await getProvidersForBbox(bbox)).flatMap((provider) => {
-      const run = call(provider);
-      return run ? [{ provider, run }] : [];
-    });
-    const chain = orderByCoverage(matches, ({ provider }) =>
-      transitCoverage(
-        provider,
-        [
-          [west, south],
-          [east, north],
-        ],
-        bbox,
-      ),
-    );
-    for (const {
-      candidate: { provider, run },
-      partial,
-    } of chain) {
-      const outcome = await timed(providerHealth, metricsRecorder, provider.id, method, run);
-      if (method === "getRoutesInBbox")
-        recordDecision(
-          "routes",
-          provider,
-          !outcome.ok
-            ? "transport_failure"
-            : partial || outcome.value.data.length
-              ? "selected"
-              : "authoritative_empty",
+  async function byExtract<T extends { provider: TransitProvider }>(
+    entries: T[],
+    classify: (provider: TransitProvider) => CoverageAnswer,
+  ) {
+    const failures: Promise<unknown>[] = [];
+    const ordered = orderByCoverage(
+      entries,
+      ({ provider }) => classify(provider),
+      ({ provider }, error) => {
+        failures.push(
+          timed(providerHealth, metricsRecorder, provider.id, "getCoverage", () =>
+            Promise.reject(error),
+          ),
         );
-      if (!outcome.ok) continue;
+      },
+    );
+    await Promise.all(failures);
+    return ordered;
+  }
+
+  // Keep the normal stop and radar fan-out. Local MOTIS and its hosted
+  // fallback are alternatives: never mix a deferred extract into other data.
+  async function boxResults<T>(
+    bbox: BBox,
+    method: "getStopsInBbox" | "getVehicleRadar",
+    call: (provider: TransitProvider) => (() => Promise<MobilityResult<T[]>>) | undefined,
+  ): Promise<MobilityResult<T[]>[]> {
+    const banned = await disallowedProviderIds();
+    const matches = collectOrderedProviders<TransitProvider>(ctx, "transit").flatMap(
+      ({ integrationId, provider }) => {
+        if (banned.has(provider.id) || !providerOverlapsBbox(provider, bbox)) return [];
+        const run = call(provider);
+        return run ? [{ integrationId, provider, run }] : [];
+      },
+    );
+    const ordered = await byExtract(matches, (p) => relateCoverage(p.getCoverage?.(), bbox));
+    const local = ordered.find(
+      ({ candidate: { provider }, partial }) =>
+        !partial && provider.role === "baseline" && provider.getCoverage,
+    );
+    const later = ({ candidate, partial }: (typeof ordered)[number]) =>
+      partial ||
+      (candidate.provider.role === "fallback" &&
+        candidate.integrationId === local?.candidate.integrationId);
+    const run = async ({ candidate: { provider, run }, partial }: (typeof ordered)[number]) => {
+      if (!(await providerHealth.isHealthy(provider.id))) return;
+      const outcome = await timed(providerHealth, metricsRecorder, provider.id, method, run);
+      if (!outcome.ok) return;
       const result = outcome.value;
       return partial ? { ...result, freshness: { ...result.freshness, isPartial: true } } : result;
+    };
+    const primary = ordered.filter((e) => !later(e));
+    const results = await Promise.all(primary.map(run));
+    const ok = results.filter((r) => r !== undefined);
+    if (
+      ok.some((r) => r.data.length) ||
+      (local?.coverage === "unknown" && results[primary.indexOf(local)])
+    )
+      return ok;
+    for (const entry of ordered.filter(later)) {
+      const result = await run(entry);
+      if (result) return [result];
     }
-    const empty = emptyResult<T[]>([]);
-    if (chain.length) empty.freshness.isPartial = true;
-    return empty;
+    return ok;
   }
 
   async function getStopsInBbox(
@@ -580,16 +588,22 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     modes?: string[],
   ): Promise<MobilityResult<TransitStop[]>> {
     const { lat, lng, radiusMeters } = bboxToCenter(bbox);
-    const result = await firstBoxAnswer<TransitStop>(
-      bbox,
-      "getStopsInBbox",
-      (p) => p.getStopsInBbox?.bind(p, bbox) ?? p.getStopsNearby?.bind(p, lat, lng, radiusMeters),
+    const results = await boxResults<TransitStop>(bbox, "getStopsInBbox", (p) => {
+      const nearby = p.getStopsNearby?.bind(p, lat, lng, radiusMeters);
+      return getProviderBbox(p) ? nearby : (p.getStopsInBbox?.bind(p, bbox) ?? nearby);
+    });
+    const deduped = deduplicateStops(
+      results.flatMap((r) => r.data),
+      getProviderPriority,
     );
-    const deduped = deduplicateStops(result.data, getProviderPriority);
     const filtered = modes?.length
       ? deduped.filter((stop) => stop.modes.some((mode) => modes.includes(mode)))
       : deduped;
-    return { ...result, data: filtered, attributions: contributorsForRecords(filtered) };
+    return {
+      data: filtered,
+      attributions: contributorsForRecords(filtered),
+      freshness: mergeFreshness(...results.map((r) => r.freshness)),
+    };
   }
 
   // Bound `timed` for realtime-enrichment fan-out so its calls share the
@@ -795,7 +809,10 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     }
 
     // Reorder only capable, permitted planners. Cursors stay with their issuer.
-    const ordered = orderByCoverage(eligible, ({ provider }) => transitCoverage(provider, points));
+    const ordered = await byExtract(eligible, (p) =>
+      relateRouteCoverage(p.getCoverage?.(), points),
+    );
+    let empty: PlannedTrip | undefined;
     for (const {
       candidate: { provider, request },
       partial,
@@ -834,27 +851,27 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
           planner: plannerOf(provider),
         };
       }
-      // Keep the existing empty-answer policy for unknown regional sources.
-      if (
-        coverage !== "unknown" ||
-        providerRole(provider) === "baseline" ||
-        providerRole(provider) === "fallback"
-      ) {
+      // A street extract says nothing about which timetables were loaded.
+      // Keep the original baseline policy for engines with no known extract.
+      if (coverage === "unknown" && providerRole(provider) !== "baseline") continue;
+      const answer = {
+        data: {
+          from: { name: "", ...params.from },
+          to: { name: "", ...params.to },
+          itineraries: [],
+          provider: provider.prefix.replace(/:$/, ""),
+        },
+        attributions: [],
+        freshness,
+        planner: plannerOf(provider),
+      };
+      if (coverage === "unknown" || partial) {
         recordDecision("plan", provider, partial ? "selected" : "authoritative_empty");
-        return {
-          data: {
-            from: { name: "", ...params.from },
-            to: { name: "", ...params.to },
-            itineraries: [],
-            provider: provider.prefix.replace(/:$/, ""),
-          },
-          attributions: [],
-          freshness,
-          planner: plannerOf(provider),
-        };
+        return answer;
       }
+      empty ??= answer;
     }
-    return emptyResult<TripPlan | null>(null);
+    return empty ?? emptyResult<TripPlan | null>(null);
   }
 
   async function resolveTrip(input: TransitTripResolveRequest): Promise<PlannedTrip> {
@@ -974,7 +991,15 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   }
 
   async function getVehicleRadar(bbox: BBox): Promise<MobilityResult<VehiclePosition[]>> {
-    return firstBoxAnswer(bbox, "getVehicleRadar", (p) => p.getVehicleRadar?.bind(p, bbox));
+    const results = await boxResults<VehiclePosition>(bbox, "getVehicleRadar", (p) =>
+      p.getVehicleRadar?.bind(p, bbox),
+    );
+    const data = results.flatMap((r) => r.data);
+    return {
+      data,
+      attributions: contributorsForRecords(data),
+      freshness: mergeFreshness(...results.map((r) => r.freshness)),
+    };
   }
 
   async function getAlerts(bbox: BBox): Promise<MobilityResult<ServiceAlert[]>> {
@@ -1155,7 +1180,43 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     bbox: BBox,
     zoom?: number,
   ): Promise<MobilityResult<TransitRoute[]>> {
-    return firstBoxAnswer(bbox, "getRoutesInBbox", (p) => p.getRoutesInBbox?.bind(p, bbox, zoom));
+    const matching = (await getProvidersForBbox(bbox)).filter((p) => p.getRoutesInBbox);
+    const ordered = await byExtract(
+      matching.map((provider) => ({ provider })),
+      (p) => relateCoverage(p.getCoverage?.(), bbox),
+    );
+    let empty: MobilityResult<TransitRoute[]> | undefined;
+    for (const {
+      candidate: { provider },
+      partial,
+      coverage,
+    } of ordered) {
+      const fn = provider.getRoutesInBbox;
+      if (!fn) continue;
+      const outcome = await timed(
+        providerHealth,
+        metricsRecorder,
+        provider.id,
+        "getRoutesInBbox",
+        () => fn.call(provider, bbox, zoom),
+      );
+      if (!outcome.ok) {
+        recordDecision("routes", provider, "transport_failure");
+        continue;
+      }
+      const result = outcome.value;
+      if (coverage === "covered" && !result.data.length) {
+        empty ??= result;
+        continue;
+      }
+      recordDecision(
+        "routes",
+        provider,
+        result.data.length || partial ? "selected" : "authoritative_empty",
+      );
+      return partial ? { ...result, freshness: { ...result.freshness, isPartial: true } } : result;
+    }
+    return empty ?? emptyResult<TransitRoute[]>([]);
   }
 
   async function getRoute(routeId: string): Promise<MobilityResult<TransitRoute | null>> {

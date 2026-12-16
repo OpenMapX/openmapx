@@ -25,11 +25,20 @@ export interface ResolvedProvider {
 
 /** Classify the entire request, including intermediate stops, before quota admission. */
 export function routingChainFor(
+  ctx: HostIntegrationContext,
   chain: ResolvedProvider[],
   waypoints: DirectionsResult["waypoints"],
 ): ResolvedProvider[] {
-  return orderByCoverage(chain, (entry) =>
-    relateRouteCoverage(entry.provider.getCoverage?.(), waypoints),
+  return orderByCoverage(
+    chain,
+    (entry) => relateRouteCoverage(entry.provider.getCoverage?.(), waypoints),
+    ({ integrationId }, error) => {
+      ctx.metricsRecorder?.recordProviderCall(
+        { providerId: integrationId, method: "getCoverage", outcome: "error" },
+        0,
+      );
+      ctx.log.warn(`routing provider ${integrationId} failed to report coverage`, error as Error);
+    },
   ).map(({ candidate, coverage, partial }) => ({ ...candidate, coverage, partial }));
 }
 

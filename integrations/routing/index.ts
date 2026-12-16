@@ -341,12 +341,21 @@ export function cacheTtlSeconds(travelInstant: Date | undefined): number {
     : CACHE_TTL_PREDICTED_SECONDS;
 }
 
-/** A rounded waypoint cache key cannot distinguish adjacent sides of a
- * boundary. Unknown-only chains retain the provider-order keyed cache. */
-function directionsTtl(chain: ResolvedProvider[], conditions: boolean, instant: Date | undefined) {
-  return conditions || chain.some((entry) => entry.coverage !== "unknown")
-    ? 0
-    : cacheTtlSeconds(instant);
+/** Rounded keys can straddle a boundary. Only cache when every candidate
+ * reported unknown coverage successfully and no live conditions apply. */
+function directionsChain(
+  ctx: HostIntegrationContext,
+  candidates: ResolvedProvider[],
+  points: LngLat[],
+  conditions: boolean,
+  instant: Date | undefined,
+) {
+  const chain = routingChainFor(ctx, candidates, points);
+  const cacheable =
+    !conditions &&
+    chain.length === candidates.length &&
+    chain.every((entry) => entry.coverage === "unknown");
+  return { chain, ttl: cacheable ? cacheTtlSeconds(instant) : 0 };
 }
 
 async function withOptionalCache<T>(
@@ -402,15 +411,15 @@ export function setup(ctx: HostIntegrationContext): void {
       // When exclusions are present, only use providers that explicitly honour
       // the generic exclusion contract. Falling back to an engine that ignores
       // these fields would silently return a route through the closed segment.
-      let resolvedChain = getRoutingProviders(travelMode, { requireTimeAware });
+      let candidates = getRoutingProviders(travelMode, { requireTimeAware });
       if (request.provider) {
-        resolvedChain = resolvedChain.filter((entry) => entry.integrationId === request.provider);
+        candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }
       if (hasExclusions) {
-        resolvedChain = resolvedChain.filter((e) => e.provider.supportsExclusions === true);
+        candidates = candidates.filter((e) => e.provider.supportsExclusions === true);
       }
 
-      if (resolvedChain.length === 0) {
+      if (candidates.length === 0) {
         recordRoutingRequest(ctx, {
           providerId: "none",
           mode: travelMode,
@@ -435,9 +444,13 @@ export function setup(ctx: HostIntegrationContext): void {
           ? ["unsupported_future_shared_traffic"]
           : [],
       );
-      resolvedChain = routingChainFor(resolvedChain, waypoints);
-      const ttl = directionsTtl(resolvedChain, conditionResponse, closureRefTime);
-
+      const { chain: resolvedChain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
         // Unknown coverage keeps the existing empty-answer fallback. Never
@@ -578,16 +591,16 @@ export function setup(ctx: HostIntegrationContext): void {
         localAccessLines,
       } = await planDirectionsRequest(ctx, request);
 
-      let resolvedChain = getOptimizeProviders(travelMode, { requireTimeAware });
+      let candidates = getOptimizeProviders(travelMode, { requireTimeAware });
       if (request.provider) {
-        resolvedChain = resolvedChain.filter((entry) => entry.integrationId === request.provider);
+        candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }
       // When exclusions are present, only use providers that explicitly honour
       // the generic exclusion contract.
       if (hasExclusions) {
-        resolvedChain = resolvedChain.filter((entry) => entry.provider.supportsExclusions === true);
+        candidates = candidates.filter((entry) => entry.provider.supportsExclusions === true);
       }
-      if (resolvedChain.length === 0) {
+      if (candidates.length === 0) {
         recordRoutingRequest(ctx, {
           providerId: "none",
           mode: travelMode,
@@ -612,9 +625,13 @@ export function setup(ctx: HostIntegrationContext): void {
           ? ["unsupported_future_shared_traffic"]
           : [],
       );
-      resolvedChain = routingChainFor(resolvedChain, waypoints);
-      const ttl = directionsTtl(resolvedChain, conditionResponse, closureRefTime);
-
+      const { chain: resolvedChain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       try {
         const result = await withOptionalCache(
           ctx,
@@ -1057,11 +1074,11 @@ export function setup(ctx: HostIntegrationContext): void {
       }
       if (closureRefTime) request.routingOptions.useLiveTraffic = false;
 
-      let chain = getRoutingProviders(request.travelMode);
+      let candidates = getRoutingProviders(request.travelMode);
       if (hasExclusions) {
-        chain = chain.filter((entry) => entry.provider.supportsExclusions === true);
+        candidates = candidates.filter((entry) => entry.provider.supportsExclusions === true);
       }
-      if (chain.length === 0) {
+      if (candidates.length === 0) {
         reply
           .status(503)
           .send({ error: `No routing provider available for mode: ${request.travelMode}` });
@@ -1074,8 +1091,13 @@ export function setup(ctx: HostIntegrationContext): void {
         requestedLiveTraffic && !closureRefTime,
         requestedLiveTraffic && closureRefTime ? ["unsupported_future_shared_traffic"] : [],
       );
-      chain = routingChainFor(chain, request.waypoints);
-      const ttl = directionsTtl(chain, conditionResponse, closureRefTime);
+      const { chain, ttl } = directionsChain(
+        ctx,
+        candidates,
+        request.waypoints,
+        conditionResponse,
+        closureRefTime,
+      );
       try {
         const result = await withOptionalCache(
           ctx,
@@ -1214,6 +1236,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
       try {
         const chain = routingChainFor(
+          ctx,
           getRoutingProviders("driving", {
             requireTimeAware: Boolean(planArgs.departAt),
           }),

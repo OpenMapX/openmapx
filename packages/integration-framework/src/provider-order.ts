@@ -310,11 +310,19 @@ export function collectOrderedProviders<T>(
 export function orderByCoverage<T>(
   providers: readonly T[],
   classify: (provider: T) => CoverageAnswer,
+  onFailure: (provider: T, error: unknown) => void,
 ) {
   return providers
-    .map((candidate) => {
-      const coverage = classify(candidate);
-      return { candidate, coverage, partial: coverage === "partial" || coverage === "not-covered" };
+    .flatMap((candidate) => {
+      try {
+        const coverage = classify(candidate);
+        return [
+          { candidate, coverage, partial: coverage === "partial" || coverage === "not-covered" },
+        ];
+      } catch (error) {
+        onFailure(candidate, error);
+        return [];
+      }
     })
     .sort((a, b) => Number(a.partial) - Number(b.partial));
 }
