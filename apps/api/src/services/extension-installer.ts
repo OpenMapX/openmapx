@@ -1810,7 +1810,12 @@ export function removeExtension(
   });
 }
 
-const EXTENSION_ATTENTION_KEYS = ["incompatible", "advisory", "withdrawn"] as const;
+const EXTENSION_ATTENTION_KEYS = [
+  "incompatible",
+  "advisory",
+  "withdrawn",
+  "disable-unfinished",
+] as const;
 
 async function removeExtensionNow(
   ctx: JobContext,
@@ -2052,6 +2057,8 @@ async function removeExtensionNow(
   await extensionDatabaseStep(workflow, "remove.parent", { id }, async (tx) => {
     await tx.delete(installedExtension).where(eq(installedExtension.id, id));
   });
+  // A later install of the same ID starts without the hold on this version's code.
+  releaseHeldBack(id);
   // Nothing else clears what was raised for an extension that is gone.
   for (const kind of EXTENSION_ATTENTION_KEYS)
     await resolveAttention(`extension-${kind}:${id}`).catch((error) =>

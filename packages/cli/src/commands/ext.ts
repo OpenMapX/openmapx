@@ -23,6 +23,7 @@ import {
   requireReviewedConfirmation,
   runExtensionAction,
   runHostExtensionAction,
+  terminalText,
   validatedPreview,
 } from "../lib/extension-admin";
 import {
@@ -321,9 +322,11 @@ export function registerExtCommands(program: Command): void {
         let backup: string;
         try {
           backup = (await createPreExtensionUpdateBackup(id)).name;
-        } catch {
+        } catch (error) {
+          // The cause is this host's own: a busy store, an open update, no room.
+          const cause = terminalText(error instanceof Error ? error.message : String(error));
           throw new HostExtensionError(
-            "The backup before the update failed, so the update was not asked for. Nothing was changed.",
+            `The backup before the update failed, so the update was not asked for. Nothing was changed. ${cause}`,
           );
         }
         log.ok(`Created the backup ${backup} before the update.`);

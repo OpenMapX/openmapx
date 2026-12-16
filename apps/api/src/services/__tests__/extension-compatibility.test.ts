@@ -102,6 +102,7 @@ const {
   findIncompatibleExtensions,
   heldBackIncompatibility,
   installedExtensionRequirements,
+  releaseHeldBack,
   reconcileExtensionState,
   startExtensionReconciliation,
   stopExtensionReconciliation,
@@ -613,6 +614,20 @@ describe("reconcileExtensionState", () => {
     });
     expect(heldBackIncompatibility("overlay")).not.toBeNull();
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-incompatible:maps");
+  });
+
+  it("holds nothing back for a reinstall once the disabled or removed version was released", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [
+      { kind: "extension", id: "maps", platform: "9.0" },
+      { kind: "integration", id: "overlay", platform: "1.0" },
+    ]);
+    await reconcileExtensionState();
+    expect(heldBackIncompatibility("overlay")).not.toBeNull();
+    // Disable, then remove: each job releases the hold at once.
+    releaseHeldBack("maps");
+    // A fresh install reloads without naming the extension.
+    expect(heldBackIncompatibility("overlay")).toBeNull();
   });
 
   it("forgets what it held back of an extension that is no longer installed", async () => {

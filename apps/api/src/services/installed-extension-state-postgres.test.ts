@@ -1,3 +1,4 @@
+import { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
@@ -32,6 +33,37 @@ dbDescribe("the disabled extension gate", () => {
 
     expect(await disabledExtensionIntegrationIds(database)).toEqual(
       new Set(["acme-places", "acme-weather"]),
+    );
+  });
+
+  it("names the integrations of an enabled extension whose stored manifest this release cannot run", async () => {
+    const database = fixture.db as unknown as Parameters<typeof disabledExtensionIntegrationIds>[0];
+    await fixture.db.insert(installedExtension).values([
+      {
+        id: "future",
+        name: "Future",
+        installedVersion: "1.0.0",
+        installationKind: "catalog",
+        manifest: { id: "future", platform: "99.0" },
+      },
+      {
+        id: "current",
+        name: "Current",
+        installedVersion: "1.0.0",
+        installationKind: "catalog",
+        manifest: { id: "current", platform: PLATFORM_VERSION },
+      },
+    ]);
+    await fixture.db.insert(installedExtensionComponent).values([
+      { extensionId: "future", kind: "integration", componentId: "future-layer" },
+      { extensionId: "current", kind: "integration", componentId: "current-layer" },
+    ]);
+    const held = await disabledExtensionIntegrationIds(database);
+    expect(held.has("future-layer")).toBe(true);
+    expect(held.has("current-layer")).toBe(false);
+    // A job activating the extension checked it itself.
+    expect((await disabledExtensionIntegrationIds(database, "future")).has("future-layer")).toBe(
+      false,
     );
   });
 });

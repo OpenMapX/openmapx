@@ -924,15 +924,17 @@ describe("review, install and update on the host", () => {
       expect(hostUpdate).toHaveBeenCalledWith({ id: "synthetic", confirmation: fingerprint });
     });
 
-    it("queues nothing when the backup fails, and keeps its text to the backup's own output", async () => {
+    it("queues nothing when the backup fails, and names the cause inertly", async () => {
       reviewedBy(noPorts);
       backups.createPreExtensionUpdateBackup.mockRejectedValueOnce(
-        new Error("SECRET_SENTINEL disk full"),
+        new Error("Backup store is busy\u001b[31m"),
       );
-      await expectHostFailure(["update", "synthetic", "--confirmation", fingerprint]);
+      await host("update", "synthetic", "--confirmation", fingerprint);
+      expect(process.exitCode).toBe(1);
       expect(stderr()).toContain(
-        "The backup before the update failed, so the update was not asked for. Nothing was changed.",
+        "The backup before the update failed, so the update was not asked for. Nothing was changed. Backup store is busy\\u001b[31m",
       );
+      expect(stderr()).not.toContain("\u001b");
       expectNoHostChange();
     });
 

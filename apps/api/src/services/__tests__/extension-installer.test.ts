@@ -27,6 +27,10 @@ vi.mock("../../db/index.js", () => ({
   },
 }));
 
+vi.mock("../extension-compatibility", async (actual) => ({
+  ...(await actual<typeof import("../extension-compatibility")>()),
+  releaseHeldBack: vi.fn(),
+}));
 vi.mock("../extension-component-ownership", () => ({
   assertComponentOwnership: vi.fn().mockResolvedValue(undefined),
   ExtensionComponentOwnershipError: class extends Error {},
@@ -209,6 +213,7 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "../community-repositories";
+import { releaseHeldBack } from "../extension-compatibility";
 import {
   provisionExtensionDatabase,
   readExtensionVolumes,
@@ -2444,6 +2449,12 @@ describe("installExtension", () => {
     }
   });
 
+  it("lets the updated code load again once the record is committed", async () => {
+    installedState.manifest = MANIFEST;
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(releaseHeldBack).toHaveBeenCalledWith("bundle-x");
+  });
+
   it("leaves an updated extension enabled and resolves its incompatibility once the record is committed", async () => {
     // The installed copy was disabled; an update is how it comes back.
     installedState.manifest = MANIFEST;
@@ -3354,7 +3365,10 @@ describe("removeExtension", () => {
       ["extension-incompatible:bundle-x"],
       ["extension-advisory:bundle-x"],
       ["extension-withdrawn:bundle-x"],
+      ["extension-disable-unfinished:bundle-x"],
     ]);
+    // A later install of the same ID is not held back by this version's verdict.
+    expect(releaseHeldBack).toHaveBeenCalledWith("bundle-x");
     const order = effectOrder();
     expect(order.indexOf("remove.parent")).toBeLessThan(order.indexOf("resolveAttention"));
   });
@@ -3363,7 +3377,7 @@ describe("removeExtension", () => {
     queueServiceExtension();
     vi.mocked(resolveAttention).mockRejectedValueOnce(new Error("database unavailable"));
     await expect(removeBundle()).resolves.toMatchObject({ id: "bundle-x" });
-    expect(resolveAttention).toHaveBeenCalledTimes(3);
+    expect(resolveAttention).toHaveBeenCalledTimes(4);
   });
 
   it("refuses keep-data while erasures are pending and changes nothing", async () => {

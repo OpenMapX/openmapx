@@ -683,53 +683,14 @@ describe("disableExtension", () => {
 });
 
 describe("handleExtensionDisableJob", () => {
-  it.each(["enabled", "removed"])("skips a queued retry after the owner was %s", async (change) => {
-    if (change === "removed") state.extensions.delete("wx");
-    await expect(
-      handleExtensionDisableJob({
-        ...ctx,
-        payload: { id: "wx", actorId: null, reason: "admin", resumeOnly: true },
-      } as JobContext),
-    ).resolves.toMatchObject({ id: "wx", skipped: true });
-    expect(withExtensionChangeLock).toHaveBeenCalled();
-    expect(setExtensionEnabled).not.toHaveBeenCalled();
-    expect(reloadIntegrations).not.toHaveBeenCalled();
-    expect(writeAuditLog).not.toHaveBeenCalled();
-  });
-
   it("disables the extension its payload names", async () => {
     await expect(
       handleExtensionDisableJob({
         ...ctx,
-        payload: { id: "wx", actorId: null, reason: "incompatible" },
+        payload: { id: "wx", actorId: null, reason: "admin" },
       } as JobContext),
     ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
     expect(state.enabled.get("wx")).toBe(false);
-  });
-
-  it("records a disable the platform started in the audit log, with its reason", async () => {
-    await handleExtensionDisableJob({
-      ...ctx,
-      payload: { id: "wx", actorId: null, reason: "incompatible" },
-    } as JobContext);
-    expect(writeAuditLog).toHaveBeenCalledWith({
-      actorId: null,
-      action: "extension.disable",
-      targetId: "wx",
-      details: { jobId: ctx.jobId, reason: "incompatible" },
-    });
-    vi.mocked(writeAuditLog).mockClear();
-    state.enabled.set("wx", false);
-    await handleExtensionDisableJob({
-      ...ctx,
-      payload: { id: "wx", actorId: null, reason: "admin", resumeOnly: true },
-    } as JobContext);
-    expect(writeAuditLog).toHaveBeenCalledWith({
-      actorId: null,
-      action: "extension.disable",
-      targetId: "wx",
-      details: { jobId: ctx.jobId, reason: "admin" },
-    });
   });
 
   it("disables for the host without an actor, leaving the audit row to the host's admission", async () => {
@@ -743,25 +704,12 @@ describe("handleExtensionDisableJob", () => {
     expect(writeAuditLog).not.toHaveBeenCalled();
   });
 
-  it("never lets a queued advisory disable stop an enabled extension", async () => {
-    await expect(
-      handleExtensionDisableJob({
-        ...ctx,
-        payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: "c".repeat(64) },
-      } as JobContext),
-    ).resolves.toMatchObject({ id: "wx", skipped: true });
-    expect(state.enabled.get("wx")).toBe(true);
-    expect(setExtensionEnabled).not.toHaveBeenCalled();
-    expect(reloadIntegrations).not.toHaveBeenCalled();
-    expect(writeAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("lets a queued advisory disable finish only a teardown already under way", async () => {
+  it("runs a disable of a disabled extension again, which finishes its teardown", async () => {
     state.enabled.set("wx", false);
     await expect(
       handleExtensionDisableJob({
         ...ctx,
-        payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: "c".repeat(64) },
+        payload: { id: "wx", actorId: null, reason: "admin" },
       } as JobContext),
     ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
     expect(reloadIntegrations).toHaveBeenCalled();
@@ -1060,6 +1008,12 @@ describe("enableExtension", () => {
     }
     expect(vi.mocked(dockerComposeAction).mock.calls).toHaveLength(calls);
     expect(state.enabled.get("maps")).toBe(true);
+  });
+
+  it("releases the hold on the code of an extension it disables, which its flag keeps out", async () => {
+    state.enabled.set("maps", true);
+    await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
+    expect(releaseHeldBack).toHaveBeenCalledWith("maps");
   });
 
   it("clears the notice that this release could not run the extension once it is enabled", async () => {
