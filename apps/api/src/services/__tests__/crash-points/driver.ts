@@ -6,8 +6,7 @@
  * engine and a real PostgreSQL database. The API, the operations agent and the
  * data-manager run as their production entrypoints in OS processes, each in a
  * mount namespace that reproduces its Compose bind mounts, and reach each other
- * through fault proxies. The configuration helper runs the same way when the
- * agent starts it with `docker run`.
+ * through fault proxies.
  *
  * Updates are an operator's: `openmapx update check`, `apply`, `status`,
  * `finish` and `revert` on the host, by default through the launcher script

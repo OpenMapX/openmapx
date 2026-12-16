@@ -503,7 +503,6 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       creatingProcess = value;
     },
     setRemovingProcess(value: typeof removingProcess) { removingProcess = value; },
-    /** Runs the configuration helper each helper `docker run` starts. */
     /** Runs the release helper each update attempt's `docker run` starts. */
     setReleaseHelperProcess(value: typeof releaseHelperProcess) { releaseHelperProcess = value; },
     /** An update's release helper containers that were not removed. */

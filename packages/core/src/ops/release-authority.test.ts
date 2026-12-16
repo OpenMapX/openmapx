@@ -43,7 +43,7 @@ function request(operation: unknown, extra: Record<string, unknown> = {}) {
 }
 
 const sourceRevision = "55555555-5555-4555-8555-555555555555";
-/** A genuine platform change as the API retains it: no release and no converge. */
+/** Render candidates cannot authorize release selection or convergence. */
 const FORGED_INTENTS = [
   ["a release selection", { release: { releaseId: "1.2.0", manifestDigest: "a".repeat(64) } }],
   ["a converge", { converge: true }],

@@ -120,8 +120,7 @@
     },
     "apps/ops-agent": {
       "entry": [
-        // Runtime bundle entries from scripts/build-runtime-bundles.mjs: the
-        // agent itself and the configuration helper.
+        // Agent entry point from scripts/build-runtime-bundles.mjs.
         "src/index.ts!",
         // Concurrency tests spawn these writer processes by path.
         "src/__fixtures__/*.mjs",

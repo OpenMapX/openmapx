@@ -52,7 +52,7 @@ The agent refuses an operation whose targets another lease holds with the error 
 
 On a new installation the first notable-places build starts right after the installation, downloads for minutes and holds the `data-manager` target as a data job. An update applied meanwhile is refused as busy (C13 pins the same refusal for any data job).
 
-The fake engine refuses two mounts at one container path with the daemon's "Duplicate mount point" error. Before it did, every scenario that reached the configuration helper passed while every real self-update failed to start the helper.
+The fake engine refuses two mounts at one container path with the daemon's "Duplicate mount point" error.
 
 ### Updates are the operator's
 

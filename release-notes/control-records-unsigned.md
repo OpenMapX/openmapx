@@ -17,7 +17,7 @@ that operation's journal row rather than in its `control` directory.
 (`infra/docker/secrets/control-ops-agent.key`, `control-data-manager.key`,
 `control-host-cli.key`), the verifier bundle
 (`infra/docker/secrets/control-verifiers.json`) or `infra/docker/control-private`.
-The operations agent, Data Manager and the configuration helper no longer mount
+The operations agent, Data Manager and the release helper no longer mount
 them, and the agent no longer needs the bind mounts that hid the other roles'
 keys from it. The API's link from a child operation to its admin job, and the
 artifact-transfer and standalone-integration records, no longer carry a MAC;

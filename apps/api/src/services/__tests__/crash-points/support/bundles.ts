@@ -37,7 +37,7 @@ export function runtimeBundles(repo: string): Promise<RuntimeBundles> {
       return outdir;
     };
     const opsAgent = await build("ops-agent", "apps/ops-agent");
-    // An installed release launches its configuration helper from this bundle,
+    // An installed release launches its release helper from this bundle,
     // and the launcher runs the operator's CLI from it.
     for (const entry of ["release-helper.mjs", "cli.mjs"])
       if (!existsSync(join(opsAgent, entry))) throw new Error(`The agent bundle lacks ${entry}`);

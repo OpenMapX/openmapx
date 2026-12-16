@@ -12,26 +12,14 @@ step whose request never reached the agent is sent again. Before, such an update
 was held for recovery even when its download had finished, or was abandoned with
 a conflict after the agent had prepared maintenance.
 
-The operations agent now finishes a configuration maintenance that its job no
-longer drives: it records a configuration helper that exited and reopens other
-operations without waiting for the job, settles data-manager's configuration
-fence again when data-manager did not answer, releases the services of a
-maintenance that settled just before a restart, and gives back a prepared
-maintenance whose deadline passed before anything was applied, so an update
-that never started applying no longer needs its job cancelled after the
-deadline to close. When
+The operations agent can finish coordinator maintenance after the original job stops. It retries fence settlement when Data Manager does not answer, releases the services of a maintenance that settled just before a restart and gives back an expired preparation if nothing was applied. When
 data-manager refuses the fence settlement for good, the agent stops sending it
 and marks the maintenance as needing recovery. `openmapx control resolve`
 refuses a maintenance the agent still drives (preparing, prepared or applying),
 settles the fence with the outcome the agent already recorded, and ends the
 maintenance when data-manager has no such fence or settled it otherwise.
 
-A configuration change applied directly from the admin panel or API (settings,
-credentials, integration bindings, platform changes, migrations) whose API
-process restarts before the new settings were saved ends without the change and
-gives back any maintenance it had prepared; one that had saved them finishes
-applying them. A queued job (service updates, releases, extension installs)
-continues its configuration change in either case.
+Configuration transfer consumes the preview and saves the application changes in one transaction. If the API stops after the transaction commits, the job reports any pending activation without writing the values again. Extension jobs can resume their configuration changes after an API restart.
 
 An administrative job whose agent operation was interrupted by an agent restart
 now ends failed with the error code `recovery_required` instead of staying

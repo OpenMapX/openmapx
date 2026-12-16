@@ -912,7 +912,7 @@ describe("asynchronous operation slots", () => {
   }, 120_000);
 });
 
-describe("operation context for configuration helper drain", () => {
+describe("operation context for agent replacement", () => {
   it("counts the other unfinished operations the agent is running", async () => {
     let releaseFirst: () => void = () => {};
     const firstRunning = new Promise<void>((resolve) => {

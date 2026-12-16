@@ -119,7 +119,7 @@ export async function prepareCredentialPlan(
       for (const entry of entries)
         if (entry.status === "selected") {
           entry.status = "denied";
-          entry.reason = "candidate_limit_512_changes";
+          entry.reason = "maximum_512_changes";
         }
     const guard = createHash("sha256")
       .update(
