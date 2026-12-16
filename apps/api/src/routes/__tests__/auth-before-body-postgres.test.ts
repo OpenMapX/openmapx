@@ -18,7 +18,7 @@ const BODY_METHODS = ["post", "put", "patch", "delete"];
 // not hide a lost probe at another.
 const MINIMUM_PROBES_BY_LEVEL = new Map([
   ["session", 35],
-  ["admin", 66],
+  ["admin", 63],
   ["service", 7],
 ]);
 
@@ -237,10 +237,14 @@ describeDatabase("authentication before the request body, through createApp()", 
       remoteAddress: freshAddress(),
     });
     expect(control.statusCode).toBe(200);
+    expect(app.server.findRoute({ method: "GET", url: "/api/admin/compose/preview" })).toBeNull();
     const digest = "a".repeat(64);
     for (const [method, url, body, status] of [
       ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }, 404],
       ["POST", "/api/admin/services/images/pull", { serviceIds: ["motis"] }, 404],
+      ["POST", "/api/admin/compose/render", {}, 404],
+      ["POST", "/api/admin/platform/configuration/preview", {}, 404],
+      ["POST", "/api/admin/platform/configuration/apply", {}, 404],
       ["POST", "/api/admin/compose/up", {}, 404],
       ["POST", "/api/admin/compose/down", {}, 404],
       ["POST", "/api/admin/safe-mode/leave", {}, 404],
