@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -689,6 +690,48 @@ describe("build bundles", () => {
       importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning }),
     ).rejects.toThrow(/Not enough free space on the data filesystem/);
     expect(readdirSync(dataDir(serveHost))).toEqual([]);
+  }, 60000);
+
+  it("checks free inodes only where the filesystem counts them", async () => {
+    seedOsrmBuild(buildHost);
+    const bundle = await osrmBundle("first", "GRAPH 1");
+    const { statfsSync } = await import("node:fs");
+    const actual = statfsSync(tmp, { bigint: true });
+    vi.mocked(statfsSync).mockReturnValueOnce({ ...actual, files: 1000n, ffree: 1n });
+    await expect(
+      importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning }),
+    ).rejects.toThrow(/1 inodes are free/);
+    // btrfs reports no inode counts at all.
+    vi.mocked(statfsSync).mockReturnValueOnce({ ...actual, files: 0n, ffree: 0n });
+    await importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning });
+    expect(served(serveHost)).toBe("GRAPH 1");
+  }, 60000);
+
+  it("moves the kept generation back when its publication fails before any move", async () => {
+    seedOsrmBuild(buildHost);
+    for (const [name, graph] of [
+      ["first", "GRAPH 1"],
+      ["second", "GRAPH 2"],
+    ] as const)
+      await importBuildBundle({
+        bundle: await osrmBundle(name, graph),
+        rootDir: serveHost,
+        runningServices: noneRunning,
+      });
+    // Publication reads every kept file again; an unreadable one throws.
+    const keptFile = join(dataDir(serveHost), ".openmapx-previous/osrm/osrm-graph/region.osrm");
+    chmodSync(keptFile, 0o000);
+    const rollback = () =>
+      rollbackBuild({ serviceId: "osrm", rootDir: serveHost, runningServices: noneRunning });
+    await expect(rollback()).rejects.toThrow(/not committed \(failed: .*EACCES/);
+    chmodSync(keptFile, 0o600);
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 2", "GRAPH 1"]);
+    expect(
+      readdirSync(dataDir(serveHost)).filter((name) => name.startsWith(".openmapx-import")),
+    ).toEqual([]);
+    // The target was released: the same rollback now succeeds.
+    await rollback();
+    expect([served(serveHost), kept(serveHost)]).toEqual(["GRAPH 1", "GRAPH 2"]);
   }, 60000);
 
   it("refuses to roll back to a kept generation whose files changed, and keeps it", async () => {

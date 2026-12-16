@@ -51,6 +51,7 @@ export interface BuildOsrmGraphOptions {
 export interface BuildOsrmGraphResult {
   sourcePbf: string;
   graphDir: string;
+  /** The base path OSRM's files share, as `osrm-routed` takes it; no file has this name. */
   graphPath: string;
   image: string;
   profile: string;

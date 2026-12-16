@@ -139,10 +139,10 @@ const BUILT_IN_SERVICE_BUILD_HANDLERS: Record<string, ServiceBuildHandler> = {
     const result = await buildOsrmGraph({ rootDir, region, image });
     // A skipped build keeps the record of the build that actually wrote it.
     if (result.skipped) {
-      return { summary: `OSRM graph unchanged → ${result.graphPath}` };
+      return { summary: `OSRM graph unchanged → ${result.graphDir}` };
     }
     return {
-      summary: `Built OSRM graph → ${result.graphPath}`,
+      summary: `Built OSRM graph → ${result.graphDir}`,
       artifact: { sourcePbf: result.sourcePbf, runtimeImages: { osrm: image }, toolImages: {} },
     };
   },

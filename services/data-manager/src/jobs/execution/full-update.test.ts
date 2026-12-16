@@ -105,7 +105,7 @@ it.skipIf(
       commands = join(bundle, "docker-commands.jsonl");
     writeFileSync(
       docker,
-      `#!${process.execPath}\nconst fs=require('node:fs'),path=require('node:path'),a=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(commands)},JSON.stringify(a)+'\\n');if(a[0]==='run'){const m=a[a.indexOf('-v')+1];if(m&&m.endsWith(':/data'))fs.writeFileSync(path.join(m.slice(0,-6),'region.osrm'),'synthetic-graph');}if(a.includes('ps'))process.stdout.write('');\n`,
+      `#!${process.execPath}\nconst fs=require('node:fs'),path=require('node:path'),a=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(commands)},JSON.stringify(a)+'\\n');if(a[0]==='run'){const m=a[a.indexOf('-v')+1];if(m&&m.endsWith(':/data'))fs.writeFileSync(path.join(m.slice(0,-6),'region.osrm.mldgr'),'synthetic-graph');}if(a.includes('ps'))process.stdout.write('');\n`,
       { mode: 0o700 },
     );
     chmodSync(docker, 0o700);
@@ -341,7 +341,7 @@ it.skipIf(
       expect(links[0]).toMatchObject({ status: "succeeded" });
       expect(links[0]?.execution_input.leaseId).toEqual(expect.any(String));
       expect(readFileSync(commands, "utf8")).toContain("osrm-extract");
-      expect(existsSync(join(data, "osrm-graph/region.osrm"))).toBe(true);
+      expect(existsSync(join(data, "osrm-graph/region.osrm.mldgr"))).toBe(true);
       expect(services.currentConfigurationGeneration(host.infraDir)).not.toBe(
         host.initial.revisionId,
       );

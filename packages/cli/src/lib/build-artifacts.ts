@@ -30,6 +30,7 @@ import {
   materializeMotisPortableDestination,
 } from "@openmapx/core/build-artifacts/motis-destination";
 import {
+  type ArtifactFilePublicationResult,
   artifactPublicationFingerprint,
   movePreviousGeneration,
   previousGenerationBundle,
@@ -283,9 +284,11 @@ export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise
       reservePayload: ({ expandedBytes, entries }) => {
         const space = statfsSync(dataRoot, { bigint: true }),
           available = space.bavail * space.bsize;
-        if (available < BigInt(expandedBytes) + IMPORT_SPACE_MARGIN || space.ffree < entries + 64)
+        // A filesystem without inode counts (btrfs) reports none free.
+        const inodesShort = space.files > 0n && space.ffree < BigInt(entries + 64);
+        if (available < BigInt(expandedBytes) + IMPORT_SPACE_MARGIN || inodesShort)
           throw Error(
-            `Not enough free space on the data filesystem: the unpacked bundle needs ${formatBytes(expandedBytes)} plus ${formatBytes(Number(IMPORT_SPACE_MARGIN))}, and ${formatBytes(Number(available))} is free. The current data is kept as the previous generation, so the import frees nothing before it completes.`,
+            `Not enough free space on the data filesystem: the unpacked bundle needs ${formatBytes(expandedBytes)} plus ${formatBytes(Number(IMPORT_SPACE_MARGIN))} and ${entries + 64} inodes; ${formatBytes(Number(available))} and ${space.ffree} inodes are free. The current data is kept as the previous generation, so the import frees nothing before it completes.`,
           );
       },
     });
@@ -411,7 +414,7 @@ async function publishPreparedData(
           const capacity = statfsSync(dataRoot, { bigint: true });
           if (
             capacity.bavail * capacity.bsize < BigInt(64 * 1024 * 1024 + 1024 ** 3) ||
-            capacity.ffree < 64n
+            (capacity.files > 0n && capacity.ffree < 64n)
           )
             throw Error("Insufficient destination capacity for MOTIS materialization");
           return (
@@ -423,36 +426,48 @@ async function publishPreparedData(
           ).materialization;
         }
       : undefined;
-    retained?.adopt(stageId);
-    const result = await publishValidatedBuild({
-      bundle,
-      materializeMotis,
-      stagingRoot,
-      stageId,
-      dataRoot,
-      authority: opened.authority,
-      lease: opened.lease,
-      expectedFingerprint,
-      signal: opened.signal,
-      beforePublication: async () => {
-        await compatible();
-        await requireCoordinator();
-        if (
-          motisPreview &&
-          (await inspectMotisPortableDestination(await motisDestination(opened.signal)))
-            .fingerprint !== motisPreview.fingerprint
-        )
-          throw Error("MOTIS destination changed before publication");
-        return () => {};
-      },
-    });
+    let adopted = false,
+      failure: unknown,
+      result: ArtifactFilePublicationResult;
+    try {
+      retained?.adopt(stageId);
+      adopted = true;
+      result = await publishValidatedBuild({
+        bundle,
+        materializeMotis,
+        stagingRoot,
+        stageId,
+        dataRoot,
+        authority: opened.authority,
+        lease: opened.lease,
+        expectedFingerprint,
+        signal: opened.signal,
+        beforePublication: async () => {
+          await compatible();
+          await requireCoordinator();
+          if (
+            motisPreview &&
+            (await inspectMotisPortableDestination(await motisDestination(opened.signal)))
+              .fingerprint !== motisPreview.fingerprint
+          )
+            throw Error("MOTIS destination changed before publication");
+          return () => {};
+        },
+      });
+    } catch (error) {
+      // A failure before the publication's first move changed no live path.
+      if (await control.executionEffectStarted(opened.authority).catch(() => true)) throw error;
+      failure = error;
+      result = { outcome: "not_committed", reason: "failed", cleanupFailed: false };
+    }
     if (result.outcome !== "committed") {
       await settleCliArtifactOwner(owner, result);
       settled = true;
       discard = !result.cleanupFailed && !retained;
-      retained?.abandon(stageId);
+      if (adopted) retained?.abandon(stageId);
       throw Error(
-        `Prepared artifacts were not committed (${result.reason}); existing data was preserved.`,
+        `Prepared artifacts were not committed (${result.reason}${failure instanceof Error ? `: ${failure.message}` : ""}); existing data was preserved.`,
+        { cause: failure },
       );
     }
     let followUp: "complete" | "failed" = "complete";
