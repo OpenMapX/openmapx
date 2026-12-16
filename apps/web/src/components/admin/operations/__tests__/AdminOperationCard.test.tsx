@@ -34,7 +34,7 @@ const updateContract: AdminOperationContract = {
   id: "update",
   version: 1,
   group: "osm",
-  title: "Full Update Pipeline",
+  title: "Refresh source data",
   description: "Refreshes OSM data.",
   risk: "normal",
   fields: [
@@ -90,9 +90,10 @@ describe("AdminOperationCard", () => {
 
     await userEvent.type(screen.getByLabelText("Region"), "europe/germany");
     await userEvent.click(screen.getByLabelText("Fail fast"));
-    await userEvent.click(screen.getByRole("button", { name: "Queue Full Update Pipeline" }));
+    await userEvent.click(screen.getByRole("button", { name: "Queue Refresh source data" }));
 
     expect(await screen.findByText("Update OSM data for europe/germany")).toBeTruthy();
+    expect(screen.getByText(/openmapx services build/)).toBeTruthy();
     expect(fetchCalls[0]?.[0]).toBe("http://api.test/api/admin/operations/update/preview");
     expect(JSON.parse(String(fetchCalls[0]?.[1]?.body))).toEqual({
       region: "europe/germany",
@@ -123,7 +124,7 @@ describe("AdminOperationCard", () => {
       { wrapper: wrapper() },
     );
     await userEvent.type(screen.getByLabelText("Region"), "Europe");
-    await userEvent.click(screen.getByRole("button", { name: "Queue Full Update Pipeline" }));
+    await userEvent.click(screen.getByRole("button", { name: "Queue Refresh source data" }));
     expect(await screen.findByText("Use lowercase path segments")).toBeTruthy();
     expect(onError).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();

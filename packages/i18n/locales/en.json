@@ -4953,7 +4953,7 @@
       },
       "operations": {
         "label": "Advanced operations",
-        "description": "Update all data, sync hard links and remove data"
+        "description": "Refresh source data, sync hard links and remove data"
       }
     },
     "privacyPolicyLink": "Operator, legal and retention policy → Privacy setup",
@@ -6356,6 +6356,12 @@
     "restartLinks": "Restart links",
     "runOperation": "Run operation",
     "queueTitle": "Queue {title}",
+    "refreshSourceData": "Refresh source data",
+    "refreshDescription": "Refreshes OSM, transit and map glyphs, then syncs hardlinks. Build prepared service data on the host.",
+    "hostBuild": "Build prepared service data on the host with openmapx services build SERVICE_ID.",
+    "sourceRefreshed": "Source data refreshed.",
+    "confirmCleanup": "Confirm data cleanup",
+    "cleanupWarning": "Stop services that use this data before cleanup. This removes files and may require a full rebuild. Choosing “all” keeps operational records, retained generations and transit slots.",
     "thisJobWill": "This job will:",
     "operationAcceptedInspectItsOutcome": "Operation accepted. Inspect its outcome in Activity.",
     "inspectJob": "Inspect job",

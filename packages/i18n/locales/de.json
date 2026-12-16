@@ -4953,7 +4953,7 @@
       },
       "operations": {
         "label": "Erweiterte Aktionen",
-        "description": "Alle Daten aktualisieren, Hardlinks abgleichen und Daten löschen"
+        "description": "Quelldaten aktualisieren, Hardlinks abgleichen und Daten löschen"
       }
     },
     "privacyPolicyLink": "Betreiber, rechtliche Angaben und Aufbewahrung → Datenschutz einrichten",
@@ -6356,6 +6356,12 @@
     "restartLinks": "Verknüpfungen neu beginnen",
     "runOperation": "Vorgang ausführen",
     "queueTitle": "{title} einreihen",
+    "refreshSourceData": "Quelldaten aktualisieren",
+    "refreshDescription": "Aktualisiert OSM-Daten, Fahrplandaten und Kartenzeichen und synchronisiert anschließend die Hardlinks. Erstelle aufbereitete Dienstdaten auf dem Host.",
+    "hostBuild": "Erstelle aufbereitete Dienstdaten auf dem Host mit openmapx services build SERVICE_ID.",
+    "sourceRefreshed": "Quelldaten aktualisiert.",
+    "confirmCleanup": "Datenbereinigung bestätigen",
+    "cleanupWarning": "Stoppe vor der Bereinigung die Dienste, die diese Daten verwenden. Die Bereinigung entfernt Dateien und kann einen vollständigen Neuaufbau erfordern. Bei „all“ bleiben Betriebsprotokolle, aufbewahrte Generationen und die Slots für Fahrplandaten erhalten.",
     "thisJobWill": "Dieser Auftrag wird:",
     "operationAcceptedInspectItsOutcome": "Vorgang angenommen. Prüfen Sie das Ergebnis unter „Aktivität“.",
     "inspectJob": "Auftrag prüfen",

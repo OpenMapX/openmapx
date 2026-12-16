@@ -79,6 +79,18 @@ describe("Activity generated SDK consumers", () => {
     );
   });
 
+  it("explains how to build prepared service data after a source refresh", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        job({ status: "succeeded", cancelable: false, result: { operation: "update" } }),
+      ),
+    );
+    mount(<JobDetail jobId="job-1" source="application" />);
+    expect(await screen.findByText(/Source data refreshed/)).toHaveTextContent(
+      "openmapx services build SERVICE_ID",
+    );
+  });
+
   it("isolates same IDs by origin and source and encodes the SDK path", async () => {
     vi.stubGlobal("fetch", async (input: string) => {
       const url = new URL(input);

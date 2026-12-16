@@ -236,6 +236,7 @@ function OperationView({
                 </ListItem>
               ))}
             </List>
+            {operation.id === "update" && <Alert severity="info">{t("hostBuild")}</Alert>}
           </Stack>
         </DialogContent>
         <DialogActions>

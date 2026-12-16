@@ -66,6 +66,7 @@ function isRecoveryPendingRefusal(error: unknown): boolean {
 
 export function JobDetail({ jobId, source }: { jobId: string; source: AdminActivityJobSource }) {
   const t = useTranslations("adminActivity");
+  const tServices = useTranslations("adminServices");
   const tCommon = useTranslations("common");
   const format = useAdminFormat();
   const { apiUrl, client } = useActivityClient();
@@ -258,6 +259,13 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           {t("cancelRecoveryPending")}
         </Typography>
       )}
+      {data.type === "data.operation.run" &&
+        data.status === "succeeded" &&
+        result.operation === "update" && (
+          <Typography role="status" variant="body2">
+            {tServices("sourceRefreshed")} {tServices("hostBuild")}
+          </Typography>
+        )}
       {batch.success && (
         <Box role="status">
           <Typography
