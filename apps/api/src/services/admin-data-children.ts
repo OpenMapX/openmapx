@@ -9,6 +9,7 @@ import {
   ordinaryDataExecutionInputSchema,
 } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
+import { safeProcessDiagnostic, scrubPersonalData } from "@openmapx/core/diagnostics";
 import {
   canonicalJson,
   createControlRootOperationKey,
@@ -47,16 +48,20 @@ function childrenFor(result: unknown) {
   return parsed.data;
 }
 function match(child: Child, value: unknown): DataExecutionStatus {
-  const parsed = dataExecutionStatusSchema.safeParse(value);
-  if (!parsed.success) throw new JobObservationPending("invalid_identity");
-  const status = parsed.data;
-  if (
-    status.operationKey !== child.operationKey ||
-    status.fingerprint !== child.fingerprint ||
-    status.kind !== child.kind ||
-    status.deadlineAt !== child.deadlineAt ||
-    (child.id && child.id !== status.id)
-  )
+  let status: DataExecutionStatus;
+  try {
+    status = dm.matchDataExecutionIdentity(
+      {
+        id: child.id ?? dataExecutionStatusSchema.shape.id.parse((value as DataExecutionStatus).id),
+        operationKey: child.operationKey,
+        fingerprint: child.fingerprint,
+      },
+      value,
+    );
+  } catch {
+    throw new JobObservationPending("invalid_identity");
+  }
+  if (status.kind !== child.kind || status.deadlineAt !== child.deadlineAt)
     throw new JobObservationPending("invalid_identity");
   Object.assign(child, {
     id: status.id,
@@ -68,16 +73,22 @@ function match(child: Child, value: unknown): DataExecutionStatus {
 }
 async function lookup(child: Child, signal?: AbortSignal) {
   try {
-    return match(
-      child,
-      dm.unwrapDataManagerResponse(
-        await dm.lookupDataExecution(child.operationKey, dataManagerOptions(signal)),
-      ),
-    );
+    const response = await dm.lookupDataExecution(child.operationKey, dataManagerOptions(signal));
+    if (
+      !child.id &&
+      child.state === "attempted" &&
+      response.status === 404 &&
+      response.data.code === "DATA_EXECUTION_NOT_FOUND"
+    )
+      return null;
+    return match(child, dm.unwrapDataManagerResponse(response));
   } catch (error) {
     if (error instanceof JobObservationPending) throw error;
     throw new JobObservationPending("transport");
   }
+}
+function diagnostic(message: string) {
+  return scrubPersonalData(safeProcessDiagnostic(message), {}).replace(/\s+/g, " ").slice(0, 1024);
 }
 function steps(operation: DataOperation, defaults: z.infer<typeof defaultsSchema>) {
   const { kind, failFast: _failFast, ...input } = operation;
@@ -94,7 +105,7 @@ function steps(operation: DataOperation, defaults: z.infer<typeof defaultsSchema
       : kind === "link"
         ? [link]
         : kind === "clean"
-          ? [{ kind: "clean-data", target: input.target?.toLowerCase() }]
+          ? [{ kind: "clean-data", target: input.target }]
           : kind === "download-osm" || kind === "convert-overpass"
             ? [{ kind, region }]
             : [{ kind, ...input }];
@@ -118,9 +129,10 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
   if (
     configured &&
     operation.kind === "update" &&
-    (operation.countries ?? configured.countries).some(
-      (country) => !configured.allowedCountries.includes(country),
-    )
+    ((operation.countries ?? configured.countries).length === 0 ||
+      (operation.countries ?? configured.countries).some(
+        (country) => !configured.allowedCountries.includes(country),
+      ))
   )
     throw new AdminJobFailure("Transit countries outside the deployment allow-list", {});
   const defaults = defaultsSchema.parse(
@@ -174,48 +186,85 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       deadlineAt,
       state: "attempted",
     };
-    let status: DataExecutionStatus | undefined;
-    if (!prior) {
-      if (ctx.protocol?.cancelRequestedAt || Date.now() >= deadlineAt)
+    let status = prior ? await lookup(child, ctx.signal) : null;
+    if (!status) {
+      if (ctx.signal.aborted) throw new JobObservationPending("transport");
+      if (ctx.protocol?.cancelRequestedAt || Date.now() >= deadlineAt) {
+        if (prior) {
+          children.pop();
+          await save();
+        }
         throw new AdminJobFailure("Data operation stopped before the next step", {});
-      await ctx.log(`Starting ${input.kind}`);
-      children.push(child);
-      // Reserve under the running job claim. After a lost reply only observe this key.
+      }
+      if (!prior) {
+        await ctx.log(`Starting ${input.kind}`);
+        children.push(child);
+      }
+      // A retry after an authenticated miss uses the original key, body and deadline.
       await save();
       let response: Awaited<ReturnType<typeof dm.startDataExecution>> | undefined;
       try {
         response = await dm.startDataExecution(
           { operationKey, input, requestedDeadlineAt: deadlineAt },
-          { transport: options.transport },
+          options,
         );
       } catch {
-        /* The receiver may have accepted the request. */
+        // A transport failure can follow admission. Look up this identity first.
       }
       if (response?.status === 202) status = match(child, response.data);
-      else if (response && (response.status < 500 || response.status === 503)) {
+      else if (
+        response &&
+        (response.status < 500 ||
+          (response.status === 503 && response.data.code === "DATA_RECEIVER_UNAVAILABLE"))
+      ) {
         children.pop();
         await save();
-        throw new AdminJobFailure(
-          `Data Manager refused ${input.kind} (HTTP ${response.status})`,
-          {},
-        );
+        const reason = ("message" in response.data && response.data.message) || response.data.error;
+        const id =
+          "jobId" in response.data
+            ? dataExecutionStatusSchema.shape.id.safeParse(response.data.jobId).data
+            : undefined;
+        const message = `Data Manager refused ${input.kind} (HTTP ${response.status})${id ? ` (${id})` : ""}: ${diagnostic(reason)}`;
+        await ctx.log(message, "stderr");
+        throw new AdminJobFailure(message, {});
       }
+      status ??= await lookup(child, ctx.signal);
+      if (!status) throw new JobObservationPending("transport");
     }
-    status ??= await lookup(child, ctx.signal);
-    if (!isDataExecutionTerminal(status)) await save();
-    let last = -1;
-    while (!isDataExecutionTerminal(status)) {
-      const progress = Math.floor((100 * (index + (status.progress ?? 0))) / inputs.length);
-      if (progress !== last) {
-        await ctx.setProgress(progress);
-        last = progress;
+    if (!isDataExecutionTerminal(status)) {
+      await save();
+      let last = -1;
+      try {
+        status = await dm.observeDataExecution(
+          { id: status.id, operationKey, fingerprint },
+          {
+            ...options,
+            observerDeadlineAt: deadlineAt,
+            onProgress: async (current) => {
+              match(child, current);
+              const progress = Math.floor(
+                (100 * (index + (current.progress ?? 0))) / inputs.length,
+              );
+              if (progress !== last) {
+                await ctx.setProgress(progress);
+                last = progress;
+              }
+            },
+          },
+        );
+      } catch {
+        throw new JobObservationPending("transport");
       }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      status = await lookup(child, ctx.signal);
     }
     await save();
-    await ctx.log(`${input.kind}: ${status.status}`, "stdout", `data:${status.id}`);
-    if (status.status !== "succeeded" || status.publication !== "committed") failed = true;
+    const success = status.status === "succeeded" && status.publication === "committed";
+    const reason = success ? undefined : status.diagnostics.tail.at(-1)?.message;
+    await ctx.log(
+      `${input.kind} (${status.id}): ${status.status}${reason ? `: ${diagnostic(reason)}` : ""}`,
+      success ? "stdout" : "stderr",
+      `data:${status.id}`,
+    );
+    if (!success) failed = true;
     if (operation.kind === "update" && !failed) {
       const result = status.result;
       if (
@@ -241,6 +290,11 @@ export async function cancelAdminDataChildren(
   const child = children.at(-1);
   if (!child) return "canceled";
   let status = await lookup(child, options.signal);
+  if (!status) {
+    children.pop();
+    await options.onEvidence?.({ _dataExecutions: children });
+    return "canceled";
+  }
   if (!isDataExecutionTerminal(status)) {
     try {
       status = match(

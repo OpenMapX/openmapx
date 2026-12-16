@@ -107,7 +107,10 @@ function principal(request: FastifyRequest): DataManagerPrincipal {
   return caller;
 }
 function unavailable(reply: FastifyReply) {
-  return reply.code(503).send({ error: "Durable data execution receiver is unavailable" });
+  return reply.code(503).send({
+    error: "Durable data execution receiver is unavailable",
+    code: "DATA_RECEIVER_UNAVAILABLE",
+  });
 }
 export function registerDataExecutionApi(
   app: FastifyInstance,
@@ -166,14 +169,18 @@ export function registerDataExecutionApi(
     if (!receiver) return unavailable(reply);
     return (
       (await receiver.lookup(request.params.operationKey)) ??
-      reply.code(404).send({ error: "Execution identity is unknown" })
+      reply
+        .code(404)
+        .send({ error: "Execution identity is unknown", code: "DATA_EXECUTION_NOT_FOUND" })
     );
   });
   registerDataManagerRoute(app, "getDataExecution", async (request, reply) => {
     if (!receiver) return unavailable(reply);
     return (
       (await receiver.inspect(request.params.id)) ??
-      reply.code(404).send({ error: "Execution identity is unknown" })
+      reply
+        .code(404)
+        .send({ error: "Execution identity is unknown", code: "DATA_EXECUTION_NOT_FOUND" })
     );
   });
   registerDataManagerRoute(app, "cancelDataExecution", async (request, reply) => {

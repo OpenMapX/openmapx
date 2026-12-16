@@ -59,7 +59,7 @@ export async function observeDataExecution(
           await getDataExecution(identity.id, { transport: options.transport, signal }),
         ),
       );
-      options.onProgress?.(status);
+      await options.onProgress?.(status);
       if (isDataExecutionTerminal(status)) return status;
       await new Promise<void>((resolve, reject) => {
         const abort = () => {

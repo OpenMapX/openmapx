@@ -124,6 +124,156 @@ function interruptedSubmission() {
   };
   return { ctx, send, resume, receipt };
 }
+const missing = async () =>
+  Response.json(
+    { error: "Execution identity is unknown", code: "DATA_EXECUTION_NOT_FOUND" },
+    { status: 404 },
+  );
+async function restartBeforePost() {
+  const fixture = interruptedSubmission();
+  const { ctx, send, resume } = fixture;
+  const checkpoint = ctx.checkpoint;
+  ctx.checkpoint = async (value) => {
+    ctx.checkpointResult = structuredClone(value);
+    throw Error("process stopped");
+  };
+  await expect(resume()).rejects.toThrow("process stopped");
+  expect(send).not.toHaveBeenCalled();
+  ctx.checkpoint = checkpoint;
+  return fixture;
+}
+it("replays a checkpointed but unsent step under the original identity", async () => {
+  const { send, resume, receipt } = await restartBeforePost();
+  const { operationKey, deadlineAt } = receipt();
+  send
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(async () => Response.json(receipt(), { status: 202 }))
+    .mockImplementationOnce(async () =>
+      Response.json({ ...receipt(), status: "succeeded", publication: "committed" }),
+    );
+  await resume();
+  expect(send).toHaveBeenNthCalledWith(
+    2,
+    expect.stringContaining("/executions"),
+    expect.objectContaining({
+      method: "POST",
+      body: expect.stringContaining(String(operationKey)),
+    }),
+  );
+  expect(receipt().deadlineAt).toBe(deadlineAt);
+  expect(send).toHaveBeenNthCalledWith(
+    3,
+    expect.stringContaining(receipt().id),
+    expect.objectContaining({ method: "GET" }),
+  );
+});
+it("settles cancellation before POST without starting the missing step", async () => {
+  const { ctx, send } = await restartBeforePost();
+  send.mockImplementationOnce(missing);
+  expect(
+    await cancelAdminDataChildren(ctx.checkpointResult, {
+      onEvidence: async (patch) => {
+        ctx.checkpointResult = { ...ctx.checkpointResult, ...patch };
+      },
+    }),
+  ).toBe("canceled");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
+});
+it("does not interpret a generic 404 as permission to resubmit", async () => {
+  const { ctx, send, resume } = await restartBeforePost();
+  send.mockImplementationOnce(async () => Response.json({ error: "Not found" }, { status: 404 }));
+  await expect(resume()).rejects.toMatchObject({ reason: "transport" });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(true);
+});
+it("bounds observation without discarding a running identity", async () => {
+  const { ctx, send, resume, receipt } = await restartBeforePost();
+  const now = vi.spyOn(Date, "now").mockReturnValue(Number(receipt().deadlineAt) + 1000);
+  try {
+    send.mockImplementationOnce(async () => Response.json(receipt()));
+    await expect(resume()).rejects.toMatchObject({ reason: "transport" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+});
+it("keeps an ambiguous 503 fenced and observes its admitted execution", async () => {
+  const { ctx, send, resume, receipt } = interruptedSubmission();
+  send
+    .mockImplementationOnce(async () =>
+      Response.json({ error: "Execution ownership lost" }, { status: 503 }),
+    )
+    .mockImplementationOnce(async () =>
+      Response.json({ ...receipt(), publication: "unknown", status: "interrupted" }),
+    );
+  await expect(resume()).rejects.toMatchObject({ reason: "transport" });
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(true);
+  expect(send).toHaveBeenNthCalledWith(
+    2,
+    expect.stringContaining(String(receipt().operationKey)),
+    expect.objectContaining({ method: "GET" }),
+  );
+  send.mockImplementationOnce(async () =>
+    Response.json({ ...receipt(), status: "succeeded", publication: "committed" }),
+  );
+  await resume();
+  expect(send).toHaveBeenCalledTimes(4);
+});
+it("logs the execution and a sanitized failure reason", async () => {
+  const { ctx, send, resume, receipt } = interruptedSubmission();
+  ctx.log = vi.fn(async () => {});
+  send.mockImplementationOnce(async () =>
+    Response.json(
+      {
+        ...receipt(),
+        status: "failed",
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "Cannot sync password=private-secret" }],
+          truncated: false,
+        },
+      },
+      { status: 202 },
+    ),
+  );
+  await expect(resume()).rejects.toThrow("Data operation failed");
+  expect(ctx.log).toHaveBeenCalledWith(
+    expect.stringContaining(receipt().id),
+    "stderr",
+    expect.anything(),
+  );
+  expect(ctx.log).toHaveBeenCalledWith(
+    expect.stringContaining("Cannot sync"),
+    "stderr",
+    expect.anything(),
+  );
+  expect(ctx.log).not.toHaveBeenCalledWith(
+    expect.stringContaining("private-secret"),
+    "stderr",
+    expect.anything(),
+  );
+});
+it("reports an explicit pre-admission 503 without retaining the attempted child", async () => {
+  const { ctx, send, resume } = interruptedSubmission();
+  ctx.log = vi.fn(async () => {});
+  send.mockImplementationOnce(async () =>
+    Response.json(
+      {
+        error: "Durable data execution receiver is unavailable",
+        code: "DATA_RECEIVER_UNAVAILABLE",
+      },
+      { status: 503 },
+    ),
+  );
+  await expect(resume()).rejects.toThrow("HTTP 503");
+  expect(ctx.log).toHaveBeenCalledWith(
+    expect.stringContaining("receiver is unavailable"),
+    "stderr",
+  );
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
+  expect(send).toHaveBeenCalledTimes(1);
+});
 it("observes a lost admission by key on recovery and never posts the same step again", async () => {
   const { ctx, send, resume, receipt } = interruptedSubmission();
   await expect(resume()).rejects.toMatchObject({ reason: "transport" });
