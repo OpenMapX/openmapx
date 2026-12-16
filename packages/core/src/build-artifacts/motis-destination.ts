@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { TRANSITOUS_CATALOG_DIR } from "@openmapx/transitous-core";
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
 import { pinnedAtlasCommit, pinnedTransitousCommit, readCatalogPinSet } from "../catalog-pins";
-import { GENERATED_SECRETS_DIRNAME } from "../services/compose-renderer";
 import { currentConfigurationGeneration } from "../services/configuration-generation";
-import { CONFIGURATION_GENERATIONS } from "../services/deployment";
+import {
+  TRANSITOUS_API_KEYS_DIRECTORY,
+  TRANSITOUS_API_KEYS_FILENAME,
+} from "../services/transitous-api-keys-path";
 import { AnchoredDirectory } from "./filesystem";
 import { portableMotisSourcesSchema } from "./manifest";
 import {
@@ -73,32 +75,20 @@ async function destination(input: MotisPortableDestinationInput) {
     credentialIdentity: unknown = null;
   const env = input.dataManagerEnvironment;
   if (inspected.credentialRequirements.length) {
-    if (
-      env.TRANSITOUS_API_KEYS_PATH ||
-      (env.TRANSITOUS_API_KEYS_FILE &&
-        env.TRANSITOUS_API_KEYS_FILE !== "/run/secrets/TRANSITOUS_API_KEYS")
-    )
-      throw Error(
-        "MOTIS credentials are host-owned; prepare a supported managed credential generation before importing",
-      );
-    if (env.TRANSITOUS_API_KEYS_FILE !== "/run/secrets/TRANSITOUS_API_KEYS")
-      throw Error("MOTIS destination requires the selected managed feed credentials");
+    const override = env.TRANSITOUS_API_KEYS_PATH || env.TRANSITOUS_API_KEYS_FILE;
+    if (override && override !== "/config/transitous/api-keys.json")
+      throw Error("MOTIS import requires the standard host Transitous credentials file");
     const opened: AnchoredDirectory[] = [];
     try {
       let directory = new AnchoredDirectory(realpathSync(input.infraDir));
       opened.push(directory);
-      for (const part of [
-        ...CONFIGURATION_GENERATIONS.split("/"),
-        input.configurationRevisionId,
-        GENERATED_SECRETS_DIRNAME,
-        "data-manager",
-      ]) {
+      for (const part of TRANSITOUS_API_KEYS_DIRECTORY.split("/")) {
         directory = directory.directory(part);
         opened.push(directory);
       }
-      const path = directory.name("TRANSITOUS_API_KEYS"),
+      const path = directory.name(TRANSITOUS_API_KEYS_FILENAME),
         before = lstatSync(path, { bigint: true }),
-        bytes = directory.read("TRANSITOUS_API_KEYS", 65536, false),
+        bytes = directory.read(TRANSITOUS_API_KEYS_FILENAME, 65536),
         after = lstatSync(path, { bigint: true });
       const fields = ["dev", "ino", "size", "mtimeNs", "ctimeNs"] as const;
       if (fields.some((key) => before[key] !== after[key]))

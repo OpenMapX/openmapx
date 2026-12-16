@@ -22,61 +22,26 @@ import {
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
 import { execa } from "execa";
 import { readFeedOverlay } from "../transitous-feeds-overlay.js";
-import { DEFAULT_TRANSITOUS_API_KEYS_PATH, resolveTransitOverlayPath } from "./internal.js";
+import { resolveTransitOverlayPath, resolveTransitousApiKeysPath } from "./internal.js";
 import type { MotisOperationsPolicy } from "./operations-profile.js";
 
 /** Stable revision for a catalog with no credential file. */
 const TRANSIT_CREDENTIALS_ABSENT_REVISION =
   "7f1e896e62b3c13fa40bcc4df28f107dab28409a292d5796d1bc91388af92c07";
 
-/** The file a managed (vault) credential map is mounted at. */
-const MANAGED_CREDENTIALS_FILE = "/run/secrets/TRANSITOUS_API_KEYS";
-
-/** Who owns the feed credentials Data Manager reads, from its own environment. */
-export function transitCredentialSource(env: NodeJS.ProcessEnv = process.env) {
-  if (env.TRANSITOUS_API_KEYS_PATH)
-    return {
-      owner: "environment" as const,
-      path: env.TRANSITOUS_API_KEYS_PATH,
-      reason:
-        "TRANSITOUS_API_KEYS_PATH is managed on the host. Update that file on the host or explicitly remove the override.",
-    };
-  if (env.TRANSITOUS_API_KEYS_FILE && env.TRANSITOUS_API_KEYS_FILE !== MANAGED_CREDENTIALS_FILE)
-    return {
-      owner: "environment" as const,
-      path: env.TRANSITOUS_API_KEYS_FILE,
-      reason: "TRANSITOUS_API_KEYS_FILE is managed on the host.",
-    };
-  if (env.TRANSITOUS_API_KEYS_FILE === MANAGED_CREDENTIALS_FILE)
-    return { owner: "vault" as const, path: MANAGED_CREDENTIALS_FILE, reason: null };
-  return existsSync(DEFAULT_TRANSITOUS_API_KEYS_PATH)
-    ? {
-        owner: "file" as const,
-        path: DEFAULT_TRANSITOUS_API_KEYS_PATH,
-        reason: `The existing ${DEFAULT_TRANSITOUS_API_KEYS_PATH} file is host-owned. Manage it on the host; it is never adopted automatically.`,
-      }
-    : { owner: "unset" as const, path: null, reason: null };
-}
-
-/**
- * The credentials Data Manager consumes: a digest naming exactly those bytes
- * (never a value), the keys with a value, and every key the map holds.
- */
-export function readConsumedTransitCredentials(env: NodeJS.ProcessEnv = process.env) {
-  const source = transitCredentialSource(env);
-  if (!source.path)
-    return {
-      ...source,
-      revision: TRANSIT_CREDENTIALS_ABSENT_REVISION,
-      configuredKeys: [] as string[],
-      retainedKeys: [] as string[],
-    };
-  const bytes = readFileSync(source.path);
+function readConsumedTransitCredentials() {
+  const path = resolveTransitousApiKeysPath();
+  if (
+    !process.env.TRANSITOUS_API_KEYS_PATH &&
+    !process.env.TRANSITOUS_API_KEYS_FILE &&
+    !existsSync(path)
+  )
+    return { revision: TRANSIT_CREDENTIALS_ABSENT_REVISION, configuredKeys: [] as string[] };
+  const bytes = readFileSync(path);
   const values = parseFeedCredentialMapJson(
     new TextDecoder("utf-8", { fatal: true }).decode(bytes),
   );
   return {
-    ...source,
     revision: createHash("sha256")
       .update("openmapx-consumed-transit-credentials-v1\0")
       .update(bytes)
@@ -84,12 +49,11 @@ export function readConsumedTransitCredentials(env: NodeJS.ProcessEnv = process.
     configuredKeys: Object.keys(values)
       .filter((key) => values[key] !== "")
       .sort(),
-    retainedKeys: Object.keys(values).sort(),
   };
 }
 
 /** The credential keys the pinned catalog requires for `countries` and the overlay's patches. */
-export function requiredTransitCredentialKeys(options: {
+function requiredTransitCredentialKeys(options: {
   dataDir: string;
   pins: CatalogPinSet;
   scope?: Parameters<typeof inspectPinnedFeedCredentialKeys>[0]["scope"];

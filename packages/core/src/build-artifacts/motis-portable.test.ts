@@ -17,6 +17,14 @@ import { Readable, Writable } from "node:stream";
 import { renderFeedProxyNginxConfig } from "@openmapx/motis-feed-proxy-config";
 import { afterEach, expect, it, vi } from "vitest";
 import { createCandidateManifest } from "../../../../services/data-manager/src/jobs/transitous/candidate";
+import * as catalog from "../catalog-pins";
+import * as generation from "../services/configuration-generation";
+import { transitousApiKeysPath } from "../services/transitous-api-keys-path";
+import {
+  inspectMotisPortableDestination,
+  materializeMotisPortableDestination,
+} from "./motis-destination";
+import * as portable from "./motis-portable";
 import {
   inspectPortableMotisRecipe,
   type MotisPinnedBlobReader,
@@ -322,6 +330,56 @@ function extract(data: Awaited<ReturnType<typeof produce>>) {
     writeFileSync(join(dest, path), readFileSync(join(data.dir, path)), { mode: 0o644 });
   return dest;
 }
+it("previews and materializes with private host keys and rechecks their identity", async () => {
+  const infraDir = root();
+  const stagingDir = extract(await produce());
+  const file = transitousApiKeysPath(infraDir);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const input = {
+    infraDir,
+    rootDir: infraDir,
+    stagingDir,
+    configurationRevisionId: "applied",
+    dataManagerEnvironment: {},
+  };
+  vi.spyOn(generation, "currentConfigurationGeneration").mockReturnValue("applied");
+  vi.spyOn(catalog, "readCatalogPinSet").mockReturnValue({
+    generationId: "pins",
+    transitous: {},
+  } as ReturnType<typeof catalog.readCatalogPinSet>);
+  vi.spyOn(catalog, "pinnedTransitousCommit").mockReturnValue(pins.transitousCommit);
+  vi.spyOn(catalog, "pinnedAtlasCommit").mockReturnValue(pins.atlasCommit);
+  vi.spyOn(portable, "createMotisPinnedBlobReader").mockReturnValue(readBlob);
+  const preview = () => inspectMotisPortableDestination(input);
+  await expect(
+    inspectMotisPortableDestination({
+      ...input,
+      dataManagerEnvironment: { TRANSITOUS_API_KEYS_PATH: "/custom" },
+    }),
+  ).rejects.toThrow(/standard host/);
+  writeFileSync(file, "{}", { mode: 0o600 });
+  await expect(preview()).rejects.toThrow(/missing feed credentials/);
+  writeFileSync(file, JSON.stringify(destinationCredentials));
+  fs.chmodSync(file, 0o640);
+  await expect(preview()).rejects.toThrow(/Unsafe/);
+  fs.chmodSync(file, 0o600);
+  const first = await preview();
+  expect(first.requiredCredentials).toEqual(["de/demo"]);
+  expect(JSON.stringify(first)).not.toContain("DESTINATION_PRIVATE_KEY");
+  const apply = (expectedFingerprint: string) =>
+    materializeMotisPortableDestination({
+      ...input,
+      expectedFingerprint,
+      archiveFingerprint: "d".repeat(64),
+    });
+  writeFileSync(`${file}.new`, JSON.stringify(destinationCredentials), { mode: 0o600 });
+  fs.renameSync(`${file}.new`, file);
+  await expect(apply(first.fingerprint)).rejects.toThrow(/prerequisites changed/);
+  await apply((await preview()).fingerprint);
+  expect(
+    readFileSync(join(stagingDir, ".openmapx-feed-proxy/feed-proxy-vars.json"), "utf8"),
+  ).toContain("DESTINATION_PRIVATE_KEY");
+});
 it("produces the actual candidate's nonsecret recipe and materializes different destination credentials offline", async () => {
   const source = await produce(),
     serialized = JSON.stringify(source.metadata);

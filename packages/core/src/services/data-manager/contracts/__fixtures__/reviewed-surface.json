@@ -161,10 +161,6 @@
     },
     {
       "method": "GET",
-      "path": "/transit/credentials"
-    },
-    {
-      "method": "GET",
       "path": "/transit/pins"
     },
     {

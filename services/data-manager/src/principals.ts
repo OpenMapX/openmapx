@@ -71,7 +71,6 @@ export const DATA_MANAGER_API_ROUTES: {
   syncTransit: true,
   restartMotis: true,
   inspectCatalogReview: true,
-  inspectTransitCredentials: true,
   proposeTransitBump: true,
   approveTransitBump: false,
 };
