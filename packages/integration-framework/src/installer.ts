@@ -1,7 +1,7 @@
 // Orchestrates installing, removing, validating, and bundling community
 // integrations under `custom_integrations/`. The CLI (`pnpm openmapx
 // integrations …`) and the operations agent's integration store
-// (`apps/ops-agent/src/integration-store.ts`) both call into this module so
+// (`packages/cli/src/lib/integration-store.ts`) both call into this module so
 // they share one source of truth.
 //
 // Community install/package entry points accept a prebuilt backend bundle,

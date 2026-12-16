@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { rememberExtensionMounts } from "@openmapx/cli/extension-resources";
 import {
   assertArtifactTargetLeaseForward,
   assertControlExecutionForward,
@@ -16,7 +17,6 @@ import {
   services,
 } from "@openmapx/core/server";
 import { composeImageNeeds } from "./compose-images";
-import { rememberExtensionMounts } from "./extension-resources-runtime";
 import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
 import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
 import {

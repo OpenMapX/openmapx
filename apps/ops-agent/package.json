@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@fastify/rate-limit": "11.2.2",
+    "@openmapx/cli": "workspace:^",
     "@openmapx/core": "workspace:^",
-    "@openmapx/integration-framework": "workspace:^",
     "fastify": "^5.12.7",
     "zod": "^4.6.5"
   },

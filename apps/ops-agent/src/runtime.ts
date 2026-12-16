@@ -40,14 +40,6 @@ export class OpsHostUpdateRequiredError extends Error {
   }
 }
 
-/** The agent cannot be replaced while it runs other operations. */
-export class OpsAgentBusyError extends Error {
-  constructor() {
-    super(OPS_PUBLIC_ERROR_MESSAGES.busy);
-    this.name = "OpsAgentBusyError";
-  }
-}
-
 export interface OpsExecutionContext {
   /** Resolved by the execution gate from the current registry and generation. */
   readonly serviceRemoval?: { owner: string | null; applied: boolean };

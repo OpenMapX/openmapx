@@ -22,7 +22,7 @@ import {
   extractIntegrationArchive,
   validateStagedIntegration,
 } from "@openmapx/integration-framework/installer";
-import { OpsAgentBusyError, type OpsRuntime } from "./runtime";
+import { boundedProblems, OpsAgentBusyError, syncDirectory } from "./extension-store";
 
 /**
  * The operations agent's installed integrations.
@@ -43,8 +43,6 @@ const INTEGRATION_ID = COMPONENT_ID_PATTERN;
 const STAGE = /^\.agent-stage-[a-f0-9]{24}$/;
 const BACKUP = /^\.agent-backup-([a-z0-9][a-z0-9-]{0,63})-(itx1_[a-f0-9]{24})$/;
 const MAX_ARTIFACT_BYTES = 200 * 1024 * 1024;
-const MAX_PROBLEMS = 64;
-const MAX_PROBLEM_LENGTH = 1_024;
 
 const PUBLISH_REJECTED = "The integration could not be installed";
 const OWNERSHIP_REJECTED = "The integration belongs to another owner";
@@ -112,25 +110,6 @@ interface Staged {
   manifest: Record<string, unknown>;
   files: IntegrationFileDigest[];
   source: IntegrationSource;
-}
-
-function syncDirectory(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function boundedProblems(problems: string[]): string[] {
-  return problems
-    .slice(0, MAX_PROBLEMS)
-    .map((problem) =>
-      problem.length > MAX_PROBLEM_LENGTH
-        ? `${problem.slice(0, MAX_PROBLEM_LENGTH - 1)}…`
-        : problem,
-    );
 }
 
 function sha256File(path: string): string {
@@ -649,16 +628,4 @@ export class IntegrationStore {
     for (const id of unreadable) if (!unrecorded.includes(id)) unrecorded.push(id);
     return { integrations, unrecorded: unrecorded.sort().slice(0, 256) };
   }
-}
-
-export function installIntegrationRuntime(runtime: OpsRuntime, store: IntegrationStore): void {
-  runtime["catalogIntegration.inspect"] = (operation, context) =>
-    store.inspect(operation, context.signal);
-  runtime["catalogIntegration.publish"] = (operation, context) =>
-    store.publish(operation, context.signal);
-  runtime["catalogIntegration.settle"] = (operation, context) =>
-    store.settle(operation, context.signal);
-  runtime["catalogIntegration.remove"] = (operation, context) =>
-    store.remove(operation, context.signal);
-  runtime["installedIntegrations.inspect"] = () => store.list();
 }

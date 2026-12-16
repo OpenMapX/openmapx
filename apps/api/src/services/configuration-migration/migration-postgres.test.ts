@@ -16,11 +16,9 @@ import { itemAt } from "@openmapx/core/item-at";
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { IntegrationStore } from "../../../../../packages/cli/src/lib/integration-store";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import {
-  IntegrationStore,
-  installIntegrationRuntime,
-} from "../../../../ops-agent/src/integration-store";
+import { installIntegrationRuntime } from "../../../../ops-agent/src/integration-store-runtime";
 import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
 import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";

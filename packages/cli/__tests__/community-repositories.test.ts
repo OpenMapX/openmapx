@@ -14,14 +14,15 @@ import { dirname, join } from "node:path";
 import { parseOpsResult } from "@openmapx/core/ops";
 import type { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { classify } from "../../../apps/ops-agent/src/admission";
+import { installCommunityRepositoryRuntime } from "../../../apps/ops-agent/src/community-repositories-runtime";
+import { createUnavailableRuntime } from "../../../apps/ops-agent/src/runtime";
+import { createTrustedConfigurationAuthorityLoader } from "../../../apps/ops-agent/src/trusted-configuration-authority";
 import {
   type CommunityRepositoryClone,
   CommunityRepositoryStore,
   communityRepositoryId,
-  installCommunityRepositoryRuntime,
-} from "./community-repositories";
-import { createUnavailableRuntime } from "./runtime";
-import { createTrustedConfigurationAuthorityLoader } from "./trusted-configuration-authority";
+} from "../src/lib/community-repositories";
 
 const URL = "https://github.com/example/community-services";
 const REPOSITORY = communityRepositoryId(URL);
@@ -639,7 +640,9 @@ describe("community repository store", () => {
   it("refuses changes while a transaction is pending or from another extension", async () => {
     const { store } = fixture({ [FIRST]: firstSnapshot, [SECOND]: secondSnapshot });
     const first = await publish(store, FIRST);
-    await expect(publish(store, SECOND)).rejects.toThrow("Operations service is busy");
+    const busy = publish(store, SECOND);
+    await expect(busy).rejects.toThrow("Operations service is busy");
+    await expect(busy.catch(classify)).resolves.toEqual({ errorClass: "busy", statusCode: 409 });
     await expect(
       store.remove({
         kind: "serviceRepository.remove",

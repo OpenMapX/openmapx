@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
-  constants,
   existsSync,
   fsyncSync,
   lstatSync,
@@ -26,10 +25,8 @@ import {
   type GitShallowCloneOptions,
   gitShallowCloneSnapshot,
 } from "@openmapx/core/server";
-import type { OwnedServiceResolver } from "./owned-services";
-import { OpsAgentBusyError, type OpsRuntime } from "./runtime";
-import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
-import { readCommunityRepository } from "./trusted-configuration-authority";
+import { boundedProblems, OpsAgentBusyError, syncDirectory } from "./extension-store";
+import { readCommunityRepository } from "./read-community-repository";
 
 /**
  * The operations agent's community service repositories.
@@ -52,8 +49,6 @@ const REPOSITORY = /^[a-f0-9]{16}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const BACKUP = /^\.backup-([a-f0-9]{16})-(txn1_[a-f0-9]{24})$/;
 const STAGE = /^\.stage-[a-f0-9]{24}$/;
-const MAX_PROBLEMS = 64;
-const MAX_PROBLEM_LENGTH = 1_024;
 // communityServices.inspect returns every installed manifest in one result of
 // at most 1 MiB, so installed manifests must fit with room to spare.
 const MAX_LISTED_MANIFEST_BYTES = 768 * 1024;
@@ -81,11 +76,26 @@ export type CommunityRepositoryClone = (
     Pick<GitShallowCloneOptions, "signal">,
 ) => Promise<{ directory: string; commit: string }>;
 
+interface OwnedServiceResolver {
+  inspectOwnedServices(signal: AbortSignal): Promise<readonly { serviceId: string }[]>;
+  inspectInventory?(signal: AbortSignal): Promise<{
+    services: readonly { serviceId: string }[];
+    unverifiedServiceIds: readonly string[];
+  }>;
+}
+
 export interface CommunityRepositoryStoreOptions {
   rootDir: string;
   /** Owner every checkout must have; the authority snapshot rejects anything else. */
   uid: number;
-  loadAuthority: () => Promise<TrustedConfigurationAuthoritySnapshot>;
+  loadAuthority: () => Promise<{
+    revisionId: string;
+    services: readonly coreServices.LoadedService[];
+    retiredServices?: readonly Omit<
+      OpsResultFor<"communityServices.inspect">["incompatible"][number],
+      "hasContainer"
+    >[];
+  }>;
   clone?: CommunityRepositoryClone;
   /**
    * Whether a directory exists on the host, as Docker would mount it. Without
@@ -96,15 +106,6 @@ export interface CommunityRepositoryStoreOptions {
 
 export function communityRepositoryId(canonicalUrl: string): string {
   return createHash("sha256").update(canonicalUrl).digest("hex").slice(0, 16);
-}
-
-function syncDirectory(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** Remove group and other write access, which the authority snapshot refuses. */
@@ -121,16 +122,6 @@ function normalizePermissions(directory: string): void {
 
 function manifestSize(manifest: unknown): number {
   return Buffer.byteLength(JSON.stringify(manifest));
-}
-
-function boundedProblems(problems: string[]): string[] {
-  return problems
-    .slice(0, MAX_PROBLEMS)
-    .map((problem) =>
-      problem.length > MAX_PROBLEM_LENGTH
-        ? `${problem.slice(0, MAX_PROBLEM_LENGTH - 1)}…`
-        : problem,
-    );
 }
 
 export class CommunityRepositoryStore {
@@ -733,34 +724,4 @@ export class CommunityRepositoryStore {
       incompatible,
     };
   }
-}
-
-export function installCommunityRepositoryRuntime(
-  runtime: OpsRuntime,
-  store: CommunityRepositoryStore,
-  owned: OwnedServiceResolver,
-): void {
-  runtime["serviceRepository.inspect"] = (operation, context) =>
-    store.inspect(operation, context.signal);
-  runtime["serviceRepository.publish"] = (operation, context) =>
-    store.publish(operation, context.signal);
-  runtime["serviceRepository.settle"] = (operation) => store.settle(operation);
-  runtime["serviceRepository.remove"] = async (operation, context) => {
-    const authority = await store.list();
-    const ids = [
-      ...authority.services
-        .filter((service) => service.repository === operation.repository)
-        .map((service) => {
-          const id = service.manifest.id;
-          if (typeof id !== "string") throw new Error("Repository service authority unavailable");
-          return id;
-        }),
-      ...authority.incompatible
-        .filter((service) => service.repository === operation.repository)
-        .map((service) => service.serviceId),
-    ];
-    // The agent holds the lease on every registered service while this runs.
-    return store.remove(operation, context.signal, owned, ids);
-  };
-  runtime["communityServices.inspect"] = (_operation, context) => store.list(owned, context.signal);
 }
