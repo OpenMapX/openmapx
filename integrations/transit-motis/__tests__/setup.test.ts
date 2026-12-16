@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import {
   assertTransitProviderContract,

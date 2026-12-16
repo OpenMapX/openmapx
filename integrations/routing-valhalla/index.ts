@@ -1,4 +1,4 @@
-import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type IntegrationContext,
   resolveIntegrationContributors,

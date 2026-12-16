@@ -9,7 +9,7 @@ import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stops } from "@motis-project/motis-client";
 import { applyDeutschlandticketFilter } from "@openmapx/core";
-import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type {
   AttributionIndexHandle,
   HostIntegrationContext,
