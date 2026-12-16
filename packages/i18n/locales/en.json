@@ -115,6 +115,7 @@
     },
     "rerouteFailed": "Couldn't find a new route. Retrying…",
     "offlineRouteContinuation": "Route continuation is available offline.",
+    "resumeRouteContinuation": "Continue guidance where you left off.",
     "offlineRerouteUnavailable": "Rerouting is unavailable offline. The current route is kept.",
     "offlineRerouteRetry": "Retry reroute",
     "offlineLiveDataUnavailable": "Live traffic, incidents, and alerts are not current.",

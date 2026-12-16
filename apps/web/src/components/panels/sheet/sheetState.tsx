@@ -85,20 +85,25 @@ export function detentFromSnapEvent(
 /**
  * Reports whether the observed element has scrolled out of the sheet's
  * scroller — drives the header morph and the docked action bar without reading
- * scroll offsets every frame.
+ * scroll offsets every frame. With `whole`, an element only partly on screen
+ * counts as out of view too.
  */
-export function useSheetSentinel(): { ref: RefCallback<HTMLElement>; passed: boolean } {
+export function useSheetSentinel({ whole = false }: { whole?: boolean } = {}): {
+  ref: RefCallback<HTMLElement>;
+  passed: boolean;
+} {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [passed, setPassed] = useState(false);
 
   useEffect(() => {
-    if (!el) return;
-    const io = new IntersectionObserver(([entry]) => entry && setPassed(!entry.isIntersecting), {
-      threshold: 0,
-    });
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => entry && setPassed(whole ? entry.intersectionRatio < 1 : !entry.isIntersecting),
+      { threshold: whole ? [0, 1] : 0 },
+    );
     io.observe(el);
     return () => io.disconnect();
-  }, [el]);
+  }, [el, whole]);
 
   return { ref: useCallback((node: HTMLElement | null) => setEl(node), []), passed };
 }

@@ -81,14 +81,18 @@ function toLngLat(value: maplibregl.LngLatLike): LngLat {
   return [value.lon, value.lat];
 }
 
+/** The most of a visible axis that breathing room may take from the framed box. */
+const MAX_INNER_SHARE = 0.5;
+
 /**
- * Scales one axis' breathing room down until the framed box keeps a positive
- * extent. MapLibre derives the zoom from `visible - inner` and bails on a
- * non-positive width, which a narrow phone plus a wide panel can produce.
+ * Scales one axis' breathing room down until the framed box keeps at least
+ * half of the visible strip. MapLibre derives the zoom from `visible - inner`:
+ * fixed breathing room in the short strip a small phone leaves between its
+ * top card and sheet would shrink the box to a few pixels and zoom far out.
  */
 function fitInner(near: number, far: number, visible: number): [number, number] {
   const total = near + far;
-  const budget = Math.max(0, visible - 1);
+  const budget = Math.max(0, visible * MAX_INNER_SHARE);
   if (total <= budget || total === 0) return [near, far];
   const scale = budget / total;
   return [near * scale, far * scale];

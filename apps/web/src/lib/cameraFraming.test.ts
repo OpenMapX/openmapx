@@ -139,13 +139,22 @@ describe("cameraForRequest", () => {
     expect(framedBoxCentre(call, ZERO)).toEqual([600, 400]);
   });
 
-  it("scales the breathing room down rather than asking for a non-positive extent", () => {
+  it("keeps half of a narrow visible strip for the box rather than the breathing room", () => {
     const fake = createFakeMap({ containerWidth: 320, containerHeight: 800 });
     const target: ResolvedPadding = { top: 0, bottom: 0, left: 200, right: 0 };
     cameraForRequest(fake.map, fitRequest(toInsets(80, 80), target));
     const call = lastBoundsCall(fake);
-    expect(call.padding.left).toBeCloseTo(259.5);
-    expect(320 - call.padding.left - call.padding.right).toBeCloseTo(1);
+    expect(call.padding.left).toBeCloseTo(230);
+    expect(320 - call.padding.left - call.padding.right).toBeCloseTo(60);
+  });
+
+  it("leaves room for a route between a phone's stop card and its sheet", () => {
+    // 320 × 568: the stop card and the sheet at its middle detent leave 170 px.
+    const fake = createFakeMap({ containerWidth: 320, containerHeight: 568 });
+    const target: ResolvedPadding = { top: 137, bottom: 261, left: 0, right: 0 };
+    cameraForRequest(fake.map, fitRequest(toInsets(80, 80), target));
+    const { padding } = lastBoundsCall(fake);
+    expect(568 - padding.top - padding.bottom).toBeCloseTo(85);
   });
 
   it("keeps the bearing the map is on, so an alignment survives the next framing", () => {

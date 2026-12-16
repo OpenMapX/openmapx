@@ -115,6 +115,7 @@
     },
     "rerouteFailed": "Keine neue Route gefunden. Wird erneut versucht…",
     "offlineRouteContinuation": "Die Route kann offline fortgesetzt werden.",
+    "resumeRouteContinuation": "Setze die Navigation dort fort, wo du aufgehört hast.",
     "offlineRerouteUnavailable": "Offline ist keine Neuberechnung möglich. Die aktuelle Route bleibt erhalten.",
     "offlineRerouteRetry": "Route neu berechnen",
     "offlineLiveDataUnavailable": "Live-Verkehr, Störungen und Warnungen sind nicht aktuell.",

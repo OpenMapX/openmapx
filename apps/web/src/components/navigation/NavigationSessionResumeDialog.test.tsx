@@ -1,22 +1,26 @@
-import type { NavigationSessionSnapshot } from "@openmapx/core";
+import { type NavigationSessionSnapshot, useNavigationStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NavigationSessionResumeDialog } from "./NavigationSessionResumeDialog";
 
 const snapshot = {
   route: { distance: 1000, summary: "via Main Street" },
 } as NavigationSessionSnapshot;
 
-function renderDialog(onResume = vi.fn(), onDiscard = vi.fn()) {
+function renderDialog(
+  onResume = vi.fn(),
+  onDiscard = vi.fn(),
+  route: NavigationSessionSnapshot["route"] = snapshot.route,
+) {
   return {
     onResume,
     onDiscard,
     ...render(
       <NextIntlClientProvider locale="en" messages={en}>
         <NavigationSessionResumeDialog
-          snapshot={snapshot}
+          snapshot={{ ...snapshot, route }}
           coverage={{ kind: "route-line-only", packageIds: [] }}
           onResume={onResume}
           onDiscard={onDiscard}
@@ -26,14 +30,29 @@ function renderDialog(onResume = vi.fn(), onDiscard = vi.fn()) {
   };
 }
 
+afterEach(() => useNavigationStore.setState({ connectivity: "online" }));
+
 describe("NavigationSessionResumeDialog", () => {
+  it("speaks of offline coverage and rerouting only while offline", () => {
+    useNavigationStore.setState({ connectivity: "offline" });
+    renderDialog();
+    const text = screen.getByTestId("navigation-session-resume-dialog").textContent;
+    expect(text).toContain("The route line is available, but the local map is not covered here.");
+    expect(text).toContain("Offline rerouting is unavailable.");
+  });
+
+  it("says nothing about offline use while online", () => {
+    renderDialog(vi.fn(), vi.fn(), { distance: 1000 } as NavigationSessionSnapshot["route"]);
+    const text = screen.getByTestId("navigation-session-resume-dialog").textContent ?? "";
+    expect(text).toContain("Continue guidance where you left off.");
+    expect(text).toContain("1.0 km");
+    expect(text).not.toMatch(/offline|not covered|not downloaded/i);
+  });
+
   it("requires explicit confirmation before resuming", () => {
     const { onResume } = renderDialog();
     expect(onResume).not.toHaveBeenCalled();
     expect(screen.getByTestId("navigation-session-resume-dialog")).toBeDefined();
-    expect(screen.getByTestId("navigation-session-resume-dialog").textContent).toContain(
-      "The route line is available, but the local map is not covered here.",
-    );
   });
 
   it("calls resume and discard actions", () => {
