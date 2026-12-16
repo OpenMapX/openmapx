@@ -494,6 +494,21 @@ describe("osrmService trips without a route", () => {
     });
   });
 
+  it.each(["NoTrips", "NoSegment"])("recognizes %s on a regional optimizer", async (code) => {
+    const regional = { ...osrmService, getCoverage: () => [{ outer: [], exclusions: [] }] };
+    vi.stubGlobal("fetch", async () => Response.json({ code }, { status: 400 }));
+    await expect(regional.optimizeRoute?.(waypoints, "driving")).resolves.toMatchObject({
+      routes: [],
+    });
+    await expect(osrmService.optimizeRoute?.(waypoints, "driving")).rejects.toThrow(
+      "OSRM trip error 400",
+    );
+    vi.stubGlobal("fetch", async () => Response.json({ code }, { status: 503 }));
+    await expect(regional.optimizeRoute?.(waypoints, "driving")).rejects.toThrow(
+      "OSRM trip error 503",
+    );
+  });
+
   it("fails on any other OSRM error", async () => {
     vi.stubGlobal("fetch", async () =>
       Response.json({ code: "InvalidQuery", message: "x" }, { status: 400 }),

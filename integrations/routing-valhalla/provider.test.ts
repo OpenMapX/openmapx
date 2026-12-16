@@ -894,6 +894,15 @@ describe("getRoute near a road closed to all but local access", () => {
     return { bodies, result };
   };
 
+  it("recognizes a disconnected regional optimization without masking outages", async () => {
+    const regional = { ...valhalla.service, getCoverage: () => [{ outer: [], exclusions: [] }] };
+    valhalla.answer = noPath;
+    await expect(regional.optimizeRoute?.(WPS, "driving")).resolves.toMatchObject({ routes: [] });
+    await expect(valhalla.service.optimizeRoute?.(WPS, "driving")).rejects.toThrow();
+    valhalla.answer = () => Response.json({ error_code: 442 }, { status: 503 });
+    await expect(regional.optimizeRoute?.(WPS, "driving")).rejects.toThrow();
+  });
+
   it("lets the destination snap onto the road and reach a street behind it", async () => {
     const { bodies } = await run([ok], { useLiveTraffic: true, localAccess });
     const body = nth(bodies, 0);

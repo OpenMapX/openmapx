@@ -286,6 +286,14 @@ describe("regional directions", () => {
     });
     expect(hosted).toHaveBeenCalledTimes(2);
   });
+  it("stops on an empty optimization within the extract", async () => {
+    const { request, hosted } = environment();
+    expect(
+      await request("13.4,52.5;13.5,52.5;13.6,52.5", undefined, "/directions/optimize"),
+    ).toMatchObject({ provider: "routing-local", routes: [] });
+    expect(hosted).not.toHaveBeenCalled();
+  });
+
   it("orders optimized directions before contacting an engine", async () => {
     const { request, local } = environment();
     expect(
