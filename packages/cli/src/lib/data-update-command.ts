@@ -18,7 +18,13 @@ import { DataUpdateFailure, runDataUpdate } from "./data-update";
 import { cliAcquisitionOptions } from "./execution-deadline";
 import { log } from "./output";
 import { repoPaths } from "./paths";
-import { buildServices, ServiceBuildExecutionError } from "./service-builds";
+import {
+  assertBuildConsumersStopped,
+  buildServices,
+  planServiceBuilds,
+  RunningBuildConsumers,
+  ServiceBuildExecutionError,
+} from "./service-builds";
 
 export async function runCliDataUpdate(options: {
   region?: string;
@@ -104,6 +110,23 @@ export async function runCliDataUpdate(options: {
   });
   if (store.read()) throw Error("Retained Full Update permits observation only");
   let lease: control.TargetLeaseAuthority | undefined = context.lease;
+  let ordinaryFailure = false;
+  const settle = async (receipt: ops.DataWorkflowReceipt, completed: boolean) => {
+    // All three source jobs published before target acquisition. A refused
+    // build is contained, never evidence that the whole update did nothing.
+    await control.retainControlEffectReceipt(authority, {
+      outcome: completed ? "committed" : "contained",
+      publication: "committed",
+      receipt: { kind: "ops-result", result: { completed, dataWorkflow: receipt } },
+    });
+    if (lease) {
+      await control.settleArtifactTargetLeaseChild(
+        lease,
+        await control.verifyControlEffectSettlement(context.installation, authority.execution),
+      );
+      await releaseOwned(lease);
+    }
+  };
   try {
     const receipt = await runDataUpdate(
       {
@@ -127,23 +150,31 @@ export async function runCliDataUpdate(options: {
         },
         async build(input) {
           control.assertDataUpdateSources(authority);
-          if (!lease)
-            lease = await control.acquireArtifactTargetLease({
-              serviceIds: control.controlRegisteredServiceIds(context.installation),
-              owner: authority,
-              dataManager: options.transport,
-              signal: cliAcquisitionOptions().signal,
-            });
           try {
-            return (
+            const builds = await planServiceBuilds({ mode: "all" });
+            await assertBuildConsumersStopped(builds.map((item) => item.id));
+            if (!lease)
+              lease = await control.acquireArtifactTargetLease({
+                serviceIds: control.controlRegisteredServiceIds(context.installation),
+                owner: authority,
+                dataManager: options.transport,
+                signal: cliAcquisitionOptions().signal,
+              });
+            const batch = (
               await buildServices({
                 mode: "all",
                 region: input.region,
                 continueOnError: input.continueOnError,
               })
             ).serviceBatch;
+            ordinaryFailure = batch.outcome !== "success";
+            return batch;
           } catch (error) {
-            if (error instanceof ServiceBuildExecutionError) return error.result.serviceBatch;
+            if (error instanceof RunningBuildConsumers) ordinaryFailure = true;
+            if (error instanceof ServiceBuildExecutionError && !error.interrupted) {
+              ordinaryFailure = true;
+              return error.result.serviceBatch;
+            }
             throw error;
           }
         },
@@ -200,21 +231,18 @@ export async function runCliDataUpdate(options: {
         },
       },
     );
-    await control.retainControlEffectReceipt(authority, {
-      outcome: "committed",
-      publication: "committed",
-      receipt: { kind: "ops-result", result: { completed: true, dataWorkflow: receipt } },
-    });
-    if (lease) {
-      await control.settleArtifactTargetLeaseChild(
-        lease,
-        await control.verifyControlEffectSettlement(context.installation, authority.execution),
-      );
-      await releaseOwned(lease);
-    }
+    await settle(receipt, true);
     return receipt;
   } catch (error) {
-    if (error instanceof DataUpdateFailure) throw error;
+    if (error instanceof DataUpdateFailure) {
+      if (
+        ordinaryFailure &&
+        (error.receipt.phase === "build" ||
+          (error.receipt.phase === "link" && error.receipt.revisionId))
+      )
+        await settle(error.receipt, false);
+      throw error;
+    }
     throw new DataUpdateFailure(
       store.read() ?? {
         version: 1,

@@ -820,18 +820,27 @@ function receiptSettlement(
         throw Error("Expected the host service update's final generation");
       return { outcome: "committed", publication: "committed" };
     case "ops-result": {
-      // The host CLI's import is no operation of the agent's protocol.
+      // Host updates publish source data before a build can be refused.
+      if (handle.kind === "data.update") {
+        const update = z
+          .strictObject({ completed: z.boolean(), dataWorkflow: dataWorkflowReceiptSchema })
+          .parse(receipt.result);
+        const workflow = update.dataWorkflow;
+        if (
+          !update.completed &&
+          (handle.installation.installation.role !== "host-cli" ||
+            workflow.children.length !== 3 ||
+            workflow.children.some((child) => child.status !== "succeeded") ||
+            !(workflow.phase === "build" || (workflow.phase === "link" && workflow.revisionId)))
+        )
+          throw Error("Unverified host build failure");
+        receipt.result = update;
+        return { outcome: update.completed ? "committed" : "contained", publication: "committed" };
+      }
       receipt.result =
         handle.kind === "artifactTransfer.import"
           ? artifactPublicationResultSchema.parse(receipt.result)
-          : handle.kind === "data.update"
-            ? z
-                .strictObject({
-                  completed: z.literal(true),
-                  dataWorkflow: dataWorkflowReceiptSchema,
-                })
-                .parse(receipt.result)
-            : parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
+          : parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
       const result = receipt.result as { outcome?: string };
       // A restored import published nothing.
       if (handle.kind === "artifactTransfer.import" && result.outcome === "not_committed")
