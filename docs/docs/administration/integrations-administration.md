@@ -44,7 +44,7 @@ If a change fails, check [Activity](./monitoring.md) before trying again.
 
 Open the feature, for example **Geocoding → Configuration → Provider order**. For geocoding, only listed providers participate. Use **Add** under **Available** and move your preferred provider up. With only `geocoding-maptiler` selected, enabling `geocoding-photon` alone has no effect on that order. Review [search suggestions](../guides/geocoders.md) separately, especially when keeping queries local.
 
-For [directions](../guides/routing-engines.md) and [transit](../guides/transit-engines.md), a trip crossing the edge of a known region can reach another enabled provider even when the local engine is healthy. Check hosted fallback permissions before relying on a local engine for privacy.
+For [directions](../guides/routing-engines.md) and [transit](../guides/transit-engines.md), a trip crossing the edge of a known region can reach another enabled provider even when the local engine is healthy. Even inside the street extract, an empty managed MOTIS plan can reach another provider. Check hosted fallback permissions before relying on a local engine for privacy.
 
 For features that append newly installed providers, moving one to the bottom still allows requests to reach it. Disable providers you cannot use. A provider marked **Not loaded** keeps its position for the next successful load. A host override makes the order read-only.
 
