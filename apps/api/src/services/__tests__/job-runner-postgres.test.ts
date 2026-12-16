@@ -966,7 +966,7 @@ describe.skipIf(
     const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
     async function seedObserved(status: "running" | "cancel_pending") {
       const job = await seed(
-        "compose.render",
+        "service.apply",
         {
           observation: {
             state: "unknown",
