@@ -241,7 +241,7 @@ describe("applyGeneratedHardlinks", () => {
       fingerprint: "b".repeat(64),
     };
     const leaseId = "22222222-2222-4222-8222-222222222222";
-    vi.mocked(currentHostLease).mockReturnValue({ leaseId, owner });
+    vi.mocked(currentHostLease).mockReturnValue({ leaseId, owner, targets: ["data-manager"] });
     const dataManager = await fakeDataManager();
     try {
       await applyGeneratedHardlinks({

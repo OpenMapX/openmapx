@@ -64,6 +64,21 @@ const roleStateSchema = z.strictObject({
   createdHere: z.boolean().optional(),
 });
 type RoleState = z.infer<typeof roleStateSchema>;
+export const roleGrantSchema = roleStateSchema.pick({
+  role: true,
+  schemas: true,
+  searchPath: true,
+});
+
+/** A retained role no longer has a checkout to reprovision its grants from. */
+export function recordedRoleGrant(infraDir: string, extensionId: string, role: string) {
+  const state = readRoleState(statePath(infraDir, role), effectiveUid());
+  if (!state) return null;
+  if (state.extensionId !== extensionId || state.role !== role || state.pending)
+    throw Error("Cannot establish previous extension database grants");
+  const { schemas, searchPath } = state;
+  return { role, schemas, searchPath };
+}
 
 const SCRAM_ITERATIONS = 4096;
 
@@ -164,7 +179,7 @@ type Inspection =
 
 const TAG = /^openmapx:extension=([a-z0-9]+(?:-[a-z0-9]+)*);schemas=[a-z0-9_,]*$/;
 
-function parseInspection(stdout: string): Inspection {
+export function parseRoleInspection(stdout: string): Inspection {
   const [answer, tag] = stdout.split("\n");
   if (answer === "absent") return { state: "absent" };
   if (answer === "untagged") return { state: "foreign" };
@@ -223,12 +238,36 @@ export async function provisionExtensionDatabaseRoles(
       `The database roles of extension "${extensionId}" cannot be provisioned: ${problems.join("; ")}`,
     );
   }
+  return provisionRoles(infraDir, extensionId, helper, roles);
+}
+
+export async function restoreRoleGrants(
+  infraDir: string,
+  extensionId: string,
+  helper: ExtensionRoleHelper,
+  grants: z.infer<typeof roleGrantSchema>[],
+) {
+  const roles = grants.map((grant) => {
+    const { role, schemas, searchPath } = roleGrantSchema.parse(grant);
+    if (readRoleState(statePath(infraDir, role), effectiveUid())?.extensionId !== extensionId)
+      throw Error("Missing extension database role state");
+    return { name: role, createSchemas: schemas, searchPath };
+  });
+  return provisionRoles(infraDir, extensionId, helper, roles);
+}
+
+async function provisionRoles(
+  infraDir: string,
+  extensionId: string,
+  helper: ExtensionRoleHelper,
+  roles: { name: string; createSchemas: string[]; searchPath: string[] }[],
+): ReturnType<typeof provisionExtensionDatabaseRoles> {
   if (roles.length === 0) return { roles: [], refused: [] };
 
   const inspections = new Map<string, Inspection>();
   const refused: RefusedDatabaseRole[] = [];
   for (const role of roles) {
-    const inspection = parseInspection(
+    const inspection = parseRoleInspection(
       await helper.run(["inspect", role.name], { timeoutMs: EXTENSION_ROLE_PROVISION_TIMEOUT_MS }),
     );
     inspections.set(role.name, inspection);
@@ -332,7 +371,7 @@ async function recordedRoles(
   for (const role of candidates) {
     const state = tryReadRoleState(statePath(infraDir, role), uid);
     if (state === "unreadable") {
-      const inspection = parseInspection(
+      const inspection = parseRoleInspection(
         await helper.run(["inspect", role], { timeoutMs: EXTENSION_ROLE_PROVISION_TIMEOUT_MS }),
       );
       if (inspection.state === "tagged" && inspection.extensionId === extensionId)

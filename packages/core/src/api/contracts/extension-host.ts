@@ -76,7 +76,26 @@ export const hostExtensionValues = z
     ]),
   )
   .max(256);
+export const extensionClaims = z
+  .array(
+    z.strictObject({
+      kind: z.enum(["extension", "service", "integration", "database-role", "database-schema"]),
+      name: z.string().min(1).max(256),
+      source: z.string().min(1).max(8192),
+    }),
+  )
+  .max(2048);
 export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("preflight"),
+    target: installedTarget.extend({
+      operation: z.enum(["enable", "disable", "remove", "purge", "settings", "resume"]),
+      transactionId: z
+        .string()
+        .regex(/^txn1_[a-f0-9]{24}$/)
+        .optional(),
+    }),
+  }),
   z.strictObject({
     action: z.literal("reconcile"),
     target: z.strictObject({
@@ -99,6 +118,7 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("preview"),
     inspections: hostInspections,
+    includeTransfers: z.literal(true).optional(),
     target: adminExtensionPreviewRequestSchema.refine(oneSelector),
   }),
   z.strictObject({
@@ -120,7 +140,12 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
     catalogUrl: extensionLocatorSchema.optional(),
     installedVersion: z.string().nullable(),
   }),
-  z.strictObject({ outcome: z.literal("preview"), preview: adminExtensionInstallPreviewSchema }),
+  z.strictObject({
+    outcome: z.literal("preview"),
+    preview: adminExtensionInstallPreviewSchema,
+    transfers: hostExtensionValues.optional(),
+  }),
+  z.strictObject({ outcome: z.literal("admitted"), claims: extensionClaims }),
   z.strictObject({ outcome: z.literal("reconciled") }),
   z.strictObject({ outcome: z.literal("queued"), jobId: z.uuid() }),
   z.strictObject({

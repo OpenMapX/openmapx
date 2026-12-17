@@ -506,6 +506,92 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await x.loads()).toBe(false);
     });
 
+    it.each([true, false])(
+      "disables a published update after a denial (SQL advanced=%s)",
+      async (committed) => {
+        const x = setup(committed ? "maps-advanced" : "maps-prior");
+        x.publish("install", null, x.next);
+        await x.reconcile();
+        const update = {
+          ...x.next,
+          transactionId: `txn1_${"b".repeat(24)}`,
+          manifest: { ...x.next.manifest, version: "2.0.0" },
+        };
+        x.publish("update", x.next, update);
+        if (committed) await x.reconcile(update);
+        state.critical.set(x.id, { reason: "critical" });
+        try {
+          await expect(x.reconcile(update)).rejects.toThrow(/critical/);
+          const disabled = {
+            ...update,
+            state: "disabled" as const,
+            transactionId: `txn1_${"c".repeat(24)}`,
+          };
+          x.publish("disable", x.next, disabled);
+          const live = services.readExtensionRecord(infra, x.id);
+          if (!live?.pending) throw Error("missing transition");
+          live.pending.superseded = update.transactionId;
+          x.write(live);
+          const [current] = await db
+            .select()
+            .from(installedExtension)
+            .where(eq(installedExtension.id, x.id));
+          await db
+            .update(installedExtension)
+            .set({ lastOperationId: `txn1_${"d".repeat(24)}` })
+            .where(eq(installedExtension.id, x.id));
+          await expect(x.reconcile(disabled)).rejects.toThrow(/decision/);
+          await db
+            .update(installedExtension)
+            .set({ lastOperationId: current?.lastOperationId ?? null })
+            .where(eq(installedExtension.id, x.id));
+          await reload(await x.reconcile(disabled));
+          expect(await x.loads()).toBe(false);
+          expect(
+            await db.select().from(installedExtension).where(eq(installedExtension.id, x.id)),
+          ).toMatchObject([{ enabled: false, lastOperationId: disabled.transactionId }]);
+        } finally {
+          state.critical.clear();
+        }
+      },
+    );
+    it("rechecks a published enable before host recovery and admits only its own transaction", async () => {
+      const x = setup("maps-resume");
+      x.publish("install", null, x.next);
+      await x.reconcile();
+      const disabled = {
+        ...x.next,
+        state: "disabled" as const,
+        transactionId: `txn1_${"b".repeat(24)}`,
+      };
+      x.publish("disable", x.next, disabled);
+      await reload(await x.reconcile(disabled));
+      const enabled = { ...x.next, transactionId: `txn1_${"c".repeat(24)}` };
+      x.publish("enable", disabled, enabled);
+      const { admitHostExtension } = await import("./extension-host-admission");
+      const preflight = (transactionId: string) =>
+        admitHostExtension({
+          action: "preflight",
+          target: { id: x.id, operation: "resume", transactionId },
+        });
+      expect(await preflight(disabled.transactionId)).toMatchObject({ outcome: "refused" });
+      state.critical.set(x.id, { reason: "critical" });
+      try {
+        expect(await preflight(enabled.transactionId)).toMatchObject({
+          outcome: "refused",
+          reason: "revoked",
+        });
+        await expect(x.reconcile(enabled)).rejects.toThrow(/critical/);
+      } finally {
+        state.critical.delete(x.id);
+      }
+      expect(await preflight(enabled.transactionId)).toMatchObject({ outcome: "admitted" });
+      const job = await x.reconcile(enabled);
+      expect(await x.reconcile(enabled)).toBe(job);
+      await reload(job);
+      expect(await x.loads()).toBe(true);
+    });
+
     it("refuses reconciliation while a release update is open", async () => {
       const x = setup("maps-update");
       x.write();

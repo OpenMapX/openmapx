@@ -1,0 +1,128 @@
+import { randomBytes } from "node:crypto";
+import { services } from "@openmapx/core/server";
+import {
+  collectSettings,
+  readSettingFromStandardInput,
+  refuseSecretsOnCommandLine,
+} from "./extension-admin";
+import { keyBytes } from "./extension-overlay";
+
+type Decision = services.ExtensionDecision;
+type Values = ReturnType<typeof services.readExtensionValues>;
+type Entry = NonNullable<Decision["manifest"]["config"]>[number];
+export type SettingInputs = { set?: string[]; setFile?: string[] };
+const hostKey = (e: Entry) =>
+  e.targets.some((t) => "capability" in t || t.component.startsWith("service:"));
+export async function stageHostValues(
+  infra: string,
+  record: services.ExtensionRecord,
+  inputs: SettingInputs,
+  inspected: ReadonlyMap<string, { manifest: services.ServiceManifest }>,
+  transfers: Values = [],
+) {
+  const { id, previous, next, pending } = record;
+  if (!pending) throw Error("Expected an extension decision");
+  const config = next.manifest.config ?? [];
+  const collected = collectSettings(inputs.set, inputs.setFile);
+  refuseSecretsOnCommandLine({ settings: config }, collected);
+  if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
+  const supplied = collected.settings ?? {};
+  const old = new Map(
+    (previous ? services.readExtensionValues(infra, previous) : []).map((v) => [v.key, v]),
+  );
+  const manifests = new Map([...inspected].map(([id, s]) => [id, s.manifest]));
+  const saved: Values = [],
+    deltas: Values = [];
+  for (const key of Object.keys(supplied)) {
+    const entry = config.find((c) => c.key === key);
+    if (!entry || entry.generated || (!hostKey(entry) && pending.action === "settings"))
+      throw Error("Setting is unknown, generated or managed by Admin");
+  }
+  if (pending.action === "settings" && !Object.keys(supplied).length)
+    throw Error("No settings supplied");
+  if (pending.action === "settings") {
+    const changed = new Set(
+      config
+        .filter((e) => Object.hasOwn(supplied, e.key))
+        .flatMap((e) => services.settingServiceTargets(id, e.targets))
+        .map((t) => t.serviceId),
+    );
+    pending.changedServices = [...changed];
+    pending.consumers = pending.consumers?.filter((c) => changed.has(c));
+    pending.addedRoots = [];
+  }
+  for (const entry of config) {
+    const { key } = entry;
+    const host = hostKey(entry);
+    const integration = entry.targets.some(
+      (t) => "component" in t && t.component.startsWith("integration:"),
+    );
+    let value = old.get(key) ?? transfers.find((v) => v.key === key);
+    let text = Object.hasOwn(supplied, key) ? supplied[key] : undefined;
+    if (value && "sealed" in value !== !!entry.secret) value = undefined;
+    if (!value && host && text === undefined) {
+      if (entry.generated) text = randomBytes(services.GENERATED_SECRET_BYTES).toString("hex");
+      else text = entry.default;
+    }
+    if (text !== undefined) {
+      if (
+        text.length > 16384 ||
+        text.includes("\0") ||
+        (!text && (entry.secret || entry.default !== ""))
+      )
+        throw Error("Invalid extension setting");
+      value = entry.secret
+        ? {
+            key,
+            sealed: services.sealSecret(
+              keyBytes(infra),
+              text,
+              services.extensionSettingAad(id, key),
+            ),
+          }
+        : { key, value: text };
+    }
+    if (!value && services.entryRequired(next.manifest, entry, manifests))
+      throw Error("A required extension setting is missing");
+    if (!value) continue;
+    for (const target of services.settingServiceTargets(id, entry.targets)) {
+      if (process.env[services.serviceConfigEnvName(target.serviceId, target.key)] !== undefined)
+        throw Error("A managed extension setting has an environment override");
+      if (
+        "value" in value &&
+        value.value &&
+        !services.validateTrustedConfigurationValues(
+          { [target.key]: value.value },
+          manifests.get(target.serviceId)?.configSchema,
+        )
+      )
+        throw Error("Invalid extension setting");
+    }
+    if (host && !("value" in value && value.value === "")) saved.push(value);
+    if (integration && (host || text !== undefined || old.has(key))) deltas.push(value);
+  }
+  // A dropped generated key may still seal retained data. It has no
+  // recipients until a later manifest declares it again.
+  const dormant = [...old.values()].filter(
+    (item) =>
+      "sealed" in item &&
+      !config.some((e) => e.key === item.key) &&
+      (previous?.dormantGenerated?.includes(item.key) ||
+        previous?.manifest.config?.some((e) => e.key === item.key && e.generated)),
+  );
+  if (dormant.length) next.dormantGenerated = dormant.map((v) => v.key);
+  saved.push(...dormant);
+  if (saved.length)
+    services.writeExtensionValues(
+      infra,
+      next.manifest,
+      next.transactionId,
+      saved,
+      next.dormantGenerated,
+    );
+  next.settingsRef = saved.length ? next.transactionId : null;
+  if (deltas.length) {
+    pending.deltaRef = `txn1_${randomBytes(12).toString("hex")}`;
+    services.writeExtensionValues(infra, next.manifest, pending.deltaRef, deltas);
+  }
+}

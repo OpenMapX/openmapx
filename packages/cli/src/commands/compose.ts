@@ -9,6 +9,7 @@ import { containerBindMounts } from "../lib/container-mounts";
 import { assertCliDeploymentSecrets } from "../lib/deployment-secret-policy";
 import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from "../lib/docker";
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
+import { overlayHostValues } from "../lib/extension-overlay";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
 import { refuseInAgent } from "../lib/host-only";
@@ -57,6 +58,7 @@ const {
 } = coreServices;
 
 export interface RenderRepoOptions {
+  extensionTransactionId?: string;
   rootDir?: string;
   domain?: string;
   services?: string[];
@@ -472,6 +474,7 @@ export async function renderComposeWithWriter(
       ? {}
       : { restoreInstanceRunId: opts.restoreInstanceRunId }),
   };
+  overlayHostValues(paths.infraDir, configuration.input, opts.extensionTransactionId);
   const acquire = (references: Readonly<Record<string, string>>) =>
     pulledImageIds(references, services, { infraDir: paths.infraDir, warn: log.warn });
   const engines = await coreServices.holdEngineServices(

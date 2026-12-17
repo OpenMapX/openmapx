@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -7,11 +7,14 @@ import {
 } from "@openmapx/extension-contracts/extension";
 import { approvedGrantsSchema } from "@openmapx/extension-contracts/grants";
 import z from "zod/v4";
-import { hostExtensionValues as values } from "../api/contracts/extension-host";
+import { extensionClaims, hostExtensionValues as values } from "../api/contracts/extension-host";
 import { componentIdSchema } from "../component-id";
+import { executionRefSchema } from "../ops/execution-ref";
 import { atomicWrite, fsyncTrustedDirectory } from "../release-files";
 import { agentStatePaths } from "./agent-state";
+import { capabilitySecretKey, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import { readOwnedStateFile } from "./deployment";
+import { roleGrantSchema } from "./extension-database-provisioning";
 import { assertOwnDirectory } from "./integration-records";
 
 const transactionId = z.string().regex(/^txn1_[a-f0-9]{24}$/);
@@ -27,6 +30,7 @@ const decision = z.strictObject({
   approvedGrants: approvedGrantsSchema,
   state: z.enum(["enabled", "disabled", "retained"]),
   settingsRef: transactionId.nullable(),
+  dormantGenerated: z.array(z.string().min(1).max(64)).max(256).optional(),
   // Sorted file lists are already recorded by the children. Pin their digest
   // and keep each child's original transaction after it settles.
   repositories: z.record(
@@ -45,16 +49,8 @@ const decision = z.strictObject({
     }),
   ),
   // Removal keeps source-bound names, including roles no longer in the checkout.
-  retainedClaims: z
-    .array(
-      z.strictObject({
-        kind: z.enum(["extension", "service", "integration", "database-role", "database-schema"]),
-        name: z.string().min(1).max(256),
-        source: z.string().min(1).max(8192),
-      }),
-    )
-    .max(2048)
-    .optional(),
+  retainedClaims: extensionClaims.optional(),
+  retainedVolumes: names.optional(),
 });
 const recordSchema = z
   .strictObject({
@@ -70,11 +66,39 @@ const recordSchema = z
         selectionBefore: z.strictObject({ source: z.enum(["env", "file", "default"]), roots: ids }),
         addedRoots: ids,
         runningBefore: ids,
+        revisionBefore: z
+          .string()
+          .regex(/^cfg1_[A-Za-z0-9_-]{43}$/)
+          .optional(),
+        revision: z
+          .string()
+          .regex(/^cfg1_[A-Za-z0-9_-]{43}$/)
+          .optional(),
+        deltaRef: transactionId.optional(),
+        superseded: transactionId.optional(),
+        consumers: ids.optional(),
+        changedServices: ids.optional(),
+        fence: z
+          .strictObject({
+            id: z.uuid(),
+            owner: executionRefSchema,
+            phase: z.enum(["preparing", "prepared", "applied"]),
+          })
+          .optional(),
+        roles: names.optional(),
+        backup: z
+          .strictObject({
+            name: z.string().min(1).max(256),
+            services: ids,
+            complete: z.boolean(),
+          })
+          .optional(),
         resourcesBefore: z.strictObject({
           volumes: names,
           networks: names,
           roles: names,
           schemas: names,
+          grants: z.array(roleGrantSchema).max(1024).optional(),
         }),
       })
       .nullable(),
@@ -85,6 +109,18 @@ const recordSchema = z
     if (
       pending.transactionId !== next.transactionId ||
       previous?.transactionId === next.transactionId
+    )
+      return false;
+    if (
+      pending.backup &&
+      (pending.action !== "update" || (!pending.backup.complete && pending.phase !== "prepared"))
+    )
+      return false;
+    if (
+      pending.superseded &&
+      (pending.action !== "disable" ||
+        pending.phase !== "published" ||
+        pending.superseded === next.transactionId)
     )
       return false;
     switch (pending.action) {
@@ -160,8 +196,7 @@ export function readExtensionRecord(infraDir: string, id: string): ExtensionReco
   return parsed.data;
 }
 
-/** Nothing in flight, including an already published decision waiting for reload, can be backed up. */
-export function stableExtensionRecords(infraDir: string) {
+export function extensionRecords(infraDir: string) {
   const dir = agentStatePaths(infraDir).extensions;
   if (!existsSync(dir)) return [];
   assertOwnDirectory(dir, process.geteuid?.() ?? 0);
@@ -173,6 +208,13 @@ export function stableExtensionRecords(infraDir: string) {
     if (!name.endsWith(".json")) throw invalid();
     const record = readExtensionRecord(infraDir, name.slice(0, -5));
     if (!record) throw invalid();
+    return record;
+  });
+}
+
+/** Nothing in flight, including an already published decision waiting for reload, can be backed up. */
+export function stableExtensionRecords(infraDir: string) {
+  return extensionRecords(infraDir).map((record) => {
     if (record.pending)
       throw new Error("Extension change in progress. Finish recovery before backing up.");
     return record.next;
@@ -215,13 +257,22 @@ export function hostOnlyGeneratedKeys({ previous, next }: ExtensionRecord) {
     .map((entry) => entry.key);
 }
 
-function checkedValues(manifest: ExtensionDecision["manifest"], input: unknown) {
+function checkedValues(
+  manifest: ExtensionDecision["manifest"],
+  input: unknown,
+  dormant: readonly string[] = [],
+) {
   const parsed = values.parse(input);
   const keys = new Set<string>();
   for (const item of parsed) {
     const definition = manifest.config?.find((entry) => entry.key === item.key);
     const sealed = "sealed" in item;
-    if (!definition || keys.has(item.key) || (definition.secret === true) !== sealed)
+    if (
+      keys.has(item.key) ||
+      (definition
+        ? (definition.secret === true) !== sealed
+        : !sealed || !dormant.includes(item.key))
+    )
       throw new Error("Extension settings do not match the manifest");
     keys.add(item.key);
   }
@@ -233,9 +284,10 @@ export function writeExtensionValues(
   manifest: ExtensionDecision["manifest"],
   ref: string,
   input: z.infer<typeof values>,
+  dormant?: readonly string[],
 ) {
   const path = privatePath(infraDir, manifest.id, ref);
-  const bytes = JSON.stringify(checkedValues(manifest, input));
+  const bytes = JSON.stringify(checkedValues(manifest, input, dormant));
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
   ensureDirectory(dirname(dirname(path)));
   ensureDirectory(dirname(path));
@@ -246,7 +298,7 @@ export function writeExtensionValues(
 }
 export function readExtensionValues(
   infraDir: string,
-  { manifest, settingsRef }: ExtensionDecision,
+  { manifest, settingsRef, dormantGenerated }: ExtensionDecision,
 ) {
   if (!settingsRef) return [];
   const path = privatePath(infraDir, manifest.id, settingsRef);
@@ -254,7 +306,7 @@ export function readExtensionValues(
   assertOwnDirectory(dirname(path), process.geteuid?.() ?? 0);
   const bytes = readOwnedStateFile(path, maxBytes, () => true);
   if (!bytes) throw new Error("Missing private extension settings");
-  return checkedValues(manifest, JSON.parse(bytes.toString("utf8")));
+  return checkedValues(manifest, JSON.parse(bytes.toString("utf8")), dormantGenerated);
 }
 
 export function extensionSettingsEntry(infraDir: string) {
@@ -290,6 +342,41 @@ export function restoreExtensionValues(
   for (const [i, record] of required.entries()) {
     const row = rows[i];
     if (!row) throw invalid();
-    writeExtensionValues(infraDir, record.manifest, row.ref, row.values);
+    writeExtensionValues(infraDir, record.manifest, row.ref, row.values, record.dormantGenerated);
   }
+}
+
+/** Forget a completed purge or an undone fresh install under the writer's lease. */
+export function deleteExtensionRecord(infraDir: string, id: string, expected: string) {
+  const record = readExtensionRecord(infraDir, id);
+  if (!record?.pending || record.pending.transactionId !== expected) throw invalid();
+  const file = recordPath(infraDir, id);
+  rmSync(file);
+  fsyncTrustedDirectory(dirname(file));
+}
+
+export function forgetExtensionValues(infraDir: string, id: string, ref: string) {
+  const file = privatePath(infraDir, id, ref);
+  if (!existsSync(file)) return;
+  assertOwnDirectory(dirname(dirname(file)), process.geteuid?.() ?? 0);
+  assertOwnDirectory(dirname(file), process.geteuid?.() ?? 0);
+  rmSync(file, { force: true });
+  fsyncTrustedDirectory(dirname(file));
+}
+
+export function settingServiceTargets(
+  extensionId: string,
+  targets: NonNullable<ExtensionDecision["manifest"]["config"]>[number]["targets"],
+) {
+  return targets.flatMap((t) => {
+    if ("capability" in t)
+      return Object.entries(PLATFORM_CAPABILITY_CONSUMERS).flatMap(([serviceId, consumed]) =>
+        consumed.includes(t.capability)
+          ? [{ serviceId, key: capabilitySecretKey(t.capability, extensionId) }]
+          : [],
+      );
+    return t.component.startsWith("service:")
+      ? [{ serviceId: t.component.slice(8), key: t.key }]
+      : [];
+  });
 }

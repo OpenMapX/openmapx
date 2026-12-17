@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { overlayHostValues } from "../lib/extension-overlay";
 import { readInfraEnv } from "../lib/infra-env";
 import { repoPaths } from "../lib/paths";
 import { applyServiceSelection } from "../lib/service-selection";
@@ -168,6 +169,7 @@ export async function renderCandidate(input: {
     release,
     env,
   };
+  overlayHostValues(infraDir, configuration.input, undefined, env);
   const referenceOf = (id: string): string => {
     const service = services.find((entry) => entry.manifest.id === id);
     if (!service) throw new Error(`Rendered service ${id} is not registered`);

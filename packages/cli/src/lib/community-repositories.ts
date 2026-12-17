@@ -21,7 +21,7 @@ import {
   type GitShallowCloneOptions,
   gitShallowCloneSnapshot,
 } from "@openmapx/core/server";
-import { boundedProblems, OpsAgentBusyError, syncDirectory } from "./extension-store";
+import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "./extension-store";
 import { readCommunityRepository } from "./read-community-repository";
 
 /**
@@ -429,8 +429,11 @@ export class CommunityRepositoryStore {
   publish(
     operation: Extract<OpsOperation, { kind: "serviceRepository.publish" }>,
     signal: AbortSignal,
+    transactionId?: string,
   ): Promise<OpsResultFor<"serviceRepository.publish">> {
     return this.serialize(async () => {
+      if (transactionId !== undefined && !/^txn1_[a-f0-9]{24}$/.test(transactionId))
+        throw Error("Invalid transaction id");
       const { canonical } = assertAllowedGitUrl(operation.url);
       if (canonical !== operation.url) throw new Error(PUBLISH_REJECTED);
       const repository = communityRepositoryId(canonical);
@@ -487,7 +490,7 @@ export class CommunityRepositoryStore {
               }
             : null;
         pending = {
-          transactionId: `txn1_${randomBytes(12).toString("hex")}`,
+          transactionId: transactionId ?? `txn1_${randomBytes(12).toString("hex")}`,
           phase: "prepared",
           previous,
           next: {
@@ -592,6 +595,7 @@ export class CommunityRepositoryStore {
     signal: AbortSignal = AbortSignal.timeout(15_000),
     owned?: OwnedServiceResolver,
     expectedServiceIds?: readonly string[],
+    retiredTransaction?: string,
   ): Promise<OpsResultFor<"serviceRepository.remove">> {
     return this.serialize(async () => {
       const { repository, extensionId } = operation;
@@ -600,7 +604,7 @@ export class CommunityRepositoryStore {
       this.assertOwner(repository, record, extensionId);
       const checkout = this.checkout(repository);
       const existed = existsSync(checkout) || record !== null;
-      if (existed) {
+      if (existed && (!retiredTransaction || existsSync(checkout))) {
         const authority = await this.options.loadAuthority();
         const ids = new Set([
           ...authority.services
@@ -636,7 +640,7 @@ export class CommunityRepositoryStore {
         }
       }
       signal.throwIfAborted();
-      rmSync(checkout, { recursive: true, force: true });
+      retireChild(checkout, retiredTransaction);
       if (existsSync(this.community)) syncDirectory(this.community);
       if (record) this.deleteRecord(repository);
       return { repository, removed: existed };

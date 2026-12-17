@@ -46,7 +46,11 @@ import {
   normalizeExtensionInstallPayload,
 } from "./extension-install-payload";
 import { reviewExtensionInstallRequest } from "./extension-preview";
-import { installedExtensionManifest, sealExtensionSettings } from "./extension-settings";
+import {
+  installedExtensionManifest,
+  readExtensionSettingRows,
+  sealExtensionSettings,
+} from "./extension-settings";
 import { installedExtensionRecord } from "./extension-state";
 import { getExtensionCatalogEntry, getKillSwitch } from "./extension-store";
 import { ExtensionStoreError } from "./extension-store-error";
@@ -194,10 +198,21 @@ async function preview(
       installedVersion: installed?.installedVersion ?? null,
     };
   }
-  return {
-    outcome: "preview",
-    preview: (await reviewExtensionInstallRequest(resolved, request.inspections)).preview,
-  };
+  const { preview } = await reviewExtensionInstallRequest(resolved, request.inspections);
+  if (!request.includeTransfers || !preview.confirmation) return { outcome: "preview", preview };
+  // Existing integration values can acquire a host target. Pass through
+  // ciphertext for the same key, never the cleartext of a secret.
+  const transfers = [];
+  for (const row of await readExtensionSettingRows(resolved.manifest.id)) {
+    const entry = resolved.manifest.config?.find((c) => c.key === row.key);
+    if (!entry?.targets.some((t) => "capability" in t || t.component.startsWith("service:")))
+      continue;
+    const { key, ciphertext, iv, tag, keyVersion, value } = row;
+    if (entry.secret && ciphertext && iv && tag && keyVersion !== null)
+      transfers.push({ key, sealed: { ciphertext, iv, tag, keyVersion } });
+    else if (!entry.secret && ciphertext === null && value !== null) transfers.push({ key, value });
+  }
+  return { outcome: "preview", preview, transfers };
 }
 
 async function install(target: InstallTarget): Promise<HostExtensionResponse> {
@@ -386,6 +401,43 @@ export async function admitHostExtension(
       return await preview(admitted);
     if (admitted.action === "install") return await install(admitted.target);
     if (admitted.action === "update") return await update(admitted.target);
+    if (admitted.action === "preflight") {
+      const { id, operation } = admitted.target;
+      await refuseWhileUpdateOpen("extension.install", HOST_EXTENSION_ORIGIN);
+      if (operation === "resume" || (operation === "disable" && admitted.target.transactionId)) {
+        const { hostDecision, checkPendingActivation } = await import("./extension-host-decision");
+        if (!admitted.target.transactionId) throw new HostExtensionRefusal("invalid");
+        const decision = hostDecision(id, admitted.target.transactionId);
+        if (!decision.pending || decision.next.state !== "enabled")
+          throw new HostExtensionRefusal("invalid");
+        await refuseActiveJob(id);
+        if (operation === "resume") {
+          const { preflightExtensionInstall } = await import("./extension-preview");
+          await preflightExtensionInstall(decision.next);
+          await checkPendingActivation(decision);
+        }
+        return { outcome: "admitted", claims: [] };
+      }
+      const refused = await checkLifecycleChange(
+        operation === "remove"
+          ? { action: operation, target: { id, data: "keep" } }
+          : { action: operation === "settings" ? "disable" : operation, target: { id } },
+      );
+      if (refused)
+        throw new HostExtensionRefusal(LIFECYCLE_REFUSALS[refused.body.code] ?? "invalid");
+      const { claimsOf } = await import("./extension-name-claims");
+      const claims = await claimsOf(id);
+      if (operation === "purge") {
+        const { pendingErasureCount } = await import("../privacy/extension-subject-data");
+        if (
+          await pendingErasureCount(
+            claims.filter((c) => c.kind === "integration").map((c) => c.name),
+          )
+        )
+          throw new HostExtensionRefusal("erasures-pending");
+      }
+      return { outcome: "admitted", claims };
+    }
     if (admitted.action === "reconcile") {
       const { reconcileHostExtension } = await import("./extension-host-reconcile");
       const jobId = await reconcileHostExtension(admitted.target);

@@ -284,9 +284,13 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
     return result;
   };
 
-  const removeNetworks = async (operation: { extensionId: string }, signal: AbortSignal) => {
+  const removeNetworks = async (
+    operation: { extensionId: string; keep?: readonly string[] },
+    signal: AbortSignal,
+  ) => {
     const result = { removed: [] as string[], inUse: [] as string[] };
     for (const name of await labelled("network", operation.extensionId, signal)) {
+      if (operation.keep?.includes(name)) continue;
       const [labels = "", containers = ""] = (
         await docker(
           ["network", "inspect", "--format", "{{json .Labels}} {{len .Containers}}", name],
@@ -306,7 +310,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
     return result;
   };
 
-  return { inspectVolumes, removeVolumes, removeNetworks };
+  return { inspectVolumes, removeVolumes, removeNetworks, labelled };
 }
 
 const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;

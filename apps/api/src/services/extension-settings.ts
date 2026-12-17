@@ -608,12 +608,13 @@ export function managedCapabilityTokens(
   rows: readonly ExtensionSettingRow[],
   consumerId: string,
 ): Record<string, string> {
-  const consumed = PLATFORM_CAPABILITY_CONSUMERS[consumerId] ?? [];
   const tokens: Record<string, string> = {};
   for (const row of rows) {
-    for (const target of row.targets) {
-      if (!("capability" in target) || !consumed.includes(target.capability)) continue;
-      tokens[capabilitySecretKey(target.capability, row.extensionId)] = rowValue(row);
+    for (const { serviceId, key } of coreServices.settingServiceTargets(
+      row.extensionId,
+      row.targets.filter((t) => "capability" in t),
+    )) {
+      if (serviceId === consumerId) tokens[key] = rowValue(row);
     }
   }
   return tokens;

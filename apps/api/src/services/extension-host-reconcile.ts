@@ -206,7 +206,8 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           (current.installationKind !== "catalog" ||
             !current.lastOperationId ||
             (current.lastOperationId !== transactionId &&
-              current.lastOperationId !== previous?.transactionId)))
+              current.lastOperationId !== previous?.transactionId &&
+              current.lastOperationId !== pending?.superseded)))
       )
         refuseDecision();
       const { config } = services.integrationSettingProjection(next.manifest);
@@ -276,7 +277,13 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           ({ afterCommit } = await purgeExtensionRows(tx, client, id, integrations));
       } else {
         const applyEdits =
-          !duplicate && (action === "install" || action === "update" || action === "settings");
+          !duplicate &&
+          (action === "install" ||
+            action === "update" ||
+            action === "settings" ||
+            (pending?.superseded &&
+              current?.lastOperationId !== pending.superseded &&
+              !!pending.deltaRef) === true);
         repaired = await projectInstalled(tx, next, children, deltas, applyEdits);
         if (applyEdits || repaired) {
           const transferred = services.hostOnlyGeneratedKeys(record);
