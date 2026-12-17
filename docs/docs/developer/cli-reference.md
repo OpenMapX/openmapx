@@ -155,6 +155,8 @@ Download source data, build prepared artifacts, and keep consumer directories li
 
 `data link`, `services build`, `services start` and `services update` use the same `/link` route as `compose up`; a build's artifacts are complete by then. They fail instead of warning while data-manager is busy. A command that holds a lease on its services sends the plan under that lease, so data-manager does not need one of its own.
 
+For the [local worldwide basemap](../guides/map-tiles.md#host-a-worldwide-basemap), use `data openfreemap download [--dry-run]`, then `data openfreemap activate`. Check `status`, trigger a verified replacement with `refresh`, revert with `rollback` or repair an interrupted switch with `recover`. Use `prune --previous` or `prune --staged` to free the second slot. These commands run on the host.
+
 For [Tachyon indexes](../guides/geocoders.md#refreshing-and-sizing), use `data tachyon download [indexes...] [--dry-run]`, `data tachyon status` and `data tachyon rollback <indexes...>`. A daily host timer can run `data tachyon refresh` to update only CLI-managed files. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause it.
 
 `data download osm`, `data convert`, and `data update` fall back to `$OPENMAPX_REGION` when you omit the region; without either, the region-bearing commands error out asking for one. Regions use Geofabrik's path naming (`europe/germany`, `north-america/us/california`, or `planet`).
