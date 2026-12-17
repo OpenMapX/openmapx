@@ -247,6 +247,65 @@ describe("services this release cannot run", () => {
     expect(services.readServiceSelectionFile(infraDir)).toBeNull();
   });
 
+  it("boots from the applied generation only for missing roots of a rolled-back install", async () => {
+    const infraDir = infra();
+    const community = services.agentStatePaths(infraDir).community;
+    mkdirSync(community, { recursive: true, mode: 0o700 });
+    const repository = "a".repeat(16);
+    const record = {
+      version: 1,
+      repository,
+      url: null,
+      commit: null,
+      extensionId: null,
+      manifests: null,
+      approvedGrants: {},
+      pending: {
+        transactionId: `txn1_${"b".repeat(24)}`,
+        phase: "rolledBack",
+        previous: null,
+        next: {
+          url: "https://example.org/repo",
+          commit: "a".repeat(40),
+          extensionId: "test",
+          manifests: [{ path: "", sha256: "b".repeat(64) }],
+          approvedGrants: { gone: [] },
+        },
+        recovery: {
+          selectionBefore: ["motis"],
+          touchedServiceIds: ["gone"],
+          previouslyEnabledServiceIds: [],
+        },
+      },
+    } satisfies services.CommunityRepositoryRecord;
+    writeFileSync(
+      join(community, services.communityRecordFileName(repository)),
+      JSON.stringify(record),
+      { mode: 0o600 },
+    );
+    const boot = (...roots: string[]) =>
+      resolveBootstrapEnabledServiceIds(loaded, { source: "file", roots }, new Set(), infraDir);
+    expect(() => boot("gone")).toThrow("Service selection rejected");
+    await services.commitConfigurationGeneration({
+      infraDir,
+      services: loaded,
+      input: {
+        domain: "localhost",
+        selectedRoots: ["motis"],
+        serviceConfigs: [],
+        serviceSecrets: [],
+      },
+    });
+    services.writeServiceSelectionFile(infraDir, ["gone"]);
+    rmSync(join(infraDir, "state/api/selection/applied.json"));
+    await services.initializeConfigurationGenerations(infraDir);
+    const { desired } = services.readServiceSelectionView(infraDir);
+    expect(boot(...desired.roots)).toEqual(new Set(["motis"]));
+    expect(() => boot("gone", "unrelated")).toThrow("Service selection rejected");
+    rmSync(join(community, services.communityRecordFileName(repository)));
+    expect(() => boot("gone")).toThrow("Service selection rejected");
+  });
+
   it("still rejects a selected service that is neither loaded nor retired", () => {
     expect(() =>
       resolveBootstrapEnabledServiceIds(

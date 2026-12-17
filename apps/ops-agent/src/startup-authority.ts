@@ -10,15 +10,36 @@ export function resolveBootstrapEnabledServiceIds(
   loadedServices: readonly services.LoadedService[],
   desired: services.DesiredSelection,
   retiredIds?: ReadonlySet<string>,
+  infraDir?: string,
 ): ReadonlySet<string> {
   const roots = retiredIds ? desired.roots.filter((id) => !retiredIds.has(id)) : desired.roots;
   const expanded = services.expandServiceSelection([...loadedServices], roots, {
     allowMissingSelected: desired.source === "default",
   });
-  if (expanded.missingIds.length > 0) {
-    throw new Error("Service selection rejected");
+  if (!expanded.missingIds.length) return new Set(expanded.enabledIds);
+  // A rollback can remove the checkout before it restores the saved roots.
+  // Only a retained rollback note can explain that gap. Never grant the
+  // missing service authority or change the selection on the job's behalf.
+  if (infraDir && desired.source === "file") {
+    const { community } = services.agentStatePaths(infraDir);
+    const { repositories } = services.communityInventory(community, loadedServices);
+    const removed = new Set<string>();
+    for (const { pending } of repositories) {
+      if (pending?.phase !== "rolledBack") continue;
+      const { selectionBefore, touchedServiceIds } = pending.recovery;
+      if (!selectionBefore) continue;
+      for (const id of touchedServiceIds) {
+        if (!selectionBefore.includes(id)) removed.add(id);
+      }
+    }
+    if (expanded.missingIds.every((id) => removed.has(id))) {
+      const applied = services.readAppliedServiceIds(infraDir, loadedServices, {
+        ignoredIds: new Set([...(retiredIds ?? []), ...expanded.missingIds]),
+      });
+      if (applied) return applied;
+    }
   }
-  return new Set(expanded.enabledIds);
+  throw new Error("Service selection rejected");
 }
 
 /**

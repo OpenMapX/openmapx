@@ -129,6 +129,7 @@ async function main(): Promise<void> {
       [...builtInServices, ...communityServices],
       services.readDesiredSelection(paths.infraDir),
       startRetiredIds,
+      paths.infraDir,
     );
     for (const service of builtInServices) {
       service.enabled = bootstrapEnabledServiceIds.has(service.manifest.id);

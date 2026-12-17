@@ -362,6 +362,8 @@ interface InstallLedger {
   /** Integration transactions this run opened in the operations agent. */
   publishedIntegrations: Array<{ integrationId: string; transactionId: string }>;
   enabledServiceIds: string[]; // services newly enabled this run
+  /** The agent may persist these roots even when the generation never commits. */
+  attemptedRootAdditions?: string[];
   touchedServiceIds: string[];
   previouslyEnabledServiceIds: string[];
   selectedRootsBefore: string[] | null;
@@ -438,7 +440,7 @@ async function selectionWithoutThisRun(
   const current = await getServiceSelectionSummary(registry);
   if (current.source === "default")
     return { roots: [...current.selectedRoots], defaultSelection: true };
-  const added = new Set(ledger.enabledServiceIds);
+  const added = new Set(ledger.attemptedRootAdditions ?? ledger.enabledServiceIds);
   const roots = current.selectedRoots.filter((id) => !added.has(id));
   const before = ledger.selectedRootsBefore ?? [];
   if (
@@ -929,7 +931,9 @@ async function installExtensionNow(
         // Recorded above whenever the extension brings services.
         if (!roots) throw new Error("The service selection before the install is unknown");
         const added = started.filter((id) => !roots.includes(id));
-        if (added.length)
+        if (added.length) {
+          // A failed apply can require selection repair without container removal.
+          ledger.attemptedRootAdditions = added;
           await applySelectionRoots(
             ctx,
             [...roots, ...added],
@@ -937,6 +941,7 @@ async function installExtensionNow(
             selectionEnableKey,
             ctx.signal,
           );
+        }
         return added;
       });
       ledger.enabledServiceIds.push(...newlyEnabled);
