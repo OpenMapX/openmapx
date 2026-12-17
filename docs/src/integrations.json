@@ -1037,7 +1037,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "OpenStreetMap (Overpass)",
@@ -1281,7 +1287,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Transitous",
@@ -1332,7 +1344,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Nominatim (OpenStreetMap)",
@@ -1368,7 +1386,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Pelias (self-hosted)",
@@ -1408,7 +1432,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Photon",
@@ -2324,7 +2354,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Transitous",
@@ -4425,7 +4461,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "BRouter",
@@ -4461,7 +4503,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "OSRM",
@@ -4498,6 +4546,11 @@
       }
     ],
     "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      },
       {
         "label": "Valhalla API key",
         "url": "https://client.stadiamaps.com/dashboard/",
@@ -5238,7 +5291,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "Transitous",
@@ -5493,7 +5552,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "Endpoint authorization",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "OpenTripPlanner (self-hosted)",

@@ -106,6 +106,9 @@ export const adminIntegrationResolvedConfigSchema = z.record(
   z.strictObject({ value: adminJsonValueSchema, source: adminIntegrationConfigSourceSchema }),
 );
 export const adminIntegrationDetailSchema = adminIntegrationSummarySchema.extend({
+  endpointSources: z
+    .record(z.string(), z.enum(["service", "operator", "setting", "default"]))
+    .optional(),
   author: integrationManifestSchema.shape.author,
   license: integrationManifestSchema.shape.license,
   documentation: integrationManifestSchema.shape.documentation,

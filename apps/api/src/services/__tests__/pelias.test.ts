@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { geocodingAdapterContract } from "./support/geocoding-adapter-contract.js";
 
@@ -26,7 +27,10 @@ function makeBerlinFeature(overrides: Record<string, unknown> = {}) {
 
 async function loadModule() {
   vi.resetModules();
-  return import("@integrations/geocoding-pelias/provider.js");
+  const { createPeliasService } = await import("@integrations/geocoding-pelias/provider.js");
+  return {
+    peliasService: createPeliasService(fetchFixtureHttpClient((url, init) => fetch(url, init))),
+  };
 }
 
 // geocode
@@ -118,7 +122,7 @@ describe("geocode", () => {
     mockFetch.mockResolvedValueOnce(mockNotOk(502));
     const { peliasService } = await loadModule();
 
-    await expect(peliasService.geocode("Berlin")).rejects.toThrow("Pelias error 502");
+    await expect(peliasService.geocode("Berlin")).rejects.toThrow("HTTP 502");
   });
 });
 

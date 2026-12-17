@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { callArg } from "../../test/mock-calls";
 import { emptyResponse, streamedJsonResponse } from "../../test/streamed-response.js";
@@ -23,7 +24,10 @@ function mockNotOk(status = 500) {
 }
 
 async function loadModule() {
-  return import("@integrations/routing-osrm/provider.js");
+  const { createOsrmService } = await import("@integrations/routing-osrm/provider.js");
+  return {
+    osrmService: createOsrmService(fetchFixtureHttpClient((url, init) => fetch(url, init))),
+  };
 }
 
 function makeStep(overrides: Record<string, unknown> = {}) {

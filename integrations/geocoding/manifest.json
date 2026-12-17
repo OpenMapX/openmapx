@@ -19,6 +19,12 @@
         "description": "Defaults to Photon Geocoding alone when local Tachyon or Photon is selected, otherwise MapTiler alone. A saved order overrides the default. Only listed providers are asked.",
         "default": ["geocoding-maptiler"]
       },
+      "endpointAuthorization": {
+        "type": "string",
+        "title": "Endpoint authorization",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "x-openmapx-secret": true
+      },
       "nominatimUrl": {
         "type": "string",
         "title": "Nominatim lookup URL",

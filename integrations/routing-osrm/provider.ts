@@ -5,7 +5,14 @@
  */
 
 import type { DirectionsResult, Route, RouteLeg, RouteStep, TravelMode } from "@openmapx/core";
-import { FetchJsonHttpError, fetchJson } from "@openmapx/core";
+import {
+  configuredJsonMaxBytes,
+  FetchJsonHttpError,
+  parseEngineJson,
+  USER_AGENT,
+} from "@openmapx/core";
+import { parseRetryAfterMs } from "@openmapx/core/retry-after";
+import type { HttpClient } from "@openmapx/integration-framework";
 import type {
   ManeuverLane,
   ManeuverSign,
@@ -13,10 +20,7 @@ import type {
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
 
-// Populated by setup(ctx): service-registry URL → ctx.config.endpoint
-// (INTEGRATION_ROUTING_OSRM_ENDPOINT) → hardcoded fallback.
 const DEFAULT_OSRM_URL = "https://router.project-osrm.org";
-let OSRM_URL = DEFAULT_OSRM_URL;
 
 /**
  * The public demo's usage policy allows at most one request a second, and it
@@ -36,25 +40,26 @@ const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
 const OSRM_NO_TRIP_CODES = new Set(["NoTrips", "NoSegment"]);
 
 /** Only an explicit HTTP 400 with a matching code constitutes a no-route answer. */
-async function fetchOsrmPath<T>(url: URL, label: string, emptyCodes?: ReadonlySet<string>) {
-  let upstreamCode: string | undefined;
-  try {
-    return await fetchJson<T>(url.toString(), {
-      errorMessage: ({ status, body }) => {
-        upstreamCode = osrmErrorCode(body);
-        return `${label} error ${status}`;
-      },
-    });
-  } catch (error) {
-    if (
-      error instanceof FetchJsonHttpError &&
-      error.status === 400 &&
-      upstreamCode &&
-      emptyCodes?.has(upstreamCode)
-    )
-      return null;
-    throw error;
-  }
+async function fetchOsrmPath<T>(
+  http: HttpClient,
+  url: URL,
+  label: string,
+  emptyCodes?: ReadonlySet<string>,
+): Promise<T | null> {
+  const { status, body, headers } = await http.getText(url.toString(), {
+    headers: { "User-Agent": USER_AGENT },
+    maxBytes: configuredJsonMaxBytes(),
+    responseHeaders: ["retry-after"],
+    contentTypes: ["application/json"],
+    fallbackContentType: "application/json",
+  });
+  if (status >= 200 && status < 300) return parseEngineJson<T>(body);
+  if (status === 400 && emptyCodes?.has(osrmErrorCode(body) ?? "")) return null;
+  throw new FetchJsonHttpError(
+    `${label} error ${status}`,
+    status,
+    parseRetryAfterMs(headers["retry-after"]) ?? undefined,
+  );
 }
 
 /** The `code` of an OSRM error body, when it has one. */
@@ -66,19 +71,6 @@ export function osrmErrorCode(body: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function usesPublicDemo(): boolean {
-  try {
-    return new URL(OSRM_URL).hostname === PUBLIC_DEMO_HOST;
-  } catch {
-    return false;
-  }
-}
-
-/** The instance to query; undefined restores the default. */
-export function setOsrmUrl(url: string | undefined): void {
-  OSRM_URL = url ?? DEFAULT_OSRM_URL;
 }
 
 interface OsrmManeuver {
@@ -449,99 +441,103 @@ function visitOrderFromTripWaypoints(
   return order;
 }
 
-export const osrmService: RoutingProvider = {
-  id: "osrm",
-  priority: 20,
-  admissionCeiling: () => (usesPublicDemo() ? PUBLIC_DEMO_CEILING : undefined),
-  supportedModes: ["driving"] as TravelMode[],
-  // OSRM's durations do not vary with the departure instant, so the schedule
-  // arithmetic is exact but the wall clocks it produces are estimates. Declaring
-  // this rather than omitting it is what lets the schedule endpoint serve an
-  // OSRM-only deployment with an honest label instead of a 503.
-  temporal: {
-    tripDepartAt: "approximate",
-    tripArriveBy: "approximate",
-    dwell: "approximate",
-    waypointDepartAfter: "approximate",
-    waypointArriveBy: "approximate",
-    timeDependentTravel: "unsupported",
-  },
+export function createOsrmService(http: HttpClient, OSRM_URL = DEFAULT_OSRM_URL): RoutingProvider {
+  return {
+    id: "osrm",
+    priority: 20,
+    admissionCeiling: () =>
+      new URL(OSRM_URL).hostname === PUBLIC_DEMO_HOST ? PUBLIC_DEMO_CEILING : undefined,
+    supportedModes: ["driving"] as TravelMode[],
+    // OSRM's durations do not vary with the departure instant, so the schedule
+    // arithmetic is exact but the wall clocks it produces are estimates. Declaring
+    // this rather than omitting it is what lets the schedule endpoint serve an
+    // OSRM-only deployment with an honest label instead of a 503.
+    temporal: {
+      tripDepartAt: "approximate",
+      tripArriveBy: "approximate",
+      dwell: "approximate",
+      waypointDepartAfter: "approximate",
+      waypointArriveBy: "approximate",
+      timeDependentTravel: "unsupported",
+    },
 
-  async getRoute(
-    waypoints: [number, number][],
-    _mode: TravelMode,
-    options: RoutingOptions = {},
-  ): Promise<DirectionsResult> {
-    const coords = waypoints.map((wp) => `${wp[0]},${wp[1]}`).join(";");
+    async getRoute(
+      waypoints: [number, number][],
+      _mode: TravelMode,
+      options: RoutingOptions = {},
+    ): Promise<DirectionsResult> {
+      const coords = waypoints.map((wp) => `${wp[0]},${wp[1]}`).join(";");
 
-    const exclude: string[] = [];
-    if (options.avoidHighways) exclude.push("motorway");
-    if (options.avoidTolls) exclude.push("toll");
-    if (options.avoidFerries) exclude.push("ferry");
+      const exclude: string[] = [];
+      if (options.avoidHighways) exclude.push("motorway");
+      if (options.avoidTolls) exclude.push("toll");
+      if (options.avoidFerries) exclude.push("ferry");
 
-    const url = new URL(`${OSRM_URL}/route/v1/driving/${coords}`);
-    url.searchParams.set("overview", "full");
-    url.searchParams.set("geometries", "geojson");
-    url.searchParams.set("steps", "true");
-    // OSRM only supports alternatives with exactly 2 waypoints
-    if (waypoints.length === 2) {
-      url.searchParams.set("alternatives", "3");
-    }
-    if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
+      const url = new URL(`${OSRM_URL}/route/v1/driving/${coords}`);
+      url.searchParams.set("overview", "full");
+      url.searchParams.set("geometries", "geojson");
+      url.searchParams.set("steps", "true");
+      // OSRM only supports alternatives with exactly 2 waypoints
+      if (waypoints.length === 2) {
+        url.searchParams.set("alternatives", "3");
+      }
+      if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
 
-    const data = await fetchOsrmPath<OsrmResponse>(url, "OSRM", OSRM_NO_ROUTE_CODES);
-    if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
-      return { waypoints, routes: [], activeRouteIndex: 0 };
-    }
-    if (data.code !== "Ok") throw new Error(`OSRM answered ${data.code}`);
+      const data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
+        return { waypoints, routes: [], activeRouteIndex: 0 };
+      }
+      if (data.code !== "Ok") throw new Error(`OSRM answered ${data.code}`);
 
-    return {
-      waypoints,
-      routes: data.routes.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
-      activeRouteIndex: 0,
-    };
-  },
+      return {
+        waypoints,
+        routes: data.routes.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
+        activeRouteIndex: 0,
+      };
+    },
 
-  async optimizeRoute(
-    waypoints: [number, number][],
-    _mode: TravelMode,
-    options: RoutingOptions = {},
-  ): Promise<DirectionsResult> {
-    const coords = waypoints.map((wp) => `${wp[0]},${wp[1]}`).join(";");
+    async optimizeRoute(
+      waypoints: [number, number][],
+      _mode: TravelMode,
+      options: RoutingOptions = {},
+    ): Promise<DirectionsResult> {
+      const coords = waypoints.map((wp) => `${wp[0]},${wp[1]}`).join(";");
 
-    const exclude: string[] = [];
-    if (options.avoidHighways) exclude.push("motorway");
-    if (options.avoidTolls) exclude.push("toll");
-    if (options.avoidFerries) exclude.push("ferry");
+      const exclude: string[] = [];
+      if (options.avoidHighways) exclude.push("motorway");
+      if (options.avoidTolls) exclude.push("toll");
+      if (options.avoidFerries) exclude.push("ferry");
 
-    const url = new URL(`${OSRM_URL}/trip/v1/driving/${coords}`);
-    url.searchParams.set("overview", "full");
-    url.searchParams.set("geometries", "geojson");
-    url.searchParams.set("steps", "true");
-    url.searchParams.set("source", "first");
-    url.searchParams.set("destination", "last");
-    url.searchParams.set("roundtrip", "false");
-    if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
+      const url = new URL(`${OSRM_URL}/trip/v1/driving/${coords}`);
+      url.searchParams.set("overview", "full");
+      url.searchParams.set("geometries", "geojson");
+      url.searchParams.set("steps", "true");
+      url.searchParams.set("source", "first");
+      url.searchParams.set("destination", "last");
+      url.searchParams.set("roundtrip", "false");
+      if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
 
-    // Keep falling through on HTTP errors for optimizers of unknown extent.
-    const data = await fetchOsrmPath<OsrmTripResponse>(
-      url,
-      "OSRM trip",
-      this?.getCoverage?.()?.length ? OSRM_NO_TRIP_CODES : undefined,
-    );
-    if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
-    if (data.code !== "Ok" || data.trips.length === 0) {
-      throw new Error("OSRM returned no trips");
-    }
-    if (data.trips.length !== 1) throw new Error("OSRM returned an invalid trip order");
+      // Keep falling through on HTTP errors for optimizers of unknown extent.
+      const data = await fetchOsrmPath<OsrmTripResponse>(
+        http,
+        url,
+        "OSRM trip",
+        this?.getCoverage?.()?.length ? OSRM_NO_TRIP_CODES : undefined,
+      );
+      if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
+      if (data.code !== "Ok" || data.trips.length === 0) {
+        throw new Error("OSRM returned no trips");
+      }
+      if (data.trips.length !== 1) throw new Error("OSRM returned an invalid trip order");
 
-    const optimizedOrder = visitOrderFromTripWaypoints(data.waypoints, waypoints.length);
+      const optimizedOrder = visitOrderFromTripWaypoints(data.waypoints, waypoints.length);
 
-    return {
-      waypoints,
-      routes: data.trips.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
-      activeRouteIndex: 0,
-      optimizedOrder,
-    };
-  },
-};
+      return {
+        waypoints,
+        routes: data.trips.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
+        activeRouteIndex: 0,
+        optimizedOrder,
+      };
+    },
+  };
+}

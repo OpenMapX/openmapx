@@ -1,4 +1,7 @@
-import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
+import {
+  createMockIntegrationContext,
+  fetchFixtureHttpClient,
+} from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setup } from "./index.js";
 
@@ -432,7 +435,12 @@ function registered(
   requiredServices: Record<string, string>,
   config: Record<string, unknown> = {},
 ) {
-  const ctx = createMockIntegrationContext({ id: "geocoding-photon", requiredServices, config });
+  const ctx = createMockIntegrationContext({
+    http: fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    id: "geocoding-photon",
+    requiredServices,
+    config,
+  });
   setup(ctx);
   const provider = ctx.registered.geocoding[0];
   if (!provider) throw new Error("Missing Photon provider");

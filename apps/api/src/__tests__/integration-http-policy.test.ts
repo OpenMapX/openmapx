@@ -1,6 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { setPhotonServices } from "@openmapx/integration-framework";
+import { describe, expect, it, vi } from "vitest";
+import {
+  endpointSources,
+  engineConfigurationError,
+  requiredCredentials,
+} from "../utils/engine-endpoints";
 import { integrationHttpPolicy } from "../utils/integration-http-policy";
 
+function manifest(id: string) {
+  return JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL(`../../../../integrations/${id}/manifest.json`, import.meta.url)),
+      "utf8",
+    ),
+  );
+}
 const integration = { id: "community-weather", isBuiltIn: false, manifest: {}, config: {} };
 
 describe("integration HTTP private-host policy", () => {
@@ -84,6 +100,15 @@ describe("integration HTTP private-host policy", () => {
   });
 
   it.each([
+    ["geocoding", "nominatimUrl"],
+    ...[
+      "routing-osrm",
+      "geocoding-nominatim",
+      "geocoding-pelias",
+      "geocoding-photon",
+      "geocoding-motis",
+      "live-transit-motis",
+    ].map((id) => [id, "endpoint"]),
     ["routing-valhalla", "endpoint"],
     ["routing-brouter", "endpoint"],
     ["transit-otp", "endpoint"],
@@ -119,17 +144,30 @@ describe("integration HTTP private-host policy", () => {
       {
         ...integration,
         id,
+        manifest: manifest(id),
         isBuiltIn: true,
         config: { [key]: "https://configured-private:8443/path" },
       },
       new Map(),
       {},
     );
-    expect(policy.allowPrivateHosts).toContain("configured-private");
+    if (
+      id.startsWith("routing-") ||
+      id.endsWith("-motis") ||
+      id === "transit-otp" ||
+      (id.startsWith("geocoding") && id !== "geocoding-entur")
+    ) {
+      expect(policy.engineOrigins).toEqual(["https://configured-private:8443"]);
+      expect(policy.allowPrivateHosts).toEqual([]);
+    } else expect(policy.allowPrivateHosts).toContain("configured-private");
     expect(policy.allowPrivateHosts).not.toContain("unrelated-private");
   });
 
   it.each([
+    ["routing-osrm", "OSRM_URL"],
+    ["geocoding-photon", "PHOTON_URL"],
+    ["geocoding-pelias", "PELIAS_URL"],
+    ["geocoding-nominatim", "NOMINATIM_URL"],
     ["routing-valhalla", "VALHALLA_URL"],
     ["transit-motis", "MOTIS_URL"],
     ["transit-motis", "TRANSITOUS_URL"],
@@ -141,11 +179,13 @@ describe("integration HTTP private-host policy", () => {
     ["scooter-sharing", "TRANSITOUS_URL"],
     ["routing", "DATA_MANAGER_URL"],
   ])("retains the operator endpoint for %s / %s", (id, key) => {
-    expect(
-      integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {
-        [key]: "http://configured-private:4000",
-      }).allowPrivateHosts,
-    ).toContain("configured-private");
+    const policy = integrationHttpPolicy(
+      { ...integration, id, manifest: manifest(id), isBuiltIn: true },
+      new Map(),
+      { [key]: "https://configured-private:4000" },
+    );
+    if (id === "routing") expect(policy.allowPrivateHosts).toEqual(["configured-private"]);
+    else expect(policy.engineOrigins).toEqual(["https://configured-private:4000"]);
   });
 
   it.each([
@@ -171,7 +211,22 @@ describe("integration HTTP private-host policy", () => {
     },
   );
 
-  it.each(["routing", "transit-otp"])("retains the explicit local default for %s", (id) => {
+  it("grants no implicit localhost access to unconfigured OTP", () => {
+    const otp = {
+      ...integration,
+      id: "transit-otp",
+      manifest: manifest("transit-otp"),
+      isBuiltIn: true,
+    };
+    expect(integrationHttpPolicy(otp, new Map(), {})).toMatchObject({
+      allowPrivateHosts: [],
+      engineOrigins: [],
+    });
+    expect(endpointSources(otp)).toBeUndefined();
+  });
+
+  it("retains the local Data Manager default for routing", () => {
+    const id = "routing";
     expect(
       integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {})
         .allowPrivateHosts,
@@ -182,7 +237,13 @@ describe("integration HTTP private-host policy", () => {
     const minio = { endpoint: "http://minio:9000", bucket: "backups" };
     expect(
       integrationHttpPolicy(
-        { ...integration, id: "backup-target-s3", isBuiltIn: true, config: minio },
+        {
+          ...integration,
+          id: "backup-target-s3",
+          manifest: manifest("backup-target-s3"),
+          isBuiltIn: true,
+          config: minio,
+        },
         new Map(),
         {},
       ).allowPrivateHosts,
@@ -192,6 +253,7 @@ describe("integration HTTP private-host policy", () => {
         {
           ...integration,
           id: "backup-target-s3",
+          manifest: manifest("backup-target-s3"),
           isBuiltIn: true,
           config: { region: "http://other-private", bucket: "http://bucket-host" },
         },
@@ -201,7 +263,13 @@ describe("integration HTTP private-host policy", () => {
     ).toEqual([]);
     expect(
       integrationHttpPolicy(
-        { ...integration, id: "backup-target-s3", isBuiltIn: false, config: minio },
+        {
+          ...integration,
+          id: "backup-target-s3",
+          manifest: manifest("backup-target-s3"),
+          isBuiltIn: false,
+          config: minio,
+        },
         new Map(),
         {},
       ).allowPrivateHosts,
@@ -227,5 +295,121 @@ describe("integration HTTP private-host policy", () => {
       {},
     );
     expect(policy.allowPrivateHosts).toEqual([]);
+  });
+});
+
+describe("remote engine configuration", () => {
+  const osrm = {
+    id: "routing-osrm",
+    manifest: manifest("routing-osrm"),
+    isBuiltIn: true,
+    config: { endpointAuthorization: "Bearer fixture" },
+  };
+  it.each([
+    "http://localhost:5000",
+    "http://127.0.0.2",
+    "http://10.1.2.3",
+    "http://192.168.0.1",
+    "http://172.31.0.1",
+    "http://[::1]",
+    "http://[fd00::1]",
+    "https://osrm.example",
+  ])("accepts %s", (endpoint) => {
+    expect(
+      integrationHttpPolicy(osrm, new Map(), { OSRM_URL: endpoint }).authorization?.origin,
+    ).toBe(new URL(endpoint).origin);
+  });
+  it.each([
+    "http://198.51.100.1",
+    "http://osrm.example",
+    "http://172.32.0.1",
+    "http://[2001:db8::1]",
+    "http://169.254.169.254",
+    "https://169.254.169.254",
+    "https://[fd00:ec2::254]",
+    "https://[fe80::1]",
+    "https://user:secret@example.com",
+  ])("refuses an unsafe URL at save and activation for %s", (endpoint) => {
+    expect(engineConfigurationError(osrm, { endpoint })).toMatch(/HTTPS|credentials/);
+    expect(
+      integrationHttpPolicy(osrm, new Map(), { OSRM_URL: endpoint }).configurationError,
+    ).toMatch(/HTTPS|credentials/);
+  });
+  it("updates private destinations and credentials when the Photon service selection changes", () => {
+    const policy = integrationHttpPolicy(
+      {
+        id: "geocoding-photon",
+        isBuiltIn: true,
+        manifest: manifest("geocoding-photon"),
+        config: { endpoint: "https://remote.example", endpointAuthorization: "Bearer fixture" },
+      },
+      new Map([["photon", { serviceId: "photon", enabled: true, url: "http://local-photon" }]]),
+      {},
+    );
+    try {
+      expect(policy.allowPrivateHosts).toEqual(["local-photon"]);
+      expect(policy.authorization).toBeUndefined();
+      setPhotonServices({ photon: null, tachyon: "http://local-tachyon" });
+      expect(policy.allowPrivateHosts).toEqual(["local-tachyon"]);
+      expect(policy.engineOrigins).toEqual(["https://remote.example"]);
+      expect(policy.authorization?.origin).toBe("https://remote.example");
+      setPhotonServices({ photon: "http://replacement", tachyon: null });
+      expect(policy.allowPrivateHosts).toEqual(["replacement"]);
+      expect(policy.engineOrigins).toEqual([]);
+      expect(policy.authorization).toBeUndefined();
+    } finally {
+      setPhotonServices(null);
+    }
+  });
+  it("keeps a leftover secret off service and public default origins", () => {
+    const services = new Map([
+      ["osrm", { enabled: true, serviceId: "osrm", url: "http://openmapx-osrm:5000" }],
+    ]);
+    expect(
+      integrationHttpPolicy(osrm, services, { OSRM_URL: "https://router.example" }).authorization,
+    ).toBeUndefined();
+    expect(
+      integrationHttpPolicy(osrm, new Map(), { OSRM_URL: "https://router.project-osrm.org" })
+        .authorization,
+    ).toBeUndefined();
+    expect(integrationHttpPolicy(osrm, new Map(), {}).authorization).toBeUndefined();
+  });
+  it("keeps the endpoint secret optional, and the Stadia key specific to Stadia", () => {
+    const statuses = [{ key: "endpointAuthorization" }, { key: "apiKey" }];
+    expect(requiredCredentials(osrm, statuses.slice(0, 1))).toEqual([]);
+    const valhalla = { ...osrm, id: "routing-valhalla", manifest: manifest("routing-valhalla") };
+    expect(
+      requiredCredentials(
+        { ...valhalla, config: { endpoint: "https://router.example" } },
+        statuses,
+      ),
+    ).toEqual([]);
+    expect(
+      requiredCredentials(
+        { ...valhalla, config: { endpoint: "https://api.stadiamaps.com" } },
+        statuses,
+      ),
+    ).toEqual([{ key: "apiKey" }]);
+  });
+  it("reports only the winning source, without the URL or secret", () => {
+    vi.stubEnv("OSRM_URL", "");
+    try {
+      expect(endpointSources(osrm)).toEqual({ osrm: "default" });
+      vi.stubEnv("OSRM_URL", "https://operator.example");
+      expect(endpointSources(osrm)).toEqual({ osrm: "operator" });
+      const configured = {
+        ...osrm,
+        config: { ...osrm.config, endpoint: "https://setting.example" },
+      };
+      expect(endpointSources(configured)).toEqual({ osrm: "setting" });
+      expect(
+        endpointSources({
+          ...configured,
+          resolvedServices: { osrm: { enabled: true, url: "http://local" } },
+        }),
+      ).toEqual({ osrm: "service" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

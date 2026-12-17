@@ -11,6 +11,7 @@ import { computeCredentialStatus } from "../services/integration-credential-stat
 import { getCachedHealthStatus } from "../services/integration-health";
 import { readServiceInventory } from "../services/service-inventory";
 import { adminAuditEntry } from "../utils/admin-audit-entry";
+import { requiredCredentials } from "../utils/engine-endpoints";
 import { registerIntegrationAdminRoute } from "./admin-integration-contract";
 
 /** The operations sweep's key for a service it judged unhealthy, followed by the service id. */
@@ -57,11 +58,13 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
     const totalIntegrations = integrations.length;
     const enabledIntegrations = integrations.filter(switchedOn).length;
     const credentialStatuses = await Promise.all(
-      integrations.filter((i) => i.enabled).map((i) => computeCredentialStatus(i)),
+      integrations
+        .filter((i) => i.enabled)
+        .map(async (i) => requiredCredentials(i, await computeCredentialStatus(i))),
     );
-    const unconfiguredIntegrations = credentialStatuses.filter(
-      (statuses) => statuses.length > 0 && statuses.every((s) => s.source === "missing"),
-    ).length;
+    const unconfiguredIntegrations = credentialStatuses.filter((statuses) => {
+      return statuses.length > 0 && statuses.every((s) => s.source === "missing");
+    }).length;
     const unhealthyIntegrations = integrations.filter((i) => {
       if (codeFailed(i)) return true;
       if (!i.enabled || !i.manifest.healthCheck) return false;

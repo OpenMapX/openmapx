@@ -22,12 +22,14 @@
         "default": "openmapx-server"
       },
       "journeyPlannerEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Journey Planner endpoint",
         "description": "Full URL of the Entur Journey Planner v3 GraphQL endpoint.",
         "format": "url"
       },
       "vehiclesEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Vehicle positions endpoint",
         "description": "Full URL of the Entur realtime vehicle GraphQL endpoint.",

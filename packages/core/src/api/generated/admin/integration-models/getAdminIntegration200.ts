@@ -3,6 +3,7 @@
 import type { GetAdminIntegration200Application } from "./getAdminIntegration200Application";
 import type { GetAdminIntegration200CredentialStatusItem } from "./getAdminIntegration200CredentialStatusItem";
 import type { GetAdminIntegration200DependencyStatusItem } from "./getAdminIntegration200DependencyStatusItem";
+import type { GetAdminIntegration200EndpointSources } from "./getAdminIntegration200EndpointSources";
 import type { GetAdminIntegration200Health } from "./getAdminIntegration200Health";
 import type { GetAdminIntegration200Infrastructure } from "./getAdminIntegration200Infrastructure";
 import type { GetAdminIntegration200LoadErrorPhase } from "./getAdminIntegration200LoadErrorPhase";
@@ -35,6 +36,7 @@ export type GetAdminIntegration200 = {
   dependencies: string[];
   requires: GetAdminIntegration200RequiresItem[];
   infrastructure: GetAdminIntegration200Infrastructure;
+  endpointSources?: GetAdminIntegration200EndpointSources;
   author?: string;
   license?: string;
   documentation?: string;

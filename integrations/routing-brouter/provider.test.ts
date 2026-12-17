@@ -23,11 +23,23 @@ function context() {
   return {
     config: {},
     getRequiredService: vi.fn(() => null),
+    registerHealthCheck: vi.fn(),
     registerRoutingProvider: vi.fn(),
     http: { getText: vi.fn().mockResolvedValue(ok(fixture)) },
   } as unknown as IntegrationContext;
 }
 describe("optional BRouter provider", () => {
+  it("refuses redirects on the readiness probe", async () => {
+    const ctx = context();
+    Object.assign(ctx.config, { endpoint: "https://router.example" });
+    setup(ctx);
+    const check = vi.mocked(ctx.registerHealthCheck).mock.calls[0]?.[0];
+    expect(await check?.()).toEqual({ status: "up" });
+    expect(ctx.http.getText).toHaveBeenCalledWith(
+      "https://router.example/brouter",
+      expect.objectContaining({ redirect: "error" }),
+    );
+  });
   it("registers only when an operator endpoint or service is configured", () => {
     const ctx = context();
     setup(ctx);

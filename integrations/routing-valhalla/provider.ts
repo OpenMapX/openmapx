@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseEngineJson } from "@openmapx/core";
 import { drivingSideIn } from "./driving-side.js";
 import { requestValhallaIsochrone } from "./isochrone.js";
 import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
@@ -58,6 +59,7 @@ export interface ValhallaSettings {
   url?: string;
   /** Key appended to requests (e.g. Stadia Maps); undefined for key-less instances. */
   apiKey?: string;
+  authenticated?: boolean;
   /**
    * Master switch for the traffic-aware request additions. The operator can
    * turn it off if bidirectional route choice regresses somewhere.
@@ -132,9 +134,14 @@ function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaC
       });
       if (response.status < 200 || response.status >= 300) {
         const { code, detail } = errorDetail(response.body);
-        throw new ValhallaHttpError(response.status, code, label, detail);
+        throw new ValhallaHttpError(
+          response.status,
+          code,
+          label,
+          settings.authenticated ? undefined : detail,
+        );
       }
-      return JSON.parse(response.body) as T;
+      return parseEngineJson<T>(response.body);
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { HttpClient } from "@openmapx/integration-framework";
 /**
  * Nominatim geocoding client.
  * Uses the public OSM instance by default; override with NOMINATIM_URL.
@@ -8,13 +9,13 @@
 import {
   type AutocompleteResult,
   beforeFirst,
-  fetchJson,
   type LngLat,
   type PlaceAddressComponents,
   type ReverseGeocodingResult,
   resolvePoiIconPath,
   type SearchResult,
   sanitizeAddressComponents,
+  USER_AGENT,
 } from "@openmapx/core";
 import {
   formatAddress,
@@ -25,14 +26,7 @@ import {
   usableGeocoderRecords,
 } from "@openmapx/provider-kit/geocoding";
 
-// Populated by setup(ctx); see setNominatimUrl.
 const DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org";
-let NOMINATIM_URL = DEFAULT_NOMINATIM_URL;
-
-/** The instance to query; undefined restores the default. */
-export function setNominatimUrl(url: string | undefined): void {
-  NOMINATIM_URL = url ?? DEFAULT_NOMINATIM_URL;
-}
 
 interface NominatimResult {
   place_id: number;
@@ -93,22 +87,6 @@ interface NominatimReverseResult {
   };
 }
 
-async function fetchNominatim(
-  params: Record<string, string>,
-  lang?: string,
-): Promise<NominatimResult[]> {
-  const url = new URL(`${NOMINATIM_URL}/search`);
-  url.searchParams.set("format", "jsonv2");
-  url.searchParams.set("addressdetails", "1");
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-
-  return fetchJson<NominatimResult[]>(url.toString(), {
-    timeoutMs: 4_000,
-    headers: { "Accept-Language": lang ?? "en" },
-    errorMessage: ({ status }) => `Nominatim error ${status}`,
-  });
-}
-
 // Nominatim has no point bias, only a viewbox; size it from the map zoom.
 const DEFAULT_BIAS_ZOOM = 12;
 const MIN_VIEWBOX_HALF_DEG = 0.01;
@@ -160,90 +138,32 @@ function rawCategoryOf(r: NominatimResult): string {
   return `${r.category}/${r.type}`;
 }
 
-export const nominatimService = {
-  async geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]> {
-    const params: Record<string, string> = { q: query, limit: "10" };
-    if (proximity) {
-      const [lng, lat] = proximity;
-      const d = 0.18;
-      // viewbox is x1,y1,x2,y2 = lon1,lat1,lon2,lat2; without `bounded` it only biases.
-      params.viewbox = `${lng - d},${lat - d},${lng + d},${lat + d}`;
-    }
-    const data = await fetchNominatim(params, lang);
-    return usable(data).map(({ record: r, coordinates }) => ({
-      id: makeId(r),
-      addressEvidence: {
-        components: sanitizeAddressComponents(r.address),
-        source: "geocoding-nominatim",
-        method: "provider-address",
-        recordId: makeId(r),
-      },
-      label: r.display_name,
-      coordinates,
-      type: mapType(r.category, r.type),
-      confidence: r.importance,
-      rawCategory: rawCategoryOf(r),
-    }));
-  },
-
-  async reverseGeocode(
-    lat: number,
-    lng: number,
+export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT_NOMINATIM_URL) {
+  async function fetchNominatim(
+    params: Record<string, string>,
     lang?: string,
-    inExtract = false,
-  ): Promise<ReverseGeocodingResult | null> {
-    const url = new URL(`${NOMINATIM_URL}/reverse`);
+  ): Promise<NominatimResult[]> {
+    const url = new URL(`${NOMINATIM_URL}/search`);
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("lat", String(lat));
-    url.searchParams.set("lon", String(lng));
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-    const data = await fetchJson<NominatimReverseResult>(url.toString(), {
+    return http.get<NominatimResult[]>(url.toString(), {
       timeoutMs: 4_000,
-      headers: { "Accept-Language": lang ?? "en" },
+      headers: { "User-Agent": USER_AGENT, "Accept-Language": lang ?? "en" },
     });
-    // JSONv2 reports a genuine miss as HTTP 200 with this specific error.
-    if (data?.error === "Unable to geocode") return null;
-    if (inExtract && (data?.error || !data?.address)) {
-      throw new Error("Nominatim reverse lookup failed");
-    }
-    if (data === null || data.error) return null;
-
-    const a = sanitizeAddressComponents(data.address);
-    const cityName = a.city ?? a.town ?? a.village ?? a.municipality ?? "";
-    const address = formatAddress(a);
-    const city = [cityName, a.state ?? a.county ?? ""].filter(Boolean).join(", ");
-    return {
-      address,
-      city,
-      addressEvidence: {
-        components: a,
-        source: "geocoding-nominatim",
-        method: "reverse",
-        ...(data.osm_type && data.osm_id
-          ? { recordId: `osm:${data.osm_type}/${data.osm_id}` }
-          : {}),
-      },
-    };
-  },
-
-  async autocomplete(
-    query: string,
-    lang?: string,
-    bias?: GeocodingBias,
-  ): Promise<AutocompleteResult[]> {
-    const params: Record<string, string> = { q: query, limit: "6", dedupe: "1" };
-    if (bias) params.viewbox = biasViewbox(bias);
-    const data = await fetchNominatim(params, lang);
-    return usable(data).map(({ record: r, coordinates }) => {
-      // Unnamed address/building features lead display_name with the bare house
-      // number in DE/AT/CH, so derive a proper street line ("Kinderhauser
-      // Straße 40") instead of splitting off "40".
-      const short =
-        r.name?.trim() ||
-        (r.address && formatStreetLine(r.address)) ||
-        beforeFirst(r.display_name, ",").trim();
-      return {
+  }
+  return {
+    async geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]> {
+      const params: Record<string, string> = { q: query, limit: "10" };
+      if (proximity) {
+        const [lng, lat] = proximity;
+        const d = 0.18;
+        // viewbox is x1,y1,x2,y2 = lon1,lat1,lon2,lat2; without `bounded` it only biases.
+        params.viewbox = `${lng - d},${lat - d},${lng + d},${lat + d}`;
+      }
+      const data = await fetchNominatim(params, lang);
+      return usable(data).map(({ record: r, coordinates }) => ({
         id: makeId(r),
         addressEvidence: {
           components: sanitizeAddressComponents(r.address),
@@ -251,14 +171,88 @@ export const nominatimService = {
           method: "provider-address",
           recordId: makeId(r),
         },
-        label: short,
-        sublabel: r.display_name,
+        label: r.display_name,
         coordinates,
         type: mapType(r.category, r.type),
-        iconPath: resolvePoiIconPath(r.type),
+        confidence: r.importance,
         rawCategory: rawCategoryOf(r),
-        ...(Number.isFinite(r.importance) ? { importance: r.importance } : {}),
+      }));
+    },
+
+    async reverseGeocode(
+      lat: number,
+      lng: number,
+      lang?: string,
+      inExtract = false,
+    ): Promise<ReverseGeocodingResult | null> {
+      const url = new URL(`${NOMINATIM_URL}/reverse`);
+      url.searchParams.set("format", "jsonv2");
+      url.searchParams.set("addressdetails", "1");
+      url.searchParams.set("lat", String(lat));
+      url.searchParams.set("lon", String(lng));
+
+      const data = await http.get<NominatimReverseResult>(url.toString(), {
+        timeoutMs: 4_000,
+        headers: { "User-Agent": USER_AGENT, "Accept-Language": lang ?? "en" },
+      });
+      // JSONv2 reports a genuine miss as HTTP 200 with this specific error.
+      if (data?.error === "Unable to geocode") return null;
+      if (inExtract && (data?.error || !data?.address)) {
+        throw new Error("Nominatim reverse lookup failed");
+      }
+      if (data === null || data.error) return null;
+
+      const a = sanitizeAddressComponents(data.address);
+      const cityName = a.city ?? a.town ?? a.village ?? a.municipality ?? "";
+      const address = formatAddress(a);
+      const city = [cityName, a.state ?? a.county ?? ""].filter(Boolean).join(", ");
+      return {
+        address,
+        city,
+        addressEvidence: {
+          components: a,
+          source: "geocoding-nominatim",
+          method: "reverse",
+          ...(data.osm_type && data.osm_id
+            ? { recordId: `osm:${data.osm_type}/${data.osm_id}` }
+            : {}),
+        },
       };
-    });
-  },
-} satisfies GeocodingProviderImpl;
+    },
+
+    async autocomplete(
+      query: string,
+      lang?: string,
+      bias?: GeocodingBias,
+    ): Promise<AutocompleteResult[]> {
+      const params: Record<string, string> = { q: query, limit: "6", dedupe: "1" };
+      if (bias) params.viewbox = biasViewbox(bias);
+      const data = await fetchNominatim(params, lang);
+      return usable(data).map(({ record: r, coordinates }) => {
+        // Unnamed address/building features lead display_name with the bare house
+        // number in DE/AT/CH, so derive a proper street line ("Kinderhauser
+        // Straße 40") instead of splitting off "40".
+        const short =
+          r.name?.trim() ||
+          (r.address && formatStreetLine(r.address)) ||
+          beforeFirst(r.display_name, ",").trim();
+        return {
+          id: makeId(r),
+          addressEvidence: {
+            components: sanitizeAddressComponents(r.address),
+            source: "geocoding-nominatim",
+            method: "provider-address",
+            recordId: makeId(r),
+          },
+          label: short,
+          sublabel: r.display_name,
+          coordinates,
+          type: mapType(r.category, r.type),
+          iconPath: resolvePoiIconPath(r.type),
+          rawCategory: rawCategoryOf(r),
+          ...(Number.isFinite(r.importance) ? { importance: r.importance } : {}),
+        };
+      });
+    },
+  } satisfies GeocodingProviderImpl;
+}

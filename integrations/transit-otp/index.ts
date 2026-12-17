@@ -14,10 +14,18 @@ import { createOtpProvider } from "./provider";
 export function setup(ctx: HostIntegrationContext): void {
   const generation = new AbortController();
   const receipts = snapshotContributors(resolveIntegrationContributors(ctx, ["otp"]));
+  const local = ctx.getRequiredService("otp");
+  const endpoint = local?.enabled
+    ? local.url
+    : typeof ctx.config.endpoint === "string"
+      ? ctx.config.endpoint.trim()
+      : undefined;
+  if (!endpoint) {
+    ctx.registerHealthCheck(async () => ({ status: "unconfigured" }));
+    return;
+  }
   const client = createOtpClient({
-    endpoint:
-      ctx.getRequiredService("otp")?.url ??
-      (typeof ctx.config.endpoint === "string" ? ctx.config.endpoint : "http://localhost:8090"),
+    endpoint,
     http: ctx.http,
     signal: generation.signal,
     isSourceAllowed: async () => {

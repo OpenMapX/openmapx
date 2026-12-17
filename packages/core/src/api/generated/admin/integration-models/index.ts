@@ -209,6 +209,7 @@ export * from "./getAdminIntegration200CredentialStatusItemSetup";
 export * from "./getAdminIntegration200CredentialStatusItemSetupEmail";
 export * from "./getAdminIntegration200CredentialStatusItemSource";
 export * from "./getAdminIntegration200DependencyStatusItem";
+export * from "./getAdminIntegration200EndpointSources";
 export * from "./getAdminIntegration200Health";
 export * from "./getAdminIntegration200HealthStatus";
 export * from "./getAdminIntegration200Infrastructure";

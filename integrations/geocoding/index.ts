@@ -61,7 +61,7 @@ export function setup(ctx: HostIntegrationContext): void {
   ctx.onActivate(() => {
     active = true;
     clearPlaceLookupCaches(cacheAvailable);
-    setPlaceLookupNominatimUrl(ctx.resolvePlatformEndpoint("nominatim")?.url);
+    setPlaceLookupNominatimUrl(ctx.resolvePlatformEndpoint("nominatim")?.url, ctx.http);
   });
 
   // OSM primary-id dispatch: when a Place.id arrives as `osm:node/123`,

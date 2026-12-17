@@ -14,6 +14,7 @@ export interface MotisInstanceOptions {
   prefix: string;
   provider: string;
   timeoutMs?: number;
+  fetch?: typeof fetch;
   userAgent?: string;
 }
 
@@ -21,6 +22,7 @@ export function createMotisInstance(options: MotisInstanceOptions): MotisInstanc
   const userAgent = options.userAgent?.trim();
   const client = createClient({
     baseUrl: options.baseUrl,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(userAgent ? { headers: { "User-Agent": userAgent } } : {}),
     querySerializer: QUERY_SERIALIZER,
   });

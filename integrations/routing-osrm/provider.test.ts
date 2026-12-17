@@ -1,17 +1,21 @@
 import { roundaboutTurnAt } from "@openmapx/core";
 import { withRoutingContributors } from "@openmapx/integration-framework";
-import { nth } from "@openmapx/integration-framework/testing";
+import { fetchFixtureHttpClient, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import roundabouts from "./__fixtures__/roundabouts.json";
 import {
+  createOsrmService,
   joinSegmentSpeedLimits,
   osrmRouteSegmentSpeedLimits,
   osrmSegmentSpeedLimits,
-  osrmService,
-  setOsrmUrl,
   transformOsrmStep,
 } from "./provider.js";
 
+const http = fetchFixtureHttpClient((url, init) => fetch(url, init));
+let osrmService = createOsrmService(http);
+function setOsrmUrl(url?: string) {
+  osrmService = createOsrmService(http, url);
+}
 const osrmStep = {
   distance: 120,
   duration: 30,

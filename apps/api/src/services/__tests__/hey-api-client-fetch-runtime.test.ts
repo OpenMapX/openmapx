@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -159,7 +160,7 @@ describe("@hey-api/client-fetch runtime integrations", () => {
       const request = getRequest(input, init);
       const url = new URL(request.url);
 
-      if (request.method === "HEAD" && url.pathname === "/api/v1/plan") {
+      if (url.pathname === "/api/v1/health") {
         expect(url.origin).toBe("http://local.example");
         return emptyResponse(200);
       }
@@ -217,7 +218,10 @@ describe("@hey-api/client-fetch runtime integrations", () => {
       "@integrations/geocoding-motis/provider.js"
     );
 
-    setMotisLocalUrl("http://local.example");
+    setMotisLocalUrl(
+      "http://local.example",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     setTransitousUrl("https://cloud.example");
 
     const geocoded = await motisGeocodingService.geocode("Berlin", "de");

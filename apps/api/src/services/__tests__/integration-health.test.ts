@@ -18,7 +18,10 @@ const dnsMocks = vi.hoisted(() => ({ lookup: vi.fn() }));
 const serviceUrls = vi.hoisted(() => new Map<string, string>());
 const netMocks = vi.hoisted(() => ({ createConnection: vi.fn() }));
 
-vi.mock("@openmapx/core/server", () => coreServerMocks);
+vi.mock("@openmapx/core/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core/server")>()),
+  ...coreServerMocks,
+}));
 vi.mock("node:net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:net")>()),
   ...netMocks,
@@ -39,6 +42,7 @@ vi.mock("../health-history", () => ({
 }));
 
 import { processLogger } from "../../process-logger";
+import { integrationHttpPolicy } from "../../utils/integration-http-policy";
 import { recordHealthResult } from "../health-history";
 import {
   executeAllIntegrationHealthChecks,
@@ -236,6 +240,40 @@ describe("integration-health SSRF guard", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("denies private settings and borrowed services in community probes", async () => {
+    const integration = makeIntegration([
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+      { type: "http", urlTemplate: "${endpoint:osrm}/status" },
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+      { type: "http", urlTemplate: "${service:valhalla}/health" },
+    ]);
+    integration.manifest.endpointConfigKeys = { osrm: "endpoint" };
+    integration.config = { endpoint: "https://127.0.0.1:7777" };
+    const results = await executeIntegrationHealthCheck(integration);
+    expect(results.map((r) => r.status)).toEqual(["down", "unconfigured"]);
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+
+  it("allows only a resolved service from the installed package itself", async () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+    const integration = makeIntegration({ type: "http", urlTemplate: "${service:engine}/status" });
+    const services = new Map([
+      ["engine", { serviceId: "engine", url: "http://engine:7000", enabled: true }],
+    ]);
+    for (const owner of ["other", "own"]) {
+      integrationHttpPolicy(
+        integration,
+        services,
+        {},
+        { extensionId: "own", serviceExtensionId: () => owner },
+      );
+      expect((await executeIntegrationHealthCheck(integration))[0]?.status).toBe(
+        owner === "own" ? "up" : "unconfigured",
+      );
+    }
+    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledOnce();
+  });
+
   it("case 4: allows service:-resolved internal host (no false-positive)", async () => {
     const integration = makeIntegration({
       type: "http",
@@ -243,6 +281,7 @@ describe("integration-health SSRF guard", () => {
       urlTemplate: "${service:valhalla}/health",
     });
 
+    integration.isBuiltIn = true;
     const results = await executeIntegrationHealthCheck(integration);
 
     expect(results).toHaveLength(1);
@@ -268,6 +307,7 @@ describe("integration-health SSRF guard", () => {
       urlTemplate: "http://169.254.169.254/x#${service:valhalla}",
     });
 
+    integration.isBuiltIn = true;
     const results = await executeIntegrationHealthCheck(integration);
 
     expect(results).toHaveLength(1);
@@ -551,6 +591,7 @@ describe("configured health-header redirect boundaries", () => {
       headers: { "X-Api-Key": marker },
     };
 
+    integration.isBuiltIn = true;
     const results = await executeIntegrationHealthCheck(integration);
 
     expect(results[0]?.status).toBe("up");
@@ -671,6 +712,27 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     expect(JSON.stringify(status)).not.toMatch(/s3cret-pass|mapper/);
   });
 
+  it.each(["transit-motis", "live-transit-motis", "geocoding-motis"])(
+    "refuses shared authenticated origins for %s probes",
+    async (id) => {
+      const integration = manifestIntegration(
+        id,
+        {},
+        {
+          endpoint: "https://proxy.test/motis",
+          transitousUrl: "https://proxy.test/transitous",
+          endpointAuthorization: "Custom secret",
+        },
+      );
+      expect(integrationHttpPolicy(integration, new Map(), {}).configurationError).toMatch(
+        /separate origins/,
+      );
+      const results = await executeIntegrationHealthCheck(integration);
+      expect(results.map((r) => r.status)).toEqual(["down", "down"]);
+      expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+    },
+  );
+
   it("resolves endpoint placeholders for an installed integration", async () => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
 
@@ -723,8 +785,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "geocoding-nominatim",
       statusId: "geocoding-nominatim",
-      config: { endpoint: "http://nominatim.lan:8080" },
-      probe: "http://nominatim.lan:8080/status",
+      config: { endpoint: "https://nominatim.lan:8080" },
+      probe: "https://nominatim.lan:8080/status",
       trustedHost: "nominatim.lan",
     },
     {
@@ -749,15 +811,15 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "routing-valhalla",
       statusId: "routing-valhalla:Valhalla",
-      config: { endpoint: "http://valhalla.lan:8002" },
-      probe: "http://valhalla.lan:8002/status",
+      config: { endpoint: "https://valhalla.lan:8002" },
+      probe: "https://valhalla.lan:8002/status",
       trustedHost: "valhalla.lan",
     },
     {
       id: "transit-motis",
       statusId: "transit-motis:MOTIS self-hosted",
-      config: { endpoint: "http://motis.lan:8080" },
-      probe: "http://motis.lan:8080/api/v1/health",
+      config: { endpoint: "https://motis.lan:8080" },
+      probe: "https://motis.lan:8080/api/v1/health",
       trustedHost: "motis.lan",
     },
     {
@@ -771,7 +833,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       id: "live-transit-motis",
       statusId: "live-transit-motis:MOTIS self-hosted",
       services: { motis: "http://motis:8080" },
-      config: { endpoint: "http://motis.lan:8080" },
+      config: { endpoint: "https://motis.lan:8080" },
       probe: "http://motis:8080/api/v1/health",
       trustedHost: "motis",
     },
@@ -783,8 +845,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "bike-sharing",
       statusId: "bike-sharing:MOTIS self-hosted",
-      env: { MOTIS_URL: "http://motis.lan:8080" },
-      probe: "http://motis.lan:8080/api/v1/health",
+      env: { MOTIS_URL: "https://motis.lan:8080" },
+      probe: "https://motis.lan:8080/api/v1/health",
       trustedHost: "motis.lan",
     },
   ])(
@@ -808,7 +870,11 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       expect(statuses.find((status) => status.id === statusId)).toMatchObject({ status: "up" });
       expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
         probe,
-        expect.objectContaining({ allowPrivateHosts: trustedHost ? [trustedHost] : [] }),
+        expect.objectContaining(
+          services || !trustedHost
+            ? { allowPrivateHosts: trustedHost ? [trustedHost] : [] }
+            : { allowPrivateHosts: [], engineOrigins: [new URL(probe).origin] },
+        ),
       );
     },
   );
@@ -836,6 +902,62 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       status: "unconfigured",
       url,
     });
+  });
+
+  it.each([
+    ["Bearer correct", "up"],
+    ["Bearer wrong", "down"],
+    [undefined, "down"],
+  ] as const)("checks the configured engine with %s", async (endpointAuthorization, expected) => {
+    coreServerMocks.safeFetchStatus.mockImplementation(
+      async (_url: string, options: { headers: Record<string, string> }) => ({
+        status: options.headers.Authorization === "Bearer correct" ? 200 : 401,
+      }),
+    );
+    const integration = manifestIntegration(
+      "routing-osrm",
+      {},
+      { endpoint: "https://remote.test/osrm", endpointAuthorization },
+    );
+    const result = await executeIntegrationHealthCheck(integration);
+    expect(result[0]?.status).toBe(expected);
+    expect(JSON.stringify(result)).not.toContain("Bearer");
+    if (endpointAuthorization)
+      expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
+        expect.stringContaining("https://remote.test/osrm/"),
+        expect.objectContaining({
+          allowedRedirectOrigin: "https://remote.test",
+          headers: expect.objectContaining({ Authorization: endpointAuthorization }),
+        }),
+      );
+  });
+  it("rejects URL userinfo without probing and never exposes it", async () => {
+    const result = await executeIntegrationHealthCheck(
+      manifestIntegration(
+        "routing-osrm",
+        {},
+        { endpoint: "https://mapper:fixture-secret@remote.test" },
+      ),
+    );
+    expect(result[0]?.status).toBe("down");
+    expect(JSON.stringify(result)).not.toMatch(/mapper|fixture-secret/);
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+  it("never forwards the MOTIS token to Transitous or includes it in probe failures", async () => {
+    coreServerMocks.safeFetchStatus.mockRejectedValue(new Error("Bearer fixture-token"));
+    const result = await executeIntegrationHealthCheck(
+      manifestIntegration(
+        "transit-motis",
+        {},
+        { endpoint: "https://remote.test", endpointAuthorization: "Bearer fixture-token" },
+      ),
+    );
+    expect(JSON.stringify(result)).not.toContain("fixture-token");
+    expect(
+      coreServerMocks.safeFetchStatus.mock.calls.map(
+        ([, options]) => options.headers.Authorization,
+      ),
+    ).toEqual(["Bearer fixture-token", undefined]);
   });
 
   it("probes an operator's private instance, sending its URL credentials as Basic auth", async () => {
@@ -1324,6 +1446,7 @@ describe("scheduled integration health checks", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder literal
       urlTemplate: "${service:valhalla}/status",
     });
+    local.isBuiltIn = true;
     local.id = "cadence-local";
     const external = makeIntegration({ type: "http", url: "https://example.org/health" });
     external.id = "cadence-external";
@@ -1432,6 +1555,7 @@ describe("scheduled integration health checks", () => {
       },
     ]);
     mixed.config = { apiKey: "secret-key-value" };
+    mixed.isBuiltIn = true;
     mixed.id = "cadence-mixed";
 
     const t0 = Date.now();

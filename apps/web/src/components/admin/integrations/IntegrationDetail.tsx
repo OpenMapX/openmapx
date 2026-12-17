@@ -889,6 +889,11 @@ function HealthTab({
         gap: 2,
       }}
     >
+      {Object.entries(data.endpointSources ?? {}).map(([engine, source]) => (
+        <Typography variant="body2" key={engine}>
+          {t("engineEndpointSource", { engine, source })}
+        </Typography>
+      ))}
       {!data.hasHealthCheck ? (
         <Alert severity="info" variant="outlined">
           {t("thisIntegrationDoesNotDeclare")}

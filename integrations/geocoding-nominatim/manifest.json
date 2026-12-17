@@ -18,6 +18,12 @@
         "type": "boolean",
         "default": true
       },
+      "endpointAuthorization": {
+        "type": "string",
+        "title": "Endpoint authorization",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "x-openmapx-secret": true
+      },
       "endpoint": {
         "type": "string",
         "title": "Nominatim endpoint URL",

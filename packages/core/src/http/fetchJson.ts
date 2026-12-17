@@ -157,7 +157,7 @@ async function awaitResponseWithSignal(
  * (a large regional feed without an in-code opt-in), so it is honoured but
  * announced once rather than silently clamped.
  */
-function configuredMaxBytes(): number {
+export function configuredJsonMaxBytes(): number {
   const raw = globalThis.process?.env?.OPENMAPX_FETCH_JSON_MAX_BYTES;
   const parsed = raw ? Number(raw) : Number.NaN;
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_FETCH_JSON_MAX_BYTES;
@@ -247,12 +247,21 @@ export async function readBoundedResponseText(
   return text + decoder.decode();
 }
 
+/** SyntaxError can quote upstream bytes, including credentials echoed by a proxy. */
+export function parseEngineJson<T>(text: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error("invalid response payload");
+  }
+}
+
 export async function readBoundedJsonResponse<T>(
   response: Response,
-  options: { maxBytes?: number; label?: string; signal?: AbortSignal } = {},
+  options: { maxBytes?: number; label?: string; signal?: AbortSignal; sensitive?: boolean } = {},
 ): Promise<T> {
   const label = options.label ?? "JSON response";
-  const maxBytes = options.maxBytes ?? configuredMaxBytes();
+  const maxBytes = options.maxBytes ?? configuredJsonMaxBytes();
   if (!isJsonMediaType(response.headers?.get?.("content-type") ?? null)) {
     const cleanupError = response.body ? await cancelBody(response.body) : undefined;
     throw withCleanupCause(new Error(`${label} has unexpected content type`), cleanupError);
@@ -261,7 +270,7 @@ export async function readBoundedJsonResponse<T>(
     label,
     signal: options.signal,
   });
-  return JSON.parse(text) as T;
+  return options.sensitive ? parseEngineJson<T>(text) : (JSON.parse(text) as T);
 }
 
 /**
@@ -394,7 +403,7 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
       );
     }
     return await readBoundedJsonResponse<T>(res, {
-      maxBytes: options.maxBytes ?? configuredMaxBytes(),
+      maxBytes: options.maxBytes ?? configuredJsonMaxBytes(),
       label: `${label} response`,
       signal,
     });

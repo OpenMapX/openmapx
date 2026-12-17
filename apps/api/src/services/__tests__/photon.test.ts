@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { geocodingAdapterContract } from "./support/geocoding-adapter-contract.js";
 
@@ -31,7 +32,10 @@ async function loadModule() {
   vi.resetModules();
   const { setup } = await import("@integrations/geocoding-photon/index.js");
   const { createMockIntegrationContext } = await import("@openmapx/integration-framework/testing");
-  const ctx = createMockIntegrationContext({ id: "geocoding-photon" });
+  const ctx = createMockIntegrationContext({
+    http: fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    id: "geocoding-photon",
+  });
   setup(ctx);
   const photonService = ctx.registered.geocoding[0];
   if (!photonService) throw new Error("Missing Photon provider");
@@ -156,7 +160,7 @@ describe("geocode", () => {
     mockFetch.mockResolvedValueOnce(mockNotOk(429));
     const { photonService } = await loadModule();
 
-    await expect(photonService.geocode("Berlin")).rejects.toThrow("Photon error 429");
+    await expect(photonService.geocode("Berlin")).rejects.toThrow("HTTP 429");
   });
 });
 

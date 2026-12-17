@@ -5,8 +5,16 @@ import type {
   ReverseGeocodingResult,
   SearchResult,
 } from "@openmapx/core";
-import { coordinateId, fetchJson, normalizeSearchTerm, resolvePoiIconPath } from "@openmapx/core";
-import type { PhotonEndpoint } from "@openmapx/integration-framework";
+import {
+  configuredJsonMaxBytes,
+  coordinateId,
+  FetchJsonHttpError,
+  normalizeSearchTerm,
+  parseEngineJson,
+  resolvePoiIconPath,
+} from "@openmapx/core";
+import { parseRetryAfterMs } from "@openmapx/core/retry-after";
+import type { HttpClient, PhotonEndpoint } from "@openmapx/integration-framework";
 import {
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
@@ -117,6 +125,7 @@ function buildLabel(p: PhotonProperties): string {
 }
 
 async function fetchPhoton(
+  http: HttpClient,
   params: Record<string, string>,
   path: string,
   lang: string,
@@ -125,13 +134,23 @@ async function fetchPhoton(
   const url = new URL(`${endpoint.url}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-  return fetchJson<PhotonResponse>(url.toString(), {
-    timeoutMs: 4_000,
-    init: endpoint.rejectRedirects ? { redirect: "error" } : undefined,
-    userAgent: null,
-    headers: { "Accept-Language": lang },
-    errorMessage: ({ status }) => `Photon error ${status}`,
+  const options = { timeoutMs: 4000, headers: { "Accept-Language": lang } };
+  if (!endpoint.rejectRedirects) return http.get<PhotonResponse>(url.toString(), options);
+  const response = await http.getText(url.toString(), {
+    ...options,
+    redirect: "error",
+    discardErrorBody: true,
+    maxBytes: configuredJsonMaxBytes(),
+    responseHeaders: ["retry-after"],
+    contentTypes: ["application/json", "application/geo+json"],
   });
+  if (response.status < 200 || response.status >= 300)
+    throw new FetchJsonHttpError(
+      `Photon error ${response.status}`,
+      response.status,
+      parseRetryAfterMs(response.headers["retry-after"]) ?? undefined,
+    );
+  return parseEngineJson<PhotonResponse>(response.body);
 }
 
 function language(endpoint: PhotonEndpoint, lang?: string): string {
@@ -142,6 +161,7 @@ function language(endpoint: PhotonEndpoint, lang?: string): string {
 
 // Capture the ordered pair once. Each attempt owns both biases and native-name evidence.
 export function createPhotonService(
+  http: HttpClient,
   endpoints: () => readonly PhotonEndpoint[],
 ): GeocodingProviderImpl {
   async function first<T>(attempt: (endpoint: PhotonEndpoint) => Promise<T>, empty: T): Promise<T> {
@@ -159,16 +179,17 @@ export function createPhotonService(
   }
   return {
     geocode: (q, lang, proximity) =>
-      first((e) => single.geocode(e, q, language(e, lang), proximity), []),
+      first((e) => single.geocode(http, e, q, language(e, lang), proximity), []),
     reverseGeocode: (lat, lng, lang) =>
-      first((e) => single.reverseGeocode(e, lat, lng, language(e, lang)), null),
+      first((e) => single.reverseGeocode(http, e, lat, lng, language(e, lang)), null),
     autocomplete: (q, lang, bias) =>
-      first((e) => single.autocomplete(e, q, language(e, lang), bias), []),
+      first((e) => single.autocomplete(http, e, q, language(e, lang), bias), []),
   };
 }
 
 const single = {
   async geocode(
+    http: HttpClient,
     endpoint: PhotonEndpoint,
     query: string,
     lang: string,
@@ -179,7 +200,7 @@ const single = {
       params.lat = String(proximity[1]);
       params.lon = String(proximity[0]);
     }
-    const data = await fetchPhoton(params, "/api", lang, endpoint);
+    const data = await fetchPhoton(http, params, "/api", lang, endpoint);
     const sourceIds = [endpoint.sourceId];
     return usable(data.features).map(({ record: f, coordinates }) => ({
       id: makeId(f, endpoint),
@@ -193,12 +214,14 @@ const single = {
   },
 
   async reverseGeocode(
+    http: HttpClient,
     endpoint: PhotonEndpoint,
     lat: number,
     lng: number,
     lang: string,
   ): Promise<ReverseGeocodingResult | null> {
     const data = await fetchPhoton(
+      http,
       {
         lat: String(lat),
         lon: String(lng),
@@ -218,6 +241,7 @@ const single = {
   },
 
   async autocomplete(
+    http: HttpClient,
     endpoint: PhotonEndpoint,
     query: string,
     lang: string,
@@ -227,8 +251,8 @@ const single = {
     let features: PhotonFeature[];
     if (bias) {
       const lookups = await Promise.allSettled([
-        fetchPhoton({ ...base, ...biasParams(bias, LOCAL_BIAS) }, "/api", lang, endpoint),
-        fetchPhoton({ ...base, ...biasParams(bias, WIDE_BIAS) }, "/api", lang, endpoint),
+        fetchPhoton(http, { ...base, ...biasParams(bias, LOCAL_BIAS) }, "/api", lang, endpoint),
+        fetchPhoton(http, { ...base, ...biasParams(bias, WIDE_BIAS) }, "/api", lang, endpoint),
       ]);
       const answered = lookups.flatMap((lookup) =>
         lookup.status === "fulfilled" ? [lookup.value] : [],
@@ -237,8 +261,9 @@ const single = {
       if (answered.length === 0 && lookups[0].status === "rejected") throw lookups[0].reason;
       features = answered.flatMap((data) => data.features);
     } else {
-      features = (await fetchPhoton({ ...base, limit: UNBIASED_LIMIT }, "/api", lang, endpoint))
-        .features;
+      features = (
+        await fetchPhoton(http, { ...base, limit: UNBIASED_LIMIT }, "/api", lang, endpoint)
+      ).features;
     }
     const seen = new Set<string>();
     const rows = usable(features).filter(({ record }) => {
@@ -249,6 +274,7 @@ const single = {
       return true;
     });
     const nativeNames = await nativeNamesFor(
+      http,
       rows.map(({ record }) => record),
       query,
       {
@@ -298,6 +324,7 @@ function nameStartsWith(name: string | undefined, query: string): boolean {
  * place, the native name that does: the match the ranking can see.
  */
 async function nativeNamesFor(
+  http: HttpClient,
   features: readonly PhotonFeature[],
   query: string,
   params: Record<string, string>,
@@ -308,6 +335,7 @@ async function nativeNamesFor(
   if (features.every((f) => nameStartsWith(f.properties.name, query))) return names;
   try {
     const native = await fetchPhoton(
+      http,
       { ...params, lang: NATIVE_LANG },
       "/api",
       NATIVE_LANG,

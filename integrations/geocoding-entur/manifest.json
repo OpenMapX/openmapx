@@ -16,6 +16,7 @@
         "default": true
       },
       "endpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Entur geocoder base URL",
         "description": "Unversioned Entur Geocoder service base URL, for example https://api.entur.io/geocoder. Native /v3 operation paths are appended.",
