@@ -1,7 +1,6 @@
 import type { Waypoint } from "@openmapx/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildDirectionsDeepLinkUrl,
   buildLocationShareUrl,
   DEEPLINK_PARAMS,
   DEEPLINK_UPDATE_EVENT,
@@ -233,9 +232,10 @@ describe("deepLink helpers", () => {
   });
 });
 
-describe("buildDirectionsDeepLinkUrl", () => {
+describe("writeJourneyParams", () => {
   it("encodes waypoints/mode/avoid in the deep-link vocabulary and round-trips", () => {
-    const url = buildDirectionsDeepLinkUrl("https://maps.example", {
+    const parsed = new URL("https://maps.example");
+    writeJourneyParams(parsed.searchParams, {
       waypoints: [
         { coords: [13.405, 52.52], label: "Berlin" },
         { coords: [9.99, 53.55], label: "Hamburg" },
@@ -243,8 +243,6 @@ describe("buildDirectionsDeepLinkUrl", () => {
       mode: "cycling",
       avoidFerries: true,
     });
-    const parsed = new URL(url);
-    expect(parsed.pathname).toBe("/");
     expect(parsed.searchParams.get("panel")).toBe("directions");
     expect(parsed.searchParams.get("mode")).toBe("cycling");
     expect(parsed.searchParams.get("avoid")).toBe("ferries");
@@ -260,11 +258,11 @@ describe("buildDirectionsDeepLinkUrl", () => {
   });
 
   it("omits mode for driving and avoid when empty", () => {
-    const url = buildDirectionsDeepLinkUrl("https://maps.example", {
+    const parsed = new URL("https://maps.example");
+    writeJourneyParams(parsed.searchParams, {
       waypoints: [{ coords: [0, 0] }, { coords: [1, 1] }],
       mode: "driving",
     });
-    const parsed = new URL(url);
     expect(parsed.searchParams.has("mode")).toBe(false);
     expect(parsed.searchParams.has("avoid")).toBe(false);
   });
@@ -474,17 +472,18 @@ describe("navigationPath", () => {
 });
 
 it("drops aliases, then references, then long labels to fit the installed app query", () => {
-  const urlFor = (id: string, label: string) =>
-    new URL(
-      buildDirectionsDeepLinkUrl("https://example.org", {
-        mode: "driving",
-        waypoints: Array.from({ length: 10 }, (_, i) => ({
-          label,
-          coords: [i, 50],
-          place: { placeId: id, ids: { gtfs: "a".repeat(150) }, routingEntrance: [i, 50] },
-        })),
-      }),
-    );
+  const urlFor = (id: string, label: string) => {
+    const url = new URL("https://example.org");
+    writeJourneyParams(url.searchParams, {
+      mode: "driving",
+      waypoints: Array.from({ length: 10 }, (_, i) => ({
+        label,
+        coords: [i, 50],
+        place: { placeId: id, ids: { gtfs: "a".repeat(150) }, routingEntrance: [i, 50] },
+      })),
+    });
+    return url;
+  };
   const withoutAliases = urlFor("osm:node/1", "Cafe");
   expect(withoutAliases.search.length).toBeLessThanOrEqual(2048);
   expect(parseDeepLinkSearch(withoutAliases.search).directions?.waypoints[0]).toEqual({
@@ -503,6 +502,21 @@ it("drops aliases, then references, then long labels to fit the installed app qu
   expect(parseDeepLinkSearch(coordinatesOnly.search).directions?.waypoints[9]?.coords).toEqual([
     9, 50,
   ]);
+});
+
+it("keeps unrelated parameters only when they fit with the journey", () => {
+  for (const other of ["keep", "x".repeat(2048)]) {
+    const params = new URLSearchParams({ other });
+    writeJourneyParams(params, {
+      waypoints: [{ coords: [6, 50] }, { coords: [7, 51], schedule: { dwellSeconds: 30 } }],
+    });
+    expect(params.toString().length + 1).toBeLessThanOrEqual(2048);
+    expect(params.get("other")).toBe(other === "keep" ? other : null);
+    expect(parseDeepLinkSearch(params).directions).toMatchObject({
+      waypoints: [{ coords: [6, 50] }, { coords: [7, 51] }],
+      schedules: { 1: { dwellSeconds: 30 } },
+    });
+  }
 });
 
 it("prioritises all ten stops over oversized map state and constraints", () => {

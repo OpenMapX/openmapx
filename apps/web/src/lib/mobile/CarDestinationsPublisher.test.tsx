@@ -1,12 +1,16 @@
 import { configureStorage, getStorage, STORAGE_KEYS, useDirectionsStore } from "@openmapx/core";
+import { type CarDestination, carDestinationSchema } from "@openmapx/core/navigation";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { savedSuggestion } from "@/components/search/localSuggestions";
+import { resolveSearchAction } from "@/components/search/searchAction";
 
 const state = vi.hoisted(() => ({
   account: "a" as string | null,
   error: null as unknown,
   loading: false,
-  scope: vi.fn(() => []),
+  recent: [] as CarDestination[],
+  scope: vi.fn((): CarDestination[] => []),
   places: [{ id: "p", name: "Place", lng: 13, lat: 52 }],
   request: vi.fn(),
   carEnabled: vi.fn(),
@@ -35,7 +39,7 @@ vi.mock("@openmapx/core", async (original) => ({
 }));
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
 vi.mock("@/stores/recentSearchStore", () => ({
-  useRecentSearchStore: () => [],
+  useRecentSearchStore: () => state.recent,
   scopeRecentDestinations: state.scope,
 }));
 vi.mock("./MobileRuntimeProvider", () => ({
@@ -52,6 +56,7 @@ beforeEach(() => {
   state.loading = false;
   state.error = null;
   state.scope.mockClear();
+  state.recent = [];
   state.request.mockReset().mockResolvedValue({ type: "destinations.updated" });
   state.carEnabled.mockClear();
   state.runtime = {
@@ -75,6 +80,40 @@ it("publishes only bounded coordinates and settings, and explicitly clears on si
   expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
     expect.objectContaining({ account: null, saved: [], recent: [], preserveSaved: false }),
+  );
+});
+
+it("publishes the public destination name after opening a private saved suggestion", () => {
+  const [row] = savedSuggestion(
+    {
+      id: "row",
+      label: "work",
+      name: "Museum",
+      icon: null,
+      placeId: "osm:node/42",
+      address: null,
+      lng: 6,
+      lat: 50,
+    },
+    "Work",
+    "work",
+  );
+  if (!row) throw new Error("Missing suggestion");
+  const action = resolveSearchAction(row, {
+    query: "work",
+    recordHistory: true,
+    stopSearch: false,
+    dataSourceCategoryIds: [],
+  });
+  if (action.kind !== "select" || !action.history) throw new Error("Missing history");
+  state.recent = [carDestinationSchema.parse(action.history.destination)];
+  state.scope.mockReturnValueOnce(state.recent);
+  render(<CarDestinationsPublisher />);
+  expect(state.request).toHaveBeenCalledWith(
+    "destinations.update",
+    expect.objectContaining({
+      recent: [{ id: "osm:node/42", label: "Museum", coordinates: [6, 50] }],
+    }),
   );
 });
 

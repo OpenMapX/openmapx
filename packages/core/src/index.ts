@@ -281,7 +281,6 @@ export * from "./platform";
 export * from "./road-conditions";
 export * from "./routing";
 export {
-  buildDirectionsDeepLinkUrl,
   decodeJourneyIntent,
   encodeJourneyIntent,
   formatLabeledPoint,

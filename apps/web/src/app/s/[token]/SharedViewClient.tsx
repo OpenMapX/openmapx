@@ -13,18 +13,22 @@ import {
   formatOverviewDistance,
   isSystemSavedList,
   makeId,
+  PANEL,
   useDirections,
+  useDirectionsStore,
   useSettingsStore,
+  useSidebarStore,
 } from "@openmapx/core";
 import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { drivingWallClocks } from "@/components/panels/directions/directionsRequests";
 import { SharedMapView } from "@/components/share/SharedMapView";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { buildDirectionsDeepLinkUrl, buildLocationShareUrl } from "@/lib/deepLink";
+import { buildLocationShareUrl } from "@/lib/deepLink";
 import { resolveListIcon } from "@/lib/listIcon";
 import { routeAttributions } from "@/lib/routeAttributions";
 
@@ -212,9 +216,13 @@ function SharedRouteContent({
     () => routeAttributions(registry, provider, activeRoute),
     [registry, provider, activeRoute],
   );
-  const openUrl = toRelative(
-    buildDirectionsDeepLinkUrl("http://share.invalid/", decodeJourneyIntent(share.route)),
-  );
+  const router = useRouter();
+  const openRoute = () => {
+    // The full snapshot can carry more appointments than fit in a map URL.
+    useDirectionsStore.getState().openJourney(decodeJourneyIntent(share.route));
+    useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
+    router.push("/");
+  };
   return (
     <Box>
       {share.route.waypoints.map((waypoint) => (
@@ -236,7 +244,12 @@ function SharedRouteContent({
           {t("routeUnavailable")}
         </Typography>
       )}
-      <Button variant="outlined" size="small" href={openUrl} sx={{ textTransform: "none", mt: 1 }}>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={openRoute}
+        sx={{ textTransform: "none", mt: 1 }}
+      >
         {t("openRouteInApp")}
       </Button>
       {routingAttributions.length > 0 && (

@@ -316,7 +316,7 @@ type JourneyOptions = Omit<JourneyDraft, "waypoints" | "mode"> & {
 type LinkStop = Pick<Waypoint, "coords" | "place" | "schedule"> & { label?: string };
 type DirectionsShareTarget = JourneyOptions & { waypoints: readonly LinkStop[] };
 
-/** The same map vocabulary for a draft and a frozen route opened from a share. */
+/** Write the current directions draft within the installed app’s map query limit. */
 export function writeJourneyParams(params: URLSearchParams, target: DirectionsShareTarget) {
   const mapKeys = new Set(params.keys());
   if (!params.has(P.panel)) params.set(P.panel, PANEL.DIRECTIONS);
@@ -362,18 +362,14 @@ export function writeJourneyParams(params: URLSearchParams, target: DirectionsSh
       params.append(P.waypoint, coords ? formatLngLat(coords) : "");
   }
   // Prefer the stops over bulky map state (for example a measurement trace).
-  // Leave query parameters owned by other parts of the app alone.
   if (tooLong()) {
     for (const key of Object.values(P)) if (mapKeys.has(key)) params.delete(key);
     params.set(P.panel, PANEL.DIRECTIONS);
   }
+  if (tooLong()) {
+    for (const key of mapKeys) if (key !== P.panel) params.delete(key);
+  }
   if (schedule && tooLong()) params.delete(P.schedule);
-}
-
-export function buildDirectionsDeepLinkUrl(origin: string, target: DirectionsShareTarget): string {
-  const url = new URL("/", origin);
-  writeJourneyParams(url.searchParams, target);
-  return url.toString();
 }
 
 function readJourneyDetails(raw: string | null) {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildDirectionsDeepLinkUrl, parseDeepLinkSearch } from "./deepLink";
+import { parseDeepLinkSearch, writeJourneyParams } from "./deepLink";
 
 describe("cycling route links", () => {
   it("round-trips preferences with the route", () => {
-    const url = buildDirectionsDeepLinkUrl("https://openmapx.com", {
+    const url = new URL("https://openmapx.com");
+    writeJourneyParams(url.searchParams, {
       mode: "cycling",
       waypoints: [{ coords: [6, 50] }, { coords: [7, 51] }],
       bikeProfile: "gravel",
@@ -12,9 +13,9 @@ describe("cycling route links", () => {
       bikePreferSmoothSurfaces: true,
       bikeSpeedKmh: 19.5,
     });
-    expect(new URL(url).searchParams.get("bikePreferQuietRoads")).toBe("1");
-    expect(new URL(url).searchParams.get("bikePreferSmoothSurfaces")).toBe("1");
-    expect(parseDeepLinkSearch(new URL(url).search).directions).toMatchObject({
+    expect(url.searchParams.get("bikePreferQuietRoads")).toBe("1");
+    expect(url.searchParams.get("bikePreferSmoothSurfaces")).toBe("1");
+    expect(parseDeepLinkSearch(url.search).directions).toMatchObject({
       bikeProfile: "gravel",
       bikeHillPreference: "strongly-avoid",
       bikePreferQuietRoads: true,

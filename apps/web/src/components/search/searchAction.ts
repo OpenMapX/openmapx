@@ -12,7 +12,6 @@ import type {
 import {
   API_ENDPOINTS,
   apiClient,
-  coordinateId,
   createPlace,
   idsFromPrimaryOrCoords,
   isTransitRawCategory,
@@ -25,7 +24,7 @@ import {
   contributorsForRecords,
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
-import { savedPlaceToPlace } from "@/lib/openSavedPlace";
+import { savedPlaceName, savedPlaceToPlace } from "@/lib/openSavedPlace";
 import type { PickedStop } from "@/stores/stopSearchStore";
 import { savedRecord } from "./localSuggestions";
 
@@ -124,14 +123,13 @@ export function resolveSearchAction(
 ): SearchAction {
   if (row.type === "recent_search" && !row.coordinates)
     return { kind: "run-recent", text: row.label };
+  const destinationName = row[savedRecord] ? savedPlaceName(row[savedRecord]) : row.label;
   if (context.stopSearch) {
     return row.coordinates
       ? {
           kind: "pick-stop",
           coordinates: row.coordinates,
-          label: row[savedRecord]
-            ? row[savedRecord].name.trim() || coordinateId(row.coordinates)
-            : row.label,
+          label: destinationName,
           place: waypointPlace(row),
         }
       : { kind: "none" };
@@ -143,7 +141,7 @@ export function resolveSearchAction(
         search: row.label,
         destination: {
           id: row.placeId ?? row.id,
-          label: row.label.slice(0, 160),
+          label: destinationName.slice(0, 160),
           coordinates: row.coordinates,
         },
       }
@@ -280,7 +278,7 @@ export function resolveLabeledPlaceAction(place: LabeledPlace, stopSearch: boole
     return {
       kind: "pick-stop",
       coordinates,
-      label: place.name.trim() || coordinateId(coordinates),
+      label: savedPlaceName(place),
       place: waypointPlace(savedPlaceToPlace(place)),
     };
   return {

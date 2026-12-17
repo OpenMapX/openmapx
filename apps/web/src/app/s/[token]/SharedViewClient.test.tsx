@@ -1,8 +1,11 @@
-import { readJourneyParams } from "@openmapx/core";
+import { PANEL, useDirectionsStore, useSidebarStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 vi.mock("@/components/share/SharedMapView", () => ({
   SharedMapView: () => <div data-testid="shared-map" />,
@@ -31,6 +34,9 @@ function renderShare(share: Parameters<typeof SharedViewClient>[0]["share"]) {
 
 afterEach(() => {
   cleanup();
+  push.mockClear();
+  useDirectionsStore.getState().close();
+  useSidebarStore.getState().closeSidebar();
 });
 
 describe("SharedViewClient", () => {
@@ -81,14 +87,12 @@ describe("SharedViewClient", () => {
     });
     expect(screen.getByText("Berlin")).toBeInTheDocument();
     expect(screen.getByText("Hamburg")).toBeInTheDocument();
-    const href = screen.getByRole("link", { name: "Open route in OpenMapX" }).getAttribute("href");
-    expect(href?.startsWith("/")).toBe(true);
-    const url = new URL(href ?? "", "https://share.example");
-    expect(url.pathname).toBe("/");
-    expect(url.searchParams.get("panel")).toBe("directions");
-    expect(url.searchParams.getAll("waypoint")).toEqual([
-      "52.52,13.405,Berlin",
-      "53.55,9.99,Hamburg",
+    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    expect(push).toHaveBeenCalledWith("/");
+    expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.DIRECTIONS);
+    expect(useDirectionsStore.getState().waypoints).toMatchObject([
+      { coords: [13.405, 52.52], label: "Berlin" },
+      { coords: [9.99, 53.55], label: "Hamburg" },
     ]);
   });
 
@@ -109,15 +113,55 @@ describe("SharedViewClient", () => {
         schedules: [null, { dwellSeconds: 90 }],
       },
     });
-    const link = screen.getByRole("link", { name: "Open route in OpenMapX" });
-    const url = new URL(link.getAttribute("href") ?? "", "https://share.example");
-    expect(readJourneyParams(url.searchParams)).toMatchObject({
+    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    expect(useDirectionsStore.getState()).toMatchObject({
       mode: "transit",
-      timeMode: "arrive",
-      tripTime: "2026-12-19T13:00:00Z",
-      waypoints: [expect.anything(), { label: "Museum", place }],
-      schedules: { 1: { dwellSeconds: 90 } },
+      transitTimeMode: "arrive",
+      transitArrivalTime: new Date("2026-12-19T13:00:00Z"),
+      waypoints: [expect.anything(), { label: "Museum", place, schedule: { dwellSeconds: 90 } }],
     });
+  });
+  it("opens every appointment even when the journey exceeds the map query budget", () => {
+    const waypoints = Array.from({ length: 10 }, (_, i) => ({
+      lat: -45.864133,
+      lng: -67.483332 + i,
+      label: `Station ${i}`,
+      place: { placeId: `osm:node/${i + 1}` },
+    }));
+    const schedules = waypoints.map((_, i) => ({
+      arriveBy: `2026-12-19T1${i}:00`,
+      departAfter: `2026-12-19T1${i}:30`,
+      fixedAt: `2026-12-19T1${i}:15`,
+      dwellSeconds: 900,
+      timeZone: "America/Argentina/ComodRivadavia",
+    }));
+    renderShare({
+      type: "route",
+      mode: "snapshot",
+      route: {
+        version: 2,
+        mode: "transit",
+        waypoints,
+        schedules,
+        timeMode: "depart",
+        tripTime: "2026-12-19T13:00:00Z",
+        transit: {
+          transitPreferredModes: ["train"],
+          transitRoutePreference: "fewerTransfers",
+          transitAccessMode: "walk",
+          wheelchairRequired: true,
+          maxTransfers: 2,
+          transferBuffer: "relaxed",
+          requireBikeTransport: false,
+          deutschlandticketOnly: false,
+        },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open route in OpenMapX" }));
+    expect(push).toHaveBeenCalledWith("/");
+    const stops = useDirectionsStore.getState().waypoints;
+    expect(stops.map((s) => s.schedule)).toEqual(schedules);
+    expect(stops.map((s) => s.place)).toEqual(waypoints.map((w) => w.place));
   });
   it("renders the unavailable state for a null share", () => {
     renderShare(null);

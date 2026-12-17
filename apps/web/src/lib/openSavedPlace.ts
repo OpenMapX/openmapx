@@ -18,6 +18,11 @@ import {
 } from "@openmapx/core/saved-places-sdk";
 import { resolvePublicShare, SHARE_TOKEN_PATTERN } from "@openmapx/core/sharing-sdk";
 
+/** A saved label belongs to search, never to a destination that can be shared. */
+export function savedPlaceName(place: Pick<SavedPlace, "name" | "lng" | "lat">): string {
+  return place.name.trim() || coordinateId([place.lng, place.lat]);
+}
+
 export function savedPlaceToPlace(
   place: SavedPlace | LabeledPlace | PublicSharePlace,
 ): PlaceSelection {
@@ -42,7 +47,7 @@ export function savedPlaceToPlace(
       ...identity,
       ids: { ...place.ids, ...identity.ids },
       ...savedPlaceContributorsForPlace(place.fieldContributors),
-      name: place.name || ("label" in place ? place.label : coordinateId([place.lng, place.lat])),
+      name: savedPlaceName(place),
       address: place.address ?? "",
       coordinates: [place.lng, place.lat],
     }),
