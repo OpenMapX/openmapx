@@ -68,9 +68,11 @@ To refresh, download a replacement for the same region and run `openmapx data li
 
 ### Sizing and troubleshooting
 
-Allow at least 2.5 times the extract size **free** before a build, in addition to the current and previous indexes. Reserve more space for temporary spill files. In one measured Germany build, a 4.9 GB extract produced an 8.2 GB index in 18 minutes on a 12-core server. With a 6,000 MiB build threshold the process peaked at 3.7 GB resident memory. That dataset needs roughly 35 GB including the input and two retained indexes, plus spill space. Measure your own workload.
+Allow at least 2.5 times the extract size **free** before a build, in addition to the current and previous indexes. Reserve more space for temporary spill files. For example, a 4.9 GB Germany extract with two 8.2 GB indexes needs about 35 GB in total, plus spill space.
 
-`REGOL_BUILD_MEMORY_MIB` sets when the build spills to disk. Peak use can exceed it. Leave room for queries inside the default 8 GiB container limit. Check `openmapx services logs regol-server`, disk space, directory ownership and the six-hour build timeout if progress stops. Failed refreshes keep the serving index and retry with increasing delays.
+The builder starts spilling to disk at 25% of the container memory limit by default (2048 MiB in an 8 GiB container). Peak memory can be several times the threshold. Leave room for queries. If you raised `SERVICE_REGOL_SERVER_REGOL_BUILD_MEMORY_MIB` in `infra/docker/.env`, review it before upgrading. Remove the override to use the automatic threshold. The server rebuilds after a version change and continues serving the old index during the build.
+
+Check `openmapx services logs regol-server`, disk space, directory ownership and the six-hour build timeout if progress stops. Failed refreshes keep the serving index and retry with increasing delays.
 
 At startup the server tries `state.previous.json` if the current index or `state.json` is unreadable. If both fail, stop the service and recover a matching manifest and index together. Indexes are derived data excluded from volume backups. Inspect leftover files offline before removing anything.
 
