@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { services } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -944,11 +945,30 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           expect(await listAttentionKeys(key)).toEqual([key]);
         }
         x.publish(action, retained, decision);
-        if (action === "purge")
+        if (action === "purge") {
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual(
             retainedClaims,
           );
-        await x.reconcile(decision);
+          // This integration owns no schema. DROP SCHEMA IF EXISTS raises a
+          // notice, which postgres.js normally writes to the JSON reply stream.
+          const { runHostExtensionCommand } = await import("./extension-host-command");
+          const request = {
+            action: "reconcile",
+            target: { id: x.id, transactionId: decision.transactionId, deltas: [] },
+          };
+          const output = vi.spyOn(console, "log");
+          try {
+            const reply = await runHostExtensionCommand(
+              Readable.from([Buffer.from(JSON.stringify(request))]),
+              join(import.meta.dirname, "../db/migrations"),
+            );
+            expect(reply).toEqual({ outcome: "reconciled" });
+            expect(await claimsOf(x.id)).toEqual([]);
+            expect(output).not.toHaveBeenCalled();
+          } finally {
+            output.mockRestore();
+          }
+        } else await x.reconcile(decision);
         expect(await listAttentionKeys(key)).toEqual([]);
         if (action === "purge")
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual([]);
