@@ -160,7 +160,10 @@ async function projectRemoval(
   )
     refuseDecision();
   const integrations = expected.filter((c) => c.kind === "integration").map((c) => c.name);
-  if (await pendingErasureCount(integrations)) refuseDecision();
+  // Remove checked before publishing the decision. A later account deletion
+  // must survive removal and restore so a reinstall can service it. Rechecking
+  // here would strand the unloaded extension and prevent that reinstall.
+  if (purge && (await pendingErasureCount(integrations))) refuseDecision();
   const { rows, repos } = await removalRows(tx, next, integrations);
   if (purge && (rows.length || repos.length)) refuseDecision();
   if (!purge) {

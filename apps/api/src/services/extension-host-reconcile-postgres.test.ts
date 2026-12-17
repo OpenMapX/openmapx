@@ -729,6 +729,47 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await x.reconcile()).toBeNull();
       state.load = "ok";
     });
+    it("keeps erasures arriving after removal admission through replay and restore, and refuses purge", async () => {
+      const x = setup("maps-late");
+      const sql = state.fixture?.sql;
+      if (!sql) throw Error("No database");
+      x.write();
+      await x.reconcile();
+      await sql`insert into integration_subject_handler(integration_id) values (${x.integrationId})`;
+      const { admitRemove } = await import("./extension-admin-state");
+      expect(await admitRemove(x.id, "keep")).toBeNull();
+      const disabled = {
+        ...x.next,
+        state: "disabled" as const,
+        transactionId: `txn1_${"b".repeat(24)}`,
+      };
+      x.publish("remove", x.next, disabled);
+      await x.reconcile(disabled);
+      const { claimsOf } = await import("./extension-name-claims");
+      const retained = {
+        ...disabled,
+        retainedClaims: await claimsOf(x.id),
+        state: "retained" as const,
+        transactionId: `txn1_${"c".repeat(24)}`,
+      };
+      x.publish("remove", disabled, retained);
+      rmSync(x.childPath);
+      rmSync(x.directory, { recursive: true });
+      // While the CLI is down, a normal account deletion queues an erasure.
+      await sql`insert into "user"(id,name,email) values ('late','Late','late@example.test')`;
+      await sql`delete from "user" where id='late'`;
+      const { pendingErasureCount } = await import("../privacy/extension-subject-data");
+      expect(await pendingErasureCount([x.integrationId])).toBe(1);
+      await x.reconcile(retained);
+      await x.reconcile(retained);
+      x.write({ ...x.record, next: retained });
+      await x.reconcile(retained);
+      const purging = { ...retained, transactionId: `txn1_${"d".repeat(24)}` };
+      x.publish("purge", retained, purging);
+      await expect(api.admitRecordedPurge(x.id, purging.transactionId)).rejects.toThrow(/decision/);
+      expect(await pendingErasureCount([x.integrationId])).toBe(1);
+      expect(await claimsOf(x.id)).toEqual(retained.retainedClaims);
+    });
     it.each(["install", "purge"] as const)(
       "checks absence and retained ownership before %s",
       async (action) => {
