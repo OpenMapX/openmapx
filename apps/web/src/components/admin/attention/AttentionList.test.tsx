@@ -55,7 +55,11 @@ it("uses the stored title for incomplete parameters and localizes known actions 
   ]);
   expect(screen.getByRole("button", { name: "API is unhealthy" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Open Services" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: /^The operations agent/ }));
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: /^Host status missing or stale.*openmapx services recover-due/,
+    }),
+  );
   expect(await screen.findByText("Last error: network")).toBeVisible();
 });
 

@@ -621,6 +621,8 @@ run_acceptance_phase() {
   local compose_copy="$work/compose-$phase.yml"
   [[ -s "$cookie_file" ]] || fail "administrator session cookie file is missing"
   step "Run acceptance program (--phase $phase)"
+  # This temporary host has no minute timer to refresh the Admin service inventory.
+  openmapx services recover-due || fail "host status publication failed"
   copy_active_compose_file "$compose_copy"
   NODE_TLS_REJECT_UNAUTHORIZED=0 node "$script_path" \
     --api https://localhost \

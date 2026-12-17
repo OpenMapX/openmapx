@@ -261,8 +261,14 @@ platform_sql() {
 # name or one schedule slot, once one exists:
 #   wait_for_new_job <type> <backup name or ""> <timeout seconds> [<slot>]
 wait_for_new_job() {
-  local type="$1" name="$2" deadline=$((SECONDS + $3)) slot="${4-}" id status
+  local type="$1" name="$2" deadline=$((SECONDS + $3)) slot="${4-}" id status next_status=0
   while true; do
+    # This host has no minute timer. The five-minute copy task needs a
+    # snapshot less than three minutes old, including after a long backup.
+    if [[ "$type" == backup.copy.run ]] && ((SECONDS >= next_status)); then
+      logged copy-status openmapx services recover-due >&2 || fail "could not publish backup status"
+      next_status=$((SECONDS + 60))
+    fi
     status="$(api "$admin_header" GET "/api/admin/jobs?limit=100")"
     if [[ "$status" == 200 ]] && id="$(TYPE="$type" NAME="$name" SLOT="$slot" node -e '
       const { jobs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));

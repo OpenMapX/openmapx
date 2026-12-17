@@ -27,7 +27,7 @@ describe("ops-agent deployment manifest", () => {
     expect(ops).not.toHaveProperty("labels");
   });
 
-  it("mounts matching caller credentials and both verifier files without raw bearer env", () => {
+  it("keeps both agent verifiers without giving Data Manager agent credentials", () => {
     const load = (id: string) =>
       JSON.parse(readFileSync(join(root, "services", id, "service.json"), "utf8")) as {
         container: { environment?: Record<string, string> };
@@ -40,9 +40,8 @@ describe("ops-agent deployment manifest", () => {
     expect(api.container.environment?.OPS_AGENT_TOKEN_FILE).toBe(
       "/run/secrets/ops-agent-api-token",
     );
-    expect(dataManager.container.environment?.OPS_AGENT_TOKEN_FILE).toBe(
-      "/run/secrets/ops-agent-data-manager-token",
-    );
+    expect(dataManager.container.environment).not.toHaveProperty("OPS_AGENT_TOKEN_FILE");
+    expect(dataManager.container.environment).not.toHaveProperty("OPS_AGENT_URL");
     expect(api.container.environment).not.toHaveProperty("OPS_AGENT_TOKEN");
     expect(dataManager.container.environment).not.toHaveProperty("OPS_AGENT_TOKEN");
     expect(
@@ -54,12 +53,7 @@ describe("ops-agent deployment manifest", () => {
       dataManager.bindMounts?.filter((mount) =>
         mount.source.startsWith("@infra:secrets/ops-agent-"),
       ),
-    ).toEqual([
-      expect.objectContaining({
-        source: "@infra:secrets/ops-agent-data-manager-token",
-        readOnly: true,
-      }),
-    ]);
+    ).toEqual([]);
     expect(
       ops.bindMounts?.filter((mount) => mount.source.startsWith("@infra:secrets/ops-agent-")),
     ).toHaveLength(2);

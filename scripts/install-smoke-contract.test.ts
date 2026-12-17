@@ -828,6 +828,7 @@ case_store_extension
     });
     expect(run.result.status, run.result.stderr).toBe(0);
     expect(run.phases).toEqual(["install", "reinstall", "removed"]);
+    expect(run.cli.match(/^services recover-due$/gm)).toHaveLength(3);
     expect(run.curl).toContain("--fail --location --proto =https --proto-redir =https");
     expect(run.curl).toContain("--max-filesize 5000000");
     expect(run.curl).toContain("https://releases.example.org/v1.0.0/openmapx-acceptance.mjs");

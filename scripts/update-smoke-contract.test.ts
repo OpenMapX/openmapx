@@ -290,6 +290,12 @@ describe("update smoke script", () => {
     expect(result.stdout.includes("::notice")).toBe(status === 0);
   });
 
+  it("publishes the new generation's service status before checking drift", () => {
+    expect(caseBody(script, "definition_change")).toMatch(
+      /update_apply definition-change[\s\S]*launcher_cli services recover-due[\s\S]*admin_api GET \/api\/admin\/system/,
+    );
+  });
+
   it("reads the update status through a launcher the updated ops-agent image prints", () => {
     expect(caseBody(script, "definition_change")).toContain(
       "assert_launcher_update_status committed",

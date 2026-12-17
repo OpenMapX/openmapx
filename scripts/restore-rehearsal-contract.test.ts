@@ -629,6 +629,32 @@ cat "$work/invocations"
     );
   });
 
+  it("keeps host status fresh while waiting for the automatic copy", () => {
+    const result = runFixture(
+      `
+SECONDS=0
+sleep() { SECONDS=$((SECONDS + 30)); }
+openmapx() {
+  [[ "$*" == "services recover-due" ]] || exit 20
+  echo published >>"$work/ticks"
+  echo "launcher output"
+}
+api() {
+  if ((SECONDS >= 300)); then
+    echo '{"jobs":[{"type":"backup.copy.run","payload":{"name":"saved"},"id":"copy-id"}]}' >"$work/response.json"
+    echo 200
+  else
+    echo 503
+  fi
+}
+wait_for_new_job backup.copy.run saved 900
+cat "$work/ticks"`,
+      "copy",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual(["copy-id", ...Array(6).fill("published")]);
+  });
+
   it("takes the manual backup with the host command and waits for the instance's copy", () => {
     expect(script).toContain('logged manual-backup openmapx backup create --name "$manual_backup"');
     expect(script).not.toMatch(/POST \/api\/admin\/services\/backups[ '"]/);
