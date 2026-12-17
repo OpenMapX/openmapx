@@ -498,6 +498,51 @@ describe("update smoke script", () => {
     }
   }
 
+  it.each(["install", "update"])(
+    "waits for the API's five-minute compatibility retry after a reviewed %s",
+    (operation) => {
+      const run = runInScript({
+        command: "case_upgrade_with_incompatible_extension",
+        env: {
+          UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: "openconditions",
+          UPDATE_SMOKE_REVIEWED_EXTENSION: operation === "update" ? "1" : "",
+        },
+        files: {
+          "state/ops-agent/extensions/openconditions.json": JSON.stringify({
+            id: "openconditions",
+            next: { integrations: { overlay: {} } },
+          }),
+        },
+        prelude: `
+          infra="$work"
+          extension_services=(tiles)
+          install_release_one() { :; }
+          install_case_extension() { extension_id="$1"; echo install; }
+          reviewed_extension_update() { extension_id="$1"; echo update; }
+          retire_extension_services() { :; }
+          publish_release() { :; }
+          check_update() { echo "r2 digest"; }
+          update_apply() { echo "cannot check your installed extensions in advance" >"$work/update-incompatible.log"; }
+          assert_stack_healthy() { :; }
+          image_id_of() { echo r2; }
+          expected_image_id() { echo r2; }
+          sleep() { SECONDS=$((SECONDS + $1)); }
+          attention_has() {
+            [[ "$1" == extension-incompatible:openconditions && $SECONDS -ge 300 ]] || return 1
+            echo warning
+          }
+          installed_extension_field() { echo true; }
+          assert_services_healthy() { echo "healthy $*"; }
+          admin_api() { echo '[{"id":"overlay","enabled":false,"loadState":"failed","loadErrorPhase":"platform"}]'; }
+          openmapx() { echo "$*"; exit 0; }
+        `,
+      });
+      expect(run.status, run.stderr || run.stdout).toBe(0);
+      expect(run.stdout).toContain(`\n${operation}\n`);
+      expect(run.stdout).toContain("warning\nhealthy tiles\next disable openconditions");
+    },
+  );
+
   it("pins the reviewed store releases without replacing the advisory snapshot or trust", () => {
     const catalog = {
       sourcesKey: "sources",

@@ -1717,7 +1717,7 @@ JS
 # an extension.json with at least one service that has a named volume.
 case_upgrade_with_incompatible_extension() {
   step "Case: update with an extension the new release cannot run"
-  local release digest deadline item
+  local release digest item
   install_release_one
   if [[ "${UPDATE_SMOKE_REVIEWED_EXTENSION:-}" == 1 ]] && node -e 'process.exit(require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]]?.previous ? 0 : 1)' "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"; then
     reviewed_extension_update "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
@@ -1735,11 +1735,9 @@ case_upgrade_with_incompatible_extension() {
   [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
     fail "the operations agent does not run $release"
   step "Check the hold before the operator disables the extension"
-  deadline=$((SECONDS + 120))
-  until attention_has "$item"; do
-    ((SECONDS < deadline)) || fail "No compatibility warning for $extension_id"
-    sleep 2
-  done
+  # If the replacement API starts during an open update, it defers the
+  # compatibility warning until its next reconciliation five minutes later.
+  wait_for_attention present "$item" 600
   [[ "$(installed_extension_field "$extension_id" enabled)" == true ]] ||
     fail "The hold changed the operator decision"
   assert_services_healthy "${extension_services[@]}"

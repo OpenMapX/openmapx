@@ -540,17 +540,26 @@ describe("reconcileExtensionState", () => {
     expect(resolveAttention).toHaveBeenCalledWith("extension-disable-unfinished:maps");
   });
 
-  it("waits while release.status reports an open update", async () => {
-    installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-    readReleaseStatus.mockResolvedValue({
+  it("defers the incompatible service warning until the retry after an open update commits", async () => {
+    vi.useFakeTimers();
+    installed([{ id: "maps", name: "Maps", enabled: true, services: ["maps-tiles"] }]);
+    incompatibleServices([{ serviceId: "maps-tiles", extensionId: "maps", hasContainer: true }]);
+    requirements("maps", [{ kind: "integration", id: "overlay", platform: "1.0" }]);
+    readReleaseStatus.mockResolvedValueOnce({
       update: { updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
       progress: null,
       open: true,
     });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+    startExtensionReconciliation();
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(readReleaseStatus).toHaveBeenCalledTimes(1);
     expect(readCommunityServices).not.toHaveBeenCalled();
     expect(raiseAttention).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-incompatible:maps", severity: "critical" }),
+    );
+    expect(heldBackIncompatibility("overlay")).toMatchObject({ kind: "service", id: "maps-tiles" });
   });
 
   it("waits while the agent does not report whether an update is open", async () => {
