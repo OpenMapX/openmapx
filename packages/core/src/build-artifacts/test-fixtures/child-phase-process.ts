@@ -10,12 +10,12 @@ for await (const line of lines) {
   try {
     installation = openControlInstallation({
       infraDir: input.root,
-      role: "ops-agent",
-      serviceIds: ["motis", "motis-staging"],
+      role: "host-cli",
+      serviceIds: ["osrm"],
     });
     const authority = await restoreAdmittedControlExecution(installation, input.execution);
     const child = await bindControlChildPhase(authority, {
-      phase: "lifecycle",
+      phase: "osm",
       ordinal: 0,
     });
     writeSync(1, JSON.stringify({ ok: true, child }) + "\n");

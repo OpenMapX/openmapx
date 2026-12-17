@@ -167,6 +167,63 @@ async function deadlineFamily() {
     c.inspectRemoteDelegation(dm, delegation, "host-cli").parent;
   return { c, agent, dm, authority, execution, grant, admit };
 }
+it("binds one same-slot identity across actual filesystem processes", async () => {
+  const f = await deadlineFamily(),
+    { build } = await import("esbuild"),
+    { spawn } = await import("node:child_process"),
+    { createInterface } = await import("node:readline"),
+    bundle = join(root, "phase-process.mjs");
+  try {
+    await build({
+      entryPoints: [join(import.meta.dirname, "test-fixtures/child-phase-process.ts")],
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      outfile: bundle,
+    });
+    const run = async () => {
+      const process = spawn(globalThis.process.execPath, [bundle], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stderr = "";
+      process.stderr.on("data", (chunk) => (stderr += String(chunk)));
+      const lines = createInterface({ input: process.stdout }),
+        next = lines[Symbol.asyncIterator]().next(),
+        exited = new Promise<void>((resolve) => process.once("close", () => resolve()));
+      process.stdin.end(`${JSON.stringify({ root: root, execution: f.execution })}\n`);
+      const result = await next;
+      await exited;
+      lines.close();
+      if (result.done) throw Error(`Phase process exited without evidence: ${stderr}`);
+      return JSON.parse(result.value) as {
+        ok: boolean;
+        child?: Awaited<ReturnType<typeof f.c.bindControlChildPhase>>;
+        error?: string;
+      };
+    };
+    const results = await Promise.all([run(), run()]);
+    expect(results.some((result) => result.ok)).toBe(true);
+    const bound = await f.c.lookupControlChildPhase(f.authority, {
+      phase: "osm",
+      ordinal: 0,
+    });
+    expect(bound).not.toBeNull();
+    for (const result of results)
+      if (result.ok) expect(result.child).toEqual(bound);
+      else {
+        // A peer can replace the row even during the optimistic read's retry.
+        // Never accept a generic unsafe-file refusal as evidence of contention.
+        expect(result.error).toMatch(/busy|writer|^Error: Regular file changed during read$/);
+      }
+    expect(await f.c.bindControlChildPhase(f.authority, { phase: "osm", ordinal: 0 })).toEqual(
+      bound,
+    );
+  } finally {
+    f.c.closeControlInstallation(f.dm);
+    f.c.closeControlInstallation(f.agent);
+  }
+}, 30000);
 it("terminal deadline-only parent cannot mint an unattempted child", async () => {
   const f = await deadlineFamily();
   try {
