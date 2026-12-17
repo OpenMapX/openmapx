@@ -51,10 +51,12 @@ describe("useFilteredCategoryResults — ad-hoc mode", () => {
     expect(apiClient.post).toHaveBeenCalled();
   });
 
-  it("in ad-hoc mode with open_now filter: only open places survive, closed are dropped", async () => {
+  it("keeps unknown hours visible under Open now and drops confirmed closures", async () => {
     const openPlace = makePlace("osm:node/1", true);
     const closedPlace = makePlace("osm:node/2", false);
-    const response = { results: [openPlace, closedPlace], partial: false };
+    const unknown = { ...makePlace("osm:node/3", false), openingHours: "by appointment" };
+    const missing = { id: "osm:node/4", name: "No schedule", coordinates: [13.4, 52.5] };
+    const response = { results: [openPlace, closedPlace, unknown, missing], partial: false };
     vi.spyOn(apiClient, "post").mockResolvedValue(response as never);
     vi.spyOn(apiClient, "get").mockResolvedValue({ results: [], partial: false } as never);
 
@@ -68,7 +70,11 @@ describe("useFilteredCategoryResults — ad-hoc mode", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(result.current.filtered).toEqual([openPlace]);
+    expect(result.current.filtered).toMatchObject([
+      { id: openPlace.id },
+      { id: unknown.id, openingHoursInfo: { status: { isUnknown: true } } },
+      missing,
+    ]);
     expect(result.current.filtered).not.toContainEqual(closedPlace);
   });
 
