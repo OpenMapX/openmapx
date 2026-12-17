@@ -25,9 +25,9 @@ import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "
 import { readCommunityRepository } from "./read-community-repository";
 
 /**
- * The operations agent's community service repositories.
+ * The host's community service repositories.
  *
- * The agent is the only writer of its community store,
+ * The host CLI is the only writer of its community store,
  * `infra/docker/state/ops-agent/community`. Each repository is a
  * checkout of one exact commit in `<repository>/`, where the repository id is
  * the first 16 hex digits of the SHA-256 of its canonical URL, described by
@@ -162,7 +162,7 @@ export class CommunityRepositoryStore {
     chmodSync(this.community, 0o700);
   }
 
-  /** Records are the agent's own files, so they are read strictly. */
+  /** Records are the host's own files, so they are read strictly. */
   private readRecord(repository: string): RepositoryRecord | null {
     return readCommunityRepositoryRecord(this.community, repository, this.options.uid);
   }
@@ -228,7 +228,7 @@ export class CommunityRepositoryStore {
   }
 
   /**
-   * Only the extension that installed a repository may change it. The agent
+   * Only the extension that installed a repository may change it. The host CLI
    * never leaves a checkout without an owner record, so one placed by hand is
    * refused rather than adopted by whichever extension names its URL first.
    */

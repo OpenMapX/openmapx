@@ -13,6 +13,8 @@ Backend code runs in the OpenMapX API process with access to instance credential
 
 :::
 
+Web administration cannot deploy executable extensions, render a generation, change which services are selected or control deployed containers. Checking for an OpenMapX update still pulls the release manifest image and writes the release cache.
+
 ## Install from the catalogue {/* #browsing-and-installing */}
 
 1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).

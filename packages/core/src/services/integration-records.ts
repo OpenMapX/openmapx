@@ -16,8 +16,8 @@ import { readRegularFileBytes } from "./built-in-service-source";
 import { canonicalExtensionLocator } from "./extension-schema";
 
 /**
- * The operations agent's records of the integrations it installed in its
- * integration store. Each record lists the SHA-256 of every file the agent
+ * The host's records of the integrations it installed in its
+ * integration store. Each record lists the SHA-256 of every file the host
  * wrote there; readers trust an installed integration only while its bytes
  * match. The API mounts the records directory read-only, separately from
  * the installed files. File modes in the store do not establish trust.
@@ -63,12 +63,12 @@ export interface IntegrationFileDigest {
   sha256: string;
 }
 
-/** What the agent holds for one installed integration. */
+/** What the host holds for one installed integration. */
 export interface IntegrationInstallation {
   /**
    * The extension that installed it, or null for the operator (host CLI).
    * Bookkeeping that keeps installers from replacing each other's
-   * integrations; every installer reaches the agent as the same principal.
+   * integrations; the host writes both kinds of records.
    */
   extensionId: string | null;
   /** `needs_reinstall` when nothing proves where its files came from. */
@@ -262,7 +262,7 @@ export function parseIntegrationRecord(value: unknown, integrationId: string): I
   return { version: INTEGRATION_RECORD_VERSION, integrationId, ...installation, pending };
 }
 
-/** The agent's own directory: owned by `uid` and reachable by nobody else. */
+/** The host's own directory: owned by `uid` and reachable by nobody else. */
 export function assertOwnDirectory(path: string, uid: number): void {
   const stats = lstatSync(path);
   if (!stats.isDirectory() || stats.uid !== uid || (stats.mode & 0o077) !== 0) {
@@ -298,9 +298,9 @@ export interface IntegrationRecordsReading {
 }
 
 /**
- * Every record in the agent's state directory. A record that cannot be read
+ * Every record in the host's state directory. A record that cannot be read
  * or parsed is reported as unreadable rather than trusted; the directory
- * itself must be the agent's (owned by `uid`, mode 0700 or stricter), or
+ * itself must be the host's (owned by `uid`, mode 0700 or stricter), or
  * nothing is read at all.
  */
 export function readIntegrationRecords(

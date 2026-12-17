@@ -43,7 +43,7 @@ The `data` commands authenticate to Data Manager with the token in `infra/docker
 
 ### Administrator session
 
-Online `system diagnostics`, `attention`, `ext browse`, `ext list`, `ext retained`, `ext prereleases` and `ext recover` require a full administrator's session. Pass a private session file with `--session-file <path>`, kept in a directory only you can read, such as one made with `mkdir -m 700 update-work`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Remove the file after use.
+Online `system diagnostics`, `attention`, `ext browse`, `ext list`, `ext retained` and `ext prereleases` require a full administrator's session. Pass a private session file with `--session-file <path>`, kept in a directory only you can read, such as one made with `mkdir -m 700 update-work`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Remove the file after use.
 
 The CLI sends the cookie to `https://DOMAIN` and refuses redirects. Override this with `--api-origin` only for an origin you trust. Requests that change state also send that origin in the `Origin` header. On `403`, check the API's `CORS_ORIGIN`. For the development environment example, use `--api-origin http://127.0.0.1:3001 --allow-loopback-http`.
 
@@ -163,7 +163,7 @@ The search-index build requires the region's PBF to be registered with the data-
 
 ## `extensions`
 
-`ext` is an alias for `extensions`. Run preview, install, update, disable, enable, remove and purge on the host without an administrator session. These commands require the running API container except for offline disablement. The remaining commands need an [administrator session](#administrator-session). Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
+`ext` is an alias for `extensions`. Run preview, install, update, disable, enable, remove, purge, settings and recover on the host without an administrator session. These commands require the running API container except for offline disablement. The remaining commands need an [administrator session](#administrator-session). Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
 
 | Command                          | Effect                                                                                                                                                                   |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

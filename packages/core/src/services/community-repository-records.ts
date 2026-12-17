@@ -25,14 +25,14 @@ import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "./service-limits";
 import type { LoadedService, ServiceManifest } from "./types";
 
 /**
- * The operations agent's records of the community service repositories it
+ * The host's records of the community service repositories it
  * installed in its community store, `infra/docker/state/ops-agent/community/`.
  *
- * Each record lists, for every service the agent validated when it installed
+ * Each record lists, for every service the host validated when it installed
  * a commit, the manifest's directory in the repository and the SHA-256 of its
  * bytes. Readers trust a repository's services by those digests: a manifest
  * whose bytes differ, or one the record does not list, is never loaded. The
- * agent writes each record itself, so a record must be a regular file owned
+ * host writes each record itself, so a record must be a regular file owned
  * by the reading uid that nobody else can write; a checkout's file permissions
  * play no other part.
  */
@@ -42,9 +42,7 @@ export const COMMUNITY_RECORD_VERSION = 1;
 /**
  * The most community services one instance holds, 192: with the built-ins
  * they fit every listing of all services, and each could join the default
- * extensions subnet. The agent reports every installed manifest in one
- * bounded result, and both the install review and the agent refuse an
- * extension that would pass this. A smaller subnet an operator configures
+ * extensions subnet. Install review enforces this bound. A smaller subnet an operator configures
  * limits the services that join the extensions network further; the install
  * review checks that against the subnet in use.
  */
@@ -74,7 +72,7 @@ const MAX_TOTAL_MANIFEST_BYTES = 16 * 1024 * 1024;
 const FAILED = "Community service records rejected";
 
 /**
- * Why the agent's community service records cannot be loaded, worded for the
+ * Why the host's community service records cannot be loaded, worded for the
  * operator: the CLI prints the message as it is.
  */
 export class CommunityServiceRecordsError extends Error {
@@ -126,7 +124,7 @@ function recovery(repository: string): string {
   );
 }
 
-/** One service manifest the agent validated: its directory in the repository and its digest. */
+/** One service manifest the host validated: its directory in the repository and its digest. */
 export interface RecordedManifest {
   /** Directory holding `service.json`, relative to the repository root ("" for the root). */
   path: string;
@@ -548,7 +546,7 @@ export interface RecordedCommunityState {
  * in its community store under `<rootDir>/infra/docker`, verified against its digest. Repository
  * directories without a record are ignored. Throws when a record is invalid,
  * a checkout matches none of its recorded states, or the services exceed the
- * agent's limits. A repository this release cannot run is not loaded.
+ * host's limits. A repository this release cannot run is not loaded.
  */
 export function loadRecordedCommunityServices(
   rootDir: string,
