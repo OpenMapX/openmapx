@@ -41,7 +41,7 @@ const latestChecks = job({
   id: checksId,
   type: "system.diagnostics.collect",
   status: "succeeded",
-  payload: { report: false },
+  payload: { report: true },
   createdAt: "2026-12-10T10:00:00.000Z",
   finishedAt: "2026-12-10T10:00:01.000Z",
   result: { checks: [{ id: "env.mode", status: "pass", message: "Ready" }] },
@@ -132,16 +132,13 @@ function mount() {
 }
 
 describe("SystemHealth", () => {
-  it("shows shared storage, checks with accessible statuses, and only the report summary", async () => {
+  it("shows shared storage, and only the report summary", async () => {
     const { reads } = installFetch();
     mount();
     expect(await screen.findByText("data")).toBeVisible();
     expect(screen.getByText("shared with backups")).toBeVisible();
     expect(screen.getByText("256 B free of 1.0 KB")).toBeVisible();
     expect(screen.getByText("Free inodes: 25")).toBeVisible();
-    expect(await screen.findByText("service.health:valhalla")).toBeVisible();
-    expect(screen.getByRole("img", { name: "Fail" })).toBeVisible();
-    expect(screen.getByText("Unhealthy")).toBeVisible();
     expect(
       screen.getByText("Filtered for secrets and personal data. Read it before you share it."),
     ).toBeVisible();
@@ -168,7 +165,7 @@ describe("SystemHealth", () => {
         (read) =>
           read.includes("status=completed") &&
           read.includes("type=system.diagnostics.collect") &&
-          read.includes("limit=5") &&
+          read.includes("limit=50") &&
           read.includes("source=application"),
       ),
     ).toBe(true);
@@ -196,7 +193,6 @@ describe("SystemHealth", () => {
       ],
     });
     mount();
-    expect(await screen.findByText("env.mode")).toBeVisible();
     expect(screen.queryByText("service.health:valhalla")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute(
       "href",
@@ -217,7 +213,6 @@ describe("SystemHealth", () => {
     );
     const { reads } = installFetch({ completed: [...runs, report] });
     mount();
-    expect(await screen.findByText("env.mode")).toBeVisible();
     expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute(
       "href",
       expect.stringContaining(reportId),
@@ -226,32 +221,8 @@ describe("SystemHealth", () => {
     expect(reads.filter((read) => read.startsWith("/api/admin/jobs/")).length).toBeLessThan(5);
   });
 
-  it("shows stored checks that carry a key this release does not know", async () => {
-    installFetch({
-      completed: [
-        job({
-          id: checksId,
-          type: "system.diagnostics.collect",
-          status: "succeeded",
-          payload: { report: false },
-          finishedAt: "2026-12-10T10:00:01.000Z",
-          result: {
-            checks: [{ id: "env.mode", status: "warn", message: "Later", severity: "minor" }],
-          },
-        }),
-      ],
-    });
-    mount();
-    expect(await screen.findByText("env.mode")).toBeVisible();
-    expect(screen.getByRole("img", { name: "Warning" })).toBeVisible();
-    expect(screen.queryByText("The latest checks are unavailable.")).not.toBeInTheDocument();
-  });
-
-  it.each([
-    [false, "Run checks"],
-    [true, "Create report"],
-  ] as const)(
-    "submits report=%s and disables both actions while the job runs",
+  it.each([[true, "Create report"]] as const)(
+    "submits report=%s and disables creation while the job runs",
     async (want, label) => {
       const { posts, state } = installFetch({ completed: [] });
       mount();
@@ -260,7 +231,7 @@ describe("SystemHealth", () => {
       fireEvent.click(button);
       await waitFor(() => expect(posts).toEqual([{ report: want }]));
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled(),
+        expect(screen.getByRole("button", { name: "Create report" })).toBeDisabled(),
       );
       expect(screen.getByRole("button", { name: "Create report" })).toBeDisabled();
       expect(await screen.findByRole("link", { name: /View job/ })).toHaveAttribute(
@@ -269,7 +240,7 @@ describe("SystemHealth", () => {
       );
       state.running = false;
       await waitFor(
-        () => expect(screen.getByRole("button", { name: "Run checks" })).toBeEnabled(),
+        () => expect(screen.getByRole("button", { name: "Create report" })).toBeEnabled(),
         { timeout: 4_000 },
       );
     },
@@ -279,7 +250,6 @@ describe("SystemHealth", () => {
     installFetch({ active: true });
     mount();
     expect(await screen.findByText("Diagnostics are running.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Create report" })).toBeDisabled();
   });
 
@@ -290,32 +260,17 @@ describe("SystemHealth", () => {
     expect(
       await screen.findByText("No report yet. Create one to preview and download it."),
     ).toBeVisible();
-    expect(screen.getByText("No checks yet.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Create report" })).toBeEnabled();
-  });
-
-  it("says when none of the recent runs succeeded instead of claiming no checks ran", async () => {
-    installFetch({
-      completed: [
-        job({ id: "failed", type: "system.diagnostics.collect", status: "failed" }),
-        job({ id: "cancelled", type: "system.diagnostics.collect", status: "cancelled" }),
-      ],
-    });
-    mount();
-    expect(
-      await screen.findByText(
-        "None of the recent diagnostics runs succeeded. Run the checks again.",
-      ),
-    ).toBeVisible();
-    expect(screen.queryByText("No checks yet.")).not.toBeInTheDocument();
   });
 
   it("shows a conflict message without automatically repeating the submission", async () => {
     const { posts } = installFetch({ conflict: true });
     mount();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run checks" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Create report" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create report" }));
     expect(await screen.findByText("Diagnostics already running")).toBeVisible();
-    expect(posts).toEqual([{ report: false }]);
+    expect(posts).toEqual([{ report: true }]);
   });
 });

@@ -353,7 +353,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "updates.automaticCheck",
     label: "Check for updates daily",
     description:
-      "Once a day the instance asks the configured release registry for the newest release on its channel. Turn off to make no such request; Check now still works.",
+      "Once a day the instance asks the configured release registry for the newest release on its channel. Turn off to make no such request; openmapx update check still works.",
     type: "boolean",
     env: true,
     default: true,

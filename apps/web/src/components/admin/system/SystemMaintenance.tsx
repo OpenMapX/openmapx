@@ -1,12 +1,9 @@
 "use client";
 
-import RefreshIcon from "@mui/icons-material/Refresh";
 import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
@@ -16,36 +13,14 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import { type ApiClient, isApiClientError } from "@openmapx/core";
-import {
-  ApiContractError,
-  checkAdminSystemUpdates,
-  getAdminSystemStatus,
-  unwrapAdminResponse,
-} from "@openmapx/core/api-admin-sdk";
+import type { ApiClient } from "@openmapx/core";
+import { getAdminSystemStatus, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import type { AdminSystemImage, AdminSystemUpdate } from "@openmapx/core/api-contracts";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import {
-  createContext,
-  type PropsWithChildren,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
-import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
-import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
-import { useAdminObservedJobs, useOptionalAdminJobRegistration } from "@/lib/admin/adminJobEffects";
-import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
-import {
-  activityJobQueryOptions,
-  hasUnresolvedJobObservation,
-  useActivityClient,
-} from "../activity/activityQueries";
+import type { ReactNode } from "react";
+import { useActivityClient } from "../activity/activityQueries";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
-import { useAdminToast } from "../shared/AdminToast";
 import { ErrorState } from "../shared/ErrorState";
 import {
   CandidateDetails,
@@ -64,7 +39,6 @@ import {
  * and reverting an update and converging services belong to the host operator;
  * the page shows their status and the fixed host commands for them.
  */
-const CHECK_KIND = "maintenance:updates/check";
 const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
 /** The admin system status the Updates page reads, cached once per API origin. */
@@ -74,65 +48,6 @@ function systemStatusQueryOptions(client: ApiClient, apiUrl: string) {
     queryFn: async ({ signal }) =>
       unwrapAdminResponse(await getAdminSystemStatus({ client, signal })),
   });
-}
-
-interface TrackedJob {
-  id: string;
-  label: string;
-}
-
-/**
- * A check the API refused before any job existed; nothing is tracked or polled for it.
- * `until` is the server-declared retry deadline (epoch ms) while the check must wait.
- */
-interface CheckRejection {
-  status: number | null;
-  /** A 409 that names the active job, as opposed to other conflicts such as unavailable host control. */
-  busy: boolean;
-  message: string;
-  retrySeconds: number | null;
-  until: number | null;
-}
-
-const MAX_RETRY_SECONDS = 3_600;
-
-class SubmissionError extends AdminRequestError {
-  constructor(
-    detail: string | null,
-    readonly status: number | null,
-    readonly retrySeconds: number | null,
-    readonly busy: boolean,
-  ) {
-    super(detail);
-  }
-}
-
-function boundedSeconds(seconds: number): number | null {
-  return Number.isFinite(seconds) && seconds >= 0 && seconds <= MAX_RETRY_SECONDS
-    ? Math.ceil(seconds)
-    : null;
-}
-
-/** What the reader can do about a refused check, as the `rejection` message's select code. */
-function rejectionHint(rejection: CheckRejection): "wait" | "retry" | "busy" | "host" {
-  if (rejection.until && rejection.retrySeconds) return "wait";
-  if (rejection.status !== 409) return "retry";
-  return rejection.busy ? "busy" : "host";
-}
-
-/** A refused admission keeps the server's reason, its declared wait and whether a job is active. */
-function submissionError(error: unknown): unknown {
-  if (!isApiClientError(error) && !(error instanceof ApiContractError)) return error;
-  const payload = isApiClientError(error)
-    ? (error.payload as { error?: unknown; jobId?: unknown } | null)
-    : null;
-  const retryAfter = isApiClientError(error) ? error.retryAfterSeconds : null;
-  return new SubmissionError(
-    typeof payload?.error === "string" ? payload.error : null,
-    error.status,
-    error.status === 429 && retryAfter !== null ? boundedSeconds(retryAfter) : null,
-    error.status === 409 && typeof payload?.jobId === "string",
-  );
 }
 
 // A live host apply keeps the guard open to block unrelated host changes.
@@ -159,148 +74,21 @@ function ImageStatusChip({ image }: { image: AdminSystemImage }) {
   return <Chip color="warning" variant="outlined" label={label} />;
 }
 
-function useMaintenanceState() {
-  const [trackedJob, setTrackedJob] = useState<TrackedJob | null>(null);
-  const [rejection, setRejection] = useState<CheckRejection | null>(null);
-  const [pending, setPending] = useState(0);
-  return { trackedJob, setTrackedJob, rejection, setRejection, pending, setPending };
-}
-const MaintenanceContext = createContext<ReturnType<typeof useMaintenanceState> | null>(null);
-function MaintenanceStateProvider({ children }: PropsWithChildren) {
-  const state = useMaintenanceState();
-  return <MaintenanceContext.Provider value={state}>{children}</MaintenanceContext.Provider>;
-}
-/** Keeps a running check followed while the admin visits other pages, per API origin and session. */
-export function SystemMaintenanceProvider({ children }: PropsWithChildren) {
-  const { apiUrl } = useEnv();
-  const { generation } = useAdminDraftAuthority();
-  return (
-    <MaintenanceStateProvider key={`${apiUrl}:${generation}`}>{children}</MaintenanceStateProvider>
-  );
-}
-
-/** The Updates page body: release and update status, the update check and the host's next steps. */
 export function SystemMaintenance() {
   const t = useTranslations("adminSystem.maintenance");
-  const tShared = useTranslations("adminShared");
   const { apiUrl, client } = useActivityClient();
-  const queryClient = useQueryClient();
-  const register = useOptionalAdminJobRegistration();
-  const showToast = useAdminToast();
-  const local = useMaintenanceState();
-  const shared = useContext(MaintenanceContext) ?? local;
-  const { setTrackedJob, rejection, setRejection, pending, setPending } = shared;
-  const observed = useAdminObservedJobs();
-  const accepted = observed.find((job) => !job.settled && job.kind === CHECK_KIND);
-  const trackedJob =
-    shared.trackedJob ?? (accepted ? { id: accepted.jobId, label: accepted.label } : null);
-
-  const until = rejection?.until;
-  useEffect(() => {
-    if (!until) return;
-    const timer = setTimeout(
-      () =>
-        setRejection((current) =>
-          current?.until === until ? { ...current, until: null } : current,
-        ),
-      Math.max(0, until - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [until, setRejection]);
-
   const statusQuery = useQuery({
     ...systemStatusQueryOptions(client, apiUrl),
     // Keep checking after a temporary failure to inspect the launcher.
     refetchInterval: (query) =>
-      trackedJob ||
       query.state.data?.update?.hostAttempt === "unverified" ||
       isUpdateRunning(query.state.data?.update)
         ? 5_000
         : false,
   });
 
-  const jobQuery = useQuery({
-    ...activityJobQueryOptions(client, apiUrl, trackedJob?.id, "application"),
-    refetchInterval: trackedJob ? 3_000 : false,
-    retry: true,
-  });
-
-  useEffect(() => {
-    const job = jobQuery.data;
-    if (
-      !trackedJob ||
-      !job ||
-      !["succeeded", "failed", "cancelled"].includes(job.status) ||
-      hasUnresolvedJobObservation(job.result)
-    )
-      return;
-    if (job.status === "succeeded") showToast(t("jobCompleted", { label: trackedJob.label }));
-    else
-      showToast(
-        job.error ||
-          t("jobEnded", {
-            label: trackedJob.label,
-            statusLabel: tShared("jobStatusLabel", { status: job.status }),
-          }),
-        "error",
-      );
-    void queryClient.invalidateQueries({ queryKey: ["admin", "system"] });
-    void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
-    setTrackedJob(null);
-  }, [jobQuery.data, queryClient, showToast, t, tShared, trackedJob, setTrackedJob]);
-
-  const checkLabel = t("checkJob");
-  const check = useMutation({
-    // A check is never repeated automatically, whatever the client defaults are.
-    retry: false,
-    mutationFn: async () => {
-      let result: { jobId: string };
-      try {
-        result = unwrapAdminResponse(await checkAdminSystemUpdates(undefined, { client }));
-      } catch (error) {
-        throw submissionError(error);
-      }
-      register?.({
-        client,
-        apiUrl,
-        jobId: result.jobId,
-        label: checkLabel,
-        kind: CHECK_KIND,
-        returnTo: "/admin/system/updates",
-        onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "system", apiUrl] }),
-      });
-      const job = { id: result.jobId, label: checkLabel };
-      setTrackedJob(job);
-      return job;
-    },
-    onMutate: () => {
-      setPending((count) => count + 1);
-      setRejection(null);
-    },
-    onSettled: () => setPending((count) => Math.max(0, count - 1)),
-    onSuccess: (job) => showToast(t("jobQueued", { label: job.label })),
-    onError: (error) => {
-      const submission = error instanceof SubmissionError ? error : null;
-      const message = adminErrorText(
-        error,
-        submission?.status === 429 ? t("tooManyRequests") : t("queueFailed", { label: checkLabel }),
-      );
-      const retrySeconds = submission?.retrySeconds ?? null;
-      setRejection({
-        status: submission?.status ?? null,
-        busy: submission?.busy ?? false,
-        message,
-        retrySeconds,
-        until: retrySeconds ? Date.now() + retrySeconds * 1000 : null,
-      });
-      showToast(message, "error");
-    },
-  });
-
   const status = statusQuery.data;
   const release = status?.release;
-  const progress = jobQuery.data?.progress ?? 0;
-  const trackedStatus = jobQuery.data?.status ?? "queued";
   const updateCount = status?.images.filter((image) => image.updateAvailable).length ?? 0;
   const update = status?.update ?? null;
   const updating = isUpdateRunning(update);
@@ -320,7 +108,6 @@ export function SystemMaintenance() {
     (updateCount > 0 || release.availableReleaseId !== release.currentReleaseId)
       ? { releaseId: release.availableReleaseId, digest: release.availableDigest }
       : null;
-  const checking = Boolean(trackedJob || pending || check.isPending);
   const driftCount = status?.drift?.count ?? 0;
   // An extension is named once however many of its components cannot run.
   const incompatibleExtensionNames = [
@@ -335,6 +122,7 @@ export function SystemMaintenance() {
     return <ErrorState message={t("loadFailed")} onRetry={() => statusQuery.refetch()} />;
   }
 
+  const hostCommand = "openmapx update check";
   return (
     <Stack sx={{ gap: 2 }}>
       {status && !status.deployment.maintenanceReady && (
@@ -489,37 +277,9 @@ export function SystemMaintenance() {
         <HostApplySteps releaseId={hostCandidate.releaseId} digest={hostCandidate.digest} />
       )}
 
-      {rejection && (
-        <Alert severity="warning" sx={{ minWidth: 0 }}>
-          <AlertTitle>{t("notQueued", { label: checkLabel })}</AlertTitle>
-          {t("rejection", {
-            message: rejection.message.replace(/[.\s]+$/, ""),
-            hint: rejectionHint(rejection),
-            seconds: rejection.retrySeconds ?? 0,
-          })}
-        </Alert>
-      )}
-
-      {trackedJob && (
-        <Paper variant="outlined" sx={{ p: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600, flexGrow: 1 }}>
-              {trackedJob.label}
-              <AdminJobLink id={trackedJob.id} source="application" />
-            </Typography>
-            <Chip
-              label={tShared("jobStatusLabel", { status: trackedStatus })}
-              color="primary"
-              variant="outlined"
-            />
-          </Stack>
-          <LinearProgress
-            variant={progress > 0 ? "determinate" : "indeterminate"}
-            value={progress}
-          />
-        </Paper>
-      )}
-
+      <Typography variant="body2">
+        {t("hostCheck")} <code>{hostCommand}</code>
+      </Typography>
       {!updateOpen && (
         <AdminTableSurface
           title={t("applicationTitle")}
@@ -539,20 +299,6 @@ export function SystemMaintenance() {
               {updateCount > 0 && (
                 <Chip color="warning" label={t("updatesAvailable", { count: updateCount })} />
               )}
-              <Button
-                variant="outlined"
-                startIcon={<RefreshIcon />}
-                disabled={
-                  checking ||
-                  !status?.deployment.maintenanceReady ||
-                  updating ||
-                  hostHeld ||
-                  Boolean(rejection?.until)
-                }
-                onClick={() => check.mutate()}
-              >
-                {t("checkNow")}
-              </Button>
             </Stack>
           }
         >

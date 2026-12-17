@@ -5,5 +5,5 @@ export type ListAdminServiceBackups200Root =
   (typeof ListAdminServiceBackups200Root)[keyof typeof ListAdminServiceBackups200Root];
 
 export const ListAdminServiceBackups200Root = {
-  "ops-agent-managed": "ops-agent-managed",
+  "host-managed": "host-managed",
 } as const;

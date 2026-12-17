@@ -48,9 +48,7 @@ const K = UPDATE_ATTENTION_KEYS;
 
 export interface UpdateAttentionInput {
   /**
-   * The agent's `release.status`. `unreadable` when the agent refused it with
-   * `recovery_required` because it cannot read the update's state (its files,
-   * or whether an update helper runs); without it, the agent could not be asked.
+   * Status from the mounted update records.
    */
   status: ReleaseStatus | ReleaseStatusUnavailable;
   /** Null when this run did not check. */
@@ -153,7 +151,7 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
       K.checkFailing,
       "info",
       "The update check has not succeeded for 7 days",
-      `The last attempt failed: ${lastError} New releases are not found until a check succeeds; **Check now** on the Updates page tries again.`,
+      `The last attempt failed: ${lastError} New releases are not found until a check succeeds; run openmapx update check on the host to try again.`,
     ),
   );
 }
@@ -167,7 +165,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
     reportedUpdateId: input.check.lastReportedUpdateId,
   };
   const { status } = input;
-  // The check's own items need nothing from the agent's update state.
+  // The check's own items need nothing from the mounted update records.
   if (input.inspection) {
     const available = availableItem(input.inspection);
     if (available) plan.raise.push(available);
@@ -183,7 +181,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           K.unreadable,
           "critical",
           "The update's state cannot be read",
-          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
+          "The API cannot read the host update records. Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
         ),
       );
     return plan;

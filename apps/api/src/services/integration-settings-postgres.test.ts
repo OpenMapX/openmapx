@@ -128,10 +128,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       // No operations agent is configured, and any attempt to reach one fails the test.
       vi.stubEnv("OPS_AGENT_URL", "");
       vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
-      const ops = await import("./ops-client");
-      vi.spyOn(ops, "createApiOpsClient").mockImplementation(() => {
-        throw Error("The host agent must not take part in integration settings");
-      });
       state.fixture = await createConfigurationPostgresFixture();
       state.root = mkdtempSync(join(tmpdir(), "omx-integration-settings-"));
       mkdirSync(join(state.root, "services"));
@@ -246,7 +242,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }
 
     it("rotates, replays, refuses a stale revision and deletes a credential", async () => {
-      const ops = await import("./ops-client");
       expect(await served()).toEqual({ rotated: false, label: "plain" });
       const before = await credentials(),
         key = randomUUID();
@@ -300,7 +295,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(stored).not.toContain(value);
         expect(rotated.body + removed.body).not.toContain(value);
       }
-      expect(ops.createApiOpsClient).not.toHaveBeenCalled();
     }, 90000);
 
     it("orders providers and keeps saved settings across a restart", async () => {
@@ -338,8 +332,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
 
     it("keeps the previous credential when the integration does not start with the new one", async () => {
       const revision = (await credentials()).configurationRevision,
-        key = randomUUID(),
-        host = await import("../integration-host"),
+        key = randomUUID();
+      const host = await import("../integration-host"),
         current = host.getIntegration("secret-test");
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const refused = await credential("PUT", revision, { key, value: BROKEN_TOKEN });

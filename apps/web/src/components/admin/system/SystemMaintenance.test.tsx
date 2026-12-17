@@ -1,5 +1,4 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
@@ -182,7 +181,7 @@ describe("SystemMaintenance", () => {
     expect(markup).toContain("Configured channel: preview");
     expect(markup).toContain('id="release-selector"');
     expect(markup).toContain("v0.1.0-alpha.1");
-    expect(markup).toContain("Check now");
+    expect(markup).not.toContain("Check now");
     expect(markup).toContain("Update available");
     expect(markup).toContain("1 update available");
     expect(markup).not.toContain("Update OpenMapX");
@@ -200,7 +199,7 @@ describe("SystemMaintenance", () => {
       .map((item) => item.textContent);
     expect(items).toEqual([
       expect.stringContaining("run openmapx update check"),
-      expect.stringContaining("Continue only if it prints this release ID and manifest digest"),
+      expect.stringContaining("Continue only if the release ID and manifest digest match"),
       expect.stringContaining("Then run the openmapx update apply command it prints"),
       expect.stringContaining("openmapx update status"),
     ]);
@@ -246,26 +245,8 @@ describe("SystemMaintenance", () => {
       "On the host, openmapx update status and openmapx update check work without the API or an administrator session.",
     );
     expect(screen.queryByRole("button", { name: "Copy commands" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
     expect(container.textContent).not.toMatch(/--session|--receipt|SESSION_FILE|RECEIPT_FILE/);
-  });
-
-  it("does not send a JSON content type for bodyless maintenance actions", async () => {
-    const fetch = vi.fn(async (..._args: unknown[]) => Response.json({ ok: true, jobId: "job" }));
-    vi.stubGlobal("fetch", fetch);
-    const { createApiClient } = await import("@openmapx/core");
-    const { checkAdminSystemUpdates } = await import("@openmapx/core/api-admin-sdk");
-    try {
-      await checkAdminSystemUpdates(undefined, {
-        client: createApiClient({ baseUrl: "http://api.test", credentials: "include" }),
-      });
-      const init = fetch.mock.calls[0]?.[1] as RequestInit;
-      expect(init.method).toBe("POST");
-      expect(init.body).toBeUndefined();
-      expect(new Headers(init.headers).has("content-type")).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   it("offers no host steps when the checked release is already running", async () => {
@@ -277,19 +258,7 @@ describe("SystemMaintenance", () => {
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance />);
     expect(hostSteps()).toBeNull();
-    expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
-  });
-
-  it("checks for updates as the only action", async () => {
-    const user = userEvent.setup();
-    status({ drift: { count: 2 } });
-    const { SystemMaintenance } = await import("./SystemMaintenance");
-    render(<SystemMaintenance />);
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Check now",
-    ]);
-    await user.click(screen.getByRole("button", { name: "Check now" }));
-    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
   });
 });
 
@@ -634,7 +603,7 @@ describe("the Updates page", () => {
     expect(screen.getByText("Updating from 1.0.0 to 1.1.0")).toBeVisible();
     expect(shownCommands(container)).not.toContain("openmapx update finish");
     expect(shownCommands(container)).not.toContain("openmapx update revert");
-    expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
   });
   it.each(["stopped", "unverified"])(
     "explains a closed update with a %s host launcher",
@@ -643,7 +612,7 @@ describe("the Updates page", () => {
       const { SystemMaintenance } = await import("./SystemMaintenance");
       const { container } = render(<SystemMaintenance />);
       expect(screen.getByText(/Data jobs may still be paused/)).toBeVisible();
-      expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
       expect(shownCommands(container)).toContain("openmapx update status");
       expect(shownCommands(container).includes("openmapx update finish")).toBe(
         hostAttempt === "stopped",
@@ -675,7 +644,7 @@ describe("the Updates page", () => {
       ]),
     );
     expect(hostSteps()).toBeNull();
-    expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
   });
 
   it("names a step it has no place for", async () => {
@@ -721,6 +690,6 @@ describe("the Updates page", () => {
     expect(shownCommands(container).includes("openmapx data link")).toBe(
       fields.outcome === "committed",
     );
-    expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
   });
 });

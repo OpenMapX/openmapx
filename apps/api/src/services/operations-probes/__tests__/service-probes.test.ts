@@ -1,7 +1,7 @@
 import { type AttentionInput, attentionActionSchema } from "@openmapx/core/api-contracts";
 import { describe, expect, it } from "vitest";
 import { memoryStore, type SeedObservation } from "../../__tests__/sweep-harness";
-import type { InspectRead } from "../../agent-read-cache";
+import type { InspectRead } from "../../host-services";
 import {
   type MonitoringPause,
   OPERATIONS_PROBES,
@@ -31,14 +31,13 @@ const unreachable = (errorClass: string): InspectRead =>
   ({ ok: false, failure: "unreachable", errorClass, at: 0 }) as InspectRead;
 const refused = (errorClass: string): InspectRead =>
   ({ ok: false, failure: "refused", errorClass, at: 0 }) as InspectRead;
-const ACTIONS = {} as InspectEntry["actions"];
 type EntryInput = Partial<Omit<InspectEntry, "serviceId" | "state">> & {
   serviceId: string;
   state: InspectEntry["state"];
 };
 const inspectWithAll = (entries: EntryInput[]): InspectRead => ({
   ok: true,
-  result: { services: entries.map((entry) => ({ actions: ACTIONS, ...entry })) },
+  result: { services: entries },
   at: 0,
 });
 const inspectWith = (entry: EntryInput) => inspectWithAll([entry]);
@@ -160,13 +159,13 @@ describe("agent and service probes", () => {
     const h = harness();
     await h.sweeps(2, () => ({ inspect: unreachable("authentication") }));
     expect(h.raisedItem("ops-agent-unreachable")).toMatchObject({
-      detail: "Last error: authentication",
+      detail: "Check the host timer for openmapx services recover-due (authentication).",
       action: { label: "Open Services", href: "/admin/system/services" },
     });
     const other = harness();
     await other.sweeps(2, () => ({ inspect: unreachable("other_release") }));
     expect(other.raisedItem("ops-agent-unreachable")).toMatchObject({
-      detail: "Last error: other_release",
+      detail: "Check the host timer for openmapx services recover-due (other_release).",
     });
   });
 

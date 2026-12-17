@@ -11,19 +11,9 @@ import { serviceDataFixture, serviceSelectionFixture } from "./helpers/service-a
 const {
   session: fakeSession,
   requireAdmin: mockRequireAdmin,
-  getAdminSession: mockGetAdminSession,
+
   writeAuditLog: mockWriteAuditLog,
 } = installAdminRouteMocks();
-
-// Docker compose helpers
-const mockDockerComposePs = vi.fn().mockResolvedValue([]);
-const mockDockerComposeLogs = vi.fn((...args: unknown[]) => {
-  (args[1] as NodeJS.WritableStream).end();
-});
-vi.mock("../../utils/docker-compose.js", () => ({
-  dockerComposePs: (...args: unknown[]) => mockDockerComposePs(...args),
-  dockerComposeLogs: (...args: unknown[]) => mockDockerComposeLogs(...args),
-}));
 
 // Service registry
 const mockRegistryList = vi.fn().mockReturnValue([]);
@@ -98,12 +88,23 @@ const BACKUP_STORE = {
   verifying: false,
   instanceId: null,
 };
-const mockExecuteAndWait = vi.fn().mockResolvedValue({ backups: [], ...BACKUP_STORE });
-const mockOpsClient = {};
-vi.mock("../../services/ops-client.js", () => ({
-  createApiOpsClient: () => mockOpsClient,
-  createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
-  executeAndWait: (...args: unknown[]) => mockExecuteAndWait(...args),
+const mockHostRead = vi.fn().mockResolvedValue({ backups: [], ...BACKUP_STORE });
+vi.mock("../../services/backup-inventory.js", () => ({
+  readBackupInventoryPages: async () => {
+    const { nextCursor, backups, ...store } = await mockHostRead({}, { kind: "backup.list" });
+    return {
+      ...store,
+      backups: [...backups].sort(
+        (a, b) => b.createdAt.localeCompare(a.createdAt) || a.backupId.localeCompare(b.backupId),
+      ),
+    };
+  },
+}));
+vi.mock("../../services/host-services.js", () => ({
+  readServicesInspect: async () => ({
+    ok: true,
+    result: await mockHostRead({}, { kind: "services.inspect" }),
+  }),
 }));
 
 const mockReadAdminBackupStatus = vi.hoisted(() => vi.fn());
@@ -251,6 +252,7 @@ vi.mock("../../services/secrets.js", () => ({
 
 const mockIsDockerAvailable = vi.fn().mockResolvedValue(true);
 vi.mock("../../services/admin-ops.js", () => ({
+  hostStatus: () => null,
   isDockerAvailable: (...args: unknown[]) => mockIsDockerAvailable(...args),
 }));
 
@@ -332,7 +334,6 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(async () => {
   (await import("../../services/backup-status")).invalidateBackupInventory();
-  (await import("../../services/agent-read-cache")).resetAgentReadCacheForTests();
   offHost.target = null;
   offHost.view = null;
   offHost.status = null;
@@ -344,7 +345,7 @@ afterEach(async () => {
 describe("GET /admin/services", () => {
   it("returns running/stopped summary with normalised service fields", async () => {
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING, MOCK_SERVICE_STOPPED]);
-    mockExecuteAndWait.mockResolvedValueOnce({
+    mockHostRead.mockResolvedValueOnce({
       services: [
         {
           serviceId: "motis",
@@ -370,7 +371,7 @@ describe("GET /admin/services", () => {
 
   it("serializes each host-port bind address through the response schema", async () => {
     mockRegistryList.mockReturnValueOnce([MOCK_COMMUNITY_WITH_PORTS]);
-    mockExecuteAndWait.mockResolvedValueOnce({ services: [] });
+    mockHostRead.mockResolvedValueOnce({ services: [] });
 
     const res = await app.inject({ method: "GET", url: "/admin/services" });
 
@@ -395,7 +396,7 @@ describe("GET /admin/services", () => {
       ],
     };
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
-    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+    mockHostRead.mockResolvedValueOnce(inspection).mockResolvedValueOnce(inspection);
 
     const listRes = await app.inject({ method: "GET", url: "/admin/services" });
     expect(listRes.statusCode).toBe(200);
@@ -418,7 +419,6 @@ describe("GET /admin/services", () => {
       startedAt: "2026-11-25T09:00:00.000Z",
       drift: null,
     });
-    expect(mockExecuteAndWait).toHaveBeenCalledTimes(1);
   });
 
   it("returns unverified status in the service list and detail", async () => {
@@ -434,7 +434,7 @@ describe("GET /admin/services", () => {
       ],
     };
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_STOPPED]);
-    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+    mockHostRead.mockResolvedValueOnce(inspection).mockResolvedValueOnce(inspection);
 
     const listRes = await app.inject({ method: "GET", url: "/admin/services" });
     expect(listRes.statusCode).toBe(200);
@@ -464,7 +464,7 @@ describe("GET /admin/services", () => {
 
   it("returns empty summary when registry has no services", async () => {
     mockRegistryList.mockReturnValueOnce([]);
-    mockExecuteAndWait.mockResolvedValueOnce({ services: [] });
+    mockHostRead.mockResolvedValueOnce({ services: [] });
 
     const res = await app.inject({ method: "GET", url: "/admin/services" });
 
@@ -500,7 +500,7 @@ describe("GET /admin/services/data", () => {
 
 describe("backup administration", () => {
   it("reads the bounded agent-owned backup inventory through a kind-only request", async () => {
-    mockExecuteAndWait.mockResolvedValueOnce({
+    mockHostRead.mockResolvedValueOnce({
       backups: [
         {
           backupId: "nightly",
@@ -531,22 +531,16 @@ describe("backup administration", () => {
       ],
       warnings: [],
       invalidEntryCount: 0,
-      root: "ops-agent-managed",
+      root: "host-managed",
       importLeftovers: [],
       retentionDays: 30,
       target: null,
     });
-    expect(mockExecuteAndWait).toHaveBeenCalledWith(
-      mockOpsClient,
-      { kind: "backup.list" },
-      expect.stringMatching(/^opk1_/),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
     expect(mockListBackupSummaries).not.toHaveBeenCalled();
   });
 
   it("does not expose a live restore to a signed-in administrator", async () => {
-    await mockExecuteAndWait.withImplementation(
+    await mockHostRead.withImplementation(
       async () => ({
         backups: [
           {
@@ -573,7 +567,7 @@ describe("backup administration", () => {
         );
         expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
         expect(mockJobRunnerFindActive).not.toHaveBeenCalled();
-        expect(mockExecuteAndWait).not.toHaveBeenCalled();
+        expect(mockHostRead).not.toHaveBeenCalled();
         expect(mockReadReleaseStatus).not.toHaveBeenCalled();
         expect(mockListBackupSummaries).not.toHaveBeenCalled();
         expect(mockWriteAuditLog).not.toHaveBeenCalled();
@@ -595,15 +589,15 @@ describe("backup administration", () => {
       ...BACKUP_STORE,
     });
     const lists = () =>
-      mockExecuteAndWait.mock.calls.filter((call) => call[1]?.kind === "backup.list").length;
-    mockExecuteAndWait.mockClear();
-    mockExecuteAndWait.mockResolvedValueOnce(listing(["nightly"]));
+      mockHostRead.mock.calls.filter((call) => call[1]?.kind === "backup.list").length;
+    mockHostRead.mockClear();
+    mockHostRead.mockResolvedValueOnce(listing(["nightly"]));
     await app.inject({ method: "GET", url: "/admin/services/backups" });
     await app.inject({ method: "GET", url: "/admin/services/backups" });
     expect(lists()).toBe(1);
 
     invalidateBackupInventory();
-    mockExecuteAndWait.mockResolvedValueOnce(listing([]));
+    mockHostRead.mockResolvedValueOnce(listing([]));
     const after = await app.inject({ method: "GET", url: "/admin/services/backups" });
     expect(after.json().backups).toEqual([]);
     expect(lists()).toBe(2);
@@ -618,7 +612,7 @@ describe("backup administration", () => {
   ] as const)(
     "has no %s %s: the host creates, deletes, verifies and prunes backups",
     async (method, url, payload) => {
-      mockExecuteAndWait.mockClear();
+      mockHostRead.mockClear();
       const response = await app.inject({
         method,
         url,
@@ -627,7 +621,7 @@ describe("backup administration", () => {
       });
       expect(response.statusCode).toBe(404);
       expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-      expect(mockExecuteAndWait).not.toHaveBeenCalled();
+      expect(mockHostRead).not.toHaveBeenCalled();
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
     },
   );
@@ -760,7 +754,7 @@ describe("backup administration", () => {
       integrity: { at: "2026-12-09T06:00:00.000Z", ok: true },
       restoreTest: null,
     };
-    mockExecuteAndWait.mockResolvedValueOnce({
+    mockHostRead.mockResolvedValueOnce({
       ...BACKUP_STORE,
       importLeftovers: [".import-0123456789abcdef"],
       retentionDays: 14,
@@ -849,7 +843,7 @@ describe("backup administration", () => {
   });
 
   it("reads a backup without a purpose label as manual", async () => {
-    mockExecuteAndWait.mockResolvedValueOnce({
+    mockHostRead.mockResolvedValueOnce({
       ...BACKUP_STORE,
       backups: [
         {
@@ -925,9 +919,9 @@ describe("backup administration", () => {
 
     it("sees key removal immediately on status refresh without a target", async () => {
       const request = { method: "GET" as const, url: "/admin/services/backups/status" };
-      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      mockHostRead.mockResolvedValueOnce(listing());
       expect((await app.inject(request)).json().encryption).toBe("on");
-      mockExecuteAndWait.mockResolvedValueOnce({ ...listing(), recipients: [] });
+      mockHostRead.mockResolvedValueOnce({ ...listing(), recipients: [] });
       const response = await app.inject(request);
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ encryption: "off", target: null });
@@ -948,21 +942,21 @@ describe("backup administration", () => {
         lastModified,
       });
       const refresh = async () => {
-        mockExecuteAndWait.mockClear();
+        mockHostRead.mockClear();
         const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
         expect(response.statusCode).toBe(200);
         expect(
-          mockExecuteAndWait.mock.calls.filter((call) => call[1].kind === "backup.list"),
+          mockHostRead.mock.calls.filter((call) => call[1].kind === "backup.list"),
         ).toHaveLength(1);
         return response.json();
       };
-      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      mockHostRead.mockResolvedValueOnce(listing(local("nightly")));
       expect(await refresh()).toMatchObject({
         count: 1,
         encryption: "on",
         target: { state: "listed", copyCount: 1, copiesNeedingRemovedKey: null },
       });
-      mockExecuteAndWait.mockResolvedValueOnce({
+      mockHostRead.mockResolvedValueOnce({
         ...listing(),
         recipients: [`age1${"z".repeat(58)}`],
       });
@@ -971,9 +965,9 @@ describe("backup administration", () => {
         encryption: "on",
         target: { copiesNeedingRemovedKey: { count: 1 } },
       });
-      mockExecuteAndWait.mockResolvedValueOnce({ ...listing(), recipients: [] });
+      mockHostRead.mockResolvedValueOnce({ ...listing(), recipients: [] });
       expect(await refresh()).toMatchObject({ inventoryAvailable: true, encryption: "off" });
-      mockExecuteAndWait.mockRejectedValueOnce(new Error("agent unavailable"));
+      mockHostRead.mockRejectedValueOnce(new Error("agent unavailable"));
       expect(await refresh()).toMatchObject({
         inventoryAvailable: false,
         encryption: null,
@@ -1001,7 +995,7 @@ describe("backup administration", () => {
           },
         },
       };
-      mockExecuteAndWait.mockResolvedValueOnce(
+      mockHostRead.mockResolvedValueOnce(
         listing(
           local("nightly", {
             manifestDigest: "a".repeat(64),
@@ -1045,7 +1039,7 @@ describe("backup administration", () => {
 
     it("enqueues a copy of a local backup and records who asked", async () => {
       enableTarget();
-      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      mockHostRead.mockResolvedValueOnce(listing(local("nightly")));
       const response = await app.inject(copyRequest());
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true, jobId: "job-123" });
@@ -1066,7 +1060,7 @@ describe("backup administration", () => {
       "refuses a new copy with unusable host keys (case %#)",
       async ({ recipients }) => {
         enableTarget();
-        mockExecuteAndWait.mockResolvedValueOnce({ ...listing(local("nightly")), recipients });
+        mockHostRead.mockResolvedValueOnce({ ...listing(local("nightly")), recipients });
         const response = await app.inject(copyRequest());
         expect(response.statusCode).toBe(409);
         expect(response.json().error).toMatch(/BACKUP_RECIPIENTS/);
@@ -1098,7 +1092,7 @@ describe("backup administration", () => {
 
     it("refuses a copy the one-long-job index refuses after the route's own check", async () => {
       enableTarget();
-      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      mockHostRead.mockResolvedValueOnce(listing(local("nightly")));
       mockJobRunnerEnqueue.mockRejectedValueOnce(new ActiveMaintenanceConflict());
       const response = await app.inject(copyRequest());
       expect(response.statusCode).toBe(409);
@@ -1124,12 +1118,12 @@ describe("backup administration", () => {
       expect(refused.json()).toEqual({ error: "No backup target is enabled" });
 
       enableTarget();
-      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      mockHostRead.mockResolvedValueOnce(listing());
       const missing = await app.inject(copyRequest());
       expect(missing.statusCode).toBe(404);
       expect(missing.json()).toEqual({ error: "Backup not found: nightly" });
 
-      mockExecuteAndWait.mockResolvedValueOnce(
+      mockHostRead.mockResolvedValueOnce(
         listing(local("nightly", { corrupt: true, corruptReason: "missing_file" })),
       );
       const corrupt = await app.inject(copyRequest());
@@ -1145,7 +1139,7 @@ describe("backup administration", () => {
       async (marker) => {
         enableTarget();
         const inventory = listing(local("nightly", { [marker]: true }));
-        mockExecuteAndWait.mockResolvedValueOnce(inventory).mockResolvedValueOnce(inventory);
+        mockHostRead.mockResolvedValueOnce(inventory).mockResolvedValueOnce(inventory);
         const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
         expect.soft(body.backups[0][marker]).toBe(true);
         const response = await app.inject(copyRequest());
@@ -1179,7 +1173,7 @@ describe("backup administration", () => {
       mockJobRunnerFindActive.mockImplementation(async (type) =>
         type === "backup.schedule.run" ? { id: "holder-job", status: "running" } : null,
       );
-      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      mockHostRead.mockResolvedValueOnce(listing());
       const response = await app.inject(deleteCopy("only-off-host"));
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ ok: true });
@@ -1200,7 +1194,7 @@ describe("backup administration", () => {
         lastModified: "2026-12-09T05:00:00.000Z",
       });
       provider.failing("delete", new Error("Access denied"));
-      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      mockHostRead.mockResolvedValueOnce(listing());
       const response = await app.inject(deleteCopy());
       expect(response.statusCode).toBe(502);
       expect(response.json()).toEqual({ error: "Access denied" });
@@ -1245,7 +1239,7 @@ describe("GET /admin/services/:id", () => {
   it("returns service detail with docker status", async () => {
     mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
-    mockExecuteAndWait.mockResolvedValueOnce({
+    mockHostRead.mockResolvedValueOnce({
       services: [
         {
           serviceId: "motis",
@@ -1267,7 +1261,7 @@ describe("GET /admin/services/:id", () => {
   it("serializes each host-port bind address through the response schema", async () => {
     mockRegistryGet.mockReturnValueOnce(MOCK_COMMUNITY_WITH_PORTS);
     mockRegistryList.mockReturnValueOnce([MOCK_COMMUNITY_WITH_PORTS]);
-    mockExecuteAndWait.mockResolvedValueOnce({ services: [] });
+    mockHostRead.mockResolvedValueOnce({ services: [] });
 
     const res = await app.inject({ method: "GET", url: "/admin/services/community-weather" });
 
@@ -1275,83 +1269,6 @@ describe("GET /admin/services/:id", () => {
     expect(res.json().manifest.exposure.hostPorts).toEqual(
       MOCK_COMMUNITY_WITH_PORTS.manifest.exposure.hostPorts,
     );
-  });
-});
-
-describe("GET /admin/services/:id/logs", () => {
-  it("passes disabled registered service logs to the agent ownership decision", async () => {
-    mockRegistryGet.mockReturnValueOnce({ ...MOCK_COMMUNITY_RUNNING, enabled: false });
-    const response = await app.inject({
-      method: "GET",
-      url: "/admin/services/community-weather/logs?lines=20",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(mockDockerComposeLogs).toHaveBeenCalledWith(
-      "community-weather",
-      expect.anything(),
-      expect.objectContaining({ tail: 20 }),
-    );
-  });
-
-  it("streams community logs through the same typed operation as built-ins", async () => {
-    mockRegistryGet.mockReturnValueOnce(MOCK_COMMUNITY_RUNNING);
-
-    const response = await app.inject({
-      method: "GET",
-      url: "/admin/services/community-weather/logs?lines=20",
-      headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-    });
-
-    expect(response.statusCode).toBe(200);
-    // The direct-Docker log adapter is gone; community and built-in services
-    // both go through the bounded typed follow.
-    expect(mockDockerComposeLogs).toHaveBeenCalledWith(
-      "community-weather",
-      expect.anything(),
-      expect.objectContaining({ tail: 20 }),
-    );
-  });
-
-  it("returns 404 and does not start a log stream for an unknown service", async () => {
-    mockRegistryGet.mockReturnValueOnce(null);
-
-    const res = await app.inject({ method: "GET", url: "/admin/services/unknown/logs" });
-
-    expect(res.statusCode).toBe(404);
-    expect(mockDockerComposeLogs).not.toHaveBeenCalled();
-  });
-
-  it("requires a caller-retained idempotency value before starting an enabled stream", async () => {
-    mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-    const response = await app.inject({ method: "GET", url: "/admin/services/motis/logs" });
-    expect(response.statusCode).toBe(400);
-    expect(mockDockerComposeLogs).not.toHaveBeenCalled();
-  });
-
-  it.each(["abc", "99999", "-5"])(
-    "rejects invalid lines=%s before starting a log reader",
-    async (lines) => {
-      mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-      const response = await app.inject({
-        method: "GET",
-        url: `/admin/services/motis/logs?lines=${lines}`,
-        headers: { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" },
-      });
-      expect(response.statusCode).toBe(400);
-      expect(mockDockerComposeLogs).not.toHaveBeenCalled();
-    },
-  );
-
-  it("uses one key for the same admin intent so a changed log payload conflicts at the agent", async () => {
-    mockRegistryGet.mockReturnValue(MOCK_SERVICE_RUNNING);
-    const headers = { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" };
-    await app.inject({ method: "GET", url: "/admin/services/motis/logs?lines=20", headers });
-    await app.inject({ method: "GET", url: "/admin/services/motis/logs?lines=21", headers });
-    const operationKey = (call: number) =>
-      (callArg(mockDockerComposeLogs, call, 2) as { operationKey?: string }).operationKey;
-    expect(operationKey(0)).toEqual(expect.any(String));
-    expect(operationKey(0)).toBe(operationKey(1));
   });
 });
 
@@ -1369,50 +1286,6 @@ describe("GET /admin/services/selection", () => {
     const body = res.json();
     expect(body.selectedRoots).toContain("motis");
     expect(body.effectiveIds).toContain("valhalla");
-  });
-});
-
-describe("POST /admin/services/check", () => {
-  it("reads owned inventory, writes audit log, and returns statuses", async () => {
-    mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
-    mockExecuteAndWait.mockResolvedValueOnce({
-      services: [
-        {
-          serviceId: "motis",
-          state: "running",
-          actions: {
-            logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
-          },
-        },
-      ],
-    });
-    mockGetAdminSession.mockReturnValue(fakeSession);
-
-    const res = await app.inject({
-      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-      method: "POST",
-      url: "/admin/services/check",
-    });
-
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.statuses).toEqual([{ service: "motis", state: "running" }]);
-    expect(body.checkedAt).toBeTruthy();
-    // A second check within the shared reading's lifetime answers that reading's time.
-    const later = vi.spyOn(Date, "now").mockReturnValue(Date.parse(body.checkedAt) + 5_000);
-    try {
-      const again = await app.inject({
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
-        method: "POST",
-        url: "/admin/services/check",
-      });
-      expect(again.json().checkedAt).toBe(body.checkedAt);
-    } finally {
-      later.mockRestore();
-    }
-    expect(mockWriteAuditLog).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "service.health.check" }),
-    );
   });
 });
 
@@ -1519,43 +1392,6 @@ describe("host service deployment", () => {
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
-});
-
-it.each([
-  "lines=0",
-  "lines=1001",
-  "lines=-1",
-  "lines=1.5",
-  "follow=maybe",
-  "maxDurationSeconds=0",
-  "maxDurationSeconds=901",
-  "extra=true",
-])("rejects malformed log query %s before stream admission", async (query) => {
-  mockRegistryGet.mockReturnValue(MOCK_SERVICE_RUNNING);
-  const result = await app.inject({
-    url: `/admin/services/motis/logs?${query}`,
-    headers: { "idempotency-key": "log-query-check-001" },
-  });
-  expect(result.statusCode).toBe(400);
-  expect(mockDockerComposeLogs).not.toHaveBeenCalled();
-});
-it("forwards exact snapshot and duration options through the registered log route", async () => {
-  mockRegistryGet.mockReturnValue(MOCK_SERVICE_RUNNING);
-  const result = await app.inject({
-    url: "/admin/services/motis/logs?lines=500&follow=false&maxDurationSeconds=30",
-    headers: { "idempotency-key": "log-query-snapshot-001" },
-  });
-  expect(result.statusCode).toBe(200);
-  expect(mockDockerComposeLogs).toHaveBeenCalledWith(
-    "motis",
-    expect.anything(),
-    expect.objectContaining({
-      tail: 500,
-      follow: false,
-      maxDurationSeconds: 30,
-      operationKey: expect.any(String),
-    }),
-  );
 });
 
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({

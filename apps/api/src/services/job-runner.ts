@@ -12,14 +12,10 @@ import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
+import { type AdminJobCancellationOutcome, cancelAdminDataChildren } from "./admin-data-children";
 import { checkpointOwnedAdminJob } from "./admin-job-checkpoint";
 import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending, publicAdminJobResult } from "./admin-job-failure";
-import {
-  cancelAdminJobOperations,
-  resumeAdminJobObservation,
-  settleRemainingAdminJobOperations,
-} from "./admin-job-ops";
 import { type OpsProjection, readProjection } from "./admin-job-projection";
 import {
   type AdminJobProtocol,
@@ -57,9 +53,7 @@ import {
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
 import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
-import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
-import { parseSystemUpdateCheck } from "./system-update-request";
 
 export interface JobContext {
   jobId: string;
@@ -92,7 +86,7 @@ function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
   // The committed marker prevents cancellation after saving. No host work exists.
   if (readAdminJobProtocol(job.protocol).immediate?.producer === "integration-settings")
     return true;
-  if (job.type !== "data.operation.run") return false;
+  if (job.type !== "data.operation.run") return job.type === "system.diagnostics.collect";
   const checkpoint = jobCheckpoint(job.result, job.protocol);
   const projection = readProjection(job.protocol, checkpoint);
   return (
@@ -145,8 +139,7 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
 
 /**
  * Administrative job types that are redone rather than parked for observation
- * after an interruption. An update check only reads the release channel, so an
- * interrupted one fails and is checked again.
+ * after an interruption. The host timer owns release checks.
  */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
   "system.update",
@@ -219,8 +212,7 @@ class AdminJobRunner {
    * the caller calls `wake()` once its transaction has committed. Without one,
    * a host change an actor asks for is refused while an update is open
    * (`refuseWhileUpdateOpen`); a caller with a transaction checks before it
-   * opens it, since the check asks the operations agent. A `system.update`
-   * job is only ever a check; any other payload is refused before either.
+   * opens it.
    */
   async enqueue(
     type: AdminJobType,
@@ -230,7 +222,7 @@ class AdminJobRunner {
     protocol?: AdminJobProtocol,
   ): Promise<string> {
     if (isHostReceipt(type, payload)) throw new Error("Only the host records this work");
-    if (type === "system.update") parseSystemUpdateCheck(payload);
+    if (type === "system.update") throw Error("Run openmapx update check on the host.");
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
     let created: { id: string } | undefined;
     try {
@@ -663,21 +655,21 @@ class AdminJobRunner {
     const activeRun = this.activeRuns.get(jobId);
     // Stops only this observer/forward handler. Backend containment is independently verified.
     (this.active.get(jobId) ?? this.unmeteredActive.get(jobId))?.abort();
-    let outcome: Awaited<ReturnType<typeof cancelAdminJobOperations>> = "pending";
+    let outcome: AdminJobCancellationOutcome = "pending";
     const context = cancellationReceiptContext(job);
     try {
       outcome = directJobBeforeDispatch(job)
         ? "canceled"
-        : await cancelAdminJobOperations(context.checkpointResult, context.protocol, undefined, {
-            context,
-            jobId,
-            onEvidence: async (evidence) => {
-              await db
-                .update(adminJob)
-                .set(mergeJobCheckpoint(evidence))
-                .where(jobOwnership(jobId, readJobExecution(job.protocol), ["cancel_pending"]));
-            },
-          });
+        : job.type !== "data.operation.run"
+          ? "pending"
+          : await cancelAdminDataChildren(context.checkpointResult, {
+              onEvidence: async (evidence) => {
+                await db
+                  .update(adminJob)
+                  .set(mergeJobCheckpoint(evidence))
+                  .where(jobOwnership(jobId, readJobExecution(job.protocol), ["cancel_pending"]));
+              },
+            });
     } catch {
       /* Retain intent. */
     }
@@ -747,7 +739,7 @@ class AdminJobRunner {
   /**
    * Settles the jobs an earlier API process left running, once this one
    * listens: a job that is redone (an update check among them) fails plainly,
-   * an agent-backed job is marked for observation through the agent, and any
+   * an recoverable job is marked for observation, and any
    * other job keeps its evidence for operator recovery. No handler is replayed.
    */
   async initialize(): Promise<void> {
@@ -976,7 +968,9 @@ class AdminJobRunner {
         : type === "data.operation.run"
           ? this.handlers.get(type)
           : observe
-            ? resumeAdminJobObservation
+            ? async () => {
+                throw new JobObservationPending("recovery_required");
+              }
             : (immediateHandler ?? this.handlers.get(type));
     const execution = readJobExecution(protocol);
     let checkpointTail = Promise.resolve();
@@ -1095,7 +1089,10 @@ class AdminJobRunner {
 
     if (!observe) this.announce(jobId, "running", { startedAt: new Date().toISOString() });
     const startedAtMs = Date.now();
-    const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
+    const pending = async (
+      reason: JobObservationPending["reason"] | "observer_deadline",
+      detail?: string,
+    ) => {
       if ((RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type)) {
         processLogger.info(
           {
@@ -1181,18 +1178,6 @@ class AdminJobRunner {
     ) => {
       try {
         await checkpointTail;
-        if (
-          (status === "succeeded" || knownFailure) &&
-          hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)
-        ) {
-          try {
-            await settleRemainingAdminJobOperations(ctx);
-          } catch (error) {
-            if (error instanceof JobOwnershipLost) throw error;
-            // Observation failure leaves the entry unsettled so the job parks for reconciliation.
-          }
-          await checkpointTail;
-        }
         const merged: Record<string, unknown> = { ...ctx.checkpointResult, ...result };
         delete merged.observation;
         if (hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)) {
@@ -1258,18 +1243,18 @@ class AdminJobRunner {
           const original = jobCheckpoint(current.result, current.protocol);
           const outcome = directJobBeforeDispatch(current)
             ? "canceled"
-            : await cancelAdminJobOperations(original, current.protocol, undefined, {
-                context: ctx,
-                jobId,
-                signal,
-                onEvidence: async (evidence) => {
-                  ctx.checkpointResult = { ...ctx.checkpointResult, ...evidence };
-                  await db
-                    .update(adminJob)
-                    .set(mergeJobCheckpoint(evidence))
-                    .where(jobOwnership(jobId, execution, ["cancel_pending"]));
-                },
-              });
+            : current.type !== "data.operation.run"
+              ? "pending"
+              : await cancelAdminDataChildren(original, {
+                  signal,
+                  onEvidence: async (evidence) => {
+                    ctx.checkpointResult = { ...ctx.checkpointResult, ...evidence };
+                    await db
+                      .update(adminJob)
+                      .set(mergeJobCheckpoint(evidence))
+                      .where(jobOwnership(jobId, execution, ["cancel_pending"]));
+                  },
+                });
           if (outcome === "pending") {
             if (
               !retainedConfiguration ||
@@ -1329,23 +1314,17 @@ class AdminJobRunner {
       }
     } catch (err) {
       if (err instanceof JobOwnershipLost || err instanceof JobPersistenceUnavailable) return;
-      if (err instanceof OpsObservationPending || err instanceof JobObservationPending)
-        await pending(err.reason, err.detail);
+      if (err instanceof JobObservationPending) await pending(err.reason, err.detail);
       else if (signal.aborted || (err instanceof Error && err.name === "AbortError"))
         await pending("observer_deadline");
-      else if (observe && !(err instanceof AdminJobFailure) && !(err instanceof ApiOpsError))
-        await pending("transport");
+      else if (observe && !(err instanceof AdminJobFailure)) await pending("transport");
       else {
         try {
           await settle(
             "failed",
-            err instanceof AdminJobFailure
-              ? err.result
-              : err instanceof ApiOpsError
-                ? (err.failureResult ?? null)
-                : null,
+            err instanceof AdminJobFailure ? err.result : null,
             err instanceof Error ? err.message : "Administrative job failed",
-            err instanceof AdminJobFailure || err instanceof ApiOpsError,
+            err instanceof AdminJobFailure,
           );
         } catch (error) {
           if (error instanceof JobOwnershipLost) return;

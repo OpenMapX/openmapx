@@ -12,7 +12,6 @@ import {
 import { getIntegration, reloadIntegrations } from "../integration-host";
 import { processLogger } from "../process-logger";
 import { getServiceSelectionSummary } from "./admin-cli";
-import { readServicesInspect } from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
   type CommunityServicesSnapshot,
@@ -24,6 +23,7 @@ import {
   installedExtensionRecord,
   serializeExtensionChecks,
 } from "./extension-state";
+import { readServicesInspect } from "./host-services";
 import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
 

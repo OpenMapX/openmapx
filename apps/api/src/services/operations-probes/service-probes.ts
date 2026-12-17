@@ -1,7 +1,7 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { type InspectRead, readCachedServicesInspect } from "../agent-read-cache";
 import type { KeyRule, Reading, StoredObservation } from "../attention-observations";
+import { type InspectRead, readServicesInspect } from "../host-services";
 import type { MonitoringPause, Probe, ProbeOutput, SweepContext } from "../operations-sweep";
 import { getServiceRegistry } from "../service-registry";
 import { OPERATIONS_ITEM_TEXT, type OperationsItemText } from "./item-text";
@@ -136,11 +136,9 @@ function agentData(observation: StoredObservation | undefined): AgentData {
 }
 
 /**
- * The agent probe's readings: an answer is good, an unreachable agent is bad,
- * and a busy agent or a pending recovery gives no reading.
- * The pause comes from a successful inspection. An answer can still clear an
- * alert. If a later read fails in the same sweep, bound its suppression by
- * both the age of the lease and the time since the agent last answered.
+ * Keep the existing attention key when a host snapshot expires. A recent
+ * observation can clear the alert. Bound maintenance suppression by the
+ * lease deadline and the last time the host published a reading.
  */
 export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
   if (!input.selfHosted) return EMPTY;
@@ -321,8 +319,7 @@ export function serviceProbeReadings(input: ServiceProbeInput): ProbeOutput {
   for (const key of new Set([...observations.keys(), ...input.storedKeys])) {
     const serviceId = serviceIdOf(key);
     if (serviceId === null || enabled.has(serviceId)) continue;
-    // A service the agent still inspects but the registry has not loaded yet
-    // (community services after the agent was unreachable) is not gone.
+    // A service still in the host snapshot may be missing from the local registry.
     if (!registered.has(serviceId) && inspected.has(serviceId)) continue;
     gone.push(key);
   }
@@ -357,11 +354,11 @@ const baseInput = (context: SweepContext, inspect: InspectRead): ServiceProbeInp
 });
 
 async function gatherAgentInput(context: SweepContext): Promise<ServiceProbeInput> {
-  return baseInput(context, await readCachedServicesInspect());
+  return baseInput(context, await readServicesInspect());
 }
 
 async function gatherServiceInput(context: SweepContext): Promise<ServiceProbeInput> {
-  const inspect = await readCachedServicesInspect();
+  const inspect = await readServicesInspect();
   if (!inspect.ok) return baseInput(context, inspect);
   const services = getServiceRegistry()
     .list()

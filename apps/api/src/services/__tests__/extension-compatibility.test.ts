@@ -58,7 +58,7 @@ vi.mock("../../integration-host", () => ({
 }));
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
 const inspect = vi.hoisted(() => vi.fn());
-vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
+vi.mock("../host-services", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: vi.fn(async () => ({
     source: selection.source,

@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const executeAndWait = vi.fn();
-vi.mock("../ops-client", () => ({
-  createApiOpsClient: () => ({}),
-  createDurableOpsKey: (namespace: string, identity: string) => `${namespace}|${identity}`,
-  executeAndWait: (...args: unknown[]) => executeAndWait(...args),
+vi.mock("../backup-inventory", () => ({
+  readBackupInventoryPages: () => executeAndWait(null, { kind: "backup.list" }),
 }));
 const resolveSettingValues = vi.fn();
 const resolveSetting = vi.fn();
@@ -76,7 +74,7 @@ afterEach(() => {
 });
 
 describe("the backup inventory cache", () => {
-  it("only exposes recipients with their current cached instance without contacting the agent", async () => {
+  it("only exposes recipients with their current cached instance without contacting the host", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-01T05:00:00.000Z") });
     const snapshot = {
       instanceId: "11111111-1111-4111-8111-111111111111",
@@ -100,15 +98,6 @@ describe("the backup inventory cache", () => {
     invalidateBackupInventory();
     await readBackupInventory();
     expect(listCalls()).toHaveLength(2);
-  });
-
-  it("reads under the inventory namespace with a fresh key each time", async () => {
-    await readBackupInventory();
-    invalidateBackupInventory();
-    await readBackupInventory();
-    const keys = listCalls().map((call) => call[2] as string);
-    for (const key of keys) expect(key).toMatch(/^backups\.inventory\|[0-9a-f-]{36}:-$/);
-    expect(new Set(keys).size).toBe(2);
   });
 
   it("answers from the cache within its age and reads again after it", async () => {
@@ -471,7 +460,7 @@ describe("the backup summary and status", () => {
     });
   });
 
-  it("keeps the database fields when the agent cannot list the store", async () => {
+  it("keeps the database fields when the host cannot list the store", async () => {
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
     settings({ "backups.scheduleTime": "02:30", "backups.verifyWeekly": false });
     const slotHolder = {
@@ -536,10 +525,10 @@ describe("the applied backup retention", () => {
     stored.rows = [{ key: "platform.configuration", value }];
   }
 
-  it("takes the retention from the agent, and ignores saved platform data when the agent is unreachable", async () => {
+  it("takes the retention from the host, and ignores saved platform data when the host is unreachable", async () => {
     inventory([], { retentionDays: 60 });
     vi.stubEnv(ENV, "30");
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "host" });
     invalidateBackupInventory();
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
     storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 45 } });
@@ -561,7 +550,7 @@ describe("the applied backup retention", () => {
     expect(listCalls()).toHaveLength(1);
     vi.setSystemTime(Date.now() + BACKUP_INVENTORY_CACHE_MS);
     executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: 60 }));
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "host" });
     expect(listCalls()).toHaveLength(2);
   });
 
@@ -571,7 +560,7 @@ describe("the applied backup retention", () => {
     invalidateBackupInventory();
     await pending;
     executeAndWait.mockResolvedValueOnce({ ...page([]), retentionDays: 60 });
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "host" });
   });
 
   it("asks again at once after an invalidation", async () => {
@@ -581,7 +570,7 @@ describe("the applied backup retention", () => {
     expect(listCalls()).toHaveLength(1);
     invalidateBackupInventory();
     executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: 60 }));
-    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "host" });
     expect(listCalls()).toHaveLength(2);
   });
 
@@ -609,7 +598,7 @@ describe("the applied backup retention", () => {
     expect(listCalls()).toHaveLength(1);
   });
 
-  it("gives up on the agent after five seconds", async () => {
+  it("gives up on the host after five seconds", async () => {
     vi.useFakeTimers();
     executeAndWait.mockImplementation(() => new Promise(() => {}));
     storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 45 } });

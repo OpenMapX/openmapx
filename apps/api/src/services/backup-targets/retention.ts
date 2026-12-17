@@ -300,7 +300,7 @@ export const UNKNOWN_RETENTION_MESSAGE =
   "The backup retention is not known, so copies on the target cannot be expired";
 
 /**
- * The instance id and retention the agent states in `backup.list`, or the
+ * The instance id and retention from host status, or the
  * message saying which of them it does not state.
  */
 export function targetNaming(
@@ -313,7 +313,7 @@ export function targetNaming(
 
 /**
  * One run of the periodic task: nothing without an enabled target that is
- * set up, or while the agent's inventory cannot be read. A run the agent's
+ * set up, or while the local inventory cannot be read. A run the local
  * inventory cannot name or expire is stored as failed.
  */
 export async function runTargetRetention(signal: AbortSignal): Promise<void> {

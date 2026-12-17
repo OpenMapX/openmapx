@@ -3,17 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
-import {
-  act,
-  cleanup,
-  createTestQueryClient,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@/test";
-import { adminTestHistory } from "@/test/adminNavigation";
+import { cleanup, createTestQueryClient, fireEvent, render, screen, waitFor, within } from "@/test";
 import { RequiredServicesPanel } from "../integrations/RequiredServicesPanel";
 import { ServiceCatalog } from "./ServiceCatalog";
 import { ServiceCredentials } from "./ServiceCredentials";
@@ -26,9 +16,6 @@ vi.mock(
 
 import { ServiceSelectionEditor } from "./ServiceSelectionEditor";
 
-const availableActions = {
-  logs: { available: true, execution: "direct", reason: null, workflow: null },
-};
 it("starts the service inventory with rows and keeps persistent roots on Deployment", async () => {
   setup();
   mount(<ServiceCatalog />);
@@ -40,32 +27,13 @@ it("starts the service inventory with rows and keeps persistent roots on Deploym
     "/admin/system/deployment",
   );
 });
-it("mounts the inline log pane from an addressable tab and disposes it on a tab switch", async () => {
-  setup();
-  adminTestHistory.reset("/admin/system/services/demo?tab=logs");
-  mount(<ServiceDetail id="demo" />);
-  expect(await screen.findByText("Inline service logs")).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-  expect(screen.queryByText("Inline service logs")).toBeNull();
-});
 const acquisition = { state: "available", reason: null };
 let apiUrl = "http://admin.test";
 const toast = vi.fn();
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => toast }));
 vi.mock("./ManagedDawarichSetup", () => ({ ManagedDawarichSetup: () => null }));
-vi.mock("./ServiceLogsPanel", () => ({
-  ServiceLogsPanel: () => <div>Inline service logs</div>,
-}));
 const caches: ReturnType<typeof createTestQueryClient>[] = [];
-function pending<T>() {
-  let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { resolve, promise };
-}
 const schema = {
   type: "object",
   properties: {
@@ -134,7 +102,7 @@ function setup(
             consumes: [],
             enabled: true,
             isBuiltIn: true,
-            actions: availableActions,
+
             status: "not-running",
             health: "unknown",
             restartCount: null,
@@ -149,7 +117,7 @@ function setup(
       manifest: { ...manifest(path.split("/").at(-1) ?? "missing"), provides: ["routing"] },
       directory: "/synthetic",
       isBuiltIn: true,
-      actions: availableActions,
+
       enabled: true,
       status: "not-running",
       health: "unknown",
@@ -201,7 +169,7 @@ describe("service administration visible behavior with the generated SDK", () =>
             manifest: manifest("demo"),
             directory: "/synthetic",
             isBuiltIn: true,
-            actions: availableActions,
+
             enabled: true,
             status: "not-running",
             health: "unknown",
@@ -264,21 +232,6 @@ describe("service administration visible behavior with the generated SDK", () =>
     expect(await screen.findByText("Requested: None")).toBeInTheDocument();
     expect(screen.getByText("Effective: None")).toBeInTheDocument();
   });
-  it("fences a catalog health completion toast after origin replacement", async () => {
-    const deferred = pending<Response>();
-    setup((url) => (url.pathname.endsWith("/check") ? deferred.promise : undefined));
-    const { view, rerender } = mount(<ServiceCatalog />);
-    fireEvent.click(await screen.findByRole("button", { name: "Run Service Check" }));
-    await act(async () => {});
-    apiUrl = "http://second.test";
-    rerender(view(<ServiceCatalog />));
-    await act(async () =>
-      deferred.resolve(
-        Response.json({ acquisition, statuses: [], checkedAt: "2026-10-21T12:00:00.000Z" }),
-      ),
-    );
-    expect(toast).not.toHaveBeenCalled();
-  });
   it("uses normalized list capabilities in the existing integration binding picker", async () => {
     let bound = false;
     const requests = setup((url, init) => {
@@ -330,56 +283,6 @@ describe("service administration visible behavior with the generated SDK", () =>
   });
 });
 
-it("keeps the logs of a deselected running service readable and offers no lifecycle controls", async () => {
-  setup((url) =>
-    url.pathname === "/api/admin/services/demo"
-      ? Response.json({
-          manifest: manifest("demo"),
-          directory: "/synthetic",
-          isBuiltIn: true,
-          enabled: false,
-          status: "running",
-          health: "none",
-          restartCount: null,
-          startedAt: null,
-          drift: null,
-          acquisition,
-          actions: availableActions,
-        })
-      : undefined,
-  );
-  mount(<ServiceDetail id="demo" />);
-  expect(await screen.findByRole("tab", { name: "Logs" })).not.toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Apply changes" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
-  expect(screen.getByText("openmapx services restart demo")).toBeInTheDocument();
-});
-it("disables unavailable logs and keeps outage guidance visible", async () => {
-  const actions = {
-    logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
-  };
-  setup((url) =>
-    url.pathname === "/api/admin/services/demo"
-      ? Response.json({
-          manifest: manifest("demo"),
-          directory: "/synthetic",
-          isBuiltIn: true,
-          enabled: true,
-          status: "unknown",
-          health: "unknown",
-          restartCount: null,
-          startedAt: null,
-          drift: null,
-          acquisition: { state: "unavailable", reason: "ops_unavailable" },
-          actions,
-        })
-      : undefined,
-  );
-  mount(<ServiceDetail id="demo" />);
-  expect(await screen.findByRole("tab", { name: "Logs" })).toBeDisabled();
-  expect(screen.getByText(/Operations agent is unavailable/)).toBeInTheDocument();
-});
-
 it("filters enabled state and exact capabilities while exposing custom vocabulary", async () => {
   setup((url) =>
     url.pathname === "/api/admin/services"
@@ -399,7 +302,7 @@ it("filters enabled state and exact capabilities while exposing custom vocabular
               consumes: [],
               enabled: true,
               isBuiltIn: true,
-              actions: availableActions,
+
               status: "running",
               health: "none",
               restartCount: null,
@@ -415,7 +318,7 @@ it("filters enabled state and exact capabilities while exposing custom vocabular
               consumes: [],
               enabled: false,
               isBuiltIn: true,
-              actions: availableActions,
+
               status: "not-running",
               health: "unknown",
               restartCount: null,
@@ -457,7 +360,7 @@ it.each(["file", "env"])(
               consumes: [],
               enabled: true,
               isBuiltIn: true,
-              actions: availableActions,
+
               status: "running",
               health: "none",
               restartCount: null,
@@ -473,7 +376,7 @@ it.each(["file", "env"])(
               consumes: [],
               enabled: true,
               isBuiltIn: true,
-              actions: availableActions,
+
               status: "running",
               health: "none",
               restartCount: null,
@@ -489,7 +392,7 @@ it.each(["file", "env"])(
               consumes: [],
               enabled: false,
               isBuiltIn: true,
-              actions: availableActions,
+
               status: "not-running",
               health: "unknown",
               restartCount: null,

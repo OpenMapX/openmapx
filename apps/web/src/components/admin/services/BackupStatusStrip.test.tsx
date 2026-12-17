@@ -217,7 +217,7 @@ describe("BackupStatusStrip", () => {
       },
     });
     render(<BackupStatusStrip />, { wrapper });
-    expect(await screen.findByText(/The backup store cannot be listed right now/)).toBeVisible();
+    expect(await screen.findByText(/The local backup directory is unavailable/)).toBeVisible();
     expect(screen.getByText(/A scheduled backup has been running since/)).toBeVisible();
     expect(screen.getByText(/^Succeeded, /)).toBeVisible();
     expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
@@ -257,19 +257,19 @@ describe("BackupStatusStrip", () => {
       expect(cell).toHaveTextContent(/backup-2026-11-30, 6 min 52 s/);
       expect(cell).toHaveTextContent("Weekly test on");
       expect(screen.queryByText(/restore test of/i)).toBeNull();
-      expect(cell).not.toHaveTextContent("Message from the operations agent:");
+      expect(cell).not.toHaveTextContent("Backup status:");
     });
 
-    it("shows the agent's note on a passed test, labelled and in English", async () => {
+    it("shows the recorded note on a passed test, labelled and in English", async () => {
       const note = "Free space on the Docker filesystem could not be measured";
       serveStatus({ lastRestoreTest: restoreTest("passed", note) });
       render(<BackupStatusStrip />, { wrapper });
       const cell = await fact();
-      expect(cell).toHaveTextContent(`Message from the operations agent: ${note}`);
+      expect(cell).toHaveTextContent(`Backup status: ${note}`);
       expect(within(cell).getByText(note)).toHaveAttribute("lang", "en");
     });
 
-    it("reports a failed test by its recorded reason, with the agent's message as labelled detail", async () => {
+    it("reports a failed test by its recorded reason, with the recorded message as labelled detail", async () => {
       serveStatus({
         lastRestoreTest: restoreTest("failed", "pg_restore exited with code 1", "restore_failed"),
       });
@@ -279,7 +279,7 @@ describe("BackupStatusStrip", () => {
       expect(alert).toHaveTextContent(
         /failed: the database dump did not load into a throwaway database\./,
       );
-      expect(alert).toHaveTextContent("Message from the operations agent:");
+      expect(alert).toHaveTextContent("Backup status:");
       expect(within(alert).getByText("pg_restore exited with code 1")).toHaveAttribute(
         "lang",
         "en",
@@ -306,20 +306,18 @@ describe("BackupStatusStrip", () => {
         await fact();
         const alert = failedAlert();
         expect(alert).toHaveTextContent(/The restore test of backup-2026-11-30 \(.*\) failed\.$/);
-        expect(alert).not.toHaveTextContent("Message from the operations agent:");
+        expect(alert).not.toHaveTextContent("Backup status:");
       },
     );
 
-    it("explains a test skipped for lack of space and shows the agent's measurement", async () => {
+    it("explains a test skipped for lack of space and shows the recorded measurement", async () => {
       serveStatus({ lastRestoreTest: restoreTest("skipped", "12 GB free, 30 GB needed") });
       render(<BackupStatusStrip />, { wrapper });
       expect(within(await fact()).getByText("Skipped")).toBeVisible();
       const alert = screen
         .getByText(/was skipped: the Docker filesystem lacks free space/)
         .closest("[role=alert]") as HTMLElement;
-      expect(alert).toHaveTextContent(
-        "Message from the operations agent: 12 GB free, 30 GB needed",
-      );
+      expect(alert).toHaveTextContent("Backup status: 12 GB free, 30 GB needed");
       expect(within(alert).getByText("12 GB free, 30 GB needed")).toHaveAttribute("lang", "en");
     });
 

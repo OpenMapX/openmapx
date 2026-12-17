@@ -239,18 +239,13 @@ describe("admin journey fixtures", () => {
       unknown: 0,
       total: 7,
     });
-    expect(all["/api/admin/services/api/stats"]).toMatchObject({ memoryLimitBytes: 2147483648 });
-    expect(all["/api/admin/services/valhalla/stats"]).toMatchObject({ memoryLimitBytes: null });
-    // A restarting or unverified container has no reading: the stats route answers 404.
-    expect(all["/api/admin/services/osrm/stats"]).toBeUndefined();
-    expect(all["/api/admin/services/otp/stats"]).toBeUndefined();
     // Each service's page agrees with its row in the list.
     const runtimeKeys = ["enabled", "status", "health", "restartCount", "startedAt", "drift"];
     for (const id of ["api", "valhalla", "pelias", "motis", "osrm", "otp"]) {
       const detail = all[`/api/admin/services/${id}`] as Record<string, unknown>;
       const row = byId.get(id) as Record<string, unknown>;
       expect(detail.manifest).toMatchObject({ id });
-      for (const key of [...runtimeKeys, "actions"]) expect(detail[key]).toEqual(row[key]);
+      for (const key of runtimeKeys) expect(detail[key]).toEqual(row[key]);
     }
   });
 

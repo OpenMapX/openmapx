@@ -196,7 +196,7 @@ export const adminServiceBackupsSchema = z.strictObject({
   warnings: z.array(z.string()),
   /** Store entries that could not be validated, corrupt listed backups included. */
   invalidEntryCount: z.number().int().nonnegative(),
-  root: z.literal("ops-agent-managed"),
+  root: z.literal("host-managed"),
   /** Directories an interrupted import left; the next prune removes them. */
   importLeftovers: z.array(z.string()),
   /** Maximum backup age applied by the operations agent, or null if the host setting is invalid. */

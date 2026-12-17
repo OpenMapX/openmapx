@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   type ConfigurationOwnership,
   configurationSourceOwnedSchema,
@@ -8,6 +7,7 @@ import type { ConfigurationSourcesInspection } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { integrationEnvVarName } from "@openmapx/integration-framework";
 import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
+import { hostStatus } from "./admin-ops";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
@@ -172,13 +172,12 @@ export async function inspectServiceConfiguration(serviceId: string) {
   const { withAdministrativeConfigurationRead } = await import(
     "./administrative-configuration-writer-owner"
   );
-  const { createApiOpsClient, createDurableOpsKey, executeAndWait } = await import("./ops-client");
   return withAdministrativeConfigurationRead({}, async (read) => {
-    const source = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "configuration.sources.inspect" },
-      createDurableOpsKey("configuration.sources.inspect", randomUUID()),
-    );
+    const source = hostStatus()?.sources;
+    if (!source)
+      throw Error(
+        "Host configuration unavailable. Check the timer for openmapx services recover-due.",
+      );
     return serviceOwnershipSnapshot(serviceId, read, source);
   });
 }

@@ -1,6 +1,6 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { describe, expect, it, vi } from "vitest";
-import type { InspectRead } from "../agent-read-cache";
+import type { InspectRead } from "../host-services";
 import { createServiceProbe, type ServiceProbeInput } from "../operations-probes/service-probes";
 import { runOperationsSweep } from "../operations-sweep";
 import {
@@ -16,13 +16,11 @@ vi.mock("../job-runner", () => ({ jobRunner: { enqueue } }));
 const NOW = new Date("2026-12-01T00:00:00.000Z");
 
 type InspectEntry = Extract<InspectRead, { ok: true }>["result"]["services"][number];
-const decision = { available: true, execution: "direct" as const, reason: null, workflow: null };
 const entry = (serviceId: string, health: InspectEntry["health"]): InspectEntry => ({
   serviceId,
   state: "running",
   health,
   containerId: "c1",
-  actions: { logs: decision },
 });
 
 /** The service probe and the watchdog's items through the sweep engine, one sweep per minute. */

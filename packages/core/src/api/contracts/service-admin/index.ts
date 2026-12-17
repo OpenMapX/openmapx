@@ -24,10 +24,8 @@ import {
   adminCommonResponses,
   adminEmpty,
   adminJson,
-  adminStream,
   httpErrorSchema,
 } from "../admin";
-import { configurationSourceOwnedSchema } from "../configuration-ownership";
 import {
   adminServiceAcceptedSchema,
   adminServiceEmptyMutationSchema,
@@ -57,9 +55,6 @@ import {
   adminServiceConfigSchema,
   adminServiceCredentialsSchema,
   adminServiceDetailSchema,
-  adminServiceLogsQuerySchema,
-  adminServiceStatsSchema,
-  adminServicesCheckedSchema,
   adminServicesSchema,
 } from "./services";
 import { adminServiceDeploymentSchema, adminServiceSharedMobilitySchema } from "./workflows";
@@ -97,18 +92,6 @@ export const serviceAdminOperations = {
       503: adminJson(httpErrorSchema),
     },
   },
-  getAdminServiceStats: {
-    method: "GET",
-    path: "/api/admin/services/:id/stats",
-    auth: "admin",
-    request: { params: adminServiceParamsSchema },
-    responses: {
-      ...adminCommonResponses,
-      200: adminJson(adminServiceStatsSchema),
-      404: adminJson(httpErrorSchema),
-      503: adminJson(httpErrorSchema),
-    },
-  },
   getAdminServiceConfig: {
     method: "GET",
     path: "/api/admin/services/:id/config",
@@ -130,30 +113,6 @@ export const serviceAdminOperations = {
       200: adminJson(adminServiceCredentialsSchema),
       404: adminJson(httpErrorSchema),
     },
-  },
-  streamAdminServiceLogs: {
-    method: "GET",
-    path: "/api/admin/services/:id/logs",
-    auth: "admin",
-    request: {
-      params: adminServiceParamsSchema,
-      query: adminServiceLogsQuerySchema,
-      headers: adminServiceIdempotencyHeadersSchema,
-    },
-    responses: {
-      ...adminCommonResponses,
-      200: adminStream("text/plain"),
-      404: adminJson(httpErrorSchema),
-      409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
-      503: adminJson(httpErrorSchema),
-    },
-  },
-  checkAdminServices: {
-    method: "POST",
-    path: "/api/admin/services/check",
-    auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
-    responses: { ...adminCommonResponses, 200: adminJson(adminServicesCheckedSchema) },
   },
   getAdminServiceData: {
     method: "GET",

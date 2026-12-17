@@ -1,17 +1,8 @@
 "use client";
 
-import type { ApiClient } from "@openmapx/core";
-import * as sdk from "@openmapx/core/api-admin-sdk";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
-import {
-  invalidateServiceAdministration,
-  type ServiceAdministrationEffect,
-  serviceAdminQueries,
-  serviceOrThrow,
-} from "@/lib/admin/serviceAdmin";
-import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
-import { useAdminMutationKey } from "@/lib/admin/useAdminMutationOwner";
+import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 
 /** How often a page that watches the services re-reads the list while it is visible. */
 export const SERVICES_LIST_POLL_MS = 30_000;
@@ -26,11 +17,6 @@ export function useServicesList({ poll = false }: { poll?: boolean } = {}) {
     ...serviceAdminQueries(client, apiUrl).list(),
     refetchInterval: poll ? SERVICES_LIST_POLL_MS : false,
   });
-}
-/** A statistics reading of one service's container, asked for only while `enabled`. */
-export function useServiceStats(id: string, enabled: boolean) {
-  const { client, apiUrl } = useActivityClient();
-  return useQuery({ ...serviceAdminQueries(client, apiUrl).stats(id), enabled: enabled && !!id });
 }
 export function useServiceDetail(id: string) {
   const { client, apiUrl } = useActivityClient();
@@ -47,36 +33,4 @@ export function useServiceCredentials(id: string) {
 export function useServiceSelection() {
   const { client, apiUrl } = useActivityClient();
   return useQuery(serviceAdminQueries(client, apiUrl).selection());
-}
-
-/** Capture the executing client/origin/effect/registration inside mutationFn.
- * Cache effects may finish after view disposal; replacement views own their UI.
- */
-function useServiceWrite<T extends object, V = void>(
-  effect: ServiceAdministrationEffect,
-  run: (client: ApiClient, values: V, idempotencyKey: string) => Promise<T>,
-) {
-  const { client, apiUrl } = useActivityClient();
-  const qc = useQueryClient();
-  const register = useServiceJobRegistration();
-  const intent = useAdminMutationKey(client);
-  const mutation = useMutation({
-    mutationKey: ["service-write", apiUrl, effect],
-    retry: false,
-    mutationFn: async (values: V) => {
-      const key = crypto.randomUUID();
-      const result = await run(client, values, key);
-      if ("jobId" in result && typeof result.jobId === "string")
-        register({ client, apiUrl, jobId: result.jobId, effect });
-      else void invalidateServiceAdministration(qc, apiUrl, effect);
-      intent.complete(key);
-      return result;
-    },
-  });
-  return { ...mutation, resetIntent: intent.reset };
-}
-export function useServiceHealthCheck() {
-  return useServiceWrite({ kind: "catalog" }, (client) =>
-    serviceOrThrow(sdk.checkAdminServices(undefined, { client })),
-  );
 }

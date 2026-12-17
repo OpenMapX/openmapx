@@ -5,7 +5,7 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 const cancelOperations = vi.hoisted(() => vi.fn());
 const database = vi.hoisted(() => {
   const updates: Array<Record<string, unknown>> = [];
-  const result = {};
+  const result = { _dataExecutions: [{}] };
   const protocol = {
     operations: {
       version: 1,
@@ -92,16 +92,22 @@ const database = vi.hoisted(() => {
 });
 
 vi.mock("../../db", () => ({ db: database.db }));
-vi.mock("../admin-job-ops", async (original) => ({
-  ...(await original<typeof import("../admin-job-ops")>()),
-  cancelAdminJobOperations: cancelOperations,
+vi.mock("../admin-data-children", async (original) => ({
+  ...(await original<typeof import("../admin-data-children")>()),
+  cancelAdminDataChildren: cancelOperations,
 }));
 
 const { jobRunner } = await import("../job-runner");
 
 beforeEach(() => {
   database.updates.length = 0;
-  database.row = undefined;
+  database.row = {
+    id: "job-1",
+    type: "data.operation.run",
+    status: "running",
+    result: database.result,
+    protocol: database.protocol,
+  };
   vi.clearAllMocks();
 });
 
@@ -134,15 +140,13 @@ describe("admin job cancellation", () => {
       expect(database.row.status).toBe("cancelled");
     },
   );
-  it("cancels through the persisted agent projection before reporting canceled", async () => {
+  it("cancels through the persisted Data Manager executions before reporting canceled", async () => {
     cancelOperations.mockResolvedValue("canceled");
 
     await expect(jobRunner.cancel("job-1")).resolves.toBe(true);
 
     expect(cancelOperations).toHaveBeenCalledWith(
       database.result,
-      database.protocol,
-      undefined,
       expect.objectContaining({ onEvidence: expect.any(Function) }),
     );
     expect(database.updates).toContainEqual(expect.objectContaining({ status: "cancel_pending" }));
@@ -151,93 +155,44 @@ describe("admin job cancellation", () => {
     );
   });
 
-  it("does not report cancellation while the agent remains nonterminal", async () => {
+  it("does not report cancellation while Data Manager remains nonterminal", async () => {
     cancelOperations.mockResolvedValue("pending");
 
     await expect(jobRunner.cancel("job-1")).resolves.toBe(false);
     expect(database.updates.at(-1)).toMatchObject({ status: "cancel_pending" });
   });
 
-  it.each([
-    { agentOutcome: "canceled", first: "handler" },
-    { agentOutcome: "pending", first: "handler" },
-    { agentOutcome: "canceled", first: "agent" },
-  ])(
-    "cancels a running diagnostics job with $first first (agent outcome=$agentOutcome)",
-    async ({ agentOutcome, first }) => {
-      jobRunner.stopPumping();
-      const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
-      const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
-      database.row = {
-        id: jobId,
-        type: "system.diagnostics.collect",
-        status: "running",
-        error: null,
-        payload: {},
-        result: {},
-        protocol: {
-          execution,
-          operations: {
-            version: 1,
-            steps: {},
-            eventTotal: 0,
-            byteTotal: 0,
-            truncated: false,
-            operations: {
-              opk1_diagnosticscancel002: {
-                kind: "system.diagnostics",
-                operationKey: "opk1_diagnosticscancel002",
-                operationId: "job1_diagnosticscancel002",
-                phase: "observing",
-                cursor: 0,
-                events: 0,
-                bytes: 0,
-                truncated: false,
-                terminal: false,
-              },
-            },
-          },
-        },
-      };
-      const started = Promise.withResolvers<void>();
-      const releaseHandler = Promise.withResolvers<void>();
-      jobRunner.register("system.diagnostics.collect", async (ctx) => {
-        started.resolve();
-        await new Promise<void>((resolve) => {
-          ctx.signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-        if (first === "agent") await releaseHandler.promise;
-        throw new DOMException("Aborted", "AbortError");
+  it("cancels a running diagnostics report without a Data Manager operation", async () => {
+    jobRunner.stopPumping();
+    const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
+    const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
+    database.row = {
+      id: jobId,
+      type: "system.diagnostics.collect",
+      status: "running",
+      error: null,
+      payload: {},
+      result: {},
+      protocol: { execution },
+    };
+    const started = Promise.withResolvers<void>();
+    jobRunner.register("system.diagnostics.collect", async (ctx) => {
+      started.resolve();
+      await new Promise<void>((resolve) => {
+        ctx.signal.addEventListener("abort", () => resolve(), { once: true });
       });
-      const running = (
-        jobRunner as unknown as { launchJob(job: unknown): Promise<void> }
-      ).launchJob(database.row);
-      await started.promise;
+      throw new DOMException("Aborted", "AbortError");
+    });
+    const running = (jobRunner as unknown as { launchJob(job: unknown): Promise<void> }).launchJob(
+      database.row,
+    );
+    await started.promise;
 
-      cancelOperations.mockImplementationOnce(async () => {
-        if (first === "handler") await running;
-        return agentOutcome;
-      });
-      try {
-        await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
-      } finally {
-        releaseHandler.resolve();
-        await running;
-      }
-
-      if (first === "agent") {
-        expect(database.row).toMatchObject({ status: "cancelled", error: null });
-        return;
-      }
-      expect(database.row.status).toBe("failed");
-      expect(database.row.error).toBe("interrupted by restart");
-      const failedUpdate = database.updates.find((update) => update.status === "failed");
-      assert.isDefined(failedUpdate, "the diagnostics job was not marked failed");
-      const protocolSql = new PgDialect().sqlToQuery(failedUpdate.protocol as SQL).sql;
-      expect(protocolSql).toContain("'{operations,operations}'");
-      expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
-    },
-  );
+    await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
+    await running;
+    expect(database.row).toMatchObject({ status: "cancelled", error: null });
+    expect(cancelOperations).not.toHaveBeenCalled();
+  });
 });
 
 it("observer abort without backend containment never publishes canceled", async () => {
@@ -265,7 +220,7 @@ it("observer abort without backend containment never publishes canceled", async 
 });
 
 it("retains a fulfilled backend's partial failure evidence in failed DB and SSE results", async () => {
-  const { ApiOpsError } = await import("../ops-client");
+  const { AdminJobFailure } = await import("../admin-job-failure");
   const { jobEventBus } = await import("../job-events");
   const evidence = {
     serviceBatch: {
@@ -279,7 +234,7 @@ it("retains a fulfilled backend's partial failure evidence in failed DB and SSE 
   const unsubscribe = jobEventBus.subscribe("job-evidence", ({ event }) => events.push(event));
   jobRunner.register("integration.reload", async () => {
     const result = await Promise.resolve(evidence);
-    throw new ApiOpsError("runtime", result);
+    throw new AdminJobFailure("runtime", result);
   });
   await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
     "job-evidence",

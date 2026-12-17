@@ -73,20 +73,6 @@ export async function changeAdminAccountRoleRequest<T>(
 ): Promise<T> {
   return changeAdminAccountRoleBound<T>(url, options);
 }
-const checkAdminServicesBound = bindAdminOperation("checkAdminServices");
-export async function checkAdminServicesRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return checkAdminServicesBound<T>(url, options);
-}
-const checkAdminSystemUpdatesBound = bindAdminOperation("checkAdminSystemUpdates");
-export async function checkAdminSystemUpdatesRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return checkAdminSystemUpdatesBound<T>(url, options);
-}
 const chooseAdminCredentialTransferFieldsBound = bindAdminOperation(
   "chooseAdminCredentialTransferFields",
 );
@@ -417,13 +403,6 @@ export async function getAdminServiceSelectionRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminServiceSelectionBound<T>(url, options);
-}
-const getAdminServiceStatsBound = bindAdminOperation("getAdminServiceStats");
-export async function getAdminServiceStatsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return getAdminServiceStatsBound<T>(url, options);
 }
 const getAdminSettingsBound = bindAdminOperation("getAdminSettings");
 export async function getAdminSettingsRequest<T>(
@@ -986,13 +965,6 @@ export async function streamAdminActivityJobEventsRequest<T>(
   options?: AdminEventStreamTargetOptions,
 ): Promise<T> {
   return streamAdminActivityJobEventsBound<T>(url, options);
-}
-const streamAdminServiceLogsBound = bindAdminOperation("streamAdminServiceLogs");
-export async function streamAdminServiceLogsRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return streamAdminServiceLogsBound<T>(url, options);
 }
 const testAdminAttentionNotificationBound = bindAdminOperation("testAdminAttentionNotification");
 export async function testAdminAttentionNotificationRequest<T>(

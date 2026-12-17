@@ -1,5 +1,7 @@
 /** Pure retained operation decoder. It never admits a child or opens a writer. */
 import {
+  type ApiJobChildAttempt,
+  apiJobChildAttemptSchema,
   canonicalJson,
   controlTerminalReceiptDigest,
   OPS_KIND_POLICIES,
@@ -19,7 +21,6 @@ import {
 } from "@openmapx/core/ops";
 import { z } from "zod";
 import { JobObservationPending } from "./admin-job-failure";
-import { type ApiJobChildAttempt, apiJobChildAttemptSchema } from "./admin-job-parent";
 import { ADMIN_JOB_LOG_LIMITS } from "./admin-job-state";
 
 const ADMIN_EVENT_LIMIT = ADMIN_JOB_LOG_LIMITS.events;
@@ -94,7 +95,7 @@ function emptyProjection(): OpsProjection {
  * The agent operations recorded in a job's protocol. A maintenance step is
  * checked against the maintenance the job's result recorded.
  */
-export function readProjection(protocol: unknown, result?: unknown): OpsProjection {
+export function readProjection(protocol: unknown, _result?: unknown): OpsProjection {
   if (!protocol || typeof protocol !== "object" || Array.isArray(protocol))
     return emptyProjection();
   const candidate = (protocol as Record<string, unknown>).operations;

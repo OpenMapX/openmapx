@@ -222,6 +222,11 @@
       "optional": true
     },
     {
+      "source": "@infra:state/host-status",
+      "target": "/app/infra/docker/state/host-status",
+      "readOnly": true
+    },
+    {
       "source": "@infra:state/data-manager/applied",
       "target": "/var/lib/openmapx/state/data-manager/applied",
       "readOnly": true

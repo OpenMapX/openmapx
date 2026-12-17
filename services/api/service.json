@@ -280,6 +280,26 @@
       "readOnly": true
     },
     {
+      "source": "@infra:state/host-status",
+      "target": "/app/infra/docker/state/host-status",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:state/ops-agent/release-updates",
+      "target": "/app/infra/docker/state/ops-agent/release-updates",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:state/ops-agent/backup-status",
+      "target": "/app/infra/docker/state/ops-agent/backup-status",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:backups",
+      "target": "/app/infra/docker/backups",
+      "readOnly": true
+    },
+    {
       "source": "@infra:state/api/selection",
       "target": "/app/infra/docker/state/api/selection",
       "readOnly": true

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import { filesystemFor } from "@openmapx/core/storage";
@@ -15,7 +14,7 @@ import {
 import { resolveSetting, resolveSettingValues } from "./settings";
 import { readStorageStatus } from "./storage-status";
 
-/** How long a read of the agent's backup inventory answers later readers. */
+/** How long a read of the local backup inventory answers later readers. */
 export const BACKUP_INVENTORY_CACHE_MS = 60_000;
 
 interface InventoryRead {
@@ -27,23 +26,10 @@ interface InventoryRead {
 let generation = 0;
 let inFlight: InventoryRead | null = null;
 let cached: { startedAt: number; inventory: BackupInventory } | null = null;
-/**
- * When the agent last failed to state its retention (it refused, did not
- * answer within the wait, or could not read its configuration). Within
- * `BACKUP_INVENTORY_CACHE_MS` of that, the retention is not asked of the
- * agent again, so public readers cannot keep a failing agent busy.
- */
-let agentRetentionUnknownSince: number | null = null;
+/** Cache by start time. A forced read, or one after invalidation, always opens
+ * the local store again. Throttle failed retention reads for the same interval. */
+let retentionUnknownSince: number | null = null;
 
-/**
- * The agent's backup inventory, `backup.list` read page by page under a fresh
- * key of its own, outside any job journal. A read started at most `maxAgeMs`
- * ago (by default `BACKUP_INVENTORY_CACHE_MS`) answers, whether it has ended
- * or is still running, so concurrent callers share one request; age counts
- * from the read's start. `maxAgeMs: 0` always reads afresh. A read that an
- * invalidation overtook answers its own callers but nobody after them, and a
- * failed read answers nobody after its own callers.
- */
 export async function readBackupInventory(
   options: { maxAgeMs?: number } = {},
 ): Promise<BackupInventory> {
@@ -57,7 +43,7 @@ export async function readBackupInventory(
   const read: InventoryRead = {
     startedAt: now,
     generation,
-    promise: readBackupInventoryPages("backups.inventory", randomUUID()),
+    promise: readBackupInventoryPages(),
   };
   inFlight = read;
   try {
@@ -73,7 +59,7 @@ export async function readBackupInventory(
   }
 }
 
-/** The last unexpired inventory, without starting a read or waiting for the agent. */
+/** The last unexpired inventory, without starting a read or waiting for the store. */
 export function cachedBackupInventory(): BackupInventory | null {
   if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
   return cached.inventory;
@@ -81,7 +67,7 @@ export function cachedBackupInventory(): BackupInventory | null {
 
 /**
  * The instance and recipients from the same unexpired inventory. Public
- * readers can compare them with a cached listing without asking the agent.
+ * readers can compare them with a cached listing without asking the store.
  */
 export function cachedBackupExportInventory(): Pick<
   BackupInventory,
@@ -93,12 +79,12 @@ export function cachedBackupExportInventory(): Pick<
   return { instanceId, recipients };
 }
 
-/** Drops the cached inventory; every read after this asks the agent again. */
+/** Drops the cached inventory; every read after this asks the store again. */
 export function invalidateBackupInventory(): void {
   generation += 1;
   cached = null;
   inFlight = null;
-  agentRetentionUnknownSince = null;
+  retentionUnknownSince = null;
 }
 
 export interface BackupSettings {
@@ -172,11 +158,11 @@ function summarise(
 }
 
 /**
- * The backups in brief, from the cached inventory (read from the agent when
+ * The backups in brief, from the cached inventory (read from the store when
  * the cache is empty): the newest backup that is not corrupt, the newest
  * failed scheduled run, the count and size of the backups
  * that are not corrupt, the newest instance backup's size and the next slot
- * (null while the schedule is off). Throws when the agent does not answer.
+ * (null while the schedule is off). Throws when the store does not answer.
  */
 export async function readBackupSummary(): Promise<BackupSummary> {
   const [inventory, settings, lastFailedAt] = await Promise.all([
@@ -229,11 +215,11 @@ function restoreTestView(test: RestoreTest | null) {
 /**
  * What the Backups page shows above the list: the summary, the schedule, the
  * newest run, the backups filesystem (on a one-disk host the shared one), the
- * agent's last prune, the stale reading `backup-stale` is raised from, the
+ * host's last prune, the stale reading `backup-stale` is raised from, the
  * backup job holding the backup slot, the weekly restore test's setting, the
  * newest recorded restore test.
  *
- * When the agent cannot list the store, `inventoryAvailable` is false and only
+ * When the store cannot list the store, `inventoryAvailable` is false and only
  * what the database and the settings hold is stated: the slot holder, the last
  * run and the schedule, with the next slot only for a configured time (the
  * default slot depends on the instance id the inventory carries). Throws when
@@ -317,28 +303,28 @@ export async function readAdminBackupStatus(
   };
 }
 
-/** How long the applied retention waits for the agent before it states the configured value. */
-const RETENTION_AGENT_WAIT_MS = 5_000;
+/** How long the applied retention waits for the store before it states the configured value. */
+const RETENTION_STORE_WAIT_MS = 5_000;
 
 /**
- * The agent's applied retention from the cached inventory, or null when it is
- * not known within the wait or the agent failed to state it within the last
+ * The host's applied retention from the cached inventory, or null when it is
+ * not known within the wait or the store failed to state it within the last
  * `BACKUP_INVENTORY_CACHE_MS`.
  */
-async function agentRetentionDays(): Promise<number | null> {
+async function inventoryRetentionDays(): Promise<number | null> {
   const readGeneration = generation;
   if (
-    agentRetentionUnknownSince !== null &&
-    Date.now() - agentRetentionUnknownSince < BACKUP_INVENTORY_CACHE_MS
+    retentionUnknownSince !== null &&
+    Date.now() - retentionUnknownSince < BACKUP_INVENTORY_CACHE_MS
   ) {
     const fresh = cached && Date.now() - cached.startedAt <= BACKUP_INVENTORY_CACHE_MS;
     const days = fresh ? (cached?.inventory.retentionDays ?? null) : null;
-    if (days !== null) agentRetentionUnknownSince = null;
+    if (days !== null) retentionUnknownSince = null;
     return days;
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waited = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), RETENTION_AGENT_WAIT_MS);
+    timer = setTimeout(() => resolve(null), RETENTION_STORE_WAIT_MS);
   });
   let days: number | null = null;
   try {
@@ -352,21 +338,21 @@ async function agentRetentionDays(): Promise<number | null> {
   } finally {
     clearTimeout(timer);
   }
-  if (readGeneration === generation) agentRetentionUnknownSince = days === null ? Date.now() : null;
+  if (readGeneration === generation) retentionUnknownSince = days === null ? Date.now() : null;
   return days;
 }
 
 /**
  * Prefer the applied limit. If inventory is unavailable, state the host's
  * configured limit for privacy disclosures. Journal compaction needs proof
- * from the agent and deliberately skips this fallback.
+ * from the store and deliberately skips this fallback.
  */
 export async function readBackupRetentionDays(): Promise<{
   days: number;
-  source: "agent" | "configuration";
+  source: "host" | "configuration";
 }> {
-  const days = await agentRetentionDays();
-  if (days !== null) return { days, source: "agent" };
+  const days = await inventoryRetentionDays();
+  if (days !== null) return { days, source: "host" };
   return {
     days: Number(await resolveSetting("retention.backupDays", { database: null })),
     source: "configuration",

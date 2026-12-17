@@ -189,10 +189,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       // No operations agent is configured, and any attempt to reach one fails the test.
       vi.stubEnv("OPS_AGENT_URL", "");
       vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
-      const ops = await import("./ops-client");
-      vi.spyOn(ops, "createApiOpsClient").mockImplementation(() => {
-        throw Error("The host agent must not take part in binding changes");
-      });
       state.fixture = await createConfigurationPostgresFixture();
       state.root = mkdtempSync(join(tmpdir(), "omx-binding-"));
       for (const id of PROVIDERS) writeService(state.root, id);
@@ -293,8 +289,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     });
 
     test("saves and activates a binding, replays it, refuses a stale revision, survives a restart and unbinds to automatic selection", async () => {
-      const ops = await import("./ops-client"),
-        host = await import("../integration-host"),
+      const host = await import("../integration-host"),
         reload = vi.spyOn(host, "reloadIntegrations");
       expect(await bound()).toBe("motis");
       const before = await desired(),
@@ -374,7 +369,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         "integration.binding.set",
         "integration.binding.remove",
       ]);
-      expect(ops.createApiOpsClient).not.toHaveBeenCalled();
     }, 90000);
 
     test("refuses a binding the integration does not start with, saving nothing and keeping the previous provider", async () => {
@@ -559,7 +553,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await state.fixture.sql`SELECT status FROM admin_job`).toEqual([
         { status: "cancelled" },
       ]);
-      expect((await import("./ops-client")).createApiOpsClient).not.toHaveBeenCalled();
       expect(await rows()).toEqual({
         bindings: [{ service_id: "motis" }],
         receipts: [],

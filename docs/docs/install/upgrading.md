@@ -13,7 +13,7 @@ If an update already stopped partway through, [recover the original update](#whe
 
 ## 1. Check the release
 
-In Admin, choose **Check now**. Compare the candidate with the running version, read the intervening release notes and check the reported effects on extensions and the database. A check downloads release metadata and leaves containers running. From the host you can also inspect the applied release and check the configured candidate. `openmapx update check` works while the API is down and needs no administrator session.
+The [host timer](../administration/monitoring.md#set-up-the-watchdog-timer) checks the release channel once a day. Under **Admin → System → Updates**, compare the candidate with the running version, read the intervening release notes and check the reported effects on extensions and the database. To check now, run the commands below on the host. A check downloads release metadata and leaves containers running. It works while the API is down and needs no administrator session. Admin shows the result after the next timer run.
 
 ```bash
 openmapx compose release --status

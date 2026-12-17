@@ -9,12 +9,7 @@ import {
   settingsAdminOperations,
   systemAdminOperations,
 } from "@openmapx/core/api-contracts";
-import {
-  type OpsOperation,
-  type OpsOperationKind,
-  type OpsSubmitResult,
-  parseOpsJobStatusForKind,
-} from "@openmapx/core/ops";
+import type { OpsOperation, OpsSubmitResult } from "@openmapx/core/ops";
 import Fastify from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeRateLimitTierHook } from "../../server-wiring";
@@ -223,17 +218,10 @@ function backupListing() {
     instanceId: null,
   };
 }
-// The execution identity every admission and status carries.
-const identity = {
-  version: 1 as const,
-  admittedAt: 0,
-  deadlineAt: 3_600_000,
-  fingerprint: "a".repeat(64),
-};
 const execute = vi.fn(
   async (
     operation: OpsOperation,
-    options: { operationKey?: string; signal?: AbortSignal },
+    _options: { operationKey?: string; signal?: AbortSignal },
   ): Promise<OpsSubmitResult> => {
     if (operation.kind === "services.inspect")
       return {
@@ -264,52 +252,30 @@ const execute = vi.fn(
       };
     if (operation.kind === "backup.list")
       return { execution: "sync", kind: operation.kind, value: backupInventory };
-    if (operation.kind !== "service.logs.follow" || !options.operationKey)
-      throw Error("Unexpected typed operation or missing identity");
-    return {
-      execution: "async",
-      ...identity,
-      operationId: "job1_syntheticFollow00",
-      kind: operation.kind,
-      operationKey: options.operationKey,
-      state: "succeeded",
-    };
+    throw Error("Unexpected host reading");
   },
 );
-const events = vi.fn().mockResolvedValue({
-  version: 1,
-  operationId: "job1_syntheticFollow00",
-  nextCursor: 1,
-  terminal: true,
-  truncated: false,
-  events: [{ cursor: 1, type: "log", stream: "stdout", message: "hello €" }],
-});
-const opsCancel = vi.fn();
-const ops = {
-  execute,
-  events,
-  cancel: opsCancel,
-  status: vi.fn(async (kind: OpsOperationKind, operationId: string) =>
-    parseOpsJobStatusForKind(kind, {
-      ...identity,
-      kind,
-      operationId,
-      resourceId: "motis",
-      submittedAt: "2026-10-21T00:00:00Z",
-      updatedAt: "2026-10-21T00:00:00Z",
-      state: "succeeded",
-      operationKey: execute.mock.calls.at(-1)?.[1].operationKey,
-      result: kind === "service.logs.follow" ? { lines: 1, truncated: false } : { changed: true },
-    }),
-  ),
-  lookup: vi.fn().mockResolvedValue(null),
-};
-vi.mock("../../services/ops-client", async (actual) => ({
-  ...(await actual<typeof import("../../services/ops-client")>()),
-  createApiOpsClient: () => ops,
-}));
-
 const sdk = await import("@openmapx/core/api-admin-sdk");
+async function read(kind: "host.storage.inspect" | "services.inspect" | "backup.list") {
+  const response = await execute({ kind } as OpsOperation, {});
+  if (response.execution !== "sync") throw Error("Expected synchronous reading");
+  return response.value;
+}
+vi.mock("../../services/backup-inventory", () => ({
+  readBackupInventoryPages: () => read("backup.list"),
+}));
+vi.mock("../../services/storage-status", () => ({
+  readStorageStatus: () => read("host.storage.inspect"),
+}));
+vi.mock("../../services/host-services", () => ({
+  readServicesInspect: async () => {
+    try {
+      return { ok: true, result: await read("services.inspect") };
+    } catch {
+      return { ok: false };
+    }
+  },
+}));
 const executeDefault = execute.getMockImplementation();
 assert.isDefined(executeDefault, "the execute mock has no default implementation");
 const { adminServicesRoute } = await import("../admin-services");
@@ -376,7 +342,7 @@ async function wire(max = 1000) {
 }
 
 describe("actual service producers through final exported SDK", () => {
-  it("keeps configured deployment identity while the agent is unavailable", async () => {
+  it("keeps configured deployment identity while the host snapshot is unavailable", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://ops-agent:3000");
     vi.stubEnv("OPS_AGENT_TOKEN_FILE", "/unavailable/token");
     dockerAvailable.mockResolvedValue(false);
@@ -467,7 +433,7 @@ describe("actual service producers through final exported SDK", () => {
       expect(await sdk.listAdminServiceBackups(options)).toMatchObject({
         status: 200,
         data: {
-          root: "ops-agent-managed",
+          root: "host-managed",
           warnings: ["1 backup entry could not be validated"],
           invalidEntryCount: 1,
           backups: [
@@ -481,18 +447,12 @@ describe("actual service producers through final exported SDK", () => {
           ],
         },
       });
-      const check = await sdk.checkAdminServices(undefined, options);
-      expect(check).toMatchObject({
-        status: 200,
-        data: { statuses: [{ service: "motis", state: "running" }], checkedAt: expect.any(String) },
-      });
     } finally {
       await close();
     }
   });
   it("executes every remaining synchronous and accepted operation once without retry or job cancellation", async () => {
     const { options, close } = await wire();
-    const key = { "idempotency-key": "sdk-synthetic-intent-001" };
     try {
       const calls = [
         () => sdk.listAdminServices(options),
@@ -505,24 +465,8 @@ describe("actual service producers through final exported SDK", () => {
       ];
       for (const [index, call] of calls.entries())
         expect((await call()).status, `call ${index}`).toBe(200);
-      const chunks: string[] = [];
-      expect(
-        await sdk.streamAdminServiceLogs(
-          "motis",
-          key,
-          { lines: "3" },
-          {
-            ...options,
-            onTextChunk: (chunk) => {
-              chunks.push(chunk);
-            },
-          },
-        ),
-      ).toMatchObject({ status: 200, data: undefined });
-      expect(chunks.join("")).toBe("hello €\n");
       expect(enqueue).toHaveBeenCalledTimes(1);
       expect(cancelJob).not.toHaveBeenCalled();
-      expect(opsCancel).not.toHaveBeenCalled();
     } finally {
       await close();
     }
@@ -532,7 +476,7 @@ describe("actual service producers through final exported SDK", () => {
     try {
       const input = {
         method: "POST" as const,
-        url: "/api/admin/services/check",
+        url: "/api/admin/operations/download-fonts/run",
         remoteAddress: "198.51.100.8",
         payload: {},
       };
@@ -604,8 +548,6 @@ it("retains structured domain failures through SDK validation", async () => {
     expect(failed).toMatchObject({ status: 500, data: { error: "Service administration failed" } });
     expect(() => sdk.unwrapAdminResponse(failed)).toThrow("API request failed with status 500");
     expect(JSON.stringify(failed)).not.toContain("synthetic-secret");
-    // The list above left a shared inspection; this read must ask the agent.
-    (await import("../../services/agent-read-cache")).resetAgentReadCacheForTests();
     execute.mockImplementationOnce(async () => {
       throw Error("agent unavailable");
     });
@@ -617,7 +559,6 @@ it("retains structured domain failures through SDK validation", async () => {
         services: [
           {
             status: "unknown",
-            actions: { logs: { available: false, reason: "unavailable" } },
           },
         ],
       },
@@ -630,176 +571,6 @@ it("retains structured domain failures through SDK validation", async () => {
 });
 
 const loopbackFetch = globalThis.fetch;
-it("serves actual raw log Content-Type and complete streamed bytes over loopback", async () => {
-  const { app, close } = await wire();
-  try {
-    const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
-    vi.stubGlobal("fetch", loopbackFetch);
-    const client = createApiClient({ baseUrl });
-    const chunks: string[] = [];
-    const result = await sdk.streamAdminServiceLogs(
-      "motis",
-      { "idempotency-key": "raw-synthetic-intent-001" },
-      { lines: "3" },
-      {
-        client,
-        timeoutMs: 3000,
-        onTextChunk: (chunk) => {
-          chunks.push(chunk);
-        },
-      },
-    );
-    expect(result.status).toBe(200);
-    expect(result.data).toBeUndefined();
-    expect(result.headers.get("content-type")).toBe("text/plain; charset=utf-8");
-    expect(chunks.join("")).toBe("hello €\n");
-    expect(execute).toHaveBeenCalledWith(
-      { kind: "service.logs.follow", serviceId: "motis", tail: 3, maxDurationSeconds: 900 },
-      expect.objectContaining({
-        signal: expect.any(AbortSignal),
-        operationKey: expect.stringMatching(/^opk1_/),
-      }),
-    );
-  } finally {
-    await close();
-  }
-});
-
-it("does not submit log observation when disconnect precedes ops submission", async () => {
-  const { app, close } = await wire();
-  const gate = Promise.withResolvers<void>();
-  const entered = Promise.withResolvers<void>();
-  writeAuditLog.mockImplementationOnce(async () => {
-    entered.resolve();
-    await gate.promise;
-  });
-  try {
-    const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
-    const controller = new AbortController();
-    const rawClosed = Promise.withResolvers<void>();
-    app.server.once("request", (_request, response) =>
-      response.once("close", () => rawClosed.resolve()),
-    );
-    const pending = loopbackFetch(`${baseUrl}/api/admin/services/motis/logs`, {
-      headers: { "idempotency-key": "raw-synthetic-intent-001" },
-      signal: controller.signal,
-    });
-    await entered.promise;
-    controller.abort();
-    await expect(pending).rejects.toThrow();
-    await rawClosed.promise;
-    gate.resolve();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(execute).not.toHaveBeenCalled();
-    expect(opsCancel).not.toHaveBeenCalled();
-  } finally {
-    gate.resolve();
-    await close();
-  }
-});
-
-it("cancels only the admitted log observation after disconnect during submission", async () => {
-  const { app, close } = await wire();
-  const entered = Promise.withResolvers<void>();
-  const admitted = Promise.withResolvers<void>();
-  execute.mockImplementationOnce(async (operation, options) => {
-    entered.resolve();
-    await admitted.promise;
-    return {
-      execution: "async",
-      ...identity,
-      operationId: "job1_syntheticFollow00",
-      kind: operation.kind,
-      operationKey: options.operationKey ?? "opk1_synthetic",
-      state: "running",
-    };
-  });
-  try {
-    const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
-    const controller = new AbortController();
-    const rawClosed = Promise.withResolvers<void>();
-    app.server.once("request", (_request, response) =>
-      response.once("close", () => rawClosed.resolve()),
-    );
-    const pending = loopbackFetch(`${baseUrl}/api/admin/services/motis/logs`, {
-      headers: { "idempotency-key": "raw-synthetic-intent-001" },
-      signal: controller.signal,
-    });
-    await entered.promise;
-    controller.abort();
-    await expect(pending).rejects.toThrow();
-    await rawClosed.promise;
-    admitted.resolve();
-    await vi.waitFor(() =>
-      expect(opsCancel).toHaveBeenCalledWith("job1_syntheticFollow00", expect.anything()),
-    );
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(events).not.toHaveBeenCalled();
-    expect(cancelJob).not.toHaveBeenCalled();
-  } finally {
-    admitted.resolve();
-    await close();
-  }
-});
-
-it("cleans up and cancels active log observation after streaming disconnect", async () => {
-  const { app, close } = await wire();
-  events.mockResolvedValueOnce({
-    version: 1,
-    operationId: "job1_syntheticFollow00",
-    nextCursor: 1,
-    terminal: false,
-    truncated: false,
-    events: [{ cursor: 1, type: "log", stream: "stdout", message: "first chunk" }],
-  });
-  try {
-    const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
-    const controller = new AbortController();
-    const response = await loopbackFetch(`${baseUrl}/api/admin/services/motis/logs`, {
-      headers: { "idempotency-key": "raw-synthetic-intent-001" },
-      signal: controller.signal,
-    });
-    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
-    const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("first chunk\n");
-    controller.abort();
-    await reader?.cancel().catch(() => undefined);
-    reader?.releaseLock();
-    await vi.waitFor(() => expect(opsCancel).toHaveBeenCalledTimes(1));
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(cancelJob).not.toHaveBeenCalled();
-  } finally {
-    await close();
-  }
-});
-
-it.each([
-  ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }],
-  ["GET", "/api/admin/compose/preview", undefined],
-  ["POST", "/api/admin/compose/render", {}],
-  ["POST", "/api/admin/compose/up", {}],
-  ["POST", "/api/admin/compose/down", {}],
-] as const)("does not serve %s %s to a signed-in administrator", async (method, url, payload) => {
-  const { app, close } = await wire();
-  try {
-    expect(app.hasRoute({ method, url })).toBe(false);
-    const response = await app.inject({
-      method,
-      url,
-      payload,
-      headers: { "idempotency-key": crypto.randomUUID() },
-    });
-    expect(response.statusCode).toBe(404);
-    expect(apply).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(writeAuditLog).not.toHaveBeenCalled();
-  } finally {
-    await close();
-  }
-});
-
 it("retains registry-first selection failure", async () => {
   const { app, close } = await wire();
   try {
@@ -812,87 +583,6 @@ it("retains registry-first selection failure", async () => {
     });
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.body).not.toContain("synthetic-secret");
-  } finally {
-    await close();
-  }
-});
-
-it("keeps log pre-hijack JSON statuses/media, required single headers and bounded range policy", async () => {
-  const { app, options, close } = await wire();
-  const key = { "idempotency-key": "log-synthetic-intent-001" };
-  try {
-    const missing = await app.inject({ url: "/api/admin/services/motis/logs" });
-    expect(missing.statusCode).toBe(400);
-    expect(missing.json()).toEqual({
-      error: "Idempotency-Key must be a single 16-128 character caller-retained identifier",
-    });
-    expect(missing.headers["content-type"]).toContain("application/json");
-    expect(
-      (
-        await app.inject({
-          url: "/api/admin/services/motis/logs",
-          headers: { "idempotency-key": [key["idempotency-key"], key["idempotency-key"]] },
-        })
-      ).statusCode,
-    ).toBe(400);
-    expect(
-      await sdk.streamAdminServiceLogs("unknown", key, undefined, {
-        ...options,
-        onTextChunk: () => {},
-      }),
-    ).toMatchObject({ status: 404, data: { error: expect.any(String) } });
-    getService.mockReturnValueOnce({ ...service, enabled: false });
-    expect(
-      await sdk.streamAdminServiceLogs("motis", key, undefined, {
-        ...options,
-        onTextChunk: () => {},
-      }),
-    ).toMatchObject({ status: 200 });
-    registry.mockImplementationOnce(() => {
-      throw Error("unavailable");
-    });
-    expect(
-      await sdk.streamAdminServiceLogs("motis", key, undefined, {
-        ...options,
-        onTextChunk: () => {},
-      }),
-    ).toMatchObject({ status: 503, data: { error: "Service registry not available" } });
-    expect(execute).toHaveBeenCalledTimes(1);
-    for (const lines of ["", "-2", "3.9", "99999", "Infinity", "garbage"]) {
-      const result = await sdk.streamAdminServiceLogs(
-        "motis",
-        key,
-        { lines },
-        { ...options, onTextChunk: () => {} },
-      );
-      expect(result).toMatchObject({
-        status: 400,
-        data: { error: "Invalid administration query" },
-      });
-    }
-    expect(execute).toHaveBeenCalledTimes(1);
-    for (const [lines, tail] of [
-      ["1", 1],
-      ["3", 3],
-      ["1000", 1000],
-    ] as const) {
-      const result = await sdk.streamAdminServiceLogs(
-        "motis",
-        key,
-        { lines },
-        { ...options, onTextChunk: () => {} },
-      );
-      expect(result.status).toBe(200);
-      expect(execute).toHaveBeenLastCalledWith(
-        expect.objectContaining({ kind: "service.logs.follow", tail, maxDurationSeconds: 900 }),
-        expect.anything(),
-      );
-    }
-    const repeated = await app.inject({
-      url: "/api/admin/services/motis/logs?lines=2&lines=3",
-      headers: key,
-    });
-    expect(repeated.statusCode).toBe(400);
   } finally {
     await close();
   }
@@ -925,7 +615,6 @@ it("leaves accepted mutation jobs running after the HTTP observer disconnects", 
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(cancelJob).not.toHaveBeenCalled();
-    expect(opsCancel).not.toHaveBeenCalled();
   } finally {
     gate.resolve();
     await close();
@@ -1045,7 +734,6 @@ it("retains public corrupt backup metadata", async () => {
 
 it("serves the backup status and the extended backup listing through the SDK", async () => {
   (await import("../../services/backup-status")).invalidateBackupInventory();
-  (await import("../../services/storage-status")).resetStorageStatusCache();
   const { options, close } = await wire();
   const missingFile = {
     backupId: "broken",

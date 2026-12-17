@@ -1634,7 +1634,7 @@ describe("operations case", () => {
   it("runs every step, and the anonymous pull only with a store extension", () => {
     const body = (ext: string) =>
       sourced(
-        `cookie_file=/dev/null; operations_log_driver() { echo log-driver; }; operations_statistics() { echo statistics; };
+        `cookie_file=/dev/null; operations_log_driver() { echo log-driver; }; operations_storage() { echo statistics; };
          operations_stopped_service() { echo stopped-service; }; operations_report() { echo report; };
          operations_anonymous_pull() { echo "anonymous-pull $1"; }; create_admin_session() { echo session; };
          case_operations`,
@@ -1668,7 +1668,7 @@ describe("operations case", () => {
       const log = join(dir, "calls.log");
       const result = sourced(
         `record() { printf '%s\\n' "$*" >> ${JSON.stringify(log)}; }
-         admin_api() { record "api $*"; echo '{"ok":true,"groups":[{"settings":[{"key":"operations.notifyWebhookUrl","source":"database"}]}]}'; }
+         openmapx() { record "openmapx $*"; }; admin_api() { record "api $*"; echo '{"ok":true,"groups":[{"settings":[{"key":"operations.notifyWebhookUrl","source":"database"}]}]}'; }
          docker() { record "docker $*"; }
          wait_for_attention() { record "wait $*"; }
          wait_services_healthy() { record "healthy $*"; }
@@ -1685,11 +1685,13 @@ describe("operations case", () => {
     expect(kept.calls.trim().split("\n")).toEqual([
       'api PATCH /api/admin/settings {"operations.notifyWebhookUrl":"http://127.0.0.1:9/hook"}',
       "docker stop openmapx-web",
+      "openmapx services recover-due",
       "wait present service-stopped:web 180",
       "docker restart openmapx-api",
       "healthy api",
       "sleep 150",
       "docker start openmapx-web",
+      "openmapx services recover-due",
       "wait absent service-stopped:web 180",
       'api PATCH /api/admin/settings {"operations.notifyWebhookUrl":""}',
     ]);
@@ -1734,22 +1736,6 @@ describe("operations case", () => {
     expect(missing.stderr).toContain("docker");
     const empty = check(status([entry("data", ["backups", "state", "docker"], 0)]));
     expect(empty.status).not.toBe(0);
-  });
-
-  it("accepts statistics only with figures", () => {
-    const check = (body: string) => sourced(`service_stats_valid "$BODY"`, { BODY: body });
-    expect(
-      check(
-        JSON.stringify({
-          cpuPercent: 0.4,
-          memoryBytes: 1024,
-          memoryLimitBytes: null,
-          at: "2026-12-11T00:00:00.000Z",
-        }),
-      ).status,
-    ).toBe(0);
-    expect(check(JSON.stringify({ cpuPercent: 0.4, memoryBytes: 0 })).status).not.toBe(0);
-    expect(check("not json").status).not.toBe(0);
   });
 
   it("counts every planted value in the report and fails on any hit", () => {
@@ -1987,7 +1973,6 @@ describe("operations case", () => {
     const run = sourced(
       `admin_api() {
          case "$2" in
-           */stats) echo '{"cpuPercent":1,"memoryBytes":10,"memoryLimitBytes":null,"at":"2026-12-11T00:00:00.000Z"}' ;;
            */storage)
              local n; n=$(( $(cat ${JSON.stringify(counter)}) + 1 )); echo "$n" > ${JSON.stringify(counter)}
              if ((n < 2)); then echo '{"unavailable":"agent"}'; return 22; fi
@@ -1995,7 +1980,7 @@ describe("operations case", () => {
          esac
        }
        sleep() { :; }
-       operations_statistics`,
+       openmapx() { [[ "$*" == "services recover-due" ]]; }; operations_storage`,
       { STORAGE: storage },
     );
     expect(run.status, run.stderr).toBe(0);

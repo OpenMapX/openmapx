@@ -439,6 +439,7 @@ step() { :; }
 edit_old_env() { "$@"; }
 set_env() { echo "$1=$2"; }
 logged() {
+  if [[ "$2 $3 $4" == "openmapx services recover-due" ]]; then echo published;return;fi
   [[ "$2 $3 $4" == "openmapx compose up" ]] || exit 21
   echo compose-up
 }
@@ -461,6 +462,7 @@ apply_backup_policy
       "BACKUP_RECIPIENTS=age1pq1test",
       "compose-up",
       "healthy",
+      "published",
     ]);
     expect(script).toContain("  apply_backup_policy\n  rehearsal_configure_target");
     expect(script.match(/^ {2}assert_backup_policy$/gm)).toHaveLength(2);

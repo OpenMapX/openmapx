@@ -1,6 +1,6 @@
 /**
  * The backups' attention items, derived on every run of the backup tick from
- * the agent's inventory and the backup jobs. {@link evaluateBackupAttention}
+ * the local inventory and the backup jobs. {@link evaluateBackupAttention}
  * decides from that state alone; the tick writes the result. Every item has
  * `source: "backups"` and clears only when its condition is gone. Titles and
  * details are stored English server text naming job ids and backup names, never
@@ -79,7 +79,7 @@ export interface BackupAttentionInput {
    * copied, so neither a copy failure nor a recipient warning is reported.
    */
   targetNotSetUp?: boolean;
-  /** The agent's applied recipients; null when the agent could not state them. */
+  /** The host's recipients, or null without a fresh reading. */
   recipients?: string[] | null;
   /**
    * Every target with a stored retention run or a raised copy item; their copy
@@ -88,7 +88,7 @@ export interface BackupAttentionInput {
   knownTargetIds?: string[];
   /**
    * The recorded restore tests, newest first, whichever backup each tested.
-   * Absent (an agent that runs no restore test) decides nothing about them.
+   * Absent restore-test history decides nothing about them.
    */
   restoreTests?: RestoreTestRecord[];
   /** Whether the weekly restore test is on. */

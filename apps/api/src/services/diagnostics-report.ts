@@ -4,25 +4,22 @@ import {
   type DiagnosticsUpdateSummary,
   REPORT_API_LOG_ENTRIES,
   REPORT_FAILED_JOBS,
-  REPORT_SERVICE_LOG_LINES,
   type ReportInput,
   type Section,
-  servicesNeedingLogs,
 } from "@openmapx/core/diagnostics";
-import type { OpsOperation } from "@openmapx/core/ops";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "../db";
 import { adminJob, appLog, dataManagerJob } from "../db/schema";
 import { isSafeModeActive } from "../safe-mode";
 import { mailConfigured } from "../utils/email";
-import { readCachedServicesInspect, readCachedServicesStats } from "./agent-read-cache";
+import { hostStatus } from "./admin-ops";
 import { listAttention } from "./attention";
 import { readBackupSummary } from "./backup-status";
 import { installedExtensionStates } from "./extension-admin-state";
 import { listInstalledExtensions } from "./extension-store";
+import { readServicesInspect } from "./host-services";
 import type { JobContext } from "./job-runner";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 import { getServiceRegistry } from "./service-registry";
 import { readStorageStatus } from "./storage-status";
 import { type ApiUpdateSummary, readUpdateSummary } from "./update-summary";
@@ -37,31 +34,14 @@ type SectionName = Exclude<
 export type DiagnosticsSources = {
   [K in SectionName]: (signal: AbortSignal) => Promise<ReportInput[K]>;
 } & {
-  serviceLog: (id: string, signal: AbortSignal) => Promise<string[]>;
   apiLogs: (signal: AbortSignal) => Promise<ReportInput["apiLogs"]>;
 };
 
-function defaultSources(ctx: JobContext): DiagnosticsSources {
-  const inspect = <K extends "system.inspect" | "service.logs" | "system.diagnostics">(
-    operation: Extract<OpsOperation, { kind: K }>,
-    signal: AbortSignal,
-    identity = "current",
-  ) =>
-    executeAndWait(
-      createApiOpsClient(),
-      operation,
-      createDurableOpsKey(
-        `diagnostics.${(operation as OpsOperation).kind}`,
-        `${ctx.jobId}:${identity}`,
-      ),
-      { signal },
-    );
+function defaultSources(): DiagnosticsSources {
   return {
-    instance: async (signal) => {
-      const [inspection, configured] = await Promise.all([
-        inspect({ kind: "system.inspect" }, signal),
-        mailConfigured(),
-      ]);
+    instance: async () => {
+      const [inspection, configured] = await Promise.all([hostStatus()?.system, mailConfigured()]);
+      if (!inspection) throw Error("Host status unavailable");
       const domain = process.env.DOMAIN?.trim();
       return {
         releaseId: inspection.release.currentReleaseId ?? null,
@@ -83,24 +63,17 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
         mailConfigured: configured,
       };
     },
-    host: async () => {
-      const stats = await readCachedServicesStats();
-      return stats ? stats.host : { unavailable: "statistics unavailable" };
-    },
-    // The shared reads the services pages use; statistics are optional.
+    host: async () => ({ unavailable: "Run openmapx system diagnostics --offline on the host" }),
     services: async () => {
-      const [read, stats] = await Promise.all([
-        readCachedServicesInspect(),
-        readCachedServicesStats(),
-      ]);
-      if (!read.ok) return { unavailable: `agent ${read.failure}` };
+      const read = await readServicesInspect();
+      if (!read.ok) return { unavailable: "host status unavailable" };
       return getServiceRegistry()
         .list()
         .map((service) => {
           const observed = read.result.services.find(
             (row) => row.serviceId === service.manifest.id,
           );
-          const sample = stats?.services.find((row) => row.serviceId === service.manifest.id);
+
           return {
             id: service.manifest.id,
             enabled: service.enabled,
@@ -110,15 +83,13 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
             restartCount: observed?.restartCount ?? null,
             startedAt: observed?.startedAt ?? null,
             drift: observed?.drift ?? null,
-            cpuPercent: sample?.cpuPercent ?? null,
-            memoryBytes: sample?.memoryBytes ?? null,
-            memoryLimitBytes: sample?.memoryLimitBytes ?? null,
+            cpuPercent: null,
+            memoryBytes: null,
+            memoryLimitBytes: null,
           };
         });
     },
-    // Not a managed job operation: the section deadline ends the wait, and an
-    // agent run that outlives it leaves nothing for the job to settle.
-    checks: async (signal) => (await inspect({ kind: "system.diagnostics" }, signal)).checks,
+    checks: async () => ({ unavailable: "Run openmapx system diagnostics --offline on the host" }),
     storage: () => readStorageStatus(),
     attention: async () =>
       (await listAttention()).map((item) => ({
@@ -181,14 +152,6 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
     update: async () =>
       (await readUpdateSummary()) satisfies ApiUpdateSummary satisfies DiagnosticsUpdateSummary,
     backups: () => readBackupSummary(),
-    serviceLog: async (id, signal) =>
-      (
-        await inspect(
-          { kind: "service.logs", serviceId: id, tail: REPORT_SERVICE_LOG_LINES },
-          signal,
-          id,
-        )
-      ).lines,
     apiLogs: async () => {
       const rows = await db
         .select({
@@ -268,7 +231,7 @@ export async function collectDiagnosticsReport(
   ctx: JobContext,
   overrides: Partial<DiagnosticsSources> = {},
 ): Promise<DiagnosticsReport> {
-  const sources = { ...defaultSources(ctx), ...overrides };
+  const sources = { ...defaultSources(), ...overrides };
   const read = <K extends SectionName>(key: K) =>
     gather<ReportInput[K]>(
       sources[key] as (signal: AbortSignal) => Promise<ReportInput[K]>,
@@ -301,24 +264,6 @@ export async function collectDiagnosticsReport(
     gather(sources.apiLogs, ctx.signal, REPORT_SECTION_DEADLINE_MS),
   ]);
   const omitted: string[] = [];
-  const tails = await Promise.all(
-    servicesNeedingLogs(
-      services,
-      checks,
-      Array.isArray(attention) ? attention.map((item) => item.key) : [],
-    ).map(async (id) => {
-      const tail = await gather(
-        (signal) => sources.serviceLog(id, signal),
-        ctx.signal,
-        REPORT_SECTION_DEADLINE_MS,
-      );
-      if (!Array.isArray(tail)) {
-        omitted.push(`logs.services.${id}: unavailable (${tail.unavailable})`);
-        return null;
-      }
-      return [id, tail] as const;
-    }),
-  );
   if (!Array.isArray(apiLogs)) omitted.push(`logs.api: unavailable (${apiLogs.unavailable})`);
   return buildDiagnosticsReport({
     collectedBy: "api",
@@ -334,7 +279,7 @@ export async function collectDiagnosticsReport(
     extensions,
     update,
     backups,
-    serviceLogs: Object.fromEntries(tails.filter((entry) => entry !== null)),
+    serviceLogs: {},
     apiLogs: Array.isArray(apiLogs) ? apiLogs : [],
     omitted,
   });

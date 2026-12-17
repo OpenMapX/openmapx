@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
   BackupTargetError,
@@ -8,10 +7,10 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   encryptedBytes,
-  installBackupAgent,
+  installBackupStream,
   manifestBytes,
   BACKUP_RECIPIENT as R1,
-} from "../../__tests__/support/fake-backup-agent";
+} from "../../__tests__/support/fake-backup-stream";
 import {
   type FakeBackupTarget,
   fakeBackupTarget,
@@ -28,7 +27,7 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const state = vi.hoisted(() => ({
   target: null as unknown as FakeBackupTarget | null,
   inventory: {} as Partial<BackupInventory>,
-  /** The backups the agent's inventory lists. */
+  /** The backups the local inventory lists. */
   local: [] as string[],
   recipients: [] as string[],
   bytes: new Uint8Array(),
@@ -40,7 +39,6 @@ const state = vi.hoisted(() => ({
   releaseLeaseHeld: false,
   runs: [] as Array<{ ok: boolean; error: string | null }>,
   openError: null as Error | null,
-  readStatus: null as number | null,
   cut: false,
 }));
 
@@ -85,7 +83,7 @@ vi.mock("../../db", () => ({
     }),
   },
 }));
-installBackupAgent(async (name) => {
+installBackupStream(async (name) => {
   state.opened += 1;
   if (state.openError) throw state.openError;
   const encrypted = state.recipients.length > 0;
@@ -106,7 +104,6 @@ installBackupAgent(async (name) => {
       release: fixtureManifest.release,
     },
     read: async (use) => {
-      if (state.readStatus !== null) throw new BackupStreamTransportError(state.readStatus);
       const end = state.endAfter ?? bytes.byteLength;
       return use(
         new ReadableStream({
@@ -139,7 +136,7 @@ function ctx(payload: Record<string, unknown>): JobContext {
 }
 
 const target = () => state.target as FakeBackupTarget;
-const agentStreamEndsEarly = (bytes: number) => {
+const streamEndsEarly = (bytes: number) => {
   state.endAfter = bytes;
 };
 const sidecarWritten = (name: string): services.BackupSidecar =>
@@ -163,7 +160,6 @@ beforeEach(({ onTestFinished }) => {
   state.releaseLeaseHeld = false;
   state.runs = [];
   state.openError = null;
-  state.readStatus = null;
   state.cut = false;
   invalidateTargetListing();
 });
@@ -314,7 +310,7 @@ describe("handleBackupCopyJob", () => {
         bytes: encryptedBytes,
         lastModified: fixtureManifest.createdAt,
       });
-      agentStreamEndsEarly(100);
+      streamEndsEarly(100);
       await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/payload/);
       expect(target().calls()).toEqual(["check", "list"]);
       expect(target().objects.get(file)?.bytes).toBe(encryptedBytes);
@@ -323,7 +319,7 @@ describe("handleBackupCopyJob", () => {
   );
 
   it("deletes the payload and fails when fewer bytes arrive", async () => {
-    agentStreamEndsEarly(100);
+    streamEndsEarly(100);
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       `The copy of b1 was incomplete (100 of ${encryptedBytes.byteLength} bytes)`,
     );
@@ -345,7 +341,7 @@ describe("handleBackupCopyJob", () => {
   });
 
   it("reports an interruption when a host update is open and the stream ends early", async () => {
-    agentStreamEndsEarly(100);
+    streamEndsEarly(100);
     state.releaseOpen = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       /^interrupted by update$/,
@@ -417,12 +413,9 @@ describe("handleBackupCopyJob", () => {
   });
 
   it("keeps the transport error of a stream cut without an update, so it counts", async () => {
-    agentStreamEndsEarly(100);
+    streamEndsEarly(100);
     state.cut = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
-    state.cut = false;
-    state.readStatus = 503;
-    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 503/);
   });
 
   it("has no restore interruption, since no API job restores a backup", () => {
@@ -431,7 +424,7 @@ describe("handleBackupCopyJob", () => {
   });
 
   it("ends a stream cut by the deletion of its backup as interrupted by deletion, which does not count", async () => {
-    agentStreamEndsEarly(100);
+    streamEndsEarly(100);
     state.cut = true;
     state.local = ["b2"];
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(

@@ -532,7 +532,7 @@ describe("planUpdateAttention", () => {
         key: "platform-update-unreadable",
         severity: "critical",
         detail:
-          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
+          "The API cannot read the host update records. Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
       }),
     ]);
     expect(planUpdateAttention(input()).resolve).toContain("platform-update-unreadable");

@@ -31,7 +31,7 @@
 # or unset skips that case.
 # INSTALL_SMOKE_OPERATIONS=1 uses an isolated, initially empty host Docker
 # configuration and adds the operations case on the first project: log driver,
-# statistics and storage, a stopped core service noticed across an API restart,
+# host status and storage, a stopped core service noticed across an API restart,
 # the diagnostics report's filter, and, when INSTALL_SMOKE_STORE_EXTENSION is
 # set, that extension's images pulled without the host's registry credentials.
 set -euo pipefail
@@ -1189,17 +1189,6 @@ notification_rows() {
     fail "the notifications of $1 could not be counted"
 }
 
-# Whether a services/<id>/stats answer carries figures.
-service_stats_valid() {
-  BODY="$1" node -e '
-    const stats = JSON.parse(process.env.BODY);
-    const ok =
-      typeof stats.cpuPercent === "number" && stats.cpuPercent >= 0 &&
-      typeof stats.memoryBytes === "number" && stats.memoryBytes > 0;
-    process.exit(ok ? 0 : 1);
-  ' 2>/dev/null
-}
-
 # Whether a system/storage answer has figures for every filesystem. On a
 # one-disk host one entry stands for several: a filesystem is the entry with
 # its id or the entry whose sharedWith names it.
@@ -1328,18 +1317,10 @@ operations_log_driver() {
   docker logs --tail 1 openmapx-api >/dev/null 2>&1 || fail "docker logs cannot read openmapx-api"
 }
 
-# The statistics and storage routes answer with figures for the running stack.
-operations_statistics() {
-  step "Read the API's statistics and the storage figures"
+operations_storage() {
+  step "Publish host status and read the storage figures"
+  openmapx services recover-due || fail "host status publication failed"
   local deadline=$((SECONDS + 120)) body=""
-  # A container has no sample until the agent's first reading of it.
-  until body="$(admin_api GET /api/admin/services/api/stats 2>/dev/null)" &&
-    service_stats_valid "$body"; do
-    ((SECONDS < deadline)) || fail "GET /api/admin/services/api/stats gave no figures within 120s"
-    sleep 5
-  done
-  # Storage answers 503 while the agent cannot be read.
-  deadline=$((SECONDS + 120))
   until body="$(admin_api GET /api/admin/system/storage 2>/dev/null)" &&
     storage_has_figures "$body" 2>/dev/null; do
     if ((SECONDS >= deadline)); then
@@ -1366,6 +1347,7 @@ operations_stopped_service() {
     process.exit(setting?.source === "database" ? 0 : 1);
   ' || fail "the notification webhook was not stored"
   docker stop openmapx-web >/dev/null || fail "docker stop openmapx-web failed"
+  openmapx services recover-due
   wait_for_attention present "$key" 180
   raised="$(attention_field "$key" raisedAt)"
   count="$(notification_rows "$key")"
@@ -1386,6 +1368,7 @@ operations_stopped_service() {
 
   step "Start the service and clear the item"
   docker start openmapx-web >/dev/null || fail "docker start openmapx-web failed"
+  openmapx services recover-due
   wait_for_attention absent "$key" 180
   admin_api PATCH /api/admin/settings '{"operations.notifyWebhookUrl":""}' >/dev/null ||
     fail "the notification webhook could not be cleared"
@@ -1415,10 +1398,13 @@ operations_report() {
   assert_log_contains openmapx-web zzsmokeplanted
   assert_log_contains openmapx-web smoke-host.localhost
   docker stop openmapx-data-manager openmapx-web >/dev/null || fail "could not stop data-manager and web"
+  openmapx services recover-due
   wait_services_stopped_in_api 60 data-manager web
 
   step "Create the diagnostics report"
-  admin_cli system diagnostics --out "$work/report.json" || fail "openmapx system diagnostics failed"
+  admin_cli system diagnostics --out "$work/online.json" || fail "openmapx system diagnostics failed"
+  assert_report_clean "$work/online.json" "$admin_email" "$planted_email" "$domain" "Smoke Planted Person"
+  openmapx system diagnostics --offline --out "$work/report.json" || fail "offline diagnostics failed"
   report_has_service_logs "$work/report.json" data-manager web
   assert_report_clean "$work/report.json" "$admin_email" "$planted_email" "$domain" \
     zzsmokeplanted "Smoke Planted Person" 48.137154 PlantedPw1 smoke-host
@@ -1492,7 +1478,7 @@ case_operations() {
   step "Case: operations"
   [[ -s "$cookie_file" ]] || create_admin_session
   operations_log_driver
-  operations_statistics
+  operations_storage
   operations_stopped_service
   operations_report
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then

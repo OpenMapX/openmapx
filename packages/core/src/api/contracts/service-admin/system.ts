@@ -10,10 +10,10 @@ import {
   adminJson,
   httpErrorSchema,
 } from "../admin";
-import { adminServiceAcceptedSchema, adminServiceEmptyMutationSchema } from "./common";
+import { adminServiceAcceptedSchema } from "./common";
 
 export const adminSystemDiagnosticsInputSchema = z.strictObject({
-  report: z.boolean().default(false),
+  report: z.literal(true),
 });
 export const adminDiagnosticsDownloadHeadersSchema = z.object({
   "content-disposition": z
@@ -228,18 +228,11 @@ export const systemAdminOperations = {
       ...adminCommonResponses,
     },
   },
-  checkAdminSystemUpdates: {
-    method: "POST",
-    path: "/api/admin/system/updates/check",
-    auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
-    responses: maintenanceResponses,
-  },
   runAdminSystemDiagnostics: {
     method: "POST",
     path: "/api/admin/system/diagnostics",
     auth: "admin",
-    request: { body: adminSystemDiagnosticsInputSchema.optional() },
+    request: { body: adminSystemDiagnosticsInputSchema },
     responses: maintenanceResponses,
   },
 } as const satisfies Record<string, AdminOperation>;

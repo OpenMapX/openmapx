@@ -1,20 +1,8 @@
-/**
- * `backup.copy.run`: one backup copied to the off-host target, then retention
- * on the target. The API hands the agent's stream to the provider while
- * hashing and counting the ciphertext. Every manifest field the sidecar carries comes from
- * `backup.export.open`. The sidecar is written last. A retry checks the listed pair against the local manifest.
- *
- * A copy whose stream cannot be opened or read, or whose upload fails, while
- * a host update blocks new streams or replaces the agent fails with
- * exactly `interrupted by update`. A stream that fails because its backup is no
- * longer in the agent's inventory fails with `interrupted by deletion`: a
- * prune ends the reads of the backups it deletes. The tick neither
- * counts these nor raises an item for them, and copies the newest backup again
- * on a later run. A cut stream without any of them is the copy's own failure
- * and counts.
+/** Stream the encrypted backup to the target, hashing and counting the ciphertext.
+ * Write the sidecar last. A retry compares the pair with the local manifest.
+ * An update or deletion can interrupt the transfer without counting as a provider failure.
  */
 import { createHash } from "node:crypto";
-import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
 import { backupExportRefusal } from "../backup-export";
@@ -182,8 +170,10 @@ async function upload(
   let sourceFailed = false;
   try {
     opened = await openBackupStream(name, signal);
+    if (!opened.encrypted || !opened.recipients?.length)
+      throw new Error("Backup export must be encrypted");
     if (opened.manifest.name !== name)
-      throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
+      throw new Error(`The backup store opened ${opened.manifest.name} for ${name}`);
     if (!manifestWithoutExpirySha256 || opened.manifestSha256 !== manifestDigest)
       throw new Error(`Backup ${name} changed before copying`);
     const expected = opened.contentLength;
@@ -227,7 +217,6 @@ async function upload(
     if (interruption === "update") throw new Error(INTERRUPTED_BY_UPDATE);
     const streamFailed =
       opened === undefined ||
-      (error instanceof BackupStreamTransportError && error.status === 503) ||
       sourceFailed ||
       (error instanceof IncompleteCopy && received < opened.contentLength);
     // A prune ends the reads of the backups it deletes; that is not the

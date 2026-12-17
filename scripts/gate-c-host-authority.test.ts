@@ -155,6 +155,8 @@ describe("Gate C — host authority", () => {
       "api ./state/ops-agent/integrations",
       "api ./state/ops-agent/community",
       "api ./state/ops-agent/extensions",
+      "api ./state/ops-agent/release-updates",
+      "api ./state/ops-agent/backup-status",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);
@@ -179,7 +181,14 @@ describe("Gate C — host authority", () => {
         "./state/ops-agent/community:/app/infra/docker/state/ops-agent/community:ro",
         "./state/ops-agent/extensions:/app/infra/docker/state/ops-agent/extensions:ro",
         "./state/api/selection:/app/infra/docker/state/api/selection:ro",
+        "./state/host-status:/app/infra/docker/state/host-status:ro",
+        "./state/ops-agent/release-updates:/app/infra/docker/state/ops-agent/release-updates:ro",
+        "./state/ops-agent/backup-status:/app/infra/docker/state/ops-agent/backup-status:ro",
+        "./backups:/app/infra/docker/backups:ro",
       ]),
+    );
+    expect(services["data-manager"]?.volumes).toContain(
+      "./state/host-status:/app/infra/docker/state/host-status:ro",
     );
     expect(services["data-manager"]?.volumes).toContain("./data:/data");
     expect(services["data-manager"]?.volumes).toContain(
@@ -462,7 +471,22 @@ describe("Gate C — host authority", () => {
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
   // biome-ignore-start lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
-  it("lets data-manager mount only its private records, the applied plan and the lease directory under the state directory", () => {
+  it("limits the local backup mount to read-only access by the API", () => {
+    withManifests(
+      {
+        api: { bindMounts: [{ source: "@infra:backups", target: "/backups", readOnly: false }] },
+        "data-manager": {
+          bindMounts: [{ source: "@infra:backups", target: "/backups", readOnly: true }],
+        },
+      },
+      (details) =>
+        expect(details.sort()).toEqual([
+          'service "api" exceeds read-only API backup access (@infra:backups)',
+          'service "data-manager" exceeds read-only API backup access (@infra:backups)',
+        ]),
+    );
+  });
+  it("lets data-manager mount its own records, host status, the applied plan and the lease directory", () => {
     withManifests(
       {
         "data-manager": {

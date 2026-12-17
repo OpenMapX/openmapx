@@ -18,12 +18,6 @@ vi.mock("../../services/job-runner", () => ({
     },
   ),
 }));
-const executeAndWait = vi.fn();
-vi.mock("../../services/ops-client", () => ({
-  createApiOpsClient: () => ({}),
-  createDurableOpsKey: () => "key",
-  executeAndWait: (...args: unknown[]) => executeAndWait(...args),
-}));
 const standaloneInventory = vi.fn();
 vi.mock("../../services/standalone-integrations/ownership", () => ({
   standaloneInventory: () => standaloneInventory(),
@@ -76,7 +70,6 @@ describe("admin standalone integrations", () => {
       const response = await app.inject({ method: "POST", url, headers: idempotency, payload });
       expect(response.statusCode).toBe(404);
       expect(runnerCalls).not.toHaveBeenCalled();
-      expect(executeAndWait).not.toHaveBeenCalled();
       expect(standaloneInventory).not.toHaveBeenCalled();
       expect(writeAuditLog).not.toHaveBeenCalled();
     },

@@ -83,11 +83,6 @@ vi.mock("../admin-job-state", async (importOriginal) => {
   };
 });
 
-vi.mock("../admin-job-ops", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../admin-job-ops")>();
-  return { ...actual, cancelAdminJobOperations: vi.fn(async () => "canceled" as const) };
-});
-
 const { jobRunner } = await import("../job-runner");
 const runner = jobRunner as unknown as {
   active: Map<string, AbortController>;

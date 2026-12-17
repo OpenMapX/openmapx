@@ -1,10 +1,11 @@
 import type { AdminSystemStatus } from "@openmapx/core/api-contracts";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import { eq, sql } from "drizzle-orm";
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
+import { hostStatus } from "../services/admin-ops";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
   BACKUP_INVENTORY_CACHE_MS,
@@ -14,33 +15,22 @@ import {
 import { hostControlConfigured } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
-import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readReleaseStatus } from "../services/release-status";
 import { resolveSetting } from "../services/settings";
 import { readStorageStatus } from "../services/storage-status";
-import { UPDATE_CHECK_BLOCKERS } from "../services/system-update-request";
 import { scheduledUpdateCheckAt } from "../services/update-check";
 import { readUpdateCheckState } from "../services/update-summary";
 import { writeAuditLog } from "../utils/audit-log";
-import {
-  diagnosticsReportDownloadLimit,
-  systemMaintenanceLimit,
-  systemUpdateCheckLimit,
-} from "../utils/rate-limit";
+import { diagnosticsReportDownloadLimit, systemMaintenanceLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { sendAdminByteResponse } from "./admin-byte-response";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
-async function deploymentState(durableIdentity: string) {
+async function deploymentState() {
   try {
-    const inspection = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "system.inspect" },
-      createDurableOpsKey("admin.system.inspect", durableIdentity),
-      { signal: AbortSignal.timeout(30_000) },
-    );
+    const inspection = hostStatus()?.system;
+    if (!inspection) throw Error("Host status unavailable");
     return {
       deployment: {
         dockerAvailable: inspection.dockerReachable,
@@ -67,7 +57,7 @@ type CheckedRelease = ReceivedOpsResultFor<"system.inspect">["release"];
 
 /**
  * The checked release's compatibility with the extensions' own manifests
- * added to what the agent found in their components. When those manifests
+ * added to what the host found in their components. When those manifests
  * cannot be read, the answer becomes unknown rather than "compatible".
  */
 async function withExtensionManifestRequirements(
@@ -140,7 +130,7 @@ type StatusUpdateFields = Pick<
 let freshBackupMiss: { backupId: string; at: number } | null = null;
 
 /**
- * The pre-update backup's time from the agent's backup list; null when it
+ * The pre-update backup's time from the local backup list; null when it
  * cannot be read there. The shared list can predate a backup the update has
  * just made, so a backup missing from it is looked up once more in a fresh
  * read, at most once per cache period while it stays missing or the read
@@ -226,15 +216,11 @@ async function updateState(): Promise<StatusUpdateFields> {
   };
 }
 
-/** How many services differ from the current configuration; null when the agent cannot say. */
-async function driftCount(identity: string): Promise<{ count: number } | null> {
+/** How many services differ from the current configuration; null when host status is unavailable. */
+async function driftCount(): Promise<{ count: number } | null> {
   try {
-    const inspection = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "services.inspect" },
-      createDurableOpsKey("admin.system.services.inspect", identity),
-      { signal: AbortSignal.timeout(30_000) },
-    );
+    const inspection = hostStatus()?.services;
+    if (!inspection) return null;
     return {
       count: inspection.services.filter(
         (service) => service.drift !== undefined && service.drift !== "current",
@@ -265,64 +251,6 @@ async function checkState(): Promise<
   };
 }
 
-function requestIdentity(request: {
-  id: string;
-  adminSession?: { user?: { id?: string } };
-}): string {
-  return `${request.adminSession?.user?.id ?? "admin"}:${request.id}`;
-}
-
-async function rejectUnavailable(
-  request: { id: string; adminSession?: unknown },
-  reply: FastifyReply,
-) {
-  const { deployment } = await deploymentState(requestIdentity(request as never));
-  if (deployment.maintenanceReady) return null;
-  reply.status(409);
-  return {
-    error: "Host maintenance is unavailable through the operations agent.",
-    deployment,
-  };
-}
-
-/** The active job an update check waits for, so its 409 can name it. */
-async function activeCheckHolder() {
-  const active = await Promise.all(UPDATE_CHECK_BLOCKERS.map((type) => jobRunner.findActive(type)));
-  return active.find((job) => job !== null) ?? null;
-}
-
-function maintenanceConflict(reply: FastifyReply, active: { id: string } | null) {
-  reply.status(409);
-  return { error: "A maintenance operation is already active", jobId: active?.id };
-}
-
-function updateOpenConflict(reply: FastifyReply, refusal: UpdateOpenConflict | UpdateOpenUnknown) {
-  reply.status(409);
-  return { error: refusal.message };
-}
-
-/** The pre-check gives the common case a precise answer; the job table's
- * unique active-maintenance index decides concurrent requests. While an update
- * is open `jobRunner.enqueue` refuses the check, answered here with 409. */
-async function enqueueUpdateCheck(
-  reply: FastifyReply,
-  actorId: string,
-): Promise<
-  | { jobId: string }
-  | {
-      conflict: ReturnType<typeof maintenanceConflict> | ReturnType<typeof updateOpenConflict>;
-    }
-> {
-  try {
-    return { jobId: await jobRunner.enqueue("system.update", { operation: "check" }, actorId) };
-  } catch (error) {
-    if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
-      return { conflict: updateOpenConflict(reply, error) };
-    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
-    return { conflict: maintenanceConflict(reply, await activeCheckHolder()) };
-  }
-}
-
 export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
   declareRouteAuth(app, "admin");
 
@@ -331,11 +259,10 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
   });
 
   registerServiceAdminRoute(app, "getAdminSystemStatus", async (request) => {
-    const identity = requestIdentity(request);
     const [{ deployment, inspection }, update, drift, check] = await Promise.all([
-      deploymentState(identity),
+      deploymentState(),
       updateState(),
-      driftCount(identity),
+      driftCount(),
       checkState(),
     ]);
     return {
@@ -356,28 +283,6 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
 
   registerServiceAdminRoute(
     app,
-    "checkAdminSystemUpdates",
-    async (request, reply) => {
-      const unavailable = await rejectUnavailable(request, reply);
-      if (unavailable) return unavailable;
-      const active = await activeCheckHolder();
-      if (active) return maintenanceConflict(reply, active);
-      const admin = getAdminSession(request);
-      const admitted = await enqueueUpdateCheck(reply, admin.user.id);
-      if ("conflict" in admitted) return admitted.conflict;
-      await writeAuditLog({
-        actorId: admin.user.id,
-        targetId: "openmapx",
-        action: "system.update.check",
-        request,
-      });
-      return { ok: true, jobId: admitted.jobId };
-    },
-    { preHandler: [systemUpdateCheckLimit.preHandler()] },
-  );
-
-  registerServiceAdminRoute(
-    app,
     "runAdminSystemDiagnostics",
     async (request, reply) => {
       const conflict = (active: { id: string } | null) => {
@@ -391,7 +296,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
       try {
         jobId = await jobRunner.enqueue(
           "system.diagnostics.collect",
-          { report: request.body?.report ?? false },
+          { report: true },
           admin.user.id,
         );
       } catch (error) {

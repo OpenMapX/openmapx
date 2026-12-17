@@ -156,7 +156,7 @@ function serve(
             backups,
             warnings: invalidEntryCount ? ["English diagnostic the page does not show"] : [],
             invalidEntryCount,
-            root: "ops-agent-managed",
+            root: "host-managed",
             importLeftovers,
             retentionDays,
             target,
@@ -281,10 +281,8 @@ describe("BackupsPage", () => {
   it("says where backups are stored in words, not as the store's identifier", async () => {
     serve([scheduled]);
     mount();
-    expect(
-      await screen.findByText("Backup storage: managed by the operations agent"),
-    ).toBeVisible();
-    expect(screen.queryByText(/ops-agent-managed/)).toBeNull();
+    expect(await screen.findByText("Backup storage on the host")).toBeVisible();
+    expect(screen.queryByText(/host-managed/)).toBeNull();
   });
 
   it("shows when a backup expires beside its creation time", async () => {
@@ -355,7 +353,7 @@ describe("BackupsPage", () => {
       },
     });
     mount();
-    expect(await screen.findByText(/The backup store cannot be listed right now/)).toBeVisible();
+    expect(await screen.findByText(/The local backup directory is unavailable/)).toBeVisible();
     expect(screen.getByText("Daily at 04:23 UTC")).toBeVisible();
     expect(screen.queryByText("Failed to load backups.")).toBeNull();
   });

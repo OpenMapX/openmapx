@@ -621,6 +621,7 @@ apply_backup_policy() {
 }
 
 assert_backup_policy() {
+  logged policy-status openmapx services recover-due || fail "could not publish backup status"
   api_ok "$admin_header" GET /api/admin/services/backups
   [[ "$(json_get 'j.retentionDays')" == "$retention_days" ]] ||
     fail "the applied backup age is not $retention_days days"

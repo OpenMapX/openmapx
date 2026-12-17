@@ -45,7 +45,7 @@ openmapx services logs postgis --tail 100
 
 If the host works but public access fails, check DNS, the certificate, proxy logs and [network exposure](../install/managing-services.md#check-network-exposure). If the API cannot start, collect [offline diagnostics](#health-page-and-the-report). If PostgreSQL is down, admin sessions and internal monitoring also stop. Check space, permissions and database startup messages before attempting a [restore](./backup-and-restore.md#restoring).
 
-If `ops-agent` is unreachable, the API can still monitor jobs, integrations and certificates. Service and storage readings can be out of date. Check `openmapx services logs ops-agent --tail 100` for socket permissions or a failed operation. A busy agent may still be working. Inspect the original job before starting another operation.
+If Admin shows missing or stale host status, check the [watchdog timer](#set-up-the-watchdog-timer). From the instance directory, run `openmapx services recover-due` as the deployment account. This updates service health, free space, backup policy and release information. It can also restart unhealthy services under the watchdog policy. If the reading is three minutes old or newer than the API clock, Admin treats it as unavailable. Data Manager waits for a fresh PostGIS capacity reading before an Overture import.
 
 ## Needs attention {/* #the-attention-list */}
 
@@ -57,7 +57,7 @@ The API checks services, storage, jobs, integrations and certificates every minu
 
 ### Watchdog
 
-A host timer runs `openmapx services recover-due` every minute. The watchdog restarts a running container that stays unhealthy for three consecutive readings after it was healthy at least once. It never starts a stopped container, so a service you stopped stays stopped. Each attempt appears in **Activity → Jobs** as a restart by **Watchdog** and in **Needs attention** as `service-watchdog-restarted:<id>`. Without the [timer](#set-up-the-watchdog-timer), nothing restarts an unhealthy service.
+A host timer runs `openmapx services recover-due` every minute. Set it up even if you disable automatic restarts. Each run publishes status to `infra/docker/state/host-status/current.json`. The watchdog can restart a running container after three consecutive unhealthy readings if it was previously healthy. It never starts a stopped container.
 
 The watchdog excludes `ops-agent`, `api`, `traefik`, `data-manager`, `postgis`, `redis` and services outside the selection. It skips the run during an update, a restore or a backup, and leaves alone services reserved by other work and those that depend on them. It records each attempt in the database first and restarts nothing while it cannot.
 
@@ -126,9 +126,9 @@ https://ntfy.example.org/openmapx?template=yes&title=OpenMapX&message=%7B%7B.mes
 
 ## Collect a diagnostic report {/* #health-page-and-the-report */}
 
-In **System → Health**, check free space and inodes. Choose **Run checks** for a fresh result, then **Create report**. Review the sections, missing data and included services before choosing **Download**.
+In **System → Health**, check free space and inodes. Choose **Create report** to collect application diagnostics. Review the sections and missing data before choosing **Download**.
 
-From the host, use `openmapx system diagnostics --session-file <file>` with an [admin session](./admin-panel.md#host-cli-access). If the API is unavailable, run the following command without session options.
+From the host, use `openmapx system diagnostics --session-file <file>` with an [admin session](./admin-panel.md#host-cli-access) for the same report. For host checks and container logs, run the following command without session options. It also works when the API is down.
 
 ```bash
 openmapx system diagnostics --offline
@@ -136,19 +136,19 @@ openmapx system diagnostics --offline
 
 The offline report uses local Docker and file information. API-only sections appear as unavailable. Both commands write a private JSON file. Use `--out <file>` for a new path.
 
-The report is limited to 2 MiB. It can include versions, storage, service checks, failed jobs, extension and backup status, recent API warnings and up to 200 lines per failing service. Look for truncation notes. Geocoder, Dawarich and local AI logs are excluded. **Read the file before sharing it.** Filters can miss names, locations or credentials in free text.
+The report is limited to 2 MiB. An application report can include versions, storage, failed jobs, extension and backup status and recent API warnings. The offline report can include up to 200 lines per failing service. Look for truncation notes. Geocoder, Dawarich and local AI logs are excluded. **Read the file before sharing it.** Filters can miss names, locations or credentials in free text.
 
 ## Logs
 
 ### Service container logs
 
-In **System → Services**, open a service's **Logs** tab. For the last 100 lines on the host use `openmapx services logs <id> --tail 100`. Check the first error before a restart. **Download** saves the selected lines and records a log read in the audit log. It has less personal data filtering than a diagnostic report. Keep it private.
+Find the service ID under **System → Services**. On the host, run `openmapx services logs <id> --tail 100`. Check the first error before a restart. Container logs have less personal data filtering than a diagnostic report. Keep them private.
 
 ### Container log rotation
 
 By default, Docker's `local` driver keeps five files of up to 20 MB per container. An approved service-specific logging configuration can override this. A collector that tails Docker's `json-file` files cannot read `local` files. Use the Docker API or set `OPENMAPX_CONTAINER_LOGGING=daemon` and configure rotation in the Docker daemon. An unbounded log can fill the disk.
 
-On the host, apply a changed logging policy to `ops-agent` before using Admin to apply it to other services. Recreate affected containers during a maintenance window. Use `openmapx services update <id>` for protected services. Recreating `postgis` interrupts the database. Check `openmapx check` for unbounded logs and confirm that the collector receives new entries. If the driver keeps no local copy, the panel, CLI and report may have no logs.
+After changing the logging policy, recreate affected containers during a maintenance window. Use `openmapx services update <id>` for protected services. Recreating `postgis` interrupts the database. Check `openmapx check` for unbounded logs and confirm that the collector receives new entries. If the driver keeps no local copy, the CLI and offline report may have no logs.
 
 ### Application logs
 

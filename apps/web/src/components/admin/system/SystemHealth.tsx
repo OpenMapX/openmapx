@@ -1,10 +1,6 @@
 "use client";
 
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ErrorIcon from "@mui/icons-material/Error";
-import WarningIcon from "@mui/icons-material/Warning";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
@@ -15,7 +11,7 @@ import {
   listAdminActivityJobs,
   runAdminSystemDiagnostics,
 } from "@openmapx/core/api-admin-sdk";
-import { adminJobEvidenceSchema, storedDiagnosticChecksSchema } from "@openmapx/core/api-contracts";
+import { adminJobEvidenceSchema } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -74,19 +70,7 @@ function HealthContent() {
       ),
     refetchInterval: 5_000,
   });
-  const completed = useQuery(listOptions("completed"));
   const active = useQuery(listOptions("active"));
-  const succeeded = (completed.data?.jobs ?? [])
-    .filter((job) => job.status === "succeeded")
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const detail = useQuery(activityJobQueryOptions(client, apiUrl, succeeded[0]?.id, "application"));
-  const latest = detail.data;
-  const parsedChecks = storedDiagnosticChecksSchema.safeParse({
-    checks: resultMember(latest?.result, "checks"),
-  });
-  const checks = parsedChecks.success ? parsedChecks.data.checks : undefined;
-  // Run checks leaves no report, so the newest report can lie beyond the
-  // newest completed runs; page back until a succeeded report run is found.
   const reportSearch = useQuery({
     queryKey: [...key, "report"],
     queryFn: async ({ signal }) => {
@@ -138,14 +122,16 @@ function HealthContent() {
 
   const create = useMutation({
     retry: false,
-    mutationFn: async (report: boolean) => {
+    mutationFn: async () => {
       const executingOwner = owner;
-      const accepted = await serviceOrThrow(runAdminSystemDiagnostics({ report }, { client }));
+      const accepted = await serviceOrThrow(
+        runAdminSystemDiagnostics({ report: true }, { client }),
+      );
       register?.({
         client,
         apiUrl,
         jobId: accepted.jobId,
-        label: t(report ? "createReport" : "runChecks"),
+        label: t("createReport"),
         kind: DIAGNOSTICS_TYPE,
         returnTo: "/admin/system/health",
         onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
@@ -157,13 +143,12 @@ function HealthContent() {
     },
   });
   const disabled = busy || create.isPending || !active.data || active.isError;
-  const readFailed = completed.isError || detail.isError || reportSearch.isError;
-  const loading = completed.isPending || (Boolean(succeeded[0]) && detail.isPending);
   const reportLoading = reportSearch.isPending;
   const downloadHref = latestReport
     ? `${browserAdminApiBase(apiUrl)}${getDownloadAdminDiagnosticsReportUrl(latestReport.job.id)}`
     : undefined;
 
+  const hostCommand = "openmapx system diagnostics --offline";
   return (
     <Stack sx={{ gap: 2, minWidth: 0, overflowWrap: "anywhere" }}>
       <AdminPageHeader title={t("title")} subtitle={t("subtitle")} />
@@ -190,89 +175,12 @@ function HealthContent() {
             })}
         </Alert>
       )}
-      {readFailed && (
-        <ErrorState
-          message={t("loadFailed")}
-          onRetry={() => {
-            void completed.refetch();
-            void detail.refetch();
-            void reportSearch.refetch();
-          }}
-        />
+      {reportSearch.isError && (
+        <ErrorState message={t("loadFailed")} onRetry={() => void reportSearch.refetch()} />
       )}
-      <Paper component="section" variant="outlined" sx={{ p: 2 }}>
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          sx={{ gap: 1, justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}
-        >
-          <Typography component="h2" variant="h6">
-            {t("checks")}
-          </Typography>
-          <Button variant="outlined" disabled={disabled} onClick={() => create.mutate(false)}>
-            {t("runChecks")}
-          </Button>
-        </Stack>
-        {loading ? (
-          <Typography>{t("loading")}</Typography>
-        ) : checks ? (
-          <>
-            {latest?.finishedAt && (
-              <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
-                <Box
-                  component="time"
-                  dateTime={latest.finishedAt}
-                  title={format.timestamp(latest.finishedAt)}
-                >
-                  {t("ran", { when: format.relative(latest.finishedAt) })}
-                </Box>
-              </Typography>
-            )}
-            <Stack component="ul" sx={{ listStyle: "none", p: 0, m: 0, gap: 1.5 }}>
-              {checks.map((check) => (
-                <Stack
-                  component="li"
-                  key={check.id}
-                  direction="row"
-                  sx={{ gap: 1, alignItems: "flex-start", minWidth: 0 }}
-                >
-                  {check.status === "pass" ? (
-                    <CheckCircleIcon
-                      color="success"
-                      titleAccess={t("checkStatus", { status: check.status })}
-                    />
-                  ) : check.status === "warn" ? (
-                    <WarningIcon
-                      color="warning"
-                      titleAccess={t("checkStatus", { status: check.status })}
-                    />
-                  ) : (
-                    <ErrorIcon
-                      color="error"
-                      titleAccess={t("checkStatus", { status: check.status })}
-                    />
-                  )}
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography component="code" variant="body2">
-                      {check.id}
-                    </Typography>
-                    <Typography variant="body2">{check.message}</Typography>
-                  </Box>
-                </Stack>
-              ))}
-            </Stack>
-          </>
-        ) : (
-          !readFailed && (
-            <Typography>
-              {latest
-                ? t("checksUnavailable")
-                : completed.data?.jobs.length
-                  ? t("noRecentChecks")
-                  : t("noChecks")}
-            </Typography>
-          )
-        )}
-      </Paper>
+      <Alert severity="info">
+        {t("hostChecks")} <code>{hostCommand}</code>
+      </Alert>
       <Paper component="section" variant="outlined" sx={{ p: 2 }}>
         <Stack
           direction={{ xs: "column", sm: "row" }}
@@ -281,7 +189,7 @@ function HealthContent() {
           <Typography component="h2" variant="h6">
             {t("report")}
           </Typography>
-          <Button variant="contained" disabled={disabled} onClick={() => create.mutate(true)}>
+          <Button variant="contained" disabled={disabled} onClick={() => create.mutate()}>
             {t("createReport")}
           </Button>
         </Stack>
@@ -345,12 +253,9 @@ function HealthContent() {
             </Button>
           </Stack>
         ) : (
-          !readFailed && <Typography>{t("noReport")}</Typography>
+          !reportSearch.isError && <Typography>{t("noReport")}</Typography>
         )}
       </Paper>
-      <Typography variant="body2" sx={{ color: "text.secondary" }}>
-        {t.rich("offline", { code: (chunks) => <code>{chunks}</code> })}
-      </Typography>
     </Stack>
   );
 }

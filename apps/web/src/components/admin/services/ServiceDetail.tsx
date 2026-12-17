@@ -26,7 +26,6 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useServiceConfig, useServiceDetail } from "@/hooks/useServices";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
-import { serviceActionReason } from "@/lib/admin/serviceAdmin";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
 import { useActivityClient } from "../activity/activityQueries";
 import { StatusBadge } from "../integrations/StatusBadge";
@@ -37,7 +36,6 @@ import { statusColor, useServiceStatusLabel } from "../shared/ServiceStatusChip"
 import { ServiceConfigForm } from "./ServiceConfigForm";
 import { ServiceCredentials } from "./ServiceCredentials";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
-import { ServiceLogsPanel } from "./ServiceLogsPanel";
 import { ServiceDriftChip, ServiceRuntimeCard } from "./ServiceRuntime";
 
 function OverviewTab({ data }: { data: ServiceDetailData }) {
@@ -451,20 +449,8 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   const t = useAdminTranslations("adminServices");
   const tCommon = useTranslations("common");
   const statusLabel = useServiceStatusLabel();
-  const tabs = [
-    t("tabOverview"),
-    t("tabConfiguration"),
-    t("tabCredentials"),
-    t("tabLogs"),
-    t("tabManifest"),
-  ];
-  const [tab, setTab] = useAdminTab([
-    "overview",
-    "configuration",
-    "credentials",
-    "logs",
-    "manifest",
-  ]);
+  const tabs = [t("tabOverview"), t("tabConfiguration"), t("tabCredentials"), t("tabManifest")];
+  const [tab, setTab] = useAdminTab(["overview", "configuration", "credentials", "manifest"]);
   const { data, isLoading, isError, refetch } = useServiceDetail(id);
 
   if (isLoading) {
@@ -504,7 +490,6 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   }
 
   const { manifest } = data;
-  const logsReason = serviceActionReason(data.actions?.logs, t);
 
   function handleTabChange(_: React.SyntheticEvent, value: number) {
     setTab(value);
@@ -590,7 +575,6 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
               aria-controls={`service-panel-${index}`}
               key={label}
               label={label}
-              disabled={index === 3 && Boolean(logsReason)}
             />
           ))}
         </Tabs>
@@ -599,13 +583,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
           {tab === 0 && <OverviewTab data={data} />}
           {tab === 1 && <ConfigTab data={data} />}
           {tab === 2 && <ServiceCredentials serviceId={data.manifest.id} />}
-          {tab === 3 &&
-            (logsReason ? (
-              <CompactAlert severity="warning">{logsReason}</CompactAlert>
-            ) : (
-              <ServiceLogsPanel serviceId={id} serviceName={manifest.name} />
-            ))}
-          {tab === 4 && <ManifestTab data={data} />}
+          {tab === 3 && <ManifestTab data={data} />}
         </div>
       </Box>
     </Stack>

@@ -3,12 +3,6 @@ import { diagnosticsReportSchema } from "@openmapx/core/diagnostics";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "../job-runner";
 
-const executeAdminOperation = vi.fn(async (_ctx: JobContext, operation: { kind: string }) => {
-  if (operation.kind === "system.diagnostics") return { ok: true, checks: [] };
-  if (operation.kind === "release.inspect")
-    return { currentReleaseId: "release-old", availableReleaseId: "release-123" };
-  return { releaseId: "release-123" };
-});
 const builtReport = JSON.parse(
   readFileSync(
     new URL(
@@ -24,8 +18,7 @@ vi.mock("../diagnostics-report", () => ({
   collectDiagnosticsReport: collectReport,
   storedReportBytes: storedBytes,
 }));
-vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: executeAdminOperation }));
-const { handleSystemDiagnosticsJob, handleSystemUpdateJob } = await import("../system-maintenance");
+const { handleSystemDiagnosticsJob } = await import("../system-maintenance");
 function context(payload: Record<string, unknown>): JobContext {
   return {
     jobId: "job-1",
@@ -38,53 +31,6 @@ function context(payload: Record<string, unknown>): JobContext {
 }
 beforeEach(() => vi.clearAllMocks());
 describe("system maintenance jobs", () => {
-  it("checks only the release manifest and inspection", async () => {
-    await expect(handleSystemUpdateJob(context({ operation: "check" }))).resolves.toEqual({
-      operation: "check",
-      release: "release-123",
-      currentReleaseId: "release-old",
-      availableReleaseId: "release-123",
-    });
-    expect(executeAdminOperation.mock.calls.map((call) => call[1].kind)).toEqual([
-      "release.resolve",
-      "release.inspect",
-    ]);
-  });
-  it.each([
-    {
-      operation: "apply",
-      createBackup: true,
-      releaseId: "release-checked",
-      expectedDigest: "a".repeat(64),
-      workflow: "guarded-release",
-    },
-    { operation: "finish", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
-    { operation: "check", releaseId: "release-checked" },
-    {},
-  ])("refuses an update request other than a check: %j", async (payload) => {
-    await expect(handleSystemUpdateJob(context(payload))).rejects.toThrow(
-      "Unsupported system update operation",
-    );
-    expect(executeAdminOperation).not.toHaveBeenCalled();
-  });
-  it("uses the kind-only diagnostic operation", async () => {
-    const ctx = context({ argv: ["--verbose"] });
-    await expect(handleSystemDiagnosticsJob(ctx)).resolves.toEqual({
-      operation: "diagnostics",
-      ok: true,
-      checks: [],
-    });
-    expect(executeAdminOperation).toHaveBeenCalledWith(
-      ctx,
-      { kind: "system.diagnostics" },
-      "admin-job.system.diagnostics",
-    );
-  });
-  it("leaves the report out when it was not requested", async () => {
-    const result = await handleSystemDiagnosticsJob(context({ report: false }));
-    expect(result).toEqual({ operation: "diagnostics", ok: true, checks: [] });
-    expect(collectReport).not.toHaveBeenCalled();
-  });
   it("collects a report only when requested and stores its summary", async () => {
     const result = await handleSystemDiagnosticsJob(context({ report: true }));
     expect(diagnosticsReportSchema.safeParse(result.report).success).toBe(true);
@@ -99,7 +45,6 @@ describe("system maintenance jobs", () => {
       },
     });
     expect(collectReport).toHaveBeenCalledOnce();
-    expect(executeAdminOperation).not.toHaveBeenCalled();
   });
   it("shortens an oversized stored encoding and reports the final byte count", async () => {
     const oversized = structuredClone(builtReport);

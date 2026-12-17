@@ -14,12 +14,8 @@ vi.mock("../update-check-store", () => ({
   },
 }));
 vi.mock("../release-status", () => ({ readReleaseStatus }));
-vi.mock("../ops-client", async (original) => ({
-  ...(await original<typeof import("../ops-client")>()),
-  createApiOpsClient: () => ({}),
-  executeAndWait,
-}));
 
+vi.mock("../admin-ops", () => ({ hostStatus: () => ({ system: { release: executeAndWait() } }) }));
 const { readUpdateSummary } = await import("../update-summary");
 
 const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
@@ -50,12 +46,12 @@ beforeEach(() => {
   store.rowError = null;
   vi.unstubAllEnvs();
   executeAndWait.mockReset();
-  executeAndWait.mockResolvedValue({
+  executeAndWait.mockReturnValue({
     configuredSelector: "stable",
     availableReleaseId: "release-2",
   });
   readReleaseStatus.mockReset();
-  readReleaseStatus.mockResolvedValue({ update, progress, open: false });
+  readReleaseStatus.mockReturnValue({ update, progress, open: false });
 });
 
 describe("readUpdateSummary", () => {
@@ -82,7 +78,7 @@ describe("readUpdateSummary", () => {
         at: "2026-12-07T20:10:00.000Z",
       },
     });
-    expect(executeAndWait.mock.calls[0]?.[1]).toEqual({ kind: "release.inspect" });
+    expect(executeAndWait).toHaveBeenCalled();
   });
 
   it("reports a failed check when the last success is older than the last attempt", async () => {
@@ -118,7 +114,7 @@ describe("readUpdateSummary", () => {
   });
 
   it("reports an unknown channel if the host does not supply one", async () => {
-    executeAndWait.mockRejectedValue(new Error("host unavailable"));
+    executeAndWait.mockReturnValue(null);
     vi.stubEnv("OPENMAPX_RELEASE", "main");
     expect((await readUpdateSummary()).lastCheck).toMatchObject({
       selector: "unknown",
@@ -146,7 +142,7 @@ describe("readUpdateSummary", () => {
   });
 
   it("leaves the release unknown when the agent's cache cannot be read", async () => {
-    executeAndWait.mockRejectedValue(new Error("unavailable"));
+    executeAndWait.mockReturnValue(null);
     expect((await readUpdateSummary()).lastCheck).toMatchObject({
       outcome: "succeeded",
       releaseId: null,
@@ -154,7 +150,7 @@ describe("readUpdateSummary", () => {
   });
 
   it("reads an update without progress at its creation", async () => {
-    readReleaseStatus.mockResolvedValue({ update, progress: null, open: true });
+    readReleaseStatus.mockReturnValue({ update, progress: null, open: true });
     expect((await readUpdateSummary()).lastUpdate).toEqual({
       updateId,
       fromRelease: "release-1",
@@ -166,14 +162,14 @@ describe("readUpdateSummary", () => {
   });
 
   it("has no last update when none was recorded", async () => {
-    readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
+    readReleaseStatus.mockReturnValue({ update: null, progress: null, open: false });
     const summary = await readUpdateSummary();
     expect(summary.lastUpdate).toBeNull();
     expect(summary).not.toHaveProperty("lastUpdateUnreadable");
   });
 
   it("marks an unreadable update status instead of reporting no update", async () => {
-    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    readReleaseStatus.mockReturnValue({ unavailable: true });
     const summary = await readUpdateSummary();
     expect(summary.lastUpdate).toBeNull();
     expect(summary).toMatchObject({ lastUpdateUnreadable: true });

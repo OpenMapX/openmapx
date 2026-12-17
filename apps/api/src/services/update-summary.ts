@@ -1,10 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { services as coreServices } from "@openmapx/core/server";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { hostStatus } from "./admin-ops";
 import { readReleaseStatus } from "./release-status";
 import { readUpdateCheck, type UpdateCheckRow } from "./update-check-store";
-
-const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
 
 /**
  * The last update check and the last update, as the Updates page, the
@@ -15,20 +12,18 @@ const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
  *   request is in flight, `succeeded` when the last success is not older
  *   than the attempt, else `failed`. `lastSuccessAt` is the last success, or
  *   null. `error` is null while checking, otherwise the latest failure,
- *   at most 1000 characters, the agent's public message or its own
- *   diagnostic line with URLs, tokens and addresses blanked; a success
+ *   as recorded by the host. A successful check
  *   clears it. `selector` is the channel reported by the host, or
  *   "unknown" when it cannot be inspected. `releaseId` is the newest release
- *   the agent's cache holds for it, read without a registry request, or null
- *   when the agent cannot be read or has none.
+ *   the host cached for that channel, or null if unavailable.
  * - `lastCheckUnreadable` is present, and `lastCheck` null, when the check's
  *   record could not be read: that means unknown, not that no check ran.
  * - `lastUpdate` is the newest recorded update from `release.status`, or
  *   null. `outcome` and `phase` are null before the helper wrote progress
  *   (an unreadable phase also reads as null), and `at` is the progress time,
  *   else the update's creation.
- * - `lastUpdateUnreadable` is present, and `lastUpdate` null, when the agent
- *   did not say: that means unknown, not that no update was recorded.
+ * - `lastUpdateUnreadable` is present, and `lastUpdate` null, when the mounted
+ *   update records are unreadable.
  *
  * Readers must accept fields added later, and read an `outcome` they do not
  * know as unknown.
@@ -39,18 +34,8 @@ export type ApiUpdateSummary = coreServices.UpdateSummary & {
 };
 
 async function inspectCachedRelease() {
-  try {
-    return await executeAndWait(
-      createApiOpsClient(),
-      { kind: "release.inspect" },
-      createDurableOpsKey("updates-summary.inspect", randomUUID()),
-      { signal: AbortSignal.timeout(SUMMARY_INSPECT_TIMEOUT_MS) },
-    );
-  } catch {
-    return null;
-  }
+  return hostStatus()?.system?.release ?? null;
 }
-
 /** The check's row; `unreadable` when the database could not be asked. */
 async function readCheckRow(): Promise<UpdateCheckRow | null | "unreadable"> {
   try {

@@ -49,7 +49,7 @@ function serve(invalidEntryCount: number, encryption: AdminBackupStatus["encrypt
         backups: [],
         warnings: ["English diagnostic the page does not show"],
         invalidEntryCount,
-        root: "ops-agent-managed",
+        root: "host-managed",
         importLeftovers: [],
         retentionDays: 30,
         target: null,
@@ -101,8 +101,6 @@ describe("BackupsPage in German", () => {
   it("names the backup storage in German", async () => {
     serve(0);
     const { findByText } = await mountGerman();
-    expect(
-      await findByText("Speicherort der Sicherungen: vom Betriebs-Agenten verwaltet"),
-    ).toBeVisible();
+    expect(await findByText("Sicherungsspeicher auf dem Host")).toBeVisible();
   });
 });

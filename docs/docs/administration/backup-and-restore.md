@@ -5,7 +5,7 @@ description: Verify a backup, protect an off-host copy, restore selected service
 
 # Back up and restore
 
-On the host, run `openmapx backup` from the instance directory as its owner to create, verify, delete and prune backups. As a full administrator, open **Admin → System → Backups** for their status, off-host copies and downloads. Both use `infra/docker/backups/`. The panel needs the operations agent to list the store. For [daily backups](#scheduled-backups), set up a timer on the host.
+On the host, run `openmapx backup` from the instance directory as its owner to create, verify, delete and prune backups. As a full administrator, open **Admin → System → Backups** for their status, off-host copies and downloads. Both use `infra/docker/backups/`. The API lists the store through a read-only mount. For [daily backups](#scheduled-backups), set up a timer on the host.
 
 - [Create and test an instance backup](#creating-a-backup) before making changes.
 - [Keep an encrypted copy off the host](#off-host-copies-and-encryption) and store its decryption key separately.
@@ -169,9 +169,9 @@ Update the bucket lifecycle before shortening the limit. Before raising it, prun
 
 Set `RETENTION_BACKUP_DAYS` in `infra/docker/.env` to a whole number from 1 to 36,500. The default is 30 days. Host backup commands read this file even if your shell sets a different value. Review the [selected services](../install/managing-services.md#service-selection) first because `openmapx compose up` starts all selected services, including stopped ones.
 
-From the instance directory, run `openmapx compose up` to apply the change to the API and operations agent. Check **System → Backups → Schedule and retention → Maximum backup age**. If it says **Unavailable**, check `openmapx services status` and the host setting before relying on the new limit.
+From the instance directory, run `openmapx compose up` and then `openmapx services recover-due` to publish the applied policy. Check **System → Backups → Schedule and retention → Maximum backup age**. If it says **Unavailable**, check the host setting and the [host timer](./monitoring.md#set-up-the-watchdog-timer) before relying on the new limit.
 
-If the command stops before the operations agent restarts, backups the agent creates can still use the previous limit. Finish applying the change and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
+If applying the change is interrupted, finish applying it and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
 
 To inspect the impact, run `openmapx backup list --json` on the host and check the expiry dates. Then run `openmapx backup prune` to delete the expired backups on this host. `openmapx backup delete <name>` permanently removes one local backup. In **System → Backups → Off-host copies**, **Delete** permanently removes a copy from the target. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 
@@ -208,7 +208,7 @@ age-keygen -y openmapx-backup-key.txt
 
 As the deployment user, edit `infra/docker/.env` on the host. Set `BACKUP_RECIPIENTS` to the public key printed by the second command. For multiple recipients, separate up to eight public keys with commas. Use all classic X25519 keys (`age1…`) or all hybrid keys (`age1pq1…`). Anyone with a matching private key can decrypt the whole backup, including the instance secrets.
 
-Refresh **System → Backups** and check that **Encryption for new copies and downloads** shows **On**. Each new download, CLI export and off-host copy reads the host file directly. No restart is needed. Missing, invalid, mixed or unsupported keys block these transfers. You can still create, verify and restore local backups without export keys.
+Run `openmapx services recover-due` and refresh **System → Backups**. Check that **Encryption for new copies and downloads** shows **On**. The API has read-only access to the local backups, including plaintext database dumps and volumes. It encrypts downloads and off-host copies with the public keys from the latest host status. Until the host publishes new status, a transfer can still use the previous keys. Missing or stale status blocks these transfers. CLI exports read the host file directly. Missing, invalid, mixed or unsupported keys block export. You can still create, verify and restore local backups without export keys.
 
 When rotating keys, test a new export with the new identity. Existing copies stay encrypted to the recipients used when they were created. Keep the old private keys until the last such copy expires.
 

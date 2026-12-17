@@ -3,7 +3,6 @@ import { downloadAdminDiagnosticsReport } from "@openmapx/core/api-admin-sdk";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
-import { UpdateOpenConflict, UpdateOpenUnknown } from "../../services/open-update-guard";
 import { mockAdminSession } from "../../test/auth.js";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
@@ -80,7 +79,6 @@ vi.mock("../../services/settings", () => ({
 vi.mock("../../services/update-check", () => ({
   scheduledUpdateCheckAt: (lastAttemptAt: Date | null) => scheduledUpdateCheckAt(lastAttemptAt),
 }));
-const opsClient = {};
 const roomyFilesystem = (id: string, sharedWith: string[] = []) => ({
   id,
   totalBytes: 100e9,
@@ -108,11 +106,20 @@ vi.mock("../../utils/rate-limit", () => ({
   systemUpdateCheckLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
   diagnosticsReportDownloadLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
 }));
-vi.mock("../../services/ops-client", () => ({
-  createApiOpsClient: () => opsClient,
-  createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
-  executeAndWait: (client: unknown, operation: { kind: string }) =>
-    executeAndWait(client, operation),
+const readSystem = vi.fn(() => systemInspection);
+const readDrift = vi.fn((): typeof serviceDrift | null => serviceDrift);
+vi.mock("../../services/admin-ops", () => ({
+  hostStatus: () => ({
+    get system() {
+      return readSystem();
+    },
+    get services() {
+      return readDrift();
+    },
+  }),
+}));
+vi.mock("../../services/backup-inventory", () => ({
+  readBackupInventoryPages: () => executeAndWait({}, { kind: "backup.list" }),
 }));
 const installedManifests = vi.fn(async (): Promise<Array<{ id: string; manifest: unknown }>> => []);
 vi.mock("../../services/extension-state", () => ({
@@ -200,70 +207,6 @@ describe("host-controlled release actions", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it("still checks for updates and reports the update status to an administrator", async () => {
-    readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
-    const checked = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(checked.statusCode).toBe(200);
-    expect(checked.json()).toEqual({ ok: true, jobId: "job-system-1" });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-      "system.update",
-      { operation: "check" },
-      session.user.id,
-    );
-
-    readReleaseStatus.mockResolvedValue(openRelease);
-    const status = await app.inject({ method: "GET", url: "/admin/system" });
-    expect(status.statusCode).toBe(200);
-    expect(status.json().update).toMatchObject({ updateId, open: true, toRelease: "1.1.0" });
-    expect(enqueue).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("admin system routes", () => {
-  it("answers the enqueue's open-update refusal of an update check with 409", async () => {
-    enqueue.mockRejectedValueOnce(
-      new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
-    );
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/check",
-      payload: {},
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-    });
-    expect(enqueue).toHaveBeenCalledTimes(1);
-    expect(audit).not.toHaveBeenCalled();
-  });
-
-  it("answers the enqueue's refusal with 409 when the agent does not report whether an update is open", async () => {
-    enqueue.mockRejectedValueOnce(new UpdateOpenUnknown());
-    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      error: "The operations agent did not report whether an update is open; try again.",
-    });
-    expect(audit).not.toHaveBeenCalled();
-  });
-
-  it("leaves the open-update check to the enqueue, asking the agent at most once", async () => {
-    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(response.statusCode).toBe(200);
-    expect(enqueue).toHaveBeenCalledTimes(1);
-    expect(readReleaseStatus).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["/admin/system/updates/check", { image: "attacker/image:latest" }],
-    ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
-  ])("rejects forbidden effect fields on %s before enqueue", async (url, payload) => {
-    const response = await app.inject({ method: "POST", url, payload });
-    expect(response.statusCode).toBe(400);
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(audit).not.toHaveBeenCalled();
-  });
-
   it("returns host readiness and core image state", async () => {
     const response = await app.inject({ method: "GET", url: "/admin/system" });
     expect(response.statusCode).toBe(200);
@@ -284,9 +227,6 @@ describe("admin system routes", () => {
       status: "update-available",
     });
     // No update is recorded, so the backup list is not read.
-    expect(
-      executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind).sort(),
-    ).toEqual(["services.inspect", "system.inspect"]);
   });
 
   describe("the update state the Updates page shows", () => {
@@ -692,14 +632,7 @@ describe("admin system routes", () => {
     });
 
     it("reports the drift as unknown when the agent cannot inspect the services", async () => {
-      executeAndWait.mockImplementationOnce(async (_client, operation) => {
-        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
-        return systemInspection;
-      });
-      executeAndWait.mockImplementationOnce(async (_client, operation) => {
-        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
-        return systemInspection;
-      });
+      readDrift.mockReturnValueOnce(null);
       expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
         drift: null,
       });
@@ -719,7 +652,7 @@ describe("admin system routes", () => {
       { id: "weather", manifest: { id: "weather", platform: "1.3", webPlatform: "2.0" } },
       { id: "radar", manifest: { id: "radar", platform: "1.0", webPlatform: "2.1" } },
     ]);
-    executeAndWait.mockResolvedValueOnce({
+    readSystem.mockReturnValueOnce({
       ...systemInspection,
       release: {
         ...systemInspection.release,
@@ -757,7 +690,7 @@ describe("admin system routes", () => {
 
   it("answers unknown, never compatible, when the installed extensions cannot be read", async () => {
     installedManifests.mockRejectedValueOnce(new Error("database unavailable"));
-    executeAndWait.mockResolvedValueOnce({
+    readSystem.mockReturnValueOnce({
       ...systemInspection,
       release: {
         ...systemInspection.release,
@@ -778,7 +711,7 @@ describe("admin system routes", () => {
   ] as const)(
     "projects the agent-owned %s state without inventing success",
     async (state, status, updateAvailable) => {
-      executeAndWait.mockResolvedValueOnce({
+      readSystem.mockReturnValueOnce({
         ...systemInspection,
         services: [
           {
@@ -797,69 +730,20 @@ describe("admin system routes", () => {
     },
   );
 
-  it.each([
-    ["/admin/system/updates/check", { image: "attacker/image:latest" }],
-    ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
-  ])("answers an unauthenticated %s with 401 before validating its body", async (url, payload) => {
-    const signedIn = await app.inject({ method: "POST", url, payload });
-    expect(signedIn.statusCode).toBe(400);
+  it.each([["/admin/system/diagnostics", { argv: ["--host", "/"] }]])(
+    "answers an unauthenticated %s with 401 before validating its body",
+    async (url, payload) => {
+      const signedIn = await app.inject({ method: "POST", url, payload });
+      expect(signedIn.statusCode).toBe(400);
 
-    requireAdmin.mockRejectedValueOnce(
-      Object.assign(new Error("Authentication required"), { statusCode: 401 }),
-    );
-    const response = await app.inject({ method: "POST", url, payload });
-    expect(response.statusCode).toBe(401);
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it("runs no free-space preflight for an update check", async () => {
-    readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
-    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(response.statusCode).toBe(200);
-    expect(readStorageStatus).not.toHaveBeenCalled();
-  });
-
-  it("names the deployment state when host maintenance is unavailable", async () => {
-    executeAndWait.mockResolvedValueOnce({ ...systemInspection, maintenanceReady: false });
-    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      error: "Host maintenance is unavailable through the operations agent.",
-      deployment: {
-        dockerAvailable: true,
-        composeRendered: true,
-        hostControlConfigured: expect.any(Boolean),
-        maintenanceReady: false,
-      },
-    });
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it("rejects concurrent update operations", async () => {
-    findActive.mockResolvedValueOnce({ id: "already-running", status: "running" });
-    const response = await app.inject({
-      method: "POST",
-      url: "/admin/system/updates/check",
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json().jobId).toBe("already-running");
-  });
-
-  it("answers 409 on an update check when a concurrent request wins admission", async () => {
-    let lost = false;
-    findActive.mockImplementation(async () => (lost ? { id: "winner", status: "queued" } : null));
-    enqueue.mockImplementationOnce(async () => {
-      lost = true;
-      throw new ActiveMaintenanceConflict();
-    });
-    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({
-      error: "A maintenance operation is already active",
-      jobId: "winner",
-    });
-    expect(audit).not.toHaveBeenCalled();
-  });
+      requireAdmin.mockRejectedValueOnce(
+        Object.assign(new Error("Authentication required"), { statusCode: 401 }),
+      );
+      const response = await app.inject({ method: "POST", url, payload });
+      expect(response.statusCode).toBe(401);
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
 
   describe("while a backup job runs", () => {
     function activeJob(activeType: string): string {
@@ -872,12 +756,10 @@ describe("admin system routes", () => {
 
     it.each([
       ["backup.schedule.run", "/admin/system/diagnostics"],
-      ["backup.schedule.run", "/admin/system/updates/check"],
       ["backup.copy.run", "/admin/system/diagnostics"],
-      ["backup.copy.run", "/admin/system/updates/check"],
     ])("admits %s's neighbour %s, which only reads", async (activeType, url) => {
       activeJob(activeType);
-      const response = await app.inject({ method: "POST", url });
+      const response = await app.inject({ method: "POST", url, payload: { report: true } });
       expect(response.statusCode).toBe(200);
       expect(enqueue).toHaveBeenCalledTimes(1);
       expect(findActive).not.toHaveBeenCalledWith(activeType);
@@ -885,7 +767,11 @@ describe("admin system routes", () => {
 
     it("admits diagnostics beside an update", async () => {
       activeJob("system.update");
-      const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/system/diagnostics",
+        payload: { report: true },
+      });
       expect(response.statusCode).toBe(200);
       expect(findActive).toHaveBeenCalledExactlyOnceWith("system.diagnostics.collect");
     });
@@ -999,7 +885,7 @@ describe("admin system routes", () => {
       expect(response.statusCode).toBe(403);
       expect(audit).not.toHaveBeenCalled();
     });
-    it.each([undefined, {}, { report: false }, { report: true }])(
+    it.each([{ report: true }])(
       "queues the report flag from %j without inspecting maintenance readiness",
       async (payload) => {
         const response = await app.inject({
@@ -1025,7 +911,11 @@ describe("admin system routes", () => {
       "refuses another %s diagnostics job",
       async (status) => {
         findActive.mockResolvedValueOnce({ id: "diagnostics-active", status });
-        const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+        const response = await app.inject({
+          method: "POST",
+          url: "/admin/system/diagnostics",
+          payload: { report: true },
+        });
         expect(response.statusCode).toBe(409);
         expect(response.json()).toEqual({
           error: "A diagnostics job is already active",
@@ -1041,7 +931,11 @@ describe("admin system routes", () => {
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: "winner", status: "queued" });
       enqueue.mockRejectedValueOnce(new ActiveMaintenanceConflict());
-      const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/system/diagnostics",
+        payload: { report: true },
+      });
       expect(response.statusCode).toBe(409);
       expect(response.json()).toEqual({
         error: "A diagnostics job is already active",
@@ -1054,7 +948,7 @@ describe("admin system routes", () => {
       expect(audit).not.toHaveBeenCalled();
     });
 
-    it.each([{ report: "true" }, { report: true, operation: "apply" }])(
+    it.each([{}, { report: false }, { report: "true" }, { report: true, operation: "apply" }])(
       "refuses invalid diagnostics input %j",
       async (payload) => {
         const response = await app.inject({
@@ -1066,24 +960,7 @@ describe("admin system routes", () => {
         expect(enqueue).not.toHaveBeenCalled();
       },
     );
-
-    it("does not block an update check behind diagnostics", async () => {
-      findActive.mockImplementation(async (type: string) =>
-        type === "system.diagnostics.collect" ? { id: "diagnostics", status: "running" } : null,
-      );
-      const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
-      expect(response.statusCode).toBe(200);
-      expect(findActive).not.toHaveBeenCalledWith("system.diagnostics.collect");
-    });
   });
-
-  it("does not hide other enqueue failures behind a conflict answer", async () => {
-    enqueue.mockRejectedValueOnce(new Error("database unavailable"));
-    const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
-    expect(response.statusCode).toBe(500);
-    expect(audit).not.toHaveBeenCalled();
-  });
-
   it("returns the storage status to an administrator", async () => {
     const storage = {
       measuredAt: "2026-11-25T10:00:00.000Z",

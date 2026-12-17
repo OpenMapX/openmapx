@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe("compactErasureJournalToBackupRetention", () => {
-  it("keeps the agent's retention plus a week", async () => {
+  it("keeps the host's retention plus a week", async () => {
     inventoryRetention(14);
     await expect(run()).resolves.toBe(true);
     expect(compactErasureJournal).toHaveBeenCalledWith(
@@ -53,7 +53,7 @@ describe("compactErasureJournalToBackupRetention", () => {
     );
   });
 
-  it("reads the agent's retention at each run", async () => {
+  it("reads the host's retention at each run", async () => {
     inventoryRetention(14);
     await run();
     invalidateBackupInventory();
@@ -72,7 +72,7 @@ describe("compactErasureJournalToBackupRetention", () => {
     expect(compactErasureJournal).not.toHaveBeenCalled();
   });
 
-  it("does not compact when the agent cannot read its configuration", async () => {
+  it("does not compact when the host cannot read its configuration", async () => {
     inventoryRetention(null);
     await expect(run()).resolves.toBe(false);
     expect(compactErasureJournal).not.toHaveBeenCalled();

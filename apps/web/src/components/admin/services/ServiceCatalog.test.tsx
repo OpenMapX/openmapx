@@ -16,8 +16,6 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
 
-const actions = { logs: { available: true, execution: "direct", reason: null, workflow: null } };
-
 function service(id: string, overrides: Record<string, unknown> = {}) {
   return {
     id,
@@ -33,7 +31,6 @@ function service(id: string, overrides: Record<string, unknown> = {}) {
     restartCount: 0,
     startedAt: "2026-11-25T08:00:00.000Z",
     drift: "current",
-    actions,
     ...overrides,
   };
 }

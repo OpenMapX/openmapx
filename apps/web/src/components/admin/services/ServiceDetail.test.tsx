@@ -1,13 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } from "@/test";
+import { cleanup, createTestQueryClient, render, screen } from "@/test";
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("@/test/adminNavigation")).adminNavigationMock,
+);
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
-const availableActions = {
-  logs: { available: true, execution: "direct", reason: null, workflow: null },
-};
 const acquisition = { state: "available", reason: null };
 let runtime: Record<string, unknown> = {};
 
@@ -29,7 +30,6 @@ vi.mock("@/hooks/useServices", async (importOriginal) => ({
       },
       directory: "/services/example",
       isBuiltIn: false,
-      actions: availableActions,
       enabled: true,
       status: "not-running",
       health: "unknown",
@@ -45,9 +45,6 @@ vi.mock("@/hooks/useServices", async (importOriginal) => ({
 }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => vi.fn() }));
 vi.mock("./ServiceCredentials", () => ({ ServiceCredentials: () => null }));
-vi.mock("./ServiceLogsPanel", () => ({
-  ServiceLogsPanel: () => <div>Inline service logs</div>,
-}));
 
 describe("ServiceDetail managed Dawarich setup", () => {
   it("shows host setup instructions only on the Dawarich app service", async () => {
@@ -71,8 +68,6 @@ describe("ServiceDetail managed Dawarich setup", () => {
 
 describe("ServiceDetail runtime facts", () => {
   const caches: ReturnType<typeof createTestQueryClient>[] = [];
-  let statsAnswers: (Response | Promise<Response>)[] = [];
-  let statsRequests = 0;
 
   beforeEach(() => {
     runtime = {
@@ -82,18 +77,6 @@ describe("ServiceDetail runtime facts", () => {
       startedAt: "2026-11-25T08:00:00.000Z",
       drift: "current",
     };
-    statsAnswers = [];
-    statsRequests = 0;
-    vi.stubGlobal("fetch", async (input: string) => {
-      const url = new URL(input);
-      if (url.pathname === "/api/admin/services/redis/stats") {
-        statsRequests++;
-        return (
-          await (statsAnswers.shift() ?? Response.json({ error: "No fixture" }, { status: 500 }))
-        ).clone();
-      }
-      return Response.json({ error: "No fixture" }, { status: 404 });
-    });
   });
   afterEach(() => {
     cleanup();
@@ -112,15 +95,6 @@ describe("ServiceDetail runtime facts", () => {
       </QueryClientProvider>,
     );
   }
-  const stats = (overrides: Record<string, unknown> = {}) =>
-    Response.json({
-      cpuPercent: 12.5,
-      memoryBytes: 536_870_912,
-      memoryLimitBytes: 2_147_483_648,
-      at: new Date().toISOString(),
-      ...overrides,
-    });
-
   it("links back to the catalog and keeps Updates specific to control-plane services", async () => {
     await mount("api");
     expect(screen.getByRole("link", { name: "Back to services" })).toHaveAttribute(
@@ -136,57 +110,8 @@ describe("ServiceDetail runtime facts", () => {
     expect(screen.queryByRole("link", { name: "Updates" })).toBeNull();
   });
 
-  it("fetches statistics when the Overview opens and again on Refresh", async () => {
-    statsAnswers = [stats(), stats({ cpuPercent: 40, memoryLimitBytes: null })];
-    await mount();
-
-    expect(await screen.findByText("12.5%")).toBeVisible();
-    expect(screen.getByText("512.0 MB of 2.0 GB (25%)")).toBeVisible();
-    expect(
-      screen.getByRole("progressbar", { name: "Memory use against the limit" }),
-    ).toHaveAttribute("aria-valuenow", "25");
-    expect(
-      screen.getByText(/^Measured .+\. OpenMapX keeps a reading for up to 30 seconds/),
-    ).toBeVisible();
-    expect(screen.getByText("2 since the container was created")).toBeVisible();
-    expect(statsRequests).toBe(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
-    expect(await screen.findByText("40%")).toBeVisible();
-    expect(screen.getByText("512.0 MB, no limit")).toBeVisible();
-    expect(statsRequests).toBe(2);
-  });
-
-  it("says statistics are unavailable when the agent is busy or refuses the read", async () => {
-    statsAnswers = [Response.json({ error: "Statistics are unavailable" }, { status: 503 })];
-    await mount();
-    expect(
-      await screen.findByText(/Statistics are unavailable right now: the operations agent is busy/),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Refresh statistics" })).toBeEnabled();
-  });
-
-  it("says there is no reading when the agent has no entry for the container", async () => {
-    runtime = { ...runtime, status: "restarting", health: "unknown", restartCount: 7 };
-    statsAnswers = [Response.json({ error: "No statistics for this service" }, { status: 404 })];
-    await mount();
-    expect(await screen.findByText("No statistics for this container right now.")).toBeVisible();
-    expect(screen.getByText("7 since the container was created")).toBeVisible();
-  });
-
-  it("does not ask for statistics while the service is not running", async () => {
-    runtime = { status: "not-running", health: "unknown", restartCount: null, startedAt: null };
-    await mount();
-    expect(
-      await screen.findByText("No statistics while the service is not running."),
-    ).toBeVisible();
-    expect(screen.getAllByText("Not recorded")).toHaveLength(2);
-    await waitFor(() => expect(statsRequests).toBe(0));
-  });
-
   it("shows drift and explains an unverified container", async () => {
     runtime = { ...runtime, status: "unverified", health: "unknown", drift: "definition" };
-    statsAnswers = [stats()];
     await mount();
     expect(await screen.findByText("Configuration changed")).toBeVisible();
     expect(
@@ -201,7 +126,6 @@ describe("ServiceDetail runtime facts", () => {
     ["exited", "definition"],
   ])("names the host command that recreates a %s container", async (status, drift) => {
     runtime = { ...runtime, status, drift };
-    statsAnswers = [stats()];
     await mount();
     expect(screen.queryByRole("button", { name: /Apply changes|Start/ })).toBeNull();
     const chip = screen
@@ -212,33 +136,9 @@ describe("ServiceDetail runtime facts", () => {
     expect(chip?.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("keeps one live region across loading, readings and errors", async () => {
-    const pending = Promise.withResolvers<Response>();
-    statsAnswers = [
-      pending.promise,
-      Response.json({ error: "Statistics are unavailable" }, { status: 503 }),
-      stats({ cpuPercent: 40 }),
-    ];
+  it("points operators to the host without fetching logs or statistics", async () => {
     await mount();
-    const region = screen.getByRole("status");
-    expect(region).toHaveAttribute("aria-live", "polite");
-    expect(region).toHaveTextContent("Reading statistics…");
-    pending.resolve(stats());
-    expect(await screen.findByText("12.5%")).toBeVisible();
-    expect(screen.getByRole("status")).toBe(region);
-    // The reading's age re-words on every tick, so it stays out of the announcements.
-    expect(region).not.toHaveTextContent(/Measured/);
-    expect(screen.getByText(/^Measured /)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
-    await screen.findByText(/Statistics are unavailable right now/);
-    expect(screen.getByRole("status")).toBe(region);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
-    expect(await screen.findByText("40%")).toBeVisible();
-    expect(screen.getByRole("status")).toBe(region);
+    expect(screen.queryByRole("tab", { name: "Logs" })).toBeNull();
+    expect(screen.getByText("openmapx services logs redis")).toBeVisible();
   });
 });
-
-vi.mock(
-  "next/navigation",
-  async () => (await import("@/test/adminNavigation")).adminNavigationMock,
-);

@@ -20,8 +20,8 @@ afterAll(() => {
 });
 const mocks = installAdminRouteMocks();
 const cancelOperations = vi.fn();
-vi.mock("../../services/admin-job-ops", () => ({
-  cancelAdminJobOperations: (...args: unknown[]) => cancelOperations(...args),
+vi.mock("../../services/admin-data-children", () => ({
+  cancelAdminDataChildren: (...args: unknown[]) => cancelOperations(...args),
 }));
 
 afterEach(() => vi.unstubAllGlobals());

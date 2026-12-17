@@ -193,7 +193,7 @@ const copyReady = (url: URL, backups: unknown[] = [backup]) =>
       ? Response.json({
           backups,
           warnings: [],
-          root: "ops-agent-managed",
+          root: "host-managed",
           ...listExtras,
           target: { ...copyTarget, copies: [] },
         })
@@ -274,7 +274,7 @@ function setup(
       return Response.json({
         backups: [backup],
         warnings: ["Synthetic warning"],
-        root: "ops-agent-managed",
+        root: "host-managed",
         ...listExtras,
       });
     if (url.pathname.endsWith("/backups/status")) return Response.json(backupStatus);
@@ -338,7 +338,7 @@ describe("service workflows through actual generated transport", () => {
               { ...backup, name: "broken", corrupt: true, corruptReason: "invalid_manifest" },
             ],
             warnings: ["Synthetic warning"],
-            root: "ops-agent-managed",
+            root: "host-managed",
             ...listExtras,
             invalidEntryCount: 1,
           })
@@ -350,7 +350,7 @@ describe("service workflows through actual generated transport", () => {
     expect(within(row as HTMLElement).getByText("17 services, 23 volumes")).toBeInTheDocument();
     expect(screen.getByText("1 backup entry could not be validated")).toBeInTheDocument();
     expect(screen.queryByText("Synthetic warning")).toBeNull();
-    expect(screen.getByText(/managed by the operations agent/)).toBeInTheDocument();
+    expect(screen.getByText(/Backup storage on the host/)).toBeInTheDocument();
     const corrupt = screen.getByText("broken").closest("tr");
     expect(within(corrupt as HTMLElement).getByText("corrupt")).toBeInTheDocument();
     expect(within(corrupt as HTMLElement).getByText("Invalid manifest")).toBeInTheDocument();

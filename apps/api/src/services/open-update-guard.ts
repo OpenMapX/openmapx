@@ -17,13 +17,13 @@ export class UpdateOpenConflict extends Error {
   }
 }
 
-/** The operations agent did not say whether an update is open. */
+/** The host update records cannot be read. */
 export class UpdateOpenUnknown extends Error {
   readonly statusCode = 409;
   readonly code = "update_open_unknown";
 
   constructor() {
-    super("The operations agent did not report whether an update is open; try again.");
+    super("Cannot read the host update records. Run openmapx update status on the host.");
     this.name = "UpdateOpenUnknown";
   }
 }
@@ -44,10 +44,9 @@ const REFUSED_WHILE_OPEN = new Set<string>([
  * and `openmapx update revert` do. Jobs the system enqueues without an actor
  * need no configuration maintenance
  * and are not refused. Throws {@link UpdateOpenConflict}, or
- * {@link UpdateOpenUnknown} when the agent cannot tell.
+ * {@link UpdateOpenUnknown} when the records cannot be read.
  *
- * Every check asks the agent afresh: an earlier answer that no update was
- * open may be stale once the helper settles. Never call it inside a database
+ * Read the mounted records on every check. Never call this inside a database
  * transaction.
  */
 export async function refuseWhileUpdateOpen(

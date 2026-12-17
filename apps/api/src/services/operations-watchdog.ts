@@ -4,8 +4,8 @@ import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { processLogger } from "../process-logger";
-import { type InspectRead, readCachedServicesInspect } from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
+import { type InspectRead, readServicesInspect } from "./host-services";
 import { OPERATIONS_ITEM_TEXT } from "./operations-probes/item-text";
 import type { ProbeOutput, SweepContext, SweepHooks, SweepState } from "./operations-sweep";
 
@@ -61,7 +61,7 @@ function defaultDeps(): WatchdogDeps {
     raise: (input) => raiseAttention(input),
     resolve: (key) => resolveAttention(key),
     receipts: (since) => watchdogReceipts(since),
-    inspect: () => readCachedServicesInspect(),
+    inspect: () => readServicesInspect(),
     services: async () => {
       const { getServiceRegistry } = await import("./service-registry");
       return getServiceRegistry()
@@ -119,8 +119,7 @@ export async function runWatchdog(
     const exhaustedKey = `${EXHAUSTED}${serviceId}`;
     try {
       if (!byId.get(serviceId)?.enabled) {
-        // A service the agent still inspects but the registry has not loaded
-        // yet (community services after the agent was unreachable) is not gone.
+        // A service in the snapshot but not yet loaded by the registry is not gone.
         if (!byId.has(serviceId) && inspected.has(serviceId)) continue;
         await resolveItem(exhaustedKey);
         await resolveItem(restartedKey);

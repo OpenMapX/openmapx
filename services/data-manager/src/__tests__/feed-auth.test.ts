@@ -19,9 +19,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // The cron module reaches drizzle at import time (module-level pool) and the
 // ops agent from a few handlers. Neither is involved in these reads.
 vi.mock("../db/index.js", () => ({ db: {}, sql: {} }));
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: vi.fn(async () => ({ changed: true })),
-}));
 
 import { setupCron } from "../cron.js";
 import { bakePredicted } from "../jobs/traffic/bake-predicted.js";
