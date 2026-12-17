@@ -258,6 +258,14 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         dataType: "osrm-graph",
       }),
     );
+    // A bare --mmap consumes the graph path as its optional boolean argument.
+    expect(parseYaml(result.composeYaml)).toMatchObject({
+      services: {
+        osrm: {
+          command: ["osrm-routed", "--algorithm", "mld", "--mmap=true", "/data/region.osrm"],
+        },
+      },
+    });
     expect(result.composeYaml).toContain("./data/osrm/osrm-graph:/data:ro");
     expect(result.composeYaml).not.toContain("./data/osrm/osm-pbf:/data");
   });
