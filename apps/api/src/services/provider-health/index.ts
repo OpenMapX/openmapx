@@ -132,7 +132,7 @@ else
     local failures = 0
     for i=1,#s.window do if s.window[i].outcome == 'error' then failures=failures+1 end end
     local rate = #s.window > 0 and failures/#s.window or 0
-    local shouldOpen = s.consecutiveFailures >= 5 or (#s.window >= minSamples and rate > openRate)
+    local shouldOpen = ARGV[15] == '1' or s.consecutiveFailures >= 5 or (#s.window >= minSamples and rate > openRate)
     if shouldOpen then
       if s.state == 'open' then s.reopenCount = s.reopenCount + 1 end
       local idx = math.min(s.reopenCount + 1, #cooldowns)
@@ -299,6 +299,7 @@ export class ProviderHealth implements ProviderHealthHandle {
     latencyMs: number,
     outcome: ProviderHealthFailureOutcome | "",
     operatorMessage: string,
+    openImmediately = false,
   ): Promise<void> {
     const at = this.now();
     // The transition deletes the lease; any token this instance held is spent.
@@ -321,6 +322,7 @@ export class ProviderHealth implements ProviderHealthHandle {
         String(this.ttlSeconds),
         JSON.stringify(this.cooldownsMs.map((duration) => new Date(at + duration).toISOString())),
         COUNTED_OUTCOMES.has(outcome as ProviderHealthFailureOutcome) ? "1" : "0",
+        openImmediately ? "1" : "0",
       );
     } catch (error) {
       this.log?.warn(
@@ -338,12 +340,20 @@ export class ProviderHealth implements ProviderHealthHandle {
     latencyMs: number,
     outcome: ProviderHealthFailureOutcome,
     operatorMessage = "",
+    openImmediately = false,
   ): Promise<void> {
     // A cancellation says nothing about the provider. Recording it would bump
     // the failure count, hide the last real error and skew latency, so it never
     // reaches the stored state; a cancelled probe uses releaseProbe instead.
     if (outcome === "caller_cancelled") return;
-    await this.transition(providerId, "failure", latencyMs, outcome, operatorMessage);
+    await this.transition(
+      providerId,
+      "failure",
+      latencyMs,
+      outcome,
+      operatorMessage,
+      openImmediately,
+    );
   }
 
   heldProbe(providerId: string): string | undefined {

@@ -201,7 +201,6 @@ export const nominatimService = {
     const data = await fetchJson<NominatimReverseResult>(url.toString(), {
       timeoutMs: 4_000,
       headers: { "Accept-Language": lang ?? "en" },
-      nullOnError: !inExtract,
     });
     // JSONv2 reports a genuine miss as HTTP 200 with this specific error.
     if (data?.error === "Unable to geocode") return null;

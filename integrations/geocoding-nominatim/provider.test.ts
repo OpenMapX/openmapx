@@ -395,9 +395,9 @@ describe("Nominatim geocoding provider", () => {
     expect(await nominatimService.reverseGeocode(0, 0)).toBeNull();
   });
 
-  it("returns null reverse-geocode on a non-ok response", async () => {
+  it("propagates a failed reverse request to the provider chain", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 500 } as Response);
-    expect(await nominatimService.reverseGeocode(0, 0)).toBeNull();
+    await expect(nominatimService.reverseGeocode(0, 0)).rejects.toMatchObject({ status: 500 });
   });
 });
 

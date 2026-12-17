@@ -344,7 +344,7 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
   } = options;
   const timeoutController = new AbortController();
   const timeoutTimer = setTimeout(
-    () => timeoutController.abort(new Error(`${label} request timeout`)),
+    () => timeoutController.abort(new DOMException(`${label} request timeout`, "TimeoutError")),
     timeoutMs,
   );
   if (typeof timeoutTimer === "object") timeoutTimer.unref();

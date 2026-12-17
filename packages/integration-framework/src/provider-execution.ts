@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import type { ProviderHealthFailureOutcome } from "./context";
+import type { ProviderHealthFailureOutcome, ProviderHealthHandle } from "./context";
 
 export interface ProviderCallContext {
   /** Request-scoped signal. Providers must pass it to cancellable I/O. */
@@ -262,6 +262,58 @@ function classifyReadableFailure(
     }
   }
   return "connection";
+}
+
+/**
+ * Only check health once a serial chain reaches this candidate. Checking
+ * earlier can reserve the one half-open probe for a call that never happens.
+ */
+export async function runWithProviderHealth<T>(
+  health: ProviderHealthHandle | undefined,
+  id: string,
+  call: () => Promise<T>,
+  admit?: () => Promise<void>,
+): Promise<T> {
+  if (!health) {
+    if (admit) await admit();
+    return call();
+  }
+  if (!(await health.isHealthy(id))) throw new Error(`Provider ${id} is cooling down`);
+  const probe = health.heldProbe?.(id);
+  let start: number | undefined;
+  try {
+    if (admit) await admit();
+    start = performance.now();
+    const result = await call();
+    await health.recordSuccess(id, performance.now() - start);
+    return result;
+  } catch (error) {
+    const outcome = classifyProviderFailure(error);
+    if (start === undefined || outcome === "caller_cancelled") {
+      if (probe) await health.releaseProbe?.(id, probe);
+    } else {
+      // The classifier also uses "connection" for arbitrary adapter errors
+      // and request-specific 4xx responses. Fast-trip only for clear outages.
+      const outage =
+        outcome === "timeout" ||
+        outcome === "upstream_5xx" ||
+        (outcome === "connection" && isNetworkError(error));
+      await health.recordFailure(id, performance.now() - start, outcome, undefined, outage);
+    }
+    throw error;
+  }
+}
+
+function isNetworkError(error: unknown): boolean {
+  try {
+    return causeChain(error).some((item) =>
+      /^(ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|UND_ERR_SOCKET)$/.test(
+        stringField(item, "code") ?? "",
+      ),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -20,7 +20,7 @@ import type {
   TravelMode,
 } from "@openmapx/core";
 import { decodePolyline } from "@openmapx/core";
-import type { HttpClient } from "@openmapx/integration-framework";
+import { type HttpClient, isStadiaValhalla } from "@openmapx/integration-framework";
 import type {
   IsochroneResult,
   IsochroneTravelMode,
@@ -52,7 +52,7 @@ import {
 
 const DEFAULT_VALHALLA_URL = "https://api.stadiamaps.com";
 
-/** One generation's Valhalla configuration, resolved when the integration activates. */
+/** One generation's Valhalla configuration, resolved during setup. */
 export interface ValhallaSettings {
   /** The instance to query; undefined means Stadia Maps' hosted Valhalla. */
   url?: string;
@@ -65,22 +65,12 @@ export interface ValhallaSettings {
   bidirectionalAlternates: boolean;
 }
 
-function hostedByStadia(url: string | undefined): boolean {
-  try {
-    return /(^|\.)stadiamaps\.com$/.test(
-      new URL(url ?? DEFAULT_VALHALLA_URL).hostname.toLowerCase(),
-    );
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Manifest sourceId of the endpoint that answers requests, so a route credits
  * Stadia Maps only when Stadia actually computed it.
  */
 export function valhallaSourceIds(url: string | undefined): string[] {
-  return [hostedByStadia(url) ? "stadia-maps" : "valhalla"];
+  return [isStadiaValhalla(url ?? DEFAULT_VALHALLA_URL) ? "stadia-maps" : "valhalla"];
 }
 
 /** A non-2xx Valhalla answer, with the engine's own error code when its body names one. */
@@ -128,7 +118,7 @@ function errorDetail(body: string): { code?: number; detail?: string } {
 function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaClient {
   const base = settings.url ?? DEFAULT_VALHALLA_URL;
   return {
-    hostedByStadia: hostedByStadia(settings.url),
+    hostedByStadia: isStadiaValhalla(base),
     bidirectionalAlternates: settings.bidirectionalAlternates,
     async post<T>(path: string, body: Record<string, unknown>, timeoutMs: number, label: string) {
       // Error bodies come back as bounded text, so Valhalla's error code survives.

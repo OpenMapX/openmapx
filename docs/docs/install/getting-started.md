@@ -122,6 +122,16 @@ Sign out, sign back in and open `/admin`. Set up delivery under **Settings → E
 
 ## 5. Try a search
 
-The default geocoder uses MapTiler. To use it, review the [provider requirements](../guides/integration-directory.mdx#geocoding-maptiler), then open **Admin → Integrations**, find `geocoding-maptiler` and save your API key under **Credentials**. Check **Health** and search for a known street. Look for MapTiler in the credits under the suggestions. If results are missing, check the key, quota and [geocoding provider order](../guides/geocoders.md).
+**With a MapTiler key**, open **Admin → Integrations → MapTiler Geocoding** (`geocoding-maptiler`) and save the key under **Credentials**. MapTiler is the only geocoder selected by default. A key saved under **Settings → Map** only configures the map. Review the [provider requirements](../guides/integration-directory.mdx#geocoding-maptiler) before sending searches.
 
-For local processing, [set up a geocoder](../guides/geocoders.md) and [choose a routing engine](../guides/routing-engines.md). Each needs its own data. Before relying on the instance, [make and verify a backup](../administration/backup-and-restore.md). Set up the host timers for [daily backups](../administration/backup-and-restore.md#set-up-the-host-timer) and for [restarting unhealthy services](../administration/monitoring.md#set-up-the-watchdog-timer).
+**Without a key**, [set up local Photon](../guides/geocoders.md#photon). Choose a region before starting the service and wait for its index to load. After verifying the local endpoint, add **Photon Geocoding** under **Geocoding → Configuration → Provider order**. Remove MapTiler if searches should stay local. Selecting Photon without a local service or configured endpoint can send searches to Komoot's public demo.
+
+Search for a known street in your region. Check the credits under the suggestions, select a result and check its position. If nothing appears, check the provider's **Health** tab and [provider order](../guides/geocoders.md#pointing-the-app-at-your-geocoder).
+
+## 6. Get directions
+
+**For a quick test without a key**, right-click a road on the map and choose **From here**. Right-click a point on a connected road, choose **To here** and select driving. With the default settings, OpenMapX sends the waypoints to the [public OSRM demo](../guides/routing-engines.md#engine-request-budgets). OpenMapX uses it for driving only and limits it to 60 requests per minute. Allow at least a second between requests. The demo is for occasional, non-commercial use.
+
+**For regular use**, [set up local Valhalla](../guides/routing-engines.md#valhalla) with a regional extract covering the journey. Wait for the graph build to finish and [verify the engine](../guides/routing-engines.md#verifying-the-engine). Try the same trip and check that the map shows a route and travel time. Disable OSRM if you do not want the public demo to receive trips outside the region or during an outage.
+
+Before relying on the instance, [make and verify a backup](../administration/backup-and-restore.md). Set up the host timers for [daily backups](../administration/backup-and-restore.md#set-up-the-host-timer) and for [restarting unhealthy services](../administration/monitoring.md#set-up-the-watchdog-timer).

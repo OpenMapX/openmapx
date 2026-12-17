@@ -3,6 +3,7 @@ import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type HostIntegrationContext,
   integrationManifestSchema,
+  type ProviderHealthHandle,
 } from "@openmapx/integration-framework";
 import {
   createFencedMemoryCache,
@@ -102,6 +103,13 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
   });
   ctx.getIntegrationsByDomain = () =>
     integrations as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
+  const health = {
+    isHealthy: vi.fn(async (_id: string) => true),
+    recordSuccess: vi.fn(async () => {}),
+    recordFailure: vi.fn(async () => {}),
+    getSnapshot: vi.fn(),
+  } satisfies ProviderHealthHandle;
+  Object.assign(ctx, { providerHealth: health });
   setup(ctx);
   const route = ctx.registered.routes.find((r) => r.path === "/geocode/reverse");
   if (!route) throw new Error("Missing reverse route");
@@ -116,26 +124,66 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
     });
     return send.mock.calls[0]?.[0];
   };
-  return { local, hosted, order, reverse, cache, header, provider: getGeocodingProvider(ctx) };
+  return {
+    health,
+    local,
+    hosted,
+    order,
+    reverse,
+    cache,
+    header,
+    provider: getGeocodingProvider(ctx),
+  };
 }
 
 describe.each(adapters)("managed $name", (adapter) => {
   it("skips the German extract in Tokyo and never uses it as a last resort", async () => {
-    const { reverse, local, hosted, order } = harness(adapter);
+    const { reverse, local, hosted, order, health } = harness(adapter);
     expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
     order.pop();
     expect(await reverse(...tokyo)).toBeNull();
+    expect(health.isHealthy.mock.calls).toEqual([["geocoding-maptiler"]]);
     expect(local).not.toHaveBeenCalled();
     expect(hosted.calls).toHaveLength(1);
   });
 
+  it("falls through on a covered timeout, skips the cooling geocoder and accepts its empty recovery", async () => {
+    const { provider, local, hosted, health } = harness(adapter);
+    local.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+    expect(await provider.reverseGeocode(...berlin)).toMatchObject({
+      provider: "geocoding-maptiler",
+    });
+    expect(health.recordFailure).toHaveBeenCalledWith(
+      adapter.manifest.id,
+      expect.any(Number),
+      "timeout",
+      undefined,
+      true,
+    );
+    health.isHealthy.mockImplementation(async (id) => id !== adapter.manifest.id);
+    expect(await provider.reverseGeocode(...berlin)).toMatchObject({
+      provider: "geocoding-maptiler",
+    });
+    expect(await provider.geocode("Tokyo")).toMatchObject([{ provider: "geocoding-maptiler" }]);
+    expect(await provider.autocomplete("Tokyo")).toMatchObject([
+      { provider: "geocoding-maptiler" },
+    ]);
+    expect(local).toHaveBeenCalledOnce();
+    health.isHealthy.mockResolvedValue(true);
+    expect(await provider.reverseGeocode(...berlin)).toBeNull();
+    expect(local).toHaveBeenCalledTimes(2);
+    expect(hosted.calls).toHaveLength(4);
+    expect(health.recordSuccess).toHaveBeenLastCalledWith(adapter.manifest.id, expect.any(Number));
+  });
+
   it("caches repeated outside lookups for a day", async () => {
-    const { reverse, local, hosted, cache, header } = harness(adapter);
+    const { reverse, local, hosted, cache, header, health } = harness(adapter);
     for (let i = 0; i < 2; i++) {
       expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
     }
     expect(local).not.toHaveBeenCalled();
     expect(hosted.calls).toHaveLength(1);
+    expect(health.isHealthy).toHaveBeenCalledOnce();
     expect([...cache.ttls.values()]).toEqual([86400]);
     expect(header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
   });

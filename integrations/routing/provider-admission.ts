@@ -1,8 +1,9 @@
 import {
   createLocalQuotaMeter,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type QuotaDecision,
 } from "@openmapx/integration-framework";
+import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
 import type { RoutingProvider } from "@openmapx/provider-kit/routing";
 
 const DEFAULT_REQUESTS_PER_MINUTE = 3_000;
@@ -74,7 +75,7 @@ export function routingAdmissionFor(config: object) {
  * stays metered (each replica then admits up to the full budget).
  */
 export function createRoutingProviderAdmission(
-  ctx: Pick<IntegrationContext, "config" | "upstreamRuntime">,
+  ctx: Pick<HostIntegrationContext, "config" | "upstreamRuntime" | "providerHealth">,
 ) {
   const runtime = ctx.upstreamRuntime;
   const localMeter = createLocalQuotaMeter();
@@ -114,39 +115,26 @@ export function createRoutingProviderAdmission(
    * read through unchanged.
    */
   function admitted(provider: RoutingProvider, integrationId: string): RoutingProvider {
-    if (!runtime) return provider;
+    if (!runtime && !ctx.providerHealth) return provider;
     const admit = admitFor(integrationId, provider);
+    const run = <T>(call: () => Promise<T>) =>
+      runWithProviderHealth(ctx.providerHealth, integrationId, call, admit);
     const wrapped = Object.create(provider) as {
       -readonly [K in keyof RoutingProvider]: RoutingProvider[K];
     };
-    wrapped.getRoute = async (...args) => {
-      await admit();
-      return provider.getRoute(...args);
-    };
+    wrapped.getRoute = (...args) => run(() => provider.getRoute(...args));
     const { optimizeRoute, getMatch, getMatrix, getIsochrone } = provider;
     if (getIsochrone) {
-      wrapped.getIsochrone = async (...args) => {
-        await admit();
-        return getIsochrone.apply(provider, args);
-      };
+      wrapped.getIsochrone = (...args) => run(() => getIsochrone.apply(provider, args));
     }
     if (optimizeRoute) {
-      wrapped.optimizeRoute = async (...args) => {
-        await admit();
-        return optimizeRoute.apply(provider, args);
-      };
+      wrapped.optimizeRoute = (...args) => run(() => optimizeRoute.apply(provider, args));
     }
     if (getMatch) {
-      wrapped.getMatch = async (...args) => {
-        await admit();
-        return getMatch.apply(provider, args);
-      };
+      wrapped.getMatch = (...args) => run(() => getMatch.apply(provider, args));
     }
     if (getMatrix) {
-      wrapped.getMatrix = async (...args) => {
-        await admit();
-        return getMatrix.apply(provider, args);
-      };
+      wrapped.getMatrix = (...args) => run(() => getMatrix.apply(provider, args));
     }
     return wrapped;
   }

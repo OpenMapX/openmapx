@@ -20,8 +20,8 @@ import { ProviderHealth } from "../index.js";
 
 /**
  * In-memory Redis double. The host computes whether an outcome counts toward
- * opening the circuit and passes that flag as the last transition argument;
- * the Lua script only ever opens a circuit on counted failures.
+ * opening the circuit. ARGV[14] is the counted flag, followed by the request
+ * for an immediate cooldown. The command starts with two keys.
  */
 class FakeRedis {
   readonly counted: string[] = [];
@@ -29,7 +29,7 @@ class FakeRedis {
   defineCommand(name: string): void {
     (this as unknown as Record<string, unknown>)[name] = async (...args: string[]) => {
       if (name === "providerHealthTransition" && args[2] === "failure")
-        this.counted.push(itemAt(args, args.length - 1));
+        this.counted.push(itemAt(args, 2 + 13));
       return "";
     };
   }

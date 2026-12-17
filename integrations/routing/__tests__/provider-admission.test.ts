@@ -194,3 +194,78 @@ describe("routing provider admission", () => {
     expect(engine.getRoute).toHaveBeenCalledOnce();
   });
 });
+
+describe("routing provider cooldown", () => {
+  const germany = [
+    {
+      outer: [
+        [
+          [5, 47],
+          [16, 47],
+          [16, 56],
+          [5, 56],
+          [5, 47],
+        ] as [number, number][],
+      ],
+      exclusions: [],
+    },
+  ];
+  function chain() {
+    const local = provider("routing-local", 1);
+    const hosted = provider("routing-hosted", 2);
+    const { runtime, consumeQuota } = fakeRuntime(50);
+    const health = {
+      isHealthy: vi.fn(async (_id: string) => true),
+      recordSuccess: vi.fn(async () => {}),
+      recordFailure: vi.fn(async () => {}),
+      getSnapshot: vi.fn(),
+    };
+    const directions = createRoutingHandlerEnvironment({
+      routingProviders: [{ ...local.fixture, getCoverage: () => germany }, hosted.fixture],
+      contextOverrides: { providerHealth: health, upstreamRuntime: runtime },
+    }).getHandler("/directions");
+    async function route(waypoints = "13.3,52.5;13.4,52.5") {
+      const reply = createRoutingTestReply();
+      await directions({ query: { waypoints, mode: "driving" } }, reply);
+      return reply;
+    }
+    return { local, hosted, health, route, consumeQuota };
+  }
+
+  it("skips a timed-out covered engine before admission until it can answer no route", async () => {
+    const { local, hosted, health, route, consumeQuota } = chain();
+    local.getRoute.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+    expect((await route()).body).toMatchObject({ provider: "routing-hosted" });
+    expect(health.recordFailure).toHaveBeenCalledWith(
+      "routing-local",
+      expect.any(Number),
+      "timeout",
+      undefined,
+      true,
+    );
+    health.isHealthy.mockResolvedValueOnce(false);
+    expect((await route()).body).toMatchObject({ provider: "routing-hosted" });
+    expect(local.getRoute).toHaveBeenCalledOnce();
+    expect(consumeQuota).toHaveBeenCalledTimes(3);
+    expect((await route()).body).toMatchObject({ provider: "routing-local", routes: [] });
+    expect(hosted.getRoute).toHaveBeenCalledTimes(2);
+    expect(health.isHealthy.mock.calls.flat()).toEqual([
+      "routing-local",
+      "routing-hosted",
+      "routing-local",
+      "routing-hosted",
+      "routing-local",
+    ]);
+  });
+
+  it("never takes a deferred probe ahead of a complete answer or uses a down last resort", async () => {
+    const { local, hosted, health, route } = chain();
+    const outside = "139.7,35.6;139.8,35.6";
+    expect((await route(outside)).body).toMatchObject({ provider: "routing-hosted" });
+    expect(health.isHealthy.mock.calls).toEqual([["routing-hosted"]]);
+    hosted.getRoute.mockRejectedValueOnce(new Error("down"));
+    health.isHealthy.mockImplementation(async (id) => id !== "routing-local");
+    expect((await route(outside)).code).toBe(502);
+    expect(local.getRoute).not.toHaveBeenCalled();
+  });
+});

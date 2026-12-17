@@ -11,6 +11,7 @@ import {
   parseProviderRecords,
   raceCallerAbort,
   runWithProviderDeadline,
+  runWithProviderHealth,
 } from "../provider-execution";
 
 describe("provider execution", () => {
@@ -41,6 +42,49 @@ describe("provider execution", () => {
     });
     controller.abort();
     await expect(work).rejects.toBeInstanceOf(ProviderCancelledError);
+  });
+});
+
+describe("runWithProviderHealth", () => {
+  const health = () => ({
+    isHealthy: vi.fn(async () => true),
+    heldProbe: () => "trial",
+    releaseProbe: vi.fn(),
+    recordSuccess: vi.fn(),
+    recordFailure: vi.fn(),
+    getSnapshot: vi.fn(),
+  });
+
+  it("returns a cancelled probe without recording a failure", async () => {
+    const tracker = health();
+    await expect(
+      runWithProviderHealth(tracker, "a", async () => {
+        throw new ProviderRetiredError();
+      }),
+    ).rejects.toBeInstanceOf(ProviderRetiredError);
+    expect(tracker.releaseProbe).toHaveBeenCalledWith("a", "trial");
+    expect(tracker.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ status: 429 }, "quota", false],
+    [{ status: 400 }, "connection", false],
+    [{ status: 503 }, "upstream_5xx", true],
+    [new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }), "connection", true],
+  ] as const)("records %j as %s with immediate cooldown %s", async (error, outcome, immediate) => {
+    const tracker = health();
+    await expect(
+      runWithProviderHealth(tracker, "a", async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(tracker.recordFailure).toHaveBeenCalledWith(
+      "a",
+      expect.any(Number),
+      outcome,
+      undefined,
+      immediate,
+    );
   });
 });
 

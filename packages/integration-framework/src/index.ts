@@ -453,6 +453,7 @@ export {
   withinZoom,
   wrapSiteResult,
 } from "./site-orchestrator";
+export { isStadiaValhalla } from "./stadia";
 // `useIntegrationRegistry` and `IntegrationRegistryContext` live in the
 // `/react` subpath — pulling them into this barrel would force every
 // consumer (CLI, API, server-side code) to ship `react` even when they

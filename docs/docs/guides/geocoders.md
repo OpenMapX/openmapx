@@ -35,6 +35,8 @@ Keep the imported database or index aligned with the current extract when switch
 
 Text searches and autocomplete can still reach the next listed geocoder on an empty answer. A location hint only affects ranking. Remove hosted providers that must never receive queries. OpenMapX caches reverse lookups for a day to save hosted quota. Nearby points on opposite sides of a known extract boundary use separate cache entries.
 
+After a timeout, a connection outage or a server error, the [provider circuit breaker](../administration/monitoring.md#transit-provider-health) skips that geocoding integration for five minutes before allowing one retry. This applies across text search, autocomplete and reverse lookup.
+
 If the results come from another provider, check the selected order, the provider's **Health** tab and the local query examples below. During a switch, keep the previous index until you have verified the replacement.
 
 The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when local MOTIS is unavailable or returns no match.
