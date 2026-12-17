@@ -1,4 +1,4 @@
-import { bicycleOptions, type LngLat, type RoutingOptions } from "@openmapx/core";
+import { bicycleOptions, type LngLat, parseEngineJson, type RoutingOptions } from "@openmapx/core";
 import type { IntegrationContext, RoutingProvider } from "@openmapx/integration-framework";
 import { mapBrouterRoute } from "./mapper.js";
 
@@ -106,7 +106,7 @@ export function createBrouterProvider(ctx: IntegrationContext, endpoint: string)
         if (isNoRouteAnswer(response.status, response.body)) throw new BrouterNoRouteError();
         if (response.status < 200 || response.status >= 300)
           throw new Error(`BRouter error ${response.status}`);
-        return mapBrouterRoute(JSON.parse(response.body) as unknown, waypoints, options);
+        return mapBrouterRoute(parseEngineJson(response.body), waypoints, options);
       };
       let route: Awaited<ReturnType<typeof acquire>>;
       try {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseEngineJson } from "@openmapx/core";
 import { drivingSideIn } from "./driving-side.js";
 import { requestValhallaIsochrone } from "./isochrone.js";
 import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
@@ -140,7 +141,7 @@ function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaC
           settings.authenticated ? undefined : detail,
         );
       }
-      return JSON.parse(response.body) as T;
+      return parseEngineJson<T>(response.body);
     },
   };
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  DEFAULT_FETCH_JSON_MAX_BYTES,
+  configuredJsonMaxBytes,
   DEFAULT_FETCH_TIMEOUT_MS,
   FetchJsonHttpError,
   hasPotentiallyCredentialBearingHeaders,
@@ -168,8 +168,9 @@ export function createHttpClient(
   };
   const readJson = <T>(response: Response, options?: HttpClientOptions) =>
     readBoundedJsonResponse<T>(response, {
-      maxBytes: options?.maxResponseBytes ?? DEFAULT_FETCH_JSON_MAX_BYTES,
+      maxBytes: options?.maxResponseBytes ?? configuredJsonMaxBytes(),
       label: "integration HTTP response",
+      sensitive: !!policy.authorization,
     });
   const urlFor = (url: string, options?: HttpClientOptions) => {
     const parsed = new URL(url);
@@ -248,6 +249,7 @@ export function createHttpClient(
     const body = await readBoundedJsonResponse<T>(new Response(stream, { headers }), {
       maxBytes: options.maxBytes,
       label: "integration HTTP response",
+      sensitive: !!policy.authorization,
       signal,
     });
     return {
@@ -283,7 +285,7 @@ export function createHttpClient(
           try {
             const cached = await withDeadline(redis.get(cacheKey));
             if (cached) {
-              const maxBytes = options.maxResponseBytes ?? DEFAULT_FETCH_JSON_MAX_BYTES;
+              const maxBytes = options.maxResponseBytes ?? configuredJsonMaxBytes();
               if (Buffer.byteLength(cached, "utf8") <= maxBytes) return JSON.parse(cached) as T;
             }
           } catch {
@@ -297,7 +299,7 @@ export function createHttpClient(
           cacheKey,
           cacheTtl,
           options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
-          options.maxResponseBytes ?? DEFAULT_FETCH_JSON_MAX_BYTES,
+          options.maxResponseBytes ?? configuredJsonMaxBytes(),
         ].join(":");
         return integrationSingleFlight.run(
           flightKey,

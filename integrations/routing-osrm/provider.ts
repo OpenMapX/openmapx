@@ -1,4 +1,3 @@
-import type { HttpClient } from "@openmapx/integration-framework";
 /**
  * OSRM routing service client (car routing).
  * Default: public OSRM demo server. Override via the self-hosted `osrm` service
@@ -6,7 +5,14 @@ import type { HttpClient } from "@openmapx/integration-framework";
  */
 
 import type { DirectionsResult, Route, RouteLeg, RouteStep, TravelMode } from "@openmapx/core";
-import { DEFAULT_FETCH_JSON_MAX_BYTES, FetchJsonHttpError, USER_AGENT } from "@openmapx/core";
+import {
+  configuredJsonMaxBytes,
+  FetchJsonHttpError,
+  parseEngineJson,
+  USER_AGENT,
+} from "@openmapx/core";
+import { parseRetryAfterMs } from "@openmapx/core/retry-after";
+import type { HttpClient } from "@openmapx/integration-framework";
 import type {
   ManeuverLane,
   ManeuverSign,
@@ -40,15 +46,20 @@ async function fetchOsrmPath<T>(
   label: string,
   emptyCodes?: ReadonlySet<string>,
 ): Promise<T | null> {
-  const { status, body } = await http.getText(url.toString(), {
+  const { status, body, headers } = await http.getText(url.toString(), {
     headers: { "User-Agent": USER_AGENT },
-    maxBytes: DEFAULT_FETCH_JSON_MAX_BYTES,
+    maxBytes: configuredJsonMaxBytes(),
+    responseHeaders: ["retry-after"],
     contentTypes: ["application/json"],
     fallbackContentType: "application/json",
   });
-  if (status >= 200 && status < 300) return JSON.parse(body) as T;
+  if (status >= 200 && status < 300) return parseEngineJson<T>(body);
   if (status === 400 && emptyCodes?.has(osrmErrorCode(body) ?? "")) return null;
-  throw new FetchJsonHttpError(`${label} error ${status}`, status);
+  throw new FetchJsonHttpError(
+    `${label} error ${status}`,
+    status,
+    parseRetryAfterMs(headers["retry-after"]) ?? undefined,
+  );
 }
 
 /** The `code` of an OSRM error body, when it has one. */

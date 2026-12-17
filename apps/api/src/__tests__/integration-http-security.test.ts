@@ -1,9 +1,13 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createPhotonService } from "@integrations/geocoding-photon/provider";
+import { createOsrmService } from "@integrations/routing-osrm/provider";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
 import { integrationHttpPolicy } from "../utils/integration-http-policy";
+import { assertIntegrationHttpDestination } from "../utils/integration-http-transport";
+import { createIntegrationLogger } from "../utils/integration-logger";
 
 const lookup = vi.hoisted(() => vi.fn());
 vi.mock("node:dns/promises", () => ({ lookup }));
@@ -239,9 +243,18 @@ it("sends engine authorization only to its configured origin and drops it across
   const client = createHttpClient(logger, policy);
   try {
     await client.get(endpoint);
-    await client.get(otherOrigin);
-    await client.get(`${endpoint}/start`);
-    expect(received).toEqual([token, undefined, token, undefined]);
+    for (const url of [otherOrigin, `${endpoint}/start`])
+      await expect(client.get(url)).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+    expect(received).toEqual([token, token]);
+    // Even when the second origin is independently allowed, it gets no secret.
+    const allowed = createHttpClient(logger, { ...policy, engineOrigins: [endpoint, otherOrigin] });
+    try {
+      await allowed.get(otherOrigin);
+      await allowed.get(`${endpoint}/start`);
+      expect(received).toEqual([token, token, undefined, token, undefined]);
+    } finally {
+      await allowed.dispose();
+    }
     await expect(client.get("http://10.1.1.1")).rejects.toMatchObject({
       code: "HTTP_DESTINATION_REFUSED",
     });
@@ -253,5 +266,78 @@ it("sends engine authorization only to its configured origin and drops it across
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  }
+});
+
+it.each([
+  "169.254.169.254",
+  "169.254.1.1",
+  "fe80::1",
+  "fd00:ec2::254",
+  "::ffff:169.254.169.254",
+  "100.100.100.200",
+  "168.63.129.16",
+])("rejects engine DNS answers containing %s", async (address) => {
+  lookup.mockResolvedValue([
+    { address: "192.168.10.1", family: 4 },
+    { address, family: address.includes(":") ? 6 : 4 },
+  ]);
+  const origin = "https://engine.test";
+  await expect(
+    assertIntegrationHttpDestination(origin, { engineOrigins: [origin] }),
+  ).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+});
+
+it("keeps status, retry delay and size limits without logging echoed endpoint credentials", async () => {
+  const token = "Custom fixture-secret";
+  let status = 200;
+  const server = createServer((req, res) => {
+    res
+      .writeHead(status, {
+        "content-type": status === 200 ? "application/json" : "text/html",
+        "retry-after": "12",
+      })
+      .end(status === 200 ? req.headers.authorization : "<html>error</html>");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const client = createHttpClient(createNoopLogger(), {
+    engineOrigins: [origin],
+    authorization: { origin, value: token },
+  });
+  const osrm = createOsrmService(client, origin);
+  const photon = createPhotonService(client, () => [
+    { url: origin, source: "setting", sourceId: "photon", rejectRedirects: true },
+  ]);
+  const route = () =>
+    osrm.getRoute(
+      [
+        [6, 50],
+        [6.1, 50.1],
+      ],
+      "driving",
+    );
+  const search = () => photon.geocode("Aachen", "de");
+  const warn = vi.fn();
+  const logger = createIntegrationLogger("routing", { log: { warn } } as never);
+  try {
+    await route().catch((error) => logger.warn("routing provider failed", error));
+    const logged = warn.mock.calls[0]?.[0].err;
+    expect(logged.message).toBe("invalid response payload");
+    expect(logged.stack).not.toContain(token);
+    expect(logged.cause).toBeUndefined();
+    await expect(client.get(origin)).rejects.toThrow(/^invalid response payload$/);
+    for (status of [401, 429]) {
+      for (const call of [route, search])
+        await expect(call()).rejects.toMatchObject({ status, retryAfterMs: 12000 });
+    }
+    status = 200;
+    vi.stubEnv("OPENMAPX_FETCH_JSON_MAX_BYTES", "5");
+    for (const call of [route, search, () => client.get(origin)])
+      await expect(call()).rejects.toThrow(/too large/);
+  } finally {
+    await client.dispose();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

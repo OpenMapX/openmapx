@@ -1,4 +1,5 @@
 export {
+  configuredJsonMaxBytes,
   DEFAULT_FETCH_ERROR_MAX_BYTES,
   DEFAULT_FETCH_JSON_MAX_BYTES,
   DEFAULT_FETCH_TIMEOUT_MS,
@@ -7,6 +8,7 @@ export {
   fetchJson,
   hasPotentiallyCredentialBearingHeaders,
   isJsonMediaType,
+  parseEngineJson,
   readBoundedJsonResponse,
   readBoundedResponseText,
 } from "./fetchJson";

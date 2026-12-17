@@ -6,12 +6,14 @@ import type {
   SearchResult,
 } from "@openmapx/core";
 import {
+  configuredJsonMaxBytes,
   coordinateId,
-  DEFAULT_FETCH_JSON_MAX_BYTES,
   FetchJsonHttpError,
   normalizeSearchTerm,
+  parseEngineJson,
   resolvePoiIconPath,
 } from "@openmapx/core";
+import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type { HttpClient, PhotonEndpoint } from "@openmapx/integration-framework";
 import {
   type GeocodingBias,
@@ -134,15 +136,21 @@ async function fetchPhoton(
 
   const options = { timeoutMs: 4000, headers: { "Accept-Language": lang } };
   if (!endpoint.rejectRedirects) return http.get<PhotonResponse>(url.toString(), options);
-  const response = await http.getResponse<PhotonResponse>(url.toString(), {
+  const response = await http.getText(url.toString(), {
     ...options,
     redirect: "error",
-    maxBytes: DEFAULT_FETCH_JSON_MAX_BYTES,
+    discardErrorBody: true,
+    maxBytes: configuredJsonMaxBytes(),
+    responseHeaders: ["retry-after"],
     contentTypes: ["application/json", "application/geo+json"],
   });
   if (response.status < 200 || response.status >= 300)
-    throw new FetchJsonHttpError(`Photon error ${response.status}`, response.status);
-  return response.body;
+    throw new FetchJsonHttpError(
+      `Photon error ${response.status}`,
+      response.status,
+      parseRetryAfterMs(response.headers["retry-after"]) ?? undefined,
+    );
+  return parseEngineJson<PhotonResponse>(response.body);
 }
 
 function language(endpoint: PhotonEndpoint, lang?: string): string {
