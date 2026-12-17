@@ -210,7 +210,7 @@ export function createHttpClient(
       await response.body?.cancel().catch(() => {});
       // Provider keys often sit in the query string, so the message never names the URL.
       throw new FetchJsonHttpError(
-        `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
+        `HTTP ${response.status}${!policy.authorization && response.statusText ? ` ${response.statusText}` : ""}`,
         response.status,
         parseRetryAfterMs(response.headers.get("retry-after")) ?? undefined,
       );
@@ -274,7 +274,7 @@ export function createHttpClient(
     async get<T>(url: string, options?: HttpClientOptions): Promise<T> {
       const u = urlFor(url, options);
 
-      if (options?.cache?.ttl) {
+      if (options?.cache?.ttl && policy.authorization?.origin !== u.origin) {
         await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options));
         const cacheKey = httpCacheKey(u.toString(), options?.headers);
         const cacheTtl = options.cache.ttl;

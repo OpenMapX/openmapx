@@ -18,6 +18,12 @@
         "type": "boolean",
         "default": true
       },
+      "endpointAuthorization": {
+        "type": "string",
+        "title": "Endpoint authorization",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured MOTIS server, never the Transitous fallback.",
+        "x-openmapx-secret": true
+      },
       "endpoint": {
         "type": "string",
         "title": "Local MOTIS endpoint URL",

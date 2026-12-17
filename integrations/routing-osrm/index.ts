@@ -4,15 +4,12 @@ import {
   resolveIntegrationContributors,
   withRoutingContributors,
 } from "@openmapx/integration-framework";
-import { osrmService, setOsrmUrl } from "./provider.js";
+import { createOsrmService } from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
-  let managed = false;
-  ctx.onActivate(() => {
-    const endpoint = ctx.resolvePlatformEndpoint("osrm");
-    managed = endpoint?.source === "service";
-    setOsrmUrl(endpoint?.url);
-  });
+  const endpoint = ctx.resolvePlatformEndpoint("osrm");
+  const managed = endpoint?.source === "service";
+  const osrmService = createOsrmService(ctx.http, endpoint?.url);
 
   ctx.registerRoutingProvider(
     withRoutingContributors(

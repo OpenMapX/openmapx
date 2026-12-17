@@ -1,5 +1,6 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeIdFromGid, mapLayer, peliasService, setPeliasUrl } from "./provider.js";
+import { createPeliasService, makeIdFromGid, mapLayer } from "./provider.js";
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
@@ -10,11 +11,9 @@ function mockOk(data: unknown) {
 beforeEach(() => {
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
-  setPeliasUrl("http://pelias.test");
 });
 
 afterEach(() => {
-  setPeliasUrl("http://localhost:4300");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -224,3 +223,8 @@ describe("Pelias features that cannot be shown", () => {
     await expect(peliasService.geocode("cafe")).rejects.toThrow(/no usable records/);
   });
 });
+
+const peliasService = createPeliasService(
+  fetchFixtureHttpClient((url, init) => fetch(url, init)),
+  "http://pelias.test",
+);

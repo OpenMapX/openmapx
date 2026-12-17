@@ -206,3 +206,52 @@ describe("integration HTTP destinations", () => {
     }
   });
 });
+
+it("sends engine authorization only to its configured origin and drops it across redirects", async () => {
+  const token = "Bearer fixture-private";
+  const received: (string | undefined)[] = [];
+  const other = createServer((req, res) => {
+    received.push(req.headers.authorization);
+    res.writeHead(200, { "content-type": "application/json" }).end("{}");
+  });
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const otherOrigin = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  const engine = createServer((req, res) => {
+    received.push(req.headers.authorization);
+    if (req.url === "/start") res.writeHead(302, { location: otherOrigin }).end();
+    else if (req.url === "/failed") res.writeHead(401, token).end(token);
+    else res.writeHead(200, { "content-type": "application/json" }).end("{}");
+  });
+  await new Promise<void>((resolve) => engine.listen(0, "127.0.0.1", resolve));
+  const endpoint = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const policy = integrationHttpPolicy(
+    {
+      id: "routing-osrm",
+      isBuiltIn: true,
+      manifest: { endpointConfigKeys: { osrm: "endpoint" } },
+      config: { endpoint, endpointAuthorization: token, unrelated: "http://10.1.1.1" },
+    },
+    new Map(),
+    {},
+  );
+  const logger = createNoopLogger();
+  const warn = vi.spyOn(logger, "warn");
+  const client = createHttpClient(logger, policy);
+  try {
+    await client.get(endpoint);
+    await client.get(otherOrigin);
+    await client.get(`${endpoint}/start`);
+    expect(received).toEqual([token, undefined, token, undefined]);
+    await expect(client.get("http://10.1.1.1")).rejects.toMatchObject({
+      code: "HTTP_DESTINATION_REFUSED",
+    });
+    await expect(client.get(`${endpoint}/failed`)).rejects.toThrow(/^HTTP 401$/);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+  } finally {
+    await client.dispose();
+    for (const server of [engine, other]) {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+});

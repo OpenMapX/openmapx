@@ -1,15 +1,11 @@
+import type { HttpClient } from "@openmapx/integration-framework";
 /**
  * Pelias geocoding client (self-hosted).
  * Set PELIAS_URL to your Pelias instance (e.g. http://localhost:4300).
  * https://github.com/pelias/pelias
  */
 
-import {
-  type AutocompleteResult,
-  fetchJson,
-  type ReverseGeocodingResult,
-  type SearchResult,
-} from "@openmapx/core";
+import type { AutocompleteResult, ReverseGeocodingResult, SearchResult } from "@openmapx/core";
 import {
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
@@ -17,14 +13,7 @@ import {
   usableGeocoderRecords,
 } from "@openmapx/provider-kit/geocoding";
 
-// Populated by setup(ctx); see setPeliasUrl.
 const DEFAULT_PELIAS_URL = "http://localhost:4300";
-let PELIAS_URL = DEFAULT_PELIAS_URL;
-
-/** The instance to query; undefined restores the default. */
-export function setPeliasUrl(url: string | undefined): void {
-  PELIAS_URL = url ?? DEFAULT_PELIAS_URL;
-}
 
 interface PeliasGeometry {
   coordinates: [number, number];
@@ -101,83 +90,85 @@ export function mapLayer(layer: string): SearchResult["type"] {
   return "poi";
 }
 
-async function fetchPelias(path: string, params: Record<string, string>): Promise<PeliasResponse> {
-  const url = new URL(`${PELIAS_URL}${path}`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+export function createPeliasService(http: HttpClient, PELIAS_URL = DEFAULT_PELIAS_URL) {
+  async function fetchPelias(
+    path: string,
+    params: Record<string, string>,
+  ): Promise<PeliasResponse> {
+    const url = new URL(`${PELIAS_URL}${path}`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-  return fetchJson<PeliasResponse>(url.toString(), {
-    timeoutMs: 4_000,
-    userAgent: null,
-    errorMessage: ({ status }) => `Pelias error ${status}: ${url.toString()}`,
-  });
-}
-
-export const peliasService = {
-  async geocode(query: string, lang?: string): Promise<SearchResult[]> {
-    const params: Record<string, string> = { text: query, size: "10" };
-    if (lang) params.lang = lang;
-    const data = await fetchPelias("/v1/search", params);
-    return usable(data.features, (p) => p.label).map(({ record: f, coordinates }) => ({
-      id: makeIdFromGid(f.properties.gid),
-      label: f.properties.label,
-      coordinates,
-      type: mapLayer(f.properties.layer),
-      confidence: f.properties.confidence,
-    }));
-  },
-
-  async reverseGeocode(
-    lat: number,
-    lng: number,
-    lang?: string,
-    inExtract = false,
-  ): Promise<ReverseGeocodingResult | null> {
-    const params: Record<string, string> = {
-      "point.lat": String(lat),
-      "point.lon": String(lng),
-      size: "1",
-    };
-    if (lang) params.lang = lang;
-    const data = await fetchPelias("/v1/reverse", params);
-    if (
-      inExtract &&
-      (data.geocoding?.errors?.length ||
-        !Array.isArray(data.features) ||
-        (data.features.length && !data.features[0]?.properties?.label))
-    ) {
-      throw new Error("Pelias reverse lookup failed");
-    }
-    const f = data.features[0];
-    if (!f) return null;
-
-    const p = f.properties;
-    const city = [p.locality, p.region].filter(Boolean).join(", ");
-    return { address: p.label, city };
-  },
-
-  async autocomplete(
-    query: string,
-    lang?: string,
-    bias?: GeocodingBias,
-  ): Promise<AutocompleteResult[]> {
-    const params: Record<string, string> = { text: query, size: "6" };
-    if (lang) params.lang = lang;
-    if (bias) {
-      params["focus.point.lat"] = String(bias.proximity[1]);
-      params["focus.point.lon"] = String(bias.proximity[0]);
-    }
-    const data = await fetchPelias("/v1/autocomplete", params);
-    return usable(data.features, (p) => p.name).map(({ record: f, coordinates }) => {
-      const p = f.properties;
-      const sublabelParts = [p.locality, p.region, p.country].filter(Boolean);
-      const sublabel = sublabelParts.length > 0 ? sublabelParts.join(", ") : undefined;
-      return {
-        id: makeIdFromGid(p.gid),
-        label: p.name,
-        sublabel,
-        coordinates,
-        type: mapLayer(p.layer),
-      };
+    return http.get<PeliasResponse>(url.toString(), {
+      timeoutMs: 4_000,
     });
-  },
-} satisfies GeocodingProviderImpl;
+  }
+  return {
+    async geocode(query: string, lang?: string): Promise<SearchResult[]> {
+      const params: Record<string, string> = { text: query, size: "10" };
+      if (lang) params.lang = lang;
+      const data = await fetchPelias("/v1/search", params);
+      return usable(data.features, (p) => p.label).map(({ record: f, coordinates }) => ({
+        id: makeIdFromGid(f.properties.gid),
+        label: f.properties.label,
+        coordinates,
+        type: mapLayer(f.properties.layer),
+        confidence: f.properties.confidence,
+      }));
+    },
+
+    async reverseGeocode(
+      lat: number,
+      lng: number,
+      lang?: string,
+      inExtract = false,
+    ): Promise<ReverseGeocodingResult | null> {
+      const params: Record<string, string> = {
+        "point.lat": String(lat),
+        "point.lon": String(lng),
+        size: "1",
+      };
+      if (lang) params.lang = lang;
+      const data = await fetchPelias("/v1/reverse", params);
+      if (
+        inExtract &&
+        (data.geocoding?.errors?.length ||
+          !Array.isArray(data.features) ||
+          (data.features.length && !data.features[0]?.properties?.label))
+      ) {
+        throw new Error("Pelias reverse lookup failed");
+      }
+      const f = data.features[0];
+      if (!f) return null;
+
+      const p = f.properties;
+      const city = [p.locality, p.region].filter(Boolean).join(", ");
+      return { address: p.label, city };
+    },
+
+    async autocomplete(
+      query: string,
+      lang?: string,
+      bias?: GeocodingBias,
+    ): Promise<AutocompleteResult[]> {
+      const params: Record<string, string> = { text: query, size: "6" };
+      if (lang) params.lang = lang;
+      if (bias) {
+        params["focus.point.lat"] = String(bias.proximity[1]);
+        params["focus.point.lon"] = String(bias.proximity[0]);
+      }
+      const data = await fetchPelias("/v1/autocomplete", params);
+      return usable(data.features, (p) => p.name).map(({ record: f, coordinates }) => {
+        const p = f.properties;
+        const sublabelParts = [p.locality, p.region, p.country].filter(Boolean);
+        const sublabel = sublabelParts.length > 0 ? sublabelParts.join(", ") : undefined;
+        return {
+          id: makeIdFromGid(p.gid),
+          label: p.name,
+          sublabel,
+          coordinates,
+          type: mapLayer(p.layer),
+        };
+      });
+    },
+  } satisfies GeocodingProviderImpl;
+}

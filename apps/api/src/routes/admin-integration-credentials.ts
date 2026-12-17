@@ -21,6 +21,7 @@ import { executeIntegrationHealthCheck } from "../services/integration-health";
 import { INTEGRATION_SETTINGS_NOT_APPLIED } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
 import { isSecretsConfigured, listSecrets, secretsKeyProblem } from "../services/secrets";
+import { requiredCredentials, validAuthorization } from "../utils/engine-endpoints";
 import { getAdminSession } from "../utils/require-admin";
 import { getSecretFields } from "../utils/validate-config-body";
 import { registerIntegrationAdminRoute } from "./admin-integration-contract";
@@ -42,7 +43,9 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
             enabled: i.enabled,
             secretFields: statuses.length,
             vaultStored: vault.length,
-            missingCredentials: statuses.filter((s) => s.source === "missing").length,
+            missingCredentials: requiredCredentials(i, statuses).filter(
+              (s) => s.source === "missing",
+            ).length,
           };
         }),
     );
@@ -86,6 +89,8 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
       return reply.status(400).send({ error: "value must be a non-empty string" });
     }
 
+    if (integration.isBuiltIn && key === "endpointAuthorization" && !validAuthorization(value))
+      return reply.status(400).send({ error: "Invalid Endpoint authorization header" });
     const keyProblem = secretsKeyProblem();
     if (keyProblem) {
       return reply.status(503).send({

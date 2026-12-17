@@ -7,6 +7,7 @@ import {
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import {
   type HttpClient,
+  motisFetch,
   TransitTripResolutionUnsupportedError,
 } from "@openmapx/integration-framework";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
@@ -29,30 +30,6 @@ const sameTime = (value: string | undefined, expected: string) =>
   Date.parse(value) === Date.parse(expected);
 const validPoint = (p: { lat: number; lon: number }) => latLngOrNull(p.lat, p.lon) !== null;
 
-/** Keep SDK serialization while applying the host's bounded HTTP transport. */
-function hostFetch(http: HttpClient): typeof fetch {
-  return async (input, init) => {
-    const request = new Request(input, init);
-    const options = {
-      headers: Object.fromEntries(request.headers),
-      signal: request.signal,
-      maxBytes: 8 * 1024 * 1024,
-      contentTypes: ["application/json"],
-    };
-    const result =
-      request.method === "GET"
-        ? await http.getResponse(request.url, options)
-        : request.method === "POST"
-          ? await http.postResponse(request.url, await request.json(), options)
-          : undefined;
-    if (!result) throw new Error("Unsupported MOTIS request method");
-    return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
-      status: result.status,
-      headers: { "Content-Type": "application/json" },
-    });
-  };
-}
-
 /** Reconstruct exact provider references with the provider's normal itinerary mapping. */
 export async function resolveMotisTrip(
   instance: MotisInstance,
@@ -74,7 +51,7 @@ export async function resolveMotisTrip(
 
   const sdkOptions = {
     client: instance.client,
-    ...(opts?.http ? { fetch: hostFetch(opts.http) } : {}),
+    ...(opts?.http ? { fetch: motisFetch(opts.http) } : {}),
   };
   const native: LegId[] = [];
   for (const ref of refs) {

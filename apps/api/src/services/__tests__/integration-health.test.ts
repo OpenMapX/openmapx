@@ -723,8 +723,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "geocoding-nominatim",
       statusId: "geocoding-nominatim",
-      config: { endpoint: "http://nominatim.lan:8080" },
-      probe: "http://nominatim.lan:8080/status",
+      config: { endpoint: "https://nominatim.lan:8080" },
+      probe: "https://nominatim.lan:8080/status",
       trustedHost: "nominatim.lan",
     },
     {
@@ -749,15 +749,15 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "routing-valhalla",
       statusId: "routing-valhalla:Valhalla",
-      config: { endpoint: "http://valhalla.lan:8002" },
-      probe: "http://valhalla.lan:8002/status",
+      config: { endpoint: "https://valhalla.lan:8002" },
+      probe: "https://valhalla.lan:8002/status",
       trustedHost: "valhalla.lan",
     },
     {
       id: "transit-motis",
       statusId: "transit-motis:MOTIS self-hosted",
-      config: { endpoint: "http://motis.lan:8080" },
-      probe: "http://motis.lan:8080/api/v1/health",
+      config: { endpoint: "https://motis.lan:8080" },
+      probe: "https://motis.lan:8080/api/v1/health",
       trustedHost: "motis.lan",
     },
     {
@@ -771,7 +771,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       id: "live-transit-motis",
       statusId: "live-transit-motis:MOTIS self-hosted",
       services: { motis: "http://motis:8080" },
-      config: { endpoint: "http://motis.lan:8080" },
+      config: { endpoint: "https://motis.lan:8080" },
       probe: "http://motis:8080/api/v1/health",
       trustedHost: "motis",
     },
@@ -783,8 +783,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "bike-sharing",
       statusId: "bike-sharing:MOTIS self-hosted",
-      env: { MOTIS_URL: "http://motis.lan:8080" },
-      probe: "http://motis.lan:8080/api/v1/health",
+      env: { MOTIS_URL: "https://motis.lan:8080" },
+      probe: "https://motis.lan:8080/api/v1/health",
       trustedHost: "motis.lan",
     },
   ])(
@@ -836,6 +836,62 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       status: "unconfigured",
       url,
     });
+  });
+
+  it.each([
+    ["Bearer correct", "up"],
+    ["Bearer wrong", "down"],
+    [undefined, "down"],
+  ] as const)("checks the configured engine with %s", async (endpointAuthorization, expected) => {
+    coreServerMocks.safeFetchStatus.mockImplementation(
+      async (_url: string, options: { headers: Record<string, string> }) => ({
+        status: options.headers.Authorization === "Bearer correct" ? 200 : 401,
+      }),
+    );
+    const integration = manifestIntegration(
+      "routing-osrm",
+      {},
+      { endpoint: "https://remote.test/osrm", endpointAuthorization },
+    );
+    const result = await executeIntegrationHealthCheck(integration);
+    expect(result[0]?.status).toBe(expected);
+    expect(JSON.stringify(result)).not.toContain("Bearer");
+    if (endpointAuthorization)
+      expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
+        expect.stringContaining("https://remote.test/osrm/"),
+        expect.objectContaining({
+          allowedRedirectOrigin: "https://remote.test",
+          headers: expect.objectContaining({ Authorization: endpointAuthorization }),
+        }),
+      );
+  });
+  it("rejects URL userinfo without probing and never exposes it", async () => {
+    const result = await executeIntegrationHealthCheck(
+      manifestIntegration(
+        "routing-osrm",
+        {},
+        { endpoint: "https://mapper:fixture-secret@remote.test" },
+      ),
+    );
+    expect(result[0]?.status).toBe("down");
+    expect(JSON.stringify(result)).not.toMatch(/mapper|fixture-secret/);
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+  it("never forwards the MOTIS token to Transitous or includes it in probe failures", async () => {
+    coreServerMocks.safeFetchStatus.mockRejectedValue(new Error("Bearer fixture-token"));
+    const result = await executeIntegrationHealthCheck(
+      manifestIntegration(
+        "transit-motis",
+        {},
+        { endpoint: "https://remote.test", endpointAuthorization: "Bearer fixture-token" },
+      ),
+    );
+    expect(JSON.stringify(result)).not.toContain("fixture-token");
+    expect(
+      coreServerMocks.safeFetchStatus.mock.calls.map(
+        ([, options]) => options.headers.Authorization,
+      ),
+    ).toEqual(["Bearer fixture-token", undefined]);
   });
 
   it("probes an operator's private instance, sending its URL credentials as Basic auth", async () => {

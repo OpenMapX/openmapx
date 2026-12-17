@@ -1,13 +1,10 @@
 import type { GeocodingProvider, IntegrationContext } from "@openmapx/integration-framework";
-import { nominatimService, setNominatimUrl } from "./provider.js";
+import { createNominatimService } from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
-  let managed = false;
-  ctx.onActivate(() => {
-    const endpoint = ctx.resolvePlatformEndpoint("nominatim");
-    managed = endpoint?.source === "service";
-    setNominatimUrl(endpoint?.url);
-  });
+  const endpoint = ctx.resolvePlatformEndpoint("nominatim");
+  const managed = endpoint?.source === "service";
+  const nominatimService = createNominatimService(ctx.http, endpoint?.url);
 
   const reverseInExtract: GeocodingProvider["reverseGeocode"] = (lat, lng, lang) =>
     nominatimService.reverseGeocode(lat, lng, lang, true);

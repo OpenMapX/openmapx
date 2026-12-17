@@ -5,6 +5,7 @@ import {
   reverseGeocode as motisReverseGeocode,
 } from "@motis-project/motis-client";
 import type { AutocompleteResult, ReverseGeocodingResult, SearchResult } from "@openmapx/core";
+import { type HttpClient, motisFetch } from "@openmapx/integration-framework";
 import {
   formatAddress,
   type GeocodingBias,
@@ -33,6 +34,7 @@ const transitousInstance: MotisInstance = (() => {
   return { client, prefix: "mo:", provider: "mo" };
 })();
 
+let transport: HttpClient;
 let motisLocalBaseUrl: string | undefined;
 
 const motisLocalInstance: MotisInstance = (() => {
@@ -44,14 +46,15 @@ const motisLocalInstance: MotisInstance = (() => {
  * Set the self-hosted MOTIS base URL (called from setup()); undefined when the
  * deployment has none, so every lookup goes to Transitous directly.
  */
-export function setMotisLocalUrl(url: string | undefined): void {
+export function setMotisLocalUrl(url: string | undefined, http: HttpClient): void {
+  transport = http;
   motisLocalBaseUrl = url;
-  if (url) motisLocalInstance.client.setConfig({ baseUrl: url });
+  if (url) motisLocalInstance.client.setConfig({ fetch: motisFetch(transport), baseUrl: url });
 }
 
 /** Update the Transitous cloud base URL. */
 export function setTransitousUrl(url: string): void {
-  transitousInstance.client.setConfig({ baseUrl: url });
+  transitousInstance.client.setConfig({ fetch: motisFetch(transport), baseUrl: url });
 }
 
 /** Manifest sourceIds of the instance that answered. */
@@ -62,11 +65,13 @@ function sourceIdsFor(instance: MotisInstance): string[] {
 async function isMotisLocalReachable(): Promise<boolean> {
   if (!motisLocalBaseUrl) return false;
   try {
-    const res = await fetch(`${motisLocalBaseUrl}/api/v1/plan`, {
-      method: "HEAD",
-      signal: AbortSignal.timeout(2000),
+    const res = await transport.getText(`${motisLocalBaseUrl}/api/v1/health`, {
+      timeoutMs: 2000,
+      contentTypes: ["application/json", "text/plain"],
+      maxBytes: 65536,
+      discardErrorBody: true,
     });
-    return res.status < 500;
+    return res.status >= 200 && res.status < 300;
   } catch {
     return false;
   }

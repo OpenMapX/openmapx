@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { geocodingAdapterContract } from "./support/geocoding-adapter-contract.js";
 
@@ -20,7 +21,12 @@ function makeBerlinResult(overrides: Record<string, unknown> = {}) {
 
 async function loadModule() {
   vi.resetModules();
-  return import("@integrations/geocoding-nominatim/provider.js");
+  const { createNominatimService } = await import("@integrations/geocoding-nominatim/provider.js");
+  return {
+    nominatimService: createNominatimService(
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    ),
+  };
 }
 
 // geocode
@@ -138,7 +144,7 @@ describe("geocode", () => {
     mockFetch.mockResolvedValueOnce(mockNotOk(503));
     const { nominatimService } = await loadModule();
 
-    await expect(nominatimService.geocode("Berlin")).rejects.toThrow("Nominatim error 503");
+    await expect(nominatimService.geocode("Berlin")).rejects.toThrow("HTTP 503");
   });
 });
 
@@ -235,17 +241,10 @@ describe("reverseGeocode", () => {
       status: 503,
     });
 
-    vi.useFakeTimers();
-    try {
-      mockFetch.mockReturnValueOnce(new Promise<never>(() => {}));
-      const failure = expect(nominatimService.reverseGeocode(52.52, 13.37)).rejects.toMatchObject({
-        name: "TimeoutError",
-      });
-      await vi.advanceTimersByTimeAsync(4_000);
-      await failure;
-    } finally {
-      vi.useRealTimers();
-    }
+    mockFetch.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+    await expect(nominatimService.reverseGeocode(52.52, 13.37)).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
   });
 
   it("returns null when response contains error field", async () => {

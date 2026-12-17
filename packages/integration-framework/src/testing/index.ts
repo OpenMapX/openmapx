@@ -200,6 +200,25 @@ function asHttpResponse<T>(value: unknown): HttpResponse<T> {
   return { status: 200, headers: {}, body: value as T };
 }
 
+/** Adapt an existing Response fixture to the host GET methods used by engine adapters. */
+export function fetchFixtureHttpClient(
+  respond: (url: string, options: RequestInit) => Promise<Response>,
+): HttpClient {
+  return fakeHttpClient(async ({ method, url, options }) => {
+    const response = await respond(url, {
+      headers: options?.headers,
+      signal: options?.signal,
+      redirect:
+        options && "redirect" in options && options.redirect === "error" ? "error" : undefined,
+    });
+    if (method === "getText")
+      return { status: response.status, headers: {}, body: await response.text() };
+    if (!response.ok) throw new FetchJsonHttpError(`HTTP ${response.status}`, response.status);
+    const body = await response.json();
+    return method === "getResponse" ? { status: response.status, headers: {}, body } : body;
+  });
+}
+
 /**
  * An `HttpClient` that returns canned responses and records every call.
  * Unmatched requests throw, so an integration that reaches an un-stubbed

@@ -19,6 +19,12 @@
         "description": "Integration ids of the geocoders to ask, in order (fallback chain). Only listed geocoders are asked; an id that names no loaded geocoder is skipped. Also settable via INTEGRATION_GEOCODING_PROVIDER_ORDER.",
         "default": ["geocoding-maptiler"]
       },
+      "endpointAuthorization": {
+        "type": "string",
+        "title": "Endpoint authorization",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "x-openmapx-secret": true
+      },
       "nominatimUrl": {
         "type": "string",
         "title": "Nominatim lookup URL",

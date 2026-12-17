@@ -1,11 +1,15 @@
 import { services as coreServices } from "@openmapx/core/server";
+import { resolvePhotonEndpoints } from "@openmapx/integration-framework";
+import {
+  configuredEngine,
+  type EngineIntegration,
+  endpointKeys,
+  engineAuthorization,
+  engineUrlError,
+  isDefaultOrigin,
+  validAuthorization,
+} from "./engine-endpoints";
 import type { IntegrationHttpPolicy } from "./integration-http-transport";
-
-interface HttpIntegration {
-  id: string;
-  isBuiltIn: boolean;
-  config: Record<string, unknown>;
-}
 
 const coreServiceIds: ReadonlySet<string> = new Set(Object.values(coreServices.CORE_SERVICE_ID));
 
@@ -14,53 +18,9 @@ interface HttpServiceOwnership {
   serviceExtensionId?: (serviceId: string) => string | undefined;
 }
 
-/** Only these built-ins accept operator-selected HTTP backends outside resolved services. */
-const CONFIGURED_ENDPOINTS: Readonly<Record<string, readonly string[]>> = {
-  "backup-target-s3": ["endpoint"],
-  "routing-valhalla": ["endpoint"],
-  "routing-brouter": ["endpoint"],
-  "transit-otp": ["endpoint"],
-  "transit-motis": ["endpoint", "transitousUrl"],
-  "geocoding-entur": ["endpoint"],
-  "transit-entur": [
-    "journeyPlannerEndpoint",
-    "vehiclesEndpoint",
-    "geocoderEndpoint",
-    "nsrEndpoint",
-  ],
-  "live-transit-entur": ["journeyPlannerEndpoint", "vehiclesEndpoint"],
-  "transit-opentransportdata-ch": [
-    "ojpEndpoint",
-    "ojpFareEndpoint",
-    "fallbackEndpoint",
-    "gtfsSaEndpoint",
-    "gtfsRtEndpoint",
-    "siriSxEndpoint",
-    "siriSxUnplannedEndpoint",
-    "formationEndpoint",
-  ],
-  "overlay-nautical": [
-    "seamarkTileBase",
-    "depthWmsUrl",
-    "gebcoWmsUrl",
-    "noaaWmsUrl",
-    "kartverketWmsUrl",
-    "harbourApiUrl",
-  ],
-};
-
-const OPERATOR_ENDPOINTS: Readonly<Record<string, readonly (readonly [string, string?])[]>> = {
-  "routing-valhalla": [["VALHALLA_URL"]],
-  "transit-motis": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
-  "bike-sharing": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
-  "car-sharing": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
-  "scooter-sharing": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
-  routing: [["DATA_MANAGER_URL", "http://localhost:4000"]],
-};
-
 /** A generation's exact hosts, never wildcard patterns or an extension-supplied request bypass. */
 export function integrationHttpPolicy(
-  integration: HttpIntegration,
+  integration: EngineIntegration,
   services: ReadonlyMap<string, { serviceId: string; url: string; enabled: boolean }>,
   env: Record<string, string | undefined> = process.env,
   ownership: HttpServiceOwnership = {},
@@ -90,14 +50,49 @@ export function integrationHttpPolicy(
       ownership.serviceExtensionId?.(service.serviceId) === ownership.extensionId;
     if (integration.isBuiltIn || ownService) add(service.url);
   }
+  let authorization: IntegrationHttpPolicy["authorization"];
   if (integration.isBuiltIn) {
-    for (const key of CONFIGURED_ENDPOINTS[integration.id] ?? []) add(integration.config[key]);
-    for (const [key, fallback] of OPERATOR_ENDPOINTS[integration.id] ?? []) {
-      add(env[key]?.trim() || fallback);
+    const token = integration.config.endpointAuthorization;
+    if (typeof token === "string" && token && !validAuthorization(token))
+      return { configurationError: "Invalid Endpoint authorization header" };
+    for (const [id, key] of endpointKeys(integration)) {
+      const value = configuredEngine(integration, id, key, env);
+      if (!value || (id !== "photon" && services.get(id)?.enabled)) continue;
+      const error = engineUrlError(value);
+      if (error) return { configurationError: error };
+      if (isDefaultOrigin(id, value)) continue;
+      add(value);
+      const header = engineAuthorization(integration, id, value);
+      if (header) authorization = { origin: new URL(value).origin, value: header };
     }
-    if (integration.id === "transit-otp" && typeof integration.config.endpoint !== "string") {
+    const fields = integration.manifest?.configSchema?.properties as
+      | Record<string, Record<string, unknown>>
+      | undefined;
+    for (const [key, field] of Object.entries(fields ?? {})) {
+      if (field["x-openmapx-private-endpoint"] === true) add(integration.config[key]);
+    }
+    if (integration.id === "routing") add(env.DATA_MANAGER_URL?.trim() || "http://localhost:4000");
+    if (integration.id === "transit-otp" && !integration.config.endpoint)
       add("http://localhost:8090");
-    }
   }
-  return { allowPrivateHosts: [...hosts] };
+  if (integration.isBuiltIn && integration.id === "geocoding-photon") {
+    // Photon and Tachyon can switch without a generation reload.
+    const active = () => resolvePhotonEndpoints(integration.config, (id) => services.get(id), env);
+    return {
+      get allowPrivateHosts() {
+        return [
+          ...hosts,
+          ...active()
+            .filter((e) => e.source === "service")
+            .map((e) => new URL(e.url).hostname),
+        ];
+      },
+      get authorization() {
+        return active().some((e) => e.source === "operator" || e.source === "setting")
+          ? authorization
+          : undefined;
+      },
+    };
+  }
+  return { allowPrivateHosts: [...hosts], authorization };
 }

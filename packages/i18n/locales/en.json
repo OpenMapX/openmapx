@@ -5450,6 +5450,7 @@
     "healthCheckCompleted": "Health check completed",
     "healthCheckFailed": "Health check failed",
     "thisIntegrationDoesNotDeclare": "This integration does not declare a health check.",
+    "engineEndpointSource": "{engine} endpoint · {source, select, service {Local service} setting {Integration setting} operator {Operator environment} other {Default}}",
     "latestHealthStatus": "Latest Health Status",
     "runCheck": "Run Check",
     "healthy": "Healthy",

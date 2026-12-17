@@ -16,7 +16,6 @@ import {
   type BBox,
   beforeFirst,
   createPlace,
-  fetchJson,
   haversineMeters,
   type OsmFilter,
   type OsmIdentity,
@@ -28,6 +27,7 @@ import {
   type PlaceIds,
   parseId,
   sanitizeAddressComponents,
+  USER_AGENT,
 } from "@openmapx/core";
 import { formatAddress, formatStreetLine } from "@openmapx/provider-kit/geocoding";
 import { resolveOsmLabel } from "./osm-label.js";
@@ -142,7 +142,12 @@ function buildIds(result: NominatimDetailResult, requestId: string): PlaceIds {
 
 // Populated by setup(ctx) from the resolved integration config cascade.
 let NOMINATIM_URL = "https://nominatim.openstreetmap.org";
-export function setPlaceLookupNominatimUrl(value: string | undefined): void {
+let lookupHttp: import("@openmapx/integration-framework").HttpClient;
+export function setPlaceLookupNominatimUrl(
+  value: string | undefined,
+  http: import("@openmapx/integration-framework").HttpClient,
+): void {
+  lookupHttp = http;
   const next = value && value.length > 0 ? value : "https://nominatim.openstreetmap.org";
   if (next !== NOMINATIM_URL) clearPlaceLookupCaches(lookupCacheAvailable);
   NOMINATIM_URL = next;
@@ -283,10 +288,9 @@ function toPlace(
 }
 
 async function fetchNominatim<T>(url: URL, lang?: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>(url.toString(), {
-    headers: headersForLang(lang),
+  return lookupHttp.get<T>(url.toString(), {
+    headers: { "User-Agent": USER_AGENT, ...headersForLang(lang) },
     signal,
-    errorMessage: ({ status }) => `Nominatim error ${status}: ${url.pathname}`,
   });
 }
 

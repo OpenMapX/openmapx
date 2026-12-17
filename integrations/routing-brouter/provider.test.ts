@@ -23,6 +23,7 @@ function context() {
   return {
     config: {},
     getRequiredService: vi.fn(() => null),
+    registerHealthCheck: vi.fn(),
     registerRoutingProvider: vi.fn(),
     http: { getText: vi.fn().mockResolvedValue(ok(fixture)) },
   } as unknown as IntegrationContext;

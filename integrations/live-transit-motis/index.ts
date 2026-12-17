@@ -11,6 +11,7 @@ import {
   captureTransitContributors,
   createManifestAttribution,
   type HostIntegrationContext,
+  motisFetch,
   type RealtimeProvider,
   type TripUpdate,
 } from "@openmapx/integration-framework";
@@ -45,6 +46,7 @@ function createLiveTransitMotisInstances(ctx: HostIntegrationContext): LiveTrans
     ...(localUrl
       ? {
           local: createMotisInstance({
+            fetch: motisFetch(ctx.http),
             baseUrl: localUrl,
             prefix: "ms:",
             provider: "ms",
@@ -53,6 +55,7 @@ function createLiveTransitMotisInstances(ctx: HostIntegrationContext): LiveTrans
         }
       : {}),
     transitous: createMotisInstance({
+      fetch: motisFetch(ctx.http),
       baseUrl: ctx.resolvePlatformEndpoint("transitous")?.url ?? TRANSITOUS_URL,
       prefix: "mo:",
       provider: "mo",

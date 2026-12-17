@@ -1,5 +1,6 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nominatimService, setNominatimUrl } from "./provider.js";
+import { createNominatimService } from "./provider.js";
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
@@ -10,11 +11,9 @@ function mockOk(data: unknown) {
 beforeEach(() => {
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
-  setNominatimUrl("https://nominatim.test");
 });
 
 afterEach(() => {
-  setNominatimUrl("https://nominatim.openstreetmap.org");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -425,3 +424,8 @@ describe("Nominatim results that cannot be shown", () => {
     await expect(nominatimService.geocode("cafe")).rejects.toThrow(/no usable records/);
   });
 });
+
+const nominatimService = createNominatimService(
+  fetchFixtureHttpClient((url, init) => fetch(url, init)),
+  "https://nominatim.test",
+);

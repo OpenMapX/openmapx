@@ -1,6 +1,7 @@
 import type { PlaceAddressComponents } from "@openmapx/core";
 import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { MobilityDataSourceProvider } from "@openmapx/integration-framework";
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAddressOnlyResolver } from "../../data-source/resolver.js";
 import {
@@ -9,6 +10,7 @@ import {
   lookupByNameAndCoords,
   lookupByOsmFilters,
   lookupByOsmRef,
+  setPlaceLookupNominatimUrl,
 } from "../place-lookup.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -312,3 +314,10 @@ describe("Overpass own address tags", () => {
     expect(place?.addressEvidence).toBeUndefined();
   });
 });
+
+beforeEach(() =>
+  setPlaceLookupNominatimUrl(
+    undefined,
+    fetchFixtureHttpClient((url, init) => fetch(url, init)),
+  ),
+);

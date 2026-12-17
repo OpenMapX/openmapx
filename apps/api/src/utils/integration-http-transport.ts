@@ -10,7 +10,9 @@ const DEFAULT_MAX_REDIRECTS = 8;
 
 /** Host-created policy; integration request options cannot expand this list. */
 export interface IntegrationHttpPolicy {
+  configurationError?: string;
   allowPrivateHosts?: readonly string[];
+  authorization?: { origin: string; value: string };
 }
 
 export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
@@ -25,6 +27,7 @@ export async function assertIntegrationHttpDestination(
   policy: IntegrationHttpPolicy,
   signal?: AbortSignal,
 ) {
+  if (policy.configurationError) throw new Error(policy.configurationError);
   try {
     const parsed = new URL(url);
     if (parsed.username || parsed.password) throw new HttpDestinationError();
@@ -122,6 +125,10 @@ export async function fetchIntegrationResponse(
           credentialsRemoved ||= origin !== previousOrigin;
           previousOrigin = origin;
           const headers = new Headers(nextInit.headers);
+          const authorization = policy.authorization;
+          if (!credentialsRemoved && authorization?.origin === origin) {
+            headers.set("authorization", authorization.value);
+          }
           if (credentialsRemoved) {
             headers.delete("authorization");
             headers.delete("cookie");

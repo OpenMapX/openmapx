@@ -35,6 +35,11 @@ import {
 import { jobRunner } from "../services/job-runner";
 import { isSecretsConfigured } from "../services/secrets";
 import { writeAuditLog } from "../utils/audit-log";
+import {
+  endpointSources,
+  engineConfigurationError,
+  requiredCredentials,
+} from "../utils/engine-endpoints";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
 import { healthCheckSweepLimit } from "../utils/rate-limit";
 import { getAdminSession } from "../utils/require-admin";
@@ -106,9 +111,11 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       all.map(async (integration) => {
         const cached = getCachedHealthStatus(integration.id);
         const statuses = await computeCredentialStatus(integration);
-        // `configured` is true when every declared secret has an effective
+        // `configured` is true when every required secret has an effective
         // resolved value (or when the integration declares no secrets at all).
-        const configured = statuses.every((s) => s.source !== "missing");
+        const configured = requiredCredentials(integration, statuses).every(
+          (s) => s.source !== "missing",
+        );
         const health = cached
           ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
           : null;
@@ -200,9 +207,11 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       return { id: depId, loaded: !!dep, enabled: dep?.enabled ?? false };
     });
 
-    // Every declared secret has an effective resolved value (or the integration
+    // Every required secret has an effective resolved value (or the integration
     // declares none).
-    const configured = credentialStatus.every((s) => s.source !== "missing");
+    const configured = requiredCredentials(integration, credentialStatus).every(
+      (s) => s.source !== "missing",
+    );
     const health = cached
       ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
       : null;
@@ -230,6 +239,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       requires: integration.manifest.requires ?? [],
       infrastructure: integration.manifest.infrastructure ?? null,
       manifest: integration.manifest,
+      endpointSources: endpointSources(integration),
       resolvedConfig,
       ownership: snapshot.ownership,
       configurationRevision: snapshot.revision,
@@ -309,7 +319,9 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     if (Object.keys(updates).length === 0) {
       return reply.status(400).send({ error: "No valid fields to update" });
     }
-    const refusal = await builtInConfigRefusal(integration, updates);
+    const refusal =
+      engineConfigurationError(integration, updates) ??
+      (await builtInConfigRefusal(integration, updates));
     if (refusal !== null) {
       return reply.status(400).send({ error: "Invalid configuration", errors: [refusal] });
     }

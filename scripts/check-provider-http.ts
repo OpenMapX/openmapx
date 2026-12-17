@@ -61,10 +61,6 @@ const SKIPPED_DIRECTORIES = new Set([
 
 export const EXCEPTIONS: ProviderHttpExceptions = {
   "raw-fetch": {
-    "integrations/geocoding-motis/provider.ts": {
-      count: 1,
-      reason: "Readiness probe of the operator's local MOTIS instance, not a provider request.",
-    },
     "integrations/search-nlp/index.ts": {
       count: 1,
       reason:

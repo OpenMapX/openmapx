@@ -1,7 +1,12 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { afterEach, expect, it, vi } from "vitest";
-import { fetchOsmBoundary, lookupByOsmRef } from "../place-lookup";
+import { fetchOsmBoundary, lookupByOsmRef, setPlaceLookupNominatimUrl } from "../place-lookup";
 
+setPlaceLookupNominatimUrl(
+  undefined,
+  fetchFixtureHttpClient((url, init) => fetch(url, init)),
+);
 afterEach(() => vi.unstubAllGlobals());
 
 it("preserves the proven underlying OSM receipt when a detail lookup produces a place", async () => {

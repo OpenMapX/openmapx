@@ -69546,6 +69546,18 @@
                         }
                       ]
                     },
+                    "endpointSources": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "enum": [
+                          "service",
+                          "operator",
+                          "setting",
+                          "default"
+                        ]
+                      }
+                    },
                     "author": {
                       "type": "string"
                     },

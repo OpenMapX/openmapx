@@ -1013,13 +1013,11 @@ function buildIntegrationContext(args: {
   const declaredDataSources = manifest.dataSources;
   const requiresMap = args.services.resolve(integration);
   const cache = createCacheClient(id);
-  const http = createHttpClient(
-    log,
-    integrationHttpPolicy(integration, requiresMap, process.env, {
-      extensionId: args.extensionId,
-      serviceExtensionId: (serviceId) => args.services.serviceExtensionIds.get(serviceId),
-    }),
-  );
+  const policy = integrationHttpPolicy(integration, requiresMap, process.env, {
+    extensionId: args.extensionId,
+    serviceExtensionId: (serviceId) => args.services.serviceExtensionIds.get(serviceId),
+  });
+  const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
     Object.fromEntries(
@@ -1239,6 +1237,7 @@ function buildIntegrationContext(args: {
     integration,
     ctx,
     scope,
+    configurationError: policy.configurationError,
     completeSetup() {
       acceptsTasks = false;
       args.services.assertCurrent(integration);
@@ -1589,6 +1588,12 @@ async function loadIntegrationBackend(
   let phase: IntegrationLoadError["phase"] = "import";
   if (integration.isBuiltIn) {
     try {
+      // Context construction precedes the per-integration failure boundary.
+      // Refuse a bad operator endpoint here so unrelated integrations still load.
+      if (setupContext.configurationError) {
+        phase = "setup";
+        throw new Error(setupContext.configurationError);
+      }
       const entryPoint = resolveBuiltInBackendEntryPoint(integration.directory);
       phase = "migrate";
       await migrateIntegration(integration);

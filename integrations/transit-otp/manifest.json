@@ -9,6 +9,7 @@
     "dataRequirements": ["osm-pbf", "gtfs-feeds"],
     "planetScale": false
   },
+  "healthCheck": { "type": "custom" },
   "configSchema": {
     "type": "object",
     "properties": {
@@ -16,6 +17,12 @@
         "type": "boolean",
         "default": true,
         "description": "Enable OpenTripPlanner integration"
+      },
+      "endpointAuthorization": {
+        "type": "string",
+        "title": "Endpoint authorization",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "x-openmapx-secret": true
       },
       "endpoint": {
         "type": "string",

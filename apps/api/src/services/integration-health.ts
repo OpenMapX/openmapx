@@ -18,6 +18,12 @@ import {
   toIntegrationMeta,
 } from "@openmapx/integration-framework";
 import { processLogger } from "../process-logger";
+import {
+  engineAuthorization,
+  engineUrlError,
+  isDefaultOrigin,
+  validAuthorization,
+} from "../utils/engine-endpoints";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
 import { serviceUrl } from "./service-registry";
@@ -397,7 +403,7 @@ async function executeSingleHealthCheck(
   // `${endpoint:id}` names the deployment's own instance, possibly internal and
   // with the operator's credentials. A manifest may use it only as the whole
   // URL prefix; its credentials never enter the template and go only to that
-  // origin, as Basic auth.
+  // origin.
   let endpointMisuse: string | null = null;
   let resolvedEndpoint: ProbeEndpoint | null = null;
   let usedCredentialPlaceholder = false;
@@ -425,13 +431,31 @@ async function executeSingleHealthCheck(
         unsatisfiedEndpoint = unsatisfiedEndpoint ?? endpointId;
         return "";
       }
+      const remote = endpoint.source === "setting" || endpoint.source === "operator";
+      if (remote && endpointId !== "overpass") {
+        const token = integration.config.endpointAuthorization;
+        const error =
+          typeof token === "string" && token && !validAuthorization(token)
+            ? "Invalid Endpoint authorization header"
+            : engineUrlError(endpoint.url);
+        if (error) {
+          endpointMisuse = error;
+          return "";
+        }
+      }
+      // Overpass is managed by the separate OSM query subsystem.
       const withoutCredentials = urlCredentialsAsBasicAuth(endpoint.url);
       const base = withoutCredentials.url.replace(/\/$/, "");
       try {
         resolvedEndpoint = {
           origin: new URL(base).origin,
-          trusted: endpoint.source !== "default",
-          authorization: withoutCredentials.authorization,
+          trusted: endpoint.source !== "default" && !isDefaultOrigin(endpointId, endpoint.url),
+          authorization:
+            endpointId === "overpass"
+              ? withoutCredentials.authorization
+              : remote
+                ? engineAuthorization(integration, endpointId, endpoint.url)
+                : undefined,
           secrets: withoutCredentials.secrets,
         };
       } catch {
@@ -651,14 +675,20 @@ async function executeSingleHealthCheck(
         url: displayUrl,
         status: "down",
         responseTime: outcome.responseTime,
-        error: errMsg(outcome.error, redactSecrets),
+        error: endpoint?.authorization
+          ? "Engine health request failed"
+          : errMsg(outcome.error, redactSecrets),
       },
       cadence,
     };
   }
 
   const isUp =
-    hc.type === "ping" ? outcome.status < 500 : outcome.status >= 200 && outcome.status < 300;
+    hc.type === "ping" &&
+    !endpoint?.authorization &&
+    !(endpoint?.trusted && [401, 403].includes(outcome.status))
+      ? outcome.status < 500
+      : outcome.status >= 200 && outcome.status < 300;
   if (isUp) {
     return {
       status: {

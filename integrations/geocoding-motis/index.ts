@@ -11,7 +11,7 @@ export function setup(ctx: IntegrationContext): void {
   const url = ctx.resolvePlatformEndpoint("motis")?.url;
   const transitousUrl = ctx.resolvePlatformEndpoint("transitous")?.url;
   ctx.onActivate(() => {
-    setMotisLocalUrl(url);
+    setMotisLocalUrl(url, ctx.http);
     if (transitousUrl) setTransitousUrl(transitousUrl);
   });
 

@@ -385,6 +385,7 @@ export {
   captureStreetLevelProviderContributors,
 } from "./media-attribution";
 export { matchesMediaHost, parseMediaHostEntry } from "./media-hosts";
+export { motisFetch } from "./motis-fetch";
 export {
   PLATFORM_VERSION,
   satisfiesPlatformVersion,

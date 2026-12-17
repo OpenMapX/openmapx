@@ -9,6 +9,7 @@ import {
   createFencedMemoryCache,
   createMockIntegrationContext,
   fakeHttpClient,
+  fetchFixtureHttpClient,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -83,7 +84,10 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
       const provider = createMockIntegrationContext({
         id: manifest.id,
         manifest: integrationManifestSchema.parse(manifest),
-        http: hosted,
+        http:
+          manifest.id === maptilerManifest.id
+            ? hosted
+            : fetchFixtureHttpClient((url, init) => fetch(url, init)),
         requiredServices: managed ? { [adapter.name]: service } : {},
         config: { apiKey: "fixture", endpoint: service },
       });

@@ -16,6 +16,7 @@
         "description": "Copy backups to S3-compatible object storage you choose."
       },
       "endpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Endpoint URL",
         "description": "The storage's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com or https://fsn1.your-objectstorage.com, without a path. http:// is accepted only for an address on your private network or this host, such as MinIO or rclone serve s3.",

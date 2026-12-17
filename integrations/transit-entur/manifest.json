@@ -33,24 +33,28 @@
         "default": "parent"
       },
       "geocoderEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Geocoder endpoint",
         "description": "Unversioned Entur Geocoder service base URL, for example https://api.entur.io/geocoder. Native /v3 operation paths are appended.",
         "format": "url"
       },
       "journeyPlannerEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Journey Planner endpoint",
         "description": "Full URL of the Entur Journey Planner v3 GraphQL endpoint.",
         "format": "url"
       },
       "vehiclesEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "Vehicle positions endpoint",
         "description": "Full URL of the Entur realtime vehicle GraphQL endpoint.",
         "format": "url"
       },
       "nsrEndpoint": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "title": "NSR endpoint",
         "description": "Base URL of the Entur National Stop Register read API.",

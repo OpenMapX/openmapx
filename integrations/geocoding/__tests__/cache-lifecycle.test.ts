@@ -1,5 +1,8 @@
 import type { AutocompleteResult, HostIntegrationContext } from "@openmapx/integration-framework";
-import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
+import {
+  createMockIntegrationContext,
+  fetchFixtureHttpClient,
+} from "@openmapx/integration-framework/testing";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../index.js";
@@ -29,6 +32,7 @@ function harness(label: string, shared = new Map<string, unknown>()) {
   };
   const keys: string[] = [];
   const ctx = createMockIntegrationContext({
+    http: fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
     providerOrder: { geocoding: ["geocoding-maptiler"] },
     cache: {
       get: async <T>(key: string) => (shared.get(key) as T | undefined) ?? null,
@@ -233,9 +237,15 @@ it("does not reuse country results after changing the Nominatim endpoint", async
       ),
   );
   vi.stubGlobal("fetch", fetch);
-  setPlaceLookupNominatimUrl("https://first.example");
+  setPlaceLookupNominatimUrl(
+    "https://first.example",
+    fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
+  );
   expect(await reverseGeocodeCountry(10.1, 20.2)).toBe("de");
-  setPlaceLookupNominatimUrl("https://second.example");
+  setPlaceLookupNominatimUrl(
+    "https://second.example",
+    fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
+  );
   expect(await reverseGeocodeCountry(10.1, 20.2)).toBe("fr");
 });
 
@@ -340,6 +350,7 @@ describe("country cache lifecycle", () => {
       reverseGeocode: async () => null,
     };
     const ctx = createMockIntegrationContext({
+      http: fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
       providerOrder: { geocoding: ["geocoding-maptiler"] },
       cache: {
         get: async () => null,

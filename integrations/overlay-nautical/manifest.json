@@ -33,27 +33,32 @@
         "default": true
       },
       "seamarkTileBase": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://tiles.openseamap.org/seamark",
         "title": "OpenSeaMap seamark tile base URL",
         "description": "Upstream tile server for OpenSeaMap seamark overlay. Override to point at a self-hosted mirror."
       },
       "depthWmsUrl": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://depth.openseamap.org/geoserver/openseamap/wms",
         "title": "OpenSeaMap depth WMS URL"
       },
       "gebcoWmsUrl": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://wms.gebco.net/mapserv",
         "title": "GEBCO bathymetry WMS URL"
       },
       "noaaWmsUrl": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer",
         "title": "NOAA Maritime Chart Service WMS URL"
       },
       "kartverketWmsUrl": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://wms.geonorge.no/skwms1/wms.sjokartraster2",
         "title": "Kartverket Sjøkart 2 WMS URL (Norway)"
@@ -64,6 +69,7 @@
         "title": "Kartverket Sjøkart layer name"
       },
       "harbourApiUrl": {
+        "x-openmapx-private-endpoint": true,
         "type": "string",
         "default": "https://harbour.openseamap.org/getHarbours.php",
         "title": "OpenSeaMap harbour list API URL"

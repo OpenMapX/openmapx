@@ -1,3 +1,4 @@
+import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@motis-project/motis-client", () => ({
@@ -23,25 +24,34 @@ beforeEach(() => {
   // The local endpoint answers the reachability probe.
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(null, { status: 405 })),
+    vi.fn(async () => new Response(null, { status: 200 })),
   );
 });
 
 afterEach(() => {
-  setMotisLocalUrl(undefined);
+  setMotisLocalUrl(
+    undefined,
+    fetchFixtureHttpClient((url, init) => fetch(url, init)),
+  );
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 describe("MOTIS geocoder attribution", () => {
   it("credits a self-hosted MOTIS that answered", async () => {
-    setMotisLocalUrl("http://motis:8080");
+    setMotisLocalUrl(
+      "http://motis:8080",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     const [result] = await motisGeocodingService.autocomplete("bushof", "de");
     expect(result?.sourceIds).toEqual(["motis"]);
   });
 
   it("asks Transitous directly when the deployment has no local MOTIS", async () => {
-    setMotisLocalUrl(undefined);
+    setMotisLocalUrl(
+      undefined,
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     const [suggestion] = await motisGeocodingService.autocomplete("bushof", "de");
     const [result] = await motisGeocodingService.geocode("bushof", "de");
     expect(suggestion?.sourceIds).toEqual(["transitous"]);
@@ -50,7 +60,10 @@ describe("MOTIS geocoder attribution", () => {
   });
 
   it("credits the actual reverse-geocoding fallback rather than both configured instances", async () => {
-    setMotisLocalUrl("http://motis:8080");
+    setMotisLocalUrl(
+      "http://motis:8080",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     vi.mocked(motisClient.reverseGeocode)
       .mockResolvedValueOnce({ data: [] } as never)
       .mockResolvedValueOnce({
@@ -61,7 +74,10 @@ describe("MOTIS geocoder attribution", () => {
   });
 
   it("credits Transitous when the local MOTIS is unreachable", async () => {
-    setMotisLocalUrl("http://motis:8080");
+    setMotisLocalUrl(
+      "http://motis:8080",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -75,7 +91,10 @@ describe("MOTIS geocoder attribution", () => {
 
 describe("MOTIS geocoder failures", () => {
   it("rejects when every instance fails, instead of answering that nothing matches", async () => {
-    setMotisLocalUrl("http://motis:8080");
+    setMotisLocalUrl(
+      "http://motis:8080",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     vi.mocked(motisClient.geocode).mockRejectedValue(new Error("HTTP 503"));
     vi.mocked(motisClient.reverseGeocode).mockRejectedValue(new Error("HTTP 503"));
     await expect(motisGeocodingService.geocode("bushof", "de")).rejects.toThrow("HTTP 503");
@@ -86,7 +105,10 @@ describe("MOTIS geocoder failures", () => {
   });
 
   it("asks the client to throw on an HTTP error rather than hand back no data", async () => {
-    setMotisLocalUrl(undefined);
+    setMotisLocalUrl(
+      undefined,
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     await motisGeocodingService.geocode("bushof", "de");
     await motisGeocodingService.autocomplete("bushof", "de");
     for (const [request] of vi.mocked(motisClient.geocode).mock.calls) {
@@ -95,7 +117,10 @@ describe("MOTIS geocoder failures", () => {
   });
 
   it("still answers from Transitous when only the local MOTIS fails", async () => {
-    setMotisLocalUrl("http://motis:8080");
+    setMotisLocalUrl(
+      "http://motis:8080",
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+    );
     vi.mocked(motisClient.geocode)
       .mockRejectedValueOnce(new Error("HTTP 503"))
       .mockResolvedValueOnce({ data: [MATCH] } as never);

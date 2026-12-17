@@ -5450,6 +5450,7 @@
     "healthCheckCompleted": "Zustandsprüfung abgeschlossen",
     "healthCheckFailed": "Zustandsprüfung fehlgeschlagen",
     "thisIntegrationDoesNotDeclare": "Diese Integration deklariert keine Zustandsprüfung.",
+    "engineEndpointSource": "Endpunkt {engine} · {source, select, service {Lokaler Dienst} setting {Integrationseinstellung} operator {Umgebungsvariable des Betreibers} other {Standard}}",
     "latestHealthStatus": "Letzter Zustand",
     "runCheck": "Prüfung ausführen",
     "healthy": "Fehlerfrei",

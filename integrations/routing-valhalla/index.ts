@@ -1,6 +1,7 @@
 import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type IntegrationContext,
+  isStadiaValhalla,
   resolveIntegrationContributors,
   withRoutingContributors,
 } from "@openmapx/integration-framework";
@@ -11,7 +12,10 @@ export function setup(ctx: IntegrationContext): void {
   if (!endpoint) return;
   const settings: ValhallaSettings = {
     url: endpoint.url,
-    apiKey: (ctx.config.apiKey as string | undefined)?.trim() || undefined,
+    apiKey: isStadiaValhalla(endpoint.url)
+      ? (ctx.config.apiKey as string | undefined)?.trim() || undefined
+      : undefined,
+    authenticated: !!ctx.config.endpointAuthorization,
     bidirectionalAlternates: ctx.config.bidirectionalAlternates !== false,
   };
 
