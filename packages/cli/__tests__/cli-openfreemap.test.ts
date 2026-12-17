@@ -59,3 +59,47 @@ it("resumes only a matching range and rejects same-length corruption", async () 
   await downloadPlanet(release, path);
   expect(readFileSync(path, "utf8")).toBe("abc");
 });
+
+it("rotates two versions and holds a failed automatic replacement", async () => {
+  const downloads = await import("../src/lib/openfreemap-download");
+  const { manageWorld, worldState } = await import("../src/lib/openfreemap");
+  root = mkdtempSync(join(tmpdir(), "world-"));
+  const live = join(root, "openfreemap/live/planet.pmtiles");
+  const current = vi.spyOn(downloads, "resolvePlanetRelease").mockResolvedValue(release);
+  vi.spyOn(downloads, "verifyPlanet").mockImplementation(() => {});
+  vi.spyOn(downloads, "downloadPlanet").mockImplementation(async (pin, path) => {
+    writeFileSync(path, pin === release ? "abc" : pin.osmDate.endsWith("14") ? "def" : "ghi");
+  });
+  const health = vi.fn().mockResolvedValue(true);
+  try {
+    await manageWorld(root, "refresh", { health });
+    expect(current).not.toHaveBeenCalled();
+    await manageWorld(root, "download");
+    await manageWorld(root, "activate");
+    expect(readFileSync(live, "utf8")).toBe("abc");
+    const second = {
+      ...release,
+      run: "20261221_000000_pt",
+      osmDate: "2026-12-14",
+      sha256: createHash("sha256").update("def").digest("hex"),
+    };
+    current.mockResolvedValue(second);
+    await manageWorld(root, "refresh", { health });
+    expect(readFileSync(live, "utf8")).toBe("def");
+    expect(worldState(root).other?.kind).toBe("previous");
+    current.mockResolvedValue({
+      ...release,
+      run: "20261228_000000_pt",
+      osmDate: "2026-12-21",
+      sha256: createHash("sha256").update("ghi").digest("hex"),
+    });
+    health.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(manageWorld(root, "refresh", { health })).rejects.toThrow(/restored/);
+    expect(readFileSync(live, "utf8")).toBe("def");
+    expect(worldState(root).other?.kind).toBe("held");
+    await manageWorld(root, "refresh", { health });
+    expect(readFileSync(live, "utf8")).toBe("def");
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
