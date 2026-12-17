@@ -61,8 +61,8 @@ const MAX_TEXT_LENGTH = 512;
  * installed app calls without a WebView (`nativeClientOperations` in the API
  * contracts). Raise both bounds when a schema there changes, too.
  */
-export const MOBILE_PROTOCOL_MIN = 1;
-export const MOBILE_PROTOCOL_MAX = 1;
+export const MOBILE_PROTOCOL_MIN = 2;
+export const MOBILE_PROTOCOL_MAX = 2;
 
 /**
  * The SHA-256 of the native client contract each protocol version speaks.
@@ -73,6 +73,8 @@ export const MOBILE_PROTOCOL_MAX = 1;
  */
 export const NATIVE_CLIENT_CONTRACT_DIGESTS: Readonly<Record<number, string>> = Object.freeze({
   1: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
+  // Only the bridge start packages and snapshots changed in v2.
+  2: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
 });
 
 /**

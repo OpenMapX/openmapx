@@ -94,11 +94,13 @@ describe("native client contract", () => {
     ).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[MOBILE_PROTOCOL_MAX]);
   });
 
-  it("keeps one distinct digest for every protocol version", () => {
+  it("keeps a SHA-256 digest for every protocol version", () => {
     const versions = Object.keys(NATIVE_CLIENT_CONTRACT_DIGESTS).map(Number);
     expect(versions).toEqual(Array.from({ length: MOBILE_PROTOCOL_MAX }, (_, i) => i + 1));
-    const digests = Object.values(NATIVE_CLIENT_CONTRACT_DIGESTS);
-    expect(new Set(digests).size).toBe(digests.length);
+    for (const digest of Object.values(NATIVE_CLIENT_CONTRACT_DIGESTS)) {
+      expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    }
+    expect(NATIVE_CLIENT_CONTRACT_DIGESTS[2]).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[1]);
     expect(MOBILE_PROTOCOL_MIN).toBe(MOBILE_PROTOCOL_MAX);
   });
 

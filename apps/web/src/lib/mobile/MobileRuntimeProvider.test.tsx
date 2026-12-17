@@ -165,7 +165,16 @@ describe("MobileRuntimeProvider inside the shell", () => {
     const shell = shellScope();
     mount(shell.scope);
 
-    deliverHello(shell, { selectedProtocolVersion: null });
+    const hello = JSON.parse(nth(shell.sent, 0));
+    expect(hello.payload.minProtocolVersion).toBeGreaterThan(1);
+    shell.deliver({
+      ...helloReply(hello.messageId, {
+        selectedProtocolVersion: null,
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
+      }),
+      protocolVersion: 1,
+    });
 
     await waitFor(() => expect(text("state")).toBe("native-incompatible"));
     expect(text("browser-authority")).toBe("false");

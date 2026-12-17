@@ -12,4 +12,4 @@ People with guidance in progress in a browser and people starting navigation in 
 
 ## Required action
 
-Finish active browser guidance before updating, or start the route again afterwards. Update the installed app alongside the web client so it accepts the journey details sent when guidance starts. Check stop labels, times and accessibility preferences before sharing a link.
+Finish active browser guidance before updating, or start the route again afterwards. Update the installed app and server together to mobile protocol 2. A protocol 1 app can still display the map and plan routes on the updated server, but it prompts for an update before navigation. Native API requests from the older app receive HTTP 426. Check stop labels, times and accessibility preferences before sharing a link.
