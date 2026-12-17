@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
+  availableBytes,
   downloadPlanet,
   type PlanetRelease,
   planetRelease,
@@ -30,8 +32,10 @@ const receipt = z.object({
       kind: z.enum(["partial", "staged", "previous", "held"]),
       release: planetRelease,
       automatic: z.boolean().optional(),
+      partialInode: z.string().optional(),
     })
     .optional(),
+  removing: z.boolean().optional(),
   switching: z.boolean().optional(),
 });
 type Receipt = z.infer<typeof receipt>;
@@ -46,6 +50,7 @@ export type WorldAction =
 type Options = {
   signal?: AbortSignal;
   guard?: () => void;
+  commit?: (write: () => void) => Promise<void>;
   health?: (release: PlanetRelease) => Promise<boolean>;
 };
 function regular(path: string) {
@@ -110,9 +115,7 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
       opts.guard?.();
     };
     function save(next: Receipt) {
-      const tmp = join(root, "state.tmp");
-      regular(tmp);
-      rmSync(tmp, { force: true });
+      const tmp = join(root, "state-" + randomUUID() + ".tmp");
       writeFileSync(tmp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
       sync(tmp);
       renameSync(tmp, join(root, "state.json"));
@@ -121,9 +124,22 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
     function publish(pin: PlanetRelease) {
       // Only the live link changes. Both generations stay addressable through
       // their hashes until the transaction has committed or been recovered.
+      const existing = regular(current);
+      const pointsTo = (target: typeof existing, release?: PlanetRelease) => {
+        if (!release || !target) return false;
+        const object = regular(file(release));
+        return object?.ino === target.ino && object.dev === target.dev;
+      };
       const temp = join(root, "publish.tmp");
-      regular(temp);
-      rmSync(temp, { force: true });
+      const pending = regular(temp);
+      if (pending) {
+        if (!pointsTo(pending, active) && !pointsTo(pending, state.other?.release))
+          throw Error("Unmanaged publication link");
+        rmSync(temp);
+      }
+      if (pointsTo(existing, pin)) return;
+      if (existing && !pointsTo(existing, active) && !pointsTo(existing, state.other?.release))
+        throw Error("Unmanaged live archive");
       linkSync(file(pin), temp);
       renameSync(temp, current);
       sync(live);
@@ -135,12 +151,28 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
         throw Error("OpenFreeMap archive failed verification");
       verifyPlanet(path, pin);
     }
-    const { active, other } = state;
+    const commit = opts.commit ?? (async (write: () => void) => write());
     guard();
+    if (automatic && opts.commit) await commit(guard);
+    // An interrupted unlink is idempotent. Only discard the receipt for a
+    // missing file if removal was explicitly journalled.
+    if (state.removing && state.other && !regular(file(state.other.release))) {
+      delete state.other;
+      delete state.removing;
+      await commit(() => save(state));
+    }
+    const { active, other } = state;
+    if (active && active.sha256 === other?.release.sha256)
+      throw Error("Duplicate OpenFreeMap generations");
     if (state.switching || action === "recover") {
       if (action !== "recover")
         throw Error("Interrupted activation. Run openmapx data openfreemap recover");
-      const restore = active ?? (state.switching ? other?.release : undefined);
+      // Only rollback starts a switch with a previous generation in slot two.
+      // Complete it even if the generation being rejected is now unreadable.
+      const rollback = state.switching && other?.kind === "previous";
+      const restore = rollback
+        ? other.release
+        : (active ?? (state.switching ? other?.release : undefined));
       if (!restore) throw Error("No archive to recover");
       await verify(restore);
       guard();
@@ -148,18 +180,31 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
       save({
         active: restore,
         other:
-          active && other ? { ...other, kind: state.switching ? "held" : other.kind } : undefined,
+          active && other
+            ? {
+                release: rollback ? active : other.release,
+                kind: state.switching ? "held" : other.kind,
+                automatic: other.automatic,
+                partialInode: other.partialInode,
+              }
+            : undefined,
       });
       return "Verified and restored local archive";
     }
     if (active) activeWorld(dataDir);
     else if (regular(current)) throw Error("Unmanaged live archive");
+    if (other?.kind === "partial") {
+      const partial = regular(file(other.release));
+      if (partial && String(partial.ino) !== other.partialInode)
+        throw Error("Unmanaged OpenFreeMap partial file");
+    }
     if (action === "previous" || action === "staged") {
       if (!other || (action === "previous") !== (other.kind === "previous"))
         throw Error("No matching archive to prune");
       if (active) await verify(active);
       guard();
       regular(file(other.release));
+      save({ ...state, removing: true });
       rmSync(file(other.release), { force: true });
       save({ active });
       return "Pruned " + action;
@@ -190,28 +235,60 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
         if (other) {
           if (!automatic || !active)
             throw Error("Prune the previous archive before staging another");
+          const previous = regular(file(other.release));
+          const reclaimable = previous?.nlink === 1 ? previous.blocks * 512 : 0;
+          if (availableBytes(root) + reclaimable < candidate.bytes + 5 * 1024 ** 3)
+            throw Error("Not enough space after retiring previous OpenFreeMap archive");
           await verify(active);
-          guard();
-          regular(file(other.release));
-          rmSync(file(other.release), { force: true });
+          await verify(other.release);
+          if (!(await opts.health?.(active))) throw Error("Current world tiles are not healthy");
         }
-        state.other = { release: candidate, kind: "partial", automatic };
-        save(state);
+        const release = candidate;
+        await commit(() => {
+          guard();
+          if (other) {
+            save({ ...state, removing: true });
+            rmSync(file(other.release));
+          }
+          state.other = { release, kind: "partial", automatic };
+          delete state.removing;
+          save(state);
+        });
       }
-      await downloadPlanet(candidate, file(candidate), opts.signal);
+      const pending = candidate;
+      const path = file(pending);
+      if (!regular(path)) {
+        await commit(() => {
+          guard();
+          closeSync(openSync(path, "wx", 0o600));
+          state.other = {
+            release: pending,
+            kind: "partial",
+            automatic,
+            partialInode: String(lstatSync(path).ino),
+          };
+          save(state);
+        });
+      }
+      await downloadPlanet(candidate, path, opts.signal);
       verifyPlanet(file(candidate), candidate);
       chmodSync(file(candidate), 0o644);
-      state.other = { release: candidate, kind: "staged", automatic };
-      save(state);
-      if (!automatic) return "Verified and staged " + candidate.run;
+      if (!automatic) {
+        state.other = { release: candidate, kind: "staged" };
+        save(state);
+        return "Verified and staged " + candidate.run;
+      }
     } else {
       if (!candidate || other?.kind !== (action === "activate" ? "staged" : "previous"))
         throw Error("No suitable archive for " + action);
       await verify(candidate);
     }
-    guard();
-    save({ ...state, switching: true });
-    publish(candidate);
+    const next = candidate;
+    await commit(() => {
+      guard();
+      save({ ...state, switching: true });
+      publish(next);
+    });
     if (automatic && active && !(await opts.health?.(candidate).catch(() => false))) {
       publish(active);
       save({ active, other: { kind: "held", release: candidate } });

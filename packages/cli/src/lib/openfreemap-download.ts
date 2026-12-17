@@ -104,11 +104,15 @@ export async function downloadPlanet(
     const stat = await file.stat();
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > pin.bytes)
       throw Error("Invalid OpenFreeMap partial");
+    // A killed process may leave an unsynced or torn final range. Every
+    // earlier range was synced before starting the next one.
+    const block = 64 * 1024 ** 2;
+    let start = Math.max(0, Math.floor((stat.size - 1) / block) * block);
     if (availableBytes(dirname(path)) < pin.bytes - stat.size + 5 * 1024 ** 3)
       throw Error("Not enough space for OpenFreeMap plus 5 GiB reserve");
-    let start = stat.size;
+    if (start !== stat.size) await file.truncate(start);
     while (start < pin.bytes) {
-      const end = Math.min(start + 64 * 1024 ** 2, pin.bytes) - 1;
+      const end = Math.min(start + block, pin.bytes) - 1;
       for (let attempt = 0; ; attempt++) {
         const idle = new AbortController();
         const timeout = setTimeout(() => idle.abort(), 90000);

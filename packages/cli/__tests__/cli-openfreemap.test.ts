@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -49,11 +57,11 @@ it("resumes only a matching range and rejects same-length corruption", async () 
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(new Response("abc"))
-    .mockResolvedValueOnce(range(1, "bd"))
-    .mockResolvedValueOnce(range(1, "bc"));
+    .mockResolvedValueOnce(range(0, "abd"))
+    .mockResolvedValueOnce(range(0, "abc"));
   vi.stubGlobal("fetch", fetch);
   await expect(downloadPlanet(release, path)).rejects.toThrow(/range/i);
-  expect(readFileSync(path, "utf8")).toBe("a");
+  expect(readFileSync(path, "utf8")).toBe("");
   await expect(downloadPlanet(release, path)).rejects.toThrow(/SHA/);
   writeFileSync(path, "a");
   await downloadPlanet(release, path);
@@ -77,6 +85,19 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
     await manageWorld(root, "download");
     await manageWorld(root, "activate");
     expect(readFileSync(live, "utf8")).toBe("abc");
+    const dir = join(root, "openfreemap");
+    const statePath = join(dir, "state.json");
+    writeFileSync(statePath, JSON.stringify({ ...worldState(root), switching: true }));
+    await expect(manageWorld(root, "activate")).rejects.toThrow(/Interrupted/);
+    await manageWorld(root, "recover");
+    await manageWorld(root, "recover");
+    expect(existsSync(join(dir, "publish.tmp"))).toBe(false);
+    rmSync(live);
+    writeFileSync(live, "external");
+    await expect(manageWorld(root, "recover")).rejects.toThrow(/Unmanaged/);
+    expect(readFileSync(live, "utf8")).toBe("external");
+    rmSync(live);
+    linkSync(join(dir, digest + ".pmtiles"), live);
     const second = {
       ...release,
       run: "20261221_000000_pt",
@@ -93,7 +114,16 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
       osmDate: "2026-12-21",
       sha256: createHash("sha256").update("ghi").digest("hex"),
     });
-    health.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const previous = join(dir, digest + ".pmtiles");
+    const space = vi.spyOn(downloads, "availableBytes").mockReturnValue(0);
+    await expect(manageWorld(root, "refresh", { health })).rejects.toThrow(/space/);
+    expect(readFileSync(previous, "utf8")).toBe("abc");
+    space.mockReturnValue(9e9);
+    writeFileSync(previous, "xyz");
+    await expect(manageWorld(root, "refresh", { health })).rejects.toThrow(/verification/);
+    expect(readFileSync(previous, "utf8")).toBe("xyz");
+    writeFileSync(previous, "abc");
+    health.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await expect(manageWorld(root, "refresh", { health })).rejects.toThrow(/restored/);
     expect(readFileSync(live, "utf8")).toBe("def");
     expect(worldState(root).other?.kind).toBe("held");
@@ -101,5 +131,52 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
     expect(readFileSync(live, "utf8")).toBe("def");
   } finally {
     vi.restoreAllMocks();
+  }
+});
+
+it.each([true, false])(
+  "finishes an interrupted rollback even if the old map is corrupt, published=%s",
+  async (published) => {
+    const downloads = await import("../src/lib/openfreemap-download");
+    const { manageWorld, worldState, worldFile } = await import("../src/lib/openfreemap");
+    root = mkdtempSync(join(tmpdir(), "world-"));
+    const dir = join(root, "openfreemap");
+    const live = join(dir, "live/planet.pmtiles");
+    mkdirSync(join(dir, "live"), { recursive: true });
+    const bad = { ...release, sha256: createHash("sha256").update("def").digest("hex") };
+    writeFileSync(worldFile(root, bad), "bad");
+    writeFileSync(worldFile(root, release), "abc");
+    linkSync(worldFile(root, published ? release : bad), live);
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ active: bad, other: { kind: "previous", release }, switching: true }),
+    );
+    const verify = vi.spyOn(downloads, "verifyPlanet").mockImplementation(() => {});
+    try {
+      await manageWorld(root, "recover");
+      expect(readFileSync(live, "utf8")).toBe("abc");
+      expect(worldState(root).other).toMatchObject({ kind: "held", release: bad });
+    } finally {
+      verify.mockRestore();
+    }
+  },
+);
+
+it("does not truncate a replacement at a pending download path", async () => {
+  const { manageWorld, worldFile } = await import("../src/lib/openfreemap");
+  const downloads = await import("../src/lib/openfreemap-download");
+  root = mkdtempSync(join(tmpdir(), "world-"));
+  const path = worldFile(root, release);
+  const resolve = vi.spyOn(downloads, "resolvePlanetRelease").mockResolvedValue(release);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("abc")));
+  try {
+    await expect(manageWorld(root, "download")).rejects.toThrow(/range/);
+    linkSync(path, join(root, "saved"));
+    rmSync(path);
+    writeFileSync(path, "xyz");
+    await expect(manageWorld(root, "download")).rejects.toThrow(/Unmanaged/);
+    expect(readFileSync(path, "utf8")).toBe("xyz");
+  } finally {
+    resolve.mockRestore();
   }
 });

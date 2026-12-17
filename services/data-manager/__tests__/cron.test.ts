@@ -34,7 +34,13 @@ vi.mock("../src/db/index.js", () => {
     };
     return chain;
   };
-  return { db: makeChain(), sql: { end: async () => {} } };
+  return {
+    db: makeChain(),
+    sql: {
+      end: async () => {},
+      begin: vi.fn(async (run: (tx: unknown) => Promise<void>) => run({})),
+    },
+  };
 });
 
 import type { DataExecutionStatus } from "@openmapx/core/data-manager-contracts";
@@ -384,6 +390,27 @@ describe("setupCron", () => {
     });
   });
 
+  it("refuses scheduled world updates when maintenance blocks mutations", async () => {
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    mkdirSync(join(dataDir, "openfreemap/live"), { recursive: true });
+    const error = vi.fn();
+    const { sql } = await import("../src/db/index.js");
+    const handles = setupCron({
+      dataDir,
+      countries: [],
+      store: {} as never,
+      singleFlight: makeController(),
+      logger: { info: vi.fn(), warn: vi.fn(), error },
+    });
+    try {
+      await scheduledJobs.find((job) => job.name === "openfreemap-world")?.trigger();
+      expect(sql.begin).toHaveBeenCalled();
+      expect(error).toHaveBeenCalled();
+    } finally {
+      handles.stop();
+      vi.unstubAllEnvs();
+    }
+  });
   it("schedules monthly world replacement only in world mode and honors overrides", () => {
     try {
       for (const [mode, cron, expected] of [

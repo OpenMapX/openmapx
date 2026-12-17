@@ -18,7 +18,8 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
-import { db } from "./db/index.js";
+import { db, sql } from "./db/index.js";
+import { assertDataMutationAdmission } from "./jobs/execution/admission.js";
 import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { runLocalDataExecution } from "./jobs/execution/local.js";
 import { createGithubIssueSink, type GithubIssueSink } from "./jobs/github-issue-sink.js";
@@ -726,6 +727,14 @@ export function setupCron(options: CronSetupOptions): CronHandles {
                 await manageWorld(options.dataDir, "refresh", {
                   signal: shutdown.signal,
                   health: worldHealth("container"),
+                  // Keep the admission lock around short filesystem commits,
+                  // never around the network transfer or hashing.
+                  commit: async (write) => {
+                    await sql.begin(async (tx) => {
+                      await assertDataMutationAdmission(tx);
+                      write();
+                    });
+                  },
                 }),
               );
             },
