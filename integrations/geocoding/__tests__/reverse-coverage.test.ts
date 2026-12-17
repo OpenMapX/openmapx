@@ -48,13 +48,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const nominatimAdapter = {
+  name: "nominatim",
+  register: nominatim,
+  manifest: nominatimManifest,
+  empty: { error: "Unable to geocode" },
+};
 const adapters = [
-  {
-    name: "nominatim",
-    register: nominatim,
-    manifest: nominatimManifest,
-    empty: { error: "Unable to geocode" },
-  },
+  nominatimAdapter,
   { name: "pelias", register: pelias, manifest: peliasManifest, empty: { features: [] } },
 ];
 
@@ -252,7 +253,7 @@ describe.each(adapters)("managed $name", (adapter) => {
 });
 
 it("keeps the hosted-only cache when an unlisted regional geocoder is loaded", async () => {
-  const { reverse, local, hosted, order } = harness(adapters[0]);
+  const { reverse, local, hosted, order } = harness(nominatimAdapter);
   order.shift();
   expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
   expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
