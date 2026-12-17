@@ -7,11 +7,6 @@ const manifestUrl = "https://example.org/extension.json";
 
 describe("the host's extension commands", () => {
   it.each([
-    { action: "enable", target: { id } },
-    { action: "disable", target: { id } },
-    { action: "remove", target: { id, data: "keep" } },
-    { action: "remove", target: { id, data: "remove" } },
-    { action: "purge", target: { id } },
     { action: "resolve", target: { id } },
     {
       action: "preview",
@@ -19,14 +14,19 @@ describe("the host's extension commands", () => {
       inspections: { identity: confirmation, repositories: [], integrations: [] },
     },
     { action: "resolve", target: { manifestUrl } },
-    { action: "install", target: { manifestUrl, confirmation, settings: { limit: "4" } } },
-    { action: "install", target: { id, confirmation } },
-    { action: "update", target: { id, confirmation, settings: { limit: "4" } } },
   ])("accepts a complete $action command", (request) => {
     expect(hostExtensionRequestSchema.parse(request)).toEqual(request);
   });
 
   it.each([
+    { action: "enable", target: { id } },
+    { action: "disable", target: { id } },
+    { action: "remove", target: { id, data: "keep" } },
+    { action: "remove", target: { id, data: "remove" } },
+    { action: "purge", target: { id } },
+    { action: "install", target: { manifestUrl, confirmation, settings: { limit: "4" } } },
+    { action: "install", target: { id, confirmation } },
+    { action: "update", target: { id, confirmation, settings: { limit: "4" } } },
     { action: "enable", target: { id, acknowledgeAdvisory: confirmation } },
     { action: "enable", target: { id, actorId: "admin" } },
     { action: "disable", target: { id, reason: "advisory" } },

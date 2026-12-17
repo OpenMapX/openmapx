@@ -500,7 +500,7 @@ describe("installed integrations from the operations agent's records", () => {
     writeRecord("delta", {
       ...installation([]),
       status: "needs_reinstall",
-      reason: "Its manifest.json no longer matches what the operations agent installed.",
+      reason: "Its manifest.json no longer matches what the host installed.",
       source: null,
     });
     await reloadIntegrations();

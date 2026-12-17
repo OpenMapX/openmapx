@@ -248,7 +248,7 @@ export async function cancelRunningExtensionMigrations(): Promise<void> {
  * Applies the integration's pending migrations in its own `ext_` schema, all
  * in one transaction on a session of their own, and records each in
  * `extension_migration`. The files are read through the verified path, so
- * what runs is what the operations agent installed. `schemaAhead` reports a
+ * what runs is what the host installed. `schemaAhead` reports a
  * recorded migration this version does not ship: a newer version ran it and
  * was rolled back, which the older code may well survive.
  *

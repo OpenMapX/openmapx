@@ -38,6 +38,8 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   "services update": () => true,
   "services build": () => true,
   "services build-all": () => true,
+  "extensions settings": () => true,
+  "extensions recover": () => true,
   "extensions enable": () => true,
   "extensions disable": () => true,
   "extensions remove": () => true,

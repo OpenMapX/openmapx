@@ -267,6 +267,20 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       } as unknown as JobContext);
     }
 
+    it("requires a reinstall for an orphaned child or an inventory without a parent", async () => {
+      const x = setup("maps-legacy");
+      const message = /maps-legacy.*reinstall.*openmapx ext install/;
+      await expect(gate.assertHostExtensionParents()).rejects.toThrow(message);
+      x.publish("install", null, x.next);
+      await x.reconcile();
+      await gate.assertHostExtensionParents();
+      rmSync(x.childPath);
+      rmSync(join(services.agentStatePaths(infra).extensions, x.id + ".json"));
+      await expect(gate.assertHostExtensionParents()).rejects.toThrow(message);
+      x.checkout();
+      x.write();
+      await gate.assertHostExtensionParents();
+    });
     it("disables a set-aside service, verifies its bytes and refreshes the final selection and removal", async () => {
       const x = setup("maps-held");
       const repo = addService(x, "999.0");

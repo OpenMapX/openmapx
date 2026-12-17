@@ -1415,7 +1415,7 @@ describe("the extensions a checked release cannot run", () => {
         },
       ]),
     ).toEqual([
-      "After this update, OpenMapX will disable 2 extensions that this release cannot run: ext.a, local. Update or remove them first, or continue and update them once compatible versions exist.",
+      "After this update, OpenMapX will hold back 2 extensions that this release cannot run: ext.a, local. Update or remove them first, or continue and update them once compatible versions exist.",
       "ext.a service a-db needs platform 2.0",
       "ext.a integration a-search needs webPlatform 3.0",
       "local integration local needs platform 9.0",

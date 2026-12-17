@@ -115,7 +115,12 @@ function runUnderUmask002(
 async function cli(checkout: string, ...args: string[]) {
   return runUnderUmask002(process.execPath, [join(outdir, "cli.mjs"), ...args], {
     cwd: checkout,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, OPENMAPX_ROOT_DIR: checkout },
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      OPENMAPX_ROOT_DIR: checkout,
+      ...(args[0] === "integrations" ? { OPENMAPX_LAUNCHER_VERSION: "1" } : {}),
+    },
   }).then(
     (result) => ({ ...result, code: 0 }),
     (error: { stdout: string; stderr: string; code: number }) => error,
@@ -265,7 +270,7 @@ describe("integrations installed on the host", () => {
         platform: "1.0",
         configSchema: { type: "object", properties: { region: { enum: ["eu", "us"] } } },
       });
-    const artifacts = join(checkout, "..", "artifacts");
+    const artifacts = join(checkout, "artifacts");
     mkdirSync(artifacts);
     /** A local archive passed to the host CLI. */
     const upload = (name: string, entries: Parameters<typeof tarGz>[0]) => {
@@ -275,7 +280,8 @@ describe("integrations installed on the host", () => {
       return sha256;
     };
 
-    // The host's integration store.
+    // The host creates private state before anyone can add an unrecorded child.
+    mkdirSync(services.agentStatePaths(infra).directory, { recursive: true, mode: 0o700 });
     const store = services.agentStatePaths(infra).customIntegrations;
     // Files placed in the store by hand: a group-writable directory and no
     // record.
@@ -309,7 +315,7 @@ describe("integrations installed on the host", () => {
     // Run diagnostics runs the fixed CLI's check, which names it too.
     const checked = await cli(checkout, "check", "--no-probe");
     expect(`${checked.stdout}${checked.stderr}`).toContain(
-      'Integration "by-hand" is not loaded: It was not installed through the operations agent.',
+      'Integration "by-hand" is not loaded: It was not installed through the host CLI.',
     );
 
     const install = (name: string, sha256: string) =>
@@ -469,7 +475,7 @@ describe("the ops-agent's fixed CLI", () => {
     expect(message).not.toContain("attacker.example.test");
     // An operator message with the remedy, not a stack trace.
     expect(message).toContain(
-      `Community repository ${REPOSITORY} no longer matches the service manifests the operations agent recorded when it installed it.`,
+      `Community repository ${REPOSITORY} no longer matches the service manifests the host recorded when it installed it.`,
     );
     expect(message).toContain(`Delete infra/docker/state/ops-agent/community/${REPOSITORY}`);
     expect(message).not.toMatch(/\n\s+at /);

@@ -12,7 +12,6 @@ import {
   jobActorKey,
 } from "../apps/web/src/components/admin/activity/jobActorCatalog";
 import { ADMIN_REAUTH_PURPOSES } from "../packages/core/src/api/contracts/account-admin/reauth";
-import { hostExtensionRequestSchema } from "../packages/core/src/api/contracts/extension-host";
 import {
   AUDIT_ACTION_NAMES,
   AUDIT_ACTION_PATTERN,
@@ -520,14 +519,6 @@ function lookupValues(file: string, name: string): string[] {
 }
 
 const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
-  // The host handles resolve, preview, preflight, reconcile, install and update separately before change().
-  "apps/api/src/services/extension-host-admission.ts `extension.${request.action}` as const": () =>
-    zodLiterals(hostExtensionRequestSchema, "action")
-      .filter(
-        (action) =>
-          !["resolve", "preview", "preflight", "reconcile", "install", "update"].includes(action),
-      )
-      .map((action) => `extension.${action}`),
   "apps/api/src/services/extension-host-reconcile.ts HOST_AUDIT[action]": (file) =>
     lookupValues(file, "HOST_AUDIT"),
   "apps/api/src/routes/ambient-places.ts audited[action]": (file) => lookupValues(file, "audited"),

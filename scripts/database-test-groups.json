@@ -111,9 +111,7 @@
   "configuration-recovery": [
     "apps/api/src/services/__tests__/data-configuration-fence-postgres.test.ts"
   ],
-  "coordinator-recovery": [
-    "packages/cli/__tests__/host-release-fence-postgres.test.ts"
-  ],
+  "coordinator-recovery": ["packages/cli/__tests__/host-release-fence-postgres.test.ts"],
   "export-restore": [
     "apps/api/src/privacy/controller-wide-export-postgres.test.ts",
     "packages/cli/__tests__/backup-restore-postgres.integration.test.ts",

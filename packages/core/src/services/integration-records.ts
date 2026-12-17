@@ -381,7 +381,7 @@ export function installedIntegrationInventory(reading: IntegrationRecordsReading
       }
       if (!actual || !accepted.has(actual)) {
         status = "needs_reinstall";
-        reason = "Its manifest.json no longer matches what the operations agent installed.";
+        reason = "Its manifest.json no longer matches what the host installed.";
       }
     }
     return {

@@ -622,7 +622,7 @@ export function loadRecordedCommunityState(
             `Community repository ${repository} provides service "${error.serviceId}", but a built-in service now uses that ID. ${recovery(repository)}`,
           );
         throw new CommunityServiceRecordsError(
-          `Community repository ${repository} no longer matches the service manifests the operations agent recorded when it installed it. ${recovery(repository)}`,
+          `Community repository ${repository} no longer matches the service manifests the host recorded when it installed it. ${recovery(repository)}`,
         );
       }
       for (const entry of verified) {

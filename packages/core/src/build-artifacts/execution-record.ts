@@ -706,12 +706,12 @@ function receiptSettlement(
       return { outcome: "failed_without_effect", publication: "not_started" };
     case "host-service-update":
       if (
-        handle.kind !== "service.update" ||
+        (handle.kind !== "service.update" && handle.kind !== "service.start") ||
         handle.installation.fixedChildId ||
         handle.installation.installation.role !== "host-cli" ||
         receipt.revisionId !== serviceLifecycleFinalRevisionId(handle.execution.operationKey)
       )
-        throw Error("Expected the host service update's final generation");
+        throw Error("Expected the host service command's final generation");
       return { outcome: "committed", publication: "committed" };
     case "ops-result": {
       // Host updates publish source data before a build can be refused.

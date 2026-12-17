@@ -145,7 +145,7 @@ export function loadTrustedIntegrationAuthority(
     if (!accepted.has(sha256Hex(bytes))) {
       problems.push({
         integrationId,
-        problem: `Its manifest.json no longer matches what the operations agent installed. ${REINSTALL}`,
+        problem: `Its manifest.json no longer matches what the host installed. ${REINSTALL}`,
       });
       continue;
     }
@@ -176,7 +176,7 @@ export function loadTrustedIntegrationAuthority(
     if (records.records.has(name) || records.unreadable.includes(name)) continue;
     problems.push({
       integrationId: name,
-      problem: `It was not installed through the operations agent. ${REINSTALL}`,
+      problem: `It was not installed through the host CLI. ${REINSTALL}`,
     });
   }
   return {

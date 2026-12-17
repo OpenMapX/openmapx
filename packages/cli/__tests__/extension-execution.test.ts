@@ -317,6 +317,8 @@ beforeEach(async () => {
     services.writeExtensionRecord(infra, record);
   });
   vi.mocked(sendHostExtension).mockImplementation(async (request) => {
+    // The same lock covers an instance dump, its record archive and the private kit.
+    expect(existsSync(services.backupStoreLockPath(infra))).toBe(true);
     if (request.action === "preflight")
       return { outcome: "admitted", claims: [{ kind: "extension", name: id, source: repo }] };
     if (request.action !== "reconcile") throw Error();
@@ -362,8 +364,13 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   expect(readFileSync(join(infra, ".env"), "utf8")).not.toContain("private-test-value");
   await executeExtensionChange({ id, action: "remove" });
   expect(read()?.next.state).toBe("retained");
+  const kept = read();
+  if (!kept?.next.retainedClaims) throw Error("No retained names");
+  kept.next.retainedClaims.push({ kind: "integration", name: "former-client", source: repo });
+  services.writeExtensionRecord(infra, kept);
   expect(existsSync(join(services.agentStatePaths(infra).customIntegrations, client))).toBe(false);
   await executeExtensionChange(install);
+  expect(read()?.next.retainedClaims).toEqual(kept.next.retainedClaims);
   expect(
     services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
       .TOKEN,

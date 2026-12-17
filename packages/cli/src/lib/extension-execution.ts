@@ -272,6 +272,9 @@ async function begin(
       throw new ExtensionChangeError("The reviewed extension changed");
     requireReviewedConfirmation(review.preview, input.confirmation);
     next = reviewedDecision(review);
+    // Reinstall can omit old components. Their names stay reserved until
+    // purge, including for standalone installs that never consult SQL.
+    if (prior?.retainedClaims) next.retainedClaims = prior.retainedClaims;
   } else {
     if (!prior || (prior.state === "retained") !== (action === "purge"))
       throw new ExtensionChangeError("Extension state does not allow this operation");
