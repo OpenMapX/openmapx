@@ -58,3 +58,49 @@ it("pulls nothing when no running service has a probe", async () => {
   expect(ensure).not.toHaveBeenCalled();
   expect(probes.size).toBe(0);
 });
+
+it("reports loaded Tachyon data and cumulative reloads without treating past failures as outages", async () => {
+  const shards = [
+    { cc: "de", data: "2026-12-13" },
+    { cc: "at", data: "2026-12-10" },
+    { cc: "world", data: "" },
+  ];
+  vi.mocked(dockerRun).mockResolvedValueOnce({
+    exitCode: 0,
+    stdout: JSON.stringify({ ready: true, index: { shards }, reloads: 2, reloadFailed: 1 }),
+    stderr: "",
+  });
+  const probes = await probeRunningServices(
+    [{ Service: "tachyon", State: "running" }],
+    "openmapx_openmapx",
+    async () => {},
+  );
+  expect(probes.get("tachyon")).toEqual({
+    status: "ok",
+    detail:
+      "Serving de, at, world (2026-12-10 to 2026-12-13, 1 undated). Reloads since start: 2 succeeded, 1 failed.",
+  });
+});
+
+it("warns when regol still serves its last index after a failed rebuild", async () => {
+  vi.mocked(dockerRun).mockResolvedValueOnce({
+    exitCode: 0,
+    stdout: [
+      "2 slots available now.",
+      "regol: data 2026-12-10T12:00:00Z (the PBF's mtime)",
+      "regol: gol osm-20261210T132000Z.gol",
+      "regol: build failed: error reading /private/path",
+    ].join("\n"),
+    stderr: "",
+  });
+  const probes = await probeRunningServices(
+    [{ Service: "regol-server", State: "running" }],
+    "openmapx_openmapx",
+    async () => {},
+  );
+  expect(probes.get("regol-server")).toEqual({
+    status: "warn",
+    detail:
+      "Serving osm-20261210T132000Z.gol, data 2026-12-10T12:00:00Z (the PBF's mtime). Build failed.",
+  });
+});

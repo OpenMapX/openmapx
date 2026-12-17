@@ -7,12 +7,14 @@ import { join, resolve } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
 import { execa } from "execa";
+import { z } from "zod";
 import { runsInAgent } from "./agent-integrations";
 import type { CheckFacts } from "./check-results";
 import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
 import { dockerCompose, dockerRun } from "./docker";
 import { ensureHostImages } from "./image-acquisition";
 import { serviceFileReport } from "./service-file-report";
+import { codePattern } from "./tachyon-registry";
 
 export interface PsLine {
   Service?: string;
@@ -36,6 +38,12 @@ export async function dockerComposeAfterDeploymentSecretCheck(
   return (dependencies.dockerCompose ?? dockerCompose)(args);
 }
 
+interface DeepProbe {
+  port: number;
+  path: string;
+  expect?: string;
+}
+
 /**
  * Application-level deep probes per service, restored from the old
  * `manage.sh check` runbook. The renderer's docker healthcheck already covers
@@ -48,7 +56,7 @@ export async function dockerComposeAfterDeploymentSecretCheck(
  * tooling each service image happens to ship. `expect` is a substring grep on
  * the response body; omit to require any 2xx.
  */
-export const DEEP_PROBES: Record<string, { port: number; path: string; expect?: string } | null> = {
+export const DEEP_PROBES: Record<string, DeepProbe | null> = {
   valhalla: { port: 8002, path: "/status", expect: "tileset_last_modified" },
   osrm: { port: 5000, path: "/nearest/v1/driving/13.405,52.52", expect: "waypoints" },
   motis: { port: 8080, path: "/api/v1/geocode?text=test", expect: "name" },
@@ -85,8 +93,8 @@ export const DEEP_PROBES: Record<string, { port: number; path: string; expect?: 
   "pelias-placeholder": { port: 4100, path: "/parser/findbyid?ids=1" },
 };
 
-interface ProbeResult {
-  status: "ok" | "fail" | "skipped";
+export interface ProbeResult {
+  status: "ok" | "warn" | "fail";
   detail: string;
 }
 
@@ -154,11 +162,67 @@ export function skippedProbeDetail(serviceId: string): string {
   return "—";
 }
 
-async function runDeepProbe(serviceId: string, network: string): Promise<ProbeResult> {
-  const probe = DEEP_PROBES[serviceId];
-  if (probe === null) return { status: "skipped", detail: "no app-level probe" };
-  if (probe === undefined) return { status: "skipped", detail: "unknown service" };
+const tachyonHealth = z.object({
+  ready: z.literal(true),
+  index: z.object({
+    shards: z
+      .array(
+        z.object({
+          cc: z.string().regex(codePattern),
+          data: z.union([z.iso.date(), z.literal("")]),
+        }),
+      )
+      .nonempty(),
+  }),
+  reloads: z.int().nonnegative(),
+  reloadFailed: z.int().nonnegative(),
+});
 
+function tachyonProbe(body: string): ProbeResult {
+  let health: z.infer<typeof tachyonHealth>;
+  try {
+    health = tachyonHealth.parse(JSON.parse(body));
+  } catch {
+    return { status: "fail", detail: "invalid Tachyon health response" };
+  }
+  const { shards } = health.index;
+  const coverage =
+    shards.length <= 6 ? shards.map((s) => s.cc).join(", ") : `${shards.length} indexes`;
+  const dates = shards
+    .map((s) => s.data)
+    .filter(Boolean)
+    .sort();
+  const first = dates[0];
+  const last = dates.at(-1);
+  let range = first === last ? first || "undated" : `${first} to ${last}`;
+  if (first && dates.length < shards.length) range += `, ${shards.length - dates.length} undated`;
+  // Both counts are cumulative. A failure may predate the last successful reload.
+  return {
+    status: "ok",
+    detail: `Serving ${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.`,
+  };
+}
+
+function regolProbe(body: string): ProbeResult {
+  // Never forward the build error text, which can include local paths.
+  const data = /^regol: data (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ(?: \(the PBF's mtime\))?)$/m.exec(
+    body,
+  )?.[1];
+  const gol = /^regol: gol (osm-\d{8}T\d{6}Z(?:-\d+)?\.gol)$/m.exec(body)?.[1];
+  const build = /^regol: build (idle|building|failed)\b/m.exec(body)?.[1];
+  if (!data || !gol || !build) return { status: "fail", detail: "invalid regol status response" };
+  const state = build === "building" ? "Rebuilding" : `Build ${build}`;
+  return {
+    status: build === "failed" ? "warn" : "ok",
+    detail: `Serving ${gol}, data ${data}. ${state}.`,
+  };
+}
+
+async function runDeepProbe(
+  serviceId: string,
+  network: string,
+  probe: DeepProbe,
+): Promise<ProbeResult> {
   const url = `http://${coreServices.serviceNetworkAlias(serviceId)}:${probe.port}${probe.path}`;
   const result = await dockerRun(buildProbeArgs(network, url));
 
@@ -168,6 +232,8 @@ async function runDeepProbe(serviceId: string, network: string): Promise<ProbeRe
   if (probe.expect && !result.stdout.toLowerCase().includes(probe.expect.toLowerCase())) {
     return { status: "fail", detail: `response missing "${probe.expect}"` };
   }
+  if (serviceId === "tachyon") return tachyonProbe(result.stdout);
+  if (serviceId === "regol-server") return regolProbe(result.stdout);
   return { status: "ok", detail: "" };
 }
 
@@ -180,30 +246,28 @@ export async function probeRunningServices(
   rows: readonly PsLine[],
   network: string,
   ensureProbeImage: () => Promise<unknown>,
-): Promise<Map<string, { status: "ok" | "fail"; detail: string }>> {
-  const probes = new Map<string, { status: "ok" | "fail"; detail: string }>();
+): Promise<Map<string, ProbeResult>> {
+  const probes = new Map<string, ProbeResult>();
   let image: { ready: true } | { ready: false; detail: string } | undefined;
   for (const row of rows) {
     const service = row.Service ?? "(unknown)";
     const state = (row.State ?? "unknown").toLowerCase();
     const health = (row.Health ?? "").toLowerCase();
     if (state !== "running" || health === "starting") continue;
-    if (DEEP_PROBES[service]) {
-      image ??= await ensureProbeImage().then(
-        () => ({ ready: true }) as const,
-        (error: unknown) => ({
-          ready: false as const,
-          detail: `probe image unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        }),
-      );
-      if (!image.ready) {
-        probes.set(service, { status: "fail", detail: image.detail });
-        continue;
-      }
+    const probe = DEEP_PROBES[service];
+    if (!probe) continue;
+    image ??= await ensureProbeImage().then(
+      () => ({ ready: true }) as const,
+      (error: unknown) => ({
+        ready: false as const,
+        detail: `probe image unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+    );
+    if (!image.ready) {
+      probes.set(service, { status: "fail", detail: image.detail });
+      continue;
     }
-    const probed = await runDeepProbe(service, network);
-    if (probed.status !== "skipped")
-      probes.set(service, { status: probed.status, detail: probed.detail });
+    probes.set(service, await runDeepProbe(service, network, probe));
   }
   return probes;
 }
@@ -511,7 +575,7 @@ export async function gatherCheckFacts(input: {
       ? await probeRunningServices(rows, await detectComposeNetwork(), () =>
           ensureHostImages([PROBE_IMAGE], { infraDir }),
         )
-      : new Map<string, { status: "ok" | "fail"; detail: string }>();
+      : new Map<string, ProbeResult>();
 
   return {
     ...before,

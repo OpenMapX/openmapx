@@ -11,7 +11,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { StorageStatus } from "@openmapx/core/storage";
-import { skippedProbeDetail } from "./check-facts";
+import { type ProbeResult, skippedProbeDetail } from "./check-facts";
 import { formatBytes, log, table } from "./output";
 
 export interface CheckFacts {
@@ -24,7 +24,7 @@ export interface CheckFacts {
   userProblems: string[];
   rows: Array<{ Service?: string; State?: string; Health?: string }>;
   /** The services probed, by service id. */
-  probes: ReadonlyMap<string, { status: "ok" | "fail"; detail: string }>;
+  probes: ReadonlyMap<string, ProbeResult>;
   storage: StorageStatus | null;
   /** The log driver of each running container, by service id. */
   logDrivers: ReadonlyMap<string, { driver: string; maxSize: string | null }>;
@@ -138,9 +138,12 @@ export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
     const probe = facts.probes.get(service);
     if (probe)
       checks.push(
-        probe.status === "ok"
-          ? check(`service.probe:${service}`, "pass", "ok", service)
-          : check(`service.probe:${service}`, "fail", probe.detail || "probe failed", service),
+        check(
+          `service.probe:${service}`,
+          probe.status === "ok" ? "pass" : probe.status,
+          probe.detail || (probe.status === "ok" ? "ok" : "probe failed"),
+          service,
+        ),
       );
   }
 
@@ -261,7 +264,7 @@ export function printCheckReport(
     if (options.probe && state === "running" && health !== "starting") {
       const probed = facts.probes.get(service);
       if (probed === undefined) probe = skippedProbeDetail(service);
-      else probe = probed.status === "ok" ? "ok" : `fail: ${probed.detail}`;
+      else probe = probed.status !== "fail" ? probed.status : `fail: ${probed.detail}`;
       if (probed?.status === "fail" && status === "ok") status = "probe-fail";
     }
     return { service, state, health: health || "—", status, probe };
@@ -279,6 +282,14 @@ export function printCheckReport(
       report,
     ),
   );
+
+  // Keep the table narrow even when a service reports index and refresh details.
+  for (const [service, probe] of facts.probes) {
+    if (!probe.detail || probe.status === "fail") continue;
+    const message = `${service}: ${probe.detail}`;
+    if (probe.status === "warn") log.warn(message);
+    else log.info(message);
+  }
 
   const failures = report.filter(
     (row) =>
@@ -298,5 +309,5 @@ export function printCheckReport(
     );
     return;
   }
-  log.ok("All running services look healthy.");
+  if (!report.some((row) => row.probe === "warn")) log.ok("All running services look healthy.");
 }
