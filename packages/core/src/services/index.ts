@@ -171,6 +171,7 @@ export {
   parseCommunityRepositoryRecord,
   type RecordedCommunityState,
   type RecordedManifest,
+  RecordedRepositoryIncompatible,
   readCommunityRepositoryRecord,
   type VerifiedCommunityService,
   verifyRecordedRepository,
@@ -411,6 +412,7 @@ export {
 export {
   type ExtensionDecision,
   type ExtensionRecord,
+  integrationSettingProjection,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,

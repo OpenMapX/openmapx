@@ -2,7 +2,9 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { assertAllowedGitUrl, findRepoRoot, services } from "@openmapx/core/server";
 import {
+  extensionManifestRequirement,
   type IntegrationProtocols,
+  incompatibleRequirements,
   integrationIncompatibility,
 } from "@openmapx/extension-contracts/platform";
 import { eq, inArray } from "drizzle-orm";
@@ -17,6 +19,7 @@ import { DEPLOYED_INTEGRATION_RECORDS_DIR } from "./agent-integrations";
 import { hashUrl } from "./community-repositories";
 import { ExtensionPreflightError } from "./extension-errors";
 import { claimsOf, extensionNameClaims } from "./extension-name-claims";
+import { assertNotRevoked } from "./extension-preview";
 
 const same = (a: unknown, b: unknown) =>
   services.fingerprintJson(a) === services.fingerprintJson(b);
@@ -59,7 +62,11 @@ export function verifiedChildren(next: services.ExtensionDecision) {
     refuseDecision();
   const inventory = services.communityInventory(community, []);
   const absent = state === "retained";
-  const checked = new Map<string, { manifest: services.ServiceManifest; commit: string }>();
+  const checked = new Map<
+    string,
+    { manifest: { container: { digest: string } }; commit: string }
+  >();
+  const manifests = new Map<string, services.ServiceManifest>();
   const schemas = new Map<string, { configSchema?: Record<string, unknown> }>();
   const pendingServiceRepoRows = [];
   const pendingIntegrationRows = [];
@@ -92,17 +99,29 @@ export function verifiedChildren(next: services.ExtensionDecision) {
     )
       refuseDecision();
     const expected = (manifest.services ?? []).filter((s) => s.repo === repo);
-    const verified = services.verifyRecordedRepository(directory, { ...child, pending: null });
-    if (verified.length !== expected.length) refuseDecision();
-    for (const { service } of verified) {
-      const id = service.manifest.id;
+    let inventory: { id: string; digest: unknown }[];
+    try {
+      const verified = services.verifyRecordedRepository(directory, { ...child, pending: null });
+      inventory = verified.map(({ service: { manifest } }) => {
+        manifests.set(manifest.id, manifest);
+        return { id: manifest.id, digest: manifest.container.digest };
+      });
+    } catch (error) {
+      if (state !== "disabled" || !(error instanceof services.RecordedRepositoryIncompatible))
+        throw error;
+      inventory = error.inventory;
+    }
+    if (inventory.length !== expected.length) refuseDecision();
+    for (const { id, digest } of inventory) {
       if (
         !expected.some((s) => s.service === id) ||
-        !service.manifest.container.digest ||
+        checked.has(id) ||
+        typeof digest !== "string" ||
+        !/^sha256:[a-f0-9]{64}$/.test(digest) ||
         !same(child.approvedGrants[id] ?? [], next.approvedGrants[id] ?? [])
       )
         refuseDecision();
-      checked.set(id, { manifest: service.manifest, commit: pin.commit });
+      checked.set(id, { manifest: { container: { digest } }, commit: pin.commit });
     }
     pendingServiceRepoRows.push({
       hash,
@@ -162,7 +181,6 @@ export function verifiedChildren(next: services.ExtensionDecision) {
     )
   )
     refuseDecision();
-  const manifests = new Map([...checked].map(([id, { manifest }]) => [id, manifest]));
   return {
     services: checked,
     manifests,
@@ -244,15 +262,26 @@ export async function projectionMatches(
   );
 }
 
+/** D09 denies new activations. An already running version keeps its advisory. */
+export async function checkPendingActivation({ next, pending }: services.ExtensionRecord) {
+  const action = pending?.action;
+  if (action === "install" || action === "update" || action === "enable")
+    await assertNotRevoked(next.manifest.id, next.manifest.version, action === "enable");
+}
+
 /** The cutover will call this on every discovery, even when no SQL row exists. */
 export async function canLoadHostExtension(id: string, integrationId: string) {
   try {
-    const { next } = hostDecision(id);
+    const record = hostDecision(id);
+    const { next } = record;
     if (next.state !== "enabled" || !Object.hasOwn(next.integrations, integrationId)) return false;
+    if (incompatibleRequirements([extensionManifestRequirement(id, next.manifest)]).length)
+      return false;
     const checked = verifiedChildren(next);
+    await checkPendingActivation(record);
     return (
       (await projectionMatches(db, next, checked)) &&
-      same(hostDecision(id, next.transactionId).next, next)
+      same(hostDecision(id, next.transactionId), record)
     );
   } catch {
     return false;

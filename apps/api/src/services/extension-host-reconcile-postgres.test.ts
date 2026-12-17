@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   adminAuditLog,
   adminJob,
+  attentionItem,
   extensionSetting,
   installedExtension,
   installedExtensionComponent,
@@ -19,6 +20,8 @@ const state = vi.hoisted(() => ({
   root: "",
   fixture: null as Awaited<ReturnType<typeof createMigratedPostgresFixture>> | null,
   removed: new Map<string, string>(),
+  critical: new Map<string, { reason: string }>(),
+  open: false,
   load: "ok",
 }));
 vi.mock("@openmapx/core/server", async (original) => ({
@@ -33,9 +36,14 @@ vi.mock("../db", () => ({
     return state.fixture?.sql;
   },
 }));
-vi.mock("./release-status", () => ({ readReleaseStatus: async () => ({ open: false }) }));
+vi.mock("./release-status", () => ({
+  readReleaseStatus: async () =>
+    state.open
+      ? { open: true, update: { updateId: "u", from: { releaseId: "a" }, to: { releaseId: "b" } } }
+      : { open: false },
+}));
 vi.mock("./extension-store", () => ({
-  getKillSwitch: async () => ({ removed: state.removed, critical: new Map(), stale: false }),
+  getKillSwitch: async () => ({ removed: state.removed, critical: state.critical, stale: false }),
 }));
 vi.mock("./service-registry", () => ({ initServiceRegistry: vi.fn() }));
 vi.mock("../integration-host", () => ({
@@ -57,12 +65,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       state.root = mkdtempSync(join(tmpdir(), "extension-projection-"));
       infra = join(state.root, "infra", "docker");
       services.prepareAgentStores(infra);
+      vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
+      vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 7).toString("base64url"));
       state.fixture = await createMigratedPostgresFixture();
       db = state.fixture.db;
       api = await import("./extension-host-reconcile");
       gate = await import("./extension-host-decision");
     }, 120_000);
     afterAll(async () => {
+      vi.unstubAllEnvs();
       await state.fixture?.stop();
       if (state.root) rmSync(state.root, { recursive: true, force: true });
     });
@@ -77,7 +88,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         JSON.stringify({
           id: integrationId,
           platform: "1.0",
-          configSchema: { type: "object", properties: { label: { type: "string" } } },
+          configSchema: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              token: { type: "string", "x-openmapx-secret": true },
+            },
+          },
         }),
       );
       const files = [{ path: "manifest.json", sha256: services.sha256Hex(bytes) }];
@@ -176,21 +193,20 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         integrationId,
       };
     }
-    it("requires the pinned service checkout and projected image as well as the integration", async () => {
-      const x = setup("maps-bundle");
-      const url = "https://github.com/example/maps.git";
+    function addService(x: ReturnType<typeof setup>, platform = "1.0") {
+      const url = `https://github.com/example/${x.id}.git`;
       const repository = services.sha256Hex(Buffer.from(url)).slice(0, 16);
       const { community } = services.agentStatePaths(infra);
       const dir = join(community, repository, "svc");
       mkdirSync(dir, { recursive: true });
-      const service = "maps-server";
+      const service = `${x.id}-server`;
       const commit = "a".repeat(40);
       const bytes = Buffer.from(
         JSON.stringify({
           id: service,
           name: service,
           version: "1.0.0",
-          platform: "1.0",
+          platform,
           quality: "community",
           container: {
             image: "registry.example.test/maps",
@@ -222,6 +238,185 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         transactionId: `txn1_${"c".repeat(24)}`,
         digest: services.sha256Hex(Buffer.from(services.fingerprintJson(manifests))),
       };
+      return {
+        service,
+        path,
+        bytes,
+        remove() {
+          rmSync(join(community, repository), { recursive: true });
+          rmSync(join(community, services.communityRecordFileName(repository)));
+        },
+      };
+    }
+
+    async function reload(job: string | null) {
+      if (!job) throw Error("Missing reload");
+      const [row] = await db.select().from(adminJob).where(eq(adminJob.id, job));
+      if (!row) throw Error("Missing job");
+      return api.reloadHostExtension({
+        payload: row.payload,
+        log: vi.fn(),
+      } as unknown as JobContext);
+    }
+
+    it("disables a set-aside service, verifies its bytes and refreshes the final selection and removal", async () => {
+      const x = setup("maps-held");
+      const repo = addService(x, "999.0");
+      x.write();
+      await expect(x.reconcile()).rejects.toThrow();
+      const disabled = {
+        ...x.next,
+        state: "disabled" as const,
+        transactionId: `txn1_${"b".repeat(24)}`,
+      };
+      x.publish("disable", x.next, disabled);
+      writeFileSync(repo.path, "{}");
+      await expect(x.reconcile(disabled)).rejects.toThrow();
+      writeFileSync(repo.path, repo.bytes);
+      const first = await x.reconcile(disabled);
+      if (!first) throw Error("Missing disable reload");
+      await reload(first);
+      expect(await x.loads()).toBe(false);
+      await db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, first));
+      const refresh = await x.reconcile(disabled);
+      expect(refresh).not.toBe(first);
+      const { initServiceRegistry } = await import("./service-registry");
+      vi.mocked(initServiceRegistry).mockClear();
+      await reload(refresh);
+      expect(initServiceRegistry).toHaveBeenCalledOnce();
+      const { claimsOf } = await import("./extension-name-claims");
+      const retained = {
+        ...disabled,
+        state: "retained" as const,
+        retainedClaims: await claimsOf(x.id),
+        transactionId: `txn1_${"c".repeat(24)}`,
+      };
+      x.publish("remove", disabled, retained);
+      repo.remove();
+      rmSync(x.childPath);
+      rmSync(x.directory, { recursive: true });
+      const notices = ["incompatible", "advisory", "withdrawn", "disable-unfinished"].map(
+        (kind) => ({
+          key: `extension-${kind}:${x.id}`,
+          severity: "warning" as const,
+          title: kind,
+          source: "extensions",
+        }),
+      );
+      await db.insert(attentionItem).values(notices);
+      const job = await x.reconcile(retained);
+      x.checkout();
+      await expect(reload(job)).rejects.toThrow(/decision/);
+      rmSync(x.childPath);
+      rmSync(x.directory, { recursive: true });
+      await reload(job);
+      expect(initServiceRegistry).toHaveBeenCalledTimes(2);
+      expect(await db.select().from(attentionItem)).toHaveLength(0);
+    });
+
+    it("keeps service secrets off SQL and projects only the integration side of mixed secrets", async () => {
+      const x = setup("maps-private");
+      const { service } = addService(x);
+      x.next.manifest.config = [
+        {
+          key: "private",
+          secret: true,
+          generated: true,
+          targets: [{ component: `service:${service}`, key: "PRIVATE" }],
+        },
+        {
+          key: "mixed",
+          secret: true,
+          targets: [
+            { component: `service:${service}`, key: "SHARED" },
+            { component: `integration:${x.integrationId}`, key: "token" },
+          ],
+        },
+      ];
+      x.publish("install", null, x.next);
+      const { encrypt, secretAad } = await import("./secrets");
+      const send = (key: string) =>
+        api.reconcileHostExtension({
+          ...x.target,
+          deltas: [{ key, sealed: encrypt("value", secretAad.extensionSetting(x.id, key)) }],
+        });
+      await expect(send("private")).rejects.toThrow(/decision/);
+      await send("mixed");
+      await expect(send("private")).rejects.toThrow(/decision/);
+      const rows = await db
+        .select()
+        .from(extensionSetting)
+        .where(eq(extensionSetting.extensionId, x.id));
+      expect(rows).toMatchObject([
+        { key: "mixed", targets: [{ component: `integration:${x.integrationId}`, key: "token" }] },
+      ]);
+      expect(rows).toHaveLength(1);
+      x.write();
+      await db.delete(installedExtension).where(eq(installedExtension.id, x.id));
+      await db.delete(extensionSetting).where(eq(extensionSetting.extensionId, x.id));
+      await db.delete(adminAuditLog).where(eq(adminAuditLog.targetId, x.id));
+      await expect(send("private")).rejects.toThrow(/decision/);
+      await send("mixed");
+      expect(
+        await db
+          .select({ key: extensionSetting.key })
+          .from(extensionSetting)
+          .where(eq(extensionSetting.extensionId, x.id)),
+      ).toEqual([{ key: "mixed" }]);
+    });
+
+    it("checks critical advisories between commit and reload, but only warns for a settled version and its edits", async () => {
+      const x = setup("maps-advisory");
+      x.publish("install", null, x.next);
+      const job = await x.reconcile();
+      state.critical.set(x.id, { reason: "critical" });
+      await expect(reload(job)).rejects.toThrow(/critical/);
+      expect(await x.loads()).toBe(false);
+      state.critical.clear();
+      await reload(job);
+      x.write();
+      state.critical.set(x.id, { reason: "critical" });
+      expect(await x.loads()).toBe(true);
+      const edit = { ...x.next, transactionId: `txn1_${"b".repeat(24)}` };
+      x.publish("settings", x.next, edit);
+      await reload(
+        await api.reconcileHostExtension({
+          ...x.target,
+          transactionId: edit.transactionId,
+          deltas: [{ key: "label", value: "edited" }],
+        }),
+      );
+      expect(await x.loads()).toBe(true);
+      const [row] = await db
+        .select()
+        .from(extensionSetting)
+        .where(eq(extensionSetting.extensionId, x.id));
+      expect(row?.value).toBe("edited");
+      state.critical.clear();
+      edit.manifest.platform = "999.0";
+      x.write({ ...x.record, next: edit });
+      await db
+        .update(installedExtension)
+        .set({ manifest: edit.manifest })
+        .where(eq(installedExtension.id, x.id));
+      expect(await x.loads()).toBe(false);
+    });
+
+    it("refuses reconciliation while a release update is open", async () => {
+      const x = setup("maps-update");
+      x.write();
+      state.open = true;
+      try {
+        await expect(x.reconcile()).rejects.toThrow(/update to b is open/i);
+      } finally {
+        state.open = false;
+      }
+      expect(await x.loads()).toBe(false);
+    });
+
+    it("requires the pinned service checkout and projected image as well as the integration", async () => {
+      const x = setup("maps-bundle");
+      const { service, path, bytes } = addService(x);
       x.write();
       await x.reconcile();
       expect(await x.loads()).toBe(true);
@@ -305,6 +500,18 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const logs = await db.select().from(adminAuditLog).where(eq(adminAuditLog.targetId, x.id));
       expect(logs).toHaveLength(1);
       expect(JSON.stringify(logs)).not.toContain("original");
+      x.write();
+      await db.delete(adminAuditLog).where(eq(adminAuditLog.targetId, x.id));
+      await db.delete(installedExtension).where(eq(installedExtension.id, x.id));
+      await db.delete(installedIntegration).where(eq(installedIntegration.id, x.integrationId));
+      await x.reconcile();
+      expect(await x.loads()).toBe(true);
+      expect(
+        await db.select().from(extensionSetting).where(eq(extensionSetting.extensionId, x.id)),
+      ).toMatchObject([{ value: "administrator" }]);
+      expect(
+        await db.select().from(adminAuditLog).where(eq(adminAuditLog.targetId, x.id)),
+      ).toHaveLength(0);
     });
     it("reports failed activation after commit, retries reload only, and respects safe mode", async () => {
       const x = setup("maps-reload");

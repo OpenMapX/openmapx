@@ -547,9 +547,32 @@ it("restores only recorded extensions through the healthy installed API and keep
   await reconcileRestoredExtensions(infra);
   expect(mocks.list).not.toHaveBeenCalled();
   const transactionId = `txn1_${"d".repeat(24)}`;
-  const deltas = [{ key: "label", value: token }];
-  mocks.records.mockReturnValue([{ manifest: { id }, transactionId }]);
-  mocks.values.mockReturnValue(deltas);
+  const sealed = { ciphertext: token, iv: "iv", tag: "tag", keyVersion: 1 };
+  const deltas = [{ key: "mixed", sealed }];
+  const service = { component: "service:maps", key: "PASSWORD" };
+  mocks.records.mockReturnValue([
+    {
+      manifest: {
+        id,
+        config: [
+          { key: "private", secret: true, targets: [service] },
+          {
+            key: "mixed",
+            secret: true,
+            targets: [
+              { ...service, key: "MIXED" },
+              { component: "integration:maps", key: "token" },
+            ],
+          },
+        ],
+      },
+      transactionId,
+    },
+  ]);
+  mocks.values.mockReturnValue([
+    ...deltas,
+    { key: "private", sealed: { ...sealed, ciphertext: "host-only" } },
+  ]);
   mocks.run.mockResolvedValue({ stdout: JSON.stringify({ outcome: "reconciled" }), exitCode: 0 });
   await reconcileRestoredExtensions(infra);
   expect(mocks.run).toHaveBeenCalledOnce();

@@ -172,14 +172,38 @@ function privatePath(infraDir: string, id: string, ref: string) {
     `${transactionId.parse(ref)}.json`,
   );
 }
+/** Only integration targets are projected into SQL, even for a shared key. */
+export function integrationSettingProjection(manifest: ExtensionDecision["manifest"]) {
+  const config = (manifest.config ?? []).flatMap((entry) => {
+    const targets = entry.targets.filter(
+      (t) => "component" in t && t.component.startsWith("integration:"),
+    );
+    return targets.length ? [{ ...entry, targets }] : [];
+  });
+  return { ...manifest, services: [], config };
+}
+
+function checkedValues(manifest: ExtensionDecision["manifest"], input: unknown) {
+  const parsed = values.parse(input);
+  const keys = new Set<string>();
+  for (const item of parsed) {
+    const definition = manifest.config?.find((entry) => entry.key === item.key);
+    const sealed = "sealed" in item;
+    if (!definition || keys.has(item.key) || (definition.secret === true) !== sealed)
+      throw new Error("Extension settings do not match the manifest");
+    keys.add(item.key);
+  }
+  return parsed;
+}
+
 export function writeExtensionValues(
   infraDir: string,
-  id: string,
+  manifest: ExtensionDecision["manifest"],
   ref: string,
   input: z.infer<typeof values>,
 ) {
-  const path = privatePath(infraDir, id, ref);
-  const bytes = JSON.stringify(values.parse(input));
+  const path = privatePath(infraDir, manifest.id, ref);
+  const bytes = JSON.stringify(checkedValues(manifest, input));
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
   ensureDirectory(dirname(dirname(path)));
   ensureDirectory(dirname(path));
@@ -198,7 +222,7 @@ export function readExtensionValues(
   assertOwnDirectory(dirname(path), process.geteuid?.() ?? 0);
   const bytes = readOwnedStateFile(path, maxBytes, () => true);
   if (!bytes) throw new Error("Missing private extension settings");
-  return values.parse(JSON.parse(bytes.toString("utf8")));
+  return checkedValues(manifest, JSON.parse(bytes.toString("utf8")));
 }
 
 export function extensionSettingsEntry(infraDir: string) {
@@ -231,5 +255,9 @@ export function restoreExtensionValues(
     required.some((x, i) => x.manifest.id !== rows[i]?.id || x.settingsRef !== rows[i]?.ref)
   )
     throw new Error("Extension settings do not match the restored records");
-  for (const row of rows) writeExtensionValues(infraDir, row.id, row.ref, row.values);
+  for (const [i, record] of required.entries()) {
+    const row = rows[i];
+    if (!row) throw invalid();
+    writeExtensionValues(infraDir, record.manifest, row.ref, row.values);
+  }
 }

@@ -21,7 +21,7 @@ export async function writeExtensionInventory(
     installedByUserId: string | null;
     pendingServiceRepoRows: (typeof serviceRepository.$inferInsert)[];
     pendingIntegrationRows: { id: string; repository: string; transactionId: string }[];
-    services: ReadonlyMap<string, { commit: string; manifest: coreServices.ServiceManifest }>;
+    services: ReadonlyMap<string, { commit: string; manifest: { container: { digest?: string } } }>;
     now: Date;
   },
 ) {

@@ -989,6 +989,23 @@ describe("host extension recovery", () => {
       manifest: {
         id,
         name: "Maps demo",
+        services: [{ service: "demo-server", repo: "https://github.com/example/demo.git" }],
+        config: [
+          {
+            key: "accessToken",
+            secret: true,
+            targets: [{ component: "service:demo-server", key: "TOKEN" }],
+          },
+          {
+            key: "mixed",
+            secret: true,
+            targets: [
+              { component: "service:demo-server", key: "SHARED" },
+              { component: "integration:map-demo", key: "shared" },
+            ],
+          },
+          { key: "label", targets: [{ component: "integration:map-demo", key: "label" }] },
+        ],
         version: "1.0.0",
         platform: "1.0",
         integrations: [
@@ -1012,9 +1029,22 @@ describe("host extension recovery", () => {
   const archive = { readInstalledExtensions: async () => [] };
   it("keeps retained parents in the instance archive and only referenced values in the private kit", async () => {
     const infra = await infraWithKeysJournalAndGeneration();
-    const values = [{ key: "accessToken", value: "private-test-input" }];
-    writeExtensionValues(infra, id, ref, values);
-    writeExtensionValues(infra, id, ref.replaceAll("a", "b"), [{ key: "old", value: "staged" }]);
+    const sealed = { ciphertext: "private-test-input", iv: "iv", tag: "tag", keyVersion: 1 };
+    const values = [
+      { key: "accessToken", sealed },
+      { key: "mixed", sealed: { ...sealed, ciphertext: "shared" } },
+    ];
+    const { manifest } = parent.next;
+    expect(() =>
+      writeExtensionValues(infra, manifest, ref, [{ key: "accessToken", value: "plain" }]),
+    ).toThrow(/manifest/);
+    expect(() => writeExtensionValues(infra, manifest, ref, [{ key: "label", sealed }])).toThrow(
+      /manifest/,
+    );
+    writeExtensionValues(infra, manifest, ref, values);
+    writeExtensionValues(infra, manifest, ref.replaceAll("a", "b"), [
+      { key: "label", value: "staged" },
+    ]);
     writeExtensionRecord(infra, parent);
     await writeExtensionState(infra, join(tmp, "state.gz"), archive);
     await writeRecoveryKit(infra, join(tmp, "kit.tar"));
@@ -1026,6 +1056,21 @@ describe("host extension recovery", () => {
     expect(stableExtensionRecords(restored)).toEqual([parent.next]);
     expect(() => readExtensionValues(restored, parent.next)).toThrow();
     expect(() => restoreExtensionValues(restored, new Map())).toThrow(/do not match/);
+    expect(() =>
+      restoreExtensionValues(
+        restored,
+        new Map([
+          [
+            "extension-settings.json",
+            {
+              bytes: Buffer.from(
+                JSON.stringify([{ id, ref, values: [{ key: "mixed", value: "plain" }] }]),
+              ),
+            },
+          ],
+        ]),
+      ),
+    ).toThrow(/manifest/);
     restoreExtensionValues(restored, kit.entries);
     restoreExtensionValues(restored, kit.entries);
     expect(readExtensionValues(restored, parent.next)).toEqual(values);

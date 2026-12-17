@@ -37,7 +37,7 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "./community-repositories";
-import { assertExtensionActivated } from "./extension-activation";
+import { assertExtensionActivated, EXTENSION_ATTENTION_KEYS } from "./extension-activation";
 import { releaseHeldBack } from "./extension-compatibility";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import {
@@ -1740,13 +1740,6 @@ export function removeExtension(
     return removeExtensionNow(ctx, id, data);
   });
 }
-
-const EXTENSION_ATTENTION_KEYS = [
-  "incompatible",
-  "advisory",
-  "withdrawn",
-  "disable-unfinished",
-] as const;
 
 async function removeExtensionNow(
   ctx: JobContext,

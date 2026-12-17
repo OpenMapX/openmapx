@@ -4,7 +4,6 @@ import { services } from "@openmapx/core/server";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, sql as pool } from "../db";
 import {
-  adminAuditLog,
   adminJob,
   installedExtension,
   installedIntegration,
@@ -13,10 +12,11 @@ import {
 import { pendingErasureCount } from "../privacy/extension-subject-data";
 import { writeAuditLog } from "../utils/audit-log";
 import { resolveAttention } from "./attention";
-import { assertExtensionActivated } from "./extension-activation";
+import { assertExtensionActivated, EXTENSION_ATTENTION_KEYS } from "./extension-activation";
 import { releaseHeldBack } from "./extension-compatibility";
 import { extensionDataDatabase, purgeExtensionRows } from "./extension-data-removal";
 import {
+  checkPendingActivation,
   hostDecision,
   projectionMatches,
   refuseDecision,
@@ -35,7 +35,7 @@ import {
   claimsOf,
   extensionNameClaims,
 } from "./extension-name-claims";
-import { assertNotRevoked, preflightExtensionInstall } from "./extension-preview";
+import { preflightExtensionInstall } from "./extension-preview";
 import {
   extensionSettingProblems,
   extensionSettingValueProblems,
@@ -59,14 +59,10 @@ const HOST_AUDIT = {
   settings: "extension.settings.update",
 } as const;
 
-async function checkActivation({ next, pending }: services.ExtensionRecord) {
-  if (next.state !== "enabled") return;
-  await preflightExtensionInstall(next);
-  await assertNotRevoked(
-    next.manifest.id,
-    next.manifest.version,
-    pending?.action !== "install" && pending?.action !== "update",
-  );
+async function checkActivation(record: services.ExtensionRecord) {
+  if (record.next.state !== "enabled") return;
+  await preflightExtensionInstall(record.next);
+  await checkPendingActivation(record);
 }
 
 async function projectInstalled(
@@ -74,7 +70,7 @@ async function projectInstalled(
   next: services.ExtensionDecision,
   children: ReturnType<typeof verifiedChildren>,
   deltas: Target["deltas"],
-  duplicate: boolean,
+  applyEdits: boolean,
 ) {
   const { manifest, transactionId } = next;
   const { manifests } = children;
@@ -91,47 +87,49 @@ async function projectInstalled(
       now: new Date(),
       installedByUserId: null,
     });
-  if (!duplicate) {
-    const plain: Record<string, string> = Object.create(null);
-    if (new Set(deltas.map((d) => d.key)).size !== deltas.length) refuseDecision();
-    for (const delta of deltas) {
-      const entry = manifest.config?.find((c) => c.key === delta.key);
-      const sealed = "sealed" in delta;
-      if (!entry || (entry.secret === true) !== sealed) refuseDecision();
-      if ("value" in delta) plain[delta.key] = delta.value;
-    }
-    if (
-      extensionSettingProblems(manifest, manifests, children.schemas).length ||
-      extensionSettingValueProblems(manifest, plain, manifests, children.schemas).length
-    )
-      refuseDecision();
-    await stageExtensionSettings(tx, manifest, deltas, { restoreGenerated: true });
+  const projection = services.integrationSettingProjection(manifest);
+  // A stable repair may fill a missing host-owned mixed value. Never
+  // recreate a cleared Admin key or overwrite a later edit from a backup.
+  if (!applyEdits) {
+    if (!repair) return added.length > 0;
+    projection.config = projection.config.filter(
+      (entry) =>
+        deltas.some((d) => d.key === entry.key) &&
+        manifest.config?.some(
+          (c) => c.key === entry.key && c.targets.length > entry.targets.length,
+        ),
+    );
+    if (!projection.config.length) return true;
   }
+  const supplied = deltas.filter((d) => projection.config.some((c) => c.key === d.key));
+  const plain: Record<string, string> = Object.create(null);
+  for (const delta of supplied) if ("value" in delta) plain[delta.key] = delta.value;
+  if (
+    extensionSettingProblems(projection, manifests, children.schemas).length ||
+    extensionSettingValueProblems(projection, plain, manifests, children.schemas).length
+  )
+    refuseDecision();
+  await stageExtensionSettings(tx, projection, supplied, {
+    reconcile: applyEdits,
+    restoreGenerated: true,
+  });
   return repair || added.length > 0;
 }
 
-async function projectRemoval(
-  tx: Transaction,
-  record: services.ExtensionRecord,
-  installed: boolean,
-  duplicate: boolean,
+function containsClaims(
+  a: Awaited<ReturnType<typeof claimsOf>>,
+  b: Awaited<ReturnType<typeof claimsOf>>,
 ) {
-  const { id, next, pending } = record;
-  const expected = next.retainedClaims ?? [];
-  const claims = await claimsOf(id, tx);
-  const purge = pending?.action === "purge";
-  if (purge && (installed || (duplicate && claims.length))) refuseDecision();
-  if (purge && duplicate) return [];
-  const contains = (a: typeof claims, b: typeof claims) =>
-    b.every((c) => a.some((x) => x.kind === c.kind && x.name === c.name && x.source === c.source));
-  if (
-    !contains(expected, extensionNameClaims(next, new Map())) ||
-    !contains(expected, claims) ||
-    (pending && !contains(claims, expected))
-  )
-    refuseDecision();
-  const integrations = expected.filter((c) => c.kind === "integration").map((c) => c.name);
-  if (await pendingErasureCount(integrations)) refuseDecision();
+  return b.every((c) =>
+    a.some((x) => x.kind === c.kind && x.name === c.name && x.source === c.source),
+  );
+}
+
+async function removalRows(
+  tx: Pick<typeof db, "select">,
+  next: services.ExtensionDecision,
+  integrations: string[],
+) {
   const rows = await tx
     .select()
     .from(installedIntegration)
@@ -140,6 +138,28 @@ async function projectRemoval(
     .select()
     .from(serviceRepository)
     .where(inArray(serviceRepository.hash, Object.keys(next.repositories)));
+  return { rows, repos };
+}
+
+async function projectRemoval(
+  tx: Transaction,
+  record: services.ExtensionRecord,
+  installed: boolean,
+) {
+  const { id, next, pending } = record;
+  const expected = next.retainedClaims ?? [];
+  const claims = await claimsOf(id, tx);
+  const purge = pending?.action === "purge";
+  if (purge && installed) refuseDecision();
+  if (
+    !containsClaims(expected, extensionNameClaims(next, new Map())) ||
+    !containsClaims(expected, claims) ||
+    (pending && !(purge && !claims.length) && !containsClaims(claims, expected))
+  )
+    refuseDecision();
+  const integrations = expected.filter((c) => c.kind === "integration").map((c) => c.name);
+  if (await pendingErasureCount(integrations)) refuseDecision();
+  const { rows, repos } = await removalRows(tx, next, integrations);
   if (purge && (rows.length || repos.length)) refuseDecision();
   if (!purge) {
     await claimNames(tx, id, expected);
@@ -155,13 +175,13 @@ async function projectRemoval(
     }
     if (installed) await tx.delete(installedExtension).where(eq(installedExtension.id, id));
   }
-  return integrations;
+  return { integrations, changed: purge ? claims.length > 0 : installed };
 }
 
-/** Only a published decision may change SQL. An audit row survives removal of
- * the parent projection and prevents replaying an edit when repairing it. */
+/** Stable records repair inventory. Only an outstanding host decision may edit settings. */
 export async function reconcileHostExtension({ id, transactionId, deltas }: Target) {
-  await refuseWhileUpdateOpen("integration.reload", HOST_EXTENSION_ORIGIN);
+  // This command mutates extension state even when its only job is a reload.
+  await refuseWhileUpdateOpen("extension.install", HOST_EXTENSION_ORIGIN);
   let submitted = false;
   try {
     const result = await pool.begin(async (client) => {
@@ -187,12 +207,21 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
               current.lastOperationId !== previous?.transactionId)))
       )
         refuseDecision();
+      const { config } = services.integrationSettingProjection(next.manifest);
+      if (new Set(deltas.map((d) => d.key)).size !== deltas.length) refuseDecision();
+      for (const delta of deltas) {
+        const entry = config.find((c) => c.key === delta.key);
+        const sealed = "sealed" in delta;
+        if (!entry || (entry.secret === true) !== sealed) refuseDecision();
+      }
+      let projectedChild = false;
       // Never replace a standalone or legacy child row, even if its parent is missing.
       for (const row of await tx
         .select()
         .from(installedIntegration)
         .where(inArray(installedIntegration.id, Object.keys(next.integrations)))
         .for("update")) {
+        projectedChild ||= row.lastTransactionId === next.integrations[row.id]?.transactionId;
         if (
           !row.lastTransactionId ||
           (row.lastTransactionId !== next.integrations[row.id]?.transactionId &&
@@ -205,6 +234,7 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
         .from(serviceRepository)
         .where(inArray(serviceRepository.hash, Object.keys(next.repositories)))
         .for("update")) {
+        projectedChild ||= row.lastTransactionId === next.repositories[row.hash]?.transactionId;
         if (
           !row.lastTransactionId ||
           (row.lastTransactionId !== next.repositories[row.hash]?.transactionId &&
@@ -214,26 +244,25 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
       }
       const children = verifiedChildren(next);
       await checkActivation(record);
-      const [audit] = await tx
-        .select({ id: adminAuditLog.id })
-        .from(adminAuditLog)
-        .where(
-          and(
-            eq(adminAuditLog.targetId, id),
-            sql`${adminAuditLog.details}->>'operationId' = ${transactionId}`,
-          ),
-        )
-        .limit(1);
-      const duplicate = current?.lastOperationId === transactionId || !!audit;
+      // The inventory commits atomically. A surviving pinned child with
+      // no parent is a repair, even if audit retention removed the receipt.
+      let duplicate =
+        !pending || current?.lastOperationId === transactionId || (!current && projectedChild);
       let afterCommit: Array<() => Promise<void>> = [];
       let jobId: string | null = null;
+      let repaired = false;
       if (next.state === "retained") {
         if (current?.enabled || (current && previous?.state !== "disabled")) refuseDecision();
-        const integrations = await projectRemoval(tx, record, !!current, duplicate);
+        const { integrations, changed } = await projectRemoval(tx, record, !!current);
+        duplicate = !changed;
         if (action === "purge" && !duplicate)
           ({ afterCommit } = await purgeExtensionRows(tx, client, id, integrations));
       } else {
-        const repaired = await projectInstalled(tx, next, children, deltas, duplicate);
+        const applyEdits =
+          !duplicate && (action === "install" || action === "update" || action === "settings");
+        repaired = await projectInstalled(tx, next, children, deltas, applyEdits);
+      }
+      if (action !== "purge") {
         const [job] = await tx
           .select()
           .from(adminJob)
@@ -247,7 +276,9 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           .orderBy(desc(adminJob.createdAt))
           .limit(1);
         if (job && ["queued", "running", "cancel_pending"].includes(job.status)) jobId = job.id;
-        else if (job?.status !== "succeeded" || repaired)
+        // The first disable reload unloads code. A second delivery after the
+        // host changes selection must refresh the live registry as well.
+        else if (job?.status !== "succeeded" || repaired || pending?.action === "disable")
           jobId = await jobRunner.enqueue(
             "integration.reload",
             { extensionId: id, hostTransactionId: transactionId },
@@ -304,16 +335,40 @@ export async function reloadHostExtension(ctx: JobContext) {
     refuseDecision();
   const record = hostDecision(id, hostTransactionId);
   const { next } = record;
-  if (next.state === "retained" || !(await projectionMatches(db, next, verifiedChildren(next))))
-    refuseDecision();
+  const children = verifiedChildren(next);
+  if (next.state === "retained") {
+    const [installed] = await db
+      .select({ id: installedExtension.id })
+      .from(installedExtension)
+      .where(eq(installedExtension.id, id));
+    const claims = await claimsOf(id);
+    const expected = next.retainedClaims ?? [];
+    const { rows, repos } = await removalRows(
+      db,
+      next,
+      expected.filter((c) => c.kind === "integration").map((c) => c.name),
+    );
+    if (
+      rows.length ||
+      repos.length ||
+      record.pending?.action === "purge" ||
+      installed ||
+      !containsClaims(expected, children.claims) ||
+      !containsClaims(claims, expected) ||
+      !containsClaims(expected, claims)
+    )
+      refuseDecision();
+  } else if (!(await projectionMatches(db, next, children))) refuseDecision();
   await initServiceRegistry({ strict: true });
   await checkActivation(record);
   const { reloadIntegrations } = await import("../integration-host");
-  if (next.state === "enabled") releaseHeldBack(id);
+  if (next.state !== "disabled") releaseHeldBack(id);
   const result = await reloadIntegrations();
   if (next.state === "enabled") {
     await assertExtensionActivated(ctx, Object.keys(next.integrations));
     await resolveAttention(`extension-incompatible:${id}`);
   }
+  if (next.state === "retained")
+    for (const kind of EXTENSION_ATTENTION_KEYS) await resolveAttention(`extension-${kind}:${id}`);
   return { ...result };
 }

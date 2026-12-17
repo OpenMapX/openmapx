@@ -266,7 +266,9 @@ export function parseIntegrationRecord(value: unknown, integrationId: string): I
 export function assertOwnDirectory(path: string, uid: number): void {
   const stats = lstatSync(path);
   if (!stats.isDirectory() || stats.uid !== uid || (stats.mode & 0o077) !== 0) {
-    throw new Error("Integration records directory rejected");
+    throw new Error(
+      `Records directory rejected at ${path}. Check ownership and permissions (0700).`,
+    );
   }
 }
 

@@ -406,12 +406,16 @@ export async function reconcileRestoredExtensions(infraDir: string) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   for (const record of records) {
+    const { config } = services.integrationSettingProjection(record.manifest);
+    const deltas = services
+      .readExtensionValues(infraDir, record)
+      .filter((value) => config.some((entry) => entry.key === value.key));
     await send({
       action: "reconcile",
       target: {
         id: record.manifest.id,
         transactionId: record.transactionId,
-        deltas: services.readExtensionValues(infraDir, record),
+        deltas,
       },
     });
     appendControlAudit(infraDir, {
