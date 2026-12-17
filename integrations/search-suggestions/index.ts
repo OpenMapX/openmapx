@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import {
+  hasSpecialistSearchPrefix,
   isUppercaseAcronymIntent,
-  normalizeSearchTerm,
   type SearchSuggestionQuery,
 } from "@openmapx/core";
 import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { geocodingCacheIdentity } from "../geocoding/cache-identity.js";
 import { createSearchSuggestionsOrchestrator } from "./orchestrator.js";
 
 export function setup(ctx: HostIntegrationContext): void {
@@ -15,8 +16,7 @@ export function setup(ctx: HostIntegrationContext): void {
     async (req, reply) => {
       const params = scalarQueries(req.query);
       const rawQuery = params.q?.trim() ?? "";
-      const normalized = normalizeSearchTerm(rawQuery);
-      if (normalized.replace(/[^\p{L}\p{N}]/gu, "").length < 2) {
+      if (rawQuery.length < 2 && !hasSpecialistSearchPrefix(rawQuery)) {
         reply.header("Cache-Control", "public, max-age=60");
         reply.send({ suggestions: [], attributions: [], partial: false });
         return;
@@ -61,15 +61,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const key = [
         "aggregate:v3",
         [...disallowed].sort(),
-        ctx.getProviderOrderFingerprint("geocoding"),
-        ctx
-          .getIntegrationsByDomain("geocoding")
-          .map(({ id, config, resolvedServices, manifest }) => [
-            id,
-            config,
-            resolvedServices,
-            manifest?.dataSources,
-          ]),
+        geocodingCacheIdentity(ctx),
         ctx.getProviderOrderFingerprint("search-suggestions"),
         rawQuery.toLowerCase().replace(/\s+/gu, " "),
         query.zoom ?? "-",

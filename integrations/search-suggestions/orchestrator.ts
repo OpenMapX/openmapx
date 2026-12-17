@@ -1,5 +1,6 @@
 import {
   type AutocompleteResult,
+  hasSpecialistSearchPrefix,
   mergeAutocompleteSuggestions,
   type SearchSuggestionProviderResult,
   type SearchSuggestionQuery,
@@ -8,7 +9,10 @@ import {
 import {
   classifyProviderFailure,
   type HostIntegrationContext,
+  type ProviderCallContext,
   ProviderCancelledError,
+  ProviderTimeoutError,
+  raceCallerAbort,
   runWithProviderDeadline,
   type SearchSuggestionProvider,
 } from "@openmapx/integration-framework";
@@ -18,7 +22,8 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { pMapSettled } from "p-map";
 
-export const PROVIDER_TIMEOUT_MS = 1_200;
+// Leave time within Enter's 2.5 s budget for transport and a weak-match lookup.
+const FAN_OUT_TIMEOUT_MS = 1_000;
 export const MAX_PROVIDER_CONCURRENCY = 4;
 
 interface ProviderEntry {
@@ -45,9 +50,10 @@ async function invokeProvider(
   ctx: HostIntegrationContext,
   entry: ProviderEntry,
   query: SearchSuggestionQuery,
-  signal?: AbortSignal,
-): Promise<SuccessfulProvider | null> {
-  if (signal?.aborted) throw new ProviderCancelledError();
+  call: ProviderCallContext,
+): Promise<SuccessfulProvider> {
+  const { signal } = call;
+  if (signal.aborted) throw new ProviderCancelledError();
   const startedAt = Date.now();
   const healthy = (await ctx.providerHealth?.isHealthy(entry.provider.id)) ?? true;
   if (!healthy) {
@@ -60,10 +66,8 @@ async function invokeProvider(
 
   const probe = ctx.providerHealth?.heldProbe?.(entry.provider.id);
   try {
-    const result = await runWithProviderDeadline(
-      (providerContext) => entry.provider.searchSuggestions(query, providerContext),
-      { signal, timeoutMs: PROVIDER_TIMEOUT_MS },
-    );
+    signal.throwIfAborted();
+    const result = await raceCallerAbort(entry.provider.searchSuggestions(query, call), signal);
     const elapsed = Date.now() - startedAt;
     await ctx.providerHealth?.recordSuccess(entry.provider.id, elapsed);
     ctx.metricsRecorder?.recordProviderCall(
@@ -111,38 +115,50 @@ export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext)
     async search(query, signal, blocked) {
       const disallowed =
         blocked ?? (await ctx.getDisallowedIntegrationIds?.()) ?? new Set<string>();
-      const eligible = collectProviders(ctx).filter(
-        ({ integrationId }) => integrationId !== ctx.id && !disallowed.has(integrationId),
+      const rawPrefix = query.query.trim().length >= 2;
+      const specialistPrefix = hasSpecialistSearchPrefix(query.query);
+      const eligible = collectProviders(ctx).filter(({ integrationId }) => {
+        if (integrationId === ctx.id || disallowed.has(integrationId)) return false;
+        return integrationId === "geocoding" || integrationId === "poi-search"
+          ? rawPrefix
+          : specialistPrefix;
+      });
+      // Run the two local catalogs before slow providers can occupy every slot.
+      eligible.sort(
+        (a, b) =>
+          Number(b.integrationId === "poi-search") - Number(a.integrationId === "poi-search"),
       );
       // Leave space for local filtering in the combined response without
       // increasing the eight candidates requested from each specialist.
       const { country, zoom, ...common } = query;
       const providerQuery = { ...common, limit: Math.min(query.limit, 8) };
-      const settled = await pMapSettled(
-        eligible,
-        (entry) => {
-          // Keep the new viewport hints with the integrations that use them.
-          const input =
-            entry.integrationId === "poi-search"
-              ? { ...providerQuery, country }
-              : entry.integrationId === "geocoding"
-                ? { ...providerQuery, zoom }
-                : providerQuery;
-          return invokeProvider(ctx, entry, input, signal);
-        },
-        { concurrency: MAX_PROVIDER_CONCURRENCY, signal },
-      ).catch((error: unknown) => {
+      // Keep completed results in provider order even when the shared deadline
+      // stops pMapSettled before it can return the outcomes of every call.
+      const completed: SuccessfulProvider[] = [];
+      try {
+        await runWithProviderDeadline(
+          (call) =>
+            pMapSettled(
+              eligible,
+              async (entry, index) => {
+                const input =
+                  entry.integrationId === "poi-search"
+                    ? { ...providerQuery, country }
+                    : entry.integrationId === "geocoding"
+                      ? { ...providerQuery, zoom }
+                      : providerQuery;
+                completed[index] = await invokeProvider(ctx, entry, input, call);
+              },
+              { concurrency: MAX_PROVIDER_CONCURRENCY, signal: call.signal },
+            ),
+          { signal, timeoutMs: FAN_OUT_TIMEOUT_MS },
+        );
+      } catch (error) {
         if (signal?.aborted) throw new ProviderCancelledError();
-        throw error;
-      });
-      // Provider fan-out uses all-settled semantics so individual upstream
-      // failures can produce a useful partial response. Caller cancellation is
-      // different: it must escape as a rejection so cache layers never persist
-      // a request-aborted empty result as successful shared data.
+        if (!(error instanceof ProviderTimeoutError)) throw error;
+      }
       if (signal?.aborted) throw new ProviderCancelledError();
-      const successful = settled.flatMap((outcome) =>
-        outcome.status === "fulfilled" && outcome.value ? [outcome.value] : [],
-      );
+      const successful = completed.filter(Boolean);
       const suggestions: AutocompleteResult[] = successful.flatMap(({ entry, result }) =>
         [...result.suggestions, ...(result.autocomplete ?? [])].map((suggestion) => ({
           ...suggestion,
@@ -164,7 +180,7 @@ export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext)
         suggestions: merged,
         attributions,
         partial:
-          settled.some((outcome) => outcome.status === "rejected") ||
+          successful.length < eligible.length ||
           successful.some(({ result }) => result.freshnessSeconds < 300),
       };
     },

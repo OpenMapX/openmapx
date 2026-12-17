@@ -39,13 +39,18 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       sources: integration.manifest?.dataSources,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const services = ["geocoder", "nominatim"].map((key) => [key, ctx.getRequiredService(key)]);
+  // The aggregate asks from its own context. Service bindings belong to geocoding.
+  const owner = ctx.id === "geocoding" ? undefined : providers.find(({ id }) => id === "geocoding");
+  const services = ["geocoder", "nominatim"].map((key) => [
+    key,
+    owner ? (owner.services?.[key] ?? null) : ctx.getRequiredService(key),
+  ]);
   return createHash("sha256")
     .update(
       JSON.stringify(
         canonical({
           chain: ctx.getProviderOrderFingerprint("geocoding"),
-          config: ctx.config,
+          config: owner?.config ?? ctx.config,
           providers,
           services,
           osmQueryEngines:

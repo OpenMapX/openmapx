@@ -95,7 +95,13 @@ describe("useSearchSuggestions", () => {
     release(response);
   });
 
-  it("does not request fewer than two normalized letters or digits", () => {
+  it.each([" A- ", " ﬀ "])("requests %s when either prefix gate passes", async (query) => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({} as never);
+    renderHook(() => useSearchSuggestions(query, "de", null), { wrapper: createQueryWrapper() });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  });
+
+  it("skips a prefix too short for every provider", () => {
     const get = vi.spyOn(apiClient, "get").mockResolvedValue({} as never);
 
     const { result } = renderHook(() => useSearchSuggestions(" - ", "de", null, 8), {

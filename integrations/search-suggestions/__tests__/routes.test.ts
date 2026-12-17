@@ -34,6 +34,56 @@ describe("search suggestions route", () => {
     });
   });
 
+  it.each([
+    [" ﬀ ", ["specialist"]],
+    [" A- ", ["geocoding", "poi-search"]],
+  ] as const)("routes %s only to providers whose prefix matches", async (q, expected) => {
+    const ctx = createMockIntegrationContext();
+    const called: string[] = [];
+    const integrations = ["geocoding", "poi-search", "specialist"].map((id) => {
+      const searchSuggestions = async () => {
+        called.push(id);
+        return { suggestions: [], attributions: [], freshnessSeconds: 300 };
+      };
+      return { id, providers: new Map([["search-suggestions", [{ id, searchSuggestions }]]]) };
+    });
+    ctx.getIntegrationsByDomain = (domain) =>
+      (domain === "search-suggestions" ? integrations : []) as unknown as ReturnType<
+        HostIntegrationContext["getIntegrationsByDomain"]
+      >;
+    setup(ctx);
+    await nth(ctx.registered.routes, 0).handler(routeRequest({ query: { q } }), reply());
+    expect(called.sort()).toEqual(expected);
+  });
+
+  it("invalidates the aggregate when a geocoder version changes", async () => {
+    const ctx = createMockIntegrationContext({ cache: createFencedMemoryCache() });
+    const manifest = { version: "1.0.0" };
+    const searchSuggestions = vi.fn(async () => ({
+      suggestions: [],
+      attributions: [],
+      freshnessSeconds: 300,
+    }));
+    ctx.getIntegrationsByDomain = (domain) =>
+      (domain === "geocoding"
+        ? [{ id: "selected", manifest, providers: new Map() }]
+        : [
+            {
+              id: "geocoding",
+              providers: new Map([[domain, [{ id: "geocoding", searchSuggestions }]]]),
+            },
+          ]) as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
+    setup(ctx);
+    const search = () =>
+      nth(ctx.registered.routes, 0).handler(routeRequest({ query: { q: "Berlin" } }), reply());
+    await search();
+    await search();
+    expect(searchSuggestions).toHaveBeenCalledTimes(1);
+    manifest.version = "1.0.1";
+    await search();
+    expect(searchSuggestions).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects incomplete proximity", async () => {
     const ctx = createMockIntegrationContext();
     setup(ctx);

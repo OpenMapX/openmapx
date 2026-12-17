@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
 import { API_ENDPOINTS } from "../api/endpoints";
 import { apiQueryRequestOptions, RAPID_QUERY_POLICY } from "../api/queryPolicy";
-import { isUppercaseAcronymIntent, normalizeSearchTerm } from "../search/searchSuggestion";
+import { hasSpecialistSearchPrefix, isUppercaseAcronymIntent } from "../search/searchSuggestion";
 import type { LngLat } from "../types/geometry";
 import type { SearchSuggestionsResponse } from "../types/searchSuggestion";
 import { usePrefixPlaceholder } from "./usePrefixPlaceholder";
@@ -15,8 +15,7 @@ export function useSearchSuggestions(
   zoom?: number,
   country?: string,
 ) {
-  const normalizedQuery = normalizeSearchTerm(query);
-  const searchableLength = normalizedQuery.replace(/[^\p{L}\p{N}]/gu, "").length;
+  const enabled = query.trim().length >= 2 || hasSpecialistSearchPrefix(query);
   const lng = proximity?.[0].toFixed(2);
   const lat = proximity?.[1].toFixed(2);
   const level =
@@ -44,9 +43,9 @@ export function useSearchSuggestions(
         },
         apiQueryRequestOptions(signal, RAPID_QUERY_POLICY),
       ),
-    enabled: searchableLength >= 2,
+    enabled,
     staleTime: (result) => (result.state.data?.partial ? 0 : 5 * 60_000),
     gcTime: RAPID_QUERY_POLICY.gcTime,
-    placeholderData: searchableLength >= 2 ? placeholder : undefined,
+    placeholderData: enabled ? placeholder : undefined,
   });
 }

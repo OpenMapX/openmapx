@@ -205,6 +205,11 @@ export function normalizeSearchTerm(raw: string): string {
     .trim();
 }
 
+/** Specialist sources require two normalized letters or digits. */
+export function hasSpecialistSearchPrefix(raw: string): boolean {
+  return normalizeSearchTerm(raw).replace(/ /g, "").length >= 2;
+}
+
 export function isUppercaseAcronymIntent(raw: string): boolean {
   const compact = raw.trim();
   const characters = Array.from(compact);
@@ -966,5 +971,6 @@ export function mergeAutocompleteSuggestions(
     else merged[duplicateIndex] = mergeDuplicate(duplicate, normalizedItem, context.query);
   }
 
-  return merged;
+  // A lower-ranked duplicate can supply fame or a better name match.
+  return merged.sort((a, b) => compareSearchSuggestions(a, b, context));
 }

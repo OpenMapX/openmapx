@@ -14,7 +14,7 @@ export type CaseFixture =
       presets: PresetMatch[];
     };
 
-/** Replay older split recordings at the server boundary. New captures are already merged. */
+/** Legacy specialist rows were already merged and capped. Replay the remaining merge with the wire bias. */
 export function recordedSuggestions(fixture: CaseFixture, c: EvalCase) {
   if ("suggestions" in fixture) return fixture.suggestions;
   return mergeAutocompleteSuggestions(
@@ -24,6 +24,10 @@ export function recordedSuggestions(fixture: CaseFixture, c: EvalCase) {
       ...brandSuggestionRows(fixture.brands, ""),
       ...presetSuggestionRows(fixture.presets, ""),
     ],
-    { query: c.query, proximity: c.center, zoom: c.zoom },
+    {
+      query: c.query.trim(),
+      proximity: [Number(c.center[0].toFixed(2)), Number(c.center[1].toFixed(2))],
+      zoom: Math.floor(c.zoom),
+    },
   ).slice(0, 20);
 }
