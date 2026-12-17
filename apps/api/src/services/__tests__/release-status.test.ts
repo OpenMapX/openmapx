@@ -19,18 +19,29 @@ it("reads the live update fence even without timer status and refuses unreadable
     );
   try {
     vi.stubEnv("DOCKER_INFRA_DIR", infra);
+    const snapshot = vi.fn();
+    vi.doMock("../admin-ops", () => ({ INFRA_DIR: infra, hostStatus: snapshot }));
     const { readReleaseStatus } = await import("../release-status");
     const update = fixture("update.json");
     const dir = services.releaseUpdateDirectory(infra, update.updateId);
     services.writeReleaseRecordAtomically(join(dir, "update.json"), update);
-    services.writeReleaseRecordAtomically(
-      join(dir, "attempt-1.json"),
-      fixture("attempt-apply.json"),
-    );
+    services.writeReleaseRecordAtomically(join(dir, "attempt-1.json"), {
+      ...fixture("attempt-apply.json"),
+      launchedBy: "host-cli",
+    });
     await expect(readReleaseStatus()).resolves.toMatchObject({
       open: true,
       update: { updateId: update.updateId },
     });
+    const attempt = {
+      updateId: update.updateId,
+      attemptId: fixture("attempt-apply.json").attemptId,
+      state: "running",
+    };
+    snapshot.mockReturnValue({ release: { attempt } });
+    expect(await readReleaseStatus()).toMatchObject({ open: true, hostAttempt: "running" });
+    snapshot.mockReturnValue({ release: { attempt: { ...attempt, attemptId: update.updateId } } });
+    expect(await readReleaseStatus()).not.toHaveProperty("hostAttempt");
     services.writeReleaseRecordAtomically(
       join(dir, "progress.json"),
       fixture("progress-committed.json"),
@@ -45,6 +56,7 @@ it("reads the live update fence even without timer status and refuses unreadable
       unreadable: true,
     });
   } finally {
+    vi.doUnmock("../admin-ops");
     vi.unstubAllEnvs();
     rmSync(infra, { recursive: true, force: true });
   }

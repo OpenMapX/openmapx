@@ -291,20 +291,27 @@ describe("host-controlled release actions", () => {
       expect(scheduledUpdateCheckAt).toHaveBeenCalledWith(new Date("2026-12-08T05:00:00.000Z"));
     });
 
-    it("reports a running check without the last finished attempt's error", async () => {
+    it("does not schedule registry checks for local releases", async () => {
+      readSystem.mockReturnValueOnce({
+        ...systemInspection,
+        release: { ...systemInspection.release, configuredSelector: "local" },
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.nextCheckAt).toBeNull();
+    });
+
+    it("does not report a retained agent key as a running check", async () => {
       checkRow.mockResolvedValueOnce({
         lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
         lastSuccessAt: null,
         lastError: "The registry did not answer",
         lastReportedUpdateId: null,
-        resolveOperationKey: `opk1_${"b".repeat(43)}`,
+        resolveOperationKey: "legacy",
       });
       const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
-      expect(body.lastCheck).toEqual({
-        at: "2026-12-08T05:00:00.000Z",
-        outcome: "checking",
-        lastSuccessAt: null,
-        error: null,
+      expect(body.lastCheck).toMatchObject({
+        outcome: "failed",
+        error: "The registry did not answer",
       });
     });
 

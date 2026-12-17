@@ -31,8 +31,8 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
   inspect.mockResolvedValue({ services: [] });
   expect(await readServiceInventory()).toMatchObject({
     acquisition: { state: "available" },
-    summary: { stopped: 1, unknown: 0 },
-    services: [{ status: "not-running" }],
+    summary: { stopped: 0, unknown: 1 },
+    services: [{ status: "unknown" }],
   });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unverified" }] });
   expect((await readServiceInventory()).summary).toMatchObject({ stopped: 0, unverified: 1 });

@@ -1,3 +1,4 @@
+import { HOST_UPDATE_CHECK_MS } from "@openmapx/core/build-artifacts";
 import type { services as coreServices } from "@openmapx/core/server";
 import { hostStatus } from "./admin-ops";
 import { readReleaseStatus } from "./release-status";
@@ -46,9 +47,10 @@ async function readCheckRow(): Promise<UpdateCheckRow | null | "unreadable"> {
 }
 
 function checkOutcome(row: UpdateCheckRow, lastAttemptAt: Date) {
-  if (row.resolveOperationKey) return "checking" as const;
-  return row.lastSuccessAt && row.lastSuccessAt.getTime() >= lastAttemptAt.getTime()
-    ? ("succeeded" as const)
+  if (row.lastSuccessAt && row.lastSuccessAt >= lastAttemptAt) return "succeeded" as const;
+  const age = Date.now() - lastAttemptAt.getTime();
+  return row.lastError === null && age >= 0 && age < HOST_UPDATE_CHECK_MS
+    ? ("checking" as const)
     : ("failed" as const);
 }
 
@@ -79,7 +81,7 @@ function checkState(row: UpdateCheckRow | null | "unreadable"): UpdateCheckState
             at: lastAttemptAt.toISOString(),
             outcome: checkOutcome(row, lastAttemptAt),
             lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
-            error: row.resolveOperationKey ? null : row.lastError,
+            error: row.lastError,
           }
         : null,
     lastAttemptAt,

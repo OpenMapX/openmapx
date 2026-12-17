@@ -309,7 +309,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       ),
     );
   }
-  plan.resolvePrefix.push(K.engineHoldPrefix);
+  if (status.engineHolds !== undefined) plan.resolvePrefix.push(K.engineHoldPrefix);
   return plan;
 }
 

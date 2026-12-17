@@ -4,6 +4,7 @@ import { OPS_RESULT_SCHEMAS } from "../ops/contract";
 import { readOwnedStateFile } from "../services/deployment";
 
 export const HOST_STATUS_FILE = "state/host-status/current.json";
+export const HOST_UPDATE_CHECK_MS = 20_000;
 export const HOST_STATUS_MAX_AGE_MS = 3 * 60_000;
 const inspection = OPS_RESULT_SCHEMAS["services.inspect"];
 export const hostStatusSchema = z.strictObject({
@@ -17,13 +18,23 @@ export const hostStatusSchema = z.strictObject({
   storage: OPS_RESULT_SCHEMAS["host.storage.inspect"].nullable(),
   sources: OPS_RESULT_SCHEMAS["configuration.sources.inspect"].nullable(),
   postgres: OPS_RESULT_SCHEMAS["postgis.capacity.inspect"].nullable(),
-  release: OPS_RESULT_SCHEMAS["release.status"].pick({
-    releaseLeaseHeld: true,
-    engineHolds: true,
-    environmentChanged: true,
-    revertEnvironmentChanged: true,
-    revertVariableNames: true,
-  }),
+  release: OPS_RESULT_SCHEMAS["release.status"]
+    .pick({
+      releaseLeaseHeld: true,
+      engineHolds: true,
+      environmentChanged: true,
+      revertEnvironmentChanged: true,
+      revertVariableNames: true,
+    })
+    .extend({
+      attempt: z
+        .strictObject({
+          updateId: z.uuid(),
+          attemptId: z.uuid(),
+          state: OPS_RESULT_SCHEMAS["release.status"].shape.hostAttempt.unwrap(),
+        })
+        .optional(),
+    }),
   backup: z
     .strictObject({
       recipients: z.array(z.string()).optional(),

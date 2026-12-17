@@ -150,6 +150,7 @@ describe("the update's attention items", () => {
 
   it("derives them on every run, also when no check is due, without the available items", async () => {
     store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    host.status = { update: null, progress: null, open: false, engineHolds: [] };
     attention.stored = ["engine-data-format:postgis"];
     await runUpdateCheck({ signal });
     expect(store.writes).toEqual([]);

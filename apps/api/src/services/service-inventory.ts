@@ -29,9 +29,9 @@ function inventoryOf(
 ): AdminServices {
   const services = registered.map((service) => {
     const observed = inspection?.services.find((row) => row.serviceId === service.manifest.id);
-    const status: AdminServiceStatus = !inspection
+    const status: AdminServiceStatus = !observed
       ? "unknown"
-      : !observed || observed.state === "stopped"
+      : observed.state === "stopped"
         ? "not-running"
         : observed.state;
     // A stopped or unverified container may still carry a health status, which

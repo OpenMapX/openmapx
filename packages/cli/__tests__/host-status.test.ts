@@ -12,11 +12,13 @@ import { join } from "node:path";
 import {
   HOST_STATUS_FILE,
   HOST_STATUS_MAX_AGE_MS,
+  HOST_UPDATE_CHECK_MS,
   readHostStatus,
 } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { expect, it, vi } from "vitest";
-import { publishHostStatus } from "../src/lib/host-status";
+import { cliProcessOptions } from "../src/lib/execution-deadline";
+import { checkForUpdates, publishHostStatus } from "../src/lib/host-status";
 
 vi.mock("../src/lib/release-inspection", async (load) => ({
   ...(await load<typeof import("../src/lib/release-inspection")>()),
@@ -77,6 +79,30 @@ it("publishes only public observations and refuses expired, future, malformed or
       postgres: { availableBytes: 4084 * 1024 },
       backup: { recipients: [] },
     });
+    const oversized = Array.from({ length: 200 }, (_, i) => ({
+      manifest: {
+        id: `svc-${i}`,
+        container: {},
+        configSchema: {
+          type: "object",
+          properties: Object.fromEntries(
+            Array.from({ length: 30 }, (_, k) => [`FIELD_${k}`, { type: "string" }]),
+          ),
+        },
+      },
+    }));
+    await publishHostStatus(
+      root,
+      { ...registry, list: () => oversized } as unknown as services.ServiceRegistry,
+      new Map(),
+      async () => "disk 4096 12 4084 1% /",
+    );
+    const fresh = readHostStatus(infra);
+    expect(fresh?.sources).toBeNull();
+    expect(fresh?.release.engineHolds).toEqual([]);
+    expect(fresh?.services?.services).toHaveLength(200);
+    expect(fresh?.postgres?.availableBytes).toBe(4084 * 1024);
+    writeFileSync(file, data);
     expect(readHostStatus(infra, at - 1)).toBeNull();
     expect(readHostStatus(infra, at + HOST_STATUS_MAX_AGE_MS)).toBeNull();
     writeFileSync(file, "{");
@@ -86,6 +112,40 @@ it("publishes only public observations and refuses expired, future, malformed or
     symlinkSync(join(root, "other"), file);
     expect(readHostStatus(infra, at)).toBeNull();
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const query = vi.hoisted(() => vi.fn(async () => "1"));
+vi.mock("../src/lib/backup-schedule", () => ({ apiDatabaseQuery: query }));
+const pull = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/release", () => ({ checkRelease: pull }));
+it("aborts a hung registry pull and records its failure within one watchdog tick", async () => {
+  const root = mkdtempSync(join(tmpdir(), "openmapx-pull-"));
+  vi.useFakeTimers();
+  try {
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
+    mkdirSync(join(root, "infra/docker"), { recursive: true });
+    mkdirSync(join(root, "services"));
+    writeFileSync(join(root, "pnpm-workspace.yaml"), "");
+    writeFileSync(join(root, "turbo.json"), "{}");
+    writeFileSync(join(root, "infra/docker/.env"), "", { mode: 0o600 });
+    let signal: AbortSignal | undefined;
+    pull.mockImplementation(() => {
+      signal = cliProcessOptions().cancelSignal;
+      return new Promise(() => {});
+    });
+    const result = checkForUpdates(root);
+    await vi.advanceTimersByTimeAsync(HOST_UPDATE_CHECK_MS);
+    await result;
+    expect(signal?.aborted).toBe(true);
+    expect(query).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining("last_error='The host release check did not finish.'"),
+    );
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -1076,27 +1076,39 @@ function heldHostAttempt(
   return lease && hostLeaseMatches(lease, attemptLease(attempt)) ? { attempt, lease } : null;
 }
 
+/** The launcher observation only belongs to the attempt whose lease we inspected. */
+export async function inspectHostAttempt(
+  infraDir: string,
+  updateId: string,
+  containerRunning = launcherContainerRunning,
+) {
+  const held = heldHostAttempt(infraDir, updateId);
+  if (!held) return null;
+  const container = held.attempt.launcherContainerId;
+  let state: "running" | "stopped" | "outside" | "unknown" = "outside";
+  if (container !== null) {
+    try {
+      state = (await containerRunning(container)) ? "running" : "stopped";
+    } catch {
+      state = "unknown";
+    }
+    if (heldHostAttempt(infraDir, updateId)?.attempt.attemptId !== held.attempt.attemptId)
+      return null;
+  }
+  return { ...held, state };
+}
+
 /** Show the newest host attempt's lease and defer recovery while its launcher may still be running. */
 async function hostAttemptLines(
   infraDir: string,
   update: ReleaseUpdateRecord,
   deps: HostReleaseAttemptDeps,
 ): Promise<{ lines: string[]; deferRecovery: boolean }> {
-  const held = heldHostAttempt(infraDir, update.updateId);
+  const held = await inspectHostAttempt(infraDir, update.updateId, deps.containerRunning);
   if (!held) return { lines: [], deferRecovery: false };
-  const { attempt, lease } = held;
+  const { attempt, lease, state } = held;
   const key = lease.owner.operationKey;
   const container = attempt.launcherContainerId;
-  let state: "running" | "stopped" | "outside" | "unknown" = "outside";
-  if (container !== null) {
-    try {
-      state = (await (deps.containerRunning ?? launcherContainerRunning)(container))
-        ? "running"
-        : "stopped";
-    } catch {
-      state = "unknown";
-    }
-  }
   const recorded = newestOutcome(infraDir, update.updateId);
   const resolve = resolveCommand(key, update, recorded);
   const deferRecovery = state === "running" || state === "unknown";

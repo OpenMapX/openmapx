@@ -14,7 +14,7 @@ OpenMapX serves a web map and an application API. The API hosts integrations tha
 ```mermaid
 flowchart TD
   accTitle: Runtime dependencies
-  accDescr: The API uses PostGIS and Valkey and routes requests to local or external providers. Data Manager prepares engine inputs. The operations agent controls Docker.
+  accDescr: The API uses PostGIS and Valkey and routes requests to local or external providers. Data Manager prepares engine inputs. The host publishes status for the API and Data Manager.
   user[Web app or mobile shell] --> api[API and integration host]
   api --> db[(PostGIS)]
   api --> cache[(Valkey)]
@@ -23,9 +23,11 @@ flowchart TD
   api --> manager[Data manager]
   manager --> data[(Prepared data)]
   engine --> data
-  api --> agent[Operations agent]
-  manager --> agent
-  agent --> docker[Docker]
+  api --> snapshot[(Host status)]
+  manager --> snapshot
+  host[Host timer] --> snapshot
+  host --> docker[Docker]
+  agent[Operations agent] --> docker
 ```
 
 </div>
@@ -34,7 +36,7 @@ The diagram shows application and management dependencies. The reverse proxy rou
 
 The API serves application routes, enforces access and runs the integration host. PostGIS stores accounts, settings, jobs and application data. Valkey supports caching, coordination and shared quotas. Optional engines need the appropriate data and network bindings to serve a request.
 
-The data-manager prepares datasets and coordinates long-running imports. Only the operations agent owns the Docker socket and registry credentials. The API and data-manager request a fixed set of authenticated operations from it. [Operation recovery](./build-artifacts-control.md) explains how the system handles interrupted work.
+Data Manager prepares datasets and coordinates long-running imports. The [host timer](../administration/monitoring.md#set-up-the-watchdog-timer) publishes status for the API and Data Manager through read-only mounts. The operations agent still has the Docker socket and registry credentials. [Operation recovery](./build-artifacts-control.md) explains how the system handles interrupted work.
 
 ## Trace a request
 

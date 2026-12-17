@@ -271,6 +271,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
       ...update,
       drift,
       ...check,
+      ...(inspection.release.configuredSelector === "local" ? { nextCheckAt: null } : {}),
       release: await withExtensionManifestRequirements(inspection.release, request.log),
     };
   });

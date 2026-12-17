@@ -5,6 +5,7 @@ import {
   backupMetadata,
   configurationHostFields,
   HOST_STATUS_FILE,
+  HOST_UPDATE_CHECK_MS,
   type HostStatus,
   hostStatusSchema,
   leasedUntilByService,
@@ -18,11 +19,12 @@ import { instanceStorageRoots, measureStorage } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { backupRetentionDays, ctxFromRepo } from "./backup-common";
 import { apiDatabaseQuery } from "./backup-schedule";
+import { withLocalDeadline } from "./execution-deadline";
+import { inspectHostAttempt } from "./host-release-attempt";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 import { checkRelease } from "./release";
 import {
-  currentEngineHolds,
   environmentChanged,
   releaseInspection,
   revertEnvironmentChanged,
@@ -107,74 +109,112 @@ export async function publishHostStatus(
         ),
       ),
     ));
-  const inventory = containers && {
-    monitoringPausedSince: maintenance ? new Date(maintenance.createdAt).toISOString() : undefined,
-    retiredContainerIds: [...registry.retiredServiceIds()].filter((id) => containers.has(id)),
-    services: registry.list().map(({ manifest: { id } }) => {
-      const item = containers.get(id);
-      const health = item?.reading.health;
-      return {
-        serviceId: id,
-        containerId: item?.reading.containerId,
-        state: item ? containerState(item.reading.state) : item === null ? "unverified" : "stopped",
-        health:
-          health === "healthy" || health === "unhealthy" || health === "starting"
-            ? health
-            : undefined,
-        startedAt: item?.startedAt,
-        restartCount: item?.restartCount,
-        leasedUntil: deadlines.get(id),
-        drift: item === null ? undefined : drift?.[id],
-      };
+  const shape = hostStatusSchema.shape;
+  const inventory = await observe(() =>
+    shape.services.parse(
+      containers && {
+        monitoringPausedSince: maintenance
+          ? new Date(maintenance.createdAt).toISOString()
+          : undefined,
+        retiredContainerIds: [...registry.retiredServiceIds()].filter((id) => containers.has(id)),
+        services: registry.list().map(({ manifest: { id } }) => {
+          const item = containers.get(id);
+          const health = item?.reading.health;
+          return {
+            serviceId: id,
+            containerId: item?.reading.containerId,
+            state: item
+              ? containerState(item.reading.state)
+              : item === null
+                ? "unverified"
+                : "stopped",
+            health:
+              health === "healthy" || health === "unhealthy" || health === "starting"
+                ? health
+                : undefined,
+            startedAt: item?.startedAt,
+            restartCount: item?.restartCount,
+            leasedUntil: deadlines.get(id),
+            drift: item === null ? undefined : drift?.[id],
+          };
+        }),
+      },
+    ),
+  );
+  const sources = await observe(() =>
+    shape.sources.parse({
+      revisionId: services.currentConfigurationGeneration(infraDir),
+      sourceRevision: randomUUID(),
+      services: configurationHostFields(registry.list(), deployment(infraDir)),
     }),
-  };
-  const sources = await observe(() => ({
-    revisionId: services.currentConfigurationGeneration(infraDir),
-    sourceRevision: randomUUID(),
-    services: configurationHostFields(registry.list(), deployment(infraDir)),
-  }));
+  );
   const driver = await observe(
     async () => (await docker(["info", "--format", "{{.Driver}}"])).trim() || null,
   );
-  const storage = await observe(() => measureStorage(instanceStorageRoots(infraDir, driver)));
-  const postgres = await observe(async () => ({
-    availableBytes: parsePosixDfAvailableBytes(
-      await docker([
-        "exec",
-        services.serviceContainerName(services.CORE_SERVICE_ID.postgis),
-        "df",
-        "-Pk",
-        "/var/lib/postgresql",
-      ]),
+  const storage = await observe(async () =>
+    shape.storage.parse(await measureStorage(instanceStorageRoots(infraDir, driver))),
+  );
+  const postgres = await observe(async () =>
+    shape.postgres.parse({
+      availableBytes: parsePosixDfAvailableBytes(
+        await docker([
+          "exec",
+          services.serviceContainerName(services.CORE_SERVICE_ID.postgis),
+          "df",
+          "-Pk",
+          "/var/lib/postgresql",
+        ]),
+      ),
+    }),
+  );
+  const system = await observe(async () =>
+    shape.system.parse(
+      await releaseInspection(
+        rootDir,
+        async (args, context) =>
+          (
+            await execa("docker", args, {
+              cancelSignal: context.signal,
+              timeout: 5000,
+              ...(args[0] === "compose"
+                ? { env: services.composeEnvironment(), extendEnv: false }
+                : {}),
+            })
+          ).stdout,
+      ).inspectSystem({ signal: AbortSignal.timeout(25_000), emitLog: () => {} }),
     ),
-  }));
-  const system = await observe(() =>
-    releaseInspection(
-      rootDir,
-      async (args, context) =>
-        (
-          await execa("docker", args, {
-            cancelSignal: context.signal,
-            timeout: 5000,
-            ...(args[0] === "compose"
-              ? { env: services.composeEnvironment(), extendEnv: false }
-              : {}),
-          })
-        ).stdout,
-    ).inspectSystem({ signal: AbortSignal.timeout(25_000), emitLog: () => {} }),
   );
   const open = await observe(() => services.openReleaseUpdate(infraDir));
-  const release = {
-    ...currentEngineHolds(infraDir),
-    ...environmentChanged(infraDir),
-    ...(open ? revertEnvironmentChanged(infraDir, open.update.from.revisionId) : {}),
-    releaseLeaseHeld: leases.some((l) => l.ownerKind.startsWith("release.")) ? true : undefined,
-  };
-  const backup = await observe(async () => ({
-    ...(await backupMetadata(infraDir)),
-    retentionDays: await observe(() => backupRetentionDays(infraDir)),
-  }));
-  const status = hostStatusSchema.parse({
+  const held = open && (await observe(() => inspectHostAttempt(infraDir, open.update.updateId)));
+  const engineHolds = await observe(() =>
+    shape.release.shape.engineHolds.parse(services.readEngineHolds(infraDir)),
+  );
+  const release =
+    (await observe(() =>
+      shape.release.parse({
+        ...(held
+          ? {
+              attempt: {
+                updateId: held.attempt.updateId,
+                attemptId: held.attempt.attemptId,
+                state:
+                  held.state === "running" || held.state === "stopped" ? held.state : "unverified",
+              },
+            }
+          : {}),
+        ...(engineHolds ? { engineHolds } : {}),
+        ...environmentChanged(infraDir),
+        ...(open ? revertEnvironmentChanged(infraDir, open.update.from.revisionId) : {}),
+        releaseLeaseHeld: leases.some((l) => l.ownerKind.startsWith("release.")) ? true : undefined,
+      }),
+    )) ?? {};
+  const backup = await observe(async () =>
+    shape.backup.parse({
+      ...(await backupMetadata(infraDir)),
+      retentionDays: await observe(() => backupRetentionDays(infraDir)),
+    }),
+  );
+  const status: HostStatus = {
     at,
     services: inventory,
     storage,
@@ -183,7 +223,7 @@ export async function publishHostStatus(
     release,
     sources,
     backup,
-  });
+  };
   atomicWrite(join(infraDir, HOST_STATUS_FILE), `${JSON.stringify(status)}\n`, 0o600);
 }
 
@@ -202,12 +242,20 @@ export async function checkForUpdates(rootDir: string) {
     const claimed = await apiDatabaseQuery(
       ctx,
       `INSERT INTO public.platform_update_check AS checks (id,last_attempt_at,last_error,resolve_operation_key)
-   SELECT 1,now(),'The host release check did not finish.',NULL WHERE ${enabled}
+   SELECT 1,now(),NULL,NULL WHERE ${enabled}
    ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=excluded.last_error,resolve_operation_key=NULL
    WHERE checks.last_attempt_at IS NULL OR checks.last_attempt_at<=now()-interval '24 hours' OR checks.last_attempt_at>clock_timestamp() RETURNING id`,
     );
     if (claimed !== "1") return;
-    await checkRelease({ infraDir });
+    try {
+      await withLocalDeadline(HOST_UPDATE_CHECK_MS, () => checkRelease({ infraDir }));
+    } catch (error) {
+      await apiDatabaseQuery(
+        ctx,
+        "UPDATE public.platform_update_check SET last_error='The host release check did not finish.' WHERE id=1",
+      );
+      throw error;
+    }
     await apiDatabaseQuery(
       ctx,
       "UPDATE public.platform_update_check SET last_success_at=now(),last_error=NULL WHERE id=1",

@@ -163,6 +163,7 @@ vi.mock("../../services/extension-settings", async (original) => ({
 const dockerAvailable = vi.fn().mockResolvedValue(true);
 vi.mock("../../services/admin-ops", () => ({
   INFRA_DIR: "/synthetic/infra",
+  hostStatus: () => null,
   isDockerAvailable: () => dockerAvailable(),
   renderAndPersistCompose: vi.fn(async () => ({ revisionId: `cfg1_${"r".repeat(43)}` })),
 }));
@@ -773,6 +774,7 @@ it("serves the backup status and the extended backup listing through the SDK", a
         kind: operation.kind,
         value: {
           ...backupInventory,
+          instanceId: "11111111-1111-4111-8111-111111111111",
           backups: [
             {
               ...nightly,

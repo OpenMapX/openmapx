@@ -30,7 +30,7 @@ The checked release ID and manifest digest identify the candidate. A single imag
 
 ### Update check
 
-The API checks about once a day. **System → Updates** shows recent results and the next check. To stop scheduled registry requests, set `UPDATES_AUTOMATIC_CHECK=false` and [apply the configuration](./configuration.md). Manual checks remain available.
+The host timer checks about once a day. **System → Updates** shows recent results and the next check. To stop scheduled registry requests, set `UPDATES_AUTOMATIC_CHECK=false` and [apply the configuration](./configuration.md). Manual checks remain available.
 
 ### Extensions a new release cannot run
 

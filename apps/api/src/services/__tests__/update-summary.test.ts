@@ -96,21 +96,15 @@ describe("readUpdateSummary", () => {
     });
   });
 
-  it("reports a check still in flight as checking, not as failed", async () => {
+  it("bounds the host claim and ignores an old agent operation key", async () => {
+    store.row = { ...store.row, lastAttemptAt: new Date(), lastSuccessAt: null, lastError: null };
+    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("checking");
     store.row = {
       ...store.row,
-      lastSuccessAt: null,
-      lastError: null,
+      lastAttemptAt: new Date(Date.now() - 60000),
       resolveOperationKey: "opk1_t1_retained",
     };
-    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("checking");
-    const before = new Date(attempt.getTime() - 86_400_000);
-    store.row = { ...store.row, lastSuccessAt: before, lastError: "an older failure" };
-    expect((await readUpdateSummary()).lastCheck).toMatchObject({
-      outcome: "checking",
-      lastSuccessAt: before.toISOString(),
-      error: null,
-    });
+    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("failed");
   });
 
   it("reports an unknown channel if the host does not supply one", async () => {

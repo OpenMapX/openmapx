@@ -343,7 +343,7 @@ afterEach(async () => {
 });
 
 describe("GET /admin/services", () => {
-  it("returns running/stopped summary with normalised service fields", async () => {
+  it("returns running/unknown summary with normalised service fields", async () => {
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING, MOCK_SERVICE_STOPPED]);
     mockHostRead.mockResolvedValueOnce({
       services: [
@@ -361,12 +361,12 @@ describe("GET /admin/services", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.summary).toEqual({ running: 1, stopped: 1, unverified: 0, unknown: 0, total: 2 });
+    expect(body.summary).toEqual({ running: 1, stopped: 0, unverified: 0, unknown: 1, total: 2 });
     expect(body.services).toHaveLength(2);
     const motis = body.services.find((s: { id: string }) => s.id === "motis");
     expect(motis).toMatchObject({ id: "motis", status: "running", enabled: true });
     const valhalla = body.services.find((s: { id: string }) => s.id === "valhalla");
-    expect(valhalla).toMatchObject({ id: "valhalla", status: "not-running" });
+    expect(valhalla).toMatchObject({ id: "valhalla", status: "unknown" });
   });
 
   it("serializes each host-port bind address through the response schema", async () => {

@@ -34,11 +34,7 @@ import {
   UpdatePhases,
 } from "./UpdateState";
 
-/**
- * The only host action the Updates page starts is a check. Applying, finishing
- * and reverting an update and converging services belong to the host operator;
- * the page shows their status and the fixed host commands for them.
- */
+/** Updates are observed here. The operator runs the commands on the host. */
 const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
 /** The admin system status the Updates page reads, cached once per API origin. */

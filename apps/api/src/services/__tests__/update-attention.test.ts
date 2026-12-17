@@ -456,7 +456,10 @@ describe("planUpdateAttention", () => {
       }),
     );
     expect(plan.resolvePrefix).toContain("engine-data-format:");
-    expect(planUpdateAttention(input()).resolvePrefix).toContain("engine-data-format:");
+    expect(planUpdateAttention(input()).resolvePrefix).not.toContain("engine-data-format:");
+    expect(planUpdateAttention(input({ status: withHolds([]) })).resolvePrefix).toContain(
+      "engine-data-format:",
+    );
   });
 
   it("raises an engine hold again when its found major changes", () => {

@@ -24,12 +24,17 @@ export async function readReleaseStatus(
     const update = options.updateId
       ? records.find((record) => record.updateId === options.updateId)
       : (current?.update ?? records[0]);
-    const display = hostStatus()?.release;
+    const { attempt, ...display } = hostStatus()?.release ?? {};
     if (!update) return { ...display, update: null, progress: null, open: false };
     const progress = services.readReleaseProgress(INFRA_DIR, update.updateId);
     const open = current?.update.updateId === update.updateId;
     return {
       ...display,
+      ...(open &&
+      attempt?.updateId === update.updateId &&
+      services.newestReleaseAttempt(INFRA_DIR, update.updateId)?.attemptId === attempt.attemptId
+        ? { hostAttempt: attempt.state }
+        : {}),
       update: reportedReleaseUpdate(update),
       progress: progress ? reportedReleaseProgress(progress) : null,
       open,
