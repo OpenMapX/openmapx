@@ -74,6 +74,12 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
     },
   };
 
+/** Stadia requires a key even when its host was set explicitly. */
+export function isStadiaValhalla(url: string): boolean {
+  const host = URL.parse(url)?.hostname.replace(/\.+$/, "");
+  return host === "stadiamaps.com" || !!host?.endsWith(".stadiamaps.com");
+}
+
 export interface ResolvedPlatformEndpoint {
   /** The instance's base URL, without a trailing slash or API route. */
   url: string;

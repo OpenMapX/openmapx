@@ -1,5 +1,6 @@
 import type { ResolvedPlatformEndpoint } from "@openmapx/core";
 import {
+  isStadiaValhalla,
   PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
@@ -92,7 +93,7 @@ export function resolveIntegrationPlatformEndpoint(
   const service =
     !PLATFORM_ENDPOINTS[id].capability && serviceId ? requiredService(serviceId) : null;
   const configKey = integration.manifest.endpointConfigKeys?.[id];
-  return resolvePlatformEndpoint(
+  const endpoint = resolvePlatformEndpoint(
     id,
     {
       selfHostedUrl: service?.enabled ? service.url : null,
@@ -100,4 +101,13 @@ export function resolveIntegrationPlatformEndpoint(
     },
     env,
   );
+  if (
+    id === "valhalla" &&
+    integration.manifest.id === "routing-valhalla" &&
+    endpoint &&
+    isStadiaValhalla(endpoint.url) &&
+    !(typeof integration.config.apiKey === "string" && integration.config.apiKey.trim())
+  )
+    return null;
+  return endpoint;
 }

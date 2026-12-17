@@ -813,6 +813,16 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
   );
 
+  it.each(["", "https://api-eu.stadiamaps.com"])(
+    "does not probe keyless Stadia (%s)",
+    async (url) => {
+      vi.stubEnv("VALHALLA_URL", url);
+      const statuses = await executeIntegrationHealthCheck(manifestIntegration("routing-valhalla"));
+      expect(statuses.map((s) => s.status)).toEqual(["unconfigured", "unconfigured"]);
+      expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ["geocoding-pelias", "geocoding-pelias", "pelias endpoint not configured"],
     ["transit-motis", "transit-motis:MOTIS self-hosted", "motis endpoint not configured"],

@@ -92,7 +92,10 @@ describe("Provider contract and temporal capability conformance", () => {
   });
 
   it("checks at least one real declaration", async () => {
-    const ctx = createMockIntegrationContext({ id: "routing-valhalla" });
+    const ctx = createMockIntegrationContext({
+      id: "routing-valhalla",
+      requiredServices: { valhalla: "http://valhalla:8002" },
+    });
     const mod = await import(
       pathToFileURL(join(INTEGRATIONS_DIR, "routing-valhalla", "index.ts")).href
     );
