@@ -333,13 +333,7 @@ it("plans the new major once the volume holds a cluster of it", async () => {
 
 it("a plan render of an unchanged candidate reports only the release-pinned services in recreate", async () => {
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
-  expect([...plan.recreate].sort()).toEqual([
-    "api",
-    "data-manager",
-    "ops-agent",
-    "transitous-runner",
-    "web",
-  ]);
+  expect([...plan.recreate].sort()).toEqual(["api", "data-manager", "ops-agent", "web"]);
 });
 
 it("treats even an equal hash from another Compose version as unread in the plan", async () => {

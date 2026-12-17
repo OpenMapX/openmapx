@@ -123,7 +123,8 @@ release_counter=0
 release_sequence_base=1000
 registry_certs=""
 update_timeout_seconds="${UPDATE_SMOKE_UPDATE_TIMEOUT_SECONDS:-1200}"
-release_images=(api web data-manager ops-agent transitous-runner)
+# Update and restore publish a complete release, including the optional runner.
+built_services+=(transitous-runner)
 api_migrations_dir="/app/apps/api/dist/db/migrations"
 ops_agent_assets_dir="/app/apps/ops-agent/dist/assets"
 default_cases="happy unhealthy"
@@ -246,7 +247,7 @@ publish_release() {
   release_counter=$((release_counter + 1))
   local release="update-smoke-r$release_counter" name base extra context var refs=()
   step "Publish release $release"
-  for name in "${release_images[@]}"; do
+  for name in "${built_services[@]}"; do
     if ((release_counter == 1)); then
       # The image this checkout built for the pinned service of that name.
       base="$(manifest_image "$name")"
@@ -1005,11 +1006,7 @@ case_happy() {
   since="$(date +%s)"
   update_apply happy "$release" "$digest" committed
   assert_stack_healthy
-  local name
-  for name in api data-manager ops-agent web transitous-runner; do
-    [[ "$(image_id_of "$name")" == "$(expected_image_id "$name" "$release")" ]] ||
-      fail "$name does not run $release"
-  done
+  assert_release_images "$release"
   [[ "$(recreate_order "$since" | tail -1)" == ops-agent ]] ||
     fail "the operations agent was not recreated last: $(recreate_order "$since" | tr '\n' ' ')"
   assert_foreign_journal_rows "the update to $release"
@@ -1049,10 +1046,10 @@ case_unhealthy() {
   done
 }
 
-# Every release-pinned service runs the release's image.
+# Every release-pinned service in the default selection runs the release's image.
 assert_release_images() {
   local release="$1" name
-  for name in "${release_images[@]}"; do
+  for name in api data-manager ops-agent web; do
     [[ "$(image_id_of "$name")" == "$(expected_image_id "$name" "$release")" ]] ||
       fail "$name does not run $release"
   done
@@ -1563,6 +1560,9 @@ case_real_previous_release() {
   step "Install the stable release"
   reset_project
   configure_environment
+  # Older stable releases require a transit selection even for a basic map.
+  set_env TRANSITOUS_COUNTRIES de
+  set_env TRANSITOUS_SYNC_CRON disabled
   set_env OPENMAPX_RELEASE stable
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
   disable_background_maintenance

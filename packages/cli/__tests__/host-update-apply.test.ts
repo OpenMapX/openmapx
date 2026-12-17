@@ -2137,15 +2137,10 @@ describe("the default measurement of the running images", () => {
     try {
       vi.stubEnv("OPENMAPX_ROOT_DIR", instance);
       const instanceInfra = join(instance, "infra", "docker");
-      // A configuration without the data manager, so without its transit runner.
-      const revisionId = await commitGeneration(instance, running, [
-        "traefik",
-        "api",
-        "web",
-        "postgis",
-      ]);
+      const revisionId = await commitGeneration(instance, running);
       check(candidate, "main", instanceInfra);
       const selected = services.readAppliedComposeServiceIds(instanceInfra, revisionId);
+      expect(selected).toContain("data-manager");
       expect(selected).not.toContain("transitous-runner");
       present.delete(running.images["transitous-runner"]);
       const measured: string[] = [];

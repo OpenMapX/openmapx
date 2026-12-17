@@ -22,8 +22,8 @@ import { registerDataManagerRoute } from "../../route-contract.js";
 export class TransitScopeRejected extends Error {
   readonly statusCode = 422;
   readonly code = "OUTSIDE_OPERATIONS_PROFILE";
-  constructor() {
-    super("Countries outside configured operations profile");
+  constructor(message = "Countries outside configured operations profile") {
+    super(message);
   }
 }
 

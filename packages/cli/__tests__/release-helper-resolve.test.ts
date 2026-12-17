@@ -108,7 +108,9 @@ beforeEach(async () => {
   rootDir = emptyInstance();
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
-  G0 = await commitGeneration(rootDir, current);
+  const selected = [...coreServices.DEFAULT_SELECTED_SERVICE_IDS, "transitous-runner"];
+  coreServices.writeServiceSelectionFile(infraDir, selected);
+  G0 = await commitGeneration(rootDir, current, selected);
   G1 = "";
   docker.containers = generationContainers(composeFileOf(G0));
   docker.database = atCandidateHead;

@@ -341,8 +341,6 @@ old_environment() {
   set_env ACME_EMAIL restore-rehearsal@openmapx.org
   set_env_secret POSTGRES_PASSWORD
   set_env_secret BETTER_AUTH_SECRET
-  set_env TRANSITOUS_COUNTRIES de
-  set_env TRANSITOUS_SYNC_CRON disabled
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE main
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY "$registry/release-manifest"

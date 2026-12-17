@@ -59,12 +59,11 @@ cookie_file=""
 blocker="openmapx-install-smoke-port-80-$$"
 current_step="starting"
 
-# First-party image of each service, as the manifests name it; the five
-# services whose images this checkout builds.
-built_services=(api web ops-agent data-manager transitous-runner)
+# First-party images needed for the default selection.
+built_services=(api web ops-agent data-manager)
 # The default selection and its dependencies; store-extension runs also enable
 # Martin so flow-tile providers are exercised against the live tile server.
-expected_services=(traefik well-known api web postgis redis data-manager ops-agent transitous-runner)
+expected_services=(traefik well-known api web postgis redis data-manager ops-agent)
 if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
   expected_services+=(martin)
 fi
@@ -723,8 +722,6 @@ configure_environment() {
   set_env_secret BETTER_AUTH_SECRET
   set_env OPENMAPX_HOST_DIR "$root"
   set_env DOCKER_GID "$(docker_socket_gid)"
-  set_env TRANSITOUS_COUNTRIES de
-  set_env TRANSITOUS_SYNC_CRON disabled
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
   local override

@@ -152,10 +152,6 @@
       {
         "service": "ops-agent",
         "condition": "service_healthy"
-      },
-      {
-        "service": "transitous-runner",
-        "condition": "service_healthy"
       }
     ]
   },

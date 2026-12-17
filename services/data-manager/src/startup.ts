@@ -1,6 +1,11 @@
 import { type ControlInstallation, startControlPrune } from "@openmapx/core/build-artifacts";
 import type { CronHandles } from "./cron.js";
+import { resolveOperationsProfileFromEnv } from "./jobs/transitous/operations-profile.js";
 import type { DataManagerReadiness } from "./readiness.js";
+
+export const operationsPolicy = resolveOperationsProfileFromEnv(process.env, {
+  allowEmptyRegional: true,
+});
 
 export interface RequiredStartupDependencies {
   readiness: DataManagerReadiness;

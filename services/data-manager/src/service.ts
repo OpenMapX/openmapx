@@ -38,10 +38,7 @@ import { bakePredicted } from "./jobs/traffic/bake-predicted.js";
 import { fetchCoveredWayIds } from "./jobs/traffic/covered-ways.js";
 import { createCatalogReviewService } from "./jobs/transitous/catalog-review.js";
 import { catalogPinsDir } from "./jobs/transitous/internal.js";
-import {
-  resolveOperationsProfileFromEnv,
-  transitAllowedCountries,
-} from "./jobs/transitous/operations-profile.js";
+import { transitAllowedCountries } from "./jobs/transitous/operations-profile.js";
 import { getSingleFlightController } from "./jobs/transitous/runtime.js";
 import { ensureMotisSlotLayout } from "./jobs/transitous/slot-state.js";
 import { rootLogger } from "./logger.js";
@@ -50,7 +47,7 @@ import { PostgresOfflinePackageAccountingStore } from "./offline-packages/postgr
 import { createOpenMapxPackageSourceFactory } from "./offline-packages/source-catalog.js";
 import { OfflinePackageStorage } from "./offline-packages/storage.js";
 import { DataManagerReadiness } from "./readiness.js";
-import { initializeRequiredSubsystems } from "./startup.js";
+import { initializeRequiredSubsystems, operationsPolicy } from "./startup.js";
 import { StateStore } from "./state.js";
 
 const app = Fastify({ loggerInstance: rootLogger });
@@ -83,7 +80,6 @@ const offlinePackages = new OfflinePackageGenerator({
   },
 });
 const singleFlight = getSingleFlightController();
-const operationsPolicy = resolveOperationsProfileFromEnv();
 
 // Read here rather than inside the post-listen startup block: registerApi must
 // run before app.listen(), and the bake route needs to know whether a
@@ -197,7 +193,12 @@ registerApi(app, {
 // halfway through a multi-hour GTFS run. Unset is fine: Transitous's
 // fetch.py just skips encrypted entries when the env-var is absent.
 const transitousFeedProxyKeyFile = process.env.TRANSITOUS_FEED_PROXY_KEY_FILE;
-if (transitousFeedProxyKeyFile) {
+if (
+  transitousFeedProxyKeyFile &&
+  (operationsPolicy.profile === "planet" ||
+    operationsPolicy.countries.length ||
+    operationsPolicy.feedAllowList.length)
+) {
   try {
     accessSync(transitousFeedProxyKeyFile, constants.R_OK);
   } catch (err) {

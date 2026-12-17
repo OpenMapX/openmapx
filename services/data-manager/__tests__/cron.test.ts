@@ -47,6 +47,7 @@ import {
 import type { DataExecutionReceiver } from "../src/jobs/execution/api.js";
 import * as trafficEvidence from "../src/jobs/traffic/evidence.js";
 import * as spanEdges from "../src/jobs/traffic/span-edges.js";
+import { resolveOperationsProfile } from "../src/jobs/transitous/operations-profile.js";
 import {
   createSingleFlightController,
   type SingleFlightController,
@@ -288,7 +289,7 @@ describe("setupCron", () => {
             try {
               handles = setupCron({
                 dataDir,
-                countries: [],
+                countries: ["de"],
                 store: {} as never,
                 singleFlight: makeController(),
                 logger,
@@ -383,10 +384,29 @@ describe("setupCron", () => {
     });
   });
 
-  it("respects TRANSITOUS_SYNC_CRON=disabled by returning a null syncCron", () => {
+  it("leaves all three regional jobs unscheduled without a transit selection", () => {
+    const info = vi.fn();
     const handles = setupCron({
       dataDir,
       countries: [],
+      operationsPolicy: resolveOperationsProfile({ allowEmptyRegional: true }),
+      store: {} as never,
+      singleFlight: makeController(),
+      logger: { info, warn: vi.fn(), error: vi.fn() },
+      syncCronExpression: "* * * * *",
+    });
+    expect(handles.syncCron).toBeNull();
+    expect(handles.stalenessCheckCron).toBeNull();
+    expect(handles.feedProxyReloadCron).toBeNull();
+    for (const name of ["sync", "staleness-check", "feed-proxy-reload"])
+      expect(info).toHaveBeenCalledWith(`transitous-${name} disabled: no transit selection`);
+    handles.stop();
+  });
+
+  it("respects TRANSITOUS_SYNC_CRON=disabled by returning a null syncCron", () => {
+    const handles = setupCron({
+      dataDir,
+      countries: ["de"],
       store: {} as never,
       singleFlight: makeController(),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -398,18 +418,26 @@ describe("setupCron", () => {
     handles.stop();
   });
 
-  it("treats an empty cron expression (unset via compose) as the default, not disabled", () => {
+  it.each([
+    { countries: ["de"] },
+    { feedAllowList: ["de_local"] },
+    { profile: "planet", confirmPlanet: true },
+  ])("keeps the default schedules for %j when Compose passes empty cron strings", (selection) => {
+    const operationsPolicy = resolveOperationsProfile(selection);
     const handles = setupCron({
       dataDir,
-      countries: [],
+      countries: operationsPolicy.countries,
+      operationsPolicy,
       store: {} as never,
       singleFlight: makeController(),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       syncCronExpression: "",
       feedProxyReloadCronExpression: "",
+      stalenessCheckCronExpression: "",
     });
     // Unset-via-compose must fall through to the built-in schedule, not turn it off.
     expect(handles.syncCron).not.toBeNull();
+    expect(handles.stalenessCheckCron).not.toBeNull();
     expect(handles.feedProxyReloadCron).not.toBeNull();
     handles.stop();
   });
@@ -425,7 +453,7 @@ describe("setupCron", () => {
     });
     const handles = setupCron({
       dataDir,
-      countries: [],
+      countries: ["de"],
       store: {} as never,
       singleFlight: makeController(),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -466,7 +494,7 @@ describe("setupCron", () => {
       staleness = vi.fn(async () => {});
     const handles = setupCron({
       dataDir,
-      countries: [],
+      countries: ["de"],
       store: {} as never,
       singleFlight: makeController(),
       logger: { info: () => {}, warn: () => {}, error: () => {} },

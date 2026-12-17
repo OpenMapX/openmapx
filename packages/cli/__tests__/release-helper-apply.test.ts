@@ -145,7 +145,9 @@ beforeEach(async () => {
   rootDir = emptyInstance();
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
-  G0 = await commitGeneration(rootDir, current);
+  const selected = [...coreServices.DEFAULT_SELECTED_SERVICE_IDS, "transitous-runner"];
+  coreServices.writeServiceSelectionFile(infraDir, selected);
+  G0 = await commitGeneration(rootDir, current, selected);
   // Compose labels a container with the canonical compose file a stack command names.
   const g0File = realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0));
   docker.containers = coreServices.RELEASE_PINNED_SERVICE_IDS.map((id) =>

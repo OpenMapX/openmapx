@@ -99,10 +99,13 @@ export async function openUpdate(
   clock.t = T0;
   const rootDir = emptyInstance();
   const infraDir = join(rootDir, "infra", "docker");
-  const G0 = await commitGeneration(rootDir, current, [
+  const selected = [
     ...coreServices.DEFAULT_SELECTED_SERVICE_IDS,
+    "transitous-runner",
     ...(input.roots ?? []),
-  ]);
+  ];
+  coreServices.writeServiceSelectionFile(infraDir, selected);
+  const G0 = await commitGeneration(rootDir, current, selected);
   docker.containers = generationContainers(composeFileOf(infraDir, G0));
   docker.database = atCandidateHead;
   const G1 = (

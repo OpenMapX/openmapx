@@ -16,6 +16,25 @@ function handles() {
 }
 
 describe("initializeRequiredSubsystems", () => {
+  it("accepts an empty regional selection at startup", async () => {
+    vi.stubEnv("TRANSITOUS_COUNTRIES", "");
+    vi.stubEnv("TRANSIT_SOURCE", "");
+    vi.stubEnv("MOTIS_FEED_ALLOW_LIST", "");
+    vi.stubEnv("MOTIS_OPERATIONS_PROFILE", "regional-assisted");
+    try {
+      vi.resetModules();
+      const { operationsPolicy } = await import("../src/startup.js");
+      expect(operationsPolicy).toMatchObject({
+        profile: "regional-assisted",
+        acquisition: "mirror",
+        countries: [],
+        feedAllowList: [],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("publishes the stop handle before awaiting the initial prune and does not start cron after shutdown", async () => {
     const root = mkdtempSync(join(tmpdir(), "omx-startup-stop-"));
     mkdirSync(join(root, "data"), { mode: 0o700 });
