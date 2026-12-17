@@ -160,7 +160,7 @@ function rawCategoryOf(r: NominatimResult): string {
   return `${r.category}/${r.type}`;
 }
 
-export const nominatimService: GeocodingProviderImpl = {
+export const nominatimService = {
   async geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]> {
     const params: Record<string, string> = { q: query, limit: "10" };
     if (proximity) {
@@ -190,6 +190,7 @@ export const nominatimService: GeocodingProviderImpl = {
     lat: number,
     lng: number,
     lang?: string,
+    inExtract = false,
   ): Promise<ReverseGeocodingResult | null> {
     const url = new URL(`${NOMINATIM_URL}/reverse`);
     url.searchParams.set("format", "jsonv2");
@@ -200,10 +201,14 @@ export const nominatimService: GeocodingProviderImpl = {
     const data = await fetchJson<NominatimReverseResult>(url.toString(), {
       timeoutMs: 4_000,
       headers: { "Accept-Language": lang ?? "en" },
-      nullOnError: true,
+      nullOnError: !inExtract,
     });
-    if (data === null) return null;
-    if (data.error) return null;
+    // JSONv2 reports a genuine miss as HTTP 200 with this specific error.
+    if (data?.error === "Unable to geocode") return null;
+    if (inExtract && (data?.error || !data?.address)) {
+      throw new Error("Nominatim reverse lookup failed");
+    }
+    if (data === null || data.error) return null;
 
     const a = sanitizeAddressComponents(data.address);
     const cityName = a.city ?? a.town ?? a.village ?? a.municipality ?? "";
@@ -257,4 +262,4 @@ export const nominatimService: GeocodingProviderImpl = {
       };
     });
   },
-};
+} satisfies GeocodingProviderImpl;

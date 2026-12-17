@@ -29,6 +29,12 @@ For a local service, follow its setup section below and check its response. For 
 3. Open **Geocoding → Configuration → Provider order**. Add the provider from **Available** and move it up. Remove providers that should never receive fallback queries. For host-managed configuration, set `INTEGRATION_GEOCODING_PROVIDER_ORDER` to a comma-separated list such as `geocoding-photon,geocoding-maptiler` and apply the API environment.
 4. Type a known street name inside your coverage and check the credits under the suggestions. Select a result and check its position. Test a point on the map for reverse lookup.
 
+For reverse lookup, managed Nominatim and Pelias use the recorded boundary of the current OSM extract. Test one point inside and one outside. Inside, a successful lookup with no address ends the search. Outside, OpenMapX skips that geocoder. A failure lets the next listed provider try. If no provider can answer, the map gets no address.
+
+Keep the imported database or index aligned with the current extract when switching regions. OpenMapX cannot verify which file a running geocoder imported. Without a known boundary, an empty result can reach the next provider. The same applies to custom endpoints, hosted services and the separate Photon and Tachyon datasets.
+
+Text searches and autocomplete can still reach the next listed geocoder on an empty answer. A location hint only affects ranking. Remove hosted providers that must never receive queries. When the reverse lookup order includes a geocoder with a known extract, repeated lookups bypass the shared cache and can use more hosted quota.
+
 If the results come from another provider, check the selected order, the provider's **Health** tab and the local query examples below. During a switch, keep the previous index until you have verified the replacement.
 
 The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when local MOTIS is unavailable or returns no match.

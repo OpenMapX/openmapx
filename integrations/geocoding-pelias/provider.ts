@@ -62,6 +62,7 @@ function usable(
 }
 
 interface PeliasResponse {
+  geocoding?: { errors?: string[] };
   features: PeliasFeature[];
 }
 
@@ -111,7 +112,7 @@ async function fetchPelias(path: string, params: Record<string, string>): Promis
   });
 }
 
-export const peliasService: GeocodingProviderImpl = {
+export const peliasService = {
   async geocode(query: string, lang?: string): Promise<SearchResult[]> {
     const params: Record<string, string> = { text: query, size: "10" };
     if (lang) params.lang = lang;
@@ -129,6 +130,7 @@ export const peliasService: GeocodingProviderImpl = {
     lat: number,
     lng: number,
     lang?: string,
+    inExtract = false,
   ): Promise<ReverseGeocodingResult | null> {
     const params: Record<string, string> = {
       "point.lat": String(lat),
@@ -137,6 +139,14 @@ export const peliasService: GeocodingProviderImpl = {
     };
     if (lang) params.lang = lang;
     const data = await fetchPelias("/v1/reverse", params);
+    if (
+      inExtract &&
+      (data.geocoding?.errors?.length ||
+        !Array.isArray(data.features) ||
+        (data.features.length && !data.features[0]?.properties?.label))
+    ) {
+      throw new Error("Pelias reverse lookup failed");
+    }
     const f = data.features[0];
     if (!f) return null;
 
@@ -170,4 +180,4 @@ export const peliasService: GeocodingProviderImpl = {
       };
     });
   },
-};
+} satisfies GeocodingProviderImpl;
