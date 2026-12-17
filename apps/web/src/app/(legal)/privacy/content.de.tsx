@@ -738,11 +738,12 @@ export default function PrivacyContentDe({
           Kernkartenanzeige
         </Typography>
         <Typography variant="body2" sx={{ mb: 1 }}>
-          Wenn der Betreiber externe Kacheln außerhalb der lokalen Abdeckung aktiviert, lädt die
-          Hauptkarte dort Kacheln vom ausgewählten Anbieter aus der folgenden Tabelle. In der
-          Übersicht gilt das auch für Kacheln, die den Rand des lokalen Kartenausschnitts schneiden.
-          Die Kachelkoordinaten verraten ungefähr, welchen Bereich Sie ansehen. Solange diese
-          Kacheln sichtbar sind, nennen die Quellenangaben auf der Karte den Anbieter.
+          Wenn der Betreiber externe Kacheln aktiviert, laden die Hauptkarte und die Karte im Auto
+          Kacheln außerhalb und am Rand des lokalen Gebiets vom ausgewählten Anbieter aus der
+          folgenden Tabelle. Bei der ersten solchen Kachel werden auch die Kachelmetadaten
+          (TileJSON) abgerufen. Die Kachelkoordinaten verraten ungefähr, welchen Bereich Sie
+          ansehen. Solange diese Kacheln sichtbar sind, nennen die Quellenangaben auf der Karte den
+          Anbieter.
         </Typography>
         <ServiceTable
           rows={[

@@ -144,7 +144,10 @@ import {
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
 import { registerOperationsSweep } from "./services/operations-sweep";
-import { refreshOsmQueryEngineCoverage } from "./services/osm-query-engine-state";
+import {
+  COVERAGE_REFRESH_MS,
+  refreshOsmQueryEngineCoverage,
+} from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
@@ -688,7 +691,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         server.log.warn(err, "OSM extract coverage refresh failed"),
       );
     refreshOsmCoverage();
-    intervals.push(setInterval(refreshOsmCoverage, 10 * 60_000).unref());
+    intervals.push(setInterval(refreshOsmCoverage, COVERAGE_REFRESH_MS).unref());
 
     // Warm the data-use-policy cache now that integrations are loaded, so the
     // synchronous preSerialization hook has the gated set ready before the first

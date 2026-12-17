@@ -256,7 +256,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.hostedFallback",
     label: "Use hosted tiles outside local coverage",
     description:
-      "Use the selected hosted basemap outside the local extract and for overview tiles that cross its edge. Tile coordinates reveal roughly where you look. OpenFreeMap also receives your IP address. MapTiler requests go through the server. Reload the map after saving.",
+      "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. Coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through the server. Reload after saving.",
     type: "boolean",
     default: false,
   },

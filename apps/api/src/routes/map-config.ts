@@ -1,6 +1,6 @@
 import type { MapConfig } from "@openmapx/core";
-import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type { FastifyPluginAsync } from "fastify";
+import { freshBasemapCoverage } from "../services/osm-query-engine-state";
 import { serviceUrl } from "../services/service-registry";
 import { resolveSetting } from "../services/settings";
 import { tileserverDatasets } from "../services/tileserver-datasets";
@@ -15,7 +15,7 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
     // self-hosted basemap and leave street detail out.
     const datasets = tileserver ? await tileserverDatasets() : null;
     const local = tileserver && (datasets?.basemap ?? true);
-    const boundary = local ? getOsmQueryEngineState().extractCoverage : undefined;
+    const boundary = local ? freshBasemapCoverage() : undefined;
     // A missing boundary or unavailable settings store never opts a local map in.
     const fallback =
       boundary?.length &&
@@ -25,7 +25,7 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
         ? { hostedBasemapProvider: "auto" as const, maptilerApiKey: "" }
         : await loadMapSettings();
     const config: MapConfig = {
-      ...(fallback ? { fallbackCoverage: boundary } : {}),
+      ...(fallback && boundary === freshBasemapCoverage() ? { fallbackCoverage: boundary } : {}),
       hostedBasemapProvider: settings.hostedBasemapProvider,
       maptilerConfigured: Boolean(settings.maptilerApiKey),
       selfHostedTilesUrl: local ? "/tiles/data/openmapx.json" : "",

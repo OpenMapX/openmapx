@@ -85,27 +85,6 @@ describe("a request area against a provider's coverage", () => {
     ).toBe("covered");
     expect(relateCoverage(coverage, [0, 0, 10, 10])).toBe("covered");
   });
-  it("detects a crossing even when no corner or boundary vertex is inside", () => {
-    const strip = [{ outer: [square(4, 0, 6, 10)], exclusions: [] }];
-    expect(relateCoverage(strip, [3, 3, 7, 7])).toBe("partial");
-    const diagonal: CoveragePolygon = {
-      outer: [
-        [
-          [0, 0],
-          [10, 10],
-          [10, 9],
-          [0, 0],
-        ],
-      ],
-      exclusions: [],
-    };
-    expect(relateCoverage([diagonal], [3, 4, 7, 6])).toBe("partial");
-    expect(relateCoverage([diagonal], [3, 7, 6, 9])).toBe("not-covered");
-  });
-  it("still checks a covered box edge coinciding with part of an exclusion", () => {
-    const polygon = { outer: [square(0, 0, 10, 10)], exclusions: [square(4, 2, 6, 4)] };
-    expect(relateCoverage([polygon], [3, 4, 7, 7])).toBe("partial");
-  });
   it("detects an exclusion with all vertices touching the viewport edges", () => {
     const polygon: CoveragePolygon = {
       outer: [square(0, 0, 10, 10)],

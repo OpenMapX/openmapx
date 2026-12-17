@@ -33,7 +33,7 @@ The data manager [downloads and prepares regional data](../install/preparing-dat
 
 ## Where data goes {/* #where-data-comes-from */}
 
-For [OpenFreeMap tiles and glyphs](../guides/map-tiles.md), the browser contacts the provider directly. With [hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) enabled, the main map also sends tile coordinates outside the local extract and for overview tiles crossing its edge. These reveal the approximate view to OpenFreeMap directly or to MapTiler through the API.
+For [OpenFreeMap tiles and glyphs](../guides/map-tiles.md), the browser contacts the provider directly. With [hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) enabled, the main map requests the provider’s TileJSON metadata on first use and sends coordinates for tiles outside or crossing the local boundary. These reveal the approximate view to OpenFreeMap directly or to MapTiler through the API.
 
 Search, directions, live updates and photos may each contact different providers. Even a local engine may have a hosted fallback. Review your [integrations](../guides/integration-directory.mdx), source policy and privacy page before using personal locations.
 

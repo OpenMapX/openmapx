@@ -6662,7 +6662,7 @@
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
-          "description": "Die gewählte externe Basiskarte außerhalb des lokalen Kartenausschnitts und für grenzüberschreitende Übersichtskacheln nutzen. Kachelkoordinaten verraten ungefähr, welchen Bereich Sie ansehen. OpenFreeMap erhält auch Ihre IP-Adresse. Anfragen an MapTiler laufen über den Server. Nach dem Speichern die Karte neu laden."
+          "description": "Der gewählte Anbieter liefert Kacheln außerhalb und am Rand des lokalen Gebiets. Bei kleinen Gebieten kommen fast alle Kacheln von dort. Nur stark vergrößerte Ansichten weit im Inneren nutzen lokale Kacheln. Koordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über den Server. Nach dem Speichern neu laden."
         }
       },
       "maptiler": {

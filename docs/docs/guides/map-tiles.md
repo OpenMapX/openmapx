@@ -21,11 +21,13 @@ OpenMapX supplies its own light and dark styles and sprites. Keep the map credit
 
 If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, choose **Hosted vector basemap**, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
 
-Keep your managed tiles aligned with the current OpenStreetMap extract. OpenMapX uses the extract’s boundary and cannot check whether a separately built tile archive matches it. If the boundary is missing, a different TileJSON URL overrides the managed source or the selected MapTiler account lacks a key, the map stays local.
+The main map, the car map and the mobile shell use this setting. Embedded maps, share previews, minimaps and offline packages continue to use local tiles only.
 
-Each vector tile comes from one source. Tiles inside the boundary stay local. Outside tiles use the hosted provider. At zooms 0–7, tiles crossing the boundary also use the hosted provider so a whole country can fit in a world view. From zoom 8, crossing tiles stay local and may have a blank edge. Local street detail ends at the boundary. Offline packages always use local data.
+Keep the managed archive (zooms 0–14) aligned with the current OpenStreetMap extract. OpenMapX cannot verify that a separately built archive matches it. The API refreshes the boundary every ten minutes. If a refresh fails, the boundary expires or a ring crosses the antimeridian without being split there, new map loads stay local until a usable boundary is available. An open map keeps the boundary it loaded. Reload after changing extracts. A custom TileJSON URL overriding the managed source or a missing key for explicitly selected MapTiler also keeps the map local.
 
-Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
+Each vector tile comes from one source. Only tiles wholly inside the boundary stay local. The hosted provider supplies every outside or crossing tile, including the part inside the extract. For a very small region almost everything may be hosted. Local tiles appear only at high zoom well inside the boundary. Above zoom 14 the map enlarges zoom 14 tiles and keeps their original source. Local street detail ends at the boundary.
+
+The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
 
 ## Build local tiles {/* #tileserver-gl-inputs */}
 

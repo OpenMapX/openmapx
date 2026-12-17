@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NativeBasemapCandidate } from "@/integration-api/overlay/nativeBasemap";
 import { buildClientEnv } from "@/integration-api/runtime/env";
 import { MAPTILER_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION } from "./baseMapAttributions";
-import { createBasemapFallback, usesHostedTile } from "./basemapFallback";
+import { createBasemapFallback, hostedTileSelector } from "./basemapFallback";
 import type { MapLibreRuntime } from "./maplibreRuntime";
 
 function rectangle(w: number, s: number, e: number, n: number) {
@@ -28,22 +28,52 @@ const tokyo = { z: 8, x: 227, y: 100 };
 const border = { z: 8, x: 131, y: 83 };
 
 describe("regional basemap tile selection", () => {
-  it("keeps local detail on the edge, including a strip crossing between corners", () => {
-    expect(usesHostedTile(coverage, berlin)).toBe(false);
-    expect(usesHostedTile(coverage, tokyo)).toBe(true);
-    expect(usesHostedTile(coverage, border)).toBe(false);
-    expect(usesHostedTile(rectangle(5, 47, 5.1, 56), border)).toBe(false);
-    expect(usesHostedTile([], tokyo)).toBe(false);
+  const hosted = hostedTileSelector(coverage);
+  it("uses local tiles only when the entire tile is covered", () => {
+    expect(hosted(berlin)).toBe(false);
+    expect(hosted(tokyo)).toBe(true);
+    expect(hosted(border)).toBe(true);
+    expect(hostedTileSelector(rectangle(5, 47, 5.1, 56))(border)).toBe(true);
+    expect(hostedTileSelector([])(tokyo)).toBe(false);
   });
-  it("uses hosted overviews through z7 for partial tiles, including the world", () => {
-    expect(usesHostedTile(coverage, { z: 0, x: 0, y: 0 })).toBe(true);
-    expect(usesHostedTile(coverage, { z: 7, x: 65, y: 41 })).toBe(true);
-    expect(usesHostedTile(coverage, { z: 7, x: 68, y: 41 })).toBe(false);
+  it("uses the same rule for overviews, including the world", () => {
+    expect(hosted({ z: 0, x: 0, y: 0 })).toBe(true);
+    expect(hosted({ z: 7, x: 65, y: 41 })).toBe(true);
+    expect(hosted({ z: 7, x: 68, y: 41 })).toBe(false);
+  });
+  it("routes every tile around a sub-tile extract to the host through z14", () => {
+    const tiny = hostedTileSelector(rectangle(7.43, 43.73, 7.44, 43.735));
+    for (let z = 8; z <= 14; z++) {
+      const x = 8530 >> (14 - z),
+        y = 5974 >> (14 - z);
+      for (const dx of [-1, 0, 1])
+        for (const dy of [-1, 0, 1]) expect(tiny({ z, x: x + dx, y: y + dy })).toBe(true);
+    }
+  });
+  it("skips distant envelopes and reuses a decision for overzoomed descendants", () => {
+    const [polygon] = rectangle(5, 47, 16, 56);
+    const read = vi.fn(() => polygon.outer);
+    const decide = hostedTileSelector([
+      {
+        get outer() {
+          return read();
+        },
+        exclusions: [],
+      },
+    ]);
+    read.mockClear();
+    expect(decide(tokyo)).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    expect(decide({ z: 14, x: 8420, y: 5375 })).toBe(false);
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    expect(decide({ z: 16, x: 33680, y: 21500 })).toBe(false);
+    expect(read).not.toHaveBeenCalled();
   });
   it("keeps both sides of the antimeridian distinct", () => {
     const east = rectangle(178, -5, 180, 5);
-    expect(usesHostedTile(east, { z: 8, x: 255, y: 128 })).toBe(false);
-    expect(usesHostedTile(east, { z: 8, x: 0, y: 128 })).toBe(true);
+    expect(hostedTileSelector(east)({ z: 8, x: 255, y: 128 })).toBe(false);
+    expect(hostedTileSelector(east)({ z: 8, x: 0, y: 128 })).toBe(true);
   });
 });
 
@@ -70,8 +100,8 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
   const registration = addProtocol.mock.calls[0];
   if (!registration) throw new Error("Missing protocol");
   const [scheme, handler] = registration;
-  const tile = ({ z, x, y }: typeof berlin) =>
-    handler({ url: `${scheme}://tiles/${z}/${x}/${y}` }, new AbortController());
+  const tile = ({ z, x, y }: typeof berlin, controller = new AbortController()) =>
+    handler({ url: `${scheme}://tiles/${z}/${x}/${y}` }, controller);
   const candidate: NativeBasemapCandidate = {
     style: { version: 8, layers: [], sources: { openmaptiles: { type: "vector", url: local } } },
     offline: false,
@@ -97,11 +127,11 @@ afterEach(() => vi.unstubAllGlobals());
 describe("online basemap protocol", () => {
   it("loads each TileJSON lazily, fetches one payload per tile and unregisters", async () => {
     const { tile, fetchMock, cleanup, removeProtocol, scheme } = setup();
-    await Promise.all([tile(berlin), tile(border)]);
+    await Promise.all([tile(berlin), tile({ ...berlin, x: 138 })]);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       local,
       "/tiles/data/openmapx/8/137/83.pbf",
-      "/tiles/data/openmapx/8/131/83.pbf",
+      "/tiles/data/openmapx/8/138/83.pbf",
     ]);
     await tile(tokyo);
     expect(fetchMock.mock.calls.slice(3).map(([url]) => url)).toEqual([
@@ -124,9 +154,59 @@ describe("online basemap protocol", () => {
     fetchMock
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ tiles: [`${ofm}/{z}/{x}/{y}.pbf`] }));
-    await expect(tile(berlin)).rejects.toThrow("503");
-    await expect(tile(berlin)).rejects.toThrow("Invalid basemap");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 2; i++) expect((await tile(berlin)).data).toEqual(new ArrayBuffer(0));
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([local, local]);
+  });
+  it("propagates cancellation and hosted errors", async () => {
+    const { tile, fetchMock } = setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(tile(berlin, controller)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(tile(tokyo)).rejects.toThrow("503");
+  });
+  it("retains a missing local child in MapLibre instead of acquiring its hosted parent", async () => {
+    const root = "../../node_modules/maplibre-gl/src/tile/";
+    const [{ TileManager }, { Tile }, { OverscaledTileID }] = await Promise.all([
+      import(`${root}tile_manager.ts`),
+      import(`${root}tile.ts`),
+      import(`${root}tile_id.ts`),
+    ]);
+    const { tile, fetchMock } = setup();
+    // x138 fits but its sibling x139 crosses 16 E.
+    const child = new OverscaledTileID(8, 0, 8, 138, 83);
+    const parent = child.scaledTo(7);
+    expect(hostedTileSelector(coverage)(child.canonical)).toBe(false);
+    expect(hostedTileSelector(coverage)(parent.canonical)).toBe(true);
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ tiles: ["/local/{z}/{x}/{y}"] }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const payload = await tile(child.canonical);
+    expect(payload.data).toEqual(new ArrayBuffer(0));
+    const loaded = new Tile(child, 512);
+    const { VectorTileWorkerSource } = await import(
+      `${root}../source/vector_tile_worker_source.ts`
+    );
+    const decoded = VectorTileWorkerSource.prototype.loadVectorTile({}, payload.data);
+    expect(Object.keys(decoded.vectorTile.layers)).toEqual([]);
+    loaded.loadVectorData({ rawTileData: decoded.rawData, buckets: [] }, {});
+    const add = vi.fn((id) => (id.key === child.key ? loaded : new Tile(id, 512)));
+    const manager = Object.assign(Object.create(TileManager.prototype), {
+      _source: { minzoom: 7 },
+      _addTile: add,
+      getTile: () => undefined,
+      _inViewTiles: { getAllTiles: () => [loaded], getTileById: () => loaded },
+    });
+    expect(Object.keys(manager._updateRetainedTiles([child], 8))).toEqual([child.key]);
+    expect(add).toHaveBeenCalledTimes(1);
+    // Control: an error makes the same installed engine acquire the parent.
+    loaded.state = "errored";
+    manager._updateRetainedTiles([child], 8);
+    expect(add).toHaveBeenLastCalledWith(parent);
   });
   it("leaves offline styles and their PMTiles protocol alone", () => {
     const { candidate, fallback, fetchMock } = setup();
@@ -168,6 +248,11 @@ describe("online basemap protocol", () => {
       expect(fallback.contributors(map)).toEqual([]);
       loaded = true;
       expect(fallback.contributors(map)).toEqual([credit]);
+      // The z16 child lies east of 5 E, but its z14 parent crosses 5 E.
+      visible[1] = { canonical: { z: 16, x: 33679, y: 21500 } };
+      expect(fallback.contributors(map)).toEqual([credit]);
+      visible[1] = { canonical: { z: 16, x: 33680, y: 21500 } };
+      expect(fallback.contributors(map)).toEqual([]);
       visible.pop();
       expect(fallback.contributors(map)).toEqual([]);
       visible.push({ canonical: tokyo });

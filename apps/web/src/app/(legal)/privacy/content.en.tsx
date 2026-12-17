@@ -693,10 +693,11 @@ export default function PrivacyContent({
           Core Map Rendering
         </Typography>
         <Typography variant="body2" sx={{ mb: 1 }}>
-          If the operator enables hosted tiles outside local coverage, the main map requests tiles
-          from the selected provider below for areas outside the local extract. At overview zooms
-          this includes tiles that cross its edge. Tile coordinates reveal roughly where you are
-          looking. The map credits name the provider while its tiles are visible.
+          If the operator enables hosted tiles outside local coverage, the main map and car map
+          request tiles outside or crossing the local boundary from the selected provider below. The
+          first such tile also triggers a request for the provider’s tile metadata (TileJSON). Tile
+          coordinates reveal roughly where you are looking. The map credits name the provider while
+          its tiles are visible.
         </Typography>
         <ServiceTable
           rows={[

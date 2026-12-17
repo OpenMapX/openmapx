@@ -12,24 +12,65 @@ interface TileCoordinate {
   y: number;
 }
 
-/** Canonical XYZ tiles never cross the seam, even on a wrapped map. */
-export function usesHostedTile(
-  coverage: readonly CoveragePolygon[],
-  { z, x, y }: TileCoordinate,
-): boolean {
-  const size = 2 ** z;
-  const longitude = (column: number) => (column / size) * 360 - 180;
-  const latitude = (row: number) =>
-    (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / size))) * 180) / Math.PI;
-  const relation = relateCoverage(coverage, [
-    longitude(x),
-    latitude(y + 1),
-    longitude(x + 1),
-    latitude(y),
-  ]);
-  // Overview tiles can contain the entire extract. At street scales retain
-  // local detail up to its edge, without compositing two vector payloads.
-  return relation === "not-covered" || (relation === "partial" && z <= 7);
+// Managed OpenMapTiles archives and both hosted sources serve z0–14.
+// MapLibre can render descendants sliced from the last available ancestor.
+const MAX_ZOOM = 14;
+const MAX_DECISIONS = 1024;
+
+function envelope(polygon: CoveragePolygon) {
+  let west = 180,
+    east = -180,
+    south = 90,
+    north = -90;
+  for (const ring of polygon.outer) {
+    for (const [lon, lat] of ring) {
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+  }
+  return { west, east, south, north, polygon };
+}
+
+/** One bounded decision cache per immutable coverage snapshot. Acquisition
+ * and attribution both use the canonical XYZ of the bytes on the wire. */
+export function hostedTileSelector(coverage: readonly CoveragePolygon[]) {
+  const regions = coverage.map(envelope);
+  const decisions = new Map<string, boolean>();
+  return ({ z, x, y }: TileCoordinate) => {
+    const scale = 2 ** Math.max(0, z - MAX_ZOOM);
+    z = Math.min(z, MAX_ZOOM);
+    x = Math.floor(x / scale);
+    y = Math.floor(y / scale);
+    const key = `${z}/${x}/${y}`;
+    const cached = decisions.get(key);
+    if (cached !== undefined) return cached;
+    const size = 2 ** z;
+    const longitude = (column: number) => (column / size) * 360 - 180;
+    const latitude = (row: number) =>
+      (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / size))) * 180) / Math.PI;
+    const west = longitude(x),
+      east = longitude(x + 1),
+      south = latitude(y + 1),
+      north = latitude(y);
+    const hosted =
+      regions.length > 0 &&
+      !regions.some(
+        (region) =>
+          west >= region.west &&
+          east <= region.east &&
+          south >= region.south &&
+          north <= region.north &&
+          relateCoverage([region.polygon], [west, south, east, north]) === "covered",
+      );
+    if (decisions.size >= MAX_DECISIONS) {
+      const oldest = decisions.keys().next().value;
+      if (oldest !== undefined) decisions.delete(oldest);
+    }
+    decisions.set(key, hosted);
+    return hosted;
+  };
 }
 
 /** Fetch each producer's TileJSON only when first needed, sharing concurrent
@@ -70,7 +111,7 @@ export function createBasemapFallback(env: ClientEnv) {
   const hosted = tileTemplate(hostedVectorTileJson(env, fallback.provider));
   const credit =
     fallback.provider === "openfreemap" ? OPENFREEMAP_ATTRIBUTION : MAPTILER_ATTRIBUTION;
-  const decisions = new WeakMap<TileCoordinate, boolean>();
+  const isHosted = hostedTileSelector(fallback.coverage);
   return {
     register(maplibre: Pick<MapLibreRuntime, "addProtocol" | "removeProtocol">) {
       maplibre.addProtocol(scheme, async ({ url }, { signal }) => {
@@ -79,17 +120,33 @@ export function createBasemapFallback(env: ClientEnv) {
         const z = Number(match[1]);
         const x = Number(match[2]);
         const y = Number(match[3]);
-        if (z > 14 || x >= 2 ** z || y >= 2 ** z) throw new Error("Invalid basemap coordinate");
-        const resolve = usesHostedTile(fallback.coverage, { z, x, y }) ? hosted : local;
+        if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z)
+          throw new Error("Invalid basemap coordinate");
         signal.throwIfAborted();
-        const tileUrl = (await resolve()).replace("{z}/{x}/{y}", `${z}/${x}/${y}`);
-        const response = await fetch(tileUrl, { signal });
-        if (!response.ok) throw new Error(`Basemap tile failed: ${response.status}`);
-        return {
-          data: await response.arrayBuffer(),
-          cacheControl: response.headers.get("cache-control") ?? undefined,
-          expires: response.headers.get("expires") ?? undefined,
-        };
+        const external = isHosted({ z, x, y });
+        // MapLibre ascends the pyramid on an errored tile. A local miss must
+        // finish as loaded and empty, since the parent may cross the boundary.
+        try {
+          const tileUrl = (await (external ? hosted() : local())).replace(
+            "{z}/{x}/{y}",
+            `${z}/${x}/${y}`,
+          );
+          signal.throwIfAborted();
+          const response = await fetch(tileUrl, { signal });
+          signal.throwIfAborted();
+          if (!external && response.status === 404) return { data: new ArrayBuffer(0) };
+          if (!response.ok) throw new Error(`Basemap tile failed: ${response.status}`);
+          return {
+            data: await response.arrayBuffer(),
+            cacheControl: response.headers.get("cache-control") ?? undefined,
+            expires: response.headers.get("expires") ?? undefined,
+          };
+        } catch (error) {
+          signal.throwIfAborted();
+          if (external) throw error;
+          console.warn("Local basemap tile unavailable", error);
+          return { data: new ArrayBuffer(0) };
+        }
       });
       return () => maplibre.removeProtocol(scheme);
     },
@@ -101,7 +158,7 @@ export function createBasemapFallback(env: ClientEnv) {
       candidate.style.sources.openmaptiles = {
         type: "vector",
         tiles: [template],
-        maxzoom: 14,
+        maxzoom: MAX_ZOOM,
         attribution: "",
       };
     },
@@ -119,13 +176,7 @@ export function createBasemapFallback(env: ClientEnv) {
       for (const coordinate of manager.getVisibleCoordinates()) {
         const tile = manager.getTile(coordinate);
         if (!tile?.hasData() || !tile.latestFeatureIndex?.rawTileData?.byteLength) continue;
-        const id = coordinate.canonical;
-        let outside = decisions.get(id);
-        if (outside === undefined) {
-          outside = usesHostedTile(fallback.coverage, id);
-          decisions.set(id, outside);
-        }
-        if (outside) return [credit];
+        if (isHosted(coordinate.canonical)) return [credit];
       }
       return [];
     },
