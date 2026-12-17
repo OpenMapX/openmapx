@@ -63,13 +63,11 @@ Edit `infra/docker/.env`. Replace or uncomment each setting, adding missing line
 OPENMAPX_RELEASE=main
 DOMAIN=maps.example.org
 ACME_EMAIL=admin@example.org
-TRANSITOUS_COUNTRIES=de
-TRANSITOUS_SYNC_CRON=disabled
 ```
 
-Replace the hostname, certificate contact and country. The regional transit policy needs a country or feed selection even without a local transit engine. Disabling scheduled preparation keeps that work off this server until you [configure transit](../guides/transit-engines.md).
+Replace the hostname and certificate contact with your own.
 
-By default, Data Manager also downloads [notable places](./configuration.md#notable-places-for-search) from Wikidata through QLever on first startup and refreshes the index monthly. To skip both requests, add `NOTABLE_PLACES_REFRESH_CRON=off` before the first start.
+By default, Data Manager downloads notable places from Wikidata through QLever on first startup and refreshes the index monthly. To skip these requests, [turn off the refresh](./configuration.md#notable-places-for-search) before the first start.
 
 `init` sets the host path, owner and Docker group. If it refuses the directory, check [ownership and permissions](./requirements.md#host-access). Keep the generated `.env` and `secrets/` files together with your protected [recovery material](../administration/backup-and-restore.md).
 
@@ -81,7 +79,7 @@ openmapx compose release
 openmapx compose release --status
 ```
 
-Keep the default services. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known`, Data Manager, the operations agent and the private Transitous runner.
+Keep the default services. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known`, Data Manager and the operations agent. You can [configure transit](../guides/transit-engines.md) later.
 
 `compose release` pins the application images and generates the configuration. If the launcher and selected release differ, run the exact `openmapx --release sha256:… compose release` command it prints. Check that `--status` lists the selected images before proceeding. Use [Updates](./upgrading.md) for subsequent upgrades.
 
@@ -93,7 +91,7 @@ openmapx services status
 curl -fsS http://127.0.0.1:4000/status
 ```
 
-Data Manager waits up to five minutes for the API to migrate the database. Repeat the status request until it returns `"ok": true` and `"dataDir": "/data"`. If it keeps failing, check `openmapx services logs api --tail 100` and `openmapx services logs data-manager --tail 100` for missing secrets or transit settings. See [First installation failed](../overview/troubleshooting.md#first-installation-failed) before retrying.
+Data Manager waits up to five minutes for the API to migrate the database. Repeat the status request until it returns `"ok": true` and `"dataDir": "/data"`. If it keeps failing, check `openmapx services logs api --tail 100` and `openmapx services logs data-manager --tail 100` for missing secrets or database errors. See [First installation failed](../overview/troubleshooting.md#first-installation-failed) before retrying.
 
 ```bash
 openmapx compose up

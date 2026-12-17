@@ -6,6 +6,7 @@ import { load as parseYaml } from "js-yaml";
 import { assert, describe, expect, it } from "vitest";
 import {
   buildApiServiceEnv,
+  DEFAULT_SELECTED_SERVICE_IDS,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
   expandPresets,
@@ -72,6 +73,16 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       }
     },
   );
+
+  it("selects the Transitous runner with MOTIS and leaves it out of the default map", async () => {
+    const registry = new ServiceRegistry({ rootDir: repoRoot });
+    await registry.load();
+    const defaults = expandServiceSelection(registry.list(), [...DEFAULT_SELECTED_SERVICE_IDS]);
+    expect(defaults.enabledIds).toContain("data-manager");
+    expect(defaults.enabledIds).not.toContain("transitous-runner");
+    const transit = expandServiceSelection(registry.list(), ["motis"]);
+    expect(transit.enabledIds).toContain("transitous-runner");
+  });
 
   it("renders the full built-in set once every required producer exists", async () => {
     const registry = new ServiceRegistry({ rootDir: repoRoot });

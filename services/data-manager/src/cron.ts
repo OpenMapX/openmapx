@@ -819,6 +819,21 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         : "traffic-predicted: disabled (no road-conditions feed service installed)",
     },
   };
+  if (
+    options.operationsPolicy?.profile !== "planet" &&
+    !options.countries.length &&
+    !options.operationsPolicy?.feedAllowList.length
+  ) {
+    for (const job of [
+      schedule.syncCron,
+      schedule.feedProxyReloadCron,
+      schedule.stalenessCheckCron,
+    ]) {
+      job.expression = null;
+      job.disabled = `${job.name} disabled: no transit selection`;
+    }
+  }
+
   // Started, and their schedules logged, in this order.
   const crons: CronJobs = {
     syncCron: startJob(schedule.syncCron, log),

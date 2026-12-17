@@ -24,6 +24,10 @@
       {
         "service": "motis-feed-proxy",
         "condition": "service_started"
+      },
+      {
+        "service": "transitous-runner",
+        "condition": "service_healthy"
       }
     ],
     "memory": "${MOTIS_SLOT_MEMORY:-16g}",

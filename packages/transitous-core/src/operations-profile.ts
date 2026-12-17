@@ -156,7 +156,7 @@ export function resolveOperationsProfileFromEnv(
     profile: env.MOTIS_OPERATIONS_PROFILE,
     countries: csv(env.TRANSITOUS_COUNTRIES),
     feedAllowList: csv(env.MOTIS_FEED_ALLOW_LIST),
-    source: (env.TRANSIT_SOURCE as TransitSource | undefined) ?? undefined,
+    source: (env.TRANSIT_SOURCE || undefined) as TransitSource | undefined,
     artifactBaseUrl: env.TRANSITOUS_ARTIFACT_BASE_URL,
     osmInput: env.MOTIS_OSM_REGION ?? env.MOTIS_OSM_FILE,
     confirmPlanet: env.MOTIS_PLANET_CONFIRM === "true",

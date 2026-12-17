@@ -71,7 +71,7 @@ openmapx services start motis motis-staging
 openmapx services start api data-manager
 ```
 
-The service selection includes `motis-feed-proxy`. Both MOTIS services can wait for configuration until the first sync. Starting containers alone does not create a timetable.
+Selecting `motis` also selects `motis-feed-proxy` and the private `transitous-runner`. Without countries or a feed allow-list, Data Manager skips regional sync, staleness checks and feed-proxy reloads. Both MOTIS services can wait for configuration until the first sync. Starting containers alone does not create a timetable.
 
 If the Transitous catalog is already available, check restricted feeds before starting. Follow [Prepare transit feed credentials](../install/preparing-data.md#transit-schedule-sources) to generate and fill in the private key file on the host. Data Manager reads it at each run.
 

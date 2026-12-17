@@ -1,6 +1,6 @@
 name: Install smoke
 
-# Builds the five application images from the checkout and follows the
+# Builds the default application images from the checkout and follows the
 # documented fresh install against them (scripts/ci/install-smoke.sh). The job
 # is expensive, so pull requests run it only when they touch what the install
 # path executes; main and a nightly run cover everything else.

@@ -51,13 +51,20 @@ export function createDataExecutionReceiver(deps: {
     const input = normalizeDataExecutionInput(value);
     if (
       (input.kind === "transit-sync" || input.kind === "catalog.validate") &&
-      deps.operationsPolicy.profile !== "planet" &&
-      (input.countries.length === 0 ||
+      deps.operationsPolicy.profile !== "planet"
+    ) {
+      if (!deps.operationsPolicy.countries.length && !deps.operationsPolicy.feedAllowList.length)
+        throw new TransitScopeRejected(
+          "No transit selection. Set TRANSITOUS_COUNTRIES or MOTIS_FEED_ALLOW_LIST before syncing.",
+        );
+      if (
+        input.countries.length === 0 ||
         input.countries.some(
           (country) => !transitAllowedCountries(deps.operationsPolicy).includes(country),
-        ))
-    )
-      throw new TransitScopeRejected();
+        )
+      )
+        throw new TransitScopeRejected();
+    }
     return input;
   };
   const admitRoot = (

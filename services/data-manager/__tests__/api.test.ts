@@ -597,8 +597,20 @@ describe("data-manager API", () => {
     }
   });
 
-  it("POST /transit/sync names an out-of-scope refusal in the error envelope", async () => {
-    const operationsPolicy = resolveOperationsProfile({ countries: ["de"] });
+  it.each([
+    {
+      countries: ["de"],
+      payload: { countries: ["fr"] },
+      error: "Countries outside configured operations profile",
+    },
+    {
+      countries: [],
+      payload: {},
+      error:
+        "No transit selection. Set TRANSITOUS_COUNTRIES or MOTIS_FEED_ALLOW_LIST before syncing.",
+    },
+  ])("refuses transit sync for $countries", async ({ countries, payload, error }) => {
+    const operationsPolicy = resolveOperationsProfile({ countries, allowEmptyRegional: true });
     const admit = vi.fn();
     const app = createTestApp();
     registerApi(app, {
@@ -616,11 +628,11 @@ describe("data-manager API", () => {
     const res = await app.inject({
       method: "POST",
       url: "/transit/sync",
-      payload: { countries: ["fr"] },
+      payload,
     });
     expect(res.statusCode).toBe(422);
     expect(res.json()).toEqual({
-      error: "Countries outside configured operations profile",
+      error,
       code: "OUTSIDE_OPERATIONS_PROFILE",
     });
     expect(admit).not.toHaveBeenCalled();
